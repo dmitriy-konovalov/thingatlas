@@ -112,19 +112,27 @@ func main() {
 }
 
 func run(cfg *config.Config) error {
+	if err := cfg.ValidateCloud(); err != nil {
+		return err
+	}
+
 	app := new(cfg)
 	app.setupLogger()
 
 	// Fail fast on a missing or weak API key pepper. Without it, the HMAC keying
 	// for stored API key hashes would degrade to a constant key and a DB leak
 	// would expose every issued token. 32 bytes ≈ 256 bits is the cutoff.
-	if len(cfg.Auth.APIKeyPepper) < 32 {
+	//
+	// Cloud mode disables user API keys, so the pepper is optional there; the
+	// middleware blocks API-key authentication before any key is hashed.
+	if len(cfg.Auth.APIKeyPepper) >= 32 {
+		hasher.SetAPIKeyPepper([]byte(cfg.Auth.APIKeyPepper))
+	} else if !cfg.Cloud.Enabled {
 		return fmt.Errorf(
 			"auth.api_key_pepper must be set to at least 32 bytes; generate with `openssl rand -base64 48` " +
 				"and provide via HBOX_AUTH_API_KEY_PEPPER. Rotating it invalidates all issued API keys",
 		)
 	}
-	hasher.SetAPIKeyPepper([]byte(cfg.Auth.APIKeyPepper))
 
 	// Backstop only: harden http.DefaultClient so any redirect made through it is
 	// re-validated against the notifier SSRF policy. Notifier delivery itself goes

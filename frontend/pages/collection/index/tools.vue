@@ -1,8 +1,8 @@
 <template>
   <div>
-    <AppImportDialog />
+    <AppImportDialog v-if="!isCloud" />
     <BaseContainer class="m-0 flex flex-col gap-4 px-0">
-      <BaseCard>
+      <BaseCard v-if="inventoryAvailable">
         <template #title>
           <BaseSectionHeader>
             <MdiFileChart class="mr-2" />
@@ -26,7 +26,7 @@
           </DetailAction>
         </div>
       </BaseCard>
-      <BaseCard>
+      <BaseCard v-if="inventoryAvailable">
         <template #title>
           <BaseSectionHeader>
             <MdiDatabase class="mr-2" />
@@ -37,7 +37,7 @@
           </BaseSectionHeader>
         </template>
         <div class="divide-y border-t px-6 pb-3">
-          <DetailAction @action="openDialog(DialogID.Import)">
+          <DetailAction v-if="!isCloud" @action="openDialog(DialogID.Import)">
             <template #title> {{ $t("tools.import_export_set.import") }} </template>
             <!-- eslint-disable-next-line vue/no-v-html -->
             <div v-html="DOMPurify.sanitize($t('tools.import_export_set.import_sub'))" />
@@ -68,10 +68,16 @@
             <table v-if="backups.length > 0" class="w-full text-sm">
               <thead>
                 <tr class="text-left text-muted-foreground">
-                  <th class="py-1">{{ $t("tools.backups_set.table.created") }}</th>
-                  <th class="py-1">{{ $t("tools.backups_set.table.status") }}</th>
+                  <th class="py-1">
+                    {{ $t("tools.backups_set.table.created") }}
+                  </th>
+                  <th class="py-1">
+                    {{ $t("tools.backups_set.table.status") }}
+                  </th>
                   <th class="py-1">{{ $t("tools.backups_set.table.size") }}</th>
-                  <th class="py-1 text-right">{{ $t("tools.backups_set.table.actions") }}</th>
+                  <th class="py-1 text-right">
+                    {{ $t("tools.backups_set.table.actions") }}
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -88,7 +94,9 @@
                       {{ $t("tools.backups_set.failed") }}
                     </span>
                   </td>
-                  <td class="py-2">{{ b.status === "completed" ? formatBytes(b.sizeBytes) : "—" }}</td>
+                  <td class="py-2">
+                    {{ b.status === "completed" ? formatBytes(b.sizeBytes) : "—" }}
+                  </td>
                   <td class="space-x-2 py-2 text-right">
                     <a
                       v-if="b.status === 'completed'"
@@ -109,7 +117,7 @@
               {{ $t("tools.backups_set.list_empty") }}
             </p>
           </div>
-          <DetailAction>
+          <DetailAction v-if="!isCloud">
             <template #title>{{ $t("tools.backups_set.restore") }}</template>
             {{ $t("tools.backups_set.restore_sub") }}
             <template #button>
@@ -121,7 +129,7 @@
           </DetailAction>
         </div>
       </BaseCard>
-      <BaseCard>
+      <BaseCard v-if="inventoryAvailable">
         <template #title>
           <BaseSectionHeader>
             <MdiAlert class="mr-2" />
@@ -186,6 +194,7 @@
   import type { CollectionExport } from "@/lib/api/classes/backups";
   import { useDialog } from "~/components/ui/dialog-provider";
   import { DialogID } from "~/components/ui/dialog-provider/utils";
+  import { useAppStatus } from "~/composables/use-app-status";
   import AppImportDialog from "@/components/App/ImportDialog.vue";
   import BaseContainer from "@/components/Base/Container.vue";
   import BaseCard from "@/components/Base/Card.vue";
@@ -206,11 +215,11 @@
 
   const api = useUserApi();
   const confirm = useConfirm();
-  const pubApi = usePublicApi();
-  const { data: status } = useAsyncData(async () => {
-    const { data } = await pubApi.status();
-    return data;
-  });
+  const { status, isCloud } = useAppStatus();
+  const { selectedCollection } = useCollections();
+  const inventoryAvailable = computed(
+    () => !isCloud.value || selectedCollection.value?.subscriptionActivity === "active"
+  );
 
   const getBillOfMaterials = () => {
     const url = api.reports.billOfMaterialsURL(prefs.value.collectionId ?? undefined);
@@ -343,7 +352,7 @@
     return `${v.toFixed(v >= 10 || i === 0 ? 0 : 1)} ${units[i]}`;
   }
 
-  function formatCreated(iso: string): string {
+  function formatCreated(iso: string | Date): string {
     return new Date(iso).toLocaleString();
   }
 

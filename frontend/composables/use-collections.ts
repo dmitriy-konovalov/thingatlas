@@ -1,16 +1,19 @@
 import { ref, computed } from "vue";
 import { useUserApi } from "~/composables/use-api";
 import { useViewPreferences } from "~/composables/use-preferences";
+import type { SubscriptionActivity } from "~/lib/api/types/non-generated";
 import { useRoute, navigateTo } from "#imports";
 
 export type CollectionSummary = {
   id: string;
   name: string;
+  subscriptionActivity?: SubscriptionActivity;
 };
 
 const collections = ref<CollectionSummary[]>([]);
 const selectedId = ref<string | null>(null);
 const refreshing = ref(false);
+const statusRefreshing = ref(false);
 
 export const useCollections = () => {
   const load = async () => {
@@ -38,7 +41,11 @@ export const useCollections = () => {
       console.debug("[useCollections] Fetching all groups");
       const { data: allGroups } = await api.group.getAll();
       const available = Array.isArray(allGroups)
-        ? (allGroups as Array<{ id: string; name: string }>).map(g => ({ id: g.id, name: g.name }))
+        ? allGroups.map(g => ({
+            id: g.id,
+            name: g.name,
+            subscriptionActivity: g.subscriptionActivity,
+          }))
         : [];
 
       collections.value = available;
@@ -104,6 +111,33 @@ export const useCollections = () => {
     set(null);
   };
 
+  /**
+   * Refresh only the subscription state of the collections already known to
+   * the app. This is deliberately cheap enough to poll: it never changes the
+   * selected collection or resets the current page.
+   */
+  const refreshStatuses = async () => {
+    if (statusRefreshing.value) return;
+
+    statusRefreshing.value = true;
+    try {
+      const api = useUserApi();
+      const { data, error } = await api.group.getAll();
+      if (error || !Array.isArray(data)) return;
+
+      const activityById = new Map(data.map(g => [g.id, g.subscriptionActivity]));
+      collections.value = collections.value.map(collection => ({
+        ...collection,
+        subscriptionActivity: activityById.get(collection.id) ?? collection.subscriptionActivity,
+      }));
+    } catch {
+      // Status polling is best-effort; a transient failure must not disturb
+      // the currently selected collection or show an error dialog.
+    } finally {
+      statusRefreshing.value = false;
+    }
+  };
+
   const selectedCollection = computed(() => collections.value.find(c => c.id === selectedId.value) ?? null);
 
   return {
@@ -111,7 +145,9 @@ export const useCollections = () => {
     selectedId,
     selectedCollection,
     refreshing,
+    statusRefreshing,
     load,
+    refreshStatuses,
     set,
     clear,
   };

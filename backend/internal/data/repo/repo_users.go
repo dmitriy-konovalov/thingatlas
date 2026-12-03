@@ -211,7 +211,24 @@ func (r *UserRepository) createUserWithMembership(
 	if err != nil {
 		return uuid.Nil, err
 	}
+	defer func() { _ = tx.Rollback() }()
 
+	id, err := insertUserWithMembership(ctx, tx, usr, configure)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return uuid.Nil, err
+	}
+	return id, nil
+}
+
+func insertUserWithMembership(
+	ctx context.Context,
+	tx *ent.Tx,
+	usr UserCreate,
+	configure func(*ent.UserCreate) *ent.UserCreate,
+) (uuid.UUID, error) {
 	q := tx.User.
 		Create().
 		SetName(usr.Name).
@@ -228,7 +245,6 @@ func (r *UserRepository) createUserWithMembership(
 
 	entUser, err := q.Save(ctx)
 	if err != nil {
-		_ = tx.Rollback()
 		return uuid.Nil, err
 	}
 
@@ -237,13 +253,9 @@ func (r *UserRepository) createUserWithMembership(
 		SetGroupID(usr.DefaultGroupID).
 		SetRole(membershipRole(usr.IsOwner)).
 		Save(ctx); err != nil {
-		_ = tx.Rollback()
 		return uuid.Nil, err
 	}
 
-	if err := tx.Commit(); err != nil {
-		return uuid.Nil, err
-	}
 	return entUser.ID, nil
 }
 

@@ -1,0 +1,42 @@
+<template>
+  <Badge v-if="appearance" variant="outline" :title="t(appearance.label)" :class="appearance.badge">
+    <span class="mr-1 inline-block size-2 shrink-0 rounded-full" :class="appearance.dot" />
+    <span v-if="!compact">{{ t(appearance.label) }}</span>
+  </Badge>
+</template>
+
+<script setup lang="ts">
+  import { useI18n } from "vue-i18n";
+  import { Badge } from "@/components/ui/badge";
+  import type { SubscriptionActivity } from "~/lib/api/types/non-generated";
+
+  const props = withDefaults(
+    defineProps<{
+      status?: SubscriptionActivity | null;
+      compact?: boolean;
+    }>(),
+    { status: null, compact: false }
+  );
+
+  const { t } = useI18n();
+
+  const activityAppearance = {
+    active: {
+      label: "collection.status.active",
+      badge: "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400",
+      dot: "bg-emerald-500",
+    },
+    inactive: {
+      label: "collection.status.inactive",
+      badge: "border-destructive/40 bg-destructive/10 text-destructive",
+      dot: "bg-destructive",
+    },
+    unconfirmed: {
+      label: "collection.status.unconfirmed",
+      badge: "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-400",
+      dot: "bg-amber-500",
+    },
+  } satisfies Record<SubscriptionActivity, { label: string; badge: string; dot: string }>;
+
+  const appearance = computed(() => (props.status ? activityAppearance[props.status] : null));
+</script>

@@ -2,6 +2,7 @@
 package v1
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -127,6 +128,7 @@ type (
 		Latest            services.Latest `json:"latest"`
 		Demo              bool            `json:"demo"`
 		AllowRegistration bool            `json:"allowRegistration"`
+		Cloud             bool            `json:"cloud,omitempty"`
 		LabelPrinting     bool            `json:"labelPrinting"`
 		OIDC              OIDCStatus      `json:"oidc"`
 		Telemetry         TelemetryStatus `json:"telemetry"`
@@ -163,7 +165,7 @@ func NewControllerV1(svc *services.AllServices, repos *repo.AllRepos, bus *event
 }
 
 func (ctrl *V1Controller) initOIDCProvider() {
-	if ctrl.config.OIDC.Enabled {
+	if ctrl.config.OIDC.Enabled && !ctrl.config.Cloud.Enabled {
 		oidcProvider, err := providers.NewOIDCProvider(ctrl.svc.User, &ctrl.config.OIDC, &ctrl.config.Options, ctrl.cookieSecure)
 		if err != nil {
 			log.Err(err).Msg("failed to initialize OIDC provider at startup")
@@ -191,9 +193,10 @@ func (ctrl *V1Controller) HandleBase(ready ReadyFunc, build Build) errchain.Hand
 			Latest:            ctrl.svc.BackgroundService.GetLatestVersion(),
 			Demo:              ctrl.isDemo,
 			AllowRegistration: ctrl.allowRegistration,
+			Cloud:             ctrl.config.Cloud.Enabled,
 			LabelPrinting:     ctrl.config.LabelMaker.PrintCommand != nil,
 			OIDC: OIDCStatus{
-				Enabled:      ctrl.config.OIDC.Enabled,
+				Enabled:      ctrl.config.OIDC.Enabled && !ctrl.config.Cloud.Enabled,
 				ButtonText:   ctrl.config.OIDC.ButtonText,
 				AutoRedirect: ctrl.config.OIDC.AutoRedirect,
 				AllowLocal:   ctrl.config.Options.AllowLocalLogin,
@@ -234,6 +237,16 @@ func (ctrl *V1Controller) HandleCacheWS() errchain.HandlerFunc {
 		s.Set("gid", auth.GID)
 	})
 
+	canReceive := func(s *melody.Session) bool {
+		if !ctrl.config.Cloud.Enabled {
+			return true
+		}
+		auth := services.NewContext(s.Request.Context())
+		ctx, cancel := context.WithTimeout(auth.Context, 2*time.Second)
+		defer cancel()
+		return ctrl.repo.Groups.HostedMemberCanUseCollection(ctx, auth.UID, auth.GID)
+	}
+
 	factory := func(e string) func(data any) {
 		// The payload depends only on the event name, so marshal it once at
 		// subscription time instead of on every dispatch.
@@ -257,7 +270,7 @@ func (ctrl *V1Controller) HandleCacheWS() errchain.HandlerFunc {
 				}
 
 				GID := groupIDStr.(uuid.UUID)
-				return GID == eventData.GID
+				return GID == eventData.GID && canReceive(s)
 			})
 		}
 	}
@@ -283,7 +296,7 @@ func (ctrl *V1Controller) HandleCacheWS() errchain.HandlerFunc {
 		defer ping.Stop()
 
 		for range ping.C {
-			_ = m.Broadcast(pingBytes)
+			_ = m.BroadcastFilter(pingBytes, canReceive)
 		}
 	}()
 

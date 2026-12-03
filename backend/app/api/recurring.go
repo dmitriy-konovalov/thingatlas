@@ -56,16 +56,20 @@ func registerRecurringTasks(app *app, cfg *config.Config, runner *graceful.Runne
 		purgeStaleExports(ctx, app)
 	}))
 
-	runner.AddPlugin(NewTask("send-notifications", time.Hour, func(ctx context.Context) {
-		now := time.Now()
-		if now.Hour() == 8 {
-			fmt.Println("run notifiers")
-			err := app.services.BackgroundService.SendNotifiersToday(context.Background())
-			if err != nil {
-				log.Error().Err(err).Msg("failed to send notifiers")
+	// Cloud mode forbids third-party user notifications, so the delivery task
+	// is not registered at all.
+	if !cfg.Cloud.Enabled {
+		runner.AddPlugin(NewTask("send-notifications", time.Hour, func(ctx context.Context) {
+			now := time.Now()
+			if now.Hour() == 8 {
+				fmt.Println("run notifiers")
+				err := app.services.BackgroundService.SendNotifiersToday(context.Background())
+				if err != nil {
+					log.Error().Err(err).Msg("failed to send notifiers")
+				}
 			}
-		}
-	}))
+		}))
+	}
 
 	runner.AddFunc("collection-export-subscription", func(ctx context.Context) error {
 		return runJobSubscription(ctx, cfg, "collection_export", func(ctx context.Context, msg *pubsub.Message) {
@@ -83,26 +87,30 @@ func registerRecurringTasks(app *app, cfg *config.Config, runner *graceful.Runne
 		})
 	})
 
-	runner.AddFunc("collection-import-subscription", func(ctx context.Context) error {
-		return runJobSubscription(ctx, cfg, "collection_import", func(ctx context.Context, msg *pubsub.Message) {
-			gid, err := uuid.Parse(msg.Metadata["group_id"])
-			if err != nil {
-				log.Err(err).Str("group_id", msg.Metadata["group_id"]).Msg("import job: bad group_id")
-				return
-			}
-			userID, err := uuid.Parse(msg.Metadata["user_id"])
-			if err != nil {
-				log.Err(err).Str("user_id", msg.Metadata["user_id"]).Msg("import job: bad user_id")
-				return
-			}
-			importID, err := uuid.Parse(msg.Metadata["import_id"])
-			if err != nil {
-				log.Err(err).Str("import_id", msg.Metadata["import_id"]).Msg("import job: bad import_id")
-				return
-			}
-			app.services.Exports.RunImport(ctx, gid, userID, importID)
+	// Cloud mode forbids user-facing bulk import, so the collection import
+	// consumer is not registered and queued import jobs are never executed.
+	if !cfg.Cloud.Enabled {
+		runner.AddFunc("collection-import-subscription", func(ctx context.Context) error {
+			return runJobSubscription(ctx, cfg, "collection_import", func(ctx context.Context, msg *pubsub.Message) {
+				gid, err := uuid.Parse(msg.Metadata["group_id"])
+				if err != nil {
+					log.Err(err).Str("group_id", msg.Metadata["group_id"]).Msg("import job: bad group_id")
+					return
+				}
+				userID, err := uuid.Parse(msg.Metadata["user_id"])
+				if err != nil {
+					log.Err(err).Str("user_id", msg.Metadata["user_id"]).Msg("import job: bad user_id")
+					return
+				}
+				importID, err := uuid.Parse(msg.Metadata["import_id"])
+				if err != nil {
+					log.Err(err).Str("import_id", msg.Metadata["import_id"]).Msg("import job: bad import_id")
+					return
+				}
+				app.services.Exports.RunImport(ctx, gid, userID, importID)
+			})
 		})
-	})
+	}
 
 	if cfg.Thumbnail.Enabled {
 		runner.AddFunc("create-thumbnails-subscription", func(ctx context.Context) error {

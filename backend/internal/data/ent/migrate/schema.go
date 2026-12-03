@@ -381,6 +381,15 @@ var (
 		{Name: "updated_at", Type: field.TypeTime},
 		{Name: "name", Type: field.TypeString, Size: 255},
 		{Name: "currency", Type: field.TypeString, Default: "usd"},
+		{Name: "provision_operation", Type: field.TypeString, Unique: true, Nullable: true},
+		{Name: "provision_fingerprint", Type: field.TypeString, Nullable: true},
+		{Name: "owner_invitation_email", Type: field.TypeString, Nullable: true},
+		{Name: "owner_invitation_token", Type: field.TypeString, Nullable: true},
+		{Name: "owner_invitation_hash", Type: field.TypeString, Unique: true, Nullable: true},
+		{Name: "owner_invitation_expires_at", Type: field.TypeTime, Nullable: true},
+		{Name: "owner_confirmed_at", Type: field.TypeTime, Nullable: true},
+		{Name: "subscription_revision", Type: field.TypeInt64, Default: 0},
+		{Name: "subscription_active", Type: field.TypeBool, Default: false},
 	}
 	// GroupsTable holds the schema information for the "groups" table.
 	GroupsTable = &schema.Table{

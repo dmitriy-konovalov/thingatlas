@@ -6,6 +6,7 @@
   import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
   import MdiLoading from "~icons/mdi/loading";
   import FormTextField from "~/components/Form/TextField.vue";
+  import CollectionStatusBadge from "~/components/Collection/StatusBadge.vue";
   import type { CurrenciesCurrency, Group } from "~~/lib/api/types/data-contracts";
   import { fmtCurrencyAsync } from "~/composables/utils";
 
@@ -141,6 +142,22 @@
       <div v-else class="space-y-4 rounded-md border bg-card p-4">
         <FormTextField v-model="name" :label="$t('global.name')" />
 
+        <div v-if="selectedCollection.subscriptionActivity" class="flex flex-wrap items-center gap-2 text-sm">
+          <span class="text-muted-foreground">{{ $t("collection.status.label") }}</span>
+          <CollectionStatusBadge :status="selectedCollection.subscriptionActivity" />
+          <span class="text-muted-foreground">
+            {{
+              $t(
+                selectedCollection.subscriptionActivity === "active"
+                  ? "collection.status.active_body"
+                  : selectedCollection.subscriptionActivity === "inactive"
+                    ? "collection.status.inactive_body"
+                    : "collection.status.unconfirmed_body"
+              )
+            }}
+          </span>
+        </div>
+
         <div>
           <Label for="currency"> {{ $t("profile.currency_format") }} </Label>
           <Select
@@ -160,7 +177,10 @@
           <p class="m-2 text-sm">{{ $t("profile.example") }}: {{ currencyExample }}</p>
         </div>
 
-        <div class="mt-4">
+        <div
+          v-if="!selectedCollection.subscriptionActivity || selectedCollection.subscriptionActivity === 'active'"
+          class="mt-4"
+        >
           <Button variant="secondary" size="sm" :disabled="saving" @click="save">
             <MdiLoading v-if="saving" class="mr-2 inline-block animate-spin" />
             <span>{{ $t("profile.update_group") }}</span>

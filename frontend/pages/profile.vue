@@ -26,8 +26,10 @@
   import PasswordScore from "~/components/global/PasswordScore.vue";
   import { PASSWORD_MIN_LENGTH, PASSWORD_RULES } from "~/lib/passwords";
   import type { APIKeyOut } from "~~/lib/api/types/data-contracts";
+  import { useAppStatus } from "~/composables/use-app-status";
 
   const { t } = useI18n();
+  const { status, isCloud } = useAppStatus();
 
   definePageMeta({
     middleware: ["auth"],
@@ -137,6 +139,11 @@
   const apiKeysLoading = ref(false);
 
   async function loadApiKeys() {
+    if (isCloud.value) {
+      apiKeys.value = [];
+      return;
+    }
+
     apiKeysLoading.value = true;
     const { data, error } = await api.user.listApiKeys();
     apiKeysLoading.value = false;
@@ -147,9 +154,17 @@
     apiKeys.value = data ?? [];
   }
 
-  onMounted(() => {
-    void loadApiKeys();
-  });
+  watch(
+    status,
+    current => {
+      if (current?.cloud) {
+        apiKeys.value = [];
+      } else if (current) {
+        void loadApiKeys();
+      }
+    },
+    { immediate: true }
+  );
 
   const apiKeyForm = reactive({
     name: "",
@@ -288,7 +303,9 @@
           <DialogTitle>{{ $t("profile.api_key_token_label") }}</DialogTitle>
         </DialogHeader>
 
-        <p class="text-sm text-muted-foreground">{{ $t("profile.api_key_token_warning") }}</p>
+        <p class="text-sm text-muted-foreground">
+          {{ $t("profile.api_key_token_warning") }}
+        </p>
 
         <div class="flex items-center gap-2">
           <input
@@ -376,7 +393,7 @@
         <LanguageSelector />
       </BaseCard>
 
-      <BaseCard>
+      <BaseCard v-if="!isCloud">
         <template #title>
           <BaseSectionHeader>
             <MdiKeyVariant class="-mt-1 mr-2" />
@@ -447,7 +464,7 @@
             <NuxtLink to="/collection/settings" class="text-primary underline">
               {{ $t("profile.moved_notice_link_settings") }}
             </NuxtLink>
-            <NuxtLink to="/collection/notifiers" class="text-primary underline">
+            <NuxtLink v-if="!isCloud" to="/collection/notifiers" class="text-primary underline">
               {{ $t("profile.moved_notice_link_notifiers") }}
             </NuxtLink>
             <NuxtLink to="/collection/invites" class="text-primary underline">
@@ -470,17 +487,25 @@
         <div class="px-4 pb-4">
           <div class="mb-3 flex gap-2">
             <Button variant="secondary" size="sm" @click="setDisplayHeader">
-              {{ $t("profile.display_legacy_header", { currentValue: preferences.displayLegacyHeader }) }}
+              {{
+                $t("profile.display_legacy_header", {
+                  currentValue: preferences.displayLegacyHeader,
+                })
+              }}
             </Button>
             <Button variant="secondary" size="sm" @click="setLegacyImageFit">
-              {{ $t("profile.legacy_image_fit", { currentValue: preferences.legacyImageFit }) }}
+              {{
+                $t("profile.legacy_image_fit", {
+                  currentValue: preferences.legacyImageFit,
+                })
+              }}
             </Button>
           </div>
           <ThemePicker />
         </div>
       </BaseCard>
 
-      <BaseCard>
+      <BaseCard v-if="!isCloud">
         <template #title>
           <BaseSectionHeader>
             <MdiDelete class="-mt-1 mr-2" />

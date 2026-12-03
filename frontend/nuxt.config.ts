@@ -67,8 +67,13 @@ export default defineNuxtConfig({
           handler: "NetworkFirst",
           method: "GET",
           options: {
-            cacheName: "api-cache",
-            cacheableResponse: { statuses: [0, 200] },
+            // The API opts in on self-hosted instances. Cloud inventory and
+            // activity must come from the server, not an offline response.
+            cacheName: "self-hosted-api-cache",
+            cacheableResponse: {
+              statuses: [200],
+              headers: { "X-ThingAtlas-Offline-Cache": "allowed" },
+            },
             expiration: { maxAgeSeconds: 60 * 60 * 24 },
           },
         },

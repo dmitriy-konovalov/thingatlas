@@ -55,6 +55,13 @@ func (ctrl *V1Controller) HandleUserRegistration() errchain.HandlerFunc {
 			return validate.NewRequestError(fmt.Errorf("user registration disabled"), http.StatusForbidden)
 		}
 
+		if ctrl.config.Cloud.Enabled {
+			if err := ctrl.svc.User.RegisterWithHostedInvitation(spanCtx, regData); err != nil {
+				return hostedInvitationError(err)
+			}
+			return server.JSON(w, http.StatusNoContent, nil)
+		}
+
 		usr, err := ctrl.svc.User.RegisterUser(spanCtx, regData)
 		if err != nil {
 			recordCtrlSpanError(span, err)

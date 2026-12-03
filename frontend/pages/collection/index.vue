@@ -14,12 +14,14 @@
   import MdiLogout from "~icons/mdi/logout";
   import MdiDelete from "~icons/mdi/delete";
   import type { UserSummary } from "~/lib/api/types/data-contracts";
+  import { useAppStatus } from "~/composables/use-app-status";
 
   definePageMeta({
     middleware: ["auth"],
   });
 
   const { t } = useI18n();
+  const { isCloud } = useAppStatus();
 
   useHead({ title: `HomeBox | ${t("menu.collection")}` });
 
@@ -30,44 +32,46 @@
 
   const currentPath = computed(() => route.path);
 
-  const tabs = computed(() => [
-    {
-      id: "members",
-      label: "collection.tabs.members",
-      to: "/collection/members",
-      icon: MdiAccountMultiple,
-    },
-    {
-      id: "invites",
-      label: "collection.tabs.invites",
-      to: "/collection/invites",
-      icon: MdiEmailPlus,
-    },
-    {
-      id: "notifiers",
-      label: "collection.tabs.notifiers",
-      to: "/collection/notifiers",
-      icon: MdiBell,
-    },
-    {
-      id: "settings",
-      label: "collection.tabs.settings",
-      to: "/collection/settings",
-      icon: MdiCog,
-    },
-    {
-      id: "entity-types",
-      label: "collection.tabs.entity_types",
-      to: "/collection/entity-types",
-      icon: MdiShape,
-    },
-    {
-      id: "tools",
-      label: "collection.tabs.tools",
-      to: "/collection/tools",
-      icon: MdiWrench,
-    },
-  ]);
+  const tabs = computed(() =>
+    [
+      {
+        id: "members",
+        label: "collection.tabs.members",
+        to: "/collection/members",
+        icon: MdiAccountMultiple,
+      },
+      {
+        id: "invites",
+        label: "collection.tabs.invites",
+        to: "/collection/invites",
+        icon: MdiEmailPlus,
+      },
+      {
+        id: "notifiers",
+        label: "collection.tabs.notifiers",
+        to: "/collection/notifiers",
+        icon: MdiBell,
+      },
+      {
+        id: "settings",
+        label: "collection.tabs.settings",
+        to: "/collection/settings",
+        icon: MdiCog,
+      },
+      {
+        id: "entity-types",
+        label: "collection.tabs.entity_types",
+        to: "/collection/entity-types",
+        icon: MdiShape,
+      },
+      {
+        id: "tools",
+        label: "collection.tabs.tools",
+        to: "/collection/tools",
+        icon: MdiWrench,
+      },
+    ].filter(tab => !isCloud.value || tab.id !== "notifiers")
+  );
 
   const { selectedCollection, load: reloadCollections } = useCollections();
 
@@ -237,7 +241,7 @@
           </Button>
         </ButtonGroup>
 
-        <div id="collection-header-actions" class="ml-auto flex items-center gap-1">
+        <div v-if="!isCloud" id="collection-header-actions" class="ml-auto flex items-center gap-1">
           <Button
             variant="outline"
             size="icon"

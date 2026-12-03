@@ -14,12 +14,26 @@
   import MdiPencil from "~icons/mdi/pencil";
   import { DialogID } from "~/components/ui/dialog-provider/utils";
   import type { NotifierCreate, NotifierOut } from "~~/lib/api/types/data-contracts";
+  import { useAppStatus } from "~/composables/use-app-status";
 
   definePageMeta({
     middleware: ["auth"],
   });
 
   const { t } = useI18n();
+  const { isCloud } = useAppStatus();
+
+  onMounted(() => {
+    if (isCloud.value) {
+      void navigateTo("/collection/members");
+    }
+  });
+
+  watch(isCloud, cloud => {
+    if (cloud) {
+      void navigateTo("/collection/members");
+    }
+  });
 
   useHead({ title: `HomeBox | ${t("collection.tabs.notifiers")}` });
 

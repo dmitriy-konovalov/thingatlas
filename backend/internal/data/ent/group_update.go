@@ -71,6 +71,181 @@ func (_u *GroupUpdate) SetNillableCurrency(v *string) *GroupUpdate {
 	return _u
 }
 
+// SetProvisionOperation sets the "provision_operation" field.
+func (_u *GroupUpdate) SetProvisionOperation(v string) *GroupUpdate {
+	_u.mutation.SetProvisionOperation(v)
+	return _u
+}
+
+// SetNillableProvisionOperation sets the "provision_operation" field if the given value is not nil.
+func (_u *GroupUpdate) SetNillableProvisionOperation(v *string) *GroupUpdate {
+	if v != nil {
+		_u.SetProvisionOperation(*v)
+	}
+	return _u
+}
+
+// ClearProvisionOperation clears the value of the "provision_operation" field.
+func (_u *GroupUpdate) ClearProvisionOperation() *GroupUpdate {
+	_u.mutation.ClearProvisionOperation()
+	return _u
+}
+
+// SetProvisionFingerprint sets the "provision_fingerprint" field.
+func (_u *GroupUpdate) SetProvisionFingerprint(v string) *GroupUpdate {
+	_u.mutation.SetProvisionFingerprint(v)
+	return _u
+}
+
+// SetNillableProvisionFingerprint sets the "provision_fingerprint" field if the given value is not nil.
+func (_u *GroupUpdate) SetNillableProvisionFingerprint(v *string) *GroupUpdate {
+	if v != nil {
+		_u.SetProvisionFingerprint(*v)
+	}
+	return _u
+}
+
+// ClearProvisionFingerprint clears the value of the "provision_fingerprint" field.
+func (_u *GroupUpdate) ClearProvisionFingerprint() *GroupUpdate {
+	_u.mutation.ClearProvisionFingerprint()
+	return _u
+}
+
+// SetOwnerInvitationEmail sets the "owner_invitation_email" field.
+func (_u *GroupUpdate) SetOwnerInvitationEmail(v string) *GroupUpdate {
+	_u.mutation.SetOwnerInvitationEmail(v)
+	return _u
+}
+
+// SetNillableOwnerInvitationEmail sets the "owner_invitation_email" field if the given value is not nil.
+func (_u *GroupUpdate) SetNillableOwnerInvitationEmail(v *string) *GroupUpdate {
+	if v != nil {
+		_u.SetOwnerInvitationEmail(*v)
+	}
+	return _u
+}
+
+// ClearOwnerInvitationEmail clears the value of the "owner_invitation_email" field.
+func (_u *GroupUpdate) ClearOwnerInvitationEmail() *GroupUpdate {
+	_u.mutation.ClearOwnerInvitationEmail()
+	return _u
+}
+
+// SetOwnerInvitationToken sets the "owner_invitation_token" field.
+func (_u *GroupUpdate) SetOwnerInvitationToken(v string) *GroupUpdate {
+	_u.mutation.SetOwnerInvitationToken(v)
+	return _u
+}
+
+// SetNillableOwnerInvitationToken sets the "owner_invitation_token" field if the given value is not nil.
+func (_u *GroupUpdate) SetNillableOwnerInvitationToken(v *string) *GroupUpdate {
+	if v != nil {
+		_u.SetOwnerInvitationToken(*v)
+	}
+	return _u
+}
+
+// ClearOwnerInvitationToken clears the value of the "owner_invitation_token" field.
+func (_u *GroupUpdate) ClearOwnerInvitationToken() *GroupUpdate {
+	_u.mutation.ClearOwnerInvitationToken()
+	return _u
+}
+
+// SetOwnerInvitationHash sets the "owner_invitation_hash" field.
+func (_u *GroupUpdate) SetOwnerInvitationHash(v string) *GroupUpdate {
+	_u.mutation.SetOwnerInvitationHash(v)
+	return _u
+}
+
+// SetNillableOwnerInvitationHash sets the "owner_invitation_hash" field if the given value is not nil.
+func (_u *GroupUpdate) SetNillableOwnerInvitationHash(v *string) *GroupUpdate {
+	if v != nil {
+		_u.SetOwnerInvitationHash(*v)
+	}
+	return _u
+}
+
+// ClearOwnerInvitationHash clears the value of the "owner_invitation_hash" field.
+func (_u *GroupUpdate) ClearOwnerInvitationHash() *GroupUpdate {
+	_u.mutation.ClearOwnerInvitationHash()
+	return _u
+}
+
+// SetOwnerInvitationExpiresAt sets the "owner_invitation_expires_at" field.
+func (_u *GroupUpdate) SetOwnerInvitationExpiresAt(v time.Time) *GroupUpdate {
+	_u.mutation.SetOwnerInvitationExpiresAt(v)
+	return _u
+}
+
+// SetNillableOwnerInvitationExpiresAt sets the "owner_invitation_expires_at" field if the given value is not nil.
+func (_u *GroupUpdate) SetNillableOwnerInvitationExpiresAt(v *time.Time) *GroupUpdate {
+	if v != nil {
+		_u.SetOwnerInvitationExpiresAt(*v)
+	}
+	return _u
+}
+
+// ClearOwnerInvitationExpiresAt clears the value of the "owner_invitation_expires_at" field.
+func (_u *GroupUpdate) ClearOwnerInvitationExpiresAt() *GroupUpdate {
+	_u.mutation.ClearOwnerInvitationExpiresAt()
+	return _u
+}
+
+// SetOwnerConfirmedAt sets the "owner_confirmed_at" field.
+func (_u *GroupUpdate) SetOwnerConfirmedAt(v time.Time) *GroupUpdate {
+	_u.mutation.SetOwnerConfirmedAt(v)
+	return _u
+}
+
+// SetNillableOwnerConfirmedAt sets the "owner_confirmed_at" field if the given value is not nil.
+func (_u *GroupUpdate) SetNillableOwnerConfirmedAt(v *time.Time) *GroupUpdate {
+	if v != nil {
+		_u.SetOwnerConfirmedAt(*v)
+	}
+	return _u
+}
+
+// ClearOwnerConfirmedAt clears the value of the "owner_confirmed_at" field.
+func (_u *GroupUpdate) ClearOwnerConfirmedAt() *GroupUpdate {
+	_u.mutation.ClearOwnerConfirmedAt()
+	return _u
+}
+
+// SetSubscriptionRevision sets the "subscription_revision" field.
+func (_u *GroupUpdate) SetSubscriptionRevision(v int64) *GroupUpdate {
+	_u.mutation.ResetSubscriptionRevision()
+	_u.mutation.SetSubscriptionRevision(v)
+	return _u
+}
+
+// SetNillableSubscriptionRevision sets the "subscription_revision" field if the given value is not nil.
+func (_u *GroupUpdate) SetNillableSubscriptionRevision(v *int64) *GroupUpdate {
+	if v != nil {
+		_u.SetSubscriptionRevision(*v)
+	}
+	return _u
+}
+
+// AddSubscriptionRevision adds value to the "subscription_revision" field.
+func (_u *GroupUpdate) AddSubscriptionRevision(v int64) *GroupUpdate {
+	_u.mutation.AddSubscriptionRevision(v)
+	return _u
+}
+
+// SetSubscriptionActive sets the "subscription_active" field.
+func (_u *GroupUpdate) SetSubscriptionActive(v bool) *GroupUpdate {
+	_u.mutation.SetSubscriptionActive(v)
+	return _u
+}
+
+// SetNillableSubscriptionActive sets the "subscription_active" field if the given value is not nil.
+func (_u *GroupUpdate) SetNillableSubscriptionActive(v *bool) *GroupUpdate {
+	if v != nil {
+		_u.SetSubscriptionActive(*v)
+	}
+	return _u
+}
+
 // AddUserIDs adds the "users" edge to the User entity by IDs.
 func (_u *GroupUpdate) AddUserIDs(ids ...uuid.UUID) *GroupUpdate {
 	_u.mutation.AddUserIDs(ids...)
@@ -430,6 +605,57 @@ func (_u *GroupUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if value, ok := _u.mutation.Currency(); ok {
 		_spec.SetField(group.FieldCurrency, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.ProvisionOperation(); ok {
+		_spec.SetField(group.FieldProvisionOperation, field.TypeString, value)
+	}
+	if _u.mutation.ProvisionOperationCleared() {
+		_spec.ClearField(group.FieldProvisionOperation, field.TypeString)
+	}
+	if value, ok := _u.mutation.ProvisionFingerprint(); ok {
+		_spec.SetField(group.FieldProvisionFingerprint, field.TypeString, value)
+	}
+	if _u.mutation.ProvisionFingerprintCleared() {
+		_spec.ClearField(group.FieldProvisionFingerprint, field.TypeString)
+	}
+	if value, ok := _u.mutation.OwnerInvitationEmail(); ok {
+		_spec.SetField(group.FieldOwnerInvitationEmail, field.TypeString, value)
+	}
+	if _u.mutation.OwnerInvitationEmailCleared() {
+		_spec.ClearField(group.FieldOwnerInvitationEmail, field.TypeString)
+	}
+	if value, ok := _u.mutation.OwnerInvitationToken(); ok {
+		_spec.SetField(group.FieldOwnerInvitationToken, field.TypeString, value)
+	}
+	if _u.mutation.OwnerInvitationTokenCleared() {
+		_spec.ClearField(group.FieldOwnerInvitationToken, field.TypeString)
+	}
+	if value, ok := _u.mutation.OwnerInvitationHash(); ok {
+		_spec.SetField(group.FieldOwnerInvitationHash, field.TypeString, value)
+	}
+	if _u.mutation.OwnerInvitationHashCleared() {
+		_spec.ClearField(group.FieldOwnerInvitationHash, field.TypeString)
+	}
+	if value, ok := _u.mutation.OwnerInvitationExpiresAt(); ok {
+		_spec.SetField(group.FieldOwnerInvitationExpiresAt, field.TypeTime, value)
+	}
+	if _u.mutation.OwnerInvitationExpiresAtCleared() {
+		_spec.ClearField(group.FieldOwnerInvitationExpiresAt, field.TypeTime)
+	}
+	if value, ok := _u.mutation.OwnerConfirmedAt(); ok {
+		_spec.SetField(group.FieldOwnerConfirmedAt, field.TypeTime, value)
+	}
+	if _u.mutation.OwnerConfirmedAtCleared() {
+		_spec.ClearField(group.FieldOwnerConfirmedAt, field.TypeTime)
+	}
+	if value, ok := _u.mutation.SubscriptionRevision(); ok {
+		_spec.SetField(group.FieldSubscriptionRevision, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedSubscriptionRevision(); ok {
+		_spec.AddField(group.FieldSubscriptionRevision, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.SubscriptionActive(); ok {
+		_spec.SetField(group.FieldSubscriptionActive, field.TypeBool, value)
 	}
 	if _u.mutation.UsersCleared() {
 		edge := &sqlgraph.EdgeSpec{
@@ -857,6 +1083,181 @@ func (_u *GroupUpdateOne) SetNillableCurrency(v *string) *GroupUpdateOne {
 	return _u
 }
 
+// SetProvisionOperation sets the "provision_operation" field.
+func (_u *GroupUpdateOne) SetProvisionOperation(v string) *GroupUpdateOne {
+	_u.mutation.SetProvisionOperation(v)
+	return _u
+}
+
+// SetNillableProvisionOperation sets the "provision_operation" field if the given value is not nil.
+func (_u *GroupUpdateOne) SetNillableProvisionOperation(v *string) *GroupUpdateOne {
+	if v != nil {
+		_u.SetProvisionOperation(*v)
+	}
+	return _u
+}
+
+// ClearProvisionOperation clears the value of the "provision_operation" field.
+func (_u *GroupUpdateOne) ClearProvisionOperation() *GroupUpdateOne {
+	_u.mutation.ClearProvisionOperation()
+	return _u
+}
+
+// SetProvisionFingerprint sets the "provision_fingerprint" field.
+func (_u *GroupUpdateOne) SetProvisionFingerprint(v string) *GroupUpdateOne {
+	_u.mutation.SetProvisionFingerprint(v)
+	return _u
+}
+
+// SetNillableProvisionFingerprint sets the "provision_fingerprint" field if the given value is not nil.
+func (_u *GroupUpdateOne) SetNillableProvisionFingerprint(v *string) *GroupUpdateOne {
+	if v != nil {
+		_u.SetProvisionFingerprint(*v)
+	}
+	return _u
+}
+
+// ClearProvisionFingerprint clears the value of the "provision_fingerprint" field.
+func (_u *GroupUpdateOne) ClearProvisionFingerprint() *GroupUpdateOne {
+	_u.mutation.ClearProvisionFingerprint()
+	return _u
+}
+
+// SetOwnerInvitationEmail sets the "owner_invitation_email" field.
+func (_u *GroupUpdateOne) SetOwnerInvitationEmail(v string) *GroupUpdateOne {
+	_u.mutation.SetOwnerInvitationEmail(v)
+	return _u
+}
+
+// SetNillableOwnerInvitationEmail sets the "owner_invitation_email" field if the given value is not nil.
+func (_u *GroupUpdateOne) SetNillableOwnerInvitationEmail(v *string) *GroupUpdateOne {
+	if v != nil {
+		_u.SetOwnerInvitationEmail(*v)
+	}
+	return _u
+}
+
+// ClearOwnerInvitationEmail clears the value of the "owner_invitation_email" field.
+func (_u *GroupUpdateOne) ClearOwnerInvitationEmail() *GroupUpdateOne {
+	_u.mutation.ClearOwnerInvitationEmail()
+	return _u
+}
+
+// SetOwnerInvitationToken sets the "owner_invitation_token" field.
+func (_u *GroupUpdateOne) SetOwnerInvitationToken(v string) *GroupUpdateOne {
+	_u.mutation.SetOwnerInvitationToken(v)
+	return _u
+}
+
+// SetNillableOwnerInvitationToken sets the "owner_invitation_token" field if the given value is not nil.
+func (_u *GroupUpdateOne) SetNillableOwnerInvitationToken(v *string) *GroupUpdateOne {
+	if v != nil {
+		_u.SetOwnerInvitationToken(*v)
+	}
+	return _u
+}
+
+// ClearOwnerInvitationToken clears the value of the "owner_invitation_token" field.
+func (_u *GroupUpdateOne) ClearOwnerInvitationToken() *GroupUpdateOne {
+	_u.mutation.ClearOwnerInvitationToken()
+	return _u
+}
+
+// SetOwnerInvitationHash sets the "owner_invitation_hash" field.
+func (_u *GroupUpdateOne) SetOwnerInvitationHash(v string) *GroupUpdateOne {
+	_u.mutation.SetOwnerInvitationHash(v)
+	return _u
+}
+
+// SetNillableOwnerInvitationHash sets the "owner_invitation_hash" field if the given value is not nil.
+func (_u *GroupUpdateOne) SetNillableOwnerInvitationHash(v *string) *GroupUpdateOne {
+	if v != nil {
+		_u.SetOwnerInvitationHash(*v)
+	}
+	return _u
+}
+
+// ClearOwnerInvitationHash clears the value of the "owner_invitation_hash" field.
+func (_u *GroupUpdateOne) ClearOwnerInvitationHash() *GroupUpdateOne {
+	_u.mutation.ClearOwnerInvitationHash()
+	return _u
+}
+
+// SetOwnerInvitationExpiresAt sets the "owner_invitation_expires_at" field.
+func (_u *GroupUpdateOne) SetOwnerInvitationExpiresAt(v time.Time) *GroupUpdateOne {
+	_u.mutation.SetOwnerInvitationExpiresAt(v)
+	return _u
+}
+
+// SetNillableOwnerInvitationExpiresAt sets the "owner_invitation_expires_at" field if the given value is not nil.
+func (_u *GroupUpdateOne) SetNillableOwnerInvitationExpiresAt(v *time.Time) *GroupUpdateOne {
+	if v != nil {
+		_u.SetOwnerInvitationExpiresAt(*v)
+	}
+	return _u
+}
+
+// ClearOwnerInvitationExpiresAt clears the value of the "owner_invitation_expires_at" field.
+func (_u *GroupUpdateOne) ClearOwnerInvitationExpiresAt() *GroupUpdateOne {
+	_u.mutation.ClearOwnerInvitationExpiresAt()
+	return _u
+}
+
+// SetOwnerConfirmedAt sets the "owner_confirmed_at" field.
+func (_u *GroupUpdateOne) SetOwnerConfirmedAt(v time.Time) *GroupUpdateOne {
+	_u.mutation.SetOwnerConfirmedAt(v)
+	return _u
+}
+
+// SetNillableOwnerConfirmedAt sets the "owner_confirmed_at" field if the given value is not nil.
+func (_u *GroupUpdateOne) SetNillableOwnerConfirmedAt(v *time.Time) *GroupUpdateOne {
+	if v != nil {
+		_u.SetOwnerConfirmedAt(*v)
+	}
+	return _u
+}
+
+// ClearOwnerConfirmedAt clears the value of the "owner_confirmed_at" field.
+func (_u *GroupUpdateOne) ClearOwnerConfirmedAt() *GroupUpdateOne {
+	_u.mutation.ClearOwnerConfirmedAt()
+	return _u
+}
+
+// SetSubscriptionRevision sets the "subscription_revision" field.
+func (_u *GroupUpdateOne) SetSubscriptionRevision(v int64) *GroupUpdateOne {
+	_u.mutation.ResetSubscriptionRevision()
+	_u.mutation.SetSubscriptionRevision(v)
+	return _u
+}
+
+// SetNillableSubscriptionRevision sets the "subscription_revision" field if the given value is not nil.
+func (_u *GroupUpdateOne) SetNillableSubscriptionRevision(v *int64) *GroupUpdateOne {
+	if v != nil {
+		_u.SetSubscriptionRevision(*v)
+	}
+	return _u
+}
+
+// AddSubscriptionRevision adds value to the "subscription_revision" field.
+func (_u *GroupUpdateOne) AddSubscriptionRevision(v int64) *GroupUpdateOne {
+	_u.mutation.AddSubscriptionRevision(v)
+	return _u
+}
+
+// SetSubscriptionActive sets the "subscription_active" field.
+func (_u *GroupUpdateOne) SetSubscriptionActive(v bool) *GroupUpdateOne {
+	_u.mutation.SetSubscriptionActive(v)
+	return _u
+}
+
+// SetNillableSubscriptionActive sets the "subscription_active" field if the given value is not nil.
+func (_u *GroupUpdateOne) SetNillableSubscriptionActive(v *bool) *GroupUpdateOne {
+	if v != nil {
+		_u.SetSubscriptionActive(*v)
+	}
+	return _u
+}
+
 // AddUserIDs adds the "users" edge to the User entity by IDs.
 func (_u *GroupUpdateOne) AddUserIDs(ids ...uuid.UUID) *GroupUpdateOne {
 	_u.mutation.AddUserIDs(ids...)
@@ -1246,6 +1647,57 @@ func (_u *GroupUpdateOne) sqlSave(ctx context.Context) (_node *Group, err error)
 	}
 	if value, ok := _u.mutation.Currency(); ok {
 		_spec.SetField(group.FieldCurrency, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.ProvisionOperation(); ok {
+		_spec.SetField(group.FieldProvisionOperation, field.TypeString, value)
+	}
+	if _u.mutation.ProvisionOperationCleared() {
+		_spec.ClearField(group.FieldProvisionOperation, field.TypeString)
+	}
+	if value, ok := _u.mutation.ProvisionFingerprint(); ok {
+		_spec.SetField(group.FieldProvisionFingerprint, field.TypeString, value)
+	}
+	if _u.mutation.ProvisionFingerprintCleared() {
+		_spec.ClearField(group.FieldProvisionFingerprint, field.TypeString)
+	}
+	if value, ok := _u.mutation.OwnerInvitationEmail(); ok {
+		_spec.SetField(group.FieldOwnerInvitationEmail, field.TypeString, value)
+	}
+	if _u.mutation.OwnerInvitationEmailCleared() {
+		_spec.ClearField(group.FieldOwnerInvitationEmail, field.TypeString)
+	}
+	if value, ok := _u.mutation.OwnerInvitationToken(); ok {
+		_spec.SetField(group.FieldOwnerInvitationToken, field.TypeString, value)
+	}
+	if _u.mutation.OwnerInvitationTokenCleared() {
+		_spec.ClearField(group.FieldOwnerInvitationToken, field.TypeString)
+	}
+	if value, ok := _u.mutation.OwnerInvitationHash(); ok {
+		_spec.SetField(group.FieldOwnerInvitationHash, field.TypeString, value)
+	}
+	if _u.mutation.OwnerInvitationHashCleared() {
+		_spec.ClearField(group.FieldOwnerInvitationHash, field.TypeString)
+	}
+	if value, ok := _u.mutation.OwnerInvitationExpiresAt(); ok {
+		_spec.SetField(group.FieldOwnerInvitationExpiresAt, field.TypeTime, value)
+	}
+	if _u.mutation.OwnerInvitationExpiresAtCleared() {
+		_spec.ClearField(group.FieldOwnerInvitationExpiresAt, field.TypeTime)
+	}
+	if value, ok := _u.mutation.OwnerConfirmedAt(); ok {
+		_spec.SetField(group.FieldOwnerConfirmedAt, field.TypeTime, value)
+	}
+	if _u.mutation.OwnerConfirmedAtCleared() {
+		_spec.ClearField(group.FieldOwnerConfirmedAt, field.TypeTime)
+	}
+	if value, ok := _u.mutation.SubscriptionRevision(); ok {
+		_spec.SetField(group.FieldSubscriptionRevision, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedSubscriptionRevision(); ok {
+		_spec.AddField(group.FieldSubscriptionRevision, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.SubscriptionActive(); ok {
+		_spec.SetField(group.FieldSubscriptionActive, field.TypeBool, value)
 	}
 	if _u.mutation.UsersCleared() {
 		edge := &sqlgraph.EdgeSpec{

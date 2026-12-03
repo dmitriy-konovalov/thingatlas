@@ -1089,6 +1089,35 @@ paths:
       responses:
         "204":
           description: No Content
+  /v1/groups/owner-invitations/accept:
+    post:
+      security:
+        - Bearer: []
+      tags:
+        - Group
+      summary: Confirm a hosted collection owner invitation
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/v1.HostedOwnerInvitationRequest"
+        description: Owner invitation
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/v1.GroupAcceptInvitationResponse"
+        "403":
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties:
+                  type: string
   /v1/groups/statistics:
     get:
       security:
@@ -3848,6 +3877,12 @@ components:
           type: string
         name:
           type: string
+        subscriptionActivity:
+          type: string
+          enum:
+            - unconfirmed
+            - active
+            - inactive
         updatedAt:
           type: string
     repo.GroupInvitation:
@@ -4300,6 +4335,8 @@ components:
           type: boolean
         build:
           $ref: "#/components/schemas/v1.Build"
+        cloud:
+          type: boolean
         demo:
           type: boolean
         health:
@@ -4417,6 +4454,14 @@ components:
           type: integer
           maximum: 100
           minimum: 1
+    v1.HostedOwnerInvitationRequest:
+      type: object
+      required:
+        - token
+      properties:
+        token:
+          type: string
+          maxLength: 64
     v1.LoginForm:
       type: object
       properties:

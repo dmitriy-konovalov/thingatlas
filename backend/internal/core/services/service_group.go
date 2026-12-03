@@ -149,7 +149,7 @@ func (svc *GroupService) DeleteInvitation(ctx Context, id uuid.UUID) error {
 	return svc.repos.Groups.InvitationDelete(ctx.Context, ctx.GID, id)
 }
 
-func (svc *GroupService) AcceptInvitation(ctx Context, token string) (repo.Group, error) {
+func (svc *GroupService) AcceptInvitation(ctx Context, token string, hosted bool) (repo.Group, error) {
 	hashedToken := hasher.HashToken(token)
-	return svc.repos.Groups.InvitationAccept(ctx.Context, hashedToken, ctx.UID)
+	return svc.repos.Groups.InvitationAccept(ctx.Context, hashedToken, ctx.UID, hosted)
 }

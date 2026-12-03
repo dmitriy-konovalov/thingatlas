@@ -14,7 +14,7 @@
           <MdiHomeGroup class="size-5" />
         </template>
         <template v-else>
-          <span class="flex items-center truncate">
+          <span class="flex min-w-0 items-center gap-2 truncate">
             <span class="truncate">
               {{
                 selectedCollection && selectedCollection.name
@@ -22,6 +22,7 @@
                   : t("components.collection.selector.select_collection")
               }}
             </span>
+            <CollectionStatusBadge :status="selectedCollection?.subscriptionActivity" compact />
           </span>
 
           <ChevronsUpDown class="ml-2 size-4 shrink-0 opacity-50" />
@@ -34,6 +35,7 @@
       <Command :ignore-filter="true">
         <CommandGroup>
           <CommandItem
+            v-if="!isCloud"
             value="create-collection"
             @select="
               () => {
@@ -80,8 +82,8 @@
                 :class="cn('mr-2 h-4 w-4', selectedCollection?.id === collection.id ? 'opacity-100' : 'opacity-0')"
               />
               <div class="flex w-full items-center justify-between gap-2">
-                {{ collection.name }}
-                <div class="flex items-center gap-2"></div>
+                <span class="truncate">{{ collection.name }}</span>
+                <CollectionStatusBadge :status="collection.subscriptionActivity" compact />
               </div>
             </CommandItem>
           </CommandGroup>
@@ -104,10 +106,13 @@
   import { useI18n } from "vue-i18n";
   import { DialogID } from "@/components/ui/dialog-provider/utils";
   import { useDialog } from "~/components/ui/dialog-provider";
+  import CollectionStatusBadge from "~/components/Collection/StatusBadge.vue";
+  import { useAppStatus } from "~/composables/use-app-status";
 
   const { openDialog } = useDialog();
 
   const { t } = useI18n();
+  const { isCloud } = useAppStatus();
 
   const open = ref(false);
   const search = ref("");
