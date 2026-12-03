@@ -241,8 +241,9 @@
           </Button>
         </ButtonGroup>
 
-        <div v-if="!isCloud" id="collection-header-actions" class="ml-auto flex items-center gap-1">
+        <div id="collection-header-actions" class="ml-auto flex items-center gap-1">
           <Button
+            v-if="!isCloud"
             variant="outline"
             size="icon"
             class="size-8"

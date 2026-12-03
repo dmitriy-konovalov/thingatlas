@@ -3,7 +3,6 @@ package main
 import (
 	"crypto/sha256"
 	"crypto/subtle"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"html"
@@ -23,7 +22,6 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/core/services"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/validate"
-	"github.com/sysadminsmedia/homebox/backend/pkgs/hasher"
 	"github.com/sysadminsmedia/homebox/backend/pkgs/mailer"
 )
 
@@ -116,10 +114,8 @@ func (a *app) prepareHostedCollection(w http.ResponseWriter, r *http.Request) er
 		return validate.NewRequestError(errors.New("valid operationId, name, and ownerEmail are required"), http.StatusBadRequest)
 	}
 
-	fingerprint := sha256.Sum256([]byte(body.Name + "\x00" + body.OwnerEmail))
-	token := services.OwnerInvitationPrefix + hasher.GenerateTokenCtx(r.Context()).Raw
-	prepared, err := a.repos.Groups.PrepareHostedCollection(r.Context(), body.OperationID, body.Name, body.OwnerEmail, hex.EncodeToString(fingerprint[:]), token)
-	if errors.Is(err, repo.ErrProvisionConflict) {
+	prepared, err := a.services.Group.PrepareHostedCollection(services.NewContext(r.Context()), body.OperationID, body.Name, body.OwnerEmail)
+	if errors.Is(err, services.ErrProvisionConflict) {
 		return validate.NewRequestError(err, http.StatusConflict)
 	}
 	if err != nil {

@@ -3,7 +3,6 @@ package v1
 import (
 	"errors"
 	"net/http"
-	"strings"
 
 	"github.com/hay-kot/httpkit/errchain"
 	"github.com/sysadminsmedia/homebox/backend/internal/core/services"
@@ -30,11 +29,8 @@ type HostedOwnerInvitationRequest struct {
 //	@Security	Bearer
 func (ctrl *V1Controller) HandleHostedOwnerInvitation() errchain.HandlerFunc {
 	return adapters.Action(func(r *http.Request, body HostedOwnerInvitationRequest) (GroupAcceptInvitationResponse, error) {
-		if !strings.HasPrefix(body.Token, services.OwnerInvitationPrefix) {
-			return GroupAcceptInvitationResponse{}, hostedInvitationError(repo.ErrOwnerInvitation)
-		}
 		auth := services.NewContext(r.Context())
-		group, err := ctrl.repo.Groups.ConfirmHostedOwner(auth, body.Token, auth.UID, nil)
+		group, err := ctrl.svc.User.ConfirmHostedOwner(auth, body.Token)
 		if err != nil {
 			return GroupAcceptInvitationResponse{}, hostedInvitationError(err)
 		}

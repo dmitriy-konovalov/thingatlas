@@ -244,7 +244,8 @@ func (ctrl *V1Controller) HandleCacheWS() errchain.HandlerFunc {
 		auth := services.NewContext(s.Request.Context())
 		ctx, cancel := context.WithTimeout(auth.Context, 2*time.Second)
 		defer cancel()
-		return ctrl.repo.Groups.HostedMemberCanUseCollection(ctx, auth.UID, auth.GID)
+		auth.Context = ctx
+		return ctrl.svc.Group.CanReceiveHostedCollectionEvents(auth)
 	}
 
 	factory := func(e string) func(data any) {

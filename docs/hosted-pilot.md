@@ -53,8 +53,10 @@ HBOX_MAILER_FROM=invites@example.com
 Cloud mode disables self-service collection creation, unaided registration,
 bulk import, external search (including barcode lookup), OIDC, user API keys,
 and third-party user notifications. Existing user API keys are not accepted
-in this mode. Collection and account deletion are disabled until the hosted
-closure workflow is available.
+in this mode. Self-service collection deletion is disabled. Members who do not
+own collections can delete their accounts from their profile. Owners must have
+their collections closed first (`DELETE /api/v1/users/self` returns `409` while
+they still own a collection).
 
 ## Service API
 

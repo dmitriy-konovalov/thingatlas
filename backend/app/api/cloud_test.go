@@ -149,6 +149,16 @@ func TestCloudProvisioningThroughHTTP(t *testing.T) {
 	request("GET", "/api/v1/entities", token, "", http.StatusOK)
 	request("POST", memberPath, user.Raw, "", http.StatusOK)
 	request("POST", "/api/v1/users/register", "", memberRegistration, http.StatusNoContent)
+	request("DELETE", "/api/v1/users/self", token, "", http.StatusConflict)
+	memberLogin := request("POST", "/api/v1/users/login", "", `{"username":"member@example.test","password":"long-password"}`, http.StatusOK)
+	var memberAuth struct{ Token string }
+	require.NoError(t, json.Unmarshal(memberLogin.Body.Bytes(), &memberAuth))
+	memberSession := strings.TrimPrefix(memberAuth.Token, "Bearer ")
+	require.NotEmpty(t, memberSession)
+	request("GET", "/api/v1/entities", memberSession, "", http.StatusOK)
+	request("DELETE", "/api/v1/users/self", memberSession, "", http.StatusNoContent)
+	request("GET", "/api/v1/users/self", memberSession, "", http.StatusUnauthorized)
+	request("GET", "/api/v1/entities", token, "", http.StatusOK)
 
 	a.deliverOwnerInvitation = func(_, newToken string) error {
 		inviteToken = newToken

@@ -79,9 +79,14 @@
       toast.success(t("profile.toast.account_deleted"));
       auth.logout(api);
       navigateTo("/");
+      return;
     }
 
-    toast.error(t("profile.toast.failed_delete_account"));
+    const message =
+      isCloud.value && response?.status === 409
+        ? "profile.toast.close_collections_before_delete"
+        : "profile.toast.failed_delete_account";
+    toast.error(t(message));
   }
 
   const passwordChange = reactive({
@@ -505,12 +510,14 @@
         </div>
       </BaseCard>
 
-      <BaseCard v-if="!isCloud">
+      <BaseCard>
         <template #title>
           <BaseSectionHeader>
             <MdiDelete class="-mt-1 mr-2" />
             <span> {{ $t("profile.delete_account") }} </span>
-            <template #description> {{ $t("profile.delete_account_sub") }} </template>
+            <template #description>
+              {{ $t(isCloud ? "profile.delete_account_hosted_sub" : "profile.delete_account_sub") }}
+            </template>
           </BaseSectionHeader>
         </template>
         <div class="border-t-2 p-4 px-6">

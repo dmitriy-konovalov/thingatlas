@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/rs/zerolog/log"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/group"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/groupinvitationtoken"
@@ -18,7 +17,6 @@ import (
 )
 
 var (
-	ErrProvisionConflict     = errors.New("operation ID was already used with different collection details")
 	ErrActivityConflict      = errors.New("revision was already accepted with different activity")
 	ErrOwnerInvitation       = errors.New("owner invitation is invalid, expired, or addressed to another account")
 	ErrOwnerAccountExists    = errors.New("sign in to the account addressed by the invitation")
@@ -43,79 +41,70 @@ func subscriptionActivity(g *ent.Group) string {
 }
 
 type PreparedCollection struct {
-	ID              uuid.UUID
-	InvitationToken string
+	ID               uuid.UUID
+	InvitationToken  string
+	Fingerprint      string
+	InvitationExpiry *time.Time
 }
 
-func (r *GroupRepository) PrepareHostedCollection(ctx context.Context, operation, name, email, fingerprint, token string) (PreparedCollection, error) {
-	find := func() (*ent.Group, error) {
-		return r.db.Group.Query().Where(group.ProvisionOperationEQ(operation)).Only(ctx)
-	}
-	g, err := find()
-	if ent.IsNotFound(err) {
-		g, err = r.createHostedCollection(ctx, operation, name, email, fingerprint, token)
-		if ent.IsConstraintError(err) {
-			// A concurrent request may have committed the same operation.
-			g, err = find()
-		}
-	}
+type HostedCollectionCreate struct {
+	Operation, Name, Email, Fingerprint, Token string
+	ExpiresAt                                  time.Time
+}
+
+func (r *GroupRepository) FindHostedCollection(ctx context.Context, operation string) (PreparedCollection, error) {
+	g, err := r.db.Group.Query().Where(group.ProvisionOperationEQ(operation)).Only(ctx)
 	if err != nil {
 		return PreparedCollection{}, err
 	}
-	if g.ProvisionFingerprint != fingerprint {
-		return PreparedCollection{}, ErrProvisionConflict
-	}
-
-	now := time.Now()
-	if g.OwnerConfirmedAt == nil && g.OwnerInvitationExpiresAt != nil && !g.OwnerInvitationExpiresAt.After(now) {
-		// An operator may retry a preparation after the original link expires.
-		// Replace only the expired invitation, keeping the original collection.
-		err := r.db.Group.Update().
-			Where(group.ID(g.ID), group.OwnerConfirmedAtIsNil(), group.OwnerInvitationExpiresAtLTE(now)).
-			SetOwnerInvitationToken(token).
-			SetOwnerInvitationHash(invitationDigest(token)).
-			SetOwnerInvitationExpiresAt(now.Add(7 * 24 * time.Hour)).
-			Exec(ctx)
-		if err != nil {
-			return PreparedCollection{}, err
-		}
-		g, err = find()
-		if err != nil {
-			return PreparedCollection{}, err
-		}
-	}
-
-	return PreparedCollection{ID: g.ID, InvitationToken: g.OwnerInvitationToken}, nil
+	return PreparedCollection{
+		ID: g.ID, InvitationToken: g.OwnerInvitationToken,
+		Fingerprint: g.ProvisionFingerprint, InvitationExpiry: g.OwnerInvitationExpiresAt,
+	}, nil
 }
 
-func (r *GroupRepository) createHostedCollection(ctx context.Context, operation, name, email, fingerprint, token string) (*ent.Group, error) {
+func (r *GroupRepository) ReplaceExpiredOwnerInvitation(ctx context.Context, id uuid.UUID, token string, now, expiresAt time.Time) error {
+	return r.db.Group.Update().
+		Where(group.ID(id), group.OwnerConfirmedAtIsNil(), group.OwnerInvitationExpiresAtLTE(now)).
+		SetOwnerInvitationToken(token).
+		SetOwnerInvitationHash(invitationDigest(token)).
+		SetOwnerInvitationExpiresAt(expiresAt).
+		Exec(ctx)
+}
+
+func (r *GroupRepository) CreateHostedCollection(ctx context.Context, data HostedCollectionCreate) (PreparedCollection, error) {
 	tx, err := r.db.Tx(ctx)
 	if err != nil {
-		return nil, err
+		return PreparedCollection{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
 
 	g, err := tx.Group.Create().
-		SetName(name).
-		SetProvisionOperation(operation).
-		SetProvisionFingerprint(fingerprint).
-		SetOwnerInvitationEmail(email).
-		SetOwnerInvitationToken(token).
-		SetOwnerInvitationHash(invitationDigest(token)).
-		SetOwnerInvitationExpiresAt(time.Now().Add(7 * 24 * time.Hour)).
+		SetName(data.Name).
+		SetProvisionOperation(data.Operation).
+		SetProvisionFingerprint(data.Fingerprint).
+		SetOwnerInvitationEmail(data.Email).
+		SetOwnerInvitationToken(data.Token).
+		SetOwnerInvitationHash(invitationDigest(data.Token)).
+		SetOwnerInvitationExpiresAt(data.ExpiresAt).
 		Save(ctx)
 	if err != nil {
-		return nil, err
+		return PreparedCollection{}, err
 	}
 
 	types := EntityTypeRepository{db: tx.Client()}
 	for _, isLocation := range []bool{false, true} {
 		if _, err := types.GetDefault(ctx, g.ID, isLocation); err != nil {
-			return nil, err
+			return PreparedCollection{}, err
 		}
 	}
 
-	return g, tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return PreparedCollection{}, err
+	}
+	return PreparedCollection{
+		ID: g.ID, InvitationToken: data.Token, Fingerprint: data.Fingerprint, InvitationExpiry: g.OwnerInvitationExpiresAt,
+	}, nil
 }
 
 func (r *GroupRepository) MarkOwnerInvitationSent(ctx context.Context, id uuid.UUID, token string) error {
@@ -203,31 +192,35 @@ func (r *GroupRepository) RegisterHostedMember(ctx context.Context, token []byte
 	return tx.Commit()
 }
 
-func (r *GroupRepository) HostedMemberCanUseCollection(ctx context.Context, userID, groupID uuid.UUID) bool {
-	ok, err := r.db.Group.Query().Where(group.ID(groupID), hostedCollectionUsable(),
+func (r *GroupRepository) HostedMemberCanUseCollection(ctx context.Context, userID, groupID uuid.UUID) (bool, error) {
+	return r.db.Group.Query().Where(group.ID(groupID), hostedCollectionUsable(),
 		group.HasUserGroupsWith(usergroup.UserID(userID)),
 	).Exist(ctx)
-	if err != nil {
-		log.Warn().Err(err).Str("collection_id", groupID.String()).Msg("could not authorize hosted collection event")
-	}
-	return ok
 }
 
-// ConfirmHostedOwner consumes the invitation and creates the owner membership
-// in one transaction. For an existing user, check their current email in that
-// transaction rather than trusting an address supplied by the client.
-func (r *GroupRepository) ConfirmHostedOwner(ctx context.Context, token string, userID uuid.UUID, registration *UserCreate) (Group, error) {
+func (r *GroupRepository) HostedOwnerInvitationMatches(ctx context.Context, token, email string) (bool, error) {
+	return r.db.Group.Query().Where(validHostedOwnerInvitation(token, email)).Exist(ctx)
+}
+
+func validHostedOwnerInvitation(token, email string) predicate.Group {
+	return group.And(
+		group.OwnerInvitationHashEQ(invitationDigest(token)),
+		group.OwnerInvitationEmailEQ(email),
+		group.OwnerInvitationExpiresAtGT(time.Now()),
+		group.OwnerConfirmedAtIsNil(),
+	)
+}
+
+// ConfirmHostedOwner atomically claims the invitation for the expected recipient
+// and creates the owner membership.
+func (r *GroupRepository) ConfirmHostedOwner(ctx context.Context, token, email string, userID uuid.UUID, registration *UserCreate) (Group, error) {
 	tx, err := r.db.Tx(ctx)
 	if err != nil {
 		return Group{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	valid := group.And(
-		group.OwnerInvitationHashEQ(invitationDigest(token)),
-		group.OwnerInvitationExpiresAtGT(time.Now()),
-		group.OwnerConfirmedAtIsNil(),
-	)
+	valid := validHostedOwnerInvitation(token, email)
 	g, err := tx.Group.Query().Where(valid).Only(ctx)
 	if ent.IsNotFound(err) {
 		return Group{}, ErrOwnerInvitation
@@ -250,18 +243,8 @@ func (r *GroupRepository) ConfirmHostedOwner(ctx context.Context, token string, 
 	}
 
 	if registration != nil {
-		if normalizeEmail(registration.Email) != g.OwnerInvitationEmail {
-			return Group{}, ErrOwnerInvitation
-		}
-		exists, err := tx.User.Query().Where(user.EmailEqualFold(g.OwnerInvitationEmail)).Exist(ctx)
-		if err != nil {
-			return Group{}, err
-		}
-		if exists {
-			return Group{}, ErrOwnerAccountExists
-		}
 		usr, err := tx.User.Create().SetName(registration.Name).
-			SetEmail(g.OwnerInvitationEmail).SetNillablePassword(registration.Password).
+			SetEmail(email).SetNillablePassword(registration.Password).
 			SetDefaultGroupID(g.ID).Save(ctx)
 		if ent.IsConstraintError(err) {
 			return Group{}, ErrOwnerAccountExists
@@ -271,7 +254,8 @@ func (r *GroupRepository) ConfirmHostedOwner(ctx context.Context, token string, 
 		}
 		userID = usr.ID
 	} else {
-		matches, err := tx.User.Query().Where(user.ID(userID), user.EmailEqualFold(g.OwnerInvitationEmail)).Exist(ctx)
+		// Recheck the current email and serialize with hosted account deletion.
+		matches, err := lockAccount(ctx, tx, user.ID(userID), user.EmailEqualFold(email))
 		if err != nil {
 			return Group{}, err
 		}
