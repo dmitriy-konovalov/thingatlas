@@ -1,0 +1,15 @@
+# Run the hosted pilot on a shared instance with collection isolation
+
+Status: Accepted for the paid pilot
+
+ThingAtlas already supports membership and roles per collection. The closed pilot will reuse that model on one application instance with shared PostgreSQL, private shared file storage, and an internal job queue. Hosting is an explicit mode in the same codebase; self-host remains the default and requires no subscription service.
+
+The collection is both the isolation boundary and the unit of subscription. Its owner pays, invited members do not need a personal subscription, and a user may belong to multiple collections. Each collection's membership, role, and subscription activity are evaluated independently. A subscription is neither a user-wide entitlement nor a substitute for membership. The pilot has no separate customer account or payer role in ThingAtlas.
+
+## Rationale and consequences
+
+A shared deployment avoids operating a separate instance for every customer. Attaching the subscription to a user or a new customer account would add a second grouping model where the pilot already has a suitable boundary. In return, application-level enforcement must cover every enabled path: APIs and data relationships, search, private files, exports, jobs, and live events. An access change must take effect for already connected users without affecting their other collections.
+
+Separate databases, schemas, buckets, and database row-level security are not prerequisites for the pilot if the agreed isolation checks pass. The hosted mode keeps database search, private attachments and thumbnails, live events, and collection export. It disables user-facing bulk import, external search, user API keys, OIDC, and third-party user notifications on the server. These restrictions do not apply to self-host. The hosted deployment requires HTTPS at its external boundary and working email for invitations and account recovery.
+
+Shared resource contention is handled with uniform protective limits rather than pricing tiers: retain the roughly 10 MB upload request limit, cap attachments at 2 GiB per collection, and allow one unfinished export per collection. Start with one running export and up to ten waiting per instance. The shared queue settings may be tuned against the [pilot specification](https://github.com/dmitriy-konovalov/thingatlas/issues/9#issuecomment-7389377101), which defines the load profile and acceptance checks.

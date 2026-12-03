@@ -1,0 +1,41 @@
+# ThingAtlas
+
+ThingAtlas helps people keep track of their belongings and share an inventory with others.
+
+## Collections
+
+**Collection**:
+A shared inventory of belongings, with its own members and owner.
+_Avoid_: Account
+
+**User**:
+A person with a ThingAtlas login who can belong to multiple collections.
+
+**Collection membership**:
+A user's relationship to one collection. A membership identifies the user as the owner or as a regular member of that collection.
+
+**Collection owner**:
+The member responsible for a collection who can invite people and revoke their membership.
+
+**Collection isolation**:
+The rule that membership and access apply to one collection at a time. Permission in one collection does not give a user access to another collection's data or operations.
+
+## Hosted pilot
+
+**Collection subscription**:
+A paid arrangement for ordinary use of one hosted collection by its members. A subscription does not grant membership.
+
+**Payer**:
+The person responsible for payment for a collection subscription. In the pilot, the payer is the collection owner.
+
+**Subscription activity**:
+Whether a hosted collection's subscription is currently active or inactive. A paused or ended subscription is inactive; inactivity does not end membership or close the collection.
+
+**Confirmed subscription activity**:
+The last subscription activity that ThingAtlas has accepted for a hosted collection. A change requested by an operator is pending until ThingAtlas confirms it.
+
+**Collection closure**:
+A confirmed process that ends ordinary use of a hosted collection, gives its owner an opportunity to export it, and ends in deletion unless cancelled before the export window expires. Subscription inactivity alone does not start closure.
+
+**Collection export**:
+A portable copy of one collection's inventory and attachments. It is distinct from an instance backup, which is used to recover the service and its accounts after a failure.
