@@ -51,8 +51,9 @@ _(fill-in or delete this section)_
 
 ## Testing
 
-_(fill-in or delete this section)_
-
 <!--
-  Describe how you tested this change.
+  For each material acceptance criterion, name the test or manual check that verified it.
+  List the commands and results. For new regression tests, note that they failed with the
+  defect present and passed with the fix. Name any applicable checks not run and why.
+  For changes with no behavior to test, say what you reviewed instead.
 -->
