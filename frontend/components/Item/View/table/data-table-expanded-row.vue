@@ -1,7 +1,6 @@
 <script setup lang="ts">
   import { computed } from "vue";
   import type { EntitySummary } from "~/lib/api/types/data-contracts";
-  import { parentAsLocation } from "~/lib/utils";
   import TagChip from "@/components/Tag/Chip.vue";
   import Badge from "~/components/ui/badge/Badge.vue";
 
@@ -9,7 +8,7 @@
     item: EntitySummary;
   }>();
 
-  const location = computed(() => parentAsLocation(props.item));
+  const location = computed(() => props.item.location ?? null);
 
   const itemTags = computed(() => {
     return useTagStore().withAncestors(props.item.tags);

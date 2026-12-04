@@ -1,20 +1,9 @@
 import type { Updater } from "@tanstack/vue-table";
 import { type ClassValue, clsx } from "clsx";
 import { twMerge } from "tailwind-merge";
-import type { EntitySummary } from "~/lib/api/types/data-contracts";
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
-}
-
-/**
- * Resolves the location of an entity summary through its direct parent. List
- * summaries do not carry a resolved `location` field; when the parent is a
- * location it is the entity's location, and an item parent means the location
- * is inherited further up the tree and is not available here (#1688).
- */
-export function parentAsLocation(entity: EntitySummary | null | undefined): EntitySummary | null {
-  return entity?.parent?.entityType?.isLocation ? entity.parent : null;
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

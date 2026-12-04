@@ -454,33 +454,53 @@ func TestEntityLocation_DeletingLocationFallsBackToInheritance(t *testing.T) {
 	assert.Equal(t, parent.ID, survived.Parent.ID)
 }
 
-// List summaries carry their parent one level deep. The UI resolves an item's
-// location from that parent, so the parent's entity type must be eager-loaded,
-// the same way GetOne loads it.
-func TestEntityLocation_QueryByGroupLoadsParentEntityType(t *testing.T) {
+// List summaries must carry the same resolved location GetOne exposes:
+// the entity's own override, else its nearest location ancestor. The UI reads
+// this field directly, so a nested item must not report its item parent as its
+// location (#1688).
+func TestEntityLocation_QueryByGroupResolvesSummaryLocation(t *testing.T) {
 	ctx := context.Background()
-	f := newLocationFixture(t, "loc-query-parent-type")
+	f := newLocationFixture(t, "loc-query-summary-location")
 
-	created, err := tRepos.Entities.Create(ctx, f.gid, EntityCreate{
-		Name: "Widget", EntityTypeID: f.itemType, ParentID: f.attic.ID,
+	direct, err := tRepos.Entities.Create(ctx, f.gid, EntityCreate{
+		Name: "Direct", EntityTypeID: f.itemType, ParentID: f.attic.ID,
 	})
 	require.NoError(t, err)
 
-	res, err := tRepos.Entities.QueryByGroup(ctx, f.gid, EntityQuery{
-		ParentIDs: []uuid.UUID{f.attic.ID},
-		Page:      -1,
+	nested, err := tRepos.Entities.Create(ctx, f.gid, EntityCreate{
+		Name: "Nested", EntityTypeID: f.itemType, ParentID: direct.ID,
 	})
 	require.NoError(t, err)
 
-	var found *EntitySummary
-	for i := range res.Items {
-		if res.Items[i].ID == created.ID {
-			found = &res.Items[i]
-			break
+	overridden, err := tRepos.Entities.Create(ctx, f.gid, EntityCreate{
+		Name: "Overridden", EntityTypeID: f.itemType, ParentID: direct.ID, LocationID: f.basement.ID,
+	})
+	require.NoError(t, err)
+
+	res, err := tRepos.Entities.QueryByGroup(ctx, f.gid, EntityQuery{Page: -1})
+	require.NoError(t, err)
+
+	find := func(id uuid.UUID) *EntitySummary {
+		for i := range res.Items {
+			if res.Items[i].ID == id {
+				return &res.Items[i]
+			}
 		}
+		return nil
 	}
-	require.NotNil(t, found)
-	require.NotNil(t, found.Parent)
-	require.NotNil(t, found.Parent.EntityType)
-	assert.True(t, found.Parent.EntityType.IsLocation, "parent entity type must be loaded from the list query")
+
+	directSummary := find(direct.ID)
+	require.NotNil(t, directSummary)
+	require.NotNil(t, directSummary.Location)
+	assert.Equal(t, f.attic.ID, directSummary.Location.ID)
+
+	nestedSummary := find(nested.ID)
+	require.NotNil(t, nestedSummary)
+	require.NotNil(t, nestedSummary.Location)
+	assert.Equal(t, f.attic.ID, nestedSummary.Location.ID, "a nested item inherits its ancestor's location")
+
+	overriddenSummary := find(overridden.ID)
+	require.NotNil(t, overriddenSummary)
+	require.NotNil(t, overriddenSummary.Location)
+	assert.Equal(t, f.basement.ID, overriddenSummary.Location.ID, "an explicit location wins over the ancestor")
 }

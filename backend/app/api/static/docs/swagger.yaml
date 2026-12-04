@@ -1360,6 +1360,14 @@ definitions:
       itemCount:
         description: Container-specific (populated when querying locations)
         type: number
+      location:
+        allOf:
+        - $ref: '#/definitions/repo.EntitySummary'
+        description: |-
+          Location is resolved: this entity's own location, else the nearest
+          location ancestor. Read-only — write via LocationID.
+        x-nullable: true
+        x-omitempty: true
       name:
         type: string
       parent:

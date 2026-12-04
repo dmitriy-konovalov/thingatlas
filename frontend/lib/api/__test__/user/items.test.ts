@@ -192,7 +192,7 @@ describe("user should be able to create an item and add an attachment", () => {
         parentId: lastLocationId,
         name: locations[i]!,
         description: "",
-        entityTypeId: location.entityType?.id ?? "",
+        entityTypeId: location.entityType!.id,
         quantity: 1,
         tagIds: [],
       });

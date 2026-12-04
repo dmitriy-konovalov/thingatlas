@@ -4,7 +4,6 @@
   import { useDialog } from "@/components/ui/dialog-provider";
   import { DialogID } from "~/components/ui/dialog-provider/utils";
   import type { EntityPatch, EntitySummary, TagOut } from "~/lib/api/types/data-contracts";
-  import { parentAsLocation } from "~/lib/utils";
   import LocationSelector from "~/components/Location/Selector.vue";
   import MdiLoading from "~icons/mdi/loading";
   import { toast } from "~/components/ui/sonner";
@@ -60,12 +59,10 @@
       enabled.removeTags = params.removeTags ?? false;
 
       if (params.changeLocation && params.items.length > 0) {
-        // Prefill the location shared by every selected entity, when the
-        // summary's direct parent is that location (#1688 nests items under
-        // other items, so their location is not part of the summary).
-        const firstItem = params.items[0]!;
-        const firstLocation = parentAsLocation(firstItem);
-        if (firstLocation && params.items.every(item => parentAsLocation(item)?.id === firstLocation.id)) {
+        // Prefill the location shared by every selected entity. Summaries carry
+        // the same resolved location as GetOne (#1688).
+        const firstLocation = params.items[0]!.location;
+        if (firstLocation && params.items.every(item => item.location?.id === firstLocation.id)) {
           newLocation.value = firstLocation;
         }
       }

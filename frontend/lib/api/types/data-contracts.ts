@@ -870,6 +870,11 @@ export interface EntitySummary {
   insured: boolean;
   /** Container-specific (populated when querying locations) */
   itemCount: number;
+  /**
+   * Location is resolved: this entity's own location, else the nearest
+   * location ancestor. Read-only — write via LocationID.
+   */
+  location?: EntitySummary | null;
   name: string;
   /** Edges */
   parent?: EntitySummary | null;
