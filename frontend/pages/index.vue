@@ -204,6 +204,11 @@
       ownerToken.value = "";
       clearStoredOwnerInvitationToken();
       clearOwnerInvitationHash();
+    } else if (groupToken.value) {
+      // Registration consumed the member invitation too. Remove it from the
+      // URL so signing in does not replay a used token.
+      const { token: _consumed, ...cleanQuery } = route.query;
+      await router.replace({ query: cleanQuery });
     }
 
     toast.success(t("index.toast.user_registered"));

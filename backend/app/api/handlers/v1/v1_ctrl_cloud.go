@@ -44,7 +44,10 @@ func hostedInvitationError(err error) error {
 		return validate.NewRequestError(err, http.StatusForbidden)
 	case errors.Is(err, repo.ErrOwnerAccountExists), errors.Is(err, repo.ErrMemberAccountExists):
 		return validate.NewRequestError(err, http.StatusConflict)
-	case ent.IsNotFound(err), errors.Is(err, repo.ErrCollectionUnavailable):
+	case errors.Is(err, repo.ErrInvitationAlreadyMember):
+		return validate.NewRequestError(err, http.StatusBadRequest)
+	case ent.IsNotFound(err), errors.Is(err, repo.ErrCollectionUnavailable),
+		errors.Is(err, repo.ErrInvitationExpired), errors.Is(err, repo.ErrInvitationUsedUp):
 		return validate.NewRequestError(errors.New("member invitation is not available"), http.StatusForbidden)
 	case errors.Is(err, services.ErrorPasswordTooShort), errors.Is(err, services.ErrHostedRegistrationName):
 		return validate.NewRequestError(err, http.StatusBadRequest)

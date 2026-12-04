@@ -166,6 +166,7 @@ func TestCloudAdditionalCollectionsAndMemberInvitations(t *testing.T) {
 	const existingEmail = "auth-test@example.com"
 
 	var first, second uuid.UUID
+	var outsider string
 	f.t.Run("an existing account owns additional collections independently", func(t *testing.T) {
 		first = f.prepare("membership-first", "Shared household", existingEmail)
 		ownerToken := f.invitation[existingEmail]
@@ -214,6 +215,13 @@ func TestCloudAdditionalCollectionsAndMemberInvitations(t *testing.T) {
 		ownerInvite := f.invite(second, f.existing, time.Now().Add(48*time.Hour))
 		f.request("DELETE", "/api/v1/groups/invitations/"+ownerInvite.ID.String(), member, second, "", http.StatusForbidden)
 		f.request("DELETE", "/api/v1/groups/members/"+f.userID(f.existing).String(), member, second, "", http.StatusForbidden)
+
+		// An existing account that is signed in but does not belong to the
+		// second collection, for the inactive acceptance check below.
+		outsiderInvite := f.invite(first, f.existing, time.Now().Add(24*time.Hour))
+		f.register("Outsider", "outsider@example.test", password, outsiderInvite.Token, http.StatusNoContent)
+		outsider = f.login("outsider@example.test", password)
+		f.request("GET", "/api/v1/entities", outsider, first, "", http.StatusOK)
 	})
 
 	var pending membershipInvitation
@@ -227,7 +235,9 @@ func TestCloudAdditionalCollectionsAndMemberInvitations(t *testing.T) {
 
 		f.request("POST", "/api/v1/groups/invitations", f.existing, second, `{"uses":1}`, http.StatusForbidden)
 		f.register("Blocked", "blocked@example.test", password, unusable.Token, http.StatusForbidden)
-		f.request("POST", "/api/v1/groups/invitations/"+pending.Token, member, uuid.Nil, "", http.StatusForbidden)
+		// A signed-in non-member is refused only because the collection is
+		// inactive, not because it is already a member.
+		f.request("POST", "/api/v1/groups/invitations/"+pending.Token, outsider, uuid.Nil, "", http.StatusForbidden)
 
 		// The owner keeps access to management and can revoke while inactive.
 		invitations := f.invitations(second, f.existing)
@@ -261,9 +271,10 @@ func TestCloudAdditionalCollectionsAndMemberInvitations(t *testing.T) {
 		require.True(t, renewed.ExpiresAt.Equal(pending.ExpiresAt),
 			"inactivity must not change the original invitation expiry")
 
-		// The non-revoked invitation can be used after reactivation.
-		f.register("Pending", "pending@example.test", password, pending.Token, http.StatusNoContent)
-		f.request("GET", "/api/v1/entities", f.login("pending@example.test", password), second, "", http.StatusOK)
+		// The non-revoked invitation can be used by the existing account after
+		// reactivation, proving the blocked attempt did not consume it.
+		f.request("POST", "/api/v1/groups/invitations/"+pending.Token, outsider, uuid.Nil, "", http.StatusOK)
+		f.request("GET", "/api/v1/entities", outsider, second, "", http.StatusOK)
 
 		// Revoked membership is not restored, but an explicit new invitation
 		// still works for the existing account.
