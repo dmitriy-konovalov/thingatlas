@@ -1,7 +1,7 @@
 # Domain docs
 
-ThingAtlas uses one domain context: `GLOSSARY.md` at the repository root and architecture decision records in `docs/adr/`.
+ThingAtlas uses one domain context: the [root glossary](../../GLOSSARY.md) and [architecture decision records](../adr/).
 
 - Before exploring, read the root glossary and the ADRs relevant to the area. If either is absent, continue.
-- Use the glossary's terms in issues, proposals and tests. Bring gaps to `domain-modeling` when the corresponding term or decision is settled.
+- Use the glossary's terms in issues, proposals and tests. When a term or decision is settled, record it in the glossary or the relevant ADR.
 - If a proposal conflicts with an ADR, name the ADR and explain why the decision should be reopened.

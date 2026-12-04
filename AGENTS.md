@@ -4,23 +4,16 @@ Use English for code identifiers and comments in source files.
 
 ## Agent workflow
 
-1. **One issue, one branch, one PR.** Start only after all blockers are closed. Claim an unassigned issue and verify the assignment; if someone else owns it, coordinate a handoff first. See [issue tracker operations](docs/agents/issue-tracker.md). For parallel work, use a separate branch and worktree per issue. Start from the agreed PR base; if local and remote refs differ, check which commits the issue depends on before choosing. Before publishing, review the commits and diff against the intended PR base.
-2. **Keep the change within scope.** Record unrelated findings in the issue that owns them or propose a follow-up; verify any tracker write by reading it back. If a requirement contradicts an ADR or leaves a public contract undecided, raise it in the issue before implementing that part. Explain local decisions that matter to reviewers in the PR.
-3. **Review against standards and requirements.** Before handing off a PR, review the diff first against the applicable [repository instructions](.github/instructions/), then against the issue or requested acceptance criteria. Fix gaps and scope creep. In the PR's **Testing** section, say how each material criterion was verified, which checks passed, and what was skipped and why.
-4. **Verify observable behavior.** Use existing test entry points for API and storage behavior and [Playwright E2E](frontend/test/e2e/) for behavior that requires a browser. When adding a regression test, confirm it fails with the defect present and passes with the fix. For collection isolation changes, check both allowed access and denial across collections. For schema migrations, verify SQLite and PostgreSQL; for API contract or Ent schema changes, run `task generate` instead of editing generated files. Use [`Taskfile.yml`](Taskfile.yml) and CI to find the applicable checks.
-5. **Record decisions where the next agent will read them.** Put architectural decisions in `docs/adr/`, domain terminology in `GLOSSARY.md`, coding rules in the applicable repository instructions, and requirement changes in the originating spec or issue. For research or design issues, record the decision before closing the issue and link to its location in the resolution. If nothing in the repo needs to change, say so in the resolution.
-6. **Hand off publication to a human.** Prepare the branch, verification results, and PR notes. Push only with explicit user authorization. A human opens the PR under the [contribution policy](CONTRIBUTING.md#ai-assisted-contributions) and merges it after review and passing required checks. For implementation issues, use `Closes #<number>` when the PR fully resolves the issue so it closes on merge.
+Apply the editing and verification rules to every change. Use issue setup for tracked work and changes intended for a PR. Read-only requests and direct local edits without a ticket or PR need no tracker setup.
 
-## Agent skills
+1. **Start the issue.** Follow [issue tracker operations](docs/agents/issue-tracker.md#starting-work): check blockers, confirm assignment, then set and verify the GitHub Projects status `In Progress` before starting. For changes intended for a PR, use one issue, one branch and one PR; use a separate worktree per issue for parallel work. Start from the agreed PR base; if local and remote refs differ, check which commits the issue depends on.
+2. **Read the rules before editing.** Read all [path-specific instructions](.github/instructions/) whose `applyTo` patterns cover the files you plan to change, even if your tool does not load them. For domain or architecture work, read the [glossary and ADR guidance](docs/agents/domain.md) before exploring. When editing the docs site, use the [documentation guide](docs/src/content/docs/en/contribute/documentation/index.mdx). Raise conflicts with an ADR or undecided public contracts in the originating issue or with the requester before implementing that part. Record unrelated findings in their own issue or propose a follow-up.
+3. **Verify observable behavior.** Use [`Taskfile.yml`](Taskfile.yml) and [PR CI](.github/workflows/pull-requests.yaml) to choose checks. Use existing API and storage test entry points, and [Playwright E2E](frontend/test/e2e/) for behavior that requires a browser. Add focused tests for new behavior and bug fixes; confirm a new regression test fails with the defect present and passes with the fix. For collection isolation changes, check both allowed access and denial across collections. For schema migrations, verify SQLite and PostgreSQL. For API contract or Ent schema changes, run `task generate` and include the resulting generated changes.
+4. **Review the diff.** For a PR, review commits and the diff against the intended base. Review first against the applicable instructions, then against the issue or requested acceptance criteria. Fix gaps and scope creep. Use the [PR template](.github/pull_request_template.md#testing) to account for each material criterion, commands and results, and skipped checks with reasons. Explain decisions that matter to reviewers.
+5. **Record decisions.** Put architecture decisions in `docs/adr/`, domain terminology in `GLOSSARY.md`, coding rules in the applicable instructions, and requirement changes in the originating spec or issue. For research or design issues, post the resolution with a link to the recorded decision before closing. If the decision requires no repository change, say so.
+6. **Hand off publication to a human.** Prepare the branch, verification results, and PR notes. Push only with explicit user authorization. Under the [contribution policy](CONTRIBUTING.md#ai-assisted-contributions), the human author verifies the change, writes the PR description, opens the PR, and merges it after review and required checks. Recommend `Closes #<number>` if merging fully resolves the issue.
 
-### Issue tracker
+## Tracker reference
 
-Issues are tracked in GitHub Issues for `dmitriy-konovalov/thingatlas`. For ticket operations, see `docs/agents/issue-tracker.md`.
-
-### Triage labels
-
-Triage uses the five default label names. For the role mapping, see `docs/agents/triage-labels.md`.
-
-### Domain docs
-
-ThingAtlas uses single-context domain docs. Before domain or architecture work, see `docs/agents/domain.md`.
+- For issue creation, assignment, dependencies, project status, and Wayfinding, see [issue tracker operations](docs/agents/issue-tracker.md).
+- When triaging an issue, use the [triage label mapping](docs/agents/triage-labels.md).
