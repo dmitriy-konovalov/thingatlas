@@ -41,6 +41,8 @@ const (
 	FieldSubscriptionRevision = "subscription_revision"
 	// FieldSubscriptionActive holds the string denoting the subscription_active field in the database.
 	FieldSubscriptionActive = "subscription_active"
+	// FieldAttachmentBytes holds the string denoting the attachment_bytes field in the database.
+	FieldAttachmentBytes = "attachment_bytes"
 	// EdgeUsers holds the string denoting the users edge name in mutations.
 	EdgeUsers = "users"
 	// EdgeEntityTypes holds the string denoting the entity_types edge name in mutations.
@@ -140,6 +142,7 @@ var Columns = []string{
 	FieldOwnerConfirmedAt,
 	FieldSubscriptionRevision,
 	FieldSubscriptionActive,
+	FieldAttachmentBytes,
 }
 
 var (
@@ -173,6 +176,8 @@ var (
 	DefaultSubscriptionRevision int64
 	// DefaultSubscriptionActive holds the default value on creation for the "subscription_active" field.
 	DefaultSubscriptionActive bool
+	// DefaultAttachmentBytes holds the default value on creation for the "attachment_bytes" field.
+	DefaultAttachmentBytes int64
 	// DefaultID holds the default value on creation for the "id" field.
 	DefaultID func() uuid.UUID
 )
@@ -248,6 +253,11 @@ func BySubscriptionRevision(opts ...sql.OrderTermOption) OrderOption {
 // BySubscriptionActive orders the results by the subscription_active field.
 func BySubscriptionActive(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldSubscriptionActive, opts...).ToFunc()
+}
+
+// ByAttachmentBytes orders the results by the attachment_bytes field.
+func ByAttachmentBytes(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldAttachmentBytes, opts...).ToFunc()
 }
 
 // ByUsersCount orders the results by users count.

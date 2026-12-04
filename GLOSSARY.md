@@ -40,5 +40,10 @@ A confirmed process that ends ordinary use of a hosted collection, gives its own
 **Collection export**:
 A portable copy of one collection's inventory and attachments. It is distinct from an instance backup, which is used to recover the service and its accounts after a failure.
 
+**Attachment storage ceiling**:
+The technical limit on stored attachment bytes for one hosted collection. Reaching it stops new uploads for that collection; it does not affect reads, deletes, exports, or other collections, and it is not a plan or payment quota.
+
+_See also_: [ADR 0005](docs/adr/0005-per-collection-attachment-ceiling.md).
+
 **Corresponding Source offer**:
 The free, public link from a hosted deployment to the source of the exact build it is running, including hosted integration code and build and installation material. Its availability does not depend on collection subscription activity.

@@ -100,6 +100,15 @@ func TestValidateCloudBuildRequiresExactRevision(t *testing.T) {
 	require.NoError(t, c.ValidateCloudBuild("HEAD"))
 }
 
+func TestAttachmentSizeLimitAppliesOnlyToHostedMode(t *testing.T) {
+	selfHosted := &Config{}
+	assert.Zero(t, selfHosted.AttachmentSizeLimit(), "self-hosted collections keep unlimited attachment storage")
+
+	hosted := &Config{Cloud: CloudConfig{Enabled: true}}
+	assert.Equal(t, HostedAttachmentCeilingBytes, hosted.AttachmentSizeLimit())
+	assert.Equal(t, HostedAttachmentCeilingBytes, int64(2<<30))
+}
+
 func TestValidateCloudRequiresSourceOffer(t *testing.T) {
 	c := cloudConfigForValidation()
 	require.NoError(t, c.ValidateCloud())

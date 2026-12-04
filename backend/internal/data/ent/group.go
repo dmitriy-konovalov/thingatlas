@@ -44,6 +44,8 @@ type Group struct {
 	SubscriptionRevision int64 `json:"-"`
 	// SubscriptionActive holds the value of the "subscription_active" field.
 	SubscriptionActive bool `json:"-"`
+	// AttachmentBytes holds the value of the "attachment_bytes" field.
+	AttachmentBytes int64 `json:"-"`
 	// Edges holds the relations/edges for other nodes in the graph.
 	// The values are being populated by the GroupQuery when eager-loading is set.
 	Edges        GroupEdges `json:"edges"`
@@ -163,7 +165,7 @@ func (*Group) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case group.FieldSubscriptionActive:
 			values[i] = new(sql.NullBool)
-		case group.FieldSubscriptionRevision:
+		case group.FieldSubscriptionRevision, group.FieldAttachmentBytes:
 			values[i] = new(sql.NullInt64)
 		case group.FieldName, group.FieldCurrency, group.FieldProvisionOperation, group.FieldProvisionFingerprint, group.FieldOwnerInvitationEmail, group.FieldOwnerInvitationToken, group.FieldOwnerInvitationHash:
 			values[i] = new(sql.NullString)
@@ -272,6 +274,12 @@ func (_m *Group) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field subscription_active", values[i])
 			} else if value.Valid {
 				_m.SubscriptionActive = value.Bool
+			}
+		case group.FieldAttachmentBytes:
+			if value, ok := values[i].(*sql.NullInt64); !ok {
+				return fmt.Errorf("unexpected type %T for field attachment_bytes", values[i])
+			} else if value.Valid {
+				_m.AttachmentBytes = value.Int64
 			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
@@ -394,6 +402,9 @@ func (_m *Group) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("subscription_active=")
 	builder.WriteString(fmt.Sprintf("%v", _m.SubscriptionActive))
+	builder.WriteString(", ")
+	builder.WriteString("attachment_bytes=")
+	builder.WriteString(fmt.Sprintf("%v", _m.AttachmentBytes))
 	builder.WriteByte(')')
 	return builder.String()
 }

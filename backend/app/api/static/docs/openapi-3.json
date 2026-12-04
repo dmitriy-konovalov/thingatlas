@@ -773,6 +773,16 @@
                                 }
                             }
                         }
+                    },
+                    "507": {
+                        "description": "Collection attachment storage is full",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/validate.ErrorResponse"
+                                }
+                            }
+                        }
                     }
                 }
             }

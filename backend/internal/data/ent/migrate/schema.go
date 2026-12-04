@@ -56,6 +56,7 @@ var (
 		{Name: "title", Type: field.TypeString, Default: ""},
 		{Name: "path", Type: field.TypeString, Default: ""},
 		{Name: "mime_type", Type: field.TypeString, Default: "application/octet-stream"},
+		{Name: "size_bytes", Type: field.TypeInt64, Default: 0},
 		{Name: "attachment_thumbnail", Type: field.TypeUUID, Unique: true, Nullable: true},
 		{Name: "entity_attachments", Type: field.TypeUUID, Nullable: true},
 	}
@@ -67,13 +68,13 @@ var (
 		ForeignKeys: []*schema.ForeignKey{
 			{
 				Symbol:     "attachments_attachments_thumbnail",
-				Columns:    []*schema.Column{AttachmentsColumns[8]},
+				Columns:    []*schema.Column{AttachmentsColumns[9]},
 				RefColumns: []*schema.Column{AttachmentsColumns[0]},
 				OnDelete:   schema.SetNull,
 			},
 			{
 				Symbol:     "attachments_entities_attachments",
-				Columns:    []*schema.Column{AttachmentsColumns[9]},
+				Columns:    []*schema.Column{AttachmentsColumns[10]},
 				RefColumns: []*schema.Column{EntitiesColumns[0]},
 				OnDelete:   schema.Cascade,
 			},
@@ -398,6 +399,7 @@ var (
 		{Name: "owner_confirmed_at", Type: field.TypeTime, Nullable: true},
 		{Name: "subscription_revision", Type: field.TypeInt64, Default: 0},
 		{Name: "subscription_active", Type: field.TypeBool, Default: false},
+		{Name: "attachment_bytes", Type: field.TypeInt64, Default: 0},
 	}
 	// GroupsTable holds the schema information for the "groups" table.
 	GroupsTable = &schema.Table{

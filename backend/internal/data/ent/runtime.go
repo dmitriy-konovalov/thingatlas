@@ -97,6 +97,10 @@ func init() {
 	attachmentDescMimeType := attachmentFields[4].Descriptor()
 	// attachment.DefaultMimeType holds the default value on creation for the mime_type field.
 	attachment.DefaultMimeType = attachmentDescMimeType.Default.(string)
+	// attachmentDescSizeBytes is the schema descriptor for size_bytes field.
+	attachmentDescSizeBytes := attachmentFields[5].Descriptor()
+	// attachment.DefaultSizeBytes holds the default value on creation for the size_bytes field.
+	attachment.DefaultSizeBytes = attachmentDescSizeBytes.Default.(int64)
 	// attachmentDescID is the schema descriptor for id field.
 	attachmentDescID := attachmentMixinFields0[0].Descriptor()
 	// attachment.DefaultID holds the default value on creation for the id field.
@@ -502,6 +506,10 @@ func init() {
 	groupDescSubscriptionActive := groupFields[10].Descriptor()
 	// group.DefaultSubscriptionActive holds the default value on creation for the subscription_active field.
 	group.DefaultSubscriptionActive = groupDescSubscriptionActive.Default.(bool)
+	// groupDescAttachmentBytes is the schema descriptor for attachment_bytes field.
+	groupDescAttachmentBytes := groupFields[11].Descriptor()
+	// group.DefaultAttachmentBytes holds the default value on creation for the attachment_bytes field.
+	group.DefaultAttachmentBytes = groupDescAttachmentBytes.Default.(int64)
 	// groupDescID is the schema descriptor for id field.
 	groupDescID := groupMixinFields0[0].Descriptor()
 	// group.DefaultID holds the default value on creation for the id field.

@@ -685,6 +685,7 @@
         "toast": {
             "asset_not_found": "Asset not found",
             "attachment_deleted": "Attachment deleted",
+            "attachment_storage_full": "This collection's attachment storage is full. Delete an attachment to free space.",
             "attachment_too_large": "Attachment is too large: it exceeds the server's upload size limit",
             "attachment_updated": "Attachment updated",
             "attachment_uploaded": "Attachment uploaded",

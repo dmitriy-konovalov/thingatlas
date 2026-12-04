@@ -51,6 +51,22 @@ func (c CloudConfig) MarshalJSON() ([]byte, error) {
 	return json.Marshal(a)
 }
 
+// HostedAttachmentCeilingBytes is the technical per-collection ceiling for
+// stored attachment blobs in hosted mode. It is a safety limit, not a plan or
+// payment quota: reaching it stops new uploads for that collection while
+// reads, deletes and exports keep working. Self-hosted collections do not
+// enforce it.
+const HostedAttachmentCeilingBytes int64 = 2 << 30 // 2 GiB
+
+// AttachmentSizeLimit returns the attachment ceiling to enforce for this
+// configuration, or 0 when no ceiling applies (self-host).
+func (c *Config) AttachmentSizeLimit() int64 {
+	if !c.Cloud.Enabled {
+		return 0
+	}
+	return HostedAttachmentCeilingBytes
+}
+
 const (
 	cloudServiceTokenMinLength = 32
 	// apiKeyPrefix is pkgs/hasher.APIKeyPrefix. It is duplicated here to keep

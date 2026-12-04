@@ -1545,10 +1545,12 @@ func (r *EntityRepository) Delete(ctx context.Context, id uuid.UUID) error {
 		attCtx, attSpan := entityTracer().Start(ctx, "repo.EntityRepository.Delete.attachments",
 			trace.WithAttributes(attribute.Int("attachments.count", len(e.Edges.Attachments))))
 		for _, att := range e.Edges.Attachments {
-			err := r.attachments.Delete(attCtx, gid, att.ID)
-			if err != nil {
+			if err := r.attachments.Delete(attCtx, gid, att.ID); err != nil {
 				recordSpanError(attSpan, err)
+				attSpan.End()
+				recordSpanError(span, err)
 				log.Err(err).Str("attachment_id", att.ID.String()).Msg("failed to delete attachment during entity deletion")
+				return err
 			}
 		}
 		attSpan.End()
@@ -1598,10 +1600,12 @@ func (r *EntityRepository) DeleteByGroup(ctx context.Context, gid, id uuid.UUID)
 		attCtx, attSpan := entityTracer().Start(ctx, "repo.EntityRepository.DeleteByGroup.attachments",
 			trace.WithAttributes(attribute.Int("attachments.count", len(e.Edges.Attachments))))
 		for _, att := range e.Edges.Attachments {
-			err := r.attachments.Delete(attCtx, gid, att.ID)
-			if err != nil {
+			if err := r.attachments.Delete(attCtx, gid, att.ID); err != nil {
 				recordSpanError(attSpan, err)
+				attSpan.End()
+				recordSpanError(span, err)
 				log.Err(err).Str("attachment_id", att.ID.String()).Msg("failed to delete attachment during entity deletion")
+				return err
 			}
 		}
 		attSpan.End()
@@ -1675,14 +1679,20 @@ func (r *EntityRepository) WipeInventory(ctx context.Context, gid uuid.UUID, wip
 	entityDeleted := 0
 	attachmentsDeleted := 0
 	for _, e := range entities {
+		attachmentsOK := true
 		for _, att := range e.Edges.Attachments {
-			err := r.attachments.Delete(entCtx, gid, att.ID)
-			if err != nil {
+			if err := r.attachments.Delete(entCtx, gid, att.ID); err != nil {
 				recordSpanError(entSpan, err)
 				log.Err(err).Str("attachment_id", att.ID.String()).Msg("failed to delete attachment during wipe inventory")
-				continue
+				attachmentsOK = false
+				break
 			}
 			attachmentsDeleted++
+		}
+		if !attachmentsOK {
+			// Leave the entity so a retry can finish deleting its attachments
+			// instead of the FK cascade dropping rows without releasing bytes.
+			continue
 		}
 
 		_, err = r.db.Entity.
@@ -2649,6 +2659,7 @@ func (r *EntityRepository) Duplicate(ctx context.Context, gid, id uuid.UUID, opt
 				SetTitle(originalAttachment.Title).
 				SetPath(originalAttachment.Path).
 				SetMimeType(originalAttachment.MimeType).
+				SetSizeBytes(originalAttachment.SizeBytes).
 				SetPrimary(originalAttachment.Primary).
 				Save(attCtx)
 			if err != nil {

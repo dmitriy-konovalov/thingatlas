@@ -356,6 +356,7 @@ func (r *GroupRepository) GroupDelete(ctx context.Context, id uuid.UUID) error {
 	// Keep attachment row operations on the same transaction.
 	attachments := *r.attachments
 	attachments.db = tx.Client()
+	attachments.inTx = true
 
 	// Delete all attachments (and their files) before deleting the entities.
 	for _, it := range itm {
