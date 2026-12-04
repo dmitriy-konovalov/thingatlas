@@ -12,7 +12,8 @@ on:
 jobs:
   lint:
     name: Lint
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 15
     steps:
       - name: Checkout
         uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8
@@ -37,7 +38,8 @@ jobs:
 
   integration-tests:
     name: Integration Tests
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 20
     services:
       postgres:
         image: postgres:17
@@ -88,7 +90,8 @@ jobs:
         matrix:
             database_version: [17,16,15]
     name: Integration Tests PGSQL ${{ matrix.database_version }}
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 20
     services:
       postgres:
         image: postgres:${{ matrix.database_version }}

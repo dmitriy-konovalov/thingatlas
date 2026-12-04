@@ -18,7 +18,7 @@ jobs:
         shardIndex: [1,2,3,4]
         shardTotal: [4]
     name: E2E Playwright Testing ${{ matrix.shardIndex }}/${{ matrix.shardTotal }}
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64]
     steps:
       - name: Checkout
         uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8
@@ -68,7 +68,8 @@ jobs:
     if: ${{ !cancelled() }}
     needs: [playwright-tests]
     name: Merge Playwright Reports
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8
       - uses: actions/setup-node@395ad3262231945c25e8478fd5baf05154b1d79f

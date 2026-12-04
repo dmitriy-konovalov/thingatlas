@@ -19,6 +19,11 @@ on:
       - '.github/workflows/partial-frontend.yaml'
       - '.github/workflows/e2e-partial.yaml'
       - '.github/workflows/pull-requests.yaml'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   backend-tests:
