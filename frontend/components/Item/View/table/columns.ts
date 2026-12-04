@@ -8,7 +8,7 @@ import type { EntitySummary } from "~/lib/api/types/data-contracts";
 
 import Currency from "~/components/global/Currency.vue";
 import DateTime from "~/components/global/DateTime.vue";
-import { cn } from "~/lib/utils";
+import { cn, parentAsLocation } from "~/lib/utils";
 
 /**
  * Create columns with i18n support.
@@ -155,7 +155,7 @@ export function makeColumns({
         ),
       cell: ({ row }) => {
         const item = row.original as EntitySummary;
-        const loc = (item.location || item.parent) as { id: string; name: string } | null;
+        const loc = parentAsLocation(item);
         if (loc) {
           return h("a", { href: `/location/${loc.id}`, class: "hover:underline text-sm" }, loc.name);
         }

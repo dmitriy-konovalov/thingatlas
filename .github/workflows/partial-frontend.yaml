@@ -33,9 +33,6 @@ jobs:
         working-directory: frontend
 
       - name: Run Typecheck
-        # Known debt on main: 172 TS errors, tracked in #22. Remove this once
-        # the typecheck is green so it blocks regressions again.
-        continue-on-error: true
         run: pnpm run typecheck
         working-directory: frontend
 

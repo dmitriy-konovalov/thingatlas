@@ -7,6 +7,7 @@
   import { Card, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
   import { Button } from "@/components/ui/button";
   import type { EntityTemplateSummary, EntityTemplateCreate } from "~/lib/api/types/data-contracts";
+  import { newTemplateField } from "~/lib/template-fields";
 
   const props = defineProps<{
     template: EntityTemplateSummary;
@@ -63,12 +64,7 @@
       includeWarrantyFields: fullTemplate.includeWarrantyFields,
       includePurchaseFields: fullTemplate.includePurchaseFields,
       includeSoldFields: fullTemplate.includeSoldFields,
-      fields: fullTemplate.fields.map(field => ({
-        id: NIL_UUID,
-        name: field.name,
-        type: field.type,
-        textValue: field.textValue,
-      })),
+      fields: fullTemplate.fields.map(field => newTemplateField({ ...field, id: NIL_UUID })),
     };
 
     const { data, error } = await api.templates.create(duplicateData);

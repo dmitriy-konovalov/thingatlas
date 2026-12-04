@@ -1,12 +1,15 @@
 <script setup lang="ts">
   import { computed } from "vue";
   import type { EntitySummary } from "~/lib/api/types/data-contracts";
+  import { parentAsLocation } from "~/lib/utils";
   import TagChip from "@/components/Tag/Chip.vue";
   import Badge from "~/components/ui/badge/Badge.vue";
 
   const props = defineProps<{
     item: EntitySummary;
   }>();
+
+  const location = computed(() => parentAsLocation(props.item));
 
   const itemTags = computed(() => {
     return useTagStore().withAncestors(props.item.tags);
@@ -34,8 +37,8 @@
     <div class="flex min-w-0 flex-1 flex-col gap-2">
       <h2 class="truncate text-xl font-bold">{{ item.name }}</h2>
       <Badge class="w-min text-nowrap bg-secondary text-secondary-foreground hover:bg-secondary/70 hover:underline">
-        <NuxtLink v-if="item.location" :to="`/location/${item.location.id}`">
-          {{ item.location.name }}
+        <NuxtLink v-if="location" :to="`/location/${location.id}`">
+          {{ location.name }}
         </NuxtLink>
       </Badge>
       <div class="flex flex-wrap gap-2">

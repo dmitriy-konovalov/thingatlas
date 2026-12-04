@@ -369,7 +369,7 @@
   const templateUserSelected = ref(false);
   const showTemplateDetails = ref(false);
   const form = reactive({
-    location: locations.value && locations.value.length > 0 ? locations.value[0] : ({} as EntityOut),
+    location: locations.value?.[0] ?? ({} as EntityOut),
     parentId: null,
     name: "",
     quantity: 1,

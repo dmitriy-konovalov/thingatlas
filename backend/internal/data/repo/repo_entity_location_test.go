@@ -453,3 +453,34 @@ func TestEntityLocation_DeletingLocationFallsBackToInheritance(t *testing.T) {
 	require.NotNil(t, survived.Parent)
 	assert.Equal(t, parent.ID, survived.Parent.ID)
 }
+
+// List summaries carry their parent one level deep. The UI resolves an item's
+// location from that parent, so the parent's entity type must be eager-loaded,
+// the same way GetOne loads it.
+func TestEntityLocation_QueryByGroupLoadsParentEntityType(t *testing.T) {
+	ctx := context.Background()
+	f := newLocationFixture(t, "loc-query-parent-type")
+
+	created, err := tRepos.Entities.Create(ctx, f.gid, EntityCreate{
+		Name: "Widget", EntityTypeID: f.itemType, ParentID: f.attic.ID,
+	})
+	require.NoError(t, err)
+
+	res, err := tRepos.Entities.QueryByGroup(ctx, f.gid, EntityQuery{
+		ParentIDs: []uuid.UUID{f.attic.ID},
+		Page:      -1,
+	})
+	require.NoError(t, err)
+
+	var found *EntitySummary
+	for i := range res.Items {
+		if res.Items[i].ID == created.ID {
+			found = &res.Items[i]
+			break
+		}
+	}
+	require.NotNil(t, found)
+	require.NotNil(t, found.Parent)
+	require.NotNil(t, found.Parent.EntityType)
+	assert.True(t, found.Parent.EntityType.IsLocation, "parent entity type must be loaded from the list query")
+}

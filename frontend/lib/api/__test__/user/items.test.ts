@@ -25,6 +25,8 @@ describe("user should be able to create an item and add an attachment", () => {
       name: `__test__.location.name_${increment}`,
       description: `__test__.location.description_${increment}`,
       entityTypeId: locationType!.id,
+      quantity: 1,
+      tagIds: [],
     });
     expect(response.status).toBe(201);
     increment++;
@@ -37,17 +39,26 @@ describe("user should be able to create an item and add an attachment", () => {
     return [data, cleanup];
   }
 
+  async function defaultItemTypeId(api: UserClient): Promise<string> {
+    const { response, data } = await api.entityTypes.getAll();
+    expect(response.status).toBe(200);
+    const itemType = data.find(t => !t.isLocation);
+    expect(itemType).toBeTruthy();
+    return itemType!.id;
+  }
+
   test("user should be able to create an item and add an attachment", async () => {
     const api = await sharedUserClient();
+    const itemTypeId = await defaultItemTypeId(api);
     const [location, cleanup] = await useLocation(api);
 
     const { response, data: item } = await api.items.create({
-      parentId: null,
+      parentId: location.id,
       name: "test-item",
       tagIds: [],
       description: "test-description",
       quantity: 2,
-      parentId: location.id,
+      entityTypeId: itemTypeId,
     });
     expect(response.status).toBe(201);
 
@@ -74,15 +85,16 @@ describe("user should be able to create an item and add an attachment", () => {
 
   test("user should be able to create and delete fields on an item", async () => {
     const api = await sharedUserClient();
+    const itemTypeId = await defaultItemTypeId(api);
     const [location, cleanup] = await useLocation(api);
 
     const { response, data: item } = await api.items.create({
-      parentId: null,
+      parentId: location.id,
       name: faker.vehicle.model(),
       tagIds: [],
       description: faker.lorem.paragraph(1),
       quantity: 2,
-      parentId: location.id,
+      entityTypeId: itemTypeId,
     });
     expect(response.status).toBe(201);
 
@@ -99,6 +111,7 @@ describe("user should be able to create an item and add an attachment", () => {
       parentId: item.parent?.id || null,
       tagIds: item.tags.map(l => l.id),
       fields,
+      entityTypeId: item.entityType?.id ?? itemTypeId,
     };
 
     const { response: updateResponse, data: item2 } = await api.items.update(item.id, itemUpdate as EntityUpdate);
@@ -129,14 +142,15 @@ describe("user should be able to create an item and add an attachment", () => {
 
   test("users should be able to create and few maintenance logs for an item", async () => {
     const api = await sharedUserClient();
+    const itemTypeId = await defaultItemTypeId(api);
     const [location, cleanup] = await useLocation(api);
     const { response, data: item } = await api.items.create({
-      parentId: null,
+      parentId: location.id,
       name: faker.vehicle.model(),
       tagIds: [],
       description: faker.lorem.paragraph(1),
       quantity: 2,
-      parentId: location.id,
+      entityTypeId: itemTypeId,
     });
     expect(response.status).toBe(201);
 
@@ -166,6 +180,7 @@ describe("user should be able to create an item and add an attachment", () => {
 
   test("full path of item should be retrievable", async () => {
     const api = await sharedUserClient();
+    const itemTypeId = await defaultItemTypeId(api);
     const [location, cleanup] = await useLocation(api);
 
     const locations = [location.name, faker.animal.dog(), faker.animal.cat(), faker.animal.cow(), faker.animal.bear()];
@@ -177,6 +192,9 @@ describe("user should be able to create an item and add an attachment", () => {
         parentId: lastLocationId,
         name: locations[i]!,
         description: "",
+        entityTypeId: location.entityType?.id ?? "",
+        quantity: 1,
+        tagIds: [],
       });
       expect(response.status).toBe(201);
 
@@ -189,6 +207,7 @@ describe("user should be able to create an item and add an attachment", () => {
       description: faker.lorem.paragraph(1),
       quantity: 2,
       parentId: lastLocationId,
+      entityTypeId: itemTypeId,
     });
     expect(response.status).toBe(201);
 
@@ -205,6 +224,7 @@ describe("user should be able to create an item and add an attachment", () => {
 
   test("child items sync their location to their parent", async () => {
     const api = await sharedUserClient();
+    const itemTypeId = await defaultItemTypeId(api);
     const [parentLocation, parentCleanup] = await useLocation(api);
     const [childsLocation, childsCleanup] = await useLocation(api);
 
@@ -214,6 +234,7 @@ describe("user should be able to create an item and add an attachment", () => {
       description: "test-description",
       quantity: 2,
       parentId: parentLocation.id,
+      entityTypeId: itemTypeId,
     });
     expect(parentResponse.status).toBe(201);
     expect(parent.id).toBeTruthy();
@@ -224,12 +245,14 @@ describe("user should be able to create an item and add an attachment", () => {
       description: "test-description",
       quantity: 2,
       parentId: childsLocation.id,
+      entityTypeId: itemTypeId,
     });
     expect(child1Response.status).toBe(201);
     const child1ItemUpdate = {
       ...child1Item,
       parentId: parent.id,
       tagIds: [],
+      entityTypeId: child1Item.entityType?.id ?? itemTypeId,
     };
     const { response: child1UpdatedResponse } = await api.items.update(child1Item.id, child1ItemUpdate as EntityUpdate);
     expect(child1UpdatedResponse.status).toBe(200);
@@ -240,12 +263,14 @@ describe("user should be able to create an item and add an attachment", () => {
       description: "test-description",
       quantity: 2,
       parentId: childsLocation.id,
+      entityTypeId: itemTypeId,
     });
     expect(child2Response.status).toBe(201);
     const child2ItemUpdate = {
       ...child2Item,
       parentId: parent.id,
       tagIds: [],
+      entityTypeId: child2Item.entityType?.id ?? itemTypeId,
     };
     const { response: child2UpdatedResponse } = await api.items.update(child2Item.id, child2ItemUpdate as EntityUpdate);
     expect(child2UpdatedResponse.status).toBe(200);
@@ -255,6 +280,7 @@ describe("user should be able to create an item and add an attachment", () => {
       parentId: parentLocation.id,
       tagIds: [],
       syncChildEntityLocations: true,
+      entityTypeId: parent.entityType?.id ?? itemTypeId,
     };
     const { response: updateResponse } = await api.items.update(parent.id, itemUpdate);
     expect(updateResponse.status).toBe(200);
