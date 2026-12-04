@@ -19,6 +19,8 @@ jobs:
         shardTotal: [4]
     name: E2E Playwright Testing ${{ matrix.shardIndex }}/${{ matrix.shardTotal }}
     runs-on: [self-hosted, Linux, X64]
+    env:
+      PLAYWRIGHT_SKIP_INSTALL_DEPS: "1"
     steps:
       - name: Checkout
         uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8
