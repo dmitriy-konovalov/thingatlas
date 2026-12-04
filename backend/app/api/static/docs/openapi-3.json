@@ -5509,6 +5509,16 @@
                         "description": "Container-specific (populated when querying locations)",
                         "type": "number"
                     },
+                    "location": {
+                        "description": "Location is resolved: this entity's own location, else the nearest\nlocation ancestor. Read-only — write via LocationID.",
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/repo.EntitySummary"
+                            }
+                        ],
+                        "x-omitempty": true,
+                        "nullable": true
+                    },
                     "name": {
                         "type": "string"
                     },

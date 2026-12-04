@@ -103,6 +103,10 @@
       toast.error(t("items.toast.failed_save_no_location"));
       return;
     }
+    if (!item.value.entityType) {
+      toast.error(t("items.toast.failed_save"));
+      return;
+    }
 
     saving.value = true;
     const isConvertingToLocation = item.value.entityType?.isLocation;
@@ -142,7 +146,7 @@
       // backend. The form/picker hold strings; sending the spread above is
       // sufficient.
       syncChildEntityLocations: item.value.syncChildEntityLocations,
-      entityTypeId: item.value.entityType!.id,
+      entityTypeId: item.value.entityType.id,
     };
 
     const { error } = await api.items.update(itemId.value, payload);
@@ -577,6 +581,10 @@
       toast.error(t("items.toast.failed_save_no_location"));
       return;
     }
+    if (!item.value.entityType) {
+      toast.error(t("items.toast.failed_save"));
+      return;
+    }
 
     const payload: EntityUpdate = {
       ...item.value,
@@ -585,6 +593,7 @@
       tagIds: item.value.tagIds,
       assetId: item.value.assetId,
       syncChildEntityLocations: item.value.syncChildEntityLocations,
+      entityTypeId: item.value.entityType.id,
     };
 
     const { error } = await api.items.update(itemId.value, payload);

@@ -59,12 +59,11 @@
       enabled.removeTags = params.removeTags ?? false;
 
       if (params.changeLocation && params.items.length > 0) {
-        // if all locations are the same then set the current location to said location
-        if (
-          params.items[0]!.location &&
-          params.items.every(item => item.location?.id === params.items[0]!.location?.id)
-        ) {
-          newLocation.value = params.items[0]!.location;
+        // Prefill the location shared by every selected entity. Summaries carry
+        // the same resolved location as GetOne (#1688).
+        const firstLocation = params.items[0]!.location;
+        if (firstLocation && params.items.every(item => item.location?.id === firstLocation.id)) {
+          newLocation.value = firstLocation;
         }
       }
 

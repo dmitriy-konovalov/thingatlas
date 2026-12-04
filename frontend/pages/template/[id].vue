@@ -20,7 +20,8 @@
   import LocationSelector from "~/components/Location/Selector.vue";
   import TagSelector from "~/components/Tag/Selector.vue";
   import { useTagStore } from "~/stores/tags";
-  import type { EntityOut } from "~~/lib/api/types/data-contracts";
+  import type { EntityOut, TemplateField } from "~~/lib/api/types/data-contracts";
+  import { newTemplateField } from "~/lib/template-fields";
 
   definePageMeta({
     middleware: ["auth"],
@@ -80,7 +81,7 @@
     includeWarrantyFields: false,
     includePurchaseFields: false,
     includeSoldFields: false,
-    fields: [] as Array<{ id: string; name: string; type: "text"; textValue: string }>,
+    fields: [] as TemplateField[],
   });
 
   function openUpdate() {
@@ -103,12 +104,17 @@
       includeWarrantyFields: template.value.includeWarrantyFields,
       includePurchaseFields: template.value.includePurchaseFields,
       includeSoldFields: template.value.includeSoldFields,
-      fields: template.value.fields.map(f => ({
-        id: f.id,
-        name: f.name,
-        type: "text" as const,
-        textValue: f.textValue,
-      })),
+      fields: template.value.fields.map(f =>
+        newTemplateField({
+          id: f.id,
+          name: f.name,
+          type: f.type,
+          textValue: f.textValue,
+          numberValue: f.numberValue,
+          booleanValue: f.booleanValue,
+          timeValue: f.timeValue,
+        })
+      ),
     });
     openDialog(DialogID.UpdateTemplate);
   }
@@ -134,8 +140,6 @@
     updating.value = false;
     refresh();
   }
-
-  const NIL_UUID = "00000000-0000-0000-0000-000000000000";
 </script>
 
 <template>
@@ -210,12 +214,7 @@
         <Separator class="my-2" />
         <div class="flex items-center justify-between">
           <h3 class="text-sm font-medium">{{ $t("components.template.form.custom_fields") }}</h3>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            @click="updateData.fields.push({ id: NIL_UUID, name: '', type: 'text', textValue: '' })"
-          >
+          <Button type="button" size="sm" variant="outline" @click="updateData.fields.push(newTemplateField())">
             <MdiPlus class="mr-1 size-4" />
             {{ $t("global.add") }}
           </Button>

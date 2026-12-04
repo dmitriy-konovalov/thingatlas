@@ -176,7 +176,10 @@ type (
 		PurchasePrice float64 `json:"purchasePrice"`
 
 		// Edges
-		Parent     *EntitySummary     `json:"parent,omitempty"     extensions:"x-nullable,x-omitempty"`
+		Parent *EntitySummary `json:"parent,omitempty" extensions:"x-nullable,x-omitempty"`
+		// Location is resolved: this entity's own location, else the nearest
+		// location ancestor. Read-only — write via LocationID.
+		Location   *EntitySummary     `json:"location,omitempty"   extensions:"x-nullable,x-omitempty"`
 		EntityType *EntityTypeSummary `json:"entityType,omitempty" extensions:"x-nullable,x-omitempty"`
 		Tags       []TagSummary       `json:"tags"`
 
@@ -192,9 +195,6 @@ type (
 
 	EntityOut struct {
 		Parent *EntitySummary `json:"parent,omitempty" extensions:"x-nullable,x-omitempty"`
-		// Location is resolved: this entity's own location, else the nearest
-		// location ancestor. Read-only — write via LocationID.
-		Location *EntitySummary `json:"location,omitempty" extensions:"x-nullable,x-omitempty"`
 		// LocationID is set only when this entity has its own location, nil when
 		// inherited. Same name as the EntityUpdate field so a GET/PUT round trip
 		// doesn't pin an inherited location or drop an explicit one.
@@ -958,7 +958,12 @@ func (r *EntityRepository) QueryByGroup(ctx context.Context, gid uuid.UUID, q En
 
 	qb = qb.
 		WithTag().
-		WithParent().
+		WithParent(func(eq *ent.EntityQuery) {
+			eq.WithEntityType()
+		}).
+		WithLocation(func(eq *ent.EntityQuery) {
+			eq.WithEntityType()
+		}).
 		WithEntityType().
 		WithGroup().
 		WithAttachments(func(aq *ent.AttachmentQuery) {
@@ -975,12 +980,25 @@ func (r *EntityRepository) QueryByGroup(ctx context.Context, gid uuid.UUID, q En
 	}
 
 	fetchCtx, fetchSpan := entityTracer().Start(ctx, "repo.EntityRepository.QueryByGroup.fetch")
-	entities, err := mapEntitiesSummaryErr(qb.All(fetchCtx))
+	es, err := qb.All(fetchCtx)
 	if err != nil {
 		recordSpanError(fetchSpan, err)
 		fetchSpan.End()
 		recordSpanError(span, err)
 		return PaginationResult[EntitySummary]{}, err
+	}
+
+	entities := make([]EntitySummary, len(es))
+	for i, e := range es {
+		entities[i] = mapEntitySummary(e)
+		loc, lErr := resolveEntityLocation(fetchCtx, r.db.Entity, e)
+		if lErr != nil {
+			recordSpanError(fetchSpan, lErr)
+			fetchSpan.End()
+			recordSpanError(span, lErr)
+			return PaginationResult[EntitySummary]{}, lErr
+		}
+		entities[i].Location = loc
 	}
 	fetchSpan.SetAttributes(attribute.Int("query.results.count", len(entities)))
 	fetchSpan.End()
