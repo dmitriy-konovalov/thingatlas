@@ -3200,6 +3200,16 @@
                                 }
                             }
                         }
+                    },
+                    "409": {
+                        "description": "Account already exists; sign in to accept the invitation",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        }
                     }
                 }
             }

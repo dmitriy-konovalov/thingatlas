@@ -6,6 +6,7 @@
   import MdiPlus from "~icons/mdi/plus";
   import MdiDelete from "~icons/mdi/delete";
   import { toast } from "@/components/ui/sonner";
+  import { isSubscriptionActivityBlocked } from "~/composables/use-collections";
   import { useUserApi } from "~/composables/use-api";
   import { useDialog } from "~/components/ui/dialog-provider";
   import { DialogID } from "@/components/ui/dialog-provider/utils";
@@ -28,10 +29,7 @@
   const confirm = useConfirm();
   const { selectedCollection } = useCollections();
   const localInvites = ref<Invitation[]>([]);
-  const createBlocked = computed(() => {
-    const activity = selectedCollection.value?.subscriptionActivity;
-    return activity === "inactive" || activity === "unconfirmed";
-  });
+  const createBlocked = computed(() => isSubscriptionActivityBlocked(selectedCollection.value?.subscriptionActivity));
   const baseUrl = `${window.location.protocol}//${window.location.host}`;
   const loading = ref(true);
   const invites = ref<Invitation[]>([]);

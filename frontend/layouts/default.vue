@@ -330,6 +330,7 @@
   import CollectionJoinModal from "~/components/Collection/JoinModal.vue";
   import CollectionInviteCreateModal from "~/components/Collection/InviteCreateModal.vue";
   import { useAppStatus } from "~/composables/use-app-status";
+  import { isSubscriptionActivityBlocked } from "~/composables/use-collections";
   import {
     clearOwnerInvitationHash,
     clearStoredOwnerInvitationToken,
@@ -357,9 +358,7 @@
   const { selectedCollection, load: loadCollections, set: setSelectedCollection, refreshStatuses } = useCollections();
 
   const blockedActivity = computed(() => selectedCollection.value?.subscriptionActivity ?? null);
-  const isCollectionBlocked = computed(
-    () => blockedActivity.value === "inactive" || blockedActivity.value === "unconfirmed"
-  );
+  const isCollectionBlocked = computed(() => isSubscriptionActivityBlocked(blockedActivity.value));
   const blockedTitleKey = computed(() =>
     blockedActivity.value === "inactive" ? "collection.status.inactive_title" : "collection.status.unconfirmed_title"
   );

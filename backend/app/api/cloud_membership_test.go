@@ -91,13 +91,7 @@ func (f *cloudMembershipFixture) login(email, password string) string {
 	f.t.Helper()
 	response := f.request("POST", "/api/v1/users/login", "", uuid.Nil,
 		fmt.Sprintf(`{"username":%q,"password":%q}`, email, password), http.StatusOK)
-	var session struct {
-		Token string `json:"token"`
-	}
-	require.NoError(f.t, json.Unmarshal(response.Body.Bytes(), &session))
-	token := strings.TrimPrefix(session.Token, "Bearer ")
-	require.NotEmpty(f.t, token)
-	return token
+	return readSessionToken(f.t, response)
 }
 
 func (f *cloudMembershipFixture) register(name, email, password, token string, status int) {

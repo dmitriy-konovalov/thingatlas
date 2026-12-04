@@ -10,6 +10,15 @@ export type CollectionSummary = {
   subscriptionActivity?: SubscriptionActivity;
 };
 
+/**
+ * A hosted collection blocks ordinary access until its first activity is
+ * confirmed, and again while the subscription is inactive. Self-hosted
+ * collections report no activity and are never blocked.
+ */
+export function isSubscriptionActivityBlocked(activity?: SubscriptionActivity | null): boolean {
+  return activity === "inactive" || activity === "unconfirmed";
+}
+
 const collections = ref<CollectionSummary[]>([]);
 const selectedId = ref<string | null>(null);
 const refreshing = ref(false);

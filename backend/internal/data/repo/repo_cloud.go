@@ -146,6 +146,22 @@ func (r *GroupRepository) HostedCollectionUsable(ctx context.Context, id uuid.UU
 	return r.db.Group.Query().Where(group.ID(id), hostedCollectionUsable()).Exist(ctx)
 }
 
+// InvitationCreationAllowed reports whether the collection may issue new member
+// invitations. Self-hosted collections are unrestricted. A hosted collection
+// must have a confirmed owner and confirmed active subscription activity, so an
+// inactive collection can still revoke existing invitations or membership but
+// cannot create new ones.
+func (r *GroupRepository) InvitationCreationAllowed(ctx context.Context, id uuid.UUID) (bool, error) {
+	hosted, err := r.db.Group.Query().Where(group.ID(id), group.ProvisionOperationNotNil()).Exist(ctx)
+	if err != nil {
+		return false, err
+	}
+	if !hosted {
+		return true, nil
+	}
+	return r.HostedCollectionUsable(ctx, id)
+}
+
 func hostedCollectionUsable() predicate.Group {
 	return group.And(
 		group.ProvisionOperationNotNil(), group.OwnerConfirmedAtNotNil(),

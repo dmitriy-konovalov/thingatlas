@@ -431,7 +431,7 @@
                       {{ $t("index.dont_join_group") }}
                     </button>
                     <p class="mt-1 text-xs text-muted-foreground">
-                      {{ $t("index.owner_invitation_existing_account") }}
+                      {{ $t("index.existing_account") }}
                       <button type="button" class="underline" @click="toggleLogin()">
                         {{ $t("index.login") }}
                       </button>
