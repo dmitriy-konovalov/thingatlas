@@ -1,6 +1,6 @@
 # Issue tracker: GitHub
 
-Track work requests and specs in issues in `dmitriy-konovalov/thingatlas`; PRs carry changes for review. Pass `--repo dmitriy-konovalov/thingatlas` to `gh issue` commands and use explicit `repos/dmitriy-konovalov/thingatlas/...` paths with `gh api`. For GitHub Projects commands, use the owner and number of the board agreed for the issue.
+Track work requests and specs in issues in `dmitriy-konovalov/thingatlas`; PRs carry changes for review. Pass `--repo dmitriy-konovalov/thingatlas` to `gh issue` commands and use explicit `repos/dmitriy-konovalov/thingatlas/...` paths with `gh api`.
 
 ## Ticket operations
 
@@ -10,23 +10,24 @@ Track work requests and specs in issues in `dmitriy-konovalov/thingatlas`; PRs c
 - **List:** `gh issue list` with the relevant `--label` and `--state` filters.
 - **Sub-issues:** `gh issue create --parent <parent> ...` or `gh issue edit <parent> --add-sub-issue <child>`. If unavailable, put `Part of #<parent>` at the top of the child body.
 - **Dependencies:** `gh issue edit <child> --add-blocked-by <blocker>`. If native dependencies are unavailable, record `Blocked by: #<n>` in the issue body.
-- **Verify writes:** Re-fetch the issue, project item, or PR after a write and check the field, comment, or link you intended to change.
+- **Verify writes:** Re-fetch the issue or PR after a write and check the field, comment, or link you intended to change.
 - **Triage:** use `gh issue comment` and `gh issue edit --add-label` or `--remove-label`. Post the resolution before `gh issue close`.
 
 ## Starting work
 
 1. **Check eligibility.** Confirm the issue is open. Check both `blockedBy` and `Blocked by: #<n>` references in the body. Every blocker must be closed.
 2. **Confirm assignment.** If unassigned, run `gh issue edit <n> --add-assignee @me` and re-fetch `assignees`. If another person owns the issue or also claimed it, agree on a handoff before proceeding.
-3. **Set `In Progress`.** After confirming assignment, set the issue's `Status` field on the agreed GitHub Projects board. Re-open the issue's **Projects** section or query the board again and verify the new value before starting work.
+3. **Set `In progress`.** After confirming assignment, set the [status of the issue itself](https://docs.github.com/en/issues/tracking-your-work-with-issues/learning-about-issues/about-issue-statuses). Verify the new status before starting work. No project or board is required.
 
-   Locate the board in the issue's **Projects** section or with `gh issue view ISSUE_NUMBER --repo dmitriy-konovalov/thingatlas --json url,projectItems`. If the issue is missing from the agreed board, add it there first. With Projects write access and a recent `gh`, substitute the board number, its owner, and the issue URL:
+   `gh issue edit` has no status flag in `gh` 2.104.0. Use [`gh api` to update the issue](https://docs.github.com/en/rest/issues/issues#update-an-issue), then read it back. Replace `ISSUE_NUMBER` with the issue number:
 
    ```bash
-   gh project item-edit PROJECT_NUMBER --owner PROJECT_OWNER --url ISSUE_URL \
-     --field Status --value "In Progress"
+   gh api --method PATCH repos/dmitriy-konovalov/thingatlas/issues/ISSUE_NUMBER \
+     -f status='In progress'
+   gh api repos/dmitriy-konovalov/thingatlas/issues/ISSUE_NUMBER --jq '.status.name'
    ```
 
-   If the CLI lacks Projects access, use the GitHub UI. If the board is unclear or you cannot set and verify `In Progress`, ask the requester or maintainer to resolve it. A triage label is not a Projects status.
+   In the GitHub UI, use the status dropdown below the issue title. If you cannot set and verify `In progress`, ask the requester or maintainer to resolve it.
 
 ## Wayfinding
 

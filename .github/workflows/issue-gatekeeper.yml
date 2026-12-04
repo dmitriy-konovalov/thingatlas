@@ -11,7 +11,7 @@ jobs:
   check-permissions:
     runs-on: ubuntu-latest
     steps:
-      - name: Verify Internal Template Use
+      - name: Check new issue labels
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd
         with:
           script: |
@@ -28,61 +28,35 @@ jobs:
               core.info(`Issue created_at: ${issue.created_at}`);
               core.info(`Initial labels: ${(issue.labels || []).map(l => l.name).join(', ') || '(none)'}`);
               core.endGroup();
-              
+
               // 1. Get user permission level
               core.startGroup('Permission Check');
               const { data: perms } = await github.rest.repos.getCollaboratorPermissionLevel({ owner, repo, username: actor });
-              const isMember = ['admin', 'write'].includes(perms.permission);
+              const isMaintainer = ['admin', 'write'].includes(perms.permission);
               core.info(`Permission: ${perms.permission}`);
-              core.info(`Is member: ${isMember}`);
+              core.info(`Is maintainer: ${isMaintainer}`);
               core.endGroup();
 
+              core.startGroup('Issue Label Check');
               const labels = (issue.labels || []).map(l => l.name);
-
-              // Restrict use of the internal template to members (existing rule)
-              core.startGroup('Internal Template Restriction');
-              const usedInternal = labels.includes('internal');
-              core.info(`Used 'internal' label: ${usedInternal}`);
-              if (usedInternal && !isMember) {
-                const reason = `you are not a maintainer of this project`;
-                core.info(`Closing: ${reason}`);
-                await github.rest.issues.createComment({ owner, repo, issue_number, body: `@${actor}, ${reason}. The \"Internal\" template is restricted to project members. Please use one of the standard bug or feature templates for this repository.` });
-                await github.rest.issues.update({ owner, repo, issue_number, state: 'closed' });
-                core.endGroup();
-                return;
-              }
-              core.endGroup();
-
-              // 2. Enforce label rules based on creation date
-              core.startGroup('Label Rule Enforcement');
-              const isBug = labels.includes('🕷️ bug');
-              const hasInternal = usedInternal; // same as labels.includes('internal')
-              const hasNoLabels = labels.length === 0;
-              core.info(`isBug: ${isBug}`);
-              core.info(`hasInternal: ${hasInternal}`);
-              core.info(`hasNoLabels: ${hasNoLabels}`);
-
+              const isBug = labels.includes('bug') || labels.includes('🕷️ bug');
               const createdAt = new Date(issue.created_at);
-              // Fixed threshold: First of January 2026 (UTC)
               const threshold = new Date(Date.UTC(2026, 0, 1));
-              const afterThreshold = createdAt >= threshold;
-              core.info(`Threshold (UTC): ${threshold.toISOString()}`);
-              core.info(`createdAt (UTC): ${createdAt.toISOString()}`);
-              core.info(`afterThreshold: ${afterThreshold}`);
 
-              // Rule: Anything other than '🕷️ bug' must have 'internal' if created on/after 2026-01-01.
-              // Also: No labels or missing 'internal' (when not bug) => close with message to use standard template.
-              const violatesRule = afterThreshold && (!isBug && !hasInternal || hasNoLabels);
-              core.info(`violatesRule: ${violatesRule}`);
+              // Reserve internal issues for maintainers. Since 2026-01-01,
+              // outside contributors may open bug reports only.
+              const restrictedInternal = !isMaintainer && labels.includes('internal');
+              const missingBugLabel = !isMaintainer && createdAt >= threshold && !isBug;
 
-              if (violatesRule) {
-                const reason = hasNoLabels
-                  ? `this issue has no labels`
-                  : `for non-\`🕷️ bug\` issues the required \`internal\` label is missing`;
+              if (restrictedInternal || missingBugLabel) {
+                const reason = restrictedInternal
+                  ? 'The Internal template is reserved for project maintainers.'
+                  : 'Issues from outside contributors require the `bug` label.';
+                const guidance = 'For defects, use the Bug Report form. For feature requests, use the Feature Requests link in the issue chooser.';
                 core.info(`Closing due to violation: ${reason}`);
 
-                await github.rest.issues.createComment({ owner, repo, issue_number, body: `@${actor}, ${reason}. Please use one of the standard issue templates (bug or feature discussion).` });
-                await github.rest.issues.update({ owner, repo, issue_number, state: 'closed' });
+                await github.rest.issues.createComment({ owner, repo, issue_number, body: `@${actor}, ${reason} ${guidance}` });
+                await github.rest.issues.update({ owner, repo, issue_number, state: 'closed', state_reason: 'not_planned' });
               } else {
                 core.info('No violations detected. Leaving issue open.');
               }

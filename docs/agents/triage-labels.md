@@ -1,6 +1,6 @@
 # Triage labels
 
-Use the tracker label corresponding to each triage role. For issue types and gatekeeper rules, see [publishing an issue](issue-tracker.md#ticket-operations). Track work in the project's **Status** field; triage labels describe readiness or disposition.
+Use the tracker label corresponding to each triage role. For issue types and gatekeeper rules, see [publishing an issue](issue-tracker.md#ticket-operations). Track work in the [issue's status](issue-tracker.md#starting-work); triage labels describe readiness or disposition.
 
 | Role | GitHub label | When to use |
 | --- | --- | --- |
