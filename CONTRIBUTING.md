@@ -9,7 +9,7 @@ We use GitHub to host code, to track issues and feature requests, as well as acc
 We use the `main` branch as the development branch. All PRs should be made to the `main` branch from a feature branch. To create a pull request, you can use the following steps:
 
 1. Fork the repository and create a new branch from `main`.
-2. If you've added code that should be tested, add tests.
+2. Add focused tests for new behavior and bug fixes: Go tests for backend behavior, Vitest for frontend and API integration, and Playwright E2E for behavior that requires a browser. For a new regression test, confirm it fails with the defect present and passes with the fix.
 3. If you've changed APIs, update the documentation.
 4. Ensure that the test suite and linters pass
 5. Issue your pull request
@@ -64,7 +64,7 @@ If you're using the taskfile, you can use the `task setup` command to run the re
 start command `task go:run`
 
 1. API Server does not auto reload. You'll need to restart the server after making changes.
-2. Unit tests should be written in Go, however, end-to-end or user story tests should be written in TypeScript using the client library in the frontend directory.
+2. Backend tests should be written in Go; frontend and API integration tests use Vitest, and end-to-end or user story tests use Playwright with the client library in the frontend directory.
 
 ### Frontend Development Notes
 
