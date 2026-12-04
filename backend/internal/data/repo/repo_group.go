@@ -171,6 +171,9 @@ func (r *GroupRepository) StatsTagsByPurchasePrice(ctx context.Context, gid uuid
 
 			sq.Join(jt).On(sq.C(tag.FieldID), jt.C(tag.EntitiesPrimaryKey[0]))
 			sq.Join(entityTable).On(jt.C(tag.EntitiesPrimaryKey[1]), entityTable.C(entity.FieldID))
+			// The tag is group-scoped, but a legacy or crafted link must not
+			// let another collection's prices reach this collection's facet.
+			sq.Where(sql.EQ(entityTable.C(entity.GroupColumn), gid))
 
 			return sql.As(sql.Sum(entityTable.C(entity.FieldPurchasePrice)), "total")
 		}).

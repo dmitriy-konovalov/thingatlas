@@ -151,9 +151,10 @@ func (ctrl *V1Controller) HandleEntityAttachmentCreate() errchain.HandlerFunc {
 //	@Summary	Get Entity Attachment
 //	@Tags		Entities Attachments
 //	@Produce	application/octet-stream
-//	@Param		id				path	string	true	"Entity ID"
-//	@Param		attachment_id	path	string	true	"Attachment ID"
-//	@Success	200				{file}	file
+//	@Param		id				path		string	true	"Entity ID"
+//	@Param		attachment_id	path		string	true	"Attachment ID"
+//	@Success	200				{file}		file
+//	@Failure	404				{object}	validate.ErrorResponse
 //	@Router		/v1/entities/{id}/attachments/{attachment_id} [GET]
 //	@Security	Bearer
 func (ctrl *V1Controller) HandleEntityAttachmentGet() errchain.HandlerFunc {
@@ -167,6 +168,7 @@ func (ctrl *V1Controller) HandleEntityAttachmentGet() errchain.HandlerFunc {
 //	@Param		id				path	string	true	"Entity ID"
 //	@Param		attachment_id	path	string	true	"Attachment ID"
 //	@Success	204
+//	@Failure	404	{object}	validate.ErrorResponse
 //	@Router		/v1/entities/{id}/attachments/{attachment_id} [DELETE]
 //	@Security	Bearer
 func (ctrl *V1Controller) HandleEntityAttachmentDelete() errchain.HandlerFunc {
@@ -181,6 +183,7 @@ func (ctrl *V1Controller) HandleEntityAttachmentDelete() errchain.HandlerFunc {
 //	@Param		attachment_id	path		string						true	"Attachment ID"
 //	@Param		payload			body		repo.ItemAttachmentUpdate	true	"Attachment Update"
 //	@Success	200				{object}	repo.EntityOut
+//	@Failure	404				{object}	validate.ErrorResponse
 //	@Router		/v1/entities/{id}/attachments/{attachment_id} [PUT]
 //	@Security	Bearer
 func (ctrl *V1Controller) HandleEntityAttachmentUpdate() errchain.HandlerFunc {
@@ -212,18 +215,17 @@ func (ctrl *V1Controller) handleEntityAttachmentsHandler(w http.ResponseWriter, 
 	ctx := services.NewContext(spanCtx)
 	span.SetAttributes(attribute.String("group.id", ctx.GID.String()))
 
+	doc, err := ctrl.svc.Entities.AttachmentPath(spanCtx, ctx.GID, ID, attachmentID)
+	if err != nil {
+		recordCtrlSpanError(span, err)
+		return err
+	}
+
 	switch r.Method {
 	case http.MethodGet:
 		getCtx, getSpan := startEntityCtrlSpan(spanCtx, "controller.V1.handleEntityAttachmentsHandler.get")
 		defer getSpan.End()
 
-		doc, err := ctrl.svc.Entities.AttachmentPath(getCtx, ctx.GID, attachmentID)
-		if err != nil {
-			recordCtrlSpanError(getSpan, err)
-			recordCtrlSpanError(span, err)
-			log.Err(err).Msg("failed to get attachment path")
-			return validate.NewRequestError(err, http.StatusInternalServerError)
-		}
 		getSpan.SetAttributes(
 			attribute.String("attachment.path", doc.Path),
 			attribute.String("attachment.mime_type", doc.MimeType),
@@ -307,7 +309,7 @@ func (ctrl *V1Controller) handleEntityAttachmentsHandler(w http.ResponseWriter, 
 		if err != nil {
 			recordCtrlSpanError(span, err)
 			log.Err(err).Msg("failed to delete attachment")
-			return validate.NewRequestError(err, http.StatusInternalServerError)
+			return err
 		}
 
 		return server.JSON(w, http.StatusNoContent, nil)
@@ -332,7 +334,7 @@ func (ctrl *V1Controller) handleEntityAttachmentsHandler(w http.ResponseWriter, 
 		if err != nil {
 			recordCtrlSpanError(span, err)
 			log.Err(err).Msg("failed to update attachment")
-			return validate.NewRequestError(err, http.StatusInternalServerError)
+			return err
 		}
 
 		return server.JSON(w, http.StatusOK, val)

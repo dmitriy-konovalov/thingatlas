@@ -1,12 +1,17 @@
 package repo
 
 import (
+	"bytes"
 	"context"
+	"image"
+	"image/color"
+	"image/png"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -15,6 +20,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/attachment"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/config"
 	"gocloud.dev/blob"
+	"gocloud.dev/pubsub"
 )
 
 func TestMimeTypeForSourceType(t *testing.T) {
@@ -509,4 +515,359 @@ func TestAttachmentRepo_FilesystemRootBucket(t *testing.T) {
 	assert.Equal(t, []byte("hello"), onDisk)
 
 	require.NoError(t, bucket.Delete(ctx, key))
+}
+
+func attachmentTestPNG(t *testing.T, marker byte) []byte {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, 8, 8))
+	for x := 0; x < 8; x++ {
+		for y := 0; y < 8; y++ {
+			img.Set(x, y, color.RGBA{R: marker, G: 40, B: 90, A: 255})
+		}
+	}
+	var buf bytes.Buffer
+	require.NoError(t, png.Encode(&buf, img))
+	return buf.Bytes()
+}
+
+func createForeignAttachmentEntity(t *testing.T) (uuid.UUID, EntityOut) {
+	t.Helper()
+	ctx := context.Background()
+	g, err := tRepos.Groups.GroupCreate(ctx, "attachment-foreign-"+uuid.NewString(), uuid.Nil)
+	require.NoError(t, err)
+	et, err := tRepos.EntityTypes.GetDefault(ctx, g.ID, false)
+	require.NoError(t, err)
+	e, err := tRepos.Entities.Create(ctx, g.ID, EntityCreate{
+		Name:         "foreign-item-" + fk.Str(8),
+		EntityTypeID: et.ID,
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_ = tRepos.Entities.Delete(context.Background(), e.ID)
+	})
+	return g.ID, e
+}
+
+func createTestAttachment(t *testing.T, entityID uuid.UUID, title string, content []byte, typ attachment.Type, primary bool) *ent.Attachment {
+	t.Helper()
+	att, err := tRepos.Attachments.Create(context.Background(), entityID, ItemCreateAttachment{
+		Title:   title,
+		Content: bytes.NewReader(content),
+	}, typ, primary)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_ = tClient.Attachment.DeleteOneID(att.ID).Exec(context.Background())
+	})
+	return att
+}
+
+func writeAttachmentBlob(t *testing.T, ctx context.Context, key string, content []byte) {
+	t.Helper()
+	b, err := blob.OpenBucket(ctx, tRepos.Attachments.GetConnString())
+	require.NoError(t, err)
+	defer func() { _ = b.Close() }()
+	require.NoError(t, b.WriteAll(ctx, tRepos.Attachments.GetFullPath(key), content, nil))
+}
+
+func readAttachmentBlob(t *testing.T, ctx context.Context, key string) ([]byte, error) {
+	t.Helper()
+	b, err := blob.OpenBucket(ctx, tRepos.Attachments.GetConnString())
+	require.NoError(t, err)
+	defer func() { _ = b.Close() }()
+	return b.ReadAll(ctx, tRepos.Attachments.GetFullPath(key))
+}
+
+func deleteAttachmentBlob(t *testing.T, ctx context.Context, key string) {
+	t.Helper()
+	b, err := blob.OpenBucket(ctx, tRepos.Attachments.GetConnString())
+	if err != nil {
+		return
+	}
+	defer func() { _ = b.Close() }()
+	_ = b.Delete(ctx, tRepos.Attachments.GetFullPath(key))
+}
+
+func loadAttachmentThumbnail(t *testing.T, ctx context.Context, id uuid.UUID) *ent.Attachment {
+	t.Helper()
+	att, err := tClient.Attachment.Query().
+		Where(attachment.ID(id)).
+		WithThumbnail().
+		Only(ctx)
+	require.NoError(t, err)
+	return att.Edges.Thumbnail
+}
+
+func TestAttachmentRepo_GetRejectsForeignCollectionPath(t *testing.T) {
+	ctx := context.Background()
+	entities := useEntities(t, 1)
+	att := createTestAttachment(t, entities[0].ID, "local.txt", []byte("local-get-foreign"), attachment.TypeAttachment, false)
+
+	foreignGID, _ := createForeignAttachmentEntity(t)
+	foreignKey := foreignGID.String() + "/documents/foreign-get-secret"
+	writeAttachmentBlob(t, ctx, foreignKey, []byte("secret"))
+	t.Cleanup(func() { deleteAttachmentBlob(t, context.Background(), foreignKey) })
+
+	_, err := tClient.Attachment.UpdateOneID(att.ID).SetPath(foreignKey).Save(ctx)
+	require.NoError(t, err)
+
+	_, err = tRepos.Attachments.Get(ctx, tGroup.ID, att.ID)
+	require.Error(t, err, "collection-only Get must reject a foreign stored key")
+
+	_, err = tRepos.Attachments.GetForEntity(ctx, tGroup.ID, entities[0].ID, att.ID)
+	require.Error(t, err, "entity-scoped Get must reject a foreign stored key")
+}
+
+func TestAttachmentRepo_GetAcceptsLegacyWindowsKey(t *testing.T) {
+	ctx := context.Background()
+	entities := useEntities(t, 1)
+	att := createTestAttachment(t, entities[0].ID, "legacy.txt", []byte("legacy-get"), attachment.TypeAttachment, false)
+	canonical := att.Path
+	legacy := strings.ReplaceAll(canonical, "/", "\\")
+	_, err := tClient.Attachment.UpdateOneID(att.ID).SetPath(legacy).Save(ctx)
+	require.NoError(t, err)
+
+	got, err := tRepos.Attachments.Get(ctx, tGroup.ID, att.ID)
+	require.NoError(t, err)
+	assert.Equal(t, canonical, got.Path)
+
+	got, err = tRepos.Attachments.GetForEntity(ctx, tGroup.ID, entities[0].ID, att.ID)
+	require.NoError(t, err)
+	assert.Equal(t, canonical, got.Path)
+}
+
+func TestAttachmentRepo_GetForEntityScopesAttachments(t *testing.T) {
+	ctx := context.Background()
+	entities := useEntities(t, 2)
+	att := createTestAttachment(t, entities[0].ID, "scoped.txt", []byte("scoped-by-entity"), attachment.TypeAttachment, false)
+
+	_, err := tRepos.Attachments.GetForEntity(ctx, tGroup.ID, entities[0].ID, att.ID)
+	require.NoError(t, err)
+	_, err = tRepos.Attachments.GetForEntity(ctx, tGroup.ID, entities[1].ID, att.ID)
+	require.Error(t, err)
+	_, err = tRepos.Attachments.Get(ctx, tGroup.ID, att.ID)
+	require.NoError(t, err)
+
+	ext, err := tRepos.Attachments.CreateExternalLink(ctx, entities[0].ID, "https://example.com/scoped", "scoped", MimeTypeLinkURL, attachment.TypeManual)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = tClient.Attachment.DeleteOneID(ext.ID).Exec(context.Background()) })
+	_, err = tRepos.Attachments.GetForEntity(ctx, tGroup.ID, entities[0].ID, ext.ID)
+	require.NoError(t, err)
+	_, err = tRepos.Attachments.GetForEntity(ctx, tGroup.ID, entities[1].ID, ext.ID)
+	require.Error(t, err)
+}
+
+func TestAttachmentRepo_GetForEntityScopesThumbnail(t *testing.T) {
+	ctx := context.Background()
+	entities := useEntities(t, 2)
+	photo := createTestAttachment(t, entities[0].ID, "thumb-source.png", attachmentTestPNG(t, 11), attachment.TypePhoto, true)
+	require.NoError(t, tRepos.Attachments.CreateThumbnail(ctx, tGroup.ID, photo.ID))
+	thumb := loadAttachmentThumbnail(t, ctx, photo.ID)
+	require.NotNil(t, thumb)
+	t.Cleanup(func() {
+		_ = tClient.Attachment.DeleteOneID(thumb.ID).Exec(context.Background())
+		deleteAttachmentBlob(t, context.Background(), thumb.Path)
+	})
+
+	_, err := tRepos.Attachments.GetForEntity(ctx, tGroup.ID, entities[0].ID, thumb.ID)
+	require.NoError(t, err)
+	_, err = tRepos.Attachments.GetForEntity(ctx, tGroup.ID, entities[1].ID, thumb.ID)
+	require.Error(t, err)
+}
+
+func TestAttachmentRepo_GetThumbnailRejectsForeignCollectionPath(t *testing.T) {
+	ctx := context.Background()
+	entities := useEntities(t, 1)
+	localPhoto := createTestAttachment(t, entities[0].ID, "local-photo.png", attachmentTestPNG(t, 21), attachment.TypePhoto, true)
+
+	foreignGID, foreignEntity := createForeignAttachmentEntity(t)
+	foreignPhoto := createTestAttachment(t, foreignEntity.ID, "foreign-photo.png", attachmentTestPNG(t, 22), attachment.TypePhoto, true)
+	require.NoError(t, tRepos.Attachments.CreateThumbnail(ctx, foreignGID, foreignPhoto.ID))
+	foreignThumb := loadAttachmentThumbnail(t, ctx, foreignPhoto.ID)
+	require.NotNil(t, foreignThumb)
+	t.Cleanup(func() {
+		_ = tClient.Attachment.DeleteOneID(foreignThumb.ID).Exec(context.Background())
+		deleteAttachmentBlob(t, context.Background(), foreignThumb.Path)
+	})
+
+	_, err := tClient.Attachment.UpdateOneID(foreignPhoto.ID).ClearThumbnail().Save(ctx)
+	require.NoError(t, err)
+	_, err = tClient.Attachment.UpdateOneID(localPhoto.ID).SetThumbnailID(foreignThumb.ID).Save(ctx)
+	require.NoError(t, err)
+
+	_, err = tRepos.Attachments.Get(ctx, tGroup.ID, foreignThumb.ID)
+	require.Error(t, err, "thumbnail delivery must reject a foreign collection key")
+
+	_, err = tRepos.Attachments.GetForEntity(ctx, tGroup.ID, entities[0].ID, foreignThumb.ID)
+	require.Error(t, err)
+
+	reloaded, err := tClient.Attachment.Query().Where(attachment.ID(localPhoto.ID)).Only(ctx)
+	require.NoError(t, err)
+	assert.Nil(t, ToItemAttachment(reloaded, tGroup.ID).Thumbnail)
+
+	out, err := tRepos.Entities.GetOneByGroup(ctx, tGroup.ID, entities[0].ID)
+	require.NoError(t, err)
+	assert.Nil(t, out.ThumbnailId)
+}
+
+func TestAttachmentRepo_DeleteRejectsForeignCollectionPath(t *testing.T) {
+	ctx := context.Background()
+	entities := useEntities(t, 1)
+	att := createTestAttachment(t, entities[0].ID, "delete-local.txt", []byte("delete-local"), attachment.TypeAttachment, false)
+
+	foreignGID, _ := createForeignAttachmentEntity(t)
+	foreignKey := foreignGID.String() + "/documents/delete-foreign-secret"
+	writeAttachmentBlob(t, ctx, foreignKey, []byte("foreign-secret"))
+	t.Cleanup(func() { deleteAttachmentBlob(t, context.Background(), foreignKey) })
+	_, err := tClient.Attachment.UpdateOneID(att.ID).SetPath(foreignKey).Save(ctx)
+	require.NoError(t, err)
+
+	err = tRepos.Attachments.Delete(ctx, tGroup.ID, att.ID)
+	require.Error(t, err)
+
+	content, err := readAttachmentBlob(t, ctx, foreignKey)
+	require.NoError(t, err)
+	assert.Equal(t, []byte("foreign-secret"), content)
+
+	_, err = tClient.Attachment.Get(ctx, att.ID)
+	require.NoError(t, err, "the rejected row must be preserved for inspection")
+}
+
+func TestAttachmentRepo_DeleteAcceptsLegacyWindowsKey(t *testing.T) {
+	ctx := context.Background()
+	entities := useEntities(t, 1)
+	att := createTestAttachment(t, entities[0].ID, "legacy-delete.txt", []byte("legacy-delete"), attachment.TypeAttachment, false)
+	canonical := att.Path
+	legacy := strings.ReplaceAll(canonical, "/", "\\")
+	_, err := tClient.Attachment.UpdateOneID(att.ID).SetPath(legacy).Save(ctx)
+	require.NoError(t, err)
+
+	require.NoError(t, tRepos.Attachments.Delete(ctx, tGroup.ID, att.ID))
+	_, err = readAttachmentBlob(t, ctx, canonical)
+	require.Error(t, err, "legacy Windows key must still resolve to and delete the canonical blob")
+}
+
+func TestAttachmentRepo_CreateThumbnailUsesAuthoritativeParent(t *testing.T) {
+	ctx := context.Background()
+	entities := useEntities(t, 1)
+	foreignGID, foreignEntity := createForeignAttachmentEntity(t)
+
+	t.Run("rejects a foreign attachment id in the requested collection", func(t *testing.T) {
+		photo := createTestAttachment(t, entities[0].ID, "g1-local.png", attachmentTestPNG(t, 31), attachment.TypePhoto, true)
+		err := tRepos.Attachments.CreateThumbnail(ctx, foreignGID, photo.ID)
+		require.Error(t, err)
+		assert.Nil(t, loadAttachmentThumbnail(t, ctx, photo.ID))
+	})
+
+	t.Run("rejects a foreign attachment target", func(t *testing.T) {
+		foreignPhoto := createTestAttachment(t, foreignEntity.ID, "g1-foreign.png", attachmentTestPNG(t, 32), attachment.TypePhoto, true)
+		err := tRepos.Attachments.CreateThumbnail(ctx, tGroup.ID, foreignPhoto.ID)
+		require.Error(t, err)
+		assert.Nil(t, loadAttachmentThumbnail(t, ctx, foreignPhoto.ID))
+	})
+
+	t.Run("uses the authoritative parent title and path", func(t *testing.T) {
+		photo := createTestAttachment(t, entities[0].ID, "g1-authoritative.png", attachmentTestPNG(t, 33), attachment.TypePhoto, true)
+		require.NoError(t, tRepos.Attachments.CreateThumbnail(ctx, tGroup.ID, photo.ID))
+		thumb := loadAttachmentThumbnail(t, ctx, photo.ID)
+		require.NotNil(t, thumb)
+		t.Cleanup(func() {
+			_ = tClient.Attachment.DeleteOneID(thumb.ID).Exec(context.Background())
+			deleteAttachmentBlob(t, context.Background(), thumb.Path)
+		})
+		assert.Equal(t, photo.Title+"-thumb", thumb.Title)
+		assert.True(t, strings.HasPrefix(thumb.Path, tGroup.ID.String()+"/documents/"))
+
+		require.NoError(t, tRepos.Attachments.CreateThumbnail(ctx, tGroup.ID, photo.ID))
+		assert.Equal(t, thumb.ID, loadAttachmentThumbnail(t, ctx, photo.ID).ID)
+	})
+
+	t.Run("rejects external links", func(t *testing.T) {
+		ext, err := tRepos.Attachments.CreateExternalLink(ctx, entities[0].ID, "https://example.com/thumb", "ext", MimeTypeLinkURL, attachment.TypeManual)
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = tClient.Attachment.DeleteOneID(ext.ID).Exec(context.Background()) })
+		require.Error(t, tRepos.Attachments.CreateThumbnail(ctx, tGroup.ID, ext.ID))
+	})
+}
+
+func TestToItemAttachmentKeepsSameCollectionThumbnail(t *testing.T) {
+	ctx := context.Background()
+	entities := useEntities(t, 1)
+	photo := createTestAttachment(t, entities[0].ID, "same-collection.png", attachmentTestPNG(t, 41), attachment.TypePhoto, true)
+	require.NoError(t, tRepos.Attachments.CreateThumbnail(ctx, tGroup.ID, photo.ID))
+	thumb := loadAttachmentThumbnail(t, ctx, photo.ID)
+	require.NotNil(t, thumb)
+	t.Cleanup(func() {
+		_ = tClient.Attachment.DeleteOneID(thumb.ID).Exec(context.Background())
+		deleteAttachmentBlob(t, context.Background(), thumb.Path)
+	})
+
+	reloaded, err := tClient.Attachment.Query().Where(attachment.ID(photo.ID)).Only(ctx)
+	require.NoError(t, err)
+	item := ToItemAttachment(reloaded, tGroup.ID)
+	require.NotNil(t, item.Thumbnail)
+	assert.Equal(t, thumb.ID, item.Thumbnail.ID)
+	assert.Equal(t, photo.Path, item.Path)
+}
+
+func TestToItemAttachmentHidesForeignPath(t *testing.T) {
+	ctx := context.Background()
+	entities := useEntities(t, 1)
+	photo := createTestAttachment(t, entities[0].ID, "foreign-photo.png", attachmentTestPNG(t, 51), attachment.TypePhoto, true)
+	foreignGID, _ := createForeignAttachmentEntity(t)
+	foreignKey := foreignGID.String() + "/documents/foreign-photo-secret"
+	_, err := tClient.Attachment.UpdateOneID(photo.ID).SetPath(foreignKey).Save(ctx)
+	require.NoError(t, err)
+
+	reloaded, err := tClient.Attachment.Query().Where(attachment.ID(photo.ID)).Only(ctx)
+	require.NoError(t, err)
+	item := ToItemAttachment(reloaded, tGroup.ID)
+	assert.Empty(t, item.Path, "a foreign blob key must not be returned to the client")
+
+	out, err := tRepos.Entities.GetOneByGroup(ctx, tGroup.ID, entities[0].ID)
+	require.NoError(t, err)
+	require.Len(t, out.Attachments, 1)
+	assert.Empty(t, out.Attachments[0].Path)
+	assert.Nil(t, out.ImageID, "a foreign image path must not be advertised")
+	assert.Nil(t, out.ThumbnailId)
+}
+
+func TestAttachmentRepo_CreateMissingThumbnailsReturnsTopicError(t *testing.T) {
+	ctx := context.Background()
+	bad := New(tClient, tbus, config.Storage{
+		PrefixPath: "/",
+		ConnString: "file://" + os.TempDir(),
+	}, "{{ .Topic", config.Thumbnail{Enabled: false}, nil)
+	_, err := bad.Attachments.CreateMissingThumbnails(ctx, tGroup.ID)
+	require.Error(t, err)
+}
+
+func TestAttachmentRepo_CreateMissingThumbnailsQueuesOnlySelectedCollection(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	gid, item := createForeignAttachmentEntity(t)
+	_, otherItem := createForeignAttachmentEntity(t)
+	photo := createTestAttachment(t, item.ID, "selected.png", attachmentTestPNG(t, 1), attachment.TypePhoto, true)
+	createTestAttachment(t, otherItem.ID, "other.png", attachmentTestPNG(t, 2), attachment.TypePhoto, true)
+	_, err := tRepos.Attachments.CreateExternalLink(ctx, item.ID, "https://example.test/photo", "External", MimeTypeLinkURL, attachment.TypeManual)
+	require.NoError(t, err)
+
+	repo := *tRepos.Attachments
+	repo.thumbnail.Enabled = true
+	topicURL := "mem://" + uuid.NewString()
+	repo.pubSubConn = topicURL
+	topic, err := pubsub.OpenTopic(ctx, topicURL)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = topic.Shutdown(context.Background()) })
+	sub, err := pubsub.OpenSubscription(ctx, topicURL)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = sub.Shutdown(context.Background()) })
+
+	count, err := repo.CreateMissingThumbnails(ctx, gid)
+	require.NoError(t, err)
+	require.Equal(t, 1, count)
+	msg, err := sub.Receive(ctx)
+	require.NoError(t, err)
+	defer msg.Ack()
+	assert.Equal(t, gid.String(), msg.Metadata["group_id"])
+	assert.Equal(t, photo.ID.String(), msg.Metadata["attachment_id"])
 }

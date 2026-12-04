@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
 	"testing"
 
 	"github.com/google/uuid"
@@ -31,9 +30,10 @@ func newAuthTestApp(t *testing.T) (*app, services.UserAuthTokenDetail) {
 	t.Cleanup(func() { _ = client.Close() })
 	require.NoError(t, client.Schema.Create(ctx))
 
-	repos := repo.New(client, eventbus.New(), config.Storage{
+	bus := eventbus.New()
+	repos := repo.New(client, bus, config.Storage{
 		PrefixPath: "/",
-		ConnString: "file://" + os.TempDir(),
+		ConnString: "file://" + t.TempDir(),
 	}, "mem://{{ .Topic }}", config.Thumbnail{}, nil)
 
 	group, err := repos.Groups.GroupCreate(ctx, "auth-test", uuid.Nil)
@@ -56,7 +56,7 @@ func newAuthTestApp(t *testing.T) (*app, services.UserAuthTokenDetail) {
 	require.NotEmpty(t, tokens.Raw)
 	require.NotEmpty(t, tokens.AttachmentToken)
 
-	return &app{conf: &config.Config{}, repos: repos, services: svc}, tokens
+	return &app{conf: &config.Config{}, repos: repos, services: svc, bus: bus}, tokens
 }
 
 func TestAuthTokenQueryStringOnlyAcceptsAttachmentTokens(t *testing.T) {

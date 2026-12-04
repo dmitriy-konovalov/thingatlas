@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
+	pathpkg "path"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -110,17 +111,82 @@ func isExternalLink(mimeType string) bool {
 	return false
 }
 
-func ToItemAttachment(attachment *ent.Attachment) ItemAttachment {
+const attachmentDocumentsDir = "documents"
+
+// collectionDocumentsPrefix is the canonical blob-key prefix that owns a
+// collection's attachments.
+func collectionDocumentsPrefix(gid uuid.UUID) string {
+	return gid.String() + "/" + attachmentDocumentsDir + "/"
+}
+
+// canonicalCollectionPath normalizes a stored attachment key and verifies that
+// it names a blob inside gid's documents namespace. It accepts the
+// forward-slash form used by current versions and the backslash-separated form
+// written by older Windows builds, so existing self-host rows stay readable.
+func canonicalCollectionPath(gid uuid.UUID, raw string) (string, bool) {
+	key := pathpkg.Clean(normalizePath(raw))
+	if !strings.HasPrefix(key, collectionDocumentsPrefix(gid)) {
+		return "", false
+	}
+	return key, true
+}
+
+// thumbnailBelongsToCollection reports whether child is a thumbnail whose blob
+// lives in gid, the collection that owns the parent attachment's entity. The
+// attachment_thumbnail FK carries no group component, so delivery and
+// summaries must validate the key against the entity's collection rather than
+// trusting a value stored on the parent attachment.
+func thumbnailBelongsToCollection(gid uuid.UUID, child *ent.Attachment) bool {
+	if gid == uuid.Nil || child == nil || child.Type != attachment.TypeThumbnail {
+		return false
+	}
+	_, ok := canonicalCollectionPath(gid, child.Path)
+	return ok
+}
+
+// attachmentPathInCollection returns the canonical blob key for an attachment
+// in gid. External links keep their URL, which is not a blob key.
+func attachmentPathInCollection(gid uuid.UUID, attachment *ent.Attachment) (string, bool) {
+	if isExternalLink(attachment.MimeType) {
+		return attachment.Path, true
+	}
+	return canonicalCollectionPath(gid, attachment.Path)
+}
+
+func ToItemAttachment(attachment *ent.Attachment, gid uuid.UUID) ItemAttachment {
+	thumbnail := attachment.Edges.Thumbnail
+	if thumbnail == nil {
+		thumbnail = attachment.QueryThumbnail().FirstX(context.Background())
+	}
+	if thumbnail != nil && thumbnailBelongsToCollection(gid, thumbnail) {
+		canonical, _ := canonicalCollectionPath(gid, thumbnail.Path)
+		copied := *thumbnail
+		copied.Path = canonical
+		thumbnail = &copied
+	} else {
+		thumbnail = nil
+	}
+
+	path, ok := attachmentPathInCollection(gid, attachment)
+	if !ok {
+		log.Warn().
+			Str("attachment_id", attachment.ID.String()).
+			Str("group_id", gid.String()).
+			Str("path", attachment.Path).
+			Msg("hiding an attachment path outside the requested collection")
+		path = ""
+	}
+
 	return ItemAttachment{
 		ID:        attachment.ID,
 		CreatedAt: attachment.CreatedAt,
 		UpdatedAt: attachment.UpdatedAt,
 		Type:      attachment.Type.String(),
 		Primary:   attachment.Primary,
-		Path:      attachment.Path,
+		Path:      path,
 		Title:     attachment.Title,
 		MimeType:  attachment.MimeType,
-		Thumbnail: attachment.QueryThumbnail().FirstX(context.Background()),
+		Thumbnail: thumbnail,
 	}
 }
 
@@ -239,7 +305,7 @@ func (r *AttachmentRepo) MigrateLegacyFlatPaths() error {
 func (r *AttachmentRepo) path(gid uuid.UUID, hash string) string {
 	// Always use forward slashes for consistency across platforms
 	// This ensures paths are stored in the database with forward slashes
-	return fmt.Sprintf("%s/documents/%s", gid.String(), hash)
+	return collectionDocumentsPrefix(gid) + hash
 }
 
 func (r *AttachmentRepo) fullPath(relativePath string) string {
@@ -456,32 +522,68 @@ func (r *AttachmentRepo) CreateExternalLink(ctx context.Context, entityID uuid.U
 	return att, nil
 }
 
-func (r *AttachmentRepo) Get(ctx context.Context, gid uuid.UUID, id uuid.UUID) (*ent.Attachment, error) {
-	first, err := r.db.Attachment.Query().Where(attachment.ID(id)).Only(ctx)
+// getScoped loads an attachment that belongs to gid. When entityID is
+// non-nil, the attachment itself (or, for a thumbnail, the attachment that
+// owns the thumbnail edge) must also belong to that entity.
+func (r *AttachmentRepo) getScoped(ctx context.Context, gid uuid.UUID, id uuid.UUID, entityID *uuid.UUID) (*ent.Attachment, error) {
+	ownerPred := attachment.HasEntityWith(entity.HasGroupWith(group.ID(gid)))
+	if entityID != nil {
+		ownerPred = attachment.HasEntityWith(
+			entity.ID(*entityID),
+			entity.HasGroupWith(group.ID(gid)),
+		)
+	}
+
+	att, err := r.db.Attachment.
+		Query().
+		Where(
+			attachment.ID(id),
+			attachment.Or(
+				attachment.And(
+					attachment.TypeEQ(attachment.TypeThumbnail),
+					attachment.HasThumbnailWith(ownerPred),
+				),
+				attachment.And(
+					attachment.TypeNEQ(attachment.TypeThumbnail),
+					ownerPred,
+				),
+			),
+		).
+		WithEntity().
+		WithThumbnail().
+		Only(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if first.Type == attachment.TypeThumbnail {
-		// If the attachment is a thumbnail, get the parent attachment and check if it belongs to the specified group
-		return r.db.Attachment.
-			Query().
-			Where(attachment.ID(id),
-				attachment.HasThumbnailWith(attachment.HasEntityWith(entity.HasGroupWith(group.ID(gid)))),
-			).
-			WithEntity().
-			WithThumbnail().
-			Only(ctx)
-	} else {
-		// For regular attachments, check if the attachment's item belongs to the specified group
-		return r.db.Attachment.
-			Query().
-			Where(attachment.ID(id),
-				attachment.HasEntityWith(entity.HasGroupWith(group.ID(gid))),
-			).
-			WithEntity().
-			WithThumbnail().
-			Only(ctx)
+
+	// External links have no blob key; the handler redirects instead. Every
+	// blob-backed attachment must resolve to a key owned by this collection.
+	if isExternalLink(att.MimeType) && att.Type != attachment.TypeThumbnail {
+		return att, nil
 	}
+	canonical, ok := canonicalCollectionPath(gid, att.Path)
+	if !ok {
+		log.Warn().
+			Str("attachment_id", id.String()).
+			Str("group_id", gid.String()).
+			Str("path", att.Path).
+			Msg("attachment path is outside the requested collection")
+		return nil, &ent.NotFoundError{}
+	}
+	att.Path = canonical
+	return att, nil
+}
+
+// Get loads an attachment that belongs to the requested collection.
+func (r *AttachmentRepo) Get(ctx context.Context, gid uuid.UUID, id uuid.UUID) (*ent.Attachment, error) {
+	return r.getScoped(ctx, gid, id, nil)
+}
+
+// GetForEntity loads an attachment for the attachment HTTP handler. Both a
+// regular attachment and the parent of a thumbnail must belong to the route
+// entity in the requested collection.
+func (r *AttachmentRepo) GetForEntity(ctx context.Context, gid, entityID, id uuid.UUID) (*ent.Attachment, error) {
+	return r.getScoped(ctx, gid, id, &entityID)
 }
 
 func (r *AttachmentRepo) Update(ctx context.Context, gid uuid.UUID, id uuid.UUID, data *ItemAttachmentUpdate) (*ent.Attachment, error) {
@@ -556,7 +658,20 @@ func (r *AttachmentRepo) Delete(ctx context.Context, gid uuid.UUID, id uuid.UUID
 		return r.db.Attachment.DeleteOneID(id).Exec(ctx)
 	}
 
-	all, err := r.db.Attachment.Query().Where(attachment.Path(doc.Path)).All(ctx)
+	canonical, ok := canonicalCollectionPath(gid, doc.Path)
+	if !ok {
+		log.Warn().
+			Str("attachment_id", id.String()).
+			Str("group_id", gid.String()).
+			Str("path", doc.Path).
+			Msg("refusing to delete an attachment outside the requested collection")
+		return &ent.NotFoundError{}
+	}
+
+	// Count rows that resolve to the same blob. Legacy Windows rows may still
+	// store backslashes, so include both the stored and canonical forms.
+	paths := []string{doc.Path, canonical, strings.ReplaceAll(canonical, "/", "\\")}
+	all, err := r.db.Attachment.Query().Where(attachment.PathIn(paths...)).All(ctx)
 	if err != nil {
 		return err
 	}
@@ -566,12 +681,22 @@ func (r *AttachmentRepo) Delete(ctx context.Context, gid uuid.UUID, id uuid.UUID
 		// group's prefix. The attachment_thumbnail FK is id-only, so a row
 		// that was linked to another group's thumbnail (e.g. via a crafted
 		// import) must not be able to delete that group's blob or row.
-		thumb, err := doc.QueryThumbnail().
-			Where(attachment.PathHasPrefix(gid.String() + "/")).
-			First(ctx)
+		thumb, err := doc.QueryThumbnail().First(ctx)
 		if err != nil && !ent.IsNotFound(err) {
 			log.Err(err).Msg("failed to query thumbnail for attachment")
 			return err
+		}
+		var thumbCanonical string
+		if thumb != nil {
+			thumbCanonical, ok = canonicalCollectionPath(gid, thumb.Path)
+			if !ok {
+				log.Warn().
+					Str("attachment_id", id.String()).
+					Str("thumbnail_id", thumb.ID.String()).
+					Str("path", thumb.Path).
+					Msg("refusing to delete a thumbnail outside the requested collection")
+				thumb = nil
+			}
 		}
 		if thumb != nil {
 			// If any other attachment row still points at this thumbnail,
@@ -598,7 +723,7 @@ func (r *AttachmentRepo) Delete(ctx context.Context, gid uuid.UUID, id uuid.UUID
 				log.Err(err).Msg("failed to open bucket for thumbnail deletion")
 				return err
 			}
-			err = thumbBucket.Delete(ctx, r.fullPath(thumb.Path))
+			err = thumbBucket.Delete(ctx, r.fullPath(thumbCanonical))
 			if err != nil {
 				return err
 			}
@@ -620,7 +745,7 @@ func (r *AttachmentRepo) Delete(ctx context.Context, gid uuid.UUID, id uuid.UUID
 				log.Err(err).Msg("failed to close bucket")
 			}
 		}(bucket)
-		err = bucket.Delete(ctx, r.fullPath(doc.Path))
+		err = bucket.Delete(ctx, r.fullPath(canonical))
 		if err != nil {
 			return err
 		}
@@ -645,7 +770,7 @@ func (r *AttachmentRepo) Rename(ctx context.Context, gid uuid.UUID, id uuid.UUID
 }
 
 //nolint:gocyclo
-func (r *AttachmentRepo) CreateThumbnail(ctx context.Context, groupId, attachmentId uuid.UUID, title string, path string) error {
+func (r *AttachmentRepo) CreateThumbnail(ctx context.Context, groupId, attachmentId uuid.UUID) error {
 	ctx, span := otel.Tracer("data").Start(ctx, "repo.AttachmentRepo.CreateThumbnail")
 	defer span.End()
 
@@ -666,6 +791,45 @@ func (r *AttachmentRepo) CreateThumbnail(ctx context.Context, groupId, attachmen
 			}
 		}
 	}()
+
+	log.Debug().Msg("resolving authoritative attachment")
+	parent, err := tx.Attachment.
+		Query().
+		Where(
+			attachment.ID(attachmentId),
+			attachment.TypeNEQ(attachment.TypeThumbnail),
+			attachment.HasEntityWith(entity.HasGroupWith(group.ID(groupId))),
+		).
+		WithThumbnail().
+		Only(ctx)
+	if err != nil {
+		return err
+	}
+	if isExternalLink(parent.MimeType) {
+		return fmt.Errorf("cannot create a thumbnail for external link attachment %s", attachmentId)
+	}
+	canonicalPath, ok := canonicalCollectionPath(groupId, parent.Path)
+	if !ok {
+		log.Warn().
+			Str("attachment_id", attachmentId.String()).
+			Str("group_id", groupId.String()).
+			Str("path", parent.Path).
+			Msg("refusing to create a thumbnail outside the requested collection")
+		return fmt.Errorf("attachment %s path is outside collection %s", attachmentId, groupId)
+	}
+
+	// A redelivered job for an attachment that already has a valid thumbnail in
+	// this collection is a no-op.
+	if parent.Edges.Thumbnail != nil && parent.Edges.Thumbnail.Type == attachment.TypeThumbnail {
+		if _, ok := canonicalCollectionPath(groupId, parent.Edges.Thumbnail.Path); ok {
+			return nil
+		}
+	}
+
+	// The attachment row is authoritative for both values, so a stale or
+	// crafted queue message cannot redirect the thumbnail.
+	title := parent.Title
+	path := canonicalPath
 
 	log.Debug().Msg("set initial database transaction")
 	att := tx.Attachment.Create().
@@ -883,9 +1047,27 @@ func (r *AttachmentRepo) CreateThumbnail(ctx context.Context, groupId, attachmen
 		return err
 	}
 
-	_, err = tx.Attachment.UpdateOneID(attachmentId).SetThumbnail(thumbnail).Save(ctx)
+	// A concurrent job may have linked its thumbnail since we read the parent.
+	// Only replace the link we actually inspected.
+	originalLink := attachment.Not(attachment.HasThumbnail())
+	if existing := parent.Edges.Thumbnail; existing != nil {
+		originalLink = attachment.HasThumbnailWith(attachment.ID(existing.ID))
+	}
+	linked, err := tx.Attachment.Update().
+		Where(
+			attachment.ID(attachmentId),
+			attachment.TypeNEQ(attachment.TypeThumbnail),
+			attachment.HasEntityWith(entity.HasGroupWith(group.ID(groupId))),
+			attachment.PathEQ(parent.Path),
+			originalLink,
+		).
+		SetThumbnailID(thumbnail.ID).
+		Save(ctx)
 	if err != nil {
 		return err
+	}
+	if linked != 1 {
+		return fmt.Errorf("attachment %s changed before its thumbnail could be linked", attachmentId)
 	}
 
 	log.Debug().Msg("finishing thumbnail creation transaction")
@@ -904,6 +1086,7 @@ func (r *AttachmentRepo) CreateMissingThumbnails(ctx context.Context, groupId uu
 		Where(
 			attachment.HasEntityWith(entity.HasGroupWith(group.ID(groupId))),
 			attachment.TypeNEQ("thumbnail"),
+			attachment.MimeTypeNotIn(externalLinkMimeTypes...),
 		).
 		All(ctx)
 	if err != nil {
@@ -913,10 +1096,12 @@ func (r *AttachmentRepo) CreateMissingThumbnails(ctx context.Context, groupId uu
 	pubsubString, err := utils.GenerateSubPubConn(r.pubSubConn, "thumbnails")
 	if err != nil {
 		log.Err(err).Msg("failed to generate pubsub connection string")
+		return 0, fmt.Errorf("generate thumbnail topic connection: %w", err)
 	}
 	topic, err := pubsub.OpenTopic(ctx, pubsubString)
 	if err != nil {
 		log.Err(err).Msg("failed to open pubsub topic")
+		return 0, fmt.Errorf("open thumbnail topic: %w", err)
 	}
 
 	count := 0

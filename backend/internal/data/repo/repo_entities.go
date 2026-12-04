@@ -243,6 +243,16 @@ type (
 
 var mapEntitiesSummaryErr = mapTEachErrFunc(mapEntitySummary)
 
+// entityGroupID returns the collection that owns e when the group edge is
+// loaded. Callers that load attachments must also load the group so attachment
+// paths and thumbnails can be validated against the owning collection.
+func entityGroupID(e *ent.Entity) uuid.UUID {
+	if e != nil && e.Edges.Group != nil {
+		return e.Edges.Group.ID
+	}
+	return uuid.Nil
+}
+
 func mapEntitySummary(e *ent.Entity) EntitySummary {
 	var parent *EntitySummary
 	if e.Edges.Parent != nil {
@@ -258,15 +268,18 @@ func mapEntitySummary(e *ent.Entity) EntitySummary {
 
 	tags := lo.Ternary(e.Edges.Tag != nil, mapEach(e.Edges.Tag, mapTagSummary), []TagSummary{})
 
+	gid := entityGroupID(e)
 	var imageID *uuid.UUID
 	var thumbnailID *uuid.UUID
-	if e.Edges.Attachments != nil {
+	if e.Edges.Attachments != nil && gid != uuid.Nil {
 		if a, ok := lo.Find(e.Edges.Attachments, func(a *ent.Attachment) bool {
 			return a.Primary && a.Type == attachment.TypePhoto
 		}); ok {
-			imageID = &a.ID
-			if a.Edges.Thumbnail != nil && a.Edges.Thumbnail.ID != uuid.Nil {
-				thumbnailID = &a.Edges.Thumbnail.ID
+			if _, ok := canonicalCollectionPath(gid, a.Path); ok {
+				imageID = &a.ID
+				if thumbnailBelongsToCollection(gid, a.Edges.Thumbnail) {
+					thumbnailID = &a.Edges.Thumbnail.ID
+				}
 			}
 		}
 	}
@@ -317,9 +330,12 @@ func mapEntityFields(fields []*ent.EntityField) []EntityFieldData {
 }
 
 func mapEntityOut(e *ent.Entity) EntityOut {
+	gid := entityGroupID(e)
 	var attachments []ItemAttachment
 	if e.Edges.Attachments != nil {
-		attachments = mapEach(e.Edges.Attachments, ToItemAttachment)
+		attachments = mapEach(e.Edges.Attachments, func(a *ent.Attachment) ItemAttachment {
+			return ToItemAttachment(a, gid)
+		})
 	}
 
 	var fields []EntityFieldData
@@ -944,6 +960,7 @@ func (r *EntityRepository) QueryByGroup(ctx context.Context, gid uuid.UUID, q En
 		WithTag().
 		WithParent().
 		WithEntityType().
+		WithGroup().
 		WithAttachments(func(aq *ent.AttachmentQuery) {
 			aq.Where(
 				attachment.Primary(true),

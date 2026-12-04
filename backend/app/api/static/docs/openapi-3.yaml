@@ -534,6 +534,12 @@ paths:
               schema:
                 type: string
                 format: binary
+        "404":
+          description: Not Found
+          content:
+            application/octet-stream:
+              schema:
+                $ref: "#/components/schemas/validate.ErrorResponse"
     put:
       security:
         - Bearer: []
@@ -567,6 +573,12 @@ paths:
             "*/*":
               schema:
                 $ref: "#/components/schemas/repo.EntityOut"
+        "404":
+          description: Not Found
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/validate.ErrorResponse"
     delete:
       security:
         - Bearer: []
@@ -589,6 +601,12 @@ paths:
       responses:
         "204":
           description: No Content
+        "404":
+          description: Not Found
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/validate.ErrorResponse"
   "/v1/entities/{id}/duplicate":
     post:
       security:
