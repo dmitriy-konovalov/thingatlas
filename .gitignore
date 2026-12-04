@@ -65,6 +65,12 @@ backend/api
 docs/.vitepress/cache/
 .data/
 
+# Hosted pilot stand
+stand/hosted-pilot/bin/
+stand/hosted-pilot/data/
+stand/hosted-pilot/logs/
+stand/hosted-pilot/.runtime/
+
 # Playwright
 frontend/test-results/
 frontend/playwright-report/

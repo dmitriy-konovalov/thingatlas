@@ -1,0 +1,7 @@
+https://localhost {
+	tls internal
+
+	# One origin for the client and the service API. Caddy terminates TLS and
+	# forwards the proxy headers the application validates.
+	reverse_proxy app:7745
+}
