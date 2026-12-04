@@ -45,11 +45,16 @@ services:
     build:
       context: ../..
       dockerfile: Dockerfile
+      args:
+        COMMIT: ${THINGATLAS_COMMIT:-local}
+        VERSION: ${THINGATLAS_VERSION:-local}
+        BUILD_TIME: ${THINGATLAS_BUILD_TIME:-local}
     image: ${THINGATLAS_IMAGE:-thingatlas-local:e54ea2a4}
     environment:
       HBOX_MODE: production
       HBOX_CLOUD_ENABLED: "true"
       HBOX_CLOUD_SERVICE_TOKEN: ${HBOX_CLOUD_SERVICE_TOKEN}
+      HBOX_CLOUD_CORRESPONDING_SOURCE_URL: "https://source.example.test/thingatlas/tree/{commit}"
       HBOX_OPTIONS_HOSTNAME: https://localhost:8543
       HBOX_OPTIONS_TRUST_PROXY: "true"
       HBOX_OPTIONS_ALLOW_LOCAL_LOGIN: "true"

@@ -169,6 +169,27 @@ test("@before-restart provisions, confirms, activates and replays safely", async
   const service = await serviceClient();
   try {
     let collectionId = "";
+    await test.step("the deployed build offers its exact Corresponding Source", async () => {
+      const status = (await (await page.request.get("/api/v1/status")).json()) as {
+        cloud?: boolean;
+        build: { version: string; commit: string };
+        correspondingSource?: { url: string; version: string; commit: string };
+      };
+
+      expect(status.cloud).toBe(true);
+      expect(status.build.commit).toBeTruthy();
+      expect(status.correspondingSource?.commit).toBe(status.build.commit);
+      expect(status.correspondingSource?.version).toBe(status.build.version);
+      expect(status.correspondingSource?.url).toContain(status.build.commit);
+
+      await page.goto("/");
+      await expect(page.getByTestId("corresponding-source")).toBeVisible();
+      await expect(page.getByTestId("corresponding-source-link")).toHaveAttribute(
+        "href",
+        status.correspondingSource!.url
+      );
+    });
+
     await test.step("operator prepares one collection over HTTPS, twice", async () => {
       const first = await provision(service);
       const second = await provision(service);
@@ -202,6 +223,7 @@ test("@before-restart provisions, confirms, activates and replays safely", async
 
     await test.step("ordinary access stays closed until activity is confirmed", async () => {
       await expectBlocked(page, "Collection awaiting activation");
+      await expect(page.getByTestId("corresponding-source")).toBeVisible();
       const denied = await page.request.get("/api/v1/entities");
       expect(denied.status()).toBe(403);
     });

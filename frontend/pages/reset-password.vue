@@ -6,6 +6,7 @@
   import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
   import { Button } from "@/components/ui/button";
   import AppLogo from "~/components/App/Logo.vue";
+  import CorrespondingSourceOffer from "~/components/App/CorrespondingSourceOffer.vue";
   import FormPassword from "~/components/Form/Password.vue";
   import PasswordScore from "~/components/global/PasswordScore.vue";
   import { PASSWORD_MIN_LENGTH, PASSWORD_RULES } from "~/lib/passwords";
@@ -103,5 +104,6 @@
         </NuxtLink>
       </CardFooter>
     </Card>
+    <CorrespondingSourceOffer compact class="mt-4 max-w-[460px]" />
   </div>
 </template>

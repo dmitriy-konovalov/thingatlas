@@ -1349,6 +1349,7 @@ export interface APISummary {
   allowRegistration: boolean;
   build: Build;
   cloud?: boolean;
+  correspondingSource?: CorrespondingSource;
   demo: boolean;
   health: boolean;
   labelPrinting: boolean;
@@ -1373,6 +1374,12 @@ export interface Build {
 export interface ChangePassword {
   current: string;
   new: string;
+}
+
+export interface CorrespondingSource {
+  commit: string;
+  url: string;
+  version: string;
 }
 
 export interface CreateRequest {

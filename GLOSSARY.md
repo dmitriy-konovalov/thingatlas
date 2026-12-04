@@ -39,3 +39,6 @@ A confirmed process that ends ordinary use of a hosted collection, gives its own
 
 **Collection export**:
 A portable copy of one collection's inventory and attachments. It is distinct from an instance backup, which is used to recover the service and its accounts after a failure.
+
+**Corresponding Source offer**:
+The free, public link from a hosted deployment to the source of the exact build it is running, including hosted integration code and build and installation material. Its availability does not depend on collection subscription activity.

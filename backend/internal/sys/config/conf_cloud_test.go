@@ -1,0 +1,138 @@
+package config
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func TestCloudCorrespondingSourceURLExpandsBuildIdentity(t *testing.T) {
+	c := CloudConfig{
+		CorrespondingSourceURL: "https://source.example.test/thingatlas/v{version}/tree/{commit}/",
+	}
+
+	got := c.CorrespondingSourceURLFor("1.2.3", "0123456789abcdef")
+
+	assert.Equal(t, "https://source.example.test/thingatlas/v1.2.3/tree/0123456789abcdef/", got)
+}
+
+func TestCloudCorrespondingSourceURLEmptyWhenNotConfigured(t *testing.T) {
+	assert.Empty(t, CloudConfig{}.CorrespondingSourceURLFor("1.2.3", "abc"))
+}
+
+func TestValidateCloudCorrespondingSource(t *testing.T) {
+	cases := []struct {
+		name      string
+		url       string
+		wantError string
+	}{
+		{
+			name: "repository tree link",
+			url:  "https://github.com/dmitriy-konovalov/thingatlas/tree/{commit}",
+		},
+		{
+			name: "release link with version",
+			url:  "https://github.com/dmitriy-konovalov/thingatlas/releases/tag/v{version}?commit={commit}",
+		},
+		{
+			name:      "missing",
+			url:       "",
+			wantError: "must be set",
+		},
+		{
+			name:      "no exact revision placeholder",
+			url:       "https://github.com/dmitriy-konovalov/thingatlas/releases/tag/v{version}",
+			wantError: "must contain {commit}",
+		},
+		{
+			name:      "plain http",
+			url:       "http://github.com/dmitriy-konovalov/thingatlas/tree/{commit}",
+			wantError: "https URL",
+		},
+		{
+			name:      "credentials",
+			url:       "https://user:pass@github.com/dmitriy-konovalov/thingatlas/tree/{commit}",
+			wantError: "without credentials",
+		},
+		{
+			name:      "fragment",
+			url:       "https://github.com/dmitriy-konovalov/thingatlas/tree/{commit}#readme",
+			wantError: "without credentials or a fragment",
+		},
+		{
+			name:      "whitespace",
+			url:       "https://github.com/dmitriy-konovalov/thingatlas/tree/{commit} ",
+			wantError: "whitespace",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := validateCloudCorrespondingSource(tc.url)
+			if tc.wantError == "" {
+				require.NoError(t, err)
+				return
+			}
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tc.wantError)
+		})
+	}
+}
+
+func TestValidateCloudBuildRequiresExactRevision(t *testing.T) {
+	c := cloudConfigForValidation()
+
+	require.NoError(t, c.ValidateCloudBuild("0123456789abcdef0123456789abcdef01234567"))
+
+	for _, commit := range []string{"", "HEAD", "head", "local", "LOCAL", "  "} {
+		err := c.ValidateCloudBuild(commit)
+		require.Error(t, err, "commit %q must be rejected", commit)
+		assert.Contains(t, err.Error(), "build commit is not set")
+	}
+
+	err := c.ValidateCloudBuild("release-tag")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "not a Git commit SHA")
+
+	// Self-hosted builds are not required to carry a release revision.
+	c.Cloud.Enabled = false
+	require.NoError(t, c.ValidateCloudBuild("HEAD"))
+}
+
+func TestValidateCloudRequiresSourceOffer(t *testing.T) {
+	c := cloudConfigForValidation()
+	require.NoError(t, c.ValidateCloud())
+
+	c.Cloud.CorrespondingSourceURL = ""
+	err := c.ValidateCloud()
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "corresponding_source_url")
+}
+
+func cloudConfigForValidation() *Config {
+	return &Config{
+		Cloud: CloudConfig{
+			Enabled:                true,
+			ServiceToken:           "cloud-test-operator-token-0123456789abcdef",
+			CorrespondingSourceURL: "https://source.example.test/thingatlas/tree/{commit}",
+		},
+		Database: Database{
+			Driver:           DriverPostgres,
+			PubSubConnString: "mem://{{ .Topic }}",
+		},
+		Storage: Storage{ConnString: "file:///var/lib/thingatlas"},
+		Options: Options{
+			Hostname:        "https://inventory.example.test",
+			TrustProxy:      true,
+			AllowLocalLogin: true,
+		},
+		Mailer: MailerConf{
+			Host:     "smtp.example.test",
+			Port:     587,
+			Username: "invites",
+			Password: "secret",
+			From:     "invites@example.test",
+		},
+	}
+}

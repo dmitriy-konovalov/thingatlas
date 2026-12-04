@@ -464,6 +464,11 @@
         "cancel": "Cancel",
         "close": "Close",
         "confirm": "Confirm",
+        "corresponding_source": {
+            "body": "ThingAtlas is free software. Download the exact source for this deployment (version {version}, commit {commit}), including the hosted integration code and build and installation instructions, free of charge.",
+            "link": "Download the Corresponding Source",
+            "title": "Corresponding Source"
+        },
         "create": "Create",
         "create_and_add": "Create and Add Another",
         "create_subitem": "Create Subitem",
