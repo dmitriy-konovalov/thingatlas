@@ -144,6 +144,10 @@ func TestCloudInventoryFollowsSelectedCollection(t *testing.T) {
 	const invitations = "/api/v1/groups/invitations"
 	f.request("POST", invitations, f.shared, f.first, `{"uses":1}`, http.StatusCreated)
 	f.request("POST", invitations, f.shared, f.second, `{"uses":1}`, http.StatusForbidden)
+	ownerInvitation := f.create(invitations, f.otherOwner, f.second, `{"uses":1}`)
+	f.request("DELETE", invitations+"/"+ownerInvitation.String(), f.shared, f.second, "", http.StatusForbidden)
+	f.request("PUT", "/api/v1/groups", f.shared, f.second, `{"name":"Unauthorized rename"}`, http.StatusForbidden)
+	f.request("DELETE", "/api/v1/groups/members/"+f.sharedID.String(), f.shared, f.second, "", http.StatusForbidden)
 	f.request("GET", entities, f.otherOwner, f.first, "", http.StatusForbidden)
 	f.request("POST", tags, f.otherOwner, f.first, `{"name":"Unauthorized tag"}`, http.StatusForbidden)
 	f.request("GET", "/api/v1/notifiers", f.shared, f.first, "", http.StatusNotFound)
@@ -156,9 +160,14 @@ func TestCloudInventoryFollowsSelectedCollection(t *testing.T) {
 	secondType := f.create(entityTypes, f.shared, f.second, `{"name":"Second type"}`)
 	foreignTag := f.create(tags, f.shared, f.first, `{"name":"First tag"}`)
 	localTag := f.create(tags, f.shared, f.second, `{"name":"Second tag"}`)
-	firstItem := f.create(entities, f.shared, f.first, fmt.Sprintf(`{"name":"Isolation first","entityTypeId":%q}`, firstType))
-	secondItem := f.create(entities, f.shared, f.second, fmt.Sprintf(`{"name":"Isolation second","entityTypeId":%q}`, secondType))
+	firstItem := f.create(entities, f.shared, f.first, fmt.Sprintf(`{"name":"Isolation first","entityTypeId":%q,"tagIds":[%q]}`, firstType, foreignTag))
+	secondItem := f.create(entities, f.shared, f.second, fmt.Sprintf(`{"name":"Isolation second","entityTypeId":%q,"tagIds":[%q]}`, secondType, localTag))
 	firstPath, secondPath := entities+"/"+firstItem.String(), entities+"/"+secondItem.String()
+
+	tagFacets := f.request("GET", "/api/v1/groups/statistics/tags", f.shared, f.second, "", http.StatusOK)
+	require.Contains(t, tagFacets.Body.String(), "Second tag")
+	require.NotContains(t, tagFacets.Body.String(), "First tag")
+	f.request("GET", "/api/v1/groups/statistics/tags", f.otherOwner, f.first, "", http.StatusForbidden)
 
 	f.request("GET", firstPath, f.shared, f.second, "", http.StatusNotFound)
 	f.request("PATCH", firstPath, f.shared, f.second, `{"name":"Unauthorized change"}`, http.StatusNotFound)

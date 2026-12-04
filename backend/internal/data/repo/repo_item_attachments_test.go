@@ -702,7 +702,7 @@ func TestAttachmentRepo_GetThumbnailRejectsForeignCollectionPath(t *testing.T) {
 
 	reloaded, err := tClient.Attachment.Query().Where(attachment.ID(localPhoto.ID)).Only(ctx)
 	require.NoError(t, err)
-	assert.Nil(t, ToItemAttachment(reloaded).Thumbnail)
+	assert.Nil(t, ToItemAttachment(reloaded, tGroup.ID).Thumbnail)
 
 	out, err := tRepos.Entities.GetOneByGroup(ctx, tGroup.ID, entities[0].ID)
 	require.NoError(t, err)
@@ -804,9 +804,32 @@ func TestToItemAttachmentKeepsSameCollectionThumbnail(t *testing.T) {
 
 	reloaded, err := tClient.Attachment.Query().Where(attachment.ID(photo.ID)).Only(ctx)
 	require.NoError(t, err)
-	item := ToItemAttachment(reloaded)
+	item := ToItemAttachment(reloaded, tGroup.ID)
 	require.NotNil(t, item.Thumbnail)
 	assert.Equal(t, thumb.ID, item.Thumbnail.ID)
+	assert.Equal(t, photo.Path, item.Path)
+}
+
+func TestToItemAttachmentHidesForeignPath(t *testing.T) {
+	ctx := context.Background()
+	entities := useEntities(t, 1)
+	photo := createTestAttachment(t, entities[0].ID, "foreign-photo.png", attachmentTestPNG(t, 51), attachment.TypePhoto, true)
+	foreignGID, _ := createForeignAttachmentEntity(t)
+	foreignKey := foreignGID.String() + "/documents/foreign-photo-secret"
+	_, err := tClient.Attachment.UpdateOneID(photo.ID).SetPath(foreignKey).Save(ctx)
+	require.NoError(t, err)
+
+	reloaded, err := tClient.Attachment.Query().Where(attachment.ID(photo.ID)).Only(ctx)
+	require.NoError(t, err)
+	item := ToItemAttachment(reloaded, tGroup.ID)
+	assert.Empty(t, item.Path, "a foreign blob key must not be returned to the client")
+
+	out, err := tRepos.Entities.GetOneByGroup(ctx, tGroup.ID, entities[0].ID)
+	require.NoError(t, err)
+	require.Len(t, out.Attachments, 1)
+	assert.Empty(t, out.Attachments[0].Path)
+	assert.Nil(t, out.ImageID, "a foreign image path must not be advertised")
+	assert.Nil(t, out.ThumbnailId)
 }
 
 func TestAttachmentRepo_CreateMissingThumbnailsReturnsTopicError(t *testing.T) {

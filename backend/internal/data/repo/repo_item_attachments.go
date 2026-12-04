@@ -131,52 +131,59 @@ func canonicalCollectionPath(gid uuid.UUID, raw string) (string, bool) {
 	return key, true
 }
 
-// collectionIDFromAttachmentPath derives the owning collection from a
-// normalized persisted blob key. Only the first segment is treated as the
-// collection id; arbitrary later segments are never interpreted as ownership.
-func collectionIDFromAttachmentPath(raw string) (uuid.UUID, bool) {
-	key := pathpkg.Clean(normalizePath(raw))
-	first, _, ok := strings.Cut(key, "/")
-	if !ok {
-		return uuid.Nil, false
-	}
-	gid, err := uuid.Parse(first)
-	if err != nil {
-		return uuid.Nil, false
-	}
-	if !strings.HasPrefix(key, collectionDocumentsPrefix(gid)) {
-		return uuid.Nil, false
-	}
-	return gid, true
-}
-
 // thumbnailBelongsToCollection reports whether child is a thumbnail whose blob
-// lives in the same collection as parent. The attachment_thumbnail FK carries
-// no group component, so delivery and summaries must validate the key itself.
-func thumbnailBelongsToCollection(parent, child *ent.Attachment) bool {
-	if parent == nil || child == nil || child.Type != attachment.TypeThumbnail {
+// lives in gid, the collection that owns the parent attachment's entity. The
+// attachment_thumbnail FK carries no group component, so delivery and
+// summaries must validate the key against the entity's collection rather than
+// trusting a value stored on the parent attachment.
+func thumbnailBelongsToCollection(gid uuid.UUID, child *ent.Attachment) bool {
+	if gid == uuid.Nil || child == nil || child.Type != attachment.TypeThumbnail {
 		return false
 	}
-	gid, ok := collectionIDFromAttachmentPath(parent.Path)
-	if !ok {
-		return false
-	}
-	_, ok = canonicalCollectionPath(gid, child.Path)
+	_, ok := canonicalCollectionPath(gid, child.Path)
 	return ok
 }
 
-func ToItemAttachment(attachment *ent.Attachment) ItemAttachment {
-	thumbnail := attachment.QueryThumbnail().FirstX(context.Background())
-	if thumbnail != nil && !thumbnailBelongsToCollection(attachment, thumbnail) {
+// attachmentPathInCollection returns the canonical blob key for an attachment
+// in gid. External links keep their URL, which is not a blob key.
+func attachmentPathInCollection(gid uuid.UUID, attachment *ent.Attachment) (string, bool) {
+	if isExternalLink(attachment.MimeType) {
+		return attachment.Path, true
+	}
+	return canonicalCollectionPath(gid, attachment.Path)
+}
+
+func ToItemAttachment(attachment *ent.Attachment, gid uuid.UUID) ItemAttachment {
+	thumbnail := attachment.Edges.Thumbnail
+	if thumbnail == nil {
+		thumbnail = attachment.QueryThumbnail().FirstX(context.Background())
+	}
+	if thumbnail != nil && thumbnailBelongsToCollection(gid, thumbnail) {
+		canonical, _ := canonicalCollectionPath(gid, thumbnail.Path)
+		copied := *thumbnail
+		copied.Path = canonical
+		thumbnail = &copied
+	} else {
 		thumbnail = nil
 	}
+
+	path, ok := attachmentPathInCollection(gid, attachment)
+	if !ok {
+		log.Warn().
+			Str("attachment_id", attachment.ID.String()).
+			Str("group_id", gid.String()).
+			Str("path", attachment.Path).
+			Msg("hiding an attachment path outside the requested collection")
+		path = ""
+	}
+
 	return ItemAttachment{
 		ID:        attachment.ID,
 		CreatedAt: attachment.CreatedAt,
 		UpdatedAt: attachment.UpdatedAt,
 		Type:      attachment.Type.String(),
 		Primary:   attachment.Primary,
-		Path:      attachment.Path,
+		Path:      path,
 		Title:     attachment.Title,
 		MimeType:  attachment.MimeType,
 		Thumbnail: thumbnail,
