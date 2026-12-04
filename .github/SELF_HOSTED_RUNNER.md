@@ -33,6 +33,14 @@ upstream `sysadminsmedia` repositories and registry credentials are configured.
 The `Docker publish*` and `Docker Cleanup` workflows are disabled in the
 repository settings.
 
+## E2E frontend
+
+The frontend is built once in the `build-frontend` job and passed to the four
+Playwright shards as the `frontend-static` artifact (~5 MB). Each shard
+downloads it into `backend/app/api/static/public`, which `//go:embed` bakes
+into the server when `go run` compiles. The artifact must be in place before
+the server starts.
+
 ## Limits of a single runner
 
 A full pull-request matrix (backend, five frontend jobs, four E2E shards and
