@@ -16,6 +16,7 @@ import (
 	"gocloud.dev/pubsub"
 )
 
+//nolint:gocyclo // flat registry of independently optional tasks; branches are not nested logic
 func registerRecurringTasks(app *app, cfg *config.Config, runner *graceful.Runner) {
 	runner.AddFunc("eventbus", app.bus.Run)
 
@@ -186,32 +187,37 @@ func registerRecurringTasks(app *app, cfg *config.Config, runner *graceful.Runne
 	}
 
 	if cfg.Debug.Enabled {
-		runner.AddFunc("debug", func(ctx context.Context) error {
-			// Bind to loopback only. pprof/expvar are unauthenticated and would
-			// otherwise expose heap snapshots, goroutine dumps, and runtime
-			// variables to anyone who can reach Web.Host (typically 0.0.0.0 in
-			// a container). Operators who need remote access should tunnel via
-			// SSH, e.g. `ssh -L 4000:127.0.0.1:4000 host`.
-			addr := fmt.Sprintf("127.0.0.1:%s", cfg.Debug.Port)
-			debugserver := http.Server{
-				Addr:         addr,
-				Handler:      app.debugRouter(),
-				ReadTimeout:  cfg.Web.ReadTimeout,
-				WriteTimeout: cfg.Web.WriteTimeout,
-				IdleTimeout:  cfg.Web.IdleTimeout,
-			}
-
-			go func() {
-				<-ctx.Done()
-				_ = debugserver.Shutdown(context.Background())
-			}()
-
-			log.Info().Msgf("Debug server is running on %s (loopback only)", addr)
-			return debugserver.ListenAndServe()
-		})
-		// Print the configuration to the console
-		cfg.Print()
+		registerDebugServer(app, cfg, runner)
 	}
+}
+
+// registerDebugServer starts the pprof/expvar server on loopback.
+func registerDebugServer(app *app, cfg *config.Config, runner *graceful.Runner) {
+	runner.AddFunc("debug", func(ctx context.Context) error {
+		// Bind to loopback only. pprof/expvar are unauthenticated and would
+		// otherwise expose heap snapshots, goroutine dumps, and runtime
+		// variables to anyone who can reach Web.Host (typically 0.0.0.0 in
+		// a container). Operators who need remote access should tunnel via
+		// SSH, e.g. `ssh -L 4000:127.0.0.1:4000 host`.
+		addr := fmt.Sprintf("127.0.0.1:%s", cfg.Debug.Port)
+		debugserver := http.Server{
+			Addr:         addr,
+			Handler:      app.debugRouter(),
+			ReadTimeout:  cfg.Web.ReadTimeout,
+			WriteTimeout: cfg.Web.WriteTimeout,
+			IdleTimeout:  cfg.Web.IdleTimeout,
+		}
+
+		go func() {
+			<-ctx.Done()
+			_ = debugserver.Shutdown(context.Background())
+		}()
+
+		log.Info().Msgf("Debug server is running on %s (loopback only)", addr)
+		return debugserver.ListenAndServe()
+	})
+	// Print the configuration to the console
+	cfg.Print()
 }
 
 // runJobSubscription opens a pubsub topic+subscription pair for the given
