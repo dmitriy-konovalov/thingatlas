@@ -2964,6 +2964,12 @@ const docTemplate = `{
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    "409": {
+                        "description": "Account already exists; sign in to accept the invitation",
+                        "schema": {
+                            "type": "string"
+                        }
                     }
                 }
             }

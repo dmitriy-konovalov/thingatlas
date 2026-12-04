@@ -20,6 +20,7 @@ var (
 	ErrActivityConflict      = errors.New("revision was already accepted with different activity")
 	ErrOwnerInvitation       = errors.New("owner invitation is invalid, expired, or addressed to another account")
 	ErrOwnerAccountExists    = errors.New("sign in to the account addressed by the invitation")
+	ErrMemberAccountExists   = errors.New("sign in to accept the member invitation")
 	ErrCollectionUnavailable = errors.New("collection is not available for ordinary use")
 )
 
@@ -145,6 +146,22 @@ func (r *GroupRepository) HostedCollectionUsable(ctx context.Context, id uuid.UU
 	return r.db.Group.Query().Where(group.ID(id), hostedCollectionUsable()).Exist(ctx)
 }
 
+// InvitationCreationAllowed reports whether the collection may issue new member
+// invitations. Self-hosted collections are unrestricted. A hosted collection
+// must have a confirmed owner and confirmed active subscription activity, so an
+// inactive collection can still revoke existing invitations or membership but
+// cannot create new ones.
+func (r *GroupRepository) InvitationCreationAllowed(ctx context.Context, id uuid.UUID) (bool, error) {
+	hosted, err := r.db.Group.Query().Where(group.ID(id), group.ProvisionOperationNotNil()).Exist(ctx)
+	if err != nil {
+		return false, err
+	}
+	if !hosted {
+		return true, nil
+	}
+	return r.HostedCollectionUsable(ctx, id)
+}
+
 func hostedCollectionUsable() predicate.Group {
 	return group.And(
 		group.ProvisionOperationNotNil(), group.OwnerConfirmedAtNotNil(),
@@ -183,10 +200,22 @@ func (r *GroupRepository) RegisterHostedMember(ctx context.Context, token []byte
 	if err := lockUsableHostedCollection(ctx, tx, registration.DefaultGroupID); err != nil {
 		return err
 	}
+	// An existing account cannot register again. Report the conflict before the
+	// invitation use is consumed so the recipient can sign in and accept it.
+	exists, err := tx.User.Query().Where(user.EmailEqualFold(registration.Email)).Exist(ctx)
+	if err != nil {
+		return err
+	}
+	if exists {
+		return ErrMemberAccountExists
+	}
 	if err := consumeMemberInvitation(ctx, tx, invitation.ID); err != nil {
 		return err
 	}
 	if _, err := insertUserWithMembership(ctx, tx, registration, nil); err != nil {
+		if ent.IsConstraintError(err) {
+			return ErrMemberAccountExists
+		}
 		return err
 	}
 	return tx.Commit()

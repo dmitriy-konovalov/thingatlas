@@ -24,6 +24,7 @@ import (
 //	@Param		payload	body	services.UserRegistration	true	"User Data"
 //	@Success	204
 //	@Failure	403	{string}	string	"Local login is not enabled"
+//	@Failure	409	{string}	string	"Account already exists; sign in to accept the invitation"
 //	@Router		/v1/users/register [Post]
 func (ctrl *V1Controller) HandleUserRegistration() errchain.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) error {

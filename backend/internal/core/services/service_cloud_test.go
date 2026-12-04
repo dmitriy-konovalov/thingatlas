@@ -2,12 +2,14 @@ package services
 
 import (
 	"context"
+	"net/http"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
+	"github.com/sysadminsmedia/homebox/backend/internal/sys/validate"
 )
 
 func TestPrepareHostedCollectionRetries(t *testing.T) {
@@ -38,6 +40,39 @@ func TestPrepareHostedCollectionRetries(t *testing.T) {
 	require.Equal(t, prepared.ID, retry.ID)
 	require.NotEmpty(t, retry.InvitationToken)
 	require.NotEqual(t, prepared.InvitationToken, retry.InvitationToken)
+}
+
+func TestHostedInvitationCreationFollowsActivity(t *testing.T) {
+	ctx := NewContext(context.Background())
+	owner, err := tRepos.Users.Create(ctx, repo.UserCreate{
+		Name: "Hosted Owner", Email: uuid.NewString() + "@example.test", DefaultGroupID: tGroup.ID,
+	})
+	require.NoError(t, err)
+	prepared, err := tSvc.Group.PrepareHostedCollection(ctx, uuid.NewString(), "Hosted household", owner.Email)
+	require.NoError(t, err)
+
+	ownerCtx := NewContext(SetTenantCtx(SetUserCtx(ctx, &owner, ""), prepared.ID))
+	_, err = tSvc.User.ConfirmHostedOwner(ownerCtx, prepared.InvitationToken)
+	require.NoError(t, err)
+
+	var requestErr *validate.RequestError
+	_, _, err = tSvc.Group.NewInvitation(ownerCtx, 1, time.Now().Add(time.Hour))
+	require.ErrorAs(t, err, &requestErr, "an unconfirmed collection must not issue invitations")
+	require.Equal(t, http.StatusForbidden, requestErr.Status)
+
+	_, err = tRepos.Groups.SetHostedActivity(ctx, prepared.ID, repo.ConfirmedActivity{Revision: 1, Active: true})
+	require.NoError(t, err)
+	invitation, _, err := tSvc.Group.NewInvitation(ownerCtx, 1, time.Now().Add(time.Hour))
+	require.NoError(t, err)
+
+	_, err = tRepos.Groups.SetHostedActivity(ctx, prepared.ID, repo.ConfirmedActivity{Revision: 2, Active: false})
+	require.NoError(t, err)
+	_, _, err = tSvc.Group.NewInvitation(ownerCtx, 1, time.Now().Add(time.Hour))
+	require.ErrorAs(t, err, &requestErr)
+	require.Equal(t, http.StatusForbidden, requestErr.Status)
+
+	require.NoError(t, tSvc.Group.DeleteInvitation(ownerCtx, invitation.ID),
+		"the owner must still be able to revoke an invitation while inactive")
 }
 
 func TestHostedOwnerConfirmationAndEventAccess(t *testing.T) {

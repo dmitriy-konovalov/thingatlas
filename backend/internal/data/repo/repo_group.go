@@ -2,7 +2,7 @@ package repo
 
 import (
 	"context"
-	"fmt"
+	"errors"
 	"strings"
 	"time"
 
@@ -19,6 +19,12 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/tag"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/user"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/usergroup"
+)
+
+var (
+	ErrInvitationExpired       = errors.New("invitation expired")
+	ErrInvitationUsedUp        = errors.New("invitation used up")
+	ErrInvitationAlreadyMember = errors.New("user already a member of this group")
 )
 
 type GroupRepository struct {
@@ -493,7 +499,7 @@ func (r *GroupRepository) InvitationDecrement(ctx context.Context, id uuid.UUID)
 		return err
 	}
 	if n == 0 {
-		return fmt.Errorf("invitation used up")
+		return ErrInvitationUsedUp
 	}
 	return nil
 }
@@ -522,10 +528,10 @@ func (r *GroupRepository) InvitationAccept(ctx context.Context, token []byte, us
 
 	// 2. Checks
 	if invitation.ExpiresAt.Before(time.Now()) {
-		return Group{}, fmt.Errorf("invitation expired")
+		return Group{}, ErrInvitationExpired
 	}
 	if invitation.Uses <= 0 {
-		return Group{}, fmt.Errorf("invitation used up")
+		return Group{}, ErrInvitationUsedUp
 	}
 	if hosted {
 		if err := lockUsableHostedCollection(ctx, tx, invitation.Edges.Group.ID); err != nil {
@@ -541,7 +547,7 @@ func (r *GroupRepository) InvitationAccept(ctx context.Context, token []byte, us
 		return Group{}, err
 	}
 	if isMember {
-		return Group{}, fmt.Errorf("user already a member of this group")
+		return Group{}, ErrInvitationAlreadyMember
 	}
 
 	// 4. Add member with role=user; ownership is reserved for whoever created the group.
@@ -574,7 +580,7 @@ func consumeMemberInvitation(ctx context.Context, tx *ent.Tx, id uuid.UUID) erro
 		return err
 	}
 	if n == 0 {
-		return fmt.Errorf("invitation used up")
+		return ErrInvitationUsedUp
 	}
 	return nil
 }

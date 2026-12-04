@@ -303,7 +303,7 @@ func (ctrl *V1Controller) HandleGroupInvitationsAccept() errchain.HandlerFunc {
 			if ctrl.config.Cloud.Enabled {
 				return GroupAcceptInvitationResponse{}, hostedInvitationError(err)
 			}
-			if errors.Is(err, errors.New("user already a member of this group")) {
+			if errors.Is(err, repo.ErrInvitationAlreadyMember) {
 				return GroupAcceptInvitationResponse{}, validate.NewRequestError(err, http.StatusBadRequest)
 			}
 			return GroupAcceptInvitationResponse{}, err
