@@ -2,6 +2,7 @@ package schema
 
 import (
 	"entgo.io/ent"
+	"entgo.io/ent/dialect/entsql"
 	"entgo.io/ent/schema/field"
 	"entgo.io/ent/schema/index"
 
@@ -58,5 +59,13 @@ func (Export) Indexes() []ent.Index {
 	return []ent.Index{
 		index.Fields("group_id"),
 		index.Fields("group_id", "status"),
+		// A collection may have at most one unfinished export. The partial
+		// predicate keeps completed and failed rows out, so users can start a
+		// new export after the previous one finishes or fails. Imports are a
+		// separate kind and never block an export.
+		index.Fields("group_id").
+			Unique().
+			StorageKey("exports_one_unfinished_per_group").
+			Annotations(entsql.IndexWhere("kind = 'export' AND status IN ('pending', 'running')")),
 	}
 }

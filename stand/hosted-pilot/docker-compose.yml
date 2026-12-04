@@ -66,6 +66,8 @@ services:
       HBOX_DATABASE_PASSWORD: thingatlas
       HBOX_DATABASE_SSL_MODE: disable
       HBOX_DATABASE_PUBSUB_CONN_STRING: "mem://{{ .Topic }}"
+      HBOX_EXPORTS_RUNNING: "1"
+      HBOX_EXPORTS_WAITING: "10"
       HBOX_STORAGE_CONN_STRING: "file:///?no_tmp_dir=true"
       HBOX_STORAGE_PREFIX_PATH: data
       HBOX_SEARCH_DRIVER: database

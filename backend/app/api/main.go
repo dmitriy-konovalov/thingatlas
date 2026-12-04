@@ -118,6 +118,9 @@ func run(cfg *config.Config) error {
 	if err := cfg.ValidateCloudBuild(commit); err != nil {
 		return err
 	}
+	if err := cfg.Exports.Validate(); err != nil {
+		return err
+	}
 
 	app := new(cfg)
 	app.setupLogger()
@@ -207,6 +210,7 @@ func run(cfg *config.Config) error {
 		services.WithCurrencies(currencyData),
 		services.WithNotifierConfig(&cfg.Notifier),
 		services.WithExportPlumbing(app.bus, app.db, cfg.Storage, cfg.Database.PubSubConnString, sqlDialect),
+		services.WithExportQueue(cfg.Exports),
 		services.WithMailer(&app.mailer),
 	)
 

@@ -19,6 +19,7 @@ import (
 	"github.com/rs/zerolog/log"
 	"go.opentelemetry.io/otel"
 	"gocloud.dev/blob"
+	"gocloud.dev/gcerrors"
 	"gocloud.dev/pubsub"
 
 	"github.com/sysadminsmedia/homebox/backend/internal/core/services/reporting/eventbus"
@@ -39,15 +40,40 @@ import (
 // can no longer round-trip an older export.
 const ExportSchemaVersion = 1
 
+const (
+	// CollectionExportRetention is how long after an export was requested its
+	// archive may be downloaded. Cleanup also uses it, and the download
+	// handler enforces it even between cleanup sweeps.
+	CollectionExportRetention = 7 * 24 * time.Hour
+	// exportBuildTimeout bounds one build so a stuck database or blob call
+	// cannot leave an export running forever.
+	exportBuildTimeout = 30 * time.Minute
+	// A worker touches its running row while it builds, which lets the
+	// recovery sweep distinguish a live job on another instance from one left
+	// behind by a stopped process.
+	exportHeartbeatInterval = 30 * time.Second
+	exportRunningStaleAfter = 5 * time.Minute
+	exportPendingStaleAfter = 2 * time.Minute
+	exportRecoveryInterval  = time.Minute
+)
+
 // entitiesTable is the on-disk name of the entities table. Hoisted out of
 // the exportTables literal so the same string isn't repeated across every
 // FK/scope reference that points back at it.
 const entitiesTable = "entities"
 
-// Pubsub topic names used by the export and import workers.
-const (
-	TopicCollectionExport = "collection_export"
-	TopicCollectionImport = "collection_import"
+// Pubsub topic name used by the import worker. Exports are queued in the
+// database instead, so they survive a restart even with the in-memory pubsub
+// transport used by the hosted pilot.
+const TopicCollectionImport = "collection_import"
+
+var (
+	// ErrExportInProgress is returned when the collection already has a
+	// pending or running export.
+	ErrExportInProgress = errors.New("an export is already pending or running for this collection")
+	// ErrExportQueueFull is returned when the shared waiting queue is full.
+	// The request may be retried after existing jobs finish.
+	ErrExportQueueFull = errors.New("export queue is full; retry later")
 )
 
 // ManifestFile is the name of the manifest entry inside the zip artifact.
@@ -224,24 +250,64 @@ type ExportService struct {
 	// later publish until restart (#1592).
 	topicsMu sync.Mutex
 	topics   map[string]*pubsub.Topic
+
+	// queue holds how many exports this instance builds at once and how many
+	// export rows may wait in the database.
+	queue config.ExportQueueConfig
+	// wake signals an idle worker that a new job was queued.
+	wake chan struct{}
+	// admissionMu serializes the queue-limit checks and row creation within
+	// this process. The database's partial unique index is the cross-process
+	// guard for the one-unfinished-export rule.
+	admissionMu sync.Mutex
 }
 
-// Enqueue creates a pending Export row for gid and publishes a job to the
-// export topic. The actual zip-building happens in the worker.
+// Enqueue admits and creates a pending Export row for gid. A collection may
+// have only one pending or running export, and the instance accepts at most
+// the configured number of waiting jobs. The worker builds the zip later.
 func (s *ExportService) Enqueue(ctx context.Context, gid uuid.UUID) (repo.ExportOut, error) {
 	ctx, span := otel.Tracer("services").Start(ctx, "ExportService.Enqueue")
 	defer span.End()
 
+	// Serialize the check-and-create sequence in this process so parallel
+	// requests for one collection cannot both pass the admission check. The
+	// partial unique index is the final guard across processes. The waiting
+	// limit is counted across the shared database, so an instance cannot
+	// exceed its own limit under parallel load; several instances could
+	// briefly overshoot the shared count by one request each.
+	s.admissionMu.Lock()
+	defer s.admissionMu.Unlock()
+
+	unfinished, err := s.repos.Exports.CountUnfinishedByGroup(ctx, gid)
+	if err != nil {
+		return repo.ExportOut{}, err
+	}
+	if unfinished > 0 {
+		return repo.ExportOut{}, ErrExportInProgress
+	}
+
+	pending, err := s.repos.Exports.CountPending(ctx)
+	if err != nil {
+		return repo.ExportOut{}, err
+	}
+	if pending >= s.queue.Waiting {
+		return repo.ExportOut{}, ErrExportQueueFull
+	}
+
 	out, err := s.repos.Exports.Create(ctx, gid)
 	if err != nil {
+		// A concurrent request from another process may have won the race
+		// between the count above and this insert. Re-check to distinguish
+		// that expected conflict from a real storage failure.
+		if ent.IsConstraintError(err) {
+			if n, countErr := s.repos.Exports.CountUnfinishedByGroup(ctx, gid); countErr == nil && n > 0 {
+				return repo.ExportOut{}, ErrExportInProgress
+			}
+		}
 		return out, err
 	}
 
-	if err := s.publishExportJob(ctx, gid, out.ID); err != nil {
-		_ = s.repos.Exports.SetFailed(ctx, gid, out.ID, "failed to enqueue: "+err.Error())
-		return out, err
-	}
-
+	s.wakeWorker()
 	s.publishMutation(gid)
 	return out, nil
 }
@@ -347,41 +413,251 @@ func (s *ExportService) IsGroupReadyForImport(ctx context.Context, gid uuid.UUID
 	return true, nil
 }
 
-// RunExport is invoked by the pubsub subscriber when an export job message is
-// received. It transitions the row through running → completed/failed and
-// uploads the artifact to blob storage.
-func (s *ExportService) RunExport(ctx context.Context, exportID, gid uuid.UUID) {
-	ctx, span := otel.Tracer("services").Start(ctx, "ExportService.RunExport")
+// RunWorker runs the database-backed export queue until ctx is canceled. On
+// startup it fails exports abandoned by a stopped process, then pending rows
+// are claimed oldest-first. Keeping the queue in the database means jobs
+// survive a restart even when pubsub is in-memory.
+func (s *ExportService) RunWorker(ctx context.Context) error {
+	if n, err := s.recoverInterrupted(ctx); err != nil {
+		log.Err(err).Msg("export worker: failed to recover interrupted exports")
+	} else if n > 0 {
+		log.Warn().Int("count", n).Msg("export worker: marked interrupted exports as failed")
+	}
+
+	workers := s.queue.Running
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		s.recoveryLoop(ctx)
+	}()
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			s.workerLoop(ctx)
+		}()
+	}
+
+	<-ctx.Done()
+	wg.Wait()
+	return ctx.Err()
+}
+
+// recoveryLoop keeps failing exports whose worker stopped touching them.
+// Running this periodically means a job abandoned by a crashed process still
+// reaches a visible terminal state even if no restart follows.
+func (s *ExportService) recoveryLoop(ctx context.Context) {
+	ticker := time.NewTicker(exportRecoveryInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if n, err := s.recoverInterrupted(ctx); err != nil {
+				log.Err(err).Msg("export worker: failed to recover interrupted exports")
+			} else if n > 0 {
+				log.Warn().Int("count", n).Msg("export worker: marked interrupted exports as failed")
+			}
+			if n, err := s.recoverStalePending(ctx); err != nil {
+				log.Err(err).Msg("export worker: failed to recover stale queued exports")
+			} else if n > 0 {
+				log.Warn().Int("count", n).Msg("export worker: marked stale queued exports as failed")
+			}
+		}
+	}
+}
+
+// recoverInterrupted gives exports abandoned by a stopped worker a visible
+// terminal state. A live worker refreshes updated_at while it builds, so a
+// recent running row on another instance is left alone.
+func (s *ExportService) recoverInterrupted(ctx context.Context) (int, error) {
+	groups, err := s.repos.Exports.FailInterruptedBefore(ctx,
+		time.Now().Add(-exportRunningStaleAfter),
+		"export interrupted by server restart; retry")
+	if err != nil {
+		return 0, err
+	}
+	s.publishMutations(groups)
+	return len(groups), nil
+}
+
+// recoverStalePending fails queued exports when nothing is running, which
+// means the queue has no healthy worker. Without this, a deployment that
+// never starts the worker would leave exports pending forever.
+func (s *ExportService) recoverStalePending(ctx context.Context) (int, error) {
+	running, err := s.repos.Exports.CountRunning(ctx)
+	if err != nil {
+		return 0, err
+	}
+	if running > 0 {
+		return 0, nil
+	}
+	groups, err := s.repos.Exports.FailPendingBefore(ctx,
+		time.Now().Add(-exportPendingStaleAfter),
+		"export worker unavailable; retry")
+	if err != nil {
+		return 0, err
+	}
+	s.publishMutations(groups)
+	return len(groups), nil
+}
+
+func (s *ExportService) publishMutations(groups []uuid.UUID) {
+	for _, gid := range groups {
+		s.publishMutation(gid)
+	}
+}
+
+func (s *ExportService) workerLoop(ctx context.Context) {
+	const pollInterval = 2 * time.Second
+	ticker := time.NewTicker(pollInterval)
+	defer ticker.Stop()
+
+	for {
+		s.processPending(ctx)
+		select {
+		case <-ctx.Done():
+			return
+		case <-s.wake:
+		case <-ticker.C:
+		}
+	}
+}
+
+// processPending drains every currently pending export in FIFO order. Each
+// row is claimed atomically, so several worker goroutines can call this
+// concurrently without running the same job twice.
+func (s *ExportService) processPending(ctx context.Context) {
+	for {
+		if ctx.Err() != nil {
+			return
+		}
+		job, ok, err := s.repos.Exports.NextPending(ctx)
+		if err != nil {
+			log.Err(err).Msg("export worker: failed to load next pending export")
+			return
+		}
+		if !ok {
+			return
+		}
+		claimed, err := s.repos.Exports.ClaimAnyPending(ctx, job.ID)
+		if err != nil {
+			log.Err(err).Stringer("export_id", job.ID).Msg("export worker: failed to claim export")
+			return
+		}
+		if !claimed {
+			continue
+		}
+		s.publishMutation(job.GroupID)
+		s.runClaimedExport(ctx, job.GroupID, job.ID)
+	}
+}
+
+// runClaimedExport builds and stores the artifact for a row already moved to
+// running. A panic or timeout is reported as a failed job so one bad export
+// cannot take down the worker or leave a row running forever.
+func (s *ExportService) runClaimedExport(ctx context.Context, gid, exportID uuid.UUID) {
+	ctx, span := otel.Tracer("services").Start(ctx, "ExportService.RunClaimedExport")
 	defer span.End()
 
-	exp, err := s.repos.Exports.Get(ctx, gid, exportID)
-	if err != nil {
-		log.Err(err).Stringer("export_id", exportID).Stringer("gid", gid).Msg("export job: row not found or wrong group")
-		return
-	}
-	if exp.Status != "pending" {
-		log.Warn().Stringer("export_id", exportID).Str("status", exp.Status).Msg("export job: not pending, skipping")
-		return
-	}
+	// Status updates must survive cancellation: a timed-out or shutting-down
+	// export still has to leave a terminal row behind.
+	statusCtx := context.WithoutCancel(ctx)
 
-	if err := s.repos.Exports.SetRunning(ctx, gid, exportID); err != nil {
-		log.Err(err).Msg("export job: failed to mark running")
-		return
-	}
-	s.publishMutation(gid)
+	// Stop the heartbeat before writing the terminal status: once the row is
+	// completed or failed, TouchRunning has nothing left to refresh.
+	stopHeartbeat := s.startHeartbeat(ctx, gid, exportID)
+	defer stopHeartbeat()
 
-	artifactPath, sizeBytes, err := s.buildArtifact(ctx, exportID, gid)
+	defer func() {
+		if r := recover(); r != nil {
+			log.Error().Interface("panic", r).Stringer("export_id", exportID).Msg("export worker: panic")
+			_, _ = s.repos.Exports.FailRunning(statusCtx, gid, exportID,
+				fmt.Sprintf("export worker panic: %v", r))
+			s.publishMutation(gid)
+		}
+	}()
+
+	buildCtx, cancel := context.WithTimeout(ctx, exportBuildTimeout)
+	defer cancel()
+
+	artifactPath, sizeBytes, err := s.buildArtifact(buildCtx, exportID, gid)
 	if err != nil {
+		// A shutdown is not a job failure. Leave the row running so the
+		// recovery sweep reports it as interrupted after the process stops.
+		if ctx.Err() != nil {
+			log.Warn().Stringer("export_id", exportID).Msg("export job: interrupted by shutdown")
+			return
+		}
+		message := err.Error()
+		if errors.Is(buildCtx.Err(), context.DeadlineExceeded) {
+			message = "export timed out; retry"
+		}
 		log.Err(err).Stringer("export_id", exportID).Msg("export job: failed")
-		_ = s.repos.Exports.SetFailed(ctx, gid, exportID, err.Error())
+		_, _ = s.repos.Exports.FailRunning(statusCtx, gid, exportID, message)
 		s.publishMutation(gid)
 		return
 	}
 
-	if err := s.repos.Exports.SetCompleted(ctx, gid, exportID, artifactPath, sizeBytes); err != nil {
+	completed, err := s.repos.Exports.CompleteRunning(statusCtx, gid, exportID, artifactPath, sizeBytes)
+	if err != nil {
 		log.Err(err).Msg("export job: failed to mark completed")
+	} else if !completed {
+		// A stale-recovery sweep won the race and already failed the row.
+		// Remove the orphaned artifact rather than leaving it unreferenced.
+		log.Warn().Stringer("export_id", exportID).Msg("export job: recovered as stale before completion; deleting artifact")
+		s.deleteArtifact(statusCtx, artifactPath)
 	}
 	s.publishMutation(gid)
+}
+
+// deleteArtifact removes a produced export zip that no row will reference.
+func (s *ExportService) deleteArtifact(ctx context.Context, artifactPath string) {
+	bucket, err := blob.OpenBucket(ctx, s.repos.Attachments.GetConnString())
+	if err != nil {
+		log.Warn().Err(err).Str("artifact_path", artifactPath).Msg("export cleanup: failed to open bucket")
+		return
+	}
+	defer func() { _ = bucket.Close() }()
+	if err := bucket.Delete(ctx, s.repos.Attachments.GetFullPath(artifactPath)); err != nil &&
+		gcerrors.Code(err) != gcerrors.NotFound {
+		log.Warn().Err(err).Str("artifact_path", artifactPath).Msg("export cleanup: failed to delete orphaned artifact")
+	}
+}
+
+// startHeartbeat refreshes the running row until the returned stop function is
+// called. It keeps a long build from being mistaken for abandoned work.
+func (s *ExportService) startHeartbeat(ctx context.Context, gid, exportID uuid.UUID) func() {
+	heartbeatCtx, cancel := context.WithCancel(ctx)
+	go func() {
+		ticker := time.NewTicker(exportHeartbeatInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-heartbeatCtx.Done():
+				return
+			case <-ticker.C:
+				if err := s.repos.Exports.TouchRunning(heartbeatCtx, gid, exportID); err != nil && !ent.IsNotFound(err) {
+					log.Warn().Err(err).Stringer("export_id", exportID).Msg("export worker: heartbeat failed")
+				}
+			}
+		}
+	}()
+	return cancel
+}
+
+// wakeWorker nudges an idle worker without blocking. A full buffer already
+// guarantees that some worker will look at the queue.
+func (s *ExportService) wakeWorker() {
+	if s.wake == nil {
+		return
+	}
+	select {
+	case s.wake <- struct{}{}:
+	default:
+	}
 }
 
 // buildArtifact does the actual zip generation: dump every group-scoped
@@ -598,21 +874,6 @@ func (s *ExportService) Shutdown(ctx context.Context) error {
 	}
 	s.topics = nil
 	return errors.Join(errs...)
-}
-
-// publishExportJob sends a message on the export topic.
-func (s *ExportService) publishExportJob(ctx context.Context, gid, exportID uuid.UUID) error {
-	topic, err := s.openTopic(ctx, TopicCollectionExport)
-	if err != nil {
-		return err
-	}
-	return topic.Send(ctx, &pubsub.Message{
-		Body: []byte("collection_export:" + exportID.String()),
-		Metadata: map[string]string{
-			"group_id":  gid.String(),
-			"export_id": exportID.String(),
-		},
-	})
 }
 
 // publishImportJob sends a message on the import topic. The worker loads

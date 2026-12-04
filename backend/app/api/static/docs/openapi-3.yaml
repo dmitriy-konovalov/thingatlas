@@ -830,6 +830,23 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/repo.ExportOut"
+        "409":
+          description: An export is already pending or running for this collection
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/validate.ErrorResponse"
+        "429":
+          description: The export queue is full; retry after existing jobs finish
+          headers:
+            Retry-After:
+              description: "60"
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/validate.ErrorResponse"
   "/v1/group/exports/{id}":
     get:
       security:
@@ -890,6 +907,19 @@ paths:
               schema:
                 type: string
                 format: binary
+            application/json:
+              schema:
+                type: string
+                format: binary
+        "410":
+          description: Gone
+          content:
+            application/zip:
+              schema:
+                $ref: "#/components/schemas/validate.ErrorResponse"
+            application/json:
+              schema:
+                $ref: "#/components/schemas/validate.ErrorResponse"
   /v1/group/import:
     post:
       security:

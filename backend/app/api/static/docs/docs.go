@@ -1245,6 +1245,24 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/repo.ExportOut"
                         }
+                    },
+                    "409": {
+                        "description": "An export is already pending or running for this collection",
+                        "schema": {
+                            "$ref": "#/definitions/validate.ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "The export queue is full; retry after existing jobs finish",
+                        "schema": {
+                            "$ref": "#/definitions/validate.ErrorResponse"
+                        },
+                        "headers": {
+                            "Retry-After": {
+                                "type": "string",
+                                "description": "60"
+                            }
+                        }
                     }
                 }
             }
@@ -1316,7 +1334,8 @@ const docTemplate = `{
                     }
                 ],
                 "produces": [
-                    "application/zip"
+                    "application/zip",
+                    "application/json"
                 ],
                 "tags": [
                     "Group"
@@ -1336,6 +1355,12 @@ const docTemplate = `{
                         "description": "OK",
                         "schema": {
                             "type": "file"
+                        }
+                    },
+                    "410": {
+                        "description": "Gone",
+                        "schema": {
+                            "$ref": "#/definitions/validate.ErrorResponse"
                         }
                     }
                 }

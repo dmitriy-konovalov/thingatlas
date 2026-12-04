@@ -372,6 +372,14 @@ var (
 				Unique:  false,
 				Columns: []*schema.Column{ExportsColumns[9], ExportsColumns[4]},
 			},
+			{
+				Name:    "exports_one_unfinished_per_group",
+				Unique:  true,
+				Columns: []*schema.Column{ExportsColumns[9]},
+				Annotation: &entsql.IndexAnnotation{
+					Where: "kind = 'export' AND status IN ('pending', 'running')",
+				},
+			},
 		},
 	}
 	// GroupsColumns holds the columns for the "groups" table.

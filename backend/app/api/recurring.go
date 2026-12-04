@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/hay-kot/httpkit/graceful"
 	"github.com/rs/zerolog/log"
+	"github.com/sysadminsmedia/homebox/backend/internal/core/services"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/config"
 	"github.com/sysadminsmedia/homebox/backend/pkgs/utils"
 	"gocloud.dev/blob"
@@ -72,20 +73,10 @@ func registerRecurringTasks(app *app, cfg *config.Config, runner *graceful.Runne
 		}))
 	}
 
-	runner.AddFunc("collection-export-subscription", func(ctx context.Context) error {
-		return runJobSubscription(ctx, cfg, "collection_export", func(ctx context.Context, msg *pubsub.Message) {
-			gid, err := uuid.Parse(msg.Metadata["group_id"])
-			if err != nil {
-				log.Err(err).Str("group_id", msg.Metadata["group_id"]).Msg("export job: bad group_id")
-				return
-			}
-			exportID, err := uuid.Parse(msg.Metadata["export_id"])
-			if err != nil {
-				log.Err(err).Str("export_id", msg.Metadata["export_id"]).Msg("export job: bad export_id")
-				return
-			}
-			app.services.Exports.RunExport(ctx, exportID, gid)
-		})
+	// Exports are claimed from the database so queued work survives a restart;
+	// pubsub remains in-memory even in the hosted pilot.
+	runner.AddFunc("collection-export-worker", func(ctx context.Context) error {
+		return app.services.Exports.RunWorker(ctx)
 	})
 
 	// Cloud mode forbids user-facing bulk import, so the collection import
@@ -276,7 +267,7 @@ func runJobSubscription(ctx context.Context, cfg *config.Config, topicName strin
 // ArtifactPath pointer; dropping the row first would orphan the blob if the
 // bucket is unavailable. Failed rows stay so the next sweep retries.
 func purgeStaleExports(ctx context.Context, app *app) {
-	cutoff := time.Now().Add(-7 * 24 * time.Hour)
+	cutoff := time.Now().Add(-services.CollectionExportRetention)
 	candidates, err := app.repos.Exports.ListOlderThan(ctx, cutoff)
 	if err != nil {
 		log.Err(err).Msg("failed to list stale exports")

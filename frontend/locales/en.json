@@ -1067,7 +1067,9 @@
         "reports_sub": "Generate different reports for your inventory.",
         "toast": {
             "asset_success": "{ results } assets have been updated.",
+            "backup_already_running": "This collection already has an export in progress. Wait for it to finish and try again.",
             "backup_delete_failed": "Failed to delete backup.",
+            "backup_queue_full": "The export queue is full. Try again after the waiting backups finish.",
             "backup_start_failed": "Failed to start backup.",
             "backup_started": "Backup started — it will appear in the table when ready.",
             "failed_create_missing_thumbnails": "Failed to create missing thumbnails.",
