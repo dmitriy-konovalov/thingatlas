@@ -1,8 +1,9 @@
 name: Update Currencies
 
 on:
-  push:
-    branches: [ main ]
+  schedule:
+    # First day of every month at 06:00 UTC.
+    - cron: '0 6 1 * *'
   workflow_dispatch:
 
 permissions:

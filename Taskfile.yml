@@ -107,7 +107,7 @@ tasks:
       desc: Run backend with frontend in CI mode
       dir: frontend
       cmds:
-        - pnpm install
+        - pnpm install --frozen-lockfile --store-dir "$HOME/.pnpm-store"
         - pnpm run build
         - cp -r ./.output/public ../backend/app/api/static/
         - task: go:ci
@@ -210,6 +210,7 @@ tasks:
   test:ci:
     env:
       UNSAFE_DISABLE_PASSWORD_PROJECTION: "yes_i_am_sure"
+      HBOX_AUTH_RATE_LIMIT_ENABLED: "false"
     desc: Runs end-to-end test on a live server (only for use in CI)
     cmds:
       - cd backend && go build ./app/api
@@ -221,6 +222,7 @@ tasks:
   test:ci:postgresql:
     env:
       UNSAFE_DISABLE_PASSWORD_PROJECTION: "yes_i_am_sure"
+      HBOX_AUTH_RATE_LIMIT_ENABLED: "false"
       HBOX_DATABASE_DRIVER: postgres
       HBOX_DATABASE_USERNAME: homebox
       HBOX_DATABASE_PASSWORD: homebox
@@ -237,14 +239,43 @@ tasks:
     silent: true
 
   test:e2e:
-    desc: Runs end-to-end test on a live server
-    dir: frontend
+    desc: Runs end-to-end tests, building the frontend first
     cmds:
       - task: go:ci:with-frontend
-      - pnpm exec playwright install-deps
+      - task: test:e2e:run
+        vars:
+          E2E_ARGS: '{{.CLI_ARGS}}'
+
+  test:e2e:prebuilt:
+    desc: Runs end-to-end tests against a prebuilt frontend in backend/app/api/static/public
+    cmds:
+      - task: go:ci
+      - task: test:e2e:run
+        vars:
+          E2E_ARGS: '{{.CLI_ARGS}}'
+
+  test:e2e:run:
+    desc: Installs browsers and runs the Playwright suite against an already running server
+    dir: frontend
+    cmds:
+      - pnpm install --frozen-lockfile --store-dir "$HOME/.pnpm-store"
+      - |
+        if [ "${PLAYWRIGHT_SKIP_INSTALL_DEPS:-}" = "1" ]; then
+          echo "Skipping Playwright system dependency installation"
+        else
+          pnpm exec playwright install-deps
+        fi
       - pnpm exec playwright install
-      - sleep 30
-      - TEST_SHUTDOWN_API_SERVER=true E2E_BASE_URL=http://localhost:7745 pnpm exec playwright test -c ./test/playwright.config.ts {{ .CLI_ARGS }}
+      - |
+        for i in $(seq 1 60); do
+          if curl -sf http://localhost:7745/api/v1/status >/dev/null 2>&1; then
+            exit 0
+          fi
+          sleep 1
+        done
+        echo "API server did not become ready within 60s" >&2
+        exit 1
+      - TEST_SHUTDOWN_API_SERVER=true E2E_BASE_URL=http://localhost:7745 pnpm exec playwright test -c ./test/playwright.config.ts {{ .E2E_ARGS }}
 
   pr:
     desc: Runs all tasks required for a PR
