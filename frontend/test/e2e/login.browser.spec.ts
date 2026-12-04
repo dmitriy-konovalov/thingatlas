@@ -22,6 +22,10 @@ test("invalid login", async ({ page }) => {
 
 test("registration", async ({ page }) => {
   test.slow();
+  // Each attempt needs a fresh address: the projects and workers share one
+  // backend, so a fixed address makes parallel runs collide and retries
+  // start against an account created by the previous attempt.
+  const email = `register-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`;
   // Register a new user
   await page.goto("/home");
   await expect(page).toHaveURL("/");
@@ -29,7 +33,7 @@ test("registration", async ({ page }) => {
 
   await page.waitForTimeout(1000);
 
-  await page.getByTestId("email-input").locator("input").fill("test@example.com");
+  await page.getByTestId("email-input").locator("input").fill(email);
   await page.getByTestId("name-input").locator("input").fill("Test User");
   await page.getByTestId("password-input").locator("input").fill("ThisIsAStrongDemoPass");
   await page.getByTestId("confirm-register-button").click();
@@ -39,7 +43,7 @@ test("registration", async ({ page }) => {
   await page.goto("/home");
   await expect(page).toHaveURL("/");
   await page.getByTestId("register-button").click();
-  await page.getByTestId("email-input").locator("input").fill("test@example.com");
+  await page.getByTestId("email-input").locator("input").fill(email);
   await page.getByTestId("name-input").locator("input").fill("Test User");
   await page.getByTestId("password-input").locator("input").fill("ThisIsAStrongDemoPass");
   await page.getByTestId("confirm-register-button").click();

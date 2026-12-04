@@ -611,10 +611,10 @@ func TestAttachmentRepo_GetRejectsForeignCollectionPath(t *testing.T) {
 	require.NoError(t, err)
 
 	_, err = tRepos.Attachments.Get(ctx, tGroup.ID, att.ID)
-	assert.Error(t, err, "collection-only Get must reject a foreign stored key")
+	require.Error(t, err, "collection-only Get must reject a foreign stored key")
 
 	_, err = tRepos.Attachments.GetForEntity(ctx, tGroup.ID, entities[0].ID, att.ID)
-	assert.Error(t, err, "entity-scoped Get must reject a foreign stored key")
+	require.Error(t, err, "entity-scoped Get must reject a foreign stored key")
 }
 
 func TestAttachmentRepo_GetAcceptsLegacyWindowsKey(t *testing.T) {
@@ -660,7 +660,7 @@ func TestAttachmentRepo_GetForEntityScopesThumbnail(t *testing.T) {
 	ctx := context.Background()
 	entities := useEntities(t, 2)
 	photo := createTestAttachment(t, entities[0].ID, "thumb-source.png", attachmentTestPNG(t, 11), attachment.TypePhoto, true)
-	require.NoError(t, tRepos.Attachments.CreateThumbnail(ctx, tGroup.ID, photo.ID, photo.Title, photo.Path))
+	require.NoError(t, tRepos.Attachments.CreateThumbnail(ctx, tGroup.ID, photo.ID))
 	thumb := loadAttachmentThumbnail(t, ctx, photo.ID)
 	require.NotNil(t, thumb)
 	t.Cleanup(func() {
@@ -681,7 +681,7 @@ func TestAttachmentRepo_GetThumbnailRejectsForeignCollectionPath(t *testing.T) {
 
 	foreignGID, foreignEntity := createForeignAttachmentEntity(t)
 	foreignPhoto := createTestAttachment(t, foreignEntity.ID, "foreign-photo.png", attachmentTestPNG(t, 22), attachment.TypePhoto, true)
-	require.NoError(t, tRepos.Attachments.CreateThumbnail(ctx, foreignGID, foreignPhoto.ID, foreignPhoto.Title, foreignPhoto.Path))
+	require.NoError(t, tRepos.Attachments.CreateThumbnail(ctx, foreignGID, foreignPhoto.ID))
 	foreignThumb := loadAttachmentThumbnail(t, ctx, foreignPhoto.ID)
 	require.NotNil(t, foreignThumb)
 	t.Cleanup(func() {
@@ -695,10 +695,10 @@ func TestAttachmentRepo_GetThumbnailRejectsForeignCollectionPath(t *testing.T) {
 	require.NoError(t, err)
 
 	_, err = tRepos.Attachments.Get(ctx, tGroup.ID, foreignThumb.ID)
-	assert.Error(t, err, "thumbnail delivery must reject a foreign collection key")
+	require.Error(t, err, "thumbnail delivery must reject a foreign collection key")
 
 	_, err = tRepos.Attachments.GetForEntity(ctx, tGroup.ID, entities[0].ID, foreignThumb.ID)
-	assert.Error(t, err)
+	require.Error(t, err)
 
 	reloaded, err := tClient.Attachment.Query().Where(attachment.ID(localPhoto.ID)).Only(ctx)
 	require.NoError(t, err)
@@ -743,7 +743,7 @@ func TestAttachmentRepo_DeleteAcceptsLegacyWindowsKey(t *testing.T) {
 
 	require.NoError(t, tRepos.Attachments.Delete(ctx, tGroup.ID, att.ID))
 	_, err = readAttachmentBlob(t, ctx, canonical)
-	assert.Error(t, err, "legacy Windows key must still resolve to and delete the canonical blob")
+	require.Error(t, err, "legacy Windows key must still resolve to and delete the canonical blob")
 }
 
 func TestAttachmentRepo_CreateThumbnailUsesAuthoritativeParent(t *testing.T) {
@@ -753,22 +753,21 @@ func TestAttachmentRepo_CreateThumbnailUsesAuthoritativeParent(t *testing.T) {
 
 	t.Run("rejects a foreign attachment id in the requested collection", func(t *testing.T) {
 		photo := createTestAttachment(t, entities[0].ID, "g1-local.png", attachmentTestPNG(t, 31), attachment.TypePhoto, true)
-		err := tRepos.Attachments.CreateThumbnail(ctx, foreignGID, photo.ID, photo.Title, photo.Path)
-		assert.Error(t, err)
+		err := tRepos.Attachments.CreateThumbnail(ctx, foreignGID, photo.ID)
+		require.Error(t, err)
 		assert.Nil(t, loadAttachmentThumbnail(t, ctx, photo.ID))
 	})
 
 	t.Run("rejects a foreign attachment target", func(t *testing.T) {
 		foreignPhoto := createTestAttachment(t, foreignEntity.ID, "g1-foreign.png", attachmentTestPNG(t, 32), attachment.TypePhoto, true)
-		err := tRepos.Attachments.CreateThumbnail(ctx, tGroup.ID, foreignPhoto.ID, foreignPhoto.Title, foreignPhoto.Path)
-		assert.Error(t, err)
+		err := tRepos.Attachments.CreateThumbnail(ctx, tGroup.ID, foreignPhoto.ID)
+		require.Error(t, err)
 		assert.Nil(t, loadAttachmentThumbnail(t, ctx, foreignPhoto.ID))
 	})
 
-	t.Run("ignores metadata path and title", func(t *testing.T) {
+	t.Run("uses the authoritative parent title and path", func(t *testing.T) {
 		photo := createTestAttachment(t, entities[0].ID, "g1-authoritative.png", attachmentTestPNG(t, 33), attachment.TypePhoto, true)
-		missing := foreignGID.String() + "/documents/missing-thumbnail-source"
-		require.NoError(t, tRepos.Attachments.CreateThumbnail(ctx, tGroup.ID, photo.ID, "evil-title", missing))
+		require.NoError(t, tRepos.Attachments.CreateThumbnail(ctx, tGroup.ID, photo.ID))
 		thumb := loadAttachmentThumbnail(t, ctx, photo.ID)
 		require.NotNil(t, thumb)
 		t.Cleanup(func() {
@@ -778,7 +777,7 @@ func TestAttachmentRepo_CreateThumbnailUsesAuthoritativeParent(t *testing.T) {
 		assert.Equal(t, photo.Title+"-thumb", thumb.Title)
 		assert.True(t, strings.HasPrefix(thumb.Path, tGroup.ID.String()+"/documents/"))
 
-		require.NoError(t, tRepos.Attachments.CreateThumbnail(ctx, tGroup.ID, photo.ID, "evil-title-2", missing))
+		require.NoError(t, tRepos.Attachments.CreateThumbnail(ctx, tGroup.ID, photo.ID))
 		assert.Equal(t, thumb.ID, loadAttachmentThumbnail(t, ctx, photo.ID).ID)
 	})
 
@@ -786,7 +785,7 @@ func TestAttachmentRepo_CreateThumbnailUsesAuthoritativeParent(t *testing.T) {
 		ext, err := tRepos.Attachments.CreateExternalLink(ctx, entities[0].ID, "https://example.com/thumb", "ext", MimeTypeLinkURL, attachment.TypeManual)
 		require.NoError(t, err)
 		t.Cleanup(func() { _ = tClient.Attachment.DeleteOneID(ext.ID).Exec(context.Background()) })
-		assert.Error(t, tRepos.Attachments.CreateThumbnail(ctx, tGroup.ID, ext.ID, "", ""))
+		require.Error(t, tRepos.Attachments.CreateThumbnail(ctx, tGroup.ID, ext.ID))
 	})
 }
 
@@ -794,7 +793,7 @@ func TestToItemAttachmentKeepsSameCollectionThumbnail(t *testing.T) {
 	ctx := context.Background()
 	entities := useEntities(t, 1)
 	photo := createTestAttachment(t, entities[0].ID, "same-collection.png", attachmentTestPNG(t, 41), attachment.TypePhoto, true)
-	require.NoError(t, tRepos.Attachments.CreateThumbnail(ctx, tGroup.ID, photo.ID, photo.Title, photo.Path))
+	require.NoError(t, tRepos.Attachments.CreateThumbnail(ctx, tGroup.ID, photo.ID))
 	thumb := loadAttachmentThumbnail(t, ctx, photo.ID)
 	require.NotNil(t, thumb)
 	t.Cleanup(func() {

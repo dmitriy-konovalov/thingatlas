@@ -770,7 +770,7 @@ func (r *AttachmentRepo) Rename(ctx context.Context, gid uuid.UUID, id uuid.UUID
 }
 
 //nolint:gocyclo
-func (r *AttachmentRepo) CreateThumbnail(ctx context.Context, groupId, attachmentId uuid.UUID, title string, path string) error {
+func (r *AttachmentRepo) CreateThumbnail(ctx context.Context, groupId, attachmentId uuid.UUID) error {
 	ctx, span := otel.Tracer("data").Start(ctx, "repo.AttachmentRepo.CreateThumbnail")
 	defer span.End()
 
@@ -826,10 +826,10 @@ func (r *AttachmentRepo) CreateThumbnail(ctx context.Context, groupId, attachmen
 		}
 	}
 
-	// Pending messages written by older versions still carry title/path, but
-	// the attachment row is authoritative for both.
-	title = parent.Title
-	path = canonicalPath
+	// The attachment row is authoritative for both values, so a stale or
+	// crafted queue message cannot redirect the thumbnail.
+	title := parent.Title
+	path := canonicalPath
 
 	log.Debug().Msg("set initial database transaction")
 	att := tx.Attachment.Create().

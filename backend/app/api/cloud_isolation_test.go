@@ -253,7 +253,7 @@ func TestCloudAttachmentDownloadsFollowCurrentAccess(t *testing.T) {
 	firstPath, secondPath := path(firstItem, firstFile), path(secondItem, secondFile)
 	thumbnailPath := func(collection, item, file uuid.UUID, token string) string {
 		t.Helper()
-		require.NoError(t, f.app.repos.Attachments.CreateThumbnail(context.Background(), collection, file, "", ""))
+		require.NoError(t, f.app.repos.Attachments.CreateThumbnail(context.Background(), collection, file))
 		response := f.request("GET", "/api/v1/entities/"+item.String(), token, collection, "", http.StatusOK)
 		var result struct {
 			Attachments []struct {

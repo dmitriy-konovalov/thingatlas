@@ -151,10 +151,10 @@ func (ctrl *V1Controller) HandleEntityAttachmentCreate() errchain.HandlerFunc {
 //	@Summary	Get Entity Attachment
 //	@Tags		Entities Attachments
 //	@Produce	application/octet-stream
-//	@Param		id				path	string	true	"Entity ID"
-//	@Param		attachment_id	path	string	true	"Attachment ID"
-//	@Success	200				{file}	file
-//	@Failure	404	{object}	validate.ErrorResponse
+//	@Param		id				path		string	true	"Entity ID"
+//	@Param		attachment_id	path		string	true	"Attachment ID"
+//	@Success	200				{file}		file
+//	@Failure	404				{object}	validate.ErrorResponse
 //	@Router		/v1/entities/{id}/attachments/{attachment_id} [GET]
 //	@Security	Bearer
 func (ctrl *V1Controller) HandleEntityAttachmentGet() errchain.HandlerFunc {
@@ -183,7 +183,7 @@ func (ctrl *V1Controller) HandleEntityAttachmentDelete() errchain.HandlerFunc {
 //	@Param		attachment_id	path		string						true	"Attachment ID"
 //	@Param		payload			body		repo.ItemAttachmentUpdate	true	"Attachment Update"
 //	@Success	200				{object}	repo.EntityOut
-//	@Failure	404	{object}	validate.ErrorResponse
+//	@Failure	404				{object}	validate.ErrorResponse
 //	@Router		/v1/entities/{id}/attachments/{attachment_id} [PUT]
 //	@Security	Bearer
 func (ctrl *V1Controller) HandleEntityAttachmentUpdate() errchain.HandlerFunc {
