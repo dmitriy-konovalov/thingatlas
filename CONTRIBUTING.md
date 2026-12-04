@@ -17,12 +17,12 @@ We use the `main` branch as the development branch. All PRs should be made to th
 ## AI-Assisted Contributions
 
 **We do not accept AI-only pull requests.** A pull request where an AI tool or agent produced the
-change and a human just submitted it — or where an agent opened it on its own — will be closed
-without review. Every contribution needs a human author who did the work, understands it, and stands
-behind it.
+change and no human reviewed and stands behind it will be closed without review. Every contribution
+needs a human author who did the work, understands it, and is accountable for it.
 
-You may use AI assistants as a tool while you do that work, but you are accountable for everything
-you submit, however it was produced. Before opening a pull request or issue:
+You may use AI assistants as a tool while you do that work. An agent may push the branch and open the
+pull request only when you explicitly ask it to; it must not do either on its own. You are accountable
+for everything you submit, however it was produced. Before opening a pull request or issue:
 
 - **Understand every change.** You should be able to explain why each line is there and answer
   review questions about it yourself. "The AI wrote it" is not an answer.
