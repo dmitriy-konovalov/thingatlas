@@ -1,0 +1,135 @@
+# ThingAtlas hosted pilot
+
+Hosted mode is opt-in (`HBOX_CLOUD_ENABLED=true`). Run one ThingAtlas process
+against a PostgreSQL database and private persistent storage, behind an HTTPS
+reverse proxy. Self-hosted installations keep their existing configuration.
+
+## Deployment
+
+Example environment for the ThingAtlas process. Supply secrets through your
+deployment's secret manager and replace the example hosts and addresses.
+
+```dotenv
+HBOX_CLOUD_ENABLED=true
+HBOX_CLOUD_SERVICE_TOKEN=<unique random token for this instance>
+HBOX_OPTIONS_HOSTNAME=https://inventory.example.com
+HBOX_OPTIONS_TRUST_PROXY=true
+HBOX_OPTIONS_ALLOW_LOCAL_LOGIN=true
+HBOX_DATABASE_DRIVER=postgres
+HBOX_DATABASE_HOST=postgres
+HBOX_DATABASE_PORT=5432
+HBOX_DATABASE_DATABASE=thingatlas
+HBOX_DATABASE_USERNAME=thingatlas
+HBOX_DATABASE_PASSWORD=<database password>
+HBOX_DATABASE_SSL_MODE=require
+HBOX_DATABASE_PUBSUB_CONN_STRING="mem://{{ .Topic }}"
+HBOX_STORAGE_CONN_STRING=file:///var/lib/thingatlas
+HBOX_SEARCH_DRIVER=database
+HBOX_OIDC_ENABLED=false
+HBOX_MAILER_HOST=smtp.example.com
+HBOX_MAILER_PORT=587
+HBOX_MAILER_USERNAME=<SMTP user>
+HBOX_MAILER_PASSWORD=<SMTP password>
+HBOX_MAILER_FROM=invites@example.com
+```
+
+- Mount `/var/lib/thingatlas` on a private writable volume. A supported private
+  object-storage bucket also works. Do not expose the volume or bucket through
+  the proxy. The application authorizes attachment and export downloads.
+- Publish only the HTTPS proxy. Restrict the upstream listener so only the
+  proxy can reach it; overwrite client-supplied `X-Forwarded-*` and `X-Real-IP`
+  headers with proxy-generated values. Set `X-Forwarded-Proto: https` on HTTPS
+  requests and forward WebSocket upgrades. Terminate or redirect plaintext
+  requests at the edge.
+- Use an authenticated SMTP relay with STARTTLS. Verify by receiving an owner
+  invitation and a password-reset email on the deployed instance. The startup
+  check validates SMTP settings; successful delivery is verified by the relay.
+- Generate a different operator token per instance with
+  `openssl rand -base64 48`. Keep it on the operator side and in the matching
+  ThingAtlas deployment. Replacing the configured token and restarting
+  invalidates the previous token. The service token grants only the two
+  operations below.
+
+Cloud mode disables self-service collection creation, unaided registration,
+bulk import, external search (including barcode lookup), OIDC, user API keys,
+and third-party user notifications. Existing user API keys are not accepted
+in this mode. Self-service collection deletion is disabled. Members who do not
+own collections can delete their accounts from their profile. Owners must have
+their collections closed first (`DELETE /api/v1/users/self` returns `409` while
+they still own a collection).
+
+## Service API
+
+Both operations require HTTPS, `Authorization: Bearer <instance token>` and a
+JSON request. Use the service token only in the Authorization header. User
+sessions, attachment tokens and user API keys do not authorize either operation.
+Missing or incorrect credentials return `401`; requests without HTTPS return
+`403`; invalid request data returns `400`.
+
+### Prepare a collection
+
+`POST /api/service/v1/collections`
+
+```json
+{"operationId":"household-001","name":"First household","ownerEmail":"owner@example.com"}
+```
+
+Successful response (`200 OK`):
+
+```json
+{"collectionId":"e6d69985-23a9-4779-a00a-e239cb77f6a1"}
+```
+
+Choose a stable operation ID (1–128 bytes). A retry with the same ID and
+details returns the same collection UUID. The email address is trimmed and
+case-folded; the collection name and operation ID are trimmed. The same ID
+with different details returns `409 Conflict`. There is one ID namespace
+per instance.
+
+ThingAtlas emails the recipient a one-time confirmation link. They can register
+or sign in with the addressed email and confirm in ThingAtlas. Confirmation
+does not require activity, but ordinary use requires both a confirmed owner
+and a confirmed active state. Sign-in and collection status remain available
+when inactive. A collection starts with the standard Item and Location types.
+
+The collection is saved before email delivery. On `503`, retry with the same
+operation ID and details. Acknowledged delivery is not normally repeated;
+simultaneous requests or an interrupted acknowledgement may resend the same
+link. The link expires after seven days. Repeating the operation after expiry
+replaces an unconfirmed invitation without creating a collection. Until SMTP
+accepts the message, the pending delivery token is stored in the private
+database; successful delivery clears the raw token.
+
+### Set activity
+
+`PUT /api/service/v1/collections/{collectionId}/activity`
+
+```json
+{"revision":1,"active":true}
+```
+
+Revisions are positive signed 64-bit integers, increasing per collection.
+Both `active: true` and `active: false` must be sent explicitly. A successful
+request returns `200 OK` and the acknowledged `{ "revision": 1, "active": true }`.
+
+- A higher revision is acknowledged after it commits.
+- An exact repeat is acknowledged without rewriting the state. A lower
+  revision is ignored and returns the current confirmed revision and activity.
+- The same revision with the opposite activity returns `409 Conflict`;
+  an unknown or unmanaged collection UUID returns `404 Not Found`.
+
+If an acknowledgement is lost, retry the latest desired revision and compare
+the response before marking it confirmed. During a delivery outage ThingAtlas
+keeps the last confirmed state indefinitely. Without a first confirmation it
+denies ordinary access. Keep pending deliveries and alerting in the external
+operator system. ThingAtlas logs collection IDs, revisions, accepted activity
+and errors; the interface does not carry billing data.
+
+## Verification
+
+`cd backend && go test ./app/api -run TestCloudProvisioningThroughHTTP -count=1`
+runs the operator simulator against the real router and checks owner
+confirmation, replay, stale and conflicting revisions, and ordinary access.
+For a deployment smoke test, use the same operations through its public HTTPS
+endpoint, read the actual SMTP invitation, confirm through the app, and verify
+that inventory reads and writes track the last acknowledged state.

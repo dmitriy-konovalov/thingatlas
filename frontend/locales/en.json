@@ -27,13 +27,33 @@
             "role": "Role"
         },
         "no_collections": {
+            "cloud_message": "This hosted instance is provisioned by the operator. Ask for an invitation to your household collection.",
             "create": "Create a new collection",
             "join": "Join an existing collection",
             "message": "It looks like you're not part of a collection. Create a new collection for your things, or join one you've been invited to.",
             "title": "No Collections Found"
         },
         "no_invites": "No invites",
+        "owner_invitation": {
+            "accepted": "Collection ownership confirmed.",
+            "conflict": "This invitation is already associated with another account or was already confirmed.",
+            "failed": "The owner invitation could not be confirmed. Try again later.",
+            "invalid": "This owner invitation is invalid or has expired."
+        },
         "remaining_uses": "Remaining uses",
+        "status": {
+            "active": "Active",
+            "active_body": "Ordinary access is available.",
+            "inactive": "Inactive",
+            "inactive_body": "Ordinary access is blocked while the collection subscription is inactive. The owner can still manage the collection or export its data.",
+            "inactive_title": "Collection inactive",
+            "label": "Status",
+            "manage": "Manage collection",
+            "unconfirmed": "Awaiting activation",
+            "unconfirmed_body": "The collection owner is confirmed. Ordinary access opens after the first subscription activity is confirmed.",
+            "unconfirmed_title": "Collection awaiting activation",
+            "export": "Export data"
+        },
         "tabs": {
             "entity_types": "Entity Types",
             "invites": "Invites",
@@ -511,6 +531,7 @@
     "index": {
         "back_to_login": "Back to login",
         "disabled_registration": "Registration Disabled",
+        "confirming_owner_invitation": "Confirm your collection ownership",
         "dont_join_group": "Don't want to join a group?",
         "forgot_password": "Forgot your password?",
         "forgot_password_check_email": "If that email is associated with an account, a reset link is on its way. The link expires in one hour.",
@@ -518,6 +539,7 @@
         "forgot_password_subtitle": "Enter the email for your account and we'll send you a link to reset your password.",
         "forgot_password_title": "Reset your password",
         "joining_group": "You're Joining an Existing Group!",
+        "owner_invitation_existing_account": "Already have an account?",
         "login": "Login",
         "or": "or",
         "register": "Register",
@@ -545,6 +567,8 @@
             "oidc_session_expired": "OIDC session has expired",
             "oidc_token_expired": "OIDC token has expired",
             "oidc_token_invalid": "OIDC token signature is invalid",
+            "owner_account_exists": "An account with this email already exists. Sign in to confirm the owner invitation.",
+            "owner_invitation_failed": "The owner invitation could not be accepted. Check the link or ask the operator for a new one.",
             "problem_registering": "Problem registering user",
             "user_registered": "User registered"
         }
@@ -823,6 +847,7 @@
         "delete_account": "Delete Account",
         "delete_account_confirm": "Are you sure you want to delete your account? If you are the last member in your group all your data will be deleted. This action cannot be undone.",
         "delete_account_sub": "Delete your account and all its associated data. This can not be undone.",
+        "delete_account_hosted_sub": "Delete your account. Any collections you own must be closed first. Other collections are preserved.",
         "delete_notifier_confirm": "Are you sure you want to delete this notifier?",
         "display_legacy_header": "{ currentValue, select, true {Disable Legacy Header} false {Enable Legacy Header} other {Not Hit}}",
         "enabled": "Enabled",
@@ -860,6 +885,7 @@
             "failed_change_password": "Failed to change password.",
             "failed_create_notifier": "Failed to create notifier.",
             "failed_delete_account": "Failed to delete your account.",
+            "close_collections_before_delete": "Contact the operator to close your collections before deleting your account.",
             "failed_delete_notifier": "Failed to delete notifier.",
             "failed_get_currencies": "Failed to get currencies",
             "failed_logout_all": "Failed to sign out of all devices.",

@@ -55,6 +55,8 @@ func main() {
 		NewReReplace(` V1`, " "),
 		NewReReplace(`\?:`, ":"),
 		NewReReplace(`(\w+):\s(.*null.*)`, "$1?: $2"), // make null union types optional
+		// Self-host responses omit cloud fields.
+		NewReReplace(`(?m)^([ \t]*(cloud|subscriptionActivity)):`, "$1?:"),
 		NewReDate("createdAt"),
 		NewReDate("updatedAt"),
 		NewReDate("soldDate"),

@@ -26,6 +26,24 @@ type Group struct {
 	Name string `json:"name,omitempty"`
 	// Currency holds the value of the "currency" field.
 	Currency string `json:"currency,omitempty"`
+	// ProvisionOperation holds the value of the "provision_operation" field.
+	ProvisionOperation *string `json:"-"`
+	// ProvisionFingerprint holds the value of the "provision_fingerprint" field.
+	ProvisionFingerprint string `json:"-"`
+	// OwnerInvitationEmail holds the value of the "owner_invitation_email" field.
+	OwnerInvitationEmail string `json:"-"`
+	// OwnerInvitationToken holds the value of the "owner_invitation_token" field.
+	OwnerInvitationToken string `json:"-"`
+	// OwnerInvitationHash holds the value of the "owner_invitation_hash" field.
+	OwnerInvitationHash string `json:"-"`
+	// OwnerInvitationExpiresAt holds the value of the "owner_invitation_expires_at" field.
+	OwnerInvitationExpiresAt *time.Time `json:"-"`
+	// OwnerConfirmedAt holds the value of the "owner_confirmed_at" field.
+	OwnerConfirmedAt *time.Time `json:"-"`
+	// SubscriptionRevision holds the value of the "subscription_revision" field.
+	SubscriptionRevision int64 `json:"-"`
+	// SubscriptionActive holds the value of the "subscription_active" field.
+	SubscriptionActive bool `json:"-"`
 	// Edges holds the relations/edges for other nodes in the graph.
 	// The values are being populated by the GroupQuery when eager-loading is set.
 	Edges        GroupEdges `json:"edges"`
@@ -143,9 +161,13 @@ func (*Group) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case group.FieldName, group.FieldCurrency:
+		case group.FieldSubscriptionActive:
+			values[i] = new(sql.NullBool)
+		case group.FieldSubscriptionRevision:
+			values[i] = new(sql.NullInt64)
+		case group.FieldName, group.FieldCurrency, group.FieldProvisionOperation, group.FieldProvisionFingerprint, group.FieldOwnerInvitationEmail, group.FieldOwnerInvitationToken, group.FieldOwnerInvitationHash:
 			values[i] = new(sql.NullString)
-		case group.FieldCreatedAt, group.FieldUpdatedAt:
+		case group.FieldCreatedAt, group.FieldUpdatedAt, group.FieldOwnerInvitationExpiresAt, group.FieldOwnerConfirmedAt:
 			values[i] = new(sql.NullTime)
 		case group.FieldID:
 			values[i] = new(uuid.UUID)
@@ -193,6 +215,63 @@ func (_m *Group) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field currency", values[i])
 			} else if value.Valid {
 				_m.Currency = value.String
+			}
+		case group.FieldProvisionOperation:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field provision_operation", values[i])
+			} else if value.Valid {
+				_m.ProvisionOperation = new(string)
+				*_m.ProvisionOperation = value.String
+			}
+		case group.FieldProvisionFingerprint:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field provision_fingerprint", values[i])
+			} else if value.Valid {
+				_m.ProvisionFingerprint = value.String
+			}
+		case group.FieldOwnerInvitationEmail:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field owner_invitation_email", values[i])
+			} else if value.Valid {
+				_m.OwnerInvitationEmail = value.String
+			}
+		case group.FieldOwnerInvitationToken:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field owner_invitation_token", values[i])
+			} else if value.Valid {
+				_m.OwnerInvitationToken = value.String
+			}
+		case group.FieldOwnerInvitationHash:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field owner_invitation_hash", values[i])
+			} else if value.Valid {
+				_m.OwnerInvitationHash = value.String
+			}
+		case group.FieldOwnerInvitationExpiresAt:
+			if value, ok := values[i].(*sql.NullTime); !ok {
+				return fmt.Errorf("unexpected type %T for field owner_invitation_expires_at", values[i])
+			} else if value.Valid {
+				_m.OwnerInvitationExpiresAt = new(time.Time)
+				*_m.OwnerInvitationExpiresAt = value.Time
+			}
+		case group.FieldOwnerConfirmedAt:
+			if value, ok := values[i].(*sql.NullTime); !ok {
+				return fmt.Errorf("unexpected type %T for field owner_confirmed_at", values[i])
+			} else if value.Valid {
+				_m.OwnerConfirmedAt = new(time.Time)
+				*_m.OwnerConfirmedAt = value.Time
+			}
+		case group.FieldSubscriptionRevision:
+			if value, ok := values[i].(*sql.NullInt64); !ok {
+				return fmt.Errorf("unexpected type %T for field subscription_revision", values[i])
+			} else if value.Valid {
+				_m.SubscriptionRevision = value.Int64
+			}
+		case group.FieldSubscriptionActive:
+			if value, ok := values[i].(*sql.NullBool); !ok {
+				return fmt.Errorf("unexpected type %T for field subscription_active", values[i])
+			} else if value.Valid {
+				_m.SubscriptionActive = value.Bool
 			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
@@ -286,6 +365,35 @@ func (_m *Group) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("currency=")
 	builder.WriteString(_m.Currency)
+	builder.WriteString(", ")
+	if v := _m.ProvisionOperation; v != nil {
+		builder.WriteString("provision_operation=")
+		builder.WriteString(*v)
+	}
+	builder.WriteString(", ")
+	builder.WriteString("provision_fingerprint=<sensitive>")
+	builder.WriteString(", ")
+	builder.WriteString("owner_invitation_email=<sensitive>")
+	builder.WriteString(", ")
+	builder.WriteString("owner_invitation_token=<sensitive>")
+	builder.WriteString(", ")
+	builder.WriteString("owner_invitation_hash=<sensitive>")
+	builder.WriteString(", ")
+	if v := _m.OwnerInvitationExpiresAt; v != nil {
+		builder.WriteString("owner_invitation_expires_at=")
+		builder.WriteString(v.Format(time.ANSIC))
+	}
+	builder.WriteString(", ")
+	if v := _m.OwnerConfirmedAt; v != nil {
+		builder.WriteString("owner_confirmed_at=")
+		builder.WriteString(v.Format(time.ANSIC))
+	}
+	builder.WriteString(", ")
+	builder.WriteString("subscription_revision=")
+	builder.WriteString(fmt.Sprintf("%v", _m.SubscriptionRevision))
+	builder.WriteString(", ")
+	builder.WriteString("subscription_active=")
+	builder.WriteString(fmt.Sprintf("%v", _m.SubscriptionActive))
 	builder.WriteByte(')')
 	return builder.String()
 }

@@ -9639,41 +9639,51 @@ func (m *ExportMutation) ResetEdge(name string) error {
 // GroupMutation represents an operation that mutates the Group nodes in the graph.
 type GroupMutation struct {
 	config
-	op                       Op
-	typ                      string
-	id                       *uuid.UUID
-	created_at               *time.Time
-	updated_at               *time.Time
-	name                     *string
-	currency                 *string
-	clearedFields            map[string]struct{}
-	users                    map[uuid.UUID]struct{}
-	removedusers             map[uuid.UUID]struct{}
-	clearedusers             bool
-	entity_types             map[uuid.UUID]struct{}
-	removedentity_types      map[uuid.UUID]struct{}
-	clearedentity_types      bool
-	entities                 map[uuid.UUID]struct{}
-	removedentities          map[uuid.UUID]struct{}
-	clearedentities          bool
-	tags                     map[uuid.UUID]struct{}
-	removedtags              map[uuid.UUID]struct{}
-	clearedtags              bool
-	invitation_tokens        map[uuid.UUID]struct{}
-	removedinvitation_tokens map[uuid.UUID]struct{}
-	clearedinvitation_tokens bool
-	notifiers                map[uuid.UUID]struct{}
-	removednotifiers         map[uuid.UUID]struct{}
-	clearednotifiers         bool
-	entity_templates         map[uuid.UUID]struct{}
-	removedentity_templates  map[uuid.UUID]struct{}
-	clearedentity_templates  bool
-	exports                  map[uuid.UUID]struct{}
-	removedexports           map[uuid.UUID]struct{}
-	clearedexports           bool
-	done                     bool
-	oldValue                 func(context.Context) (*Group, error)
-	predicates               []predicate.Group
+	op                          Op
+	typ                         string
+	id                          *uuid.UUID
+	created_at                  *time.Time
+	updated_at                  *time.Time
+	name                        *string
+	currency                    *string
+	provision_operation         *string
+	provision_fingerprint       *string
+	owner_invitation_email      *string
+	owner_invitation_token      *string
+	owner_invitation_hash       *string
+	owner_invitation_expires_at *time.Time
+	owner_confirmed_at          *time.Time
+	subscription_revision       *int64
+	addsubscription_revision    *int64
+	subscription_active         *bool
+	clearedFields               map[string]struct{}
+	users                       map[uuid.UUID]struct{}
+	removedusers                map[uuid.UUID]struct{}
+	clearedusers                bool
+	entity_types                map[uuid.UUID]struct{}
+	removedentity_types         map[uuid.UUID]struct{}
+	clearedentity_types         bool
+	entities                    map[uuid.UUID]struct{}
+	removedentities             map[uuid.UUID]struct{}
+	clearedentities             bool
+	tags                        map[uuid.UUID]struct{}
+	removedtags                 map[uuid.UUID]struct{}
+	clearedtags                 bool
+	invitation_tokens           map[uuid.UUID]struct{}
+	removedinvitation_tokens    map[uuid.UUID]struct{}
+	clearedinvitation_tokens    bool
+	notifiers                   map[uuid.UUID]struct{}
+	removednotifiers            map[uuid.UUID]struct{}
+	clearednotifiers            bool
+	entity_templates            map[uuid.UUID]struct{}
+	removedentity_templates     map[uuid.UUID]struct{}
+	clearedentity_templates     bool
+	exports                     map[uuid.UUID]struct{}
+	removedexports              map[uuid.UUID]struct{}
+	clearedexports              bool
+	done                        bool
+	oldValue                    func(context.Context) (*Group, error)
+	predicates                  []predicate.Group
 }
 
 var _ ent.Mutation = (*GroupMutation)(nil)
@@ -9922,6 +9932,441 @@ func (m *GroupMutation) OldCurrency(ctx context.Context) (v string, err error) {
 // ResetCurrency resets all changes to the "currency" field.
 func (m *GroupMutation) ResetCurrency() {
 	m.currency = nil
+}
+
+// SetProvisionOperation sets the "provision_operation" field.
+func (m *GroupMutation) SetProvisionOperation(s string) {
+	m.provision_operation = &s
+}
+
+// ProvisionOperation returns the value of the "provision_operation" field in the mutation.
+func (m *GroupMutation) ProvisionOperation() (r string, exists bool) {
+	v := m.provision_operation
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldProvisionOperation returns the old "provision_operation" field's value of the Group entity.
+// If the Group object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupMutation) OldProvisionOperation(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldProvisionOperation is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldProvisionOperation requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldProvisionOperation: %w", err)
+	}
+	return oldValue.ProvisionOperation, nil
+}
+
+// ClearProvisionOperation clears the value of the "provision_operation" field.
+func (m *GroupMutation) ClearProvisionOperation() {
+	m.provision_operation = nil
+	m.clearedFields[group.FieldProvisionOperation] = struct{}{}
+}
+
+// ProvisionOperationCleared returns if the "provision_operation" field was cleared in this mutation.
+func (m *GroupMutation) ProvisionOperationCleared() bool {
+	_, ok := m.clearedFields[group.FieldProvisionOperation]
+	return ok
+}
+
+// ResetProvisionOperation resets all changes to the "provision_operation" field.
+func (m *GroupMutation) ResetProvisionOperation() {
+	m.provision_operation = nil
+	delete(m.clearedFields, group.FieldProvisionOperation)
+}
+
+// SetProvisionFingerprint sets the "provision_fingerprint" field.
+func (m *GroupMutation) SetProvisionFingerprint(s string) {
+	m.provision_fingerprint = &s
+}
+
+// ProvisionFingerprint returns the value of the "provision_fingerprint" field in the mutation.
+func (m *GroupMutation) ProvisionFingerprint() (r string, exists bool) {
+	v := m.provision_fingerprint
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldProvisionFingerprint returns the old "provision_fingerprint" field's value of the Group entity.
+// If the Group object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupMutation) OldProvisionFingerprint(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldProvisionFingerprint is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldProvisionFingerprint requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldProvisionFingerprint: %w", err)
+	}
+	return oldValue.ProvisionFingerprint, nil
+}
+
+// ClearProvisionFingerprint clears the value of the "provision_fingerprint" field.
+func (m *GroupMutation) ClearProvisionFingerprint() {
+	m.provision_fingerprint = nil
+	m.clearedFields[group.FieldProvisionFingerprint] = struct{}{}
+}
+
+// ProvisionFingerprintCleared returns if the "provision_fingerprint" field was cleared in this mutation.
+func (m *GroupMutation) ProvisionFingerprintCleared() bool {
+	_, ok := m.clearedFields[group.FieldProvisionFingerprint]
+	return ok
+}
+
+// ResetProvisionFingerprint resets all changes to the "provision_fingerprint" field.
+func (m *GroupMutation) ResetProvisionFingerprint() {
+	m.provision_fingerprint = nil
+	delete(m.clearedFields, group.FieldProvisionFingerprint)
+}
+
+// SetOwnerInvitationEmail sets the "owner_invitation_email" field.
+func (m *GroupMutation) SetOwnerInvitationEmail(s string) {
+	m.owner_invitation_email = &s
+}
+
+// OwnerInvitationEmail returns the value of the "owner_invitation_email" field in the mutation.
+func (m *GroupMutation) OwnerInvitationEmail() (r string, exists bool) {
+	v := m.owner_invitation_email
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldOwnerInvitationEmail returns the old "owner_invitation_email" field's value of the Group entity.
+// If the Group object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupMutation) OldOwnerInvitationEmail(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldOwnerInvitationEmail is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldOwnerInvitationEmail requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldOwnerInvitationEmail: %w", err)
+	}
+	return oldValue.OwnerInvitationEmail, nil
+}
+
+// ClearOwnerInvitationEmail clears the value of the "owner_invitation_email" field.
+func (m *GroupMutation) ClearOwnerInvitationEmail() {
+	m.owner_invitation_email = nil
+	m.clearedFields[group.FieldOwnerInvitationEmail] = struct{}{}
+}
+
+// OwnerInvitationEmailCleared returns if the "owner_invitation_email" field was cleared in this mutation.
+func (m *GroupMutation) OwnerInvitationEmailCleared() bool {
+	_, ok := m.clearedFields[group.FieldOwnerInvitationEmail]
+	return ok
+}
+
+// ResetOwnerInvitationEmail resets all changes to the "owner_invitation_email" field.
+func (m *GroupMutation) ResetOwnerInvitationEmail() {
+	m.owner_invitation_email = nil
+	delete(m.clearedFields, group.FieldOwnerInvitationEmail)
+}
+
+// SetOwnerInvitationToken sets the "owner_invitation_token" field.
+func (m *GroupMutation) SetOwnerInvitationToken(s string) {
+	m.owner_invitation_token = &s
+}
+
+// OwnerInvitationToken returns the value of the "owner_invitation_token" field in the mutation.
+func (m *GroupMutation) OwnerInvitationToken() (r string, exists bool) {
+	v := m.owner_invitation_token
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldOwnerInvitationToken returns the old "owner_invitation_token" field's value of the Group entity.
+// If the Group object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupMutation) OldOwnerInvitationToken(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldOwnerInvitationToken is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldOwnerInvitationToken requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldOwnerInvitationToken: %w", err)
+	}
+	return oldValue.OwnerInvitationToken, nil
+}
+
+// ClearOwnerInvitationToken clears the value of the "owner_invitation_token" field.
+func (m *GroupMutation) ClearOwnerInvitationToken() {
+	m.owner_invitation_token = nil
+	m.clearedFields[group.FieldOwnerInvitationToken] = struct{}{}
+}
+
+// OwnerInvitationTokenCleared returns if the "owner_invitation_token" field was cleared in this mutation.
+func (m *GroupMutation) OwnerInvitationTokenCleared() bool {
+	_, ok := m.clearedFields[group.FieldOwnerInvitationToken]
+	return ok
+}
+
+// ResetOwnerInvitationToken resets all changes to the "owner_invitation_token" field.
+func (m *GroupMutation) ResetOwnerInvitationToken() {
+	m.owner_invitation_token = nil
+	delete(m.clearedFields, group.FieldOwnerInvitationToken)
+}
+
+// SetOwnerInvitationHash sets the "owner_invitation_hash" field.
+func (m *GroupMutation) SetOwnerInvitationHash(s string) {
+	m.owner_invitation_hash = &s
+}
+
+// OwnerInvitationHash returns the value of the "owner_invitation_hash" field in the mutation.
+func (m *GroupMutation) OwnerInvitationHash() (r string, exists bool) {
+	v := m.owner_invitation_hash
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldOwnerInvitationHash returns the old "owner_invitation_hash" field's value of the Group entity.
+// If the Group object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupMutation) OldOwnerInvitationHash(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldOwnerInvitationHash is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldOwnerInvitationHash requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldOwnerInvitationHash: %w", err)
+	}
+	return oldValue.OwnerInvitationHash, nil
+}
+
+// ClearOwnerInvitationHash clears the value of the "owner_invitation_hash" field.
+func (m *GroupMutation) ClearOwnerInvitationHash() {
+	m.owner_invitation_hash = nil
+	m.clearedFields[group.FieldOwnerInvitationHash] = struct{}{}
+}
+
+// OwnerInvitationHashCleared returns if the "owner_invitation_hash" field was cleared in this mutation.
+func (m *GroupMutation) OwnerInvitationHashCleared() bool {
+	_, ok := m.clearedFields[group.FieldOwnerInvitationHash]
+	return ok
+}
+
+// ResetOwnerInvitationHash resets all changes to the "owner_invitation_hash" field.
+func (m *GroupMutation) ResetOwnerInvitationHash() {
+	m.owner_invitation_hash = nil
+	delete(m.clearedFields, group.FieldOwnerInvitationHash)
+}
+
+// SetOwnerInvitationExpiresAt sets the "owner_invitation_expires_at" field.
+func (m *GroupMutation) SetOwnerInvitationExpiresAt(t time.Time) {
+	m.owner_invitation_expires_at = &t
+}
+
+// OwnerInvitationExpiresAt returns the value of the "owner_invitation_expires_at" field in the mutation.
+func (m *GroupMutation) OwnerInvitationExpiresAt() (r time.Time, exists bool) {
+	v := m.owner_invitation_expires_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldOwnerInvitationExpiresAt returns the old "owner_invitation_expires_at" field's value of the Group entity.
+// If the Group object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupMutation) OldOwnerInvitationExpiresAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldOwnerInvitationExpiresAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldOwnerInvitationExpiresAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldOwnerInvitationExpiresAt: %w", err)
+	}
+	return oldValue.OwnerInvitationExpiresAt, nil
+}
+
+// ClearOwnerInvitationExpiresAt clears the value of the "owner_invitation_expires_at" field.
+func (m *GroupMutation) ClearOwnerInvitationExpiresAt() {
+	m.owner_invitation_expires_at = nil
+	m.clearedFields[group.FieldOwnerInvitationExpiresAt] = struct{}{}
+}
+
+// OwnerInvitationExpiresAtCleared returns if the "owner_invitation_expires_at" field was cleared in this mutation.
+func (m *GroupMutation) OwnerInvitationExpiresAtCleared() bool {
+	_, ok := m.clearedFields[group.FieldOwnerInvitationExpiresAt]
+	return ok
+}
+
+// ResetOwnerInvitationExpiresAt resets all changes to the "owner_invitation_expires_at" field.
+func (m *GroupMutation) ResetOwnerInvitationExpiresAt() {
+	m.owner_invitation_expires_at = nil
+	delete(m.clearedFields, group.FieldOwnerInvitationExpiresAt)
+}
+
+// SetOwnerConfirmedAt sets the "owner_confirmed_at" field.
+func (m *GroupMutation) SetOwnerConfirmedAt(t time.Time) {
+	m.owner_confirmed_at = &t
+}
+
+// OwnerConfirmedAt returns the value of the "owner_confirmed_at" field in the mutation.
+func (m *GroupMutation) OwnerConfirmedAt() (r time.Time, exists bool) {
+	v := m.owner_confirmed_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldOwnerConfirmedAt returns the old "owner_confirmed_at" field's value of the Group entity.
+// If the Group object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupMutation) OldOwnerConfirmedAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldOwnerConfirmedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldOwnerConfirmedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldOwnerConfirmedAt: %w", err)
+	}
+	return oldValue.OwnerConfirmedAt, nil
+}
+
+// ClearOwnerConfirmedAt clears the value of the "owner_confirmed_at" field.
+func (m *GroupMutation) ClearOwnerConfirmedAt() {
+	m.owner_confirmed_at = nil
+	m.clearedFields[group.FieldOwnerConfirmedAt] = struct{}{}
+}
+
+// OwnerConfirmedAtCleared returns if the "owner_confirmed_at" field was cleared in this mutation.
+func (m *GroupMutation) OwnerConfirmedAtCleared() bool {
+	_, ok := m.clearedFields[group.FieldOwnerConfirmedAt]
+	return ok
+}
+
+// ResetOwnerConfirmedAt resets all changes to the "owner_confirmed_at" field.
+func (m *GroupMutation) ResetOwnerConfirmedAt() {
+	m.owner_confirmed_at = nil
+	delete(m.clearedFields, group.FieldOwnerConfirmedAt)
+}
+
+// SetSubscriptionRevision sets the "subscription_revision" field.
+func (m *GroupMutation) SetSubscriptionRevision(i int64) {
+	m.subscription_revision = &i
+	m.addsubscription_revision = nil
+}
+
+// SubscriptionRevision returns the value of the "subscription_revision" field in the mutation.
+func (m *GroupMutation) SubscriptionRevision() (r int64, exists bool) {
+	v := m.subscription_revision
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSubscriptionRevision returns the old "subscription_revision" field's value of the Group entity.
+// If the Group object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupMutation) OldSubscriptionRevision(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSubscriptionRevision is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSubscriptionRevision requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSubscriptionRevision: %w", err)
+	}
+	return oldValue.SubscriptionRevision, nil
+}
+
+// AddSubscriptionRevision adds i to the "subscription_revision" field.
+func (m *GroupMutation) AddSubscriptionRevision(i int64) {
+	if m.addsubscription_revision != nil {
+		*m.addsubscription_revision += i
+	} else {
+		m.addsubscription_revision = &i
+	}
+}
+
+// AddedSubscriptionRevision returns the value that was added to the "subscription_revision" field in this mutation.
+func (m *GroupMutation) AddedSubscriptionRevision() (r int64, exists bool) {
+	v := m.addsubscription_revision
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetSubscriptionRevision resets all changes to the "subscription_revision" field.
+func (m *GroupMutation) ResetSubscriptionRevision() {
+	m.subscription_revision = nil
+	m.addsubscription_revision = nil
+}
+
+// SetSubscriptionActive sets the "subscription_active" field.
+func (m *GroupMutation) SetSubscriptionActive(b bool) {
+	m.subscription_active = &b
+}
+
+// SubscriptionActive returns the value of the "subscription_active" field in the mutation.
+func (m *GroupMutation) SubscriptionActive() (r bool, exists bool) {
+	v := m.subscription_active
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSubscriptionActive returns the old "subscription_active" field's value of the Group entity.
+// If the Group object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupMutation) OldSubscriptionActive(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSubscriptionActive is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSubscriptionActive requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSubscriptionActive: %w", err)
+	}
+	return oldValue.SubscriptionActive, nil
+}
+
+// ResetSubscriptionActive resets all changes to the "subscription_active" field.
+func (m *GroupMutation) ResetSubscriptionActive() {
+	m.subscription_active = nil
 }
 
 // AddUserIDs adds the "users" edge to the User entity by ids.
@@ -10390,7 +10835,7 @@ func (m *GroupMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *GroupMutation) Fields() []string {
-	fields := make([]string, 0, 4)
+	fields := make([]string, 0, 13)
 	if m.created_at != nil {
 		fields = append(fields, group.FieldCreatedAt)
 	}
@@ -10402,6 +10847,33 @@ func (m *GroupMutation) Fields() []string {
 	}
 	if m.currency != nil {
 		fields = append(fields, group.FieldCurrency)
+	}
+	if m.provision_operation != nil {
+		fields = append(fields, group.FieldProvisionOperation)
+	}
+	if m.provision_fingerprint != nil {
+		fields = append(fields, group.FieldProvisionFingerprint)
+	}
+	if m.owner_invitation_email != nil {
+		fields = append(fields, group.FieldOwnerInvitationEmail)
+	}
+	if m.owner_invitation_token != nil {
+		fields = append(fields, group.FieldOwnerInvitationToken)
+	}
+	if m.owner_invitation_hash != nil {
+		fields = append(fields, group.FieldOwnerInvitationHash)
+	}
+	if m.owner_invitation_expires_at != nil {
+		fields = append(fields, group.FieldOwnerInvitationExpiresAt)
+	}
+	if m.owner_confirmed_at != nil {
+		fields = append(fields, group.FieldOwnerConfirmedAt)
+	}
+	if m.subscription_revision != nil {
+		fields = append(fields, group.FieldSubscriptionRevision)
+	}
+	if m.subscription_active != nil {
+		fields = append(fields, group.FieldSubscriptionActive)
 	}
 	return fields
 }
@@ -10419,6 +10891,24 @@ func (m *GroupMutation) Field(name string) (ent.Value, bool) {
 		return m.Name()
 	case group.FieldCurrency:
 		return m.Currency()
+	case group.FieldProvisionOperation:
+		return m.ProvisionOperation()
+	case group.FieldProvisionFingerprint:
+		return m.ProvisionFingerprint()
+	case group.FieldOwnerInvitationEmail:
+		return m.OwnerInvitationEmail()
+	case group.FieldOwnerInvitationToken:
+		return m.OwnerInvitationToken()
+	case group.FieldOwnerInvitationHash:
+		return m.OwnerInvitationHash()
+	case group.FieldOwnerInvitationExpiresAt:
+		return m.OwnerInvitationExpiresAt()
+	case group.FieldOwnerConfirmedAt:
+		return m.OwnerConfirmedAt()
+	case group.FieldSubscriptionRevision:
+		return m.SubscriptionRevision()
+	case group.FieldSubscriptionActive:
+		return m.SubscriptionActive()
 	}
 	return nil, false
 }
@@ -10436,6 +10926,24 @@ func (m *GroupMutation) OldField(ctx context.Context, name string) (ent.Value, e
 		return m.OldName(ctx)
 	case group.FieldCurrency:
 		return m.OldCurrency(ctx)
+	case group.FieldProvisionOperation:
+		return m.OldProvisionOperation(ctx)
+	case group.FieldProvisionFingerprint:
+		return m.OldProvisionFingerprint(ctx)
+	case group.FieldOwnerInvitationEmail:
+		return m.OldOwnerInvitationEmail(ctx)
+	case group.FieldOwnerInvitationToken:
+		return m.OldOwnerInvitationToken(ctx)
+	case group.FieldOwnerInvitationHash:
+		return m.OldOwnerInvitationHash(ctx)
+	case group.FieldOwnerInvitationExpiresAt:
+		return m.OldOwnerInvitationExpiresAt(ctx)
+	case group.FieldOwnerConfirmedAt:
+		return m.OldOwnerConfirmedAt(ctx)
+	case group.FieldSubscriptionRevision:
+		return m.OldSubscriptionRevision(ctx)
+	case group.FieldSubscriptionActive:
+		return m.OldSubscriptionActive(ctx)
 	}
 	return nil, fmt.Errorf("unknown Group field %s", name)
 }
@@ -10473,6 +10981,69 @@ func (m *GroupMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetCurrency(v)
 		return nil
+	case group.FieldProvisionOperation:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetProvisionOperation(v)
+		return nil
+	case group.FieldProvisionFingerprint:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetProvisionFingerprint(v)
+		return nil
+	case group.FieldOwnerInvitationEmail:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetOwnerInvitationEmail(v)
+		return nil
+	case group.FieldOwnerInvitationToken:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetOwnerInvitationToken(v)
+		return nil
+	case group.FieldOwnerInvitationHash:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetOwnerInvitationHash(v)
+		return nil
+	case group.FieldOwnerInvitationExpiresAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetOwnerInvitationExpiresAt(v)
+		return nil
+	case group.FieldOwnerConfirmedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetOwnerConfirmedAt(v)
+		return nil
+	case group.FieldSubscriptionRevision:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSubscriptionRevision(v)
+		return nil
+	case group.FieldSubscriptionActive:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSubscriptionActive(v)
+		return nil
 	}
 	return fmt.Errorf("unknown Group field %s", name)
 }
@@ -10480,13 +11051,21 @@ func (m *GroupMutation) SetField(name string, value ent.Value) error {
 // AddedFields returns all numeric fields that were incremented/decremented during
 // this mutation.
 func (m *GroupMutation) AddedFields() []string {
-	return nil
+	var fields []string
+	if m.addsubscription_revision != nil {
+		fields = append(fields, group.FieldSubscriptionRevision)
+	}
+	return fields
 }
 
 // AddedField returns the numeric value that was incremented/decremented on a field
 // with the given name. The second boolean return value indicates that this field
 // was not set, or was not defined in the schema.
 func (m *GroupMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case group.FieldSubscriptionRevision:
+		return m.AddedSubscriptionRevision()
+	}
 	return nil, false
 }
 
@@ -10495,6 +11074,13 @@ func (m *GroupMutation) AddedField(name string) (ent.Value, bool) {
 // type.
 func (m *GroupMutation) AddField(name string, value ent.Value) error {
 	switch name {
+	case group.FieldSubscriptionRevision:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddSubscriptionRevision(v)
+		return nil
 	}
 	return fmt.Errorf("unknown Group numeric field %s", name)
 }
@@ -10502,7 +11088,29 @@ func (m *GroupMutation) AddField(name string, value ent.Value) error {
 // ClearedFields returns all nullable fields that were cleared during this
 // mutation.
 func (m *GroupMutation) ClearedFields() []string {
-	return nil
+	var fields []string
+	if m.FieldCleared(group.FieldProvisionOperation) {
+		fields = append(fields, group.FieldProvisionOperation)
+	}
+	if m.FieldCleared(group.FieldProvisionFingerprint) {
+		fields = append(fields, group.FieldProvisionFingerprint)
+	}
+	if m.FieldCleared(group.FieldOwnerInvitationEmail) {
+		fields = append(fields, group.FieldOwnerInvitationEmail)
+	}
+	if m.FieldCleared(group.FieldOwnerInvitationToken) {
+		fields = append(fields, group.FieldOwnerInvitationToken)
+	}
+	if m.FieldCleared(group.FieldOwnerInvitationHash) {
+		fields = append(fields, group.FieldOwnerInvitationHash)
+	}
+	if m.FieldCleared(group.FieldOwnerInvitationExpiresAt) {
+		fields = append(fields, group.FieldOwnerInvitationExpiresAt)
+	}
+	if m.FieldCleared(group.FieldOwnerConfirmedAt) {
+		fields = append(fields, group.FieldOwnerConfirmedAt)
+	}
+	return fields
 }
 
 // FieldCleared returns a boolean indicating if a field with the given name was
@@ -10515,6 +11123,29 @@ func (m *GroupMutation) FieldCleared(name string) bool {
 // ClearField clears the value of the field with the given name. It returns an
 // error if the field is not defined in the schema.
 func (m *GroupMutation) ClearField(name string) error {
+	switch name {
+	case group.FieldProvisionOperation:
+		m.ClearProvisionOperation()
+		return nil
+	case group.FieldProvisionFingerprint:
+		m.ClearProvisionFingerprint()
+		return nil
+	case group.FieldOwnerInvitationEmail:
+		m.ClearOwnerInvitationEmail()
+		return nil
+	case group.FieldOwnerInvitationToken:
+		m.ClearOwnerInvitationToken()
+		return nil
+	case group.FieldOwnerInvitationHash:
+		m.ClearOwnerInvitationHash()
+		return nil
+	case group.FieldOwnerInvitationExpiresAt:
+		m.ClearOwnerInvitationExpiresAt()
+		return nil
+	case group.FieldOwnerConfirmedAt:
+		m.ClearOwnerConfirmedAt()
+		return nil
+	}
 	return fmt.Errorf("unknown Group nullable field %s", name)
 }
 
@@ -10533,6 +11164,33 @@ func (m *GroupMutation) ResetField(name string) error {
 		return nil
 	case group.FieldCurrency:
 		m.ResetCurrency()
+		return nil
+	case group.FieldProvisionOperation:
+		m.ResetProvisionOperation()
+		return nil
+	case group.FieldProvisionFingerprint:
+		m.ResetProvisionFingerprint()
+		return nil
+	case group.FieldOwnerInvitationEmail:
+		m.ResetOwnerInvitationEmail()
+		return nil
+	case group.FieldOwnerInvitationToken:
+		m.ResetOwnerInvitationToken()
+		return nil
+	case group.FieldOwnerInvitationHash:
+		m.ResetOwnerInvitationHash()
+		return nil
+	case group.FieldOwnerInvitationExpiresAt:
+		m.ResetOwnerInvitationExpiresAt()
+		return nil
+	case group.FieldOwnerConfirmedAt:
+		m.ResetOwnerConfirmedAt()
+		return nil
+	case group.FieldSubscriptionRevision:
+		m.ResetSubscriptionRevision()
+		return nil
+	case group.FieldSubscriptionActive:
+		m.ResetSubscriptionActive()
 		return nil
 	}
 	return fmt.Errorf("unknown Group field %s", name)

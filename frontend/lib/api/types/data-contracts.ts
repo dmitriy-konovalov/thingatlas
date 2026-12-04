@@ -1085,6 +1085,7 @@ export interface Group {
   currency: string;
   id: string;
   name: string;
+  subscriptionActivity?: "unconfirmed" | "active" | "inactive";
   updatedAt: Date | string;
 }
 
@@ -1342,6 +1343,7 @@ export interface UserRegistration {
 export interface APISummary {
   allowRegistration: boolean;
   build: Build;
+  cloud?: boolean;
   demo: boolean;
   health: boolean;
   labelPrinting: boolean;
@@ -1415,6 +1417,11 @@ export interface GroupInvitationCreate {
    * @max 100
    */
   uses: number;
+}
+
+export interface HostedOwnerInvitationRequest {
+  /** @maxLength 64 */
+  token: string;
 }
 
 export interface LoginForm {

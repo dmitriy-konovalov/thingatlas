@@ -55,6 +55,13 @@ func (ctrl *V1Controller) HandleUserRegistration() errchain.HandlerFunc {
 			return validate.NewRequestError(fmt.Errorf("user registration disabled"), http.StatusForbidden)
 		}
 
+		if ctrl.config.Cloud.Enabled {
+			if err := ctrl.svc.User.RegisterWithHostedInvitation(services.NewContext(spanCtx), regData); err != nil {
+				return hostedInvitationError(err)
+			}
+			return server.JSON(w, http.StatusNoContent, nil)
+		}
+
 		usr, err := ctrl.svc.User.RegisterUser(spanCtx, regData)
 		if err != nil {
 			recordCtrlSpanError(span, err)
@@ -155,7 +162,17 @@ func (ctrl *V1Controller) HandleUserSelfDelete() errchain.HandlerFunc {
 
 		actor := services.UseUserCtx(spanCtx)
 		span.SetAttributes(attribute.String("user.id", actor.ID.String()))
-		if err := ctrl.svc.User.DeleteSelf(spanCtx, actor.ID); err != nil {
+		var err error
+		if ctrl.config.Cloud.Enabled {
+			err = ctrl.svc.User.DeleteHostedAccount(services.NewContext(spanCtx))
+		} else {
+			err = ctrl.svc.User.DeleteSelf(spanCtx, actor.ID)
+		}
+		if errors.Is(err, services.ErrOwnsCollections) {
+			span.SetAttributes(attribute.String("delete.outcome", "owns_collections"))
+			return validate.NewRequestError(err, http.StatusConflict)
+		}
+		if err != nil {
 			recordCtrlSpanError(span, err)
 			span.SetAttributes(attribute.String("delete.outcome", "delete_failed"))
 			return validate.NewRequestError(err, http.StatusInternalServerError)

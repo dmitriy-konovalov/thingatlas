@@ -298,8 +298,11 @@ func (ctrl *V1Controller) HandleGroupInvitationsAccept() errchain.HandlerFunc {
 		}
 
 		auth := services.NewContext(r.Context())
-		group, err := ctrl.svc.Group.AcceptInvitation(auth, token)
+		group, err := ctrl.svc.Group.AcceptInvitation(auth, token, ctrl.config.Cloud.Enabled)
 		if err != nil {
+			if ctrl.config.Cloud.Enabled {
+				return GroupAcceptInvitationResponse{}, hostedInvitationError(err)
+			}
 			if errors.Is(err, errors.New("user already a member of this group")) {
 				return GroupAcceptInvitationResponse{}, validate.NewRequestError(err, http.StatusBadRequest)
 			}

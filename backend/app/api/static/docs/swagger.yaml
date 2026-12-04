@@ -1748,6 +1748,12 @@ definitions:
         type: string
       name:
         type: string
+      subscriptionActivity:
+        enum:
+        - unconfirmed
+        - active
+        - inactive
+        type: string
       updatedAt:
         type: string
     type: object
@@ -2200,6 +2206,8 @@ definitions:
         type: boolean
       build:
         $ref: '#/definitions/v1.Build'
+      cloud:
+        type: boolean
       demo:
         type: boolean
       health:
@@ -2315,6 +2323,14 @@ definitions:
         type: integer
     required:
     - uses
+    type: object
+  v1.HostedOwnerInvitationRequest:
+    properties:
+      token:
+        maxLength: 64
+        type: string
+    required:
+    - token
     type: object
   v1.LoginForm:
     properties:
@@ -3436,6 +3452,35 @@ paths:
       security:
       - Bearer: []
       summary: Remove User from Group
+      tags:
+      - Group
+  /v1/groups/owner-invitations/accept:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Owner invitation
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/v1.HostedOwnerInvitationRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/v1.GroupAcceptInvitationResponse'
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - Bearer: []
+      summary: Confirm a hosted collection owner invitation
       tags:
       - Group
   /v1/groups/statistics:

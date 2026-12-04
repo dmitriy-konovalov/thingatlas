@@ -1,3 +1,7 @@
+import type { Group } from "./data-contracts";
+
+export type SubscriptionActivity = NonNullable<Group["subscriptionActivity"]>;
+
 export enum AttachmentTypes {
   Photo = "photo",
   Manual = "manual",

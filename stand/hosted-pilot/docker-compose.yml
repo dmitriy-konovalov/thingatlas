@@ -1,0 +1,108 @@
+# Local acceptance stand for the hosted pilot. Not a production deployment.
+name: thingatlas-hosted-pilot
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: thingatlas
+      POSTGRES_USER: thingatlas
+      POSTGRES_PASSWORD: thingatlas
+    ports:
+      - "15433:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U thingatlas -d thingatlas"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+
+  # Stands in for the operator's SMTP relay. Accepts any credentials so the
+  # application's mandatory mailer configuration is exercised unchanged. The
+  # application's mailer refuses plaintext authentication to a non-localhost
+  # host, so Mailpit serves STARTTLS with a certificate signed by certs.sh.
+  mailpit:
+    image: axllent/mailpit:latest
+    environment:
+      MP_SMTP_AUTH_ACCEPT_ANY: 1
+      MP_SMTP_REQUIRE_STARTTLS: 1
+      MP_SMTP_TLS_CERT: /local-smtp/server.crt
+      MP_SMTP_TLS_KEY: /local-smtp/server.key
+    ports:
+      - "1125:1025"
+      - "8125:8025"
+    volumes:
+      - ./.data/smtp/server.crt:/local-smtp/server.crt:ro
+      - ./.data/smtp/server.key:/local-smtp/server.key:ro
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  app:
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+    image: ${THINGATLAS_IMAGE:-thingatlas-local:e54ea2a4}
+    environment:
+      HBOX_MODE: production
+      HBOX_CLOUD_ENABLED: "true"
+      HBOX_CLOUD_SERVICE_TOKEN: ${HBOX_CLOUD_SERVICE_TOKEN}
+      HBOX_OPTIONS_HOSTNAME: https://localhost:8543
+      HBOX_OPTIONS_TRUST_PROXY: "true"
+      HBOX_OPTIONS_ALLOW_LOCAL_LOGIN: "true"
+      HBOX_DATABASE_DRIVER: postgres
+      HBOX_DATABASE_HOST: postgres
+      HBOX_DATABASE_PORT: "5432"
+      HBOX_DATABASE_DATABASE: thingatlas
+      HBOX_DATABASE_USERNAME: thingatlas
+      HBOX_DATABASE_PASSWORD: thingatlas
+      HBOX_DATABASE_SSL_MODE: disable
+      HBOX_DATABASE_PUBSUB_CONN_STRING: "mem://{{ .Topic }}"
+      HBOX_STORAGE_CONN_STRING: "file:///?no_tmp_dir=true"
+      HBOX_STORAGE_PREFIX_PATH: data
+      HBOX_SEARCH_DRIVER: database
+      HBOX_OIDC_ENABLED: "false"
+      HBOX_MAILER_HOST: mailpit
+      HBOX_MAILER_PORT: "1025"
+      HBOX_MAILER_USERNAME: thingatlas
+      HBOX_MAILER_PASSWORD: local-mailpit
+      HBOX_MAILER_FROM: invites@example.test
+      # Trust the stand's SMTP CA in addition to the system roots.
+      SSL_CERT_DIR: /etc/ssl/certs:/local-smtp-ca
+      HBOX_AUTH_API_KEY_PEPPER: local-pilot-pepper-0123456789abcdef
+      HBOX_LOG_LEVEL: info
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mailpit:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "-O", "-", "http://localhost:7745/api/v1/status"]
+      interval: 5s
+      timeout: 3s
+      retries: 24
+      start_period: 10s
+    volumes:
+      - app-data:/data
+      - ./.data/smtp/ca.crt:/local-smtp-ca/ca.crt:ro
+
+  # HTTPS lives at the external boundary, as the pilot configuration requires.
+  # The application itself keeps listening on plaintext inside the network.
+  caddy:
+    image: caddy:2-alpine
+    depends_on:
+      app:
+        condition: service_healthy
+    ports:
+      - "8543:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+
+volumes:
+  postgres-data:
+  caddy-data:
+  app-data:

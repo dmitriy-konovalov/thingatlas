@@ -54,6 +54,8 @@ You can also try the demo instances of Homebox:
 
 ## Quick Start
 
+For the opt-in managed deployment, see the [ThingAtlas hosted pilot configuration and service API](docs/hosted-pilot.md).
+
 [Configuration & Docker Compose](https://homebox.software/en/quick-start/)
 
 ```bash

@@ -48,6 +48,7 @@ const (
 type Config struct {
 	conf.Version
 	Mode       string         `yaml:"mode"       conf:"default:development"` // development or production
+	Cloud      CloudConfig    `yaml:"cloud"`
 	Web        WebConfig      `yaml:"web"`
 	Storage    Storage        `yaml:"storage"`
 	Database   Database       `yaml:"database"`

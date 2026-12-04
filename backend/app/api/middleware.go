@@ -283,7 +283,7 @@ func (a *app) mwAuthToken(next errchain.Handler) errchain.Handler {
 			// Authorization header — never via cookies or query params, since
 			// those paths leak credentials into logs, browser history, and
 			// referer headers. Reject without consulting the api_keys table.
-			if tokenSource != "bearer" {
+			if a.conf.Cloud.Enabled || tokenSource != "bearer" {
 				span.SetAttributes(attribute.String("auth.outcome", "token_not_found"))
 				return validate.NewRequestError(errors.New("valid authorization token is required"), http.StatusUnauthorized)
 			}

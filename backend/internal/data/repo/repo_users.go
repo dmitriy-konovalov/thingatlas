@@ -3,11 +3,13 @@ package repo
 import (
 	"context"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/samber/lo"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/group"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/predicate"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/user"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/usergroup"
 	"go.opentelemetry.io/otel/attribute"
@@ -211,7 +213,24 @@ func (r *UserRepository) createUserWithMembership(
 	if err != nil {
 		return uuid.Nil, err
 	}
+	defer func() { _ = tx.Rollback() }()
 
+	id, err := insertUserWithMembership(ctx, tx, usr, configure)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return uuid.Nil, err
+	}
+	return id, nil
+}
+
+func insertUserWithMembership(
+	ctx context.Context,
+	tx *ent.Tx,
+	usr UserCreate,
+	configure func(*ent.UserCreate) *ent.UserCreate,
+) (uuid.UUID, error) {
 	q := tx.User.
 		Create().
 		SetName(usr.Name).
@@ -228,7 +247,6 @@ func (r *UserRepository) createUserWithMembership(
 
 	entUser, err := q.Save(ctx)
 	if err != nil {
-		_ = tx.Rollback()
 		return uuid.Nil, err
 	}
 
@@ -237,13 +255,9 @@ func (r *UserRepository) createUserWithMembership(
 		SetGroupID(usr.DefaultGroupID).
 		SetRole(membershipRole(usr.IsOwner)).
 		Save(ctx); err != nil {
-		_ = tx.Rollback()
 		return uuid.Nil, err
 	}
 
-	if err := tx.Commit(); err != nil {
-		return uuid.Nil, err
-	}
 	return entUser.ID, nil
 }
 
@@ -335,6 +349,37 @@ func (r *UserRepository) Delete(ctx context.Context, id uuid.UUID) error {
 	_, err := r.db.User.Delete().Where(user.ID(id)).Exec(ctx)
 	recordSpanError(span, err)
 	return err
+}
+
+func (r *UserRepository) DeleteWithoutOwnedCollections(ctx context.Context, id uuid.UUID) (bool, error) {
+	tx, err := r.db.Tx(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	found, err := lockAccount(ctx, tx, user.ID(id))
+	if err != nil {
+		return false, err
+	}
+	if !found {
+		return true, nil
+	}
+	ownsCollections, err := tx.UserGroup.Query().Where(usergroup.UserID(id), usergroup.RoleEQ(usergroup.RoleOwner)).Exist(ctx)
+	if err != nil || ownsCollections {
+		return false, err
+	}
+	if err := tx.User.DeleteOneID(id).Exec(ctx); err != nil {
+		return false, err
+	}
+	err = tx.Commit()
+	return err == nil, err
+}
+
+// Both account deletion and owner confirmation hold the user row until commit.
+func lockAccount(ctx context.Context, tx *ent.Tx, filters ...predicate.User) (bool, error) {
+	n, err := tx.User.Update().Where(filters...).SetUpdatedAt(time.Now()).Save(ctx)
+	return n != 0, err
 }
 
 func (r *UserRepository) DeleteAll(ctx context.Context) error {

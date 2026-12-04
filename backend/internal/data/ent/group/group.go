@@ -23,6 +23,24 @@ const (
 	FieldName = "name"
 	// FieldCurrency holds the string denoting the currency field in the database.
 	FieldCurrency = "currency"
+	// FieldProvisionOperation holds the string denoting the provision_operation field in the database.
+	FieldProvisionOperation = "provision_operation"
+	// FieldProvisionFingerprint holds the string denoting the provision_fingerprint field in the database.
+	FieldProvisionFingerprint = "provision_fingerprint"
+	// FieldOwnerInvitationEmail holds the string denoting the owner_invitation_email field in the database.
+	FieldOwnerInvitationEmail = "owner_invitation_email"
+	// FieldOwnerInvitationToken holds the string denoting the owner_invitation_token field in the database.
+	FieldOwnerInvitationToken = "owner_invitation_token"
+	// FieldOwnerInvitationHash holds the string denoting the owner_invitation_hash field in the database.
+	FieldOwnerInvitationHash = "owner_invitation_hash"
+	// FieldOwnerInvitationExpiresAt holds the string denoting the owner_invitation_expires_at field in the database.
+	FieldOwnerInvitationExpiresAt = "owner_invitation_expires_at"
+	// FieldOwnerConfirmedAt holds the string denoting the owner_confirmed_at field in the database.
+	FieldOwnerConfirmedAt = "owner_confirmed_at"
+	// FieldSubscriptionRevision holds the string denoting the subscription_revision field in the database.
+	FieldSubscriptionRevision = "subscription_revision"
+	// FieldSubscriptionActive holds the string denoting the subscription_active field in the database.
+	FieldSubscriptionActive = "subscription_active"
 	// EdgeUsers holds the string denoting the users edge name in mutations.
 	EdgeUsers = "users"
 	// EdgeEntityTypes holds the string denoting the entity_types edge name in mutations.
@@ -113,6 +131,15 @@ var Columns = []string{
 	FieldUpdatedAt,
 	FieldName,
 	FieldCurrency,
+	FieldProvisionOperation,
+	FieldProvisionFingerprint,
+	FieldOwnerInvitationEmail,
+	FieldOwnerInvitationToken,
+	FieldOwnerInvitationHash,
+	FieldOwnerInvitationExpiresAt,
+	FieldOwnerConfirmedAt,
+	FieldSubscriptionRevision,
+	FieldSubscriptionActive,
 }
 
 var (
@@ -142,6 +169,10 @@ var (
 	NameValidator func(string) error
 	// DefaultCurrency holds the default value on creation for the "currency" field.
 	DefaultCurrency string
+	// DefaultSubscriptionRevision holds the default value on creation for the "subscription_revision" field.
+	DefaultSubscriptionRevision int64
+	// DefaultSubscriptionActive holds the default value on creation for the "subscription_active" field.
+	DefaultSubscriptionActive bool
 	// DefaultID holds the default value on creation for the "id" field.
 	DefaultID func() uuid.UUID
 )
@@ -172,6 +203,51 @@ func ByName(opts ...sql.OrderTermOption) OrderOption {
 // ByCurrency orders the results by the currency field.
 func ByCurrency(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldCurrency, opts...).ToFunc()
+}
+
+// ByProvisionOperation orders the results by the provision_operation field.
+func ByProvisionOperation(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldProvisionOperation, opts...).ToFunc()
+}
+
+// ByProvisionFingerprint orders the results by the provision_fingerprint field.
+func ByProvisionFingerprint(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldProvisionFingerprint, opts...).ToFunc()
+}
+
+// ByOwnerInvitationEmail orders the results by the owner_invitation_email field.
+func ByOwnerInvitationEmail(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldOwnerInvitationEmail, opts...).ToFunc()
+}
+
+// ByOwnerInvitationToken orders the results by the owner_invitation_token field.
+func ByOwnerInvitationToken(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldOwnerInvitationToken, opts...).ToFunc()
+}
+
+// ByOwnerInvitationHash orders the results by the owner_invitation_hash field.
+func ByOwnerInvitationHash(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldOwnerInvitationHash, opts...).ToFunc()
+}
+
+// ByOwnerInvitationExpiresAt orders the results by the owner_invitation_expires_at field.
+func ByOwnerInvitationExpiresAt(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldOwnerInvitationExpiresAt, opts...).ToFunc()
+}
+
+// ByOwnerConfirmedAt orders the results by the owner_confirmed_at field.
+func ByOwnerConfirmedAt(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldOwnerConfirmedAt, opts...).ToFunc()
+}
+
+// BySubscriptionRevision orders the results by the subscription_revision field.
+func BySubscriptionRevision(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldSubscriptionRevision, opts...).ToFunc()
+}
+
+// BySubscriptionActive orders the results by the subscription_active field.
+func BySubscriptionActive(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldSubscriptionActive, opts...).ToFunc()
 }
 
 // ByUsersCount orders the results by users count.

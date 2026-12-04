@@ -29,6 +29,15 @@ func (Group) Fields() []ent.Field {
 			NotEmpty(),
 		field.String("currency").
 			Default("usd"),
+		field.String("provision_operation").Optional().Nillable().Unique().StructTag(`json:"-"`),
+		field.String("provision_fingerprint").Optional().Sensitive(),
+		field.String("owner_invitation_email").Optional().Sensitive(),
+		field.String("owner_invitation_token").Optional().Sensitive(),
+		field.String("owner_invitation_hash").Optional().Sensitive().Unique(),
+		field.Time("owner_invitation_expires_at").Optional().Nillable().StructTag(`json:"-"`),
+		field.Time("owner_confirmed_at").Optional().Nillable().StructTag(`json:"-"`),
+		field.Int64("subscription_revision").Default(0).StructTag(`json:"-"`),
+		field.Bool("subscription_active").Default(false).StructTag(`json:"-"`),
 	}
 }
 

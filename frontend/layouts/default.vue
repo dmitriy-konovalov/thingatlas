@@ -16,7 +16,7 @@
     <CollectionCreateModal />
     <CollectionJoinModal />
     <CollectionInviteCreateModal />
-    <SidebarProvider :default-open="sidebarState">
+    <SidebarProvider :default-open="sidebarDefaultOpen">
       <Sidebar collapsible="icon">
         <SidebarHeader class="items-center">
           <SidebarGroupLabel class="text-base group-data-[collapsible=icon]:hidden">{{
@@ -77,7 +77,7 @@
         <SidebarContent>
           <SidebarGroup>
             <SidebarMenu>
-              <template v-for="n in nav" :key="n.id">
+              <template v-for="n in visibleNav" :key="n.id">
                 <SidebarMenuItem v-if="!n.collapsible" :key="n.id">
                   <SidebarMenuLink
                     :href="n.to"
@@ -209,7 +209,33 @@
             </div>
           </div>
 
-          <slot />
+          <div
+            v-if="isCollectionBlocked"
+            role="status"
+            class="mx-3 mt-3 flex flex-col gap-3 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm sm:mx-6 sm:flex-row sm:items-center"
+          >
+            <div class="min-w-0 grow">
+              <div class="flex flex-wrap items-center gap-2 font-medium">
+                <CollectionStatusBadge :status="blockedActivity" />
+                <span>{{ $t(blockedTitleKey) }}</span>
+              </div>
+              <p class="mt-1 text-muted-foreground">
+                {{ $t(blockedBodyKey) }}
+              </p>
+            </div>
+            <div class="flex shrink-0 flex-wrap gap-2">
+              <Button size="sm" variant="secondary" @click="openCollectionSettings">
+                {{ $t("collection.status.manage") }}
+              </Button>
+              <Button size="sm" @click="openCollectionTools">
+                {{ $t("collection.status.export") }}
+              </Button>
+            </div>
+          </div>
+
+          <div v-if="canRenderCollectionContent" class="contents">
+            <slot />
+          </div>
           <div class="grow" />
 
           <footer v-if="status" class="bottom-0 w-full pb-4 text-center">
@@ -297,9 +323,18 @@
   import AppHeaderDecor from "~/components/App/HeaderDecor.vue";
   import AppHeaderText from "~/components/App/HeaderText.vue";
   import CollectionSelector from "~/components/Collection/Selector.vue";
+  import CollectionStatusBadge from "~/components/Collection/StatusBadge.vue";
   import CollectionCreateModal from "~/components/Collection/CreateModal.vue";
   import CollectionJoinModal from "~/components/Collection/JoinModal.vue";
   import CollectionInviteCreateModal from "~/components/Collection/InviteCreateModal.vue";
+  import { useAppStatus } from "~/composables/use-app-status";
+  import {
+    clearOwnerInvitationHash,
+    clearStoredOwnerInvitationToken,
+    getStoredOwnerInvitationToken,
+    readOwnerInvitationTokenFromHash,
+    storeOwnerInvitationToken,
+  } from "~/lib/owner-invitation";
 
   const { t, locale } = useI18n();
   const username = computed(() => authCtx.user?.name || "User");
@@ -313,12 +348,30 @@
     readonly: true,
     decode: value => value !== "false",
   });
+  const sidebarDefaultOpen = computed(() => sidebarState.value !== false);
 
-  const pubApi = usePublicApi();
-  const { data: status } = useAsyncData(async () => {
-    const { data } = await pubApi.status();
+  const { status, isCloud } = useAppStatus();
 
-    return data;
+  const { selectedCollection, load: loadCollections, set: setSelectedCollection, refreshStatuses } = useCollections();
+
+  const blockedActivity = computed(() => selectedCollection.value?.subscriptionActivity ?? null);
+  const isCollectionBlocked = computed(
+    () => blockedActivity.value === "inactive" || blockedActivity.value === "unconfirmed"
+  );
+  const blockedTitleKey = computed(() =>
+    blockedActivity.value === "inactive" ? "collection.status.inactive_title" : "collection.status.unconfirmed_title"
+  );
+  const blockedBodyKey = computed(() =>
+    blockedActivity.value === "inactive" ? "collection.status.inactive_body" : "collection.status.unconfirmed_body"
+  );
+
+  // Only account, collection management, and export screens stay usable while
+  // ordinary access is blocked. Everything else is unmounted, so stale data
+  // cannot remain on screen after a deactivation.
+  const restrictedRoutePrefixes = ["/profile", "/collection", "/no-collections"];
+  const canRenderCollectionContent = computed(() => {
+    if (!isCollectionBlocked.value) return true;
+    return restrictedRoutePrefixes.some(prefix => route.path === prefix || route.path.startsWith(`${prefix}/`));
   });
 
   const search = ref("");
@@ -497,6 +550,17 @@
     },
   ];
 
+  // Third-party notifiers are disabled in the hosted pilot. Keep the rest of
+  // the collection navigation, including member invitations and export.
+  const visibleNav = computed(() => {
+    if (!isCloud.value) return nav;
+
+    return nav.map(item => ({
+      ...item,
+      collapsible: item.collapsible?.filter(child => child.to !== "/collection/notifiers"),
+    }));
+  });
+
   const quickMenuActions = reactive([
     ...dropdown.map(v => ({
       text: computed(() => v.name.value),
@@ -524,6 +588,11 @@
   onMounted(() => {
     locationStore.refreshParents();
     locationStore.refreshTree();
+
+    // Owner invitations arrive in the fragment. Consume them before the member
+    // invitation flow so an owner token is never treated as a normal invite.
+    void handleOwnerInvitationFromHash();
+    startStatusPolling();
 
     // Auto-open JoinModal when invitation token is in URL
     const token = route.query.token;
@@ -555,6 +624,133 @@
 
   const authCtx = useAuthContext();
   const api = useUserApi();
+
+  const ownerInvitationHandling = ref(false);
+
+  async function handleOwnerInvitationFromHash() {
+    if (ownerInvitationHandling.value) return;
+
+    const rawHash = typeof window === "undefined" ? "" : window.location.hash;
+    const hashToken = readOwnerInvitationTokenFromHash(rawHash);
+    if (!hashToken && rawHash.startsWith("#owner-invitation=")) {
+      clearOwnerInvitationHash();
+      toast.error(t("collection.owner_invitation.invalid"));
+      return;
+    }
+
+    const token = hashToken || getStoredOwnerInvitationToken();
+    if (!token) return;
+
+    ownerInvitationHandling.value = true;
+    // Keep the token retryable across a 401/session expiry, but remove it from
+    // the address bar immediately so it cannot reach logs or telemetry.
+    storeOwnerInvitationToken(token);
+    clearOwnerInvitationHash();
+
+    try {
+      const { data, error, status: httpStatus } = await api.group.acceptOwnerInvitation(token);
+
+      if (error || !data) {
+        if (httpStatus === 401) {
+          // The API interceptor sends the user back to the login page. Leave the
+          // stored token so it survives re-authentication.
+          return;
+        }
+        if (httpStatus === 403 || httpStatus === 400) {
+          clearStoredOwnerInvitationToken();
+          toast.error(t("collection.owner_invitation.invalid"));
+        } else if (httpStatus === 409) {
+          toast.error(t("collection.owner_invitation.conflict"));
+        } else {
+          toast.error(t("collection.owner_invitation.failed"));
+        }
+        return;
+      }
+
+      clearStoredOwnerInvitationToken();
+      toast.success(t("collection.owner_invitation.accepted"));
+      await loadCollections();
+      setSelectedCollection(data.id);
+      await nextTick();
+      await refreshNuxtData();
+      if (route.path !== "/home") {
+        await navigateTo("/home");
+      }
+    } finally {
+      ownerInvitationHandling.value = false;
+    }
+  }
+
+  const STATUS_POLL_INTERVAL_MS = 10_000;
+  let statusPollTimer: ReturnType<typeof setInterval> | undefined;
+  let statusPollInFlight = false;
+
+  async function refreshCollectionStatuses() {
+    if (!isCloud.value || statusPollInFlight) return;
+    if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+
+    statusPollInFlight = true;
+    try {
+      await refreshStatuses();
+    } finally {
+      statusPollInFlight = false;
+    }
+  }
+
+  function startStatusPolling() {
+    if (!isCloud.value || statusPollTimer) return;
+
+    statusPollTimer = setInterval(() => {
+      void refreshCollectionStatuses();
+    }, STATUS_POLL_INTERVAL_MS);
+    void refreshCollectionStatuses();
+  }
+
+  function stopStatusPolling() {
+    if (!statusPollTimer) return;
+    clearInterval(statusPollTimer);
+    statusPollTimer = undefined;
+  }
+
+  watch(isCloud, cloud => {
+    if (cloud) {
+      startStatusPolling();
+    } else {
+      stopStatusPolling();
+    }
+  });
+
+  watch(
+    () => selectedCollection.value?.subscriptionActivity,
+    async (next, previous) => {
+      if (!previous || !next || next === previous) return;
+
+      if (next === "active") {
+        // The blocked page was unmounted, so it mounts fresh when the slot
+        // returns. Refresh the global stores that were populated before the
+        // collection became inactive.
+        await Promise.allSettled([
+          tagStore.refresh(),
+          locationStore.refreshChildren(),
+          locationStore.refreshParents(),
+          locationStore.refreshTree(),
+          entityTypeStore.refresh(),
+        ]);
+      }
+    }
+  );
+
+  onUnmounted(() => {
+    stopStatusPolling();
+  });
+
+  function openCollectionSettings() {
+    void navigateTo("/collection/settings");
+  }
+
+  function openCollectionTools() {
+    void navigateTo("/collection/tools");
+  }
 
   async function logout() {
     await authCtx.logout(api);

@@ -494,6 +494,14 @@ func init() {
 	groupDescCurrency := groupFields[1].Descriptor()
 	// group.DefaultCurrency holds the default value on creation for the currency field.
 	group.DefaultCurrency = groupDescCurrency.Default.(string)
+	// groupDescSubscriptionRevision is the schema descriptor for subscription_revision field.
+	groupDescSubscriptionRevision := groupFields[9].Descriptor()
+	// group.DefaultSubscriptionRevision holds the default value on creation for the subscription_revision field.
+	group.DefaultSubscriptionRevision = groupDescSubscriptionRevision.Default.(int64)
+	// groupDescSubscriptionActive is the schema descriptor for subscription_active field.
+	groupDescSubscriptionActive := groupFields[10].Descriptor()
+	// group.DefaultSubscriptionActive holds the default value on creation for the subscription_active field.
+	group.DefaultSubscriptionActive = groupDescSubscriptionActive.Default.(bool)
 	// groupDescID is the schema descriptor for id field.
 	groupDescID := groupMixinFields0[0].Descriptor()
 	// group.DefaultID holds the default value on creation for the id field.

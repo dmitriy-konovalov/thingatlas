@@ -31,11 +31,12 @@ type GroupRepository struct {
 func NewGroupRepository(db *ent.Client, attachments *AttachmentRepo) *GroupRepository {
 	gmap := func(g *ent.Group) Group {
 		return Group{
-			ID:        g.ID,
-			Name:      g.Name,
-			CreatedAt: g.CreatedAt,
-			UpdatedAt: g.UpdatedAt,
-			Currency:  strings.ToUpper(g.Currency),
+			ID:                   g.ID,
+			Name:                 g.Name,
+			CreatedAt:            g.CreatedAt,
+			UpdatedAt:            g.UpdatedAt,
+			Currency:             strings.ToUpper(g.Currency),
+			SubscriptionActivity: subscriptionActivity(g),
 		}
 	}
 
@@ -58,11 +59,12 @@ func NewGroupRepository(db *ent.Client, attachments *AttachmentRepo) *GroupRepos
 
 type (
 	Group struct {
-		ID        uuid.UUID `json:"id,omitempty"`
-		Name      string    `json:"name,omitempty"`
-		CreatedAt time.Time `json:"createdAt,omitempty"`
-		UpdatedAt time.Time `json:"updatedAt,omitempty"`
-		Currency  string    `json:"currency,omitempty"`
+		ID                   uuid.UUID `json:"id,omitempty"`
+		Name                 string    `json:"name,omitempty"`
+		CreatedAt            time.Time `json:"createdAt,omitempty"`
+		UpdatedAt            time.Time `json:"updatedAt,omitempty"`
+		Currency             string    `json:"currency,omitempty"`
+		SubscriptionActivity string    `json:"subscriptionActivity,omitempty" enums:"unconfirmed,active,inactive"`
 	}
 
 	GroupUpdate struct {
@@ -499,11 +501,12 @@ func (r *GroupRepository) InvitationRefund(ctx context.Context, id uuid.UUID) er
 	return r.db.GroupInvitationToken.UpdateOneID(id).AddUses(1).Exec(ctx)
 }
 
-func (r *GroupRepository) InvitationAccept(ctx context.Context, token []byte, userID uuid.UUID) (Group, error) {
+func (r *GroupRepository) InvitationAccept(ctx context.Context, token []byte, userID uuid.UUID, hosted bool) (Group, error) {
 	tx, err := r.db.Tx(ctx)
 	if err != nil {
 		return Group{}, err
 	}
+	defer func() { _ = tx.Rollback() }()
 
 	// 1. Get invitation
 	invitation, err := tx.GroupInvitationToken.Query().
@@ -511,24 +514,20 @@ func (r *GroupRepository) InvitationAccept(ctx context.Context, token []byte, us
 		WithGroup().
 		Only(ctx)
 	if err != nil {
-		if err := tx.Rollback(); err != nil {
-			log.Warn().Err(err).Msg("failed to rollback transaction")
-		}
 		return Group{}, err
 	}
 
 	// 2. Checks
 	if invitation.ExpiresAt.Before(time.Now()) {
-		if err := tx.Rollback(); err != nil {
-			log.Warn().Err(err).Msg("failed to rollback transaction")
-		}
 		return Group{}, fmt.Errorf("invitation expired")
 	}
 	if invitation.Uses <= 0 {
-		if err := tx.Rollback(); err != nil {
-			log.Warn().Err(err).Msg("failed to rollback transaction")
-		}
 		return Group{}, fmt.Errorf("invitation used up")
+	}
+	if hosted {
+		if err := lockUsableHostedCollection(ctx, tx, invitation.Edges.Group.ID); err != nil {
+			return Group{}, err
+		}
 	}
 
 	// 3. Check membership
@@ -536,15 +535,9 @@ func (r *GroupRepository) InvitationAccept(ctx context.Context, token []byte, us
 		Where(group.ID(invitation.Edges.Group.ID), group.HasUsersWith(user.ID(userID))).
 		Exist(ctx)
 	if err != nil {
-		if err := tx.Rollback(); err != nil {
-			log.Warn().Err(err).Msg("failed to rollback transaction")
-		}
 		return Group{}, err
 	}
 	if isMember {
-		if err := tx.Rollback(); err != nil {
-			log.Warn().Err(err).Msg("failed to rollback transaction")
-		}
 		return Group{}, fmt.Errorf("user already a member of this group")
 	}
 
@@ -554,36 +547,31 @@ func (r *GroupRepository) InvitationAccept(ctx context.Context, token []byte, us
 		SetGroupID(invitation.Edges.Group.ID).
 		SetRole(usergroup.RoleUser).
 		Save(ctx); err != nil {
-		if err := tx.Rollback(); err != nil {
-			log.Warn().Err(err).Msg("failed to rollback transaction")
-		}
 		return Group{}, err
 	}
 
-	// 5. Decrement uses atomically
+	if err := consumeMemberInvitation(ctx, tx, invitation.ID); err != nil {
+		return Group{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Group{}, err
+	}
+	return r.groupMapper.Map(invitation.Edges.Group), nil
+}
+
+func consumeMemberInvitation(ctx context.Context, tx *ent.Tx, id uuid.UUID) error {
 	n, err := tx.GroupInvitationToken.Update().
 		Where(
-			groupinvitationtoken.ID(invitation.ID),
+			groupinvitationtoken.ID(id),
 			groupinvitationtoken.UsesGT(0),
 		).
 		AddUses(-1).
 		Save(ctx)
 	if err != nil {
-		if err := tx.Rollback(); err != nil {
-			log.Warn().Err(err).Msg("failed to rollback transaction")
-		}
-		return Group{}, err
+		return err
 	}
 	if n == 0 {
-		if err := tx.Rollback(); err != nil {
-			log.Warn().Err(err).Msg("failed to rollback transaction")
-		}
-		return Group{}, fmt.Errorf("invitation used up")
+		return fmt.Errorf("invitation used up")
 	}
-
-	if err := tx.Commit(); err != nil {
-		return Group{}, err
-	}
-
-	return r.groupMapper.Map(invitation.Edges.Group), nil
+	return nil
 }
