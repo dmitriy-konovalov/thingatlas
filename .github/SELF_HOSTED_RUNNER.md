@@ -38,3 +38,20 @@ repository settings.
 A full pull-request matrix (backend, five frontend jobs, four E2E shards and
 the report merge) occupies the runner for a long time. Superseded runs on the
 same ref are cancelled by the `concurrency` group in `pull-requests.yaml`.
+
+## Caching
+
+- **Go:** `~/go/pkg/mod` and `~/.cache/go-build` persist on the runner.
+  `actions/setup-go` caching is disabled (`cache: false`): it re-extracted a
+  ~1 GB archive into the already-warm module cache in every job, adding about
+  a minute per job and tens of thousands of `File exists` log lines.
+- **pnpm:** the store is `~/.pnpm-store`, passed explicitly with
+  `--store-dir`. `pnpm/action-setup` deletes `~/setup-pnpm` at the start of
+  every job, so a store under it is always empty and every job re-downloads
+  all packages.
+- **Playwright browsers:** `~/.cache/ms-playwright`; only the version in
+  `frontend/pnpm-lock.yaml` is kept.
+- **PostgreSQL:** service images (`postgres:15`, `postgres:16`, `postgres:17`)
+  stay in the Docker daemon. A fresh runner pulls them on first use, which can
+  take several minutes; pre-pull them with `docker pull`.
+

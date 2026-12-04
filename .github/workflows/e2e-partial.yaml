@@ -38,7 +38,9 @@ jobs:
         uses: actions/setup-go@4dc6199c7b1a012772edbd06daecab0f50c9053c
         with:
           go-version: "1.27"
-          cache-dependency-path: backend/go.mod
+          # See partial-backend.yaml: the self-hosted runner keeps the Go
+          # caches on disk, so the Actions cache restore is pure overhead.
+          cache: false
 
       - uses: actions/setup-node@395ad3262231945c25e8478fd5baf05154b1d79f
         with:
@@ -47,10 +49,6 @@ jobs:
       - uses: pnpm/action-setup@41ff72655975bd51cab0327fa583b6e92b6d3061
         with:
           version: 10
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-        working-directory: frontend
 
       - name: Install Go Dependencies
         run: go mod download
@@ -83,7 +81,7 @@ jobs:
         with:
           version: 10
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        run: pnpm install --frozen-lockfile --store-dir "$HOME/.pnpm-store"
         working-directory: frontend
 
       - name: Download blob reports from GitHub Actions Artifacts

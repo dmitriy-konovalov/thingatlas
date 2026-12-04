@@ -20,7 +20,9 @@ jobs:
         uses: actions/setup-go@4dc6199c7b1a012772edbd06daecab0f50c9053c
         with:
           go-version: "1.27"
-          cache-dependency-path: backend/go.mod
+          # The self-hosted runner keeps the Go caches between jobs; restoring
+          # the Actions cache just re-extracts them and slows every job down.
+          cache: false
 
       - name: Install Task
         uses: arduino/setup-task@b91d5d2c96a56797b48ac1e0e89220bf64044611
