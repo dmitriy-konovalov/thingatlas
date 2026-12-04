@@ -30,6 +30,7 @@ type options struct {
 	storage              config.Storage
 	pubSubConn           string
 	dialect              string
+	exportQueue          config.ExportQueueConfig
 	mailer               *mailer.Mailer
 }
 
@@ -62,6 +63,19 @@ func WithExportPlumbing(bus *eventbus.EventBus, db *ent.Client, storage config.S
 		o.storage = storage
 		o.pubSubConn = pubSubConn
 		o.dialect = dialect
+	}
+}
+
+// WithExportQueue sets the instance-wide export worker and waiting limits.
+// Zero fields keep New's production defaults.
+func WithExportQueue(cfg config.ExportQueueConfig) func(*options) {
+	return func(o *options) {
+		if cfg.Running > 0 {
+			o.exportQueue.Running = cfg.Running
+		}
+		if cfg.Waiting > 0 {
+			o.exportQueue.Waiting = cfg.Waiting
+		}
 	}
 }
 
@@ -100,6 +114,7 @@ func New(repos *repo.AllRepos, opts ...OptionsFunc) *AllServices {
 		autoIncrementAssetID: true,
 		currencies:           defaultCurrencies,
 		notifierConfig:       defaultNotifierConf(),
+		exportQueue:          config.ExportQueueConfig{Running: 1, Waiting: 10},
 	}
 
 	for _, opt := range opts {
@@ -125,6 +140,8 @@ func New(repos *repo.AllRepos, opts ...OptionsFunc) *AllServices {
 			storage:    options.storage,
 			pubSubConn: options.pubSubConn,
 			dialect:    options.dialect,
+			queue:      options.exportQueue,
+			wake:       make(chan struct{}, 1),
 		},
 		Currencies: currencies.NewCurrencyService(options.currencies),
 	}

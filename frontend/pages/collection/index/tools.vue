@@ -357,9 +357,15 @@
   }
 
   async function startBackup() {
-    const { error } = await api.backups.startExport();
+    const { error, status } = await api.backups.startExport();
     if (error) {
-      toast.error(t("tools.toast.backup_start_failed"));
+      if (status === 409) {
+        toast.error(t("tools.toast.backup_already_running"));
+      } else if (status === 429) {
+        toast.error(t("tools.toast.backup_queue_full"));
+      } else {
+        toast.error(t("tools.toast.backup_start_failed"));
+      }
       return;
     }
     toast.success(t("tools.toast.backup_started"));

@@ -47,24 +47,25 @@ const (
 
 type Config struct {
 	conf.Version
-	Mode       string         `yaml:"mode"       conf:"default:development"` // development or production
-	Cloud      CloudConfig    `yaml:"cloud"`
-	Web        WebConfig      `yaml:"web"`
-	Storage    Storage        `yaml:"storage"`
-	Database   Database       `yaml:"database"`
-	Log        LoggerConf     `yaml:"logger"`
-	Mailer     MailerConf     `yaml:"mailer"`
-	Demo       bool           `yaml:"demo"`
-	Debug      DebugConf      `yaml:"debug"`
-	Options    Options        `yaml:"options"`
-	OIDC       OIDCConf       `yaml:"oidc"`
-	LabelMaker LabelMakerConf `yaml:"labelmaker"`
-	Thumbnail  Thumbnail      `yaml:"thumbnail"`
-	Barcode    BarcodeAPIConf `yaml:"barcode"`
-	Otel       OTelConfig     `yaml:"otel"`
-	Auth       AuthConfig     `yaml:"auth"`
-	Notifier   NotifierConf   `yaml:"notifier"`
-	Search     SearchConf     `yaml:"search"`
+	Mode       string            `yaml:"mode"       conf:"default:development"` // development or production
+	Cloud      CloudConfig       `yaml:"cloud"`
+	Web        WebConfig         `yaml:"web"`
+	Storage    Storage           `yaml:"storage"`
+	Database   Database          `yaml:"database"`
+	Log        LoggerConf        `yaml:"logger"`
+	Mailer     MailerConf        `yaml:"mailer"`
+	Demo       bool              `yaml:"demo"`
+	Debug      DebugConf         `yaml:"debug"`
+	Options    Options           `yaml:"options"`
+	OIDC       OIDCConf          `yaml:"oidc"`
+	LabelMaker LabelMakerConf    `yaml:"labelmaker"`
+	Thumbnail  Thumbnail         `yaml:"thumbnail"`
+	Exports    ExportQueueConfig `yaml:"exports"`
+	Barcode    BarcodeAPIConf    `yaml:"barcode"`
+	Otel       OTelConfig        `yaml:"otel"`
+	Auth       AuthConfig        `yaml:"auth"`
+	Notifier   NotifierConf      `yaml:"notifier"`
+	Search     SearchConf        `yaml:"search"`
 }
 
 // SearchConf selects and configures the free-text search engine. The default
@@ -150,6 +151,27 @@ type Thumbnail struct {
 	Enabled bool `yaml:"enabled" conf:"default:true"`
 	Width   int  `yaml:"width"   conf:"default:500"`
 	Height  int  `yaml:"height"  conf:"default:500"`
+}
+
+// ExportQueueConfig bounds the shared collection export queue. A collection
+// may have at most one pending or running export; Running limits how many
+// exports this instance builds at the same time and Waiting limits how many
+// may wait behind them.
+type ExportQueueConfig struct {
+	Running int `yaml:"running" conf:"default:1"`
+	Waiting int `yaml:"waiting" conf:"default:10"`
+}
+
+// Validate rejects queue limits that would either stop the worker or allow a
+// nonsensical waiting capacity.
+func (c ExportQueueConfig) Validate() error {
+	if c.Running < 1 {
+		return errors.New("exports.running must be at least 1")
+	}
+	if c.Waiting < 1 {
+		return errors.New("exports.waiting must be at least 1")
+	}
+	return nil
 }
 
 type DebugConf struct {

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"path"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/hay-kot/httpkit/errchain"
@@ -20,6 +21,10 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/validate"
 	"github.com/sysadminsmedia/homebox/backend/internal/web/adapters"
 )
+
+// exportQueueRetryAfterSeconds tells clients how long to wait before retrying
+// a request that found the export queue full.
+const exportQueueRetryAfterSeconds = "60"
 
 // HandleExportsList godoc
 //
@@ -50,6 +55,9 @@ func (ctrl *V1Controller) HandleExportsList() errchain.HandlerFunc {
 //	@Tags			Group
 //	@Produce		json
 //	@Success		202	{object}	repo.ExportOut
+//	@Failure		409	{object}	validate.ErrorResponse	"An export is already pending or running for this collection"
+//	@Failure		429	{object}	validate.ErrorResponse	"The export queue is full; retry after existing jobs finish"
+//	@Header			429	{string}	Retry-After				"60"
 //	@Router			/v1/group/exports [POST]
 //	@Security		Bearer
 func (ctrl *V1Controller) HandleExportsCreate() errchain.HandlerFunc {
@@ -57,8 +65,16 @@ func (ctrl *V1Controller) HandleExportsCreate() errchain.HandlerFunc {
 		ctx := services.NewContext(r.Context())
 		out, err := ctrl.svc.Exports.Enqueue(ctx, ctx.GID)
 		if err != nil {
-			log.Err(err).Msg("failed to enqueue export")
-			return validate.NewRequestError(err, http.StatusInternalServerError)
+			switch {
+			case errors.Is(err, services.ErrExportInProgress):
+				return validate.NewRequestError(err, http.StatusConflict)
+			case errors.Is(err, services.ErrExportQueueFull):
+				w.Header().Set("Retry-After", exportQueueRetryAfterSeconds)
+				return validate.NewRequestError(err, http.StatusTooManyRequests)
+			default:
+				log.Err(err).Msg("failed to enqueue export")
+				return validate.NewRequestError(err, http.StatusInternalServerError)
+			}
 		}
 		return server.JSON(w, http.StatusAccepted, out)
 	}
@@ -86,9 +102,10 @@ func (ctrl *V1Controller) HandleExportGet() errchain.HandlerFunc {
 //
 //	@Summary	Download an Export Artifact
 //	@Tags		Group
-//	@Produce	application/zip
-//	@Param		id	path	string	true	"Export ID"
-//	@Success	200	{file}	file
+//	@Produce	application/zip,application/json
+//	@Param		id	path		string	true	"Export ID"
+//	@Success	200	{file}		file
+//	@Failure	410	{object}	validate.ErrorResponse
 //	@Router		/v1/group/exports/{id}/download [GET]
 //	@Security	Bearer
 func (ctrl *V1Controller) HandleExportDownload() errchain.HandlerFunc {
@@ -107,6 +124,11 @@ func (ctrl *V1Controller) HandleExportDownload() errchain.HandlerFunc {
 		}
 		if out.Status != "completed" || out.ArtifactPath == "" {
 			return validate.NewRequestError(errors.New("export not ready"), http.StatusConflict)
+		}
+		// Cleanup runs periodically; enforce the retention window on the
+		// download path too so an archive is never served after it expires.
+		if exportArtifactExpired(out.CreatedAt) {
+			return validate.NewRequestError(errors.New("export has expired"), http.StatusGone)
 		}
 		// Defence in depth: refuse to stream anything that doesn't live under the
 		// caller's group prefix. The repo Get above already enforces ownership;
@@ -144,6 +166,12 @@ func (ctrl *V1Controller) HandleExportDownload() errchain.HandlerFunc {
 		_, err = io.Copy(w, reader)
 		return err
 	}
+}
+
+// exportArtifactExpired reports whether an archive has reached the end of the
+// collection export retention window.
+func exportArtifactExpired(createdAt time.Time) bool {
+	return !time.Now().Before(createdAt.Add(services.CollectionExportRetention))
 }
 
 // HandleExportDelete godoc

@@ -10,12 +10,19 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/export"
 )
 
-// ExportRepository persists Export job rows. Every method is group-scoped:
-// callers pass the requesting tenant's gid and the repo refuses to act on
-// rows owned by a different group.
+// ExportRepository persists Export job rows. User-facing methods are
+// group-scoped: callers pass the requesting tenant's gid and the repo refuses
+// to act on rows owned by a different group. The worker queue methods
+// (CountPending, CountRunning, NextPending, ClaimAnyPending,
+// FailInterruptedBefore, FailPendingBefore) are explicitly global because one
+// worker drains jobs for every collection.
 type ExportRepository struct {
 	db *ent.Client
 }
+
+// unfinishedExportStatuses is the set of states that block a new export for
+// the same collection. Keep it in sync with the partial unique index.
+var unfinishedExportStatuses = []export.Status{export.StatusPending, export.StatusRunning}
 
 type ExportOut struct {
 	ID      uuid.UUID `json:"id"`
@@ -73,6 +80,142 @@ func (r *ExportRepository) CreateImport(ctx context.Context, gid uuid.UUID, uplo
 		return ExportOut{}, err
 	}
 	return mapExport(e), nil
+}
+
+// CountUnfinishedByGroup returns how many exports for gid are still pending
+// or running. Used by the admission check that allows at most one unfinished
+// export per collection.
+func (r *ExportRepository) CountUnfinishedByGroup(ctx context.Context, gid uuid.UUID) (int, error) {
+	return r.db.Export.Query().
+		Where(
+			export.GroupID(gid),
+			export.KindEQ(export.KindExport),
+			export.StatusIn(unfinishedExportStatuses...),
+		).
+		Count(ctx)
+}
+
+// CountPending returns the instance-wide number of export jobs waiting for a
+// worker. Running jobs are counted separately by the worker limit.
+func (r *ExportRepository) CountPending(ctx context.Context) (int, error) {
+	return r.db.Export.Query().
+		Where(
+			export.KindEQ(export.KindExport),
+			export.StatusEQ(export.StatusPending),
+		).
+		Count(ctx)
+}
+
+// NextPending returns the oldest pending export, if any. The caller must
+// still claim it with ClaimPending because another worker may take it first.
+func (r *ExportRepository) NextPending(ctx context.Context) (ExportOut, bool, error) {
+	e, err := r.db.Export.Query().
+		Where(
+			export.KindEQ(export.KindExport),
+			export.StatusEQ(export.StatusPending),
+		).
+		Order(ent.Asc(export.FieldCreatedAt), ent.Asc(export.FieldID)).
+		First(ctx)
+	if ent.IsNotFound(err) {
+		return ExportOut{}, false, nil
+	}
+	if err != nil {
+		return ExportOut{}, false, err
+	}
+	return mapExport(e), true, nil
+}
+
+// ClaimAnyPending atomically moves any collection's pending export to
+// running. It returns false when another worker got there first or the row is
+// no longer pending.
+func (r *ExportRepository) ClaimAnyPending(ctx context.Context, id uuid.UUID) (bool, error) {
+	n, err := r.db.Export.Update().
+		Where(
+			export.ID(id),
+			export.KindEQ(export.KindExport),
+			export.StatusEQ(export.StatusPending),
+		).
+		SetStatus(export.StatusRunning).
+		SetProgress(0).
+		Save(ctx)
+	if err != nil {
+		return false, err
+	}
+	return n == 1, nil
+}
+
+// TouchRunning refreshes a running export's updated_at. Workers call it while
+// they build so the recovery sweep can tell a live job from a stale one.
+func (r *ExportRepository) TouchRunning(ctx context.Context, gid, id uuid.UUID) error {
+	return r.db.Export.UpdateOneID(id).
+		Where(export.GroupID(gid), export.StatusEQ(export.StatusRunning)).
+		SetUpdatedAt(time.Now()).
+		Exec(ctx)
+}
+
+// CountRunning returns the instance-wide number of exports currently being
+// built.
+func (r *ExportRepository) CountRunning(ctx context.Context) (int, error) {
+	return r.db.Export.Query().
+		Where(
+			export.KindEQ(export.KindExport),
+			export.StatusEQ(export.StatusRunning),
+		).
+		Count(ctx)
+}
+
+// FailInterruptedBefore marks running exports older than cutoff as failed.
+// A live worker touches its row regularly, so only work abandoned by a
+// stopped process is matched. Returns the affected group IDs so callers can
+// notify those collections.
+func (r *ExportRepository) FailInterruptedBefore(ctx context.Context, cutoff time.Time, reason string) ([]uuid.UUID, error) {
+	return r.failStale(ctx, export.StatusRunning, cutoff, reason)
+}
+
+// FailPendingBefore marks queued exports older than cutoff as failed. The
+// worker calls this only while nothing is running, so a healthy queue is
+// never cleared.
+func (r *ExportRepository) FailPendingBefore(ctx context.Context, cutoff time.Time, reason string) ([]uuid.UUID, error) {
+	return r.failStale(ctx, export.StatusPending, cutoff, reason)
+}
+
+func (r *ExportRepository) failStale(ctx context.Context, status export.Status, cutoff time.Time, reason string) ([]uuid.UUID, error) {
+	rows, err := r.db.Export.Query().
+		Where(
+			export.KindEQ(export.KindExport),
+			export.StatusEQ(status),
+			export.UpdatedAtLT(cutoff),
+		).
+		Select(export.FieldGroupID).
+		All(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if len(rows) == 0 {
+		return nil, nil
+	}
+	if _, err := r.db.Export.Update().
+		Where(
+			export.KindEQ(export.KindExport),
+			export.StatusEQ(status),
+			export.UpdatedAtLT(cutoff),
+		).
+		SetStatus(export.StatusFailed).
+		SetError(truncateError(reason)).
+		Save(ctx); err != nil {
+		return nil, err
+	}
+
+	seen := make(map[uuid.UUID]struct{}, len(rows))
+	groups := make([]uuid.UUID, 0, len(rows))
+	for _, row := range rows {
+		if _, ok := seen[row.GroupID]; ok {
+			continue
+		}
+		seen[row.GroupID] = struct{}{}
+		groups = append(groups, row.GroupID)
+	}
+	return groups, nil
 }
 
 func (r *ExportRepository) ListByGroup(ctx context.Context, gid uuid.UUID) ([]ExportOut, error) {
@@ -136,27 +279,64 @@ func (r *ExportRepository) SetCompleted(ctx context.Context, gid, id uuid.UUID, 
 }
 
 func (r *ExportRepository) SetFailed(ctx context.Context, gid, id uuid.UUID, errMsg string) error {
-	const maxErrBytes = 1000
-	if len(errMsg) > maxErrBytes {
-		// Cut at the last rune boundary that keeps the total ≤ maxErrBytes.
-		// Plain byte-slicing can split a multibyte rune and the resulting
-		// invalid UTF-8 fails Postgres' UTF8 encoding check on insert,
-		// masking the real failure with a database error.
-		cut := 0
-		for i, r := range errMsg {
-			end := i + utf8.RuneLen(r)
-			if end > maxErrBytes {
-				break
-			}
-			cut = end
-		}
-		errMsg = errMsg[:cut]
-	}
 	return r.db.Export.UpdateOneID(id).
 		Where(export.GroupID(gid)).
 		SetStatus(export.StatusFailed).
-		SetError(errMsg).
+		SetError(truncateError(errMsg)).
 		Exec(ctx)
+}
+
+// CompleteRunning completes an export only if it is still running. A recovery
+// sweep may have already failed a stale row; in that case the worker must not
+// resurrect it. Returns false when the row was no longer running.
+func (r *ExportRepository) CompleteRunning(ctx context.Context, gid, id uuid.UUID, artifactPath string, sizeBytes int64) (bool, error) {
+	n, err := r.db.Export.Update().
+		Where(
+			export.ID(id),
+			export.GroupID(gid),
+			export.StatusEQ(export.StatusRunning),
+		).
+		SetStatus(export.StatusCompleted).
+		SetProgress(100).
+		SetArtifactPath(artifactPath).
+		SetSizeBytes(sizeBytes).
+		Save(ctx)
+	return n == 1, err
+}
+
+// FailRunning fails an export only if it is still running, so a stale-row
+// recovery cannot be undone by a worker that finishes later.
+func (r *ExportRepository) FailRunning(ctx context.Context, gid, id uuid.UUID, errMsg string) (bool, error) {
+	n, err := r.db.Export.Update().
+		Where(
+			export.ID(id),
+			export.GroupID(gid),
+			export.StatusEQ(export.StatusRunning),
+		).
+		SetStatus(export.StatusFailed).
+		SetError(truncateError(errMsg)).
+		Save(ctx)
+	return n == 1, err
+}
+
+func truncateError(errMsg string) string {
+	const maxErrBytes = 1000
+	if len(errMsg) <= maxErrBytes {
+		return errMsg
+	}
+	// Cut at the last rune boundary that keeps the total ≤ maxErrBytes. Plain
+	// byte-slicing can split a multibyte rune and the resulting invalid UTF-8
+	// fails Postgres' UTF8 encoding check on insert, masking the real failure
+	// with a database error.
+	cut := 0
+	for i, r := range errMsg {
+		end := i + utf8.RuneLen(r)
+		if end > maxErrBytes {
+			break
+		}
+		cut = end
+	}
+	return errMsg[:cut]
 }
 
 // Delete removes an export row scoped to gid. Callers must remove the blob

@@ -156,6 +156,27 @@ func TestCloudProvisioningThroughHTTP(t *testing.T) {
 	memberSession := strings.TrimPrefix(memberAuth.Token, "Bearer ")
 	require.NotEmpty(t, memberSession)
 	request("GET", "/api/v1/entities", memberSession, "", http.StatusOK)
+
+	// Inactivity leaves export access to the owner only. A regular member
+	// must not list, start, or download an export, while the owner can.
+	request("PUT", activity, serviceToken, `{"revision":5,"active":false}`, http.StatusOK)
+	request("GET", "/api/v1/group/exports", token, "", http.StatusOK)
+	request("GET", "/api/v1/group/exports", memberSession, "", http.StatusForbidden)
+	request("POST", "/api/v1/group/exports", memberSession, "", http.StatusForbidden)
+	started := request("POST", "/api/v1/group/exports", token, "", http.StatusAccepted)
+	var exportRow struct {
+		ID string `json:"id"`
+	}
+	require.NoError(t, json.Unmarshal(started.Body.Bytes(), &exportRow))
+	require.NotEmpty(t, exportRow.ID)
+	request("GET", "/api/v1/group/exports/"+exportRow.ID+"/download", memberSession, "", http.StatusForbidden)
+	request("GET", "/api/v1/group/exports/"+exportRow.ID+"/download", token, "", http.StatusConflict)
+	request("DELETE", "/api/v1/group/exports/"+exportRow.ID, token, "", http.StatusNoContent)
+
+	request("PUT", activity, serviceToken, `{"revision":6,"active":true}`, http.StatusOK)
+	request("GET", "/api/v1/group/exports", memberSession, "", http.StatusOK)
+	request("POST", "/api/v1/group/exports", memberSession, "", http.StatusAccepted)
+	request("POST", "/api/v1/group/exports", memberSession, "", http.StatusConflict)
 	request("DELETE", "/api/v1/users/self", memberSession, "", http.StatusNoContent)
 	request("GET", "/api/v1/users/self", memberSession, "", http.StatusUnauthorized)
 	request("GET", "/api/v1/entities", token, "", http.StatusOK)

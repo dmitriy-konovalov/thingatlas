@@ -1,0 +1,83 @@
+package v1
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
+
+	"github.com/sysadminsmedia/homebox/backend/internal/core/services"
+	"github.com/sysadminsmedia/homebox/backend/internal/core/services/reporting/eventbus"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
+	"github.com/sysadminsmedia/homebox/backend/internal/sys/config"
+	"github.com/sysadminsmedia/homebox/backend/internal/sys/validate"
+	_ "github.com/sysadminsmedia/homebox/backend/pkgs/cgofreesqlite"
+)
+
+func newExportHandlerController(t *testing.T, waiting int) (*V1Controller, *repo.AllRepos) {
+	t.Helper()
+	ctx := context.Background()
+
+	client, err := ent.Open("sqlite3", "file:"+uuid.NewString()+"?mode=memory&cache=shared&_fk=1&_time_format=sqlite")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = client.Close() })
+	require.NoError(t, client.Schema.Create(ctx))
+
+	bus := eventbus.New()
+	storage := config.Storage{PrefixPath: "/", ConnString: "file://" + t.TempDir()}
+	repos := repo.New(client, bus, storage, "mem://{{ .Topic }}", config.Thumbnail{}, nil)
+	svc := services.New(repos,
+		services.WithExportPlumbing(bus, client, storage, "mem://{{ .Topic }}", "sqlite3"),
+		services.WithExportQueue(config.ExportQueueConfig{Running: 1, Waiting: waiting}),
+	)
+	return &V1Controller{svc: svc, repo: repos}, repos
+}
+
+func newExportHandlerGroup(t *testing.T, repos *repo.AllRepos) uuid.UUID {
+	t.Helper()
+	group, err := repos.Groups.GroupCreate(context.Background(), "export-http-"+uuid.NewString()[:8], uuid.Nil)
+	require.NoError(t, err)
+	return group.ID
+}
+
+func TestHandleExportsCreateReturnsQueueOutcomes(t *testing.T) {
+	ctrl, repos := newExportHandlerController(t, 1)
+	firstGroup := newExportHandlerGroup(t, repos)
+	secondGroup := newExportHandlerGroup(t, repos)
+
+	_, err := repos.Exports.Create(context.Background(), firstGroup)
+	require.NoError(t, err)
+
+	serve := func(gid uuid.UUID) (*httptest.ResponseRecorder, error) {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/group/exports", nil)
+		req = req.WithContext(services.SetTenantCtx(req.Context(), gid))
+		w := httptest.NewRecorder()
+		return w, ctrl.HandleExportsCreate()(w, req)
+	}
+
+	// The first collection already has an unfinished export.
+	_, err = serve(firstGroup)
+	var requestErr *validate.RequestError
+	require.ErrorAs(t, err, &requestErr)
+	require.Equal(t, http.StatusConflict, requestErr.Status)
+
+	// The second collection would have to wait, but the waiting limit is one.
+	w, err := serve(secondGroup)
+	require.ErrorAs(t, err, &requestErr)
+	require.Equal(t, http.StatusTooManyRequests, requestErr.Status)
+	require.Equal(t, exportQueueRetryAfterSeconds, w.Header().Get("Retry-After"))
+}
+
+func TestExportArtifactExpired(t *testing.T) {
+	now := time.Now()
+
+	require.False(t, exportArtifactExpired(now.Add(-services.CollectionExportRetention+time.Minute)),
+		"an archive inside the retention window must stay downloadable")
+	require.True(t, exportArtifactExpired(now.Add(-services.CollectionExportRetention-time.Minute)),
+		"an archive past the retention window must be refused")
+}
