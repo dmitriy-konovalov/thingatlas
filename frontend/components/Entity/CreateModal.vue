@@ -725,7 +725,7 @@
       toast.info(t("components.entity.create_modal.toast.uploading_photos", { count: form.photos.length }));
       let uploadError = false;
       for (const photo of form.photos) {
-        const { error: attachError } = await api.items.attachments.add(
+        const { error: attachError, status: attachStatus } = await api.items.attachments.add(
           data.id,
           photo.file,
           photo.photoName,
@@ -735,7 +735,11 @@
 
         if (attachError) {
           uploadError = true;
-          toast.error(t("components.entity.create_modal.toast.upload_failed", { photoName: photo.photoName }));
+          toast.error(
+            attachStatus === 507
+              ? t("items.toast.attachment_storage_full")
+              : t("components.entity.create_modal.toast.upload_failed", { photoName: photo.photoName })
+          );
           console.error(attachError);
         }
       }

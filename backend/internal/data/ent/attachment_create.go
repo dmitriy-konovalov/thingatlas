@@ -120,6 +120,20 @@ func (_c *AttachmentCreate) SetNillableMimeType(v *string) *AttachmentCreate {
 	return _c
 }
 
+// SetSizeBytes sets the "size_bytes" field.
+func (_c *AttachmentCreate) SetSizeBytes(v int64) *AttachmentCreate {
+	_c.mutation.SetSizeBytes(v)
+	return _c
+}
+
+// SetNillableSizeBytes sets the "size_bytes" field if the given value is not nil.
+func (_c *AttachmentCreate) SetNillableSizeBytes(v *int64) *AttachmentCreate {
+	if v != nil {
+		_c.SetSizeBytes(*v)
+	}
+	return _c
+}
+
 // SetID sets the "id" field.
 func (_c *AttachmentCreate) SetID(v uuid.UUID) *AttachmentCreate {
 	_c.mutation.SetID(v)
@@ -235,6 +249,10 @@ func (_c *AttachmentCreate) defaults() {
 		v := attachment.DefaultMimeType
 		_c.mutation.SetMimeType(v)
 	}
+	if _, ok := _c.mutation.SizeBytes(); !ok {
+		v := attachment.DefaultSizeBytes
+		_c.mutation.SetSizeBytes(v)
+	}
 	if _, ok := _c.mutation.ID(); !ok {
 		v := attachment.DefaultID()
 		_c.mutation.SetID(v)
@@ -268,6 +286,9 @@ func (_c *AttachmentCreate) check() error {
 	}
 	if _, ok := _c.mutation.MimeType(); !ok {
 		return &ValidationError{Name: "mime_type", err: errors.New(`ent: missing required field "Attachment.mime_type"`)}
+	}
+	if _, ok := _c.mutation.SizeBytes(); !ok {
+		return &ValidationError{Name: "size_bytes", err: errors.New(`ent: missing required field "Attachment.size_bytes"`)}
 	}
 	return nil
 }
@@ -331,6 +352,10 @@ func (_c *AttachmentCreate) createSpec() (*Attachment, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.MimeType(); ok {
 		_spec.SetField(attachment.FieldMimeType, field.TypeString, value)
 		_node.MimeType = value
+	}
+	if value, ok := _c.mutation.SizeBytes(); ok {
+		_spec.SetField(attachment.FieldSizeBytes, field.TypeInt64, value)
+		_node.SizeBytes = value
 	}
 	if nodes := _c.mutation.EntityIDs(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{

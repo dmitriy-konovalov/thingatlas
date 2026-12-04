@@ -30,6 +30,8 @@ const (
 	FieldPath = "path"
 	// FieldMimeType holds the string denoting the mime_type field in the database.
 	FieldMimeType = "mime_type"
+	// FieldSizeBytes holds the string denoting the size_bytes field in the database.
+	FieldSizeBytes = "size_bytes"
 	// EdgeEntity holds the string denoting the entity edge name in mutations.
 	EdgeEntity = "entity"
 	// EdgeThumbnail holds the string denoting the thumbnail edge name in mutations.
@@ -59,6 +61,7 @@ var Columns = []string{
 	FieldTitle,
 	FieldPath,
 	FieldMimeType,
+	FieldSizeBytes,
 }
 
 // ForeignKeys holds the SQL foreign-keys that are owned by the "attachments"
@@ -98,6 +101,8 @@ var (
 	DefaultPath string
 	// DefaultMimeType holds the default value on creation for the "mime_type" field.
 	DefaultMimeType string
+	// DefaultSizeBytes holds the default value on creation for the "size_bytes" field.
+	DefaultSizeBytes int64
 	// DefaultID holds the default value on creation for the "id" field.
 	DefaultID func() uuid.UUID
 )
@@ -173,6 +178,11 @@ func ByPath(opts ...sql.OrderTermOption) OrderOption {
 // ByMimeType orders the results by the mime_type field.
 func ByMimeType(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldMimeType, opts...).ToFunc()
+}
+
+// BySizeBytes orders the results by the size_bytes field.
+func BySizeBytes(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldSizeBytes, opts...).ToFunc()
 }
 
 // ByEntityField orders the results by entity field.

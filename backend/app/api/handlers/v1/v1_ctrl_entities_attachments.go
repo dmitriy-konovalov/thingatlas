@@ -46,6 +46,7 @@ func sanitizeAttachmentName(name string) string {
 //	@Param		name	formData	string	true	"name of the file including extension"
 //	@Success	201		{object}	repo.EntityOut
 //	@Failure	422		{object}	validate.ErrorResponse
+//	@Failure	507		{object}	validate.ErrorResponse	"Collection attachment storage is full"
 //	@Router		/v1/entities/{id}/attachments [POST]
 //	@Security	Bearer
 func (ctrl *V1Controller) HandleEntityAttachmentCreate() errchain.HandlerFunc {
@@ -139,6 +140,9 @@ func (ctrl *V1Controller) HandleEntityAttachmentCreate() errchain.HandlerFunc {
 		if err != nil {
 			recordCtrlSpanError(span, err)
 			log.Err(err).Msg("failed to add attachment")
+			if errors.Is(err, repo.ErrAttachmentQuotaExceeded) {
+				return validate.NewRequestError(err, http.StatusInsufficientStorage)
+			}
 			return validate.NewRequestError(err, http.StatusInternalServerError)
 		}
 

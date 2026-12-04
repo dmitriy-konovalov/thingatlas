@@ -31,7 +31,12 @@ func New(db *ent.Client, bus *eventbus.EventBus, storage config.Storage, pubSubC
 	if searchEngine == nil {
 		searchEngine = search.NewDatabaseEngine(db)
 	}
-	attachments := &AttachmentRepo{db, storage, pubSubConn, thumbnail}
+	attachments := &AttachmentRepo{
+		db:         db,
+		storage:    storage,
+		pubSubConn: pubSubConn,
+		thumbnail:  thumbnail,
+	}
 	return &AllRepos{
 		Users:               &UserRepository{db},
 		AuthTokens:          &TokenRepository{db},

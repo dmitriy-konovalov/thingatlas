@@ -2784,6 +2784,10 @@ paths:
           description: Unprocessable Entity
           schema:
             $ref: '#/definitions/validate.ErrorResponse'
+        "507":
+          description: Collection attachment storage is full
+          schema:
+            $ref: '#/definitions/validate.ErrorResponse'
       security:
       - Bearer: []
       summary: Create Entity Attachment

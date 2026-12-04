@@ -26,6 +26,10 @@ func (Attachment) Fields() []ent.Field {
 		field.String("title").Default(""),
 		field.String("path").Default(""),
 		field.String("mime_type").Default("application/octet-stream"),
+		// size_bytes records the stored blob size so the owner collection's
+		// attachment usage can be released without reading storage again.
+		// Rows created before usage accounting existed keep zero.
+		field.Int64("size_bytes").Default(0).StructTag(`json:"-"`),
 	}
 }
 

@@ -246,6 +246,27 @@ func (_u *GroupUpdate) SetNillableSubscriptionActive(v *bool) *GroupUpdate {
 	return _u
 }
 
+// SetAttachmentBytes sets the "attachment_bytes" field.
+func (_u *GroupUpdate) SetAttachmentBytes(v int64) *GroupUpdate {
+	_u.mutation.ResetAttachmentBytes()
+	_u.mutation.SetAttachmentBytes(v)
+	return _u
+}
+
+// SetNillableAttachmentBytes sets the "attachment_bytes" field if the given value is not nil.
+func (_u *GroupUpdate) SetNillableAttachmentBytes(v *int64) *GroupUpdate {
+	if v != nil {
+		_u.SetAttachmentBytes(*v)
+	}
+	return _u
+}
+
+// AddAttachmentBytes adds value to the "attachment_bytes" field.
+func (_u *GroupUpdate) AddAttachmentBytes(v int64) *GroupUpdate {
+	_u.mutation.AddAttachmentBytes(v)
+	return _u
+}
+
 // AddUserIDs adds the "users" edge to the User entity by IDs.
 func (_u *GroupUpdate) AddUserIDs(ids ...uuid.UUID) *GroupUpdate {
 	_u.mutation.AddUserIDs(ids...)
@@ -656,6 +677,12 @@ func (_u *GroupUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if value, ok := _u.mutation.SubscriptionActive(); ok {
 		_spec.SetField(group.FieldSubscriptionActive, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.AttachmentBytes(); ok {
+		_spec.SetField(group.FieldAttachmentBytes, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedAttachmentBytes(); ok {
+		_spec.AddField(group.FieldAttachmentBytes, field.TypeInt64, value)
 	}
 	if _u.mutation.UsersCleared() {
 		edge := &sqlgraph.EdgeSpec{
@@ -1258,6 +1285,27 @@ func (_u *GroupUpdateOne) SetNillableSubscriptionActive(v *bool) *GroupUpdateOne
 	return _u
 }
 
+// SetAttachmentBytes sets the "attachment_bytes" field.
+func (_u *GroupUpdateOne) SetAttachmentBytes(v int64) *GroupUpdateOne {
+	_u.mutation.ResetAttachmentBytes()
+	_u.mutation.SetAttachmentBytes(v)
+	return _u
+}
+
+// SetNillableAttachmentBytes sets the "attachment_bytes" field if the given value is not nil.
+func (_u *GroupUpdateOne) SetNillableAttachmentBytes(v *int64) *GroupUpdateOne {
+	if v != nil {
+		_u.SetAttachmentBytes(*v)
+	}
+	return _u
+}
+
+// AddAttachmentBytes adds value to the "attachment_bytes" field.
+func (_u *GroupUpdateOne) AddAttachmentBytes(v int64) *GroupUpdateOne {
+	_u.mutation.AddAttachmentBytes(v)
+	return _u
+}
+
 // AddUserIDs adds the "users" edge to the User entity by IDs.
 func (_u *GroupUpdateOne) AddUserIDs(ids ...uuid.UUID) *GroupUpdateOne {
 	_u.mutation.AddUserIDs(ids...)
@@ -1698,6 +1746,12 @@ func (_u *GroupUpdateOne) sqlSave(ctx context.Context) (_node *Group, err error)
 	}
 	if value, ok := _u.mutation.SubscriptionActive(); ok {
 		_spec.SetField(group.FieldSubscriptionActive, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.AttachmentBytes(); ok {
+		_spec.SetField(group.FieldAttachmentBytes, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedAttachmentBytes(); ok {
+		_spec.AddField(group.FieldAttachmentBytes, field.TypeInt64, value)
 	}
 	if _u.mutation.UsersCleared() {
 		edge := &sqlgraph.EdgeSpec{

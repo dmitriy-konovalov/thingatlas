@@ -106,6 +106,27 @@ func (_u *AttachmentUpdate) SetNillableMimeType(v *string) *AttachmentUpdate {
 	return _u
 }
 
+// SetSizeBytes sets the "size_bytes" field.
+func (_u *AttachmentUpdate) SetSizeBytes(v int64) *AttachmentUpdate {
+	_u.mutation.ResetSizeBytes()
+	_u.mutation.SetSizeBytes(v)
+	return _u
+}
+
+// SetNillableSizeBytes sets the "size_bytes" field if the given value is not nil.
+func (_u *AttachmentUpdate) SetNillableSizeBytes(v *int64) *AttachmentUpdate {
+	if v != nil {
+		_u.SetSizeBytes(*v)
+	}
+	return _u
+}
+
+// AddSizeBytes adds value to the "size_bytes" field.
+func (_u *AttachmentUpdate) AddSizeBytes(v int64) *AttachmentUpdate {
+	_u.mutation.AddSizeBytes(v)
+	return _u
+}
+
 // SetEntityID sets the "entity" edge to the Entity entity by ID.
 func (_u *AttachmentUpdate) SetEntityID(id uuid.UUID) *AttachmentUpdate {
 	_u.mutation.SetEntityID(id)
@@ -236,6 +257,12 @@ func (_u *AttachmentUpdate) sqlSave(ctx context.Context) (_node int, err error) 
 	}
 	if value, ok := _u.mutation.MimeType(); ok {
 		_spec.SetField(attachment.FieldMimeType, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.SizeBytes(); ok {
+		_spec.SetField(attachment.FieldSizeBytes, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedSizeBytes(); ok {
+		_spec.AddField(attachment.FieldSizeBytes, field.TypeInt64, value)
 	}
 	if _u.mutation.EntityCleared() {
 		edge := &sqlgraph.EdgeSpec{
@@ -388,6 +415,27 @@ func (_u *AttachmentUpdateOne) SetNillableMimeType(v *string) *AttachmentUpdateO
 	if v != nil {
 		_u.SetMimeType(*v)
 	}
+	return _u
+}
+
+// SetSizeBytes sets the "size_bytes" field.
+func (_u *AttachmentUpdateOne) SetSizeBytes(v int64) *AttachmentUpdateOne {
+	_u.mutation.ResetSizeBytes()
+	_u.mutation.SetSizeBytes(v)
+	return _u
+}
+
+// SetNillableSizeBytes sets the "size_bytes" field if the given value is not nil.
+func (_u *AttachmentUpdateOne) SetNillableSizeBytes(v *int64) *AttachmentUpdateOne {
+	if v != nil {
+		_u.SetSizeBytes(*v)
+	}
+	return _u
+}
+
+// AddSizeBytes adds value to the "size_bytes" field.
+func (_u *AttachmentUpdateOne) AddSizeBytes(v int64) *AttachmentUpdateOne {
+	_u.mutation.AddSizeBytes(v)
 	return _u
 }
 
@@ -551,6 +599,12 @@ func (_u *AttachmentUpdateOne) sqlSave(ctx context.Context) (_node *Attachment, 
 	}
 	if value, ok := _u.mutation.MimeType(); ok {
 		_spec.SetField(attachment.FieldMimeType, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.SizeBytes(); ok {
+		_spec.SetField(attachment.FieldSizeBytes, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedSizeBytes(); ok {
+		_spec.AddField(attachment.FieldSizeBytes, field.TypeInt64, value)
 	}
 	if _u.mutation.EntityCleared() {
 		edge := &sqlgraph.EdgeSpec{

@@ -38,6 +38,10 @@ func (Group) Fields() []ent.Field {
 		field.Time("owner_confirmed_at").Optional().Nillable().StructTag(`json:"-"`),
 		field.Int64("subscription_revision").Default(0).StructTag(`json:"-"`),
 		field.Bool("subscription_active").Default(false).StructTag(`json:"-"`),
+		// attachment_bytes is the sum of the collection's distinct attachment
+		// blob sizes. The hosted pilot uses it to enforce a technical storage
+		// ceiling; self-hosted collections keep accounting but no limit.
+		field.Int64("attachment_bytes").Default(0).StructTag(`json:"-"`),
 	}
 }
 

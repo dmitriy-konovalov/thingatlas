@@ -712,6 +712,12 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/validate.ErrorResponse"
                         }
+                    },
+                    "507": {
+                        "description": "Collection attachment storage is full",
+                        "schema": {
+                            "$ref": "#/definitions/validate.ErrorResponse"
+                        }
                     }
                 }
             }

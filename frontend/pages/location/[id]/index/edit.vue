@@ -212,7 +212,11 @@
     const { data, error, status } = await api.items.attachments.add(locationId.value, files[0], files[0].name, type);
 
     if (error) {
-      toast.error(status === 413 ? t("items.toast.attachment_too_large") : t("items.toast.failed_upload_attachment"));
+      if (status === 507) {
+        toast.error(t("items.toast.attachment_storage_full"));
+      } else {
+        toast.error(status === 413 ? t("items.toast.attachment_too_large") : t("items.toast.failed_upload_attachment"));
+      }
       return;
     }
 

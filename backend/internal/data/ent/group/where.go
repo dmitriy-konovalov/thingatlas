@@ -121,6 +121,11 @@ func SubscriptionActive(v bool) predicate.Group {
 	return predicate.Group(sql.FieldEQ(FieldSubscriptionActive, v))
 }
 
+// AttachmentBytes applies equality check predicate on the "attachment_bytes" field. It's identical to AttachmentBytesEQ.
+func AttachmentBytes(v int64) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldAttachmentBytes, v))
+}
+
 // CreatedAtEQ applies the EQ predicate on the "created_at" field.
 func CreatedAtEQ(v time.Time) predicate.Group {
 	return predicate.Group(sql.FieldEQ(FieldCreatedAt, v))
@@ -854,6 +859,46 @@ func SubscriptionActiveEQ(v bool) predicate.Group {
 // SubscriptionActiveNEQ applies the NEQ predicate on the "subscription_active" field.
 func SubscriptionActiveNEQ(v bool) predicate.Group {
 	return predicate.Group(sql.FieldNEQ(FieldSubscriptionActive, v))
+}
+
+// AttachmentBytesEQ applies the EQ predicate on the "attachment_bytes" field.
+func AttachmentBytesEQ(v int64) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldAttachmentBytes, v))
+}
+
+// AttachmentBytesNEQ applies the NEQ predicate on the "attachment_bytes" field.
+func AttachmentBytesNEQ(v int64) predicate.Group {
+	return predicate.Group(sql.FieldNEQ(FieldAttachmentBytes, v))
+}
+
+// AttachmentBytesIn applies the In predicate on the "attachment_bytes" field.
+func AttachmentBytesIn(vs ...int64) predicate.Group {
+	return predicate.Group(sql.FieldIn(FieldAttachmentBytes, vs...))
+}
+
+// AttachmentBytesNotIn applies the NotIn predicate on the "attachment_bytes" field.
+func AttachmentBytesNotIn(vs ...int64) predicate.Group {
+	return predicate.Group(sql.FieldNotIn(FieldAttachmentBytes, vs...))
+}
+
+// AttachmentBytesGT applies the GT predicate on the "attachment_bytes" field.
+func AttachmentBytesGT(v int64) predicate.Group {
+	return predicate.Group(sql.FieldGT(FieldAttachmentBytes, v))
+}
+
+// AttachmentBytesGTE applies the GTE predicate on the "attachment_bytes" field.
+func AttachmentBytesGTE(v int64) predicate.Group {
+	return predicate.Group(sql.FieldGTE(FieldAttachmentBytes, v))
+}
+
+// AttachmentBytesLT applies the LT predicate on the "attachment_bytes" field.
+func AttachmentBytesLT(v int64) predicate.Group {
+	return predicate.Group(sql.FieldLT(FieldAttachmentBytes, v))
+}
+
+// AttachmentBytesLTE applies the LTE predicate on the "attachment_bytes" field.
+func AttachmentBytesLTE(v int64) predicate.Group {
+	return predicate.Group(sql.FieldLTE(FieldAttachmentBytes, v))
 }
 
 // HasUsers applies the HasEdge predicate on the "users" edge.

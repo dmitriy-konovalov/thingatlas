@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/md5"
+	"errors"
 	"fmt"
 	"image"
 	"io"
@@ -59,6 +60,143 @@ type AttachmentRepo struct {
 	storage    config.Storage
 	pubSubConn string
 	thumbnail  config.Thumbnail
+	// sizeLimit is the per-collection attachment ceiling in bytes. Zero means
+	// unlimited: self-hosted installations keep accounting but never refuse an
+	// upload because of it.
+	sizeLimit int64
+	// inTx marks a copy that runs inside a caller-owned transaction, such as
+	// group deletion. Delete must not start or commit another transaction then.
+	inTx bool
+}
+
+// ErrAttachmentQuotaExceeded is returned when an upload would push its
+// collection over the configured attachment ceiling.
+var ErrAttachmentQuotaExceeded = errors.New("collection attachment storage limit reached")
+
+// SetSizeLimit sets the per-collection attachment ceiling. Call it once during
+// startup, before the server begins serving requests.
+func (r *AttachmentRepo) SetSizeLimit(limit int64) {
+	r.sizeLimit = limit
+}
+
+// blobPathVariants returns the canonical key and the legacy Windows spelling
+// so accounting sees rows written before path normalization too.
+func blobPathVariants(path string) []string {
+	return []string{path, strings.ReplaceAll(path, "/", "\\")}
+}
+
+// maxAttachmentSize returns the largest recorded size in rows. Using the
+// maximum keeps rows written before size accounting (size 0) from lowering the
+// amount released for a shared blob.
+func maxAttachmentSize(rows []*ent.Attachment) int64 {
+	var max int64
+	for _, row := range rows {
+		if row.SizeBytes > max {
+			max = row.SizeBytes
+		}
+	}
+	return max
+}
+
+// recordedPathBytes returns the largest recorded size among rows using any of
+// paths and whether such rows exist.
+func recordedPathBytes(ctx context.Context, q *ent.AttachmentQuery, paths []string) (int64, bool, error) {
+	rows, err := q.Where(attachment.PathIn(paths...)).
+		Select(attachment.FieldSizeBytes).
+		All(ctx)
+	if err != nil {
+		return 0, false, err
+	}
+	return maxAttachmentSize(rows), len(rows) > 0, nil
+}
+
+// reserveBytes accounts a new blob against its collection before the blob is
+// written. Identical content reuses the same storage key and is counted once.
+// The group-row update is atomic, so parallel uploads cannot both pass the
+// ceiling check.
+func (r *AttachmentRepo) reserveBytes(ctx context.Context, tx *ent.Tx, gid uuid.UUID, path string, size int64) (int64, bool, error) {
+	if size <= 0 {
+		return size, false, nil
+	}
+
+	paths := blobPathVariants(path)
+	existing, found, err := recordedPathBytes(ctx, tx.Attachment.Query(), paths)
+	if err != nil {
+		return 0, false, err
+	}
+	if found {
+		return existing, true, nil
+	}
+
+	if r.sizeLimit > 0 {
+		if size > r.sizeLimit {
+			return 0, false, ErrAttachmentQuotaExceeded
+		}
+		n, err := tx.Group.Update().
+			Where(
+				group.ID(gid),
+				group.AttachmentBytesLTE(r.sizeLimit-size),
+			).
+			AddAttachmentBytes(size).
+			Save(ctx)
+		if err != nil {
+			return 0, false, err
+		}
+		if n == 0 {
+			return 0, false, ErrAttachmentQuotaExceeded
+		}
+	} else if _, err := tx.Group.UpdateOneID(gid).AddAttachmentBytes(size).Save(ctx); err != nil {
+		return 0, false, err
+	}
+
+	// A concurrent upload of the same content can commit between the existence
+	// check and the counter update. Re-check while the group row is locked and
+	// give that reservation back when the blob already exists.
+	existing, found, err = recordedPathBytes(ctx, tx.Attachment.Query(), paths)
+	if err != nil {
+		return 0, false, err
+	}
+	if found {
+		if _, err := tx.Group.UpdateOneID(gid).AddAttachmentBytes(-size).Save(ctx); err != nil {
+			return 0, false, err
+		}
+		return existing, true, nil
+	}
+
+	return size, false, nil
+}
+
+// releaseBytes returns size bytes to a collection's usage. The guard keeps a
+// legacy row (recorded as 0) from driving the counter negative.
+func (r *AttachmentRepo) releaseBytes(ctx context.Context, gid uuid.UUID, size int64) error {
+	if size <= 0 {
+		return nil
+	}
+	_, err := r.db.Group.Update().
+		Where(
+			group.ID(gid),
+			group.AttachmentBytesGTE(size),
+		).
+		AddAttachmentBytes(-size).
+		Save(ctx)
+	return err
+}
+
+// deleteBlob removes a blob written by an upload that did not become a row.
+func (r *AttachmentRepo) deleteBlob(ctx context.Context, relativePath string) {
+	bucket, err := blob.OpenBucket(ctx, r.GetConnString())
+	if err != nil {
+		log.Err(err).Str("path", relativePath).Msg("failed to open bucket for orphan cleanup")
+		return
+	}
+	defer func(bucket *blob.Bucket) {
+		if err := bucket.Close(); err != nil {
+			log.Err(err).Msg("failed to close bucket after orphan cleanup")
+		}
+	}(bucket)
+	if err := bucket.Delete(ctx, r.fullPath(relativePath)); err != nil {
+		log.Err(err).Str("path", relativePath).Msg("failed to remove orphaned attachment blob")
+	}
 }
 
 type (
@@ -439,21 +577,47 @@ func (r *AttachmentRepo) Create(ctx context.Context, itemID uuid.UUID, doc ItemC
 		return nil, err
 	}
 
-	// Upload the file to the storage bucket
-	uploadResult, err := r.UploadFile(ctx, itemGroup, doc)
+	content, err := io.ReadAll(doc.Content)
+	if err != nil {
+		log.Err(err).Msg("failed to read file content")
+		if rollbackErr := tx.Rollback(); rollbackErr != nil {
+			return nil, rollbackErr
+		}
+		return nil, err
+	}
+	uploadResult, contentMD5 := r.describeUpload(itemGroup.ID, content)
+
+	// Account the bytes before writing the blob. A rejected or interrupted
+	// upload leaves the transaction without a committed reservation.
+	rowBytes, reusesBlob, err := r.reserveBytes(ctx, tx, itemGroup.ID, uploadResult.Path, uploadResult.Size)
 	if err != nil {
 		if rollbackErr := tx.Rollback(); rollbackErr != nil {
 			return nil, rollbackErr
 		}
 		return nil, err
 	}
+	cleanupBlob := func() {
+		if !reusesBlob {
+			r.deleteBlob(context.WithoutCancel(ctx), uploadResult.Path)
+		}
+	}
 
-	bldr = bldr.SetMimeType(uploadResult.ContentType)
-	bldr = bldr.SetPath(uploadResult.Path)
+	if err := r.writeUpload(ctx, uploadResult, content, contentMD5); err != nil {
+		cleanupBlob()
+		if rollbackErr := tx.Rollback(); rollbackErr != nil {
+			return nil, rollbackErr
+		}
+		return nil, err
+	}
+
+	bldr = bldr.SetMimeType(uploadResult.ContentType).
+		SetPath(uploadResult.Path).
+		SetSizeBytes(rowBytes)
 
 	attachmentDb, err := bldr.Save(ctx)
 	if err != nil {
 		log.Err(err).Msg("failed to save attachment to database")
+		cleanupBlob()
 		err = tx.Rollback()
 		if err != nil {
 			return nil, err
@@ -462,6 +626,8 @@ func (r *AttachmentRepo) Create(ctx context.Context, itemID uuid.UUID, doc ItemC
 	}
 
 	if err := tx.Commit(); err != nil {
+		// A commit error is ambiguous: the transaction may have committed. Do
+		// not delete a blob that a committed row might now reference.
 		log.Err(err).Msg("failed to commit transaction")
 		return nil, err
 	}
@@ -643,6 +809,35 @@ func (r *AttachmentRepo) Delete(ctx context.Context, gid uuid.UUID, id uuid.UUID
 	ctx, span := otel.Tracer("data").Start(ctx, "repo.AttachmentRepo.Delete")
 	defer span.End()
 
+	if r.inTx {
+		return r.deleteWithin(ctx, gid, id)
+	}
+
+	tx, err := r.db.Tx(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	inner := *r
+	inner.db = tx.Client()
+	inner.inTx = true
+	if err := inner.deleteWithin(ctx, gid, id); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// deleteWithin deletes one attachment row and its blob. The caller must hold a
+// transaction; the group row is locked first so the "last row for this blob"
+// check cannot race with another delete in the same collection.
+func (r *AttachmentRepo) deleteWithin(ctx context.Context, gid uuid.UUID, id uuid.UUID) error {
+	// A no-op increment locks the group row until commit and does not change
+	// the accounted bytes.
+	if _, err := r.db.Group.UpdateOneID(gid).AddAttachmentBytes(0).Save(ctx); err != nil {
+		return err
+	}
+
 	// Validate that the attachment belongs to the specified group
 	doc, err := r.db.Attachment.Query().
 		Where(
@@ -675,6 +870,7 @@ func (r *AttachmentRepo) Delete(ctx context.Context, gid uuid.UUID, id uuid.UUID
 	if err != nil {
 		return err
 	}
+	blobBytes := maxAttachmentSize(all)
 	// If this is the last attachment for this path, delete the file
 	if len(all) == 1 {
 		// Only follow the thumbnail edge to a row whose blob lives under this
@@ -718,6 +914,16 @@ func (r *AttachmentRepo) Delete(ctx context.Context, gid uuid.UUID, id uuid.UUID
 			}
 		}
 		if thumb != nil {
+			// Only the last row for a shared thumbnail key releases its bytes.
+			othersOnPath, err := r.db.Attachment.Query().
+				Where(
+					attachment.PathIn(blobPathVariants(thumbCanonical)...),
+					attachment.IDNEQ(thumb.ID),
+				).
+				Count(ctx)
+			if err != nil {
+				return err
+			}
 			thumbBucket, err := blob.OpenBucket(ctx, r.GetConnString())
 			if err != nil {
 				log.Err(err).Msg("failed to open bucket for thumbnail deletion")
@@ -732,6 +938,11 @@ func (r *AttachmentRepo) Delete(ctx context.Context, gid uuid.UUID, id uuid.UUID
 			err = r.db.Attachment.DeleteOneID(thumb.ID).Exec(ctx)
 			if err != nil {
 				return err
+			}
+			if othersOnPath == 0 {
+				if err := r.releaseBytes(ctx, gid, thumb.SizeBytes); err != nil {
+					return err
+				}
 			}
 		}
 		bucket, err := blob.OpenBucket(ctx, r.GetConnString())
@@ -751,7 +962,13 @@ func (r *AttachmentRepo) Delete(ctx context.Context, gid uuid.UUID, id uuid.UUID
 		}
 	}
 
-	return r.db.Attachment.DeleteOneID(id).Exec(ctx)
+	if err := r.db.Attachment.DeleteOneID(id).Exec(ctx); err != nil {
+		return err
+	}
+	if len(all) == 1 {
+		return r.releaseBytes(ctx, gid, blobBytes)
+	}
+	return nil
 }
 
 func (r *AttachmentRepo) Rename(ctx context.Context, gid uuid.UUID, id uuid.UUID, title string) (*ent.Attachment, error) {
@@ -933,6 +1150,7 @@ func (r *AttachmentRepo) CreateThumbnail(ctx context.Context, groupId, attachmen
 		// If error, just use default orientation (1)
 	}
 
+	var uploadResult UploadResult
 	switch {
 	case isImageFile(contentType):
 		log.Debug().Msg("creating thumbnail for image file")
@@ -946,7 +1164,7 @@ func (r *AttachmentRepo) CreateThumbnail(ctx context.Context, groupId, attachmen
 			}
 			return err
 		}
-		uploadResult, err := r.processThumbnailFromImage(ctx, groupId, img, title, orientation)
+		uploadResult, err = r.processThumbnailFromImage(ctx, groupId, img, title, orientation)
 		if err != nil {
 			err := tx.Rollback()
 			if err != nil {
@@ -954,7 +1172,6 @@ func (r *AttachmentRepo) CreateThumbnail(ctx context.Context, groupId, attachmen
 			}
 			return err
 		}
-		att.SetPath(uploadResult.Path)
 	case contentType == "image/webp":
 		log.Debug().Msg("creating thumbnail for webp file")
 		img, err := webp.Decode(bytes.NewReader(contentBytes))
@@ -966,7 +1183,7 @@ func (r *AttachmentRepo) CreateThumbnail(ctx context.Context, groupId, attachmen
 			}
 			return err
 		}
-		uploadResult, err := r.processThumbnailFromImage(ctx, groupId, img, title, orientation)
+		uploadResult, err = r.processThumbnailFromImage(ctx, groupId, img, title, orientation)
 		if err != nil {
 			err := tx.Rollback()
 			if err != nil {
@@ -974,7 +1191,6 @@ func (r *AttachmentRepo) CreateThumbnail(ctx context.Context, groupId, attachmen
 			}
 			return err
 		}
-		att.SetPath(uploadResult.Path)
 	case contentType == "image/avif":
 		log.Debug().Msg("creating thumbnail for avif file")
 		img, err := avif.Decode(bytes.NewReader(contentBytes))
@@ -986,7 +1202,7 @@ func (r *AttachmentRepo) CreateThumbnail(ctx context.Context, groupId, attachmen
 			}
 			return err
 		}
-		uploadResult, err := r.processThumbnailFromImage(ctx, groupId, img, title, uint16(1))
+		uploadResult, err = r.processThumbnailFromImage(ctx, groupId, img, title, uint16(1))
 		if err != nil {
 			err := tx.Rollback()
 			if err != nil {
@@ -994,7 +1210,6 @@ func (r *AttachmentRepo) CreateThumbnail(ctx context.Context, groupId, attachmen
 			}
 			return err
 		}
-		att.SetPath(uploadResult.Path)
 	case contentType == "image/heic" || contentType == "image/heif":
 		log.Debug().Msg("creating thumbnail for heic file")
 		img, err := heic.Decode(bytes.NewReader(contentBytes))
@@ -1006,7 +1221,7 @@ func (r *AttachmentRepo) CreateThumbnail(ctx context.Context, groupId, attachmen
 			}
 			return err
 		}
-		uploadResult, err := r.processThumbnailFromImage(ctx, groupId, img, title, orientation)
+		uploadResult, err = r.processThumbnailFromImage(ctx, groupId, img, title, orientation)
 		if err != nil {
 			err := tx.Rollback()
 			if err != nil {
@@ -1014,7 +1229,6 @@ func (r *AttachmentRepo) CreateThumbnail(ctx context.Context, groupId, attachmen
 			}
 			return err
 		}
-		att.SetPath(uploadResult.Path)
 	case contentType == "image/jxl":
 		log.Debug().Msg("creating thumbnail for jpegxl file")
 		img, err := jpegxl.Decode(bytes.NewReader(contentBytes))
@@ -1026,7 +1240,7 @@ func (r *AttachmentRepo) CreateThumbnail(ctx context.Context, groupId, attachmen
 			}
 			return err
 		}
-		uploadResult, err := r.processThumbnailFromImage(ctx, groupId, img, title, uint16(1))
+		uploadResult, err = r.processThumbnailFromImage(ctx, groupId, img, title, uint16(1))
 		if err != nil {
 			err := tx.Rollback()
 			if err != nil {
@@ -1034,12 +1248,23 @@ func (r *AttachmentRepo) CreateThumbnail(ctx context.Context, groupId, attachmen
 			}
 			return err
 		}
-		att.SetPath(uploadResult.Path)
 	default:
 		return fmt.Errorf("file type %s is not supported for thumbnail creation or document thumnails disabled", title)
 	}
 
-	att.SetMimeType("image/webp")
+	// Derived thumbnails occupy collection storage too. They are admitted
+	// through the same ceiling; at the limit the attachment stays usable
+	// without a thumbnail rather than the upload being rejected retroactively.
+	rowBytes, _, err := r.reserveBytes(ctx, tx, groupId, uploadResult.Path, uploadResult.Size)
+	if err != nil {
+		if _, found, lookupErr := recordedPathBytes(ctx, tx.Attachment.Query(), blobPathVariants(uploadResult.Path)); lookupErr == nil && !found {
+			r.deleteBlob(context.WithoutCancel(ctx), uploadResult.Path)
+		}
+		return err
+	}
+	att.SetPath(uploadResult.Path).
+		SetMimeType("image/webp").
+		SetSizeBytes(rowBytes)
 
 	log.Debug().Msg("saving thumbnail attachment to database")
 	thumbnail, err := att.Save(ctx)
@@ -1137,44 +1362,31 @@ func (r *AttachmentRepo) CreateMissingThumbnails(ctx context.Context, groupId uu
 type UploadResult struct {
 	Path        string
 	ContentType string
+	Size        int64
 }
 
-func (r *AttachmentRepo) UploadFile(ctx context.Context, itemGroup *ent.Group, doc ItemCreateAttachment) (UploadResult, error) {
-	ctx, span := otel.Tracer("data").Start(ctx, "repo.AttachmentRepo.UploadFile")
-	defer span.End()
-
-	// Prepare for the hashing of the file contents
+// describeUpload derives the content-addressed storage key and content type
+// without writing anything, so callers can check quota before storing bytes.
+func (r *AttachmentRepo) describeUpload(groupID uuid.UUID, content []byte) (UploadResult, []byte) {
 	hashOut := make([]byte, 32)
+	// Derive the blake3 key using the group ID as context.
+	blake3.DeriveKey(groupID.String(), content, hashOut)
 
-	// Use a buffer to store content for blake3 key derivation and storage
-	// While buffering, we compute MD5 and blake3 hashes in parallel for efficiency
-	buf := new(bytes.Buffer)
+	contentType := http.DetectContentType(content[:min(512, len(content))])
+	sum := md5.Sum(content)
+	return UploadResult{
+		Path:        r.path(groupID, fmt.Sprintf("%x", hashOut)),
+		ContentType: contentType,
+		Size:        int64(len(content)),
+	}, sum[:]
+}
 
-	// Create hash writers
-	blake3Hasher := blake3.New()
-	md5Hasher := md5.New()
-
-	// Use MultiWriter to write to buffer and both hashers simultaneously
-	multiWriter := io.MultiWriter(buf, blake3Hasher, md5Hasher)
-
-	_, err := io.Copy(multiWriter, doc.Content)
-	if err != nil {
-		log.Err(err).Msg("failed to read file content")
-		return UploadResult{}, err
-	}
-
-	// Now the buffer contains all the data, and streaming hashes are computed
-	contentBytes := buf.Bytes()
-
-	// Derive the blake3 key using the group ID as context
-	// Note: DeriveKey requires the full content buffer (not streaming)
-	blake3.DeriveKey(itemGroup.ID.String(), contentBytes, hashOut)
-
-	// Write the file to the blob storage bucket which might be a local file system or cloud storage
+// writeUpload stores an already described payload in the blob bucket.
+func (r *AttachmentRepo) writeUpload(ctx context.Context, upload UploadResult, content, contentMD5 []byte) error {
 	bucket, err := blob.OpenBucket(ctx, r.GetConnString())
 	if err != nil {
 		log.Err(err).Msg("failed to open bucket")
-		return UploadResult{}, err
+		return err
 	}
 	defer func(bucket *blob.Bucket) {
 		err := bucket.Close()
@@ -1183,23 +1395,32 @@ func (r *AttachmentRepo) UploadFile(ctx context.Context, itemGroup *ent.Group, d
 		}
 	}(bucket)
 
-	contentType := http.DetectContentType(contentBytes[:min(512, len(contentBytes))])
 	options := &blob.WriterOptions{
-		ContentType: contentType,
-		ContentMD5:  md5Hasher.Sum(nil),
+		ContentType: upload.ContentType,
+		ContentMD5:  contentMD5,
 	}
-	relativePath := r.path(itemGroup.ID, fmt.Sprintf("%x", hashOut))
-	fullPath := r.fullPath(relativePath)
-	err = bucket.WriteAll(ctx, fullPath, contentBytes, options)
-	if err != nil {
+	if err := bucket.WriteAll(ctx, r.fullPath(upload.Path), content, options); err != nil {
 		log.Err(err).Msg("failed to write file to bucket")
+		return err
+	}
+	return nil
+}
+
+func (r *AttachmentRepo) UploadFile(ctx context.Context, itemGroup *ent.Group, doc ItemCreateAttachment) (UploadResult, error) {
+	ctx, span := otel.Tracer("data").Start(ctx, "repo.AttachmentRepo.UploadFile")
+	defer span.End()
+
+	content, err := io.ReadAll(doc.Content)
+	if err != nil {
+		log.Err(err).Msg("failed to read file content")
 		return UploadResult{}, err
 	}
 
-	return UploadResult{
-		Path:        relativePath,
-		ContentType: contentType,
-	}, nil
+	upload, contentMD5 := r.describeUpload(itemGroup.ID, content)
+	if err := r.writeUpload(ctx, upload, content, contentMD5); err != nil {
+		return UploadResult{}, err
+	}
+	return upload, nil
 }
 
 func isImageFile(mimetype string) bool {

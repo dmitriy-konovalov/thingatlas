@@ -203,6 +203,20 @@ func (_c *GroupCreate) SetNillableSubscriptionActive(v *bool) *GroupCreate {
 	return _c
 }
 
+// SetAttachmentBytes sets the "attachment_bytes" field.
+func (_c *GroupCreate) SetAttachmentBytes(v int64) *GroupCreate {
+	_c.mutation.SetAttachmentBytes(v)
+	return _c
+}
+
+// SetNillableAttachmentBytes sets the "attachment_bytes" field if the given value is not nil.
+func (_c *GroupCreate) SetNillableAttachmentBytes(v *int64) *GroupCreate {
+	if v != nil {
+		_c.SetAttachmentBytes(*v)
+	}
+	return _c
+}
+
 // SetID sets the "id" field.
 func (_c *GroupCreate) SetID(v uuid.UUID) *GroupCreate {
 	_c.mutation.SetID(v)
@@ -392,6 +406,10 @@ func (_c *GroupCreate) defaults() {
 		v := group.DefaultSubscriptionActive
 		_c.mutation.SetSubscriptionActive(v)
 	}
+	if _, ok := _c.mutation.AttachmentBytes(); !ok {
+		v := group.DefaultAttachmentBytes
+		_c.mutation.SetAttachmentBytes(v)
+	}
 	if _, ok := _c.mutation.ID(); !ok {
 		v := group.DefaultID()
 		_c.mutation.SetID(v)
@@ -422,6 +440,9 @@ func (_c *GroupCreate) check() error {
 	}
 	if _, ok := _c.mutation.SubscriptionActive(); !ok {
 		return &ValidationError{Name: "subscription_active", err: errors.New(`ent: missing required field "Group.subscription_active"`)}
+	}
+	if _, ok := _c.mutation.AttachmentBytes(); !ok {
+		return &ValidationError{Name: "attachment_bytes", err: errors.New(`ent: missing required field "Group.attachment_bytes"`)}
 	}
 	return nil
 }
@@ -509,6 +530,10 @@ func (_c *GroupCreate) createSpec() (*Group, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.SubscriptionActive(); ok {
 		_spec.SetField(group.FieldSubscriptionActive, field.TypeBool, value)
 		_node.SubscriptionActive = value
+	}
+	if value, ok := _c.mutation.AttachmentBytes(); ok {
+		_spec.SetField(group.FieldAttachmentBytes, field.TypeInt64, value)
+		_node.AttachmentBytes = value
 	}
 	if nodes := _c.mutation.UsersIDs(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{

@@ -826,6 +826,8 @@ type AttachmentMutation struct {
 	title            *string
 	_path            *string
 	mime_type        *string
+	size_bytes       *int64
+	addsize_bytes    *int64
 	clearedFields    map[string]struct{}
 	entity           *uuid.UUID
 	clearedentity    bool
@@ -1192,6 +1194,62 @@ func (m *AttachmentMutation) ResetMimeType() {
 	m.mime_type = nil
 }
 
+// SetSizeBytes sets the "size_bytes" field.
+func (m *AttachmentMutation) SetSizeBytes(i int64) {
+	m.size_bytes = &i
+	m.addsize_bytes = nil
+}
+
+// SizeBytes returns the value of the "size_bytes" field in the mutation.
+func (m *AttachmentMutation) SizeBytes() (r int64, exists bool) {
+	v := m.size_bytes
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSizeBytes returns the old "size_bytes" field's value of the Attachment entity.
+// If the Attachment object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AttachmentMutation) OldSizeBytes(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSizeBytes is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSizeBytes requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSizeBytes: %w", err)
+	}
+	return oldValue.SizeBytes, nil
+}
+
+// AddSizeBytes adds i to the "size_bytes" field.
+func (m *AttachmentMutation) AddSizeBytes(i int64) {
+	if m.addsize_bytes != nil {
+		*m.addsize_bytes += i
+	} else {
+		m.addsize_bytes = &i
+	}
+}
+
+// AddedSizeBytes returns the value that was added to the "size_bytes" field in this mutation.
+func (m *AttachmentMutation) AddedSizeBytes() (r int64, exists bool) {
+	v := m.addsize_bytes
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetSizeBytes resets all changes to the "size_bytes" field.
+func (m *AttachmentMutation) ResetSizeBytes() {
+	m.size_bytes = nil
+	m.addsize_bytes = nil
+}
+
 // SetEntityID sets the "entity" edge to the Entity entity by id.
 func (m *AttachmentMutation) SetEntityID(id uuid.UUID) {
 	m.entity = &id
@@ -1304,7 +1362,7 @@ func (m *AttachmentMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *AttachmentMutation) Fields() []string {
-	fields := make([]string, 0, 7)
+	fields := make([]string, 0, 8)
 	if m.created_at != nil {
 		fields = append(fields, attachment.FieldCreatedAt)
 	}
@@ -1325,6 +1383,9 @@ func (m *AttachmentMutation) Fields() []string {
 	}
 	if m.mime_type != nil {
 		fields = append(fields, attachment.FieldMimeType)
+	}
+	if m.size_bytes != nil {
+		fields = append(fields, attachment.FieldSizeBytes)
 	}
 	return fields
 }
@@ -1348,6 +1409,8 @@ func (m *AttachmentMutation) Field(name string) (ent.Value, bool) {
 		return m.Path()
 	case attachment.FieldMimeType:
 		return m.MimeType()
+	case attachment.FieldSizeBytes:
+		return m.SizeBytes()
 	}
 	return nil, false
 }
@@ -1371,6 +1434,8 @@ func (m *AttachmentMutation) OldField(ctx context.Context, name string) (ent.Val
 		return m.OldPath(ctx)
 	case attachment.FieldMimeType:
 		return m.OldMimeType(ctx)
+	case attachment.FieldSizeBytes:
+		return m.OldSizeBytes(ctx)
 	}
 	return nil, fmt.Errorf("unknown Attachment field %s", name)
 }
@@ -1429,6 +1494,13 @@ func (m *AttachmentMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetMimeType(v)
 		return nil
+	case attachment.FieldSizeBytes:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSizeBytes(v)
+		return nil
 	}
 	return fmt.Errorf("unknown Attachment field %s", name)
 }
@@ -1436,13 +1508,21 @@ func (m *AttachmentMutation) SetField(name string, value ent.Value) error {
 // AddedFields returns all numeric fields that were incremented/decremented during
 // this mutation.
 func (m *AttachmentMutation) AddedFields() []string {
-	return nil
+	var fields []string
+	if m.addsize_bytes != nil {
+		fields = append(fields, attachment.FieldSizeBytes)
+	}
+	return fields
 }
 
 // AddedField returns the numeric value that was incremented/decremented on a field
 // with the given name. The second boolean return value indicates that this field
 // was not set, or was not defined in the schema.
 func (m *AttachmentMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case attachment.FieldSizeBytes:
+		return m.AddedSizeBytes()
+	}
 	return nil, false
 }
 
@@ -1451,6 +1531,13 @@ func (m *AttachmentMutation) AddedField(name string) (ent.Value, bool) {
 // type.
 func (m *AttachmentMutation) AddField(name string, value ent.Value) error {
 	switch name {
+	case attachment.FieldSizeBytes:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddSizeBytes(v)
+		return nil
 	}
 	return fmt.Errorf("unknown Attachment numeric field %s", name)
 }
@@ -1498,6 +1585,9 @@ func (m *AttachmentMutation) ResetField(name string) error {
 		return nil
 	case attachment.FieldMimeType:
 		m.ResetMimeType()
+		return nil
+	case attachment.FieldSizeBytes:
+		m.ResetSizeBytes()
 		return nil
 	}
 	return fmt.Errorf("unknown Attachment field %s", name)
@@ -9656,6 +9746,8 @@ type GroupMutation struct {
 	subscription_revision       *int64
 	addsubscription_revision    *int64
 	subscription_active         *bool
+	attachment_bytes            *int64
+	addattachment_bytes         *int64
 	clearedFields               map[string]struct{}
 	users                       map[uuid.UUID]struct{}
 	removedusers                map[uuid.UUID]struct{}
@@ -10369,6 +10461,62 @@ func (m *GroupMutation) ResetSubscriptionActive() {
 	m.subscription_active = nil
 }
 
+// SetAttachmentBytes sets the "attachment_bytes" field.
+func (m *GroupMutation) SetAttachmentBytes(i int64) {
+	m.attachment_bytes = &i
+	m.addattachment_bytes = nil
+}
+
+// AttachmentBytes returns the value of the "attachment_bytes" field in the mutation.
+func (m *GroupMutation) AttachmentBytes() (r int64, exists bool) {
+	v := m.attachment_bytes
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAttachmentBytes returns the old "attachment_bytes" field's value of the Group entity.
+// If the Group object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupMutation) OldAttachmentBytes(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAttachmentBytes is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAttachmentBytes requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAttachmentBytes: %w", err)
+	}
+	return oldValue.AttachmentBytes, nil
+}
+
+// AddAttachmentBytes adds i to the "attachment_bytes" field.
+func (m *GroupMutation) AddAttachmentBytes(i int64) {
+	if m.addattachment_bytes != nil {
+		*m.addattachment_bytes += i
+	} else {
+		m.addattachment_bytes = &i
+	}
+}
+
+// AddedAttachmentBytes returns the value that was added to the "attachment_bytes" field in this mutation.
+func (m *GroupMutation) AddedAttachmentBytes() (r int64, exists bool) {
+	v := m.addattachment_bytes
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetAttachmentBytes resets all changes to the "attachment_bytes" field.
+func (m *GroupMutation) ResetAttachmentBytes() {
+	m.attachment_bytes = nil
+	m.addattachment_bytes = nil
+}
+
 // AddUserIDs adds the "users" edge to the User entity by ids.
 func (m *GroupMutation) AddUserIDs(ids ...uuid.UUID) {
 	if m.users == nil {
@@ -10835,7 +10983,7 @@ func (m *GroupMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *GroupMutation) Fields() []string {
-	fields := make([]string, 0, 13)
+	fields := make([]string, 0, 14)
 	if m.created_at != nil {
 		fields = append(fields, group.FieldCreatedAt)
 	}
@@ -10875,6 +11023,9 @@ func (m *GroupMutation) Fields() []string {
 	if m.subscription_active != nil {
 		fields = append(fields, group.FieldSubscriptionActive)
 	}
+	if m.attachment_bytes != nil {
+		fields = append(fields, group.FieldAttachmentBytes)
+	}
 	return fields
 }
 
@@ -10909,6 +11060,8 @@ func (m *GroupMutation) Field(name string) (ent.Value, bool) {
 		return m.SubscriptionRevision()
 	case group.FieldSubscriptionActive:
 		return m.SubscriptionActive()
+	case group.FieldAttachmentBytes:
+		return m.AttachmentBytes()
 	}
 	return nil, false
 }
@@ -10944,6 +11097,8 @@ func (m *GroupMutation) OldField(ctx context.Context, name string) (ent.Value, e
 		return m.OldSubscriptionRevision(ctx)
 	case group.FieldSubscriptionActive:
 		return m.OldSubscriptionActive(ctx)
+	case group.FieldAttachmentBytes:
+		return m.OldAttachmentBytes(ctx)
 	}
 	return nil, fmt.Errorf("unknown Group field %s", name)
 }
@@ -11044,6 +11199,13 @@ func (m *GroupMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetSubscriptionActive(v)
 		return nil
+	case group.FieldAttachmentBytes:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAttachmentBytes(v)
+		return nil
 	}
 	return fmt.Errorf("unknown Group field %s", name)
 }
@@ -11055,6 +11217,9 @@ func (m *GroupMutation) AddedFields() []string {
 	if m.addsubscription_revision != nil {
 		fields = append(fields, group.FieldSubscriptionRevision)
 	}
+	if m.addattachment_bytes != nil {
+		fields = append(fields, group.FieldAttachmentBytes)
+	}
 	return fields
 }
 
@@ -11065,6 +11230,8 @@ func (m *GroupMutation) AddedField(name string) (ent.Value, bool) {
 	switch name {
 	case group.FieldSubscriptionRevision:
 		return m.AddedSubscriptionRevision()
+	case group.FieldAttachmentBytes:
+		return m.AddedAttachmentBytes()
 	}
 	return nil, false
 }
@@ -11080,6 +11247,13 @@ func (m *GroupMutation) AddField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.AddSubscriptionRevision(v)
+		return nil
+	case group.FieldAttachmentBytes:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddAttachmentBytes(v)
 		return nil
 	}
 	return fmt.Errorf("unknown Group numeric field %s", name)
@@ -11191,6 +11365,9 @@ func (m *GroupMutation) ResetField(name string) error {
 		return nil
 	case group.FieldSubscriptionActive:
 		m.ResetSubscriptionActive()
+		return nil
+	case group.FieldAttachmentBytes:
+		m.ResetAttachmentBytes()
 		return nil
 	}
 	return fmt.Errorf("unknown Group field %s", name)
