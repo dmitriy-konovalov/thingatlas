@@ -43,6 +43,16 @@ const (
 	FieldSubscriptionActive = "subscription_active"
 	// FieldAttachmentBytes holds the string denoting the attachment_bytes field in the database.
 	FieldAttachmentBytes = "attachment_bytes"
+	// FieldClosureRequestedAt holds the string denoting the closure_requested_at field in the database.
+	FieldClosureRequestedAt = "closure_requested_at"
+	// FieldClosureNotifiedAt holds the string denoting the closure_notified_at field in the database.
+	FieldClosureNotifiedAt = "closure_notified_at"
+	// FieldClosureDeadlineAt holds the string denoting the closure_deadline_at field in the database.
+	FieldClosureDeadlineAt = "closure_deadline_at"
+	// FieldClosureCancelledAt holds the string denoting the closure_cancelled_at field in the database.
+	FieldClosureCancelledAt = "closure_cancelled_at"
+	// FieldClosureRevision holds the string denoting the closure_revision field in the database.
+	FieldClosureRevision = "closure_revision"
 	// EdgeUsers holds the string denoting the users edge name in mutations.
 	EdgeUsers = "users"
 	// EdgeEntityTypes holds the string denoting the entity_types edge name in mutations.
@@ -143,6 +153,11 @@ var Columns = []string{
 	FieldSubscriptionRevision,
 	FieldSubscriptionActive,
 	FieldAttachmentBytes,
+	FieldClosureRequestedAt,
+	FieldClosureNotifiedAt,
+	FieldClosureDeadlineAt,
+	FieldClosureCancelledAt,
+	FieldClosureRevision,
 }
 
 var (
@@ -178,6 +193,8 @@ var (
 	DefaultSubscriptionActive bool
 	// DefaultAttachmentBytes holds the default value on creation for the "attachment_bytes" field.
 	DefaultAttachmentBytes int64
+	// DefaultClosureRevision holds the default value on creation for the "closure_revision" field.
+	DefaultClosureRevision int64
 	// DefaultID holds the default value on creation for the "id" field.
 	DefaultID func() uuid.UUID
 )
@@ -258,6 +275,31 @@ func BySubscriptionActive(opts ...sql.OrderTermOption) OrderOption {
 // ByAttachmentBytes orders the results by the attachment_bytes field.
 func ByAttachmentBytes(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldAttachmentBytes, opts...).ToFunc()
+}
+
+// ByClosureRequestedAt orders the results by the closure_requested_at field.
+func ByClosureRequestedAt(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldClosureRequestedAt, opts...).ToFunc()
+}
+
+// ByClosureNotifiedAt orders the results by the closure_notified_at field.
+func ByClosureNotifiedAt(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldClosureNotifiedAt, opts...).ToFunc()
+}
+
+// ByClosureDeadlineAt orders the results by the closure_deadline_at field.
+func ByClosureDeadlineAt(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldClosureDeadlineAt, opts...).ToFunc()
+}
+
+// ByClosureCancelledAt orders the results by the closure_cancelled_at field.
+func ByClosureCancelledAt(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldClosureCancelledAt, opts...).ToFunc()
+}
+
+// ByClosureRevision orders the results by the closure_revision field.
+func ByClosureRevision(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldClosureRevision, opts...).ToFunc()
 }
 
 // ByUsersCount orders the results by users count.

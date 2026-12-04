@@ -12,6 +12,7 @@ import (
 	"net/textproto"
 	"net/url"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
@@ -33,6 +34,8 @@ func (a *app) mountCloudRoutes(r chi.Router, chain *errchain.ErrChain) {
 		}
 		r.Post("/collections", chain.ToHandlerFunc(a.prepareHostedCollection, a.mwCloudServiceAuth))
 		r.Put("/collections/{id}/activity", chain.ToHandlerFunc(a.setHostedActivity, a.mwCloudServiceAuth))
+		r.Put("/collections/{id}/closure", chain.ToHandlerFunc(a.setHostedClosure, a.mwCloudServiceAuth))
+		r.Delete("/collections/{id}/closure", chain.ToHandlerFunc(a.cancelHostedClosure, a.mwCloudServiceAuth))
 	})
 }
 
@@ -190,4 +193,118 @@ func (a *app) setHostedActivity(w http.ResponseWriter, r *http.Request) error {
 		Int64("confirmed_revision", confirmed.Revision).Bool("active", confirmed.Active).
 		Msg("hosted collection activity acknowledged")
 	return server.JSON(w, http.StatusOK, confirmed)
+}
+
+type hostedClosureResponse struct {
+	CollectionID uuid.UUID          `json:"collectionId"`
+	Closure      *repo.GroupClosure `json:"closure"`
+}
+
+// setHostedClosure records an operator-confirmed closure and the notification
+// that starts the owner's export window. The request is idempotent for the
+// same notification time and cannot silently shorten or extend an active
+// window.
+func (a *app) setHostedClosure(w http.ResponseWriter, r *http.Request) error {
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil || id == uuid.Nil {
+		log.Warn().Str("action", "close").Str("outcome", "invalid_collection_id").
+			Str("collection_id", chi.URLParam(r, "id")).Msg("hosted collection closure rejected")
+		return validate.NewRequestError(errors.New("valid collection UUID required"), http.StatusBadRequest)
+	}
+	var body struct {
+		Revision   int64  `json:"revision"`
+		NotifiedAt string `json:"notifiedAt"`
+	}
+	if err := decodeCloudRequest(w, r, &body); err != nil {
+		log.Warn().Str("collection_id", id.String()).Str("action", "close").
+			Str("outcome", "invalid_request").Msg("hosted collection closure rejected")
+		return err
+	}
+	if body.Revision < 1 {
+		log.Warn().Str("collection_id", id.String()).Str("action", "close").
+			Str("outcome", "invalid_revision").Int64("revision", body.Revision).
+			Msg("hosted collection closure rejected")
+		return validate.NewRequestError(errors.New("positive revision required"), http.StatusBadRequest)
+	}
+	notifiedAt, err := time.Parse(time.RFC3339, strings.TrimSpace(body.NotifiedAt))
+	if err != nil {
+		log.Warn().Str("collection_id", id.String()).Str("action", "close").
+			Int64("revision", body.Revision).Str("outcome", "invalid_notified_at").
+			Msg("hosted collection closure rejected")
+		return validate.NewRequestError(errors.New("notifiedAt must be an RFC 3339 timestamp"), http.StatusBadRequest)
+	}
+	if notifiedAt.After(time.Now().Add(time.Minute)) {
+		log.Warn().Str("collection_id", id.String()).Str("action", "close").
+			Int64("revision", body.Revision).Time("notified_at", notifiedAt).
+			Str("outcome", "future_notified_at").Msg("hosted collection closure rejected")
+		return validate.NewRequestError(errors.New("notifiedAt must not be in the future"), http.StatusBadRequest)
+	}
+	closure, err := a.repos.Groups.SetHostedClosure(r.Context(), id, body.Revision, notifiedAt)
+	if errors.Is(err, repo.ErrClosureWindowEnded) {
+		log.Warn().Str("collection_id", id.String()).Str("action", "close").
+			Int64("revision", body.Revision).Msg("hosted collection closure refused after export window")
+		return validate.NewRequestError(err, http.StatusConflict)
+	}
+	if errors.Is(err, repo.ErrClosureConflict) {
+		log.Warn().Str("collection_id", id.String()).Str("action", "close").
+			Int64("revision", body.Revision).Time("notified_at", notifiedAt).
+			Msg("hosted collection closure conflict")
+		return validate.NewRequestError(err, http.StatusConflict)
+	}
+	if err != nil {
+		return err
+	}
+	event := log.Info().Str("collection_id", id.String()).Str("action", "close").
+		Int64("revision", body.Revision).Time("notified_at", notifiedAt)
+	if closure.DeadlineAt != nil {
+		event = event.Time("deadline_at", *closure.DeadlineAt)
+	}
+	event.Msg("hosted collection closure acknowledged")
+	return server.JSON(w, http.StatusOK, hostedClosureResponse{CollectionID: id, Closure: closure})
+}
+
+// cancelHostedClosure withdraws an active closure before its export window
+// ends. A repeated cancellation is safe; cancelling an ended window is not.
+func (a *app) cancelHostedClosure(w http.ResponseWriter, r *http.Request) error {
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil || id == uuid.Nil {
+		log.Warn().Str("action", "cancel").Str("outcome", "invalid_collection_id").
+			Str("collection_id", chi.URLParam(r, "id")).Msg("hosted collection cancellation rejected")
+		return validate.NewRequestError(errors.New("valid collection UUID required"), http.StatusBadRequest)
+	}
+	var body struct {
+		Revision int64 `json:"revision"`
+	}
+	if err := decodeCloudRequest(w, r, &body); err != nil {
+		log.Warn().Str("collection_id", id.String()).Str("action", "cancel").
+			Str("outcome", "invalid_request").Msg("hosted collection cancellation rejected")
+		return err
+	}
+	if body.Revision < 1 {
+		log.Warn().Str("collection_id", id.String()).Str("action", "cancel").
+			Str("outcome", "invalid_revision").Int64("revision", body.Revision).
+			Msg("hosted collection cancellation rejected")
+		return validate.NewRequestError(errors.New("positive revision required"), http.StatusBadRequest)
+	}
+	closure, err := a.repos.Groups.CancelHostedClosure(r.Context(), id, body.Revision)
+	if errors.Is(err, repo.ErrClosureWindowEnded) {
+		log.Warn().Str("collection_id", id.String()).Str("action", "cancel").
+			Int64("revision", body.Revision).Msg("hosted collection cancellation refused after export window")
+		return validate.NewRequestError(err, http.StatusConflict)
+	}
+	if errors.Is(err, repo.ErrClosureConflict) {
+		log.Warn().Str("collection_id", id.String()).Str("action", "cancel").
+			Int64("revision", body.Revision).Msg("hosted collection cancellation conflict")
+		return validate.NewRequestError(err, http.StatusConflict)
+	}
+	if err != nil {
+		return err
+	}
+	event := log.Info().Str("collection_id", id.String()).Str("action", "cancel").
+		Int64("revision", body.Revision)
+	if closure != nil {
+		event = event.Str("state", string(closure.State))
+	}
+	event.Msg("hosted collection closure cancellation acknowledged")
+	return server.JSON(w, http.StatusOK, hostedClosureResponse{CollectionID: id, Closure: closure})
 }

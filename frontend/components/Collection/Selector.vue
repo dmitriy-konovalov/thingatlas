@@ -22,7 +22,11 @@
                   : t("components.collection.selector.select_collection")
               }}
             </span>
-            <CollectionStatusBadge :status="selectedCollection?.subscriptionActivity" compact />
+            <CollectionStatusBadge
+              :status="selectedCollection?.subscriptionActivity"
+              :closure="selectedCollection?.closure?.state"
+              compact
+            />
           </span>
 
           <ChevronsUpDown class="ml-2 size-4 shrink-0 opacity-50" />
@@ -83,7 +87,11 @@
               />
               <div class="flex w-full items-center justify-between gap-2">
                 <span class="truncate">{{ collection.name }}</span>
-                <CollectionStatusBadge :status="collection.subscriptionActivity" compact />
+                <CollectionStatusBadge
+                  :status="collection.subscriptionActivity"
+                  :closure="collection.closure?.state"
+                  compact
+                />
               </div>
             </CommandItem>
           </CommandGroup>

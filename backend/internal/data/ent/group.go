@@ -46,6 +46,16 @@ type Group struct {
 	SubscriptionActive bool `json:"-"`
 	// AttachmentBytes holds the value of the "attachment_bytes" field.
 	AttachmentBytes int64 `json:"-"`
+	// ClosureRequestedAt holds the value of the "closure_requested_at" field.
+	ClosureRequestedAt *time.Time `json:"-"`
+	// ClosureNotifiedAt holds the value of the "closure_notified_at" field.
+	ClosureNotifiedAt *time.Time `json:"-"`
+	// ClosureDeadlineAt holds the value of the "closure_deadline_at" field.
+	ClosureDeadlineAt *time.Time `json:"-"`
+	// ClosureCancelledAt holds the value of the "closure_cancelled_at" field.
+	ClosureCancelledAt *time.Time `json:"-"`
+	// ClosureRevision holds the value of the "closure_revision" field.
+	ClosureRevision int64 `json:"-"`
 	// Edges holds the relations/edges for other nodes in the graph.
 	// The values are being populated by the GroupQuery when eager-loading is set.
 	Edges        GroupEdges `json:"edges"`
@@ -165,11 +175,11 @@ func (*Group) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case group.FieldSubscriptionActive:
 			values[i] = new(sql.NullBool)
-		case group.FieldSubscriptionRevision, group.FieldAttachmentBytes:
+		case group.FieldSubscriptionRevision, group.FieldAttachmentBytes, group.FieldClosureRevision:
 			values[i] = new(sql.NullInt64)
 		case group.FieldName, group.FieldCurrency, group.FieldProvisionOperation, group.FieldProvisionFingerprint, group.FieldOwnerInvitationEmail, group.FieldOwnerInvitationToken, group.FieldOwnerInvitationHash:
 			values[i] = new(sql.NullString)
-		case group.FieldCreatedAt, group.FieldUpdatedAt, group.FieldOwnerInvitationExpiresAt, group.FieldOwnerConfirmedAt:
+		case group.FieldCreatedAt, group.FieldUpdatedAt, group.FieldOwnerInvitationExpiresAt, group.FieldOwnerConfirmedAt, group.FieldClosureRequestedAt, group.FieldClosureNotifiedAt, group.FieldClosureDeadlineAt, group.FieldClosureCancelledAt:
 			values[i] = new(sql.NullTime)
 		case group.FieldID:
 			values[i] = new(uuid.UUID)
@@ -280,6 +290,40 @@ func (_m *Group) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field attachment_bytes", values[i])
 			} else if value.Valid {
 				_m.AttachmentBytes = value.Int64
+			}
+		case group.FieldClosureRequestedAt:
+			if value, ok := values[i].(*sql.NullTime); !ok {
+				return fmt.Errorf("unexpected type %T for field closure_requested_at", values[i])
+			} else if value.Valid {
+				_m.ClosureRequestedAt = new(time.Time)
+				*_m.ClosureRequestedAt = value.Time
+			}
+		case group.FieldClosureNotifiedAt:
+			if value, ok := values[i].(*sql.NullTime); !ok {
+				return fmt.Errorf("unexpected type %T for field closure_notified_at", values[i])
+			} else if value.Valid {
+				_m.ClosureNotifiedAt = new(time.Time)
+				*_m.ClosureNotifiedAt = value.Time
+			}
+		case group.FieldClosureDeadlineAt:
+			if value, ok := values[i].(*sql.NullTime); !ok {
+				return fmt.Errorf("unexpected type %T for field closure_deadline_at", values[i])
+			} else if value.Valid {
+				_m.ClosureDeadlineAt = new(time.Time)
+				*_m.ClosureDeadlineAt = value.Time
+			}
+		case group.FieldClosureCancelledAt:
+			if value, ok := values[i].(*sql.NullTime); !ok {
+				return fmt.Errorf("unexpected type %T for field closure_cancelled_at", values[i])
+			} else if value.Valid {
+				_m.ClosureCancelledAt = new(time.Time)
+				*_m.ClosureCancelledAt = value.Time
+			}
+		case group.FieldClosureRevision:
+			if value, ok := values[i].(*sql.NullInt64); !ok {
+				return fmt.Errorf("unexpected type %T for field closure_revision", values[i])
+			} else if value.Valid {
+				_m.ClosureRevision = value.Int64
 			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
@@ -405,6 +449,29 @@ func (_m *Group) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("attachment_bytes=")
 	builder.WriteString(fmt.Sprintf("%v", _m.AttachmentBytes))
+	builder.WriteString(", ")
+	if v := _m.ClosureRequestedAt; v != nil {
+		builder.WriteString("closure_requested_at=")
+		builder.WriteString(v.Format(time.ANSIC))
+	}
+	builder.WriteString(", ")
+	if v := _m.ClosureNotifiedAt; v != nil {
+		builder.WriteString("closure_notified_at=")
+		builder.WriteString(v.Format(time.ANSIC))
+	}
+	builder.WriteString(", ")
+	if v := _m.ClosureDeadlineAt; v != nil {
+		builder.WriteString("closure_deadline_at=")
+		builder.WriteString(v.Format(time.ANSIC))
+	}
+	builder.WriteString(", ")
+	if v := _m.ClosureCancelledAt; v != nil {
+		builder.WriteString("closure_cancelled_at=")
+		builder.WriteString(v.Format(time.ANSIC))
+	}
+	builder.WriteString(", ")
+	builder.WriteString("closure_revision=")
+	builder.WriteString(fmt.Sprintf("%v", _m.ClosureRevision))
 	builder.WriteByte(')')
 	return builder.String()
 }

@@ -45,6 +45,13 @@
         "status": {
             "active": "Active",
             "active_body": "Ordinary access is available.",
+            "closed": "Closed",
+            "closed_body": "The collection closure window has ended. Ordinary access and exports are no longer available.",
+            "closed_title": "Collection closed",
+            "closing": "Closing",
+            "closing_body": "The collection is closing. Ordinary access is blocked while the owner can still export its data until the closure deadline.",
+            "closing_title": "Collection closing",
+            "export": "Export data",
             "inactive": "Inactive",
             "inactive_body": "Ordinary access is blocked while the collection subscription is inactive. The owner can still manage the collection or export its data.",
             "inactive_title": "Collection inactive",
@@ -52,8 +59,7 @@
             "manage": "Manage collection",
             "unconfirmed": "Awaiting activation",
             "unconfirmed_body": "The collection owner is confirmed. Ordinary access opens after the first subscription activity is confirmed.",
-            "unconfirmed_title": "Collection awaiting activation",
-            "export": "Export data"
+            "unconfirmed_title": "Collection awaiting activation"
         },
         "tabs": {
             "entity_types": "Entity Types",

@@ -121,9 +121,9 @@ whether they are separate works or what their licensing status is.
 
 ## Service API
 
-Both operations require HTTPS, `Authorization: Bearer <instance token>` and a
+All service operations require HTTPS, `Authorization: Bearer <instance token>` and a
 JSON request. Use the service token only in the Authorization header. User
-sessions, attachment tokens and user API keys do not authorize either operation.
+sessions, attachment tokens and user API keys do not authorize any operation.
 Missing or incorrect credentials return `401`; requests without HTTPS return
 `403`; invalid request data returns `400`.
 
@@ -186,6 +186,68 @@ denies ordinary access. Keep pending deliveries and alerting in the external
 operator system. ThingAtlas logs collection IDs, revisions, accepted activity
 and errors; the interface does not carry billing data.
 
+### Close a collection
+
+`PUT /api/service/v1/collections/{collectionId}/closure`
+
+```json
+{"revision":1,"notifiedAt":"2026-12-05T12:00:00Z"}
+```
+
+`revision` is a positive integer that orders closure and cancellation actions
+for the collection. `notifiedAt` is the RFC 3339 time when the owner is
+notified. It must not be more than a minute in the future; the allowance covers
+clock skew between the operator and ThingAtlas. A successful request records
+the closure, the notification, and a deadline thirty calendar days after the
+notification, then returns `200 OK`:
+
+```json
+{
+  "collectionId": "e6d69985-23a9-4779-a00a-e239cb77f6a1",
+  "closure": {
+    "state": "open",
+    "revision": 1,
+    "requestedAt": "2026-12-05T12:00:01Z",
+    "notifiedAt": "2026-12-05T12:00:00Z",
+    "deadlineAt": "2027-01-04T12:00:00Z"
+  }
+}
+```
+
+Closure is separate from activity. Ordinary use stops immediately, including
+inventory, search, attachments, live events, invitation creation, and invitation
+acceptance. The owner keeps sign-in, collection management and export. A later
+subscription renewal does not cancel the closure. The owner may create and
+download exports until the deadline; an archive also keeps the ordinary
+seven-day retention and is refused after the deadline.
+
+Revisions must increase. A lower revision is stale and returns the current
+state without changing the closure, so a delayed delivery cannot reopen a
+cancelled collection. An exact retry at the same revision with the same
+`notifiedAt` returns the recorded state without moving the deadline. The same
+revision with a different notification or action returns `409 Conflict`. A
+higher revision may close a cancelled collection again. It cannot reopen a
+closure whose deadline has passed; that returns `409 Conflict` because deletion
+is then the only remaining outcome. An unknown or unmanaged collection returns
+`404 Not Found`.
+
+### Cancel a closure
+
+`DELETE /api/service/v1/collections/{collectionId}/closure`
+
+```json
+{"revision":2}
+```
+
+Cancellation returns `200 OK` with the same response shape and
+`"state":"cancelled"`. It clears the closure only; ordinary use returns when the
+owner is confirmed, the current membership is valid, and subscription activity
+is confirmed active. A repeated cancellation at the same revision is safe, and
+a lower revision is stale and returns the current state. Cancelling an active
+closure after its export deadline returns `409 Conflict`; deletion is then the
+only remaining outcome. Cancelling a collection that has no closure records the
+revision and returns `200 OK` with `"closure": null`.
+
 ## Additional collections and membership
 
 Every prepare operation creates one independent collection. An existing account
@@ -204,13 +266,15 @@ personal subscription. Only the owner can create or revoke invitations and
 remove members. Members may share an active collection's inventory but cannot
 administer it.
 
-While a hosted collection is inactive, or has no confirmed active activity
-yet, it cannot create new invitations and previously issued invitations cannot
-be accepted, including by registration. The owner keeps access to collection
-management, invitation and membership revocation, and export. Reactivating the
-collection restores ordinary access for current memberships; a removed
-membership is not restored, a second active collection is unaffected, and
-non-revoked invitations keep their original expiry.
+While a hosted collection is inactive, has no confirmed active activity yet,
+or has an active operator-confirmed closure, it cannot create new invitations
+and previously issued invitations cannot be accepted, including by
+registration. The owner keeps access to collection management, invitation and
+membership revocation, and export while a closure window is open. Reactivating
+the collection restores ordinary access for current memberships only when no
+active closure remains; a removed membership is not restored, a second active
+collection is unaffected, and non-revoked invitations keep their original
+expiry.
 
 ## Verification
 
@@ -223,6 +287,11 @@ checks an existing account owning a second collection, independent activity,
 member invitations for new and existing accounts, owner-only management,
 blocked invitation creation and acceptance while inactive, allowed revocation,
 and membership and invitation state after reactivation.
+
+`cd backend && go test ./app/api -run TestCloudCollectionClosureThroughServiceAPI -count=1`
+checks the operator closure procedure, idempotent close and cancel requests,
+blocked ordinary and attachment access while the subscription stays active,
+the owner's bounded export window, and refusal after the deadline.
 
 For a deployment smoke test, use the same operations through its public HTTPS
 endpoint, read the actual SMTP invitation, confirm through the app, and verify

@@ -42,6 +42,14 @@ func (Group) Fields() []ent.Field {
 		// blob sizes. The hosted pilot uses it to enforce a technical storage
 		// ceiling; self-hosted collections keep accounting but no limit.
 		field.Int64("attachment_bytes").Default(0).StructTag(`json:"-"`),
+		// Closure is separate from subscription activity. The operator starts
+		// it explicitly, the owner keeps an export window, and cancellation
+		// clears the active closure before deletion begins.
+		field.Time("closure_requested_at").Optional().Nillable().StructTag(`json:"-"`),
+		field.Time("closure_notified_at").Optional().Nillable().StructTag(`json:"-"`),
+		field.Time("closure_deadline_at").Optional().Nillable().StructTag(`json:"-"`),
+		field.Time("closure_cancelled_at").Optional().Nillable().StructTag(`json:"-"`),
+		field.Int64("closure_revision").Default(0).StructTag(`json:"-"`),
 	}
 }
 

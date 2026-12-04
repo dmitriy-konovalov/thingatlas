@@ -1258,6 +1258,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/validate.ErrorResponse"
                         }
                     },
+                    "410": {
+                        "description": "The collection closure export window has ended",
+                        "schema": {
+                            "$ref": "#/definitions/validate.ErrorResponse"
+                        }
+                    },
                     "429": {
                         "description": "The export queue is full; retry after existing jobs finish",
                         "schema": {
@@ -4909,6 +4915,19 @@ const docTemplate = `{
                 }
             }
         },
+        "repo.ClosureState": {
+            "type": "string",
+            "enum": [
+                "open",
+                "expired",
+                "cancelled"
+            ],
+            "x-enum-varnames": [
+                "ClosureOpen",
+                "ClosureExpired",
+                "ClosureCancelled"
+            ]
+        },
         "repo.DuplicateOptions": {
             "type": "object",
             "properties": {
@@ -5831,6 +5850,9 @@ const docTemplate = `{
         "repo.Group": {
             "type": "object",
             "properties": {
+                "closure": {
+                    "$ref": "#/definitions/repo.GroupClosure"
+                },
                 "createdAt": {
                     "type": "string"
                 },
@@ -5853,6 +5875,38 @@ const docTemplate = `{
                 },
                 "updatedAt": {
                     "type": "string"
+                }
+            }
+        },
+        "repo.GroupClosure": {
+            "type": "object",
+            "properties": {
+                "cancelledAt": {
+                    "type": "string"
+                },
+                "deadlineAt": {
+                    "type": "string"
+                },
+                "notifiedAt": {
+                    "type": "string"
+                },
+                "requestedAt": {
+                    "type": "string"
+                },
+                "revision": {
+                    "type": "integer"
+                },
+                "state": {
+                    "enum": [
+                        "open",
+                        "expired",
+                        "cancelled"
+                    ],
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/repo.ClosureState"
+                        }
+                    ]
                 }
             }
         },

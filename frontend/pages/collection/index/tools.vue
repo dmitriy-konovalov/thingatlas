@@ -50,7 +50,7 @@
           </DetailAction>
         </div>
       </BaseCard>
-      <BaseCard>
+      <BaseCard v-if="exportAvailable">
         <template #title>
           <BaseSectionHeader>
             <MdiPackageVariant class="mr-2" />
@@ -192,6 +192,7 @@
   import MdiPackageVariant from "~icons/mdi/package-variant";
   import { ServerEvent, onServerEvent } from "@/composables/use-server-events";
   import type { CollectionExport } from "@/lib/api/classes/backups";
+  import { isCollectionBlocked, isCollectionExportAvailable } from "~/lib/collection-status";
   import { useDialog } from "~/components/ui/dialog-provider";
   import { DialogID } from "~/components/ui/dialog-provider/utils";
   import { useAppStatus } from "~/composables/use-app-status";
@@ -217,9 +218,8 @@
   const confirm = useConfirm();
   const { status, isCloud } = useAppStatus();
   const { selectedCollection } = useCollections();
-  const inventoryAvailable = computed(
-    () => !isCloud.value || selectedCollection.value?.subscriptionActivity === "active"
-  );
+  const inventoryAvailable = computed(() => !isCloud.value || !isCollectionBlocked(selectedCollection.value));
+  const exportAvailable = computed(() => !isCloud.value || isCollectionExportAvailable(selectedCollection.value));
 
   const getBillOfMaterials = () => {
     const url = api.reports.billOfMaterialsURL(prefs.value.collectionId ?? undefined);
