@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"regexp"
 	"strings"
 )
 
@@ -12,9 +13,33 @@ import (
 // normal self-hosted installation keeps every feature and needs no external
 // service. ServiceToken authenticates the operator-only service API; it is
 // separate from user credentials and from the API key pepper.
+//
+// CorrespondingSourceURL is a URL template for the free source offer required
+// by AGPLv3 section 13. It must contain {commit} so the published link
+// identifies the exact revision that was built and deployed. The optional
+// {version} placeholder is replaced with the build version.
 type CloudConfig struct {
-	Enabled      bool   `yaml:"enabled"       conf:"default:false"`
-	ServiceToken string `yaml:"service_token" conf:"mask"`
+	Enabled                bool   `yaml:"enabled"                  conf:"default:false"`
+	ServiceToken           string `yaml:"service_token"            conf:"mask"`
+	CorrespondingSourceURL string `yaml:"corresponding_source_url"`
+}
+
+const (
+	correspondingSourceCommitPlaceholder  = "{commit}"
+	correspondingSourceVersionPlaceholder = "{version}"
+)
+
+// CorrespondingSourceURLFor expands the configured source offer template with
+// the running build's version and commit. It returns an empty string when no
+// offer is configured, which is the normal self-hosted case.
+func (c CloudConfig) CorrespondingSourceURLFor(version, commit string) string {
+	if c.CorrespondingSourceURL == "" {
+		return ""
+	}
+	return strings.NewReplacer(
+		correspondingSourceVersionPlaceholder, version,
+		correspondingSourceCommitPlaceholder, commit,
+	).Replace(c.CorrespondingSourceURL)
 }
 
 func (c CloudConfig) MarshalJSON() ([]byte, error) {
@@ -33,6 +58,8 @@ const (
 	// packages; a service token must never look like a user API key.
 	apiKeyPrefix = "hb_"
 )
+
+var cloudBuildCommitPattern = regexp.MustCompile(`^[0-9a-fA-F]{7,64}$`)
 
 // ValidateCloud enforces the configuration required by the hosted pilot. It
 // intentionally does not require PostgreSQL TLS: the pilot database may be
@@ -85,6 +112,48 @@ func (c *Config) ValidateCloud() error {
 
 	if err := validateCloudServiceToken(c); err != nil {
 		return err
+	}
+	if err := validateCloudCorrespondingSource(c.Cloud.CorrespondingSourceURL); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+// ValidateCloudBuild makes sure a hosted release can name its exact source.
+// The source offer substitutes the build commit, so a binary built without a
+// real revision would publish a link that does not identify deployed source.
+func (c *Config) ValidateCloudBuild(commit string) error {
+	if !c.Cloud.Enabled {
+		return nil
+	}
+	trimmed := strings.TrimSpace(commit)
+	if trimmed == "" || strings.EqualFold(trimmed, "head") || strings.EqualFold(trimmed, "local") {
+		return errors.New("cloud mode: build commit is not set; build the release with a real revision, for example -ldflags \"-X main.commit=$(git rev-parse HEAD)\"")
+	}
+	if !cloudBuildCommitPattern.MatchString(trimmed) {
+		return fmt.Errorf("cloud mode: build commit %q is not a Git commit SHA", trimmed)
+	}
+	return nil
+}
+
+func validateCloudCorrespondingSource(raw string) error {
+	if raw == "" {
+		return errors.New("cloud mode: cloud.corresponding_source_url must be set so every remote user is offered the exact Corresponding Source")
+	}
+	if strings.ContainsAny(raw, " \t\r\n") {
+		return errors.New("cloud mode: cloud.corresponding_source_url must not contain whitespace")
+	}
+	if !strings.Contains(raw, correspondingSourceCommitPlaceholder) {
+		return fmt.Errorf("cloud mode: cloud.corresponding_source_url must contain %s so the offer identifies the exact deployed revision", correspondingSourceCommitPlaceholder)
+	}
+
+	u, err := url.Parse(raw)
+	if err != nil {
+		return errors.New("cloud mode: cloud.corresponding_source_url is not a valid URL")
+	}
+	if !strings.EqualFold(u.Scheme, "https") || u.Hostname() == "" || u.User != nil || u.Fragment != "" {
+		return errors.New("cloud mode: cloud.corresponding_source_url must be an https URL without credentials or a fragment")
 	}
 
 	return nil

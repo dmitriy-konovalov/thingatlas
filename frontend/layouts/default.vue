@@ -239,6 +239,7 @@
           <div class="grow" />
 
           <footer v-if="status" class="bottom-0 w-full pb-4 text-center">
+            <CorrespondingSourceOffer compact class="mb-2" />
             <p class="text-center text-sm">
               <span
                 v-html="
@@ -320,6 +321,7 @@
   import AppQuickMenuModal from "~/components/App/QuickMenuModal.vue";
   import AppScannerModal from "~/components/App/ScannerModal.vue";
   import AppLogo from "~/components/App/Logo.vue";
+  import CorrespondingSourceOffer from "~/components/App/CorrespondingSourceOffer.vue";
   import AppHeaderDecor from "~/components/App/HeaderDecor.vue";
   import AppHeaderText from "~/components/App/HeaderText.vue";
   import CollectionSelector from "~/components/Collection/Selector.vue";

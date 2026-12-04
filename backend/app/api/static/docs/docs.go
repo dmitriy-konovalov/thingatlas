@@ -6466,6 +6466,9 @@ const docTemplate = `{
                 "cloud": {
                     "type": "boolean"
                 },
+                "correspondingSource": {
+                    "$ref": "#/definitions/v1.CorrespondingSource"
+                },
                 "demo": {
                     "type": "boolean"
                 },
@@ -6527,6 +6530,20 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "new": {
+                    "type": "string"
+                }
+            }
+        },
+        "v1.CorrespondingSource": {
+            "type": "object",
+            "properties": {
+                "commit": {
+                    "type": "string"
+                },
+                "url": {
+                    "type": "string"
+                },
+                "version": {
                     "type": "string"
                 }
             }

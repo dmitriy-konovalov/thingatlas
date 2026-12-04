@@ -12,6 +12,7 @@ deployment's secret manager and replace the example hosts and addresses.
 ```dotenv
 HBOX_CLOUD_ENABLED=true
 HBOX_CLOUD_SERVICE_TOKEN=<unique random token for this instance>
+HBOX_CLOUD_CORRESPONDING_SOURCE_URL=https://github.com/dmitriy-konovalov/thingatlas/tree/{commit}
 HBOX_OPTIONS_HOSTNAME=https://inventory.example.com
 HBOX_OPTIONS_TRUST_PROXY=true
 HBOX_OPTIONS_ALLOW_LOCAL_LOGIN=true
@@ -57,6 +58,66 @@ in this mode. Self-service collection deletion is disabled. Members who do not
 own collections can delete their accounts from their profile. Owners must have
 their collections closed first (`DELETE /api/v1/users/self` returns `409` while
 they still own a collection).
+
+## Corresponding Source offer
+
+AGPLv3 section 13 requires the hosted instance to offer every remote user the
+Corresponding Source of the exact deployed version, free of charge. Cloud mode
+therefore requires `HBOX_CLOUD_CORRESPONDING_SOURCE_URL`; startup fails when it
+is missing.
+
+The value is an HTTPS URL template. `{commit}` is required and is replaced with
+the full build commit. `{version}` is optional and is replaced with the build
+version. Point the template at the published source archive or the repository
+tree for the exact commit, for example:
+
+```dotenv
+HBOX_CLOUD_CORRESPONDING_SOURCE_URL=https://github.com/dmitriy-konovalov/thingatlas/tree/{commit}
+```
+
+The expanded link is part of the public `GET /api/v1/status` response as
+`correspondingSource`, together with the version and commit it was expanded
+from. The web client shows the offer on the sign-in and account-recovery
+screens and in the application footer. It is not gated by a collection's
+subscription activity, so it remains available while ordinary access is
+blocked.
+
+### Publish the source for a release
+
+The `Publish Release Binaries` workflow builds and verifies the source archive
+on every tag and uploads it to the GitHub release. To reproduce it locally:
+
+```bash
+./.github/scripts/corresponding-source.sh \
+  --version v1.2.3 \
+  --commit "$(git rev-parse v1.2.3)" \
+  --output dist
+```
+
+The result is `thingatlas-corresponding-source-<version>-<commit>.tar.gz`, a
+SHA-256 file, and a `SOURCE_MANIFEST.json` inside the archive that records the
+full commit. The archive contains the complete repository at that commit,
+including the hosted integration code, the Dockerfile, dependency lock files,
+the Taskfile, and this document.
+
+To check an existing archive against the deployed build:
+
+```bash
+./.github/scripts/corresponding-source.sh --verify \
+  dist/thingatlas-corresponding-source-*.tar.gz \
+  --status https://inventory.example.com
+```
+
+The script reads `GET /api/v1/status` from that instance and requires the
+archive manifest, the running build's version and full commit, and the
+`correspondingSource` offer to agree. It also checks the checksum, manifest,
+commit identity, and the required build and installation material. Without
+`--status`, pass `--commit <commit from GET /api/v1/status>` for an offline
+comparison. A normal self-hosted build from the archive
+uses only the public toolchain and pinned dependencies; it needs no ThingAtlas
+commercial service. The landing page, subscription portal, billing, and
+operator tooling are separate deployments. This archive does not determine
+whether they are separate works or what their licensing status is.
 
 ## Service API
 
@@ -133,3 +194,9 @@ confirmation, replay, stale and conflicting revisions, and ordinary access.
 For a deployment smoke test, use the same operations through its public HTTPS
 endpoint, read the actual SMTP invitation, confirm through the app, and verify
 that inventory reads and writes track the last acknowledged state.
+
+The hosted-pilot browser scenario also checks that the public status exposes a
+`correspondingSource` whose version and full commit match the running build,
+and that the offer is visible on the sign-in screen and while a collection is
+awaiting activation or inactive. Run it with `stand/hosted-pilot/up.sh` and
+`stand/hosted-pilot/run-acceptance.sh`.

@@ -22,5 +22,9 @@ export HOSTED_PILOT_OWNER_PASSWORD="${HOSTED_PILOT_OWNER_PASSWORD:-Pilot-Owner-2
 export HOSTED_PILOT_OPERATION_ID="${HOSTED_PILOT_OPERATION_ID:-acceptance-household}"
 
 # Image built from this repository. Rebuild with:
-#   docker build -t thingatlas-local:e54ea2a4 .
+#   docker build --build-arg COMMIT="$(git rev-parse HEAD)" \
+#     --build-arg VERSION=local -t thingatlas-local:e54ea2a4 .
 export THINGATLAS_IMAGE="${THINGATLAS_IMAGE:-thingatlas-local:e54ea2a4}"
+export THINGATLAS_COMMIT="${THINGATLAS_COMMIT:-$(git -C "$REPO_ROOT" rev-parse HEAD 2>/dev/null || echo local)}"
+export THINGATLAS_VERSION="${THINGATLAS_VERSION:-local}"
+export THINGATLAS_BUILD_TIME="${THINGATLAS_BUILD_TIME:-local}"

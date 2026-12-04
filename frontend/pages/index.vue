@@ -15,6 +15,7 @@
   import LanguageSelector from "~/components/App/LanguageSelector.vue";
   import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
   import AppLogo from "~/components/App/Logo.vue";
+  import CorrespondingSourceOffer from "~/components/App/CorrespondingSourceOffer.vue";
   import FormTextField from "~/components/Form/TextField.vue";
   import FormPassword from "~/components/Form/Password.vue";
   import FormCheckbox from "~/components/Form/Checkbox.vue";
@@ -547,6 +548,7 @@
               {{ $t("index.disabled_registration") }}
             </p>
           </div>
+          <CorrespondingSourceOffer />
         </div>
       </div>
     </div>

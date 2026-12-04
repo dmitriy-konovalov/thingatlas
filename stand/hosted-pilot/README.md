@@ -44,8 +44,18 @@ database and fresh Mailpit messages, run `down.sh --volumes` before `up.sh`.
 The compose file expects `thingatlas-local:e54ea2a4`, built from this commit:
 
 ```bash
-docker build -t thingatlas-local:e54ea2a4 .
+docker build \
+  --build-arg COMMIT="$(git rev-parse HEAD)" \
+  --build-arg VERSION=local \
+  -t thingatlas-local:e54ea2a4 .
 ```
+
+The stand sets `HBOX_CLOUD_CORRESPONDING_SOURCE_URL` to a placeholder address
+so the source offer can be checked in the browser. The placeholder is not a
+real public source location; the release workflow publishes the real archive.
+Because cloud mode requires the running build's commit, an image built without
+`--build-arg COMMIT` is rejected at startup. Rebuild with the command above when
+that happens.
 
 If the image is absent, `docker compose up` builds it from the Dockerfile.
 

@@ -119,19 +119,28 @@ type (
 		BuildTime string `json:"buildTime"`
 	}
 
+	// CorrespondingSource repeats the build identity so the public offer can
+	// be checked against the running build without a second request.
+	CorrespondingSource struct {
+		URL     string `json:"url"`
+		Version string `json:"version"`
+		Commit  string `json:"commit"`
+	}
+
 	APISummary struct {
-		Healthy           bool            `json:"health"`
-		Versions          []string        `json:"versions"`
-		Title             string          `json:"title"`
-		Message           string          `json:"message"`
-		Build             Build           `json:"build"`
-		Latest            services.Latest `json:"latest"`
-		Demo              bool            `json:"demo"`
-		AllowRegistration bool            `json:"allowRegistration"`
-		Cloud             bool            `json:"cloud,omitempty"`
-		LabelPrinting     bool            `json:"labelPrinting"`
-		OIDC              OIDCStatus      `json:"oidc"`
-		Telemetry         TelemetryStatus `json:"telemetry"`
+		Healthy             bool                 `json:"health"`
+		Versions            []string             `json:"versions"`
+		Title               string               `json:"title"`
+		Message             string               `json:"message"`
+		Build               Build                `json:"build"`
+		Latest              services.Latest      `json:"latest"`
+		Demo                bool                 `json:"demo"`
+		AllowRegistration   bool                 `json:"allowRegistration"`
+		Cloud               bool                 `json:"cloud,omitempty"`
+		CorrespondingSource *CorrespondingSource `json:"correspondingSource,omitempty"`
+		LabelPrinting       bool                 `json:"labelPrinting"`
+		OIDC                OIDCStatus           `json:"oidc"`
+		Telemetry           TelemetryStatus      `json:"telemetry"`
 	}
 
 	OIDCStatus struct {
@@ -185,7 +194,7 @@ func (ctrl *V1Controller) initOIDCProvider() {
 //	@Router		/v1/status [GET]
 func (ctrl *V1Controller) HandleBase(ready ReadyFunc, build Build) errchain.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) error {
-		return server.JSON(w, http.StatusOK, APISummary{
+		summary := APISummary{
 			Healthy:           ready(),
 			Title:             "Homebox",
 			Message:           "Track, Manage, and Organize your Things",
@@ -204,7 +213,21 @@ func (ctrl *V1Controller) HandleBase(ready ReadyFunc, build Build) errchain.Hand
 			Telemetry: TelemetryStatus{
 				Enabled: ctrl.config.Otel.Enabled,
 			},
-		})
+		}
+
+		// The AGPLv3 section 13 offer is part of the public status so it is
+		// available before sign-in and does not depend on collection activity.
+		if ctrl.config.Cloud.Enabled && build.Commit != "" {
+			if sourceURL := ctrl.config.Cloud.CorrespondingSourceURLFor(build.Version, build.Commit); sourceURL != "" {
+				summary.CorrespondingSource = &CorrespondingSource{
+					URL:     sourceURL,
+					Version: build.Version,
+					Commit:  build.Commit,
+				}
+			}
+		}
+
+		return server.JSON(w, http.StatusOK, summary)
 	}
 }
 

@@ -1,0 +1,60 @@
+package main
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	v1 "github.com/sysadminsmedia/homebox/backend/app/api/handlers/v1"
+	"github.com/sysadminsmedia/homebox/backend/internal/core/services/reporting/eventbus"
+)
+
+func TestCloudStatusOffersCorrespondingSourceForDeployedBuild(t *testing.T) {
+	a, _ := newAuthTestApp(t)
+	a.bus = eventbus.New()
+	a.conf.Cloud.Enabled = true
+	a.conf.Cloud.CorrespondingSourceURL = "https://source.example.test/thingatlas/tree/{commit}/releases/{version}"
+
+	summary := requestStatus(t, a, v1.Build{
+		Version: "v1.2.3",
+		Commit:  "0123456789abcdef0123456789abcdef01234567",
+	})
+
+	require.True(t, summary.Cloud)
+	require.NotNil(t, summary.CorrespondingSource)
+	assert.Equal(t, "https://source.example.test/thingatlas/tree/0123456789abcdef0123456789abcdef01234567/releases/v1.2.3", summary.CorrespondingSource.URL)
+	assert.Equal(t, "v1.2.3", summary.CorrespondingSource.Version)
+	assert.Equal(t, "0123456789abcdef0123456789abcdef01234567", summary.CorrespondingSource.Commit)
+
+	unknown := requestStatus(t, a, v1.Build{Version: "v1.2.3"})
+	assert.Nil(t, unknown.CorrespondingSource, "a build without a commit must not advertise an unknown revision")
+}
+
+func TestSelfHostedStatusOmitsCorrespondingSource(t *testing.T) {
+	a, _ := newAuthTestApp(t)
+	a.bus = eventbus.New()
+	a.conf.Cloud.CorrespondingSourceURL = "https://source.example.test/thingatlas/tree/{commit}"
+
+	summary := requestStatus(t, a, v1.Build{Version: "nightly", Commit: "HEAD"})
+
+	assert.False(t, summary.Cloud)
+	assert.Nil(t, summary.CorrespondingSource)
+}
+
+func requestStatus(t *testing.T, a *app, build v1.Build) v1.APISummary {
+	t.Helper()
+
+	controller := v1.NewControllerV1(a.services, a.repos, a.bus, a.conf)
+	handler := controller.HandleBase(func() bool { return true }, build)
+
+	response := httptest.NewRecorder()
+	require.NoError(t, handler(response, httptest.NewRequest(http.MethodGet, "/api/v1/status", nil)))
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+
+	var summary v1.APISummary
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &summary))
+	return summary
+}

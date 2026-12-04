@@ -2208,6 +2208,8 @@ definitions:
         $ref: '#/definitions/v1.Build'
       cloud:
         type: boolean
+      correspondingSource:
+        $ref: '#/definitions/v1.CorrespondingSource'
       demo:
         type: boolean
       health:
@@ -2248,6 +2250,15 @@ definitions:
       current:
         type: string
       new:
+        type: string
+    type: object
+  v1.CorrespondingSource:
+    properties:
+      commit:
+        type: string
+      url:
+        type: string
+      version:
         type: string
     type: object
   v1.CreateRequest:

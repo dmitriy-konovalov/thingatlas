@@ -115,6 +115,9 @@ func run(cfg *config.Config) error {
 	if err := cfg.ValidateCloud(); err != nil {
 		return err
 	}
+	if err := cfg.ValidateCloudBuild(commit); err != nil {
+		return err
+	}
 
 	app := new(cfg)
 	app.setupLogger()
