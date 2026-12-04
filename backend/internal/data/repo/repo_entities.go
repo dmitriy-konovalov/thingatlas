@@ -265,7 +265,8 @@ func mapEntitySummary(e *ent.Entity) EntitySummary {
 			return a.Primary && a.Type == attachment.TypePhoto
 		}); ok {
 			imageID = &a.ID
-			if a.Edges.Thumbnail != nil && a.Edges.Thumbnail.ID != uuid.Nil {
+			if a.Edges.Thumbnail != nil && a.Edges.Thumbnail.ID != uuid.Nil &&
+				thumbnailBelongsToCollection(a, a.Edges.Thumbnail) {
 				thumbnailID = &a.Edges.Thumbnail.ID
 			}
 		}

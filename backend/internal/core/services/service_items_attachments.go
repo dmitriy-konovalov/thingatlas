@@ -14,15 +14,16 @@ import (
 	"go.opentelemetry.io/otel/trace"
 )
 
-func (svc *EntityService) AttachmentPath(ctx context.Context, gid uuid.UUID, attachmentID uuid.UUID) (*ent.Attachment, error) {
+func (svc *EntityService) AttachmentPath(ctx context.Context, gid, entityID, attachmentID uuid.UUID) (*ent.Attachment, error) {
 	ctx, span := entityServiceTracer().Start(ctx, "service.EntityService.AttachmentPath",
 		trace.WithAttributes(
 			attribute.String("group.id", gid.String()),
+			attribute.String("entity.id", entityID.String()),
 			attribute.String("attachment.id", attachmentID.String()),
 		))
 	defer span.End()
 
-	attachment, err := svc.repo.Attachments.Get(ctx, gid, attachmentID)
+	attachment, err := svc.repo.Attachments.GetForEntity(ctx, gid, entityID, attachmentID)
 	if err != nil {
 		recordServiceSpanError(span, err)
 		return nil, err

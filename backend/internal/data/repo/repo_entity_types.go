@@ -8,6 +8,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/sysadminsmedia/homebox/backend/internal/core/services/reporting/eventbus"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entitytemplate"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entitytype"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/group"
 )
@@ -84,7 +85,9 @@ func (r *EntityTypeRepository) publishMutationEvent(gid uuid.UUID) {
 func (r *EntityTypeRepository) GetAll(ctx context.Context, gid uuid.UUID) ([]EntityTypeSummary, error) {
 	types, err := r.db.EntityType.Query().
 		Where(entitytype.HasGroupWith(group.ID(gid))).
-		WithDefaultTemplate().
+		WithDefaultTemplate(func(q *ent.EntityTemplateQuery) {
+			q.Where(entitytemplate.HasGroupWith(group.ID(gid)))
+		}).
 		Order(entitytype.ByName()).
 		All(ctx)
 	if err != nil {
@@ -125,6 +128,14 @@ func (r *EntityTypeRepository) Create(ctx context.Context, gid uuid.UUID, data E
 
 // Update updates an existing entity type.
 func (r *EntityTypeRepository) Update(ctx context.Context, gid uuid.UUID, data EntityTypeUpdate) (EntityTypeSummary, error) {
+	// The update below is group-scoped and becomes a silent no-op for a
+	// foreign id. Fail closed before any write so a foreign id is
+	// indistinguishable from a missing one and never falls through to an
+	// unscoped read of the other group's row.
+	if err := assertEntityTypeInGroup(ctx, r.db.EntityType, gid, data.ID); err != nil {
+		return EntityTypeSummary{}, err
+	}
+
 	if data.DefaultTemplateID != nil {
 		if err := assertEntityTemplateInGroup(ctx, r.db.EntityTemplate, gid, *data.DefaultTemplateID); err != nil {
 			return EntityTypeSummary{}, err
@@ -152,8 +163,13 @@ func (r *EntityTypeRepository) Update(ctx context.Context, gid uuid.UUID, data E
 	}
 
 	et, err := r.db.EntityType.Query().
-		Where(entitytype.ID(data.ID)).
-		WithDefaultTemplate().
+		Where(
+			entitytype.ID(data.ID),
+			entitytype.HasGroupWith(group.ID(gid)),
+		).
+		WithDefaultTemplate(func(q *ent.EntityTemplateQuery) {
+			q.Where(entitytemplate.HasGroupWith(group.ID(gid)))
+		}).
 		Only(ctx)
 	if err != nil {
 		return EntityTypeSummary{}, err
@@ -186,7 +202,9 @@ func (r *EntityTypeRepository) GetDefault(ctx context.Context, gid uuid.UUID, is
 			entitytype.HasGroupWith(group.ID(gid)),
 			entitytype.IsLocation(isLocation),
 		).
-		WithDefaultTemplate().
+		WithDefaultTemplate(func(q *ent.EntityTemplateQuery) {
+			q.Where(entitytemplate.HasGroupWith(group.ID(gid)))
+		}).
 		Order(entitytype.ByCreatedAt()).
 		First(ctx)
 	if err != nil {

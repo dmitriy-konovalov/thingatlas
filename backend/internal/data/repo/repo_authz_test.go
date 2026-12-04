@@ -148,3 +148,176 @@ func Test_EntityTemplateCreate_RejectsForeignDefaultLocation(t *testing.T) {
 	require.Error(t, err)
 	assert.True(t, ent.IsNotFound(err), "expected NotFound for cross-group DefaultLocationID, got %T: %v", err, err)
 }
+
+func Test_EntityTypeUpdate_RejectsForeignIDLikeMissingID(t *testing.T) {
+	ctx := context.Background()
+	foreignGID, _, _ := makeForeignGroup(t)
+
+	foreignType, err := tRepos.EntityTypes.Create(ctx, foreignGID, EntityTypeCreate{
+		Name:       "foreign-secret-type-" + uuid.NewString(),
+		IsLocation: false,
+	})
+	require.NoError(t, err)
+
+	t.Run("foreign id is not found and does not leak a response", func(t *testing.T) {
+		out, err := tRepos.EntityTypes.Update(ctx, tGroup.ID, EntityTypeUpdate{
+			ID:   foreignType.ID,
+			Name: "attacker-renamed",
+		})
+		require.Error(t, err)
+		assert.True(t, ent.IsNotFound(err), "expected NotFound for cross-group EntityTypeID, got %T: %v", err, err)
+		assert.Equal(t, uuid.Nil, out.ID, "no entity type should be returned to the caller")
+
+		// The group-scoped update must not have modified the foreign row.
+		types, err := tRepos.EntityTypes.GetAll(ctx, foreignGID)
+		require.NoError(t, err)
+		found := false
+		for _, et := range types {
+			if et.ID == foreignType.ID {
+				found = true
+				assert.Equal(t, foreignType.Name, et.Name)
+			}
+		}
+		assert.True(t, found, "foreign entity type should still exist")
+	})
+
+	t.Run("missing id is not found", func(t *testing.T) {
+		out, err := tRepos.EntityTypes.Update(ctx, tGroup.ID, EntityTypeUpdate{
+			ID:   uuid.New(),
+			Name: "does-not-exist",
+		})
+		require.Error(t, err)
+		assert.True(t, ent.IsNotFound(err), "expected NotFound for a missing EntityTypeID, got %T: %v", err, err)
+		assert.Equal(t, uuid.Nil, out.ID)
+	})
+
+	t.Run("own id still updates", func(t *testing.T) {
+		own, err := tRepos.EntityTypes.Create(ctx, tGroup.ID, EntityTypeCreate{
+			Name:       "local-type-" + uuid.NewString(),
+			IsLocation: false,
+		})
+		require.NoError(t, err)
+
+		out, err := tRepos.EntityTypes.Update(ctx, tGroup.ID, EntityTypeUpdate{
+			ID:   own.ID,
+			Name: "local-type-renamed",
+		})
+		require.NoError(t, err)
+		assert.Equal(t, own.ID, out.ID)
+		assert.Equal(t, "local-type-renamed", out.Name)
+	})
+}
+
+func Test_EntityTemplateCreate_RejectsForeignDefaultTag(t *testing.T) {
+	_, foreignTagID, _ := makeForeignGroup(t)
+
+	out, err := tRepos.EntityTemplates.Create(context.Background(), tGroup.ID, EntityTemplateCreate{
+		Name:          "template-with-foreign-tag",
+		DefaultTagIDs: &[]uuid.UUID{foreignTagID},
+	})
+	require.Error(t, err)
+	assert.True(t, ent.IsNotFound(err), "expected NotFound for cross-group DefaultTagIDs, got %T: %v", err, err)
+	assert.Equal(t, uuid.Nil, out.ID)
+	assert.Empty(t, out.DefaultTags)
+}
+
+func Test_EntityTemplateUpdate_RejectsForeignDefaultTagAndKeepsLocal(t *testing.T) {
+	ctx := context.Background()
+	localTag := useTags(t, 1)[0]
+	_, foreignTagID, _ := makeForeignGroup(t)
+
+	created, err := tRepos.EntityTemplates.Create(ctx, tGroup.ID, EntityTemplateCreate{
+		Name:          "template-with-local-tag",
+		DefaultTagIDs: &[]uuid.UUID{localTag.ID},
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = tRepos.EntityTemplates.Delete(context.Background(), tGroup.ID, created.ID) })
+	require.Len(t, created.DefaultTags, 1)
+
+	out, err := tRepos.EntityTemplates.Update(ctx, tGroup.ID, EntityTemplateUpdate{
+		ID:            created.ID,
+		Name:          created.Name,
+		DefaultTagIDs: &[]uuid.UUID{foreignTagID},
+	})
+	require.Error(t, err)
+	assert.True(t, ent.IsNotFound(err), "expected NotFound for cross-group DefaultTagIDs, got %T: %v", err, err)
+	assert.Equal(t, uuid.Nil, out.ID)
+
+	after, err := tRepos.EntityTemplates.GetOne(ctx, tGroup.ID, created.ID)
+	require.NoError(t, err)
+	require.Len(t, after.DefaultTags, 1)
+	assert.Equal(t, localTag.ID, after.DefaultTags[0].ID, "local default tag must be retained")
+
+	// A mixed local/foreign list is rejected as a whole.
+	_, err = tRepos.EntityTemplates.Update(ctx, tGroup.ID, EntityTemplateUpdate{
+		ID:            created.ID,
+		Name:          created.Name,
+		DefaultTagIDs: &[]uuid.UUID{localTag.ID, foreignTagID},
+	})
+	require.Error(t, err)
+	assert.True(t, ent.IsNotFound(err), "expected NotFound for mixed local/foreign DefaultTagIDs, got %T: %v", err, err)
+
+	// The local-only path still works.
+	out, err = tRepos.EntityTemplates.Update(ctx, tGroup.ID, EntityTemplateUpdate{
+		ID:            created.ID,
+		Name:          "template-renamed",
+		DefaultTagIDs: &[]uuid.UUID{localTag.ID},
+	})
+	require.NoError(t, err)
+	require.Len(t, out.DefaultTags, 1)
+	assert.Equal(t, localTag.ID, out.DefaultTags[0].ID)
+}
+
+func Test_EntityTemplateRead_FiltersForeignDefaultsFromExistingRows(t *testing.T) {
+	ctx := context.Background()
+	localTag := useTags(t, 1)[0]
+	foreignGID, foreignTagID, _ := makeForeignGroup(t)
+	locationType, err := tRepos.EntityTypes.GetDefault(ctx, foreignGID, true)
+	require.NoError(t, err)
+	location, err := tRepos.Entities.Create(ctx, foreignGID, EntityCreate{
+		Name:         "foreign-template-location",
+		EntityTypeID: locationType.ID,
+	})
+	require.NoError(t, err)
+
+	// Seed an older row with references the current write paths reject.
+	legacy, err := tClient.EntityTemplate.Create().
+		SetName("legacy-template-" + uuid.NewString()).
+		SetGroupID(tGroup.ID).
+		SetLocationID(location.ID).
+		SetDefaultTagIds([]uuid.UUID{localTag.ID, foreignTagID}).
+		Save(ctx)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = tRepos.EntityTemplates.Delete(context.Background(), tGroup.ID, legacy.ID) })
+
+	got, err := tRepos.EntityTemplates.GetOne(ctx, tGroup.ID, legacy.ID)
+	require.NoError(t, err)
+	require.Len(t, got.DefaultTags, 1, "only tags from the template's group may be returned")
+	assert.Equal(t, localTag.ID, got.DefaultTags[0].ID)
+	assert.Nil(t, got.DefaultLocation)
+}
+
+func Test_EntityTypeRead_FiltersForeignDefaultTemplateFromExistingRows(t *testing.T) {
+	ctx := context.Background()
+	foreignGID, _, _ := makeForeignGroup(t)
+	foreignTemplate, err := tRepos.EntityTemplates.Create(ctx, foreignGID, EntityTemplateCreate{Name: "foreign-template"})
+	require.NoError(t, err)
+	legacy, err := tClient.EntityType.Create().
+		SetName("legacy-type-" + uuid.NewString()).
+		SetGroupID(tGroup.ID).
+		SetDefaultTemplateID(foreignTemplate.ID).
+		Save(ctx)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = tRepos.EntityTypes.Delete(context.Background(), tGroup.ID, legacy.ID) })
+
+	types, err := tRepos.EntityTypes.GetAll(ctx, tGroup.ID)
+	require.NoError(t, err)
+	for _, typ := range types {
+		if typ.ID == legacy.ID {
+			assert.Nil(t, typ.DefaultTemplate)
+			assert.Nil(t, typ.DefaultTemplateID)
+			return
+		}
+	}
+	t.Fatal("the entity type itself must remain visible in its collection")
+}

@@ -161,10 +161,14 @@ func registerRecurringTasks(app *app, cfg *config.Config, runner *graceful.Runne
 					groupId, err := uuid.Parse(msg.Metadata["group_id"])
 					if err != nil {
 						log.Error().Err(err).Str("group_id", msg.Metadata["group_id"]).Msg("failed to parse group ID from message metadata")
+						msg.Ack()
+						continue
 					}
 					attachmentId, err := uuid.Parse(msg.Metadata["attachment_id"])
 					if err != nil {
 						log.Error().Err(err).Str("attachment_id", msg.Metadata["attachment_id"]).Msg("failed to parse attachment ID from message metadata")
+						msg.Ack()
+						continue
 					}
 					err = app.repos.Attachments.CreateThumbnail(ctx, groupId, attachmentId, msg.Metadata["title"], msg.Metadata["path"])
 					if err != nil {

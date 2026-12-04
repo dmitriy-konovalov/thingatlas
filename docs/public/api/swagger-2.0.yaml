@@ -2786,6 +2786,10 @@ paths:
       responses:
         "204":
           description: No Content
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/validate.ErrorResponse'
       security:
       - Bearer: []
       summary: Delete Entity Attachment
@@ -2810,6 +2814,10 @@ paths:
           description: OK
           schema:
             type: file
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/validate.ErrorResponse'
       security:
       - Bearer: []
       summary: Get Entity Attachment
@@ -2838,6 +2846,10 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/repo.EntityOut'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/validate.ErrorResponse'
       security:
       - Bearer: []
       summary: Update Entity Attachment
