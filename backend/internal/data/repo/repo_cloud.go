@@ -20,6 +20,7 @@ var (
 	ErrActivityConflict      = errors.New("revision was already accepted with different activity")
 	ErrOwnerInvitation       = errors.New("owner invitation is invalid, expired, or addressed to another account")
 	ErrOwnerAccountExists    = errors.New("sign in to the account addressed by the invitation")
+	ErrMemberAccountExists   = errors.New("sign in to accept the member invitation")
 	ErrCollectionUnavailable = errors.New("collection is not available for ordinary use")
 )
 
@@ -183,10 +184,22 @@ func (r *GroupRepository) RegisterHostedMember(ctx context.Context, token []byte
 	if err := lockUsableHostedCollection(ctx, tx, registration.DefaultGroupID); err != nil {
 		return err
 	}
+	// An existing account cannot register again. Report the conflict before the
+	// invitation use is consumed so the recipient can sign in and accept it.
+	exists, err := tx.User.Query().Where(user.EmailEqualFold(registration.Email)).Exist(ctx)
+	if err != nil {
+		return err
+	}
+	if exists {
+		return ErrMemberAccountExists
+	}
 	if err := consumeMemberInvitation(ctx, tx, invitation.ID); err != nil {
 		return err
 	}
 	if _, err := insertUserWithMembership(ctx, tx, registration, nil); err != nil {
+		if ent.IsConstraintError(err) {
+			return ErrMemberAccountExists
+		}
 		return err
 	}
 	return tx.Commit()

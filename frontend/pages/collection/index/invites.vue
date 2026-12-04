@@ -26,7 +26,12 @@
   const api = useUserApi();
   const { openDialog } = useDialog();
   const confirm = useConfirm();
+  const { selectedCollection } = useCollections();
   const localInvites = ref<Invitation[]>([]);
+  const createBlocked = computed(() => {
+    const activity = selectedCollection.value?.subscriptionActivity;
+    return activity === "inactive" || activity === "unconfirmed";
+  });
   const baseUrl = `${window.location.protocol}//${window.location.host}`;
   const loading = ref(true);
   const invites = ref<Invitation[]>([]);
@@ -132,14 +137,14 @@
               variant="outline"
               size="icon"
               :aria-label="$t('collection.create_invite')"
-              :disabled="loading"
+              :disabled="loading || createBlocked"
               @click="handleOpenCreate"
             >
               <MdiPlus class="size-4" />
             </Button>
           </TooltipTrigger>
           <TooltipContent>
-            {{ $t("collection.create_invite") }}
+            {{ createBlocked ? $t("collection.invite_create_blocked") : $t("collection.create_invite") }}
           </TooltipContent>
         </Tooltip>
       </TooltipProvider>
@@ -150,6 +155,13 @@
     </div>
 
     <div v-else class="space-y-3">
+      <div
+        v-if="createBlocked"
+        class="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-muted-foreground"
+      >
+        {{ $t("collection.invite_create_blocked") }}
+      </div>
+
       <div v-if="localInvites.length" class="rounded-md bg-secondary p-3 text-xs font-bold text-secondary-foreground">
         {{ $t("collection.invite_token_warning") }}
       </div>

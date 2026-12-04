@@ -89,6 +89,14 @@ func (svc *GroupService) NewInvitation(ctx Context, uses int, expiresAt time.Tim
 		return repo.GroupInvitation{}, "", err
 	}
 
+	allowed, err := svc.repos.Groups.InvitationCreationAllowed(ctx.Context, ctx.GID)
+	if err != nil {
+		return repo.GroupInvitation{}, "", err
+	}
+	if !allowed {
+		return repo.GroupInvitation{}, "", validate.NewRequestError(repo.ErrCollectionUnavailable, http.StatusForbidden)
+	}
+
 	token := hasher.GenerateToken()
 
 	invitation, err := svc.repos.Groups.InvitationCreate(ctx, ctx.GID, repo.GroupInvitationCreate{

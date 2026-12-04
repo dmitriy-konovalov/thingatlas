@@ -186,11 +186,44 @@ denies ordinary access. Keep pending deliveries and alerting in the external
 operator system. ThingAtlas logs collection IDs, revisions, accepted activity
 and errors; the interface does not carry billing data.
 
+## Additional collections and membership
+
+Every prepare operation creates one independent collection. An existing account
+can own more than one: the operator prepares the next collection for the same
+`ownerEmail`, the recipient confirms that one-time owner invitation, and the
+account gets an additional owner membership. Repeating the prepare operation
+returns the same UUID; activity revisions and invitations belong to a single
+collection UUID, so paying for one collection never activates another. A
+repeated or already confirmed owner invitation is rejected.
+
+The collection owner invites members from the collection's Invites screen and
+shares the invitation link. A new recipient registers through that link and an
+existing account signs in and accepts the same link; either way the account
+joins the existing collection, receives no separate collection, and needs no
+personal subscription. Only the owner can create or revoke invitations and
+remove members. Members may share an active collection's inventory but cannot
+administer it.
+
+While a hosted collection is inactive, or has no confirmed active activity
+yet, it cannot create new invitations and previously issued invitations cannot
+be accepted, including by registration. The owner keeps access to collection
+management, invitation and membership revocation, and export. Reactivating the
+collection restores ordinary access for current memberships; a removed
+membership is not restored, a second active collection is unaffected, and
+non-revoked invitations keep their original expiry.
+
 ## Verification
 
 `cd backend && go test ./app/api -run TestCloudProvisioningThroughHTTP -count=1`
 runs the operator simulator against the real router and checks owner
 confirmation, replay, stale and conflicting revisions, and ordinary access.
+
+`cd backend && go test ./app/api -run TestCloudAdditionalCollectionsAndMemberInvitations -count=1`
+checks an existing account owning a second collection, independent activity,
+member invitations for new and existing accounts, owner-only management,
+blocked invitation creation and acceptance while inactive, allowed revocation,
+and membership and invitation state after reactivation.
+
 For a deployment smoke test, use the same operations through its public HTTPS
 endpoint, read the actual SMTP invitation, confirm through the app, and verify
 that inventory reads and writes track the last acknowledged state.

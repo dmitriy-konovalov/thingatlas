@@ -42,7 +42,7 @@ func hostedInvitationError(err error) error {
 	switch {
 	case errors.Is(err, repo.ErrOwnerInvitation):
 		return validate.NewRequestError(err, http.StatusForbidden)
-	case errors.Is(err, repo.ErrOwnerAccountExists):
+	case errors.Is(err, repo.ErrOwnerAccountExists), errors.Is(err, repo.ErrMemberAccountExists):
 		return validate.NewRequestError(err, http.StatusConflict)
 	case ent.IsNotFound(err), errors.Is(err, repo.ErrCollectionUnavailable):
 		return validate.NewRequestError(errors.New("member invitation is not available"), http.StatusForbidden)

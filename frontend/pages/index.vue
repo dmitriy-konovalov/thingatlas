@@ -173,6 +173,19 @@
         return;
       }
 
+      if (httpStatus === 409 && groupToken.value !== "") {
+        // A member invitation is not bound to an email address, so an existing
+        // account is sent to sign in and accept the same invitation there.
+        toast.error(t("index.toast.member_account_exists"), {
+          classes: {
+            title: "login-error",
+          },
+        });
+        registerForm.value = false;
+        loading.value = false;
+        return;
+      }
+
       toast.error(
         t(isOwnerInvitation.value ? "index.toast.owner_invitation_failed" : "index.toast.problem_registering"),
         {
@@ -276,6 +289,10 @@
     if (tokenToConfirm) {
       // The fragment is not sent to the server, proxies, or referrers.
       await navigateTo(ownerInvitationHomePath(tokenToConfirm));
+    } else if (groupToken.value) {
+      // Keep the member invitation after sign-in so the authenticated layout
+      // opens the join dialog with the same token.
+      await navigateTo({ path: "/home", query: { token: groupToken.value } });
     } else {
       await navigateTo(redirectTo.value || "/home");
     }
@@ -413,7 +430,7 @@
                     >
                       {{ $t("index.dont_join_group") }}
                     </button>
-                    <p v-if="isOwnerInvitation" class="mt-1 text-xs text-muted-foreground">
+                    <p class="mt-1 text-xs text-muted-foreground">
                       {{ $t("index.owner_invitation_existing_account") }}
                       <button type="button" class="underline" @click="toggleLogin()">
                         {{ $t("index.login") }}
