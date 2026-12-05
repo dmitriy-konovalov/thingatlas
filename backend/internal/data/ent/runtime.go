@@ -510,6 +510,10 @@ func init() {
 	groupDescAttachmentBytes := groupFields[11].Descriptor()
 	// group.DefaultAttachmentBytes holds the default value on creation for the attachment_bytes field.
 	group.DefaultAttachmentBytes = groupDescAttachmentBytes.Default.(int64)
+	// groupDescClosureRevision is the schema descriptor for closure_revision field.
+	groupDescClosureRevision := groupFields[16].Descriptor()
+	// group.DefaultClosureRevision holds the default value on creation for the closure_revision field.
+	group.DefaultClosureRevision = groupDescClosureRevision.Default.(int64)
 	// groupDescID is the schema descriptor for id field.
 	groupDescID := groupMixinFields0[0].Descriptor()
 	// group.DefaultID holds the default value on creation for the id field.

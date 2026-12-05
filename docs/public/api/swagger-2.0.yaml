@@ -1091,6 +1091,16 @@ definitions:
       search_engine_name:
         type: string
     type: object
+  repo.ClosureState:
+    enum:
+    - open
+    - expired
+    - cancelled
+    type: string
+    x-enum-varnames:
+    - ClosureOpen
+    - ClosureExpired
+    - ClosureCancelled
   repo.DuplicateOptions:
     properties:
       copyAttachments:
@@ -1748,6 +1758,8 @@ definitions:
     type: object
   repo.Group:
     properties:
+      closure:
+        $ref: '#/definitions/repo.GroupClosure'
       createdAt:
         type: string
       currency:
@@ -1764,6 +1776,26 @@ definitions:
         type: string
       updatedAt:
         type: string
+    type: object
+  repo.GroupClosure:
+    properties:
+      cancelledAt:
+        type: string
+      deadlineAt:
+        type: string
+      notifiedAt:
+        type: string
+      requestedAt:
+        type: string
+      revision:
+        type: integer
+      state:
+        allOf:
+        - $ref: '#/definitions/repo.ClosureState'
+        enum:
+        - open
+        - expired
+        - cancelled
     type: object
   repo.GroupInvitation:
     properties:
@@ -3215,6 +3247,10 @@ paths:
             $ref: '#/definitions/repo.ExportOut'
         "409":
           description: An export is already pending or running for this collection
+          schema:
+            $ref: '#/definitions/validate.ErrorResponse'
+        "410":
+          description: The collection closure export window has ended
           schema:
             $ref: '#/definitions/validate.ErrorResponse'
         "429":

@@ -1,6 +1,8 @@
 import type { Group } from "./data-contracts";
 
 export type SubscriptionActivity = NonNullable<Group["subscriptionActivity"]>;
+export type CollectionClosure = NonNullable<Group["closure"]>;
+export type CollectionClosureState = CollectionClosure["state"];
 
 export enum AttachmentTypes {
   Photo = "photo",

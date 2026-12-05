@@ -35,6 +35,12 @@ export enum EntityPathType {
   EntityPathTypeItem = "item",
 }
 
+export enum ClosureState {
+  ClosureOpen = "open",
+  ClosureExpired = "expired",
+  ClosureCancelled = "cancelled",
+}
+
 export enum ExportStatus {
   DefaultStatus = "pending",
   StatusPending = "pending",
@@ -1086,12 +1092,22 @@ export interface ExportOut {
 }
 
 export interface Group {
+  closure?: GroupClosure;
   createdAt: Date | string;
   currency: string;
   id: string;
   name: string;
   subscriptionActivity?: "unconfirmed" | "active" | "inactive";
   updatedAt: Date | string;
+}
+
+export interface GroupClosure {
+  cancelledAt?: Date | string;
+  deadlineAt?: Date | string;
+  notifiedAt?: Date | string;
+  requestedAt?: Date | string;
+  revision: number;
+  state: "open" | "expired" | "cancelled";
 }
 
 export interface GroupInvitation {

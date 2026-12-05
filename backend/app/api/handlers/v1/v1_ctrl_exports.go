@@ -56,6 +56,7 @@ func (ctrl *V1Controller) HandleExportsList() errchain.HandlerFunc {
 //	@Produce		json
 //	@Success		202	{object}	repo.ExportOut
 //	@Failure		409	{object}	validate.ErrorResponse	"An export is already pending or running for this collection"
+//	@Failure		410	{object}	validate.ErrorResponse	"The collection closure export window has ended"
 //	@Failure		429	{object}	validate.ErrorResponse	"The export queue is full; retry after existing jobs finish"
 //	@Header			429	{string}	Retry-After				"60"
 //	@Router			/v1/group/exports [POST]
@@ -71,6 +72,8 @@ func (ctrl *V1Controller) HandleExportsCreate() errchain.HandlerFunc {
 			case errors.Is(err, services.ErrExportQueueFull):
 				w.Header().Set("Retry-After", exportQueueRetryAfterSeconds)
 				return validate.NewRequestError(err, http.StatusTooManyRequests)
+			case errors.Is(err, services.ErrExportWindowEnded):
+				return validate.NewRequestError(err, http.StatusGone)
 			default:
 				log.Err(err).Msg("failed to enqueue export")
 				return validate.NewRequestError(err, http.StatusInternalServerError)
@@ -121,6 +124,13 @@ func (ctrl *V1Controller) HandleExportDownload() errchain.HandlerFunc {
 				return validate.NewRequestError(err, http.StatusNotFound)
 			}
 			return validate.NewRequestError(err, http.StatusInternalServerError)
+		}
+		open, err := ctrl.svc.Exports.ExportWindowOpen(ctx, ctx.GID)
+		if err != nil {
+			return err
+		}
+		if !open {
+			return validate.NewRequestError(services.ErrExportWindowEnded, http.StatusGone)
 		}
 		if out.Status != "completed" || out.ArtifactPath == "" {
 			return validate.NewRequestError(errors.New("export not ready"), http.StatusConflict)

@@ -400,6 +400,11 @@ var (
 		{Name: "subscription_revision", Type: field.TypeInt64, Default: 0},
 		{Name: "subscription_active", Type: field.TypeBool, Default: false},
 		{Name: "attachment_bytes", Type: field.TypeInt64, Default: 0},
+		{Name: "closure_requested_at", Type: field.TypeTime, Nullable: true},
+		{Name: "closure_notified_at", Type: field.TypeTime, Nullable: true},
+		{Name: "closure_deadline_at", Type: field.TypeTime, Nullable: true},
+		{Name: "closure_cancelled_at", Type: field.TypeTime, Nullable: true},
+		{Name: "closure_revision", Type: field.TypeInt64, Default: 0},
 	}
 	// GroupsTable holds the schema information for the "groups" table.
 	GroupsTable = &schema.Table{

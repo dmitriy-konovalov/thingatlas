@@ -43,6 +43,7 @@ func NewGroupRepository(db *ent.Client, attachments *AttachmentRepo) *GroupRepos
 			UpdatedAt:            g.UpdatedAt,
 			Currency:             strings.ToUpper(g.Currency),
 			SubscriptionActivity: subscriptionActivity(g),
+			Closure:              closureFromGroup(g, time.Now()),
 		}
 	}
 
@@ -65,12 +66,13 @@ func NewGroupRepository(db *ent.Client, attachments *AttachmentRepo) *GroupRepos
 
 type (
 	Group struct {
-		ID                   uuid.UUID `json:"id,omitempty"`
-		Name                 string    `json:"name,omitempty"`
-		CreatedAt            time.Time `json:"createdAt,omitempty"`
-		UpdatedAt            time.Time `json:"updatedAt,omitempty"`
-		Currency             string    `json:"currency,omitempty"`
-		SubscriptionActivity string    `json:"subscriptionActivity,omitempty" enums:"unconfirmed,active,inactive"`
+		ID                   uuid.UUID     `json:"id,omitempty"`
+		Name                 string        `json:"name,omitempty"`
+		CreatedAt            time.Time     `json:"createdAt,omitempty"`
+		UpdatedAt            time.Time     `json:"updatedAt,omitempty"`
+		Currency             string        `json:"currency,omitempty"`
+		SubscriptionActivity string        `json:"subscriptionActivity,omitempty" enums:"unconfirmed,active,inactive"`
+		Closure              *GroupClosure `json:"closure,omitempty"`
 	}
 
 	GroupUpdate struct {

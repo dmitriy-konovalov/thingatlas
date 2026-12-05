@@ -37,6 +37,12 @@ The last subscription activity that ThingAtlas has accepted for a hosted collect
 **Collection closure**:
 A confirmed process that ends ordinary use of a hosted collection, gives its owner an opportunity to export it, and ends in deletion unless cancelled before the export window expires. Subscription inactivity alone does not start closure.
 
+**Closure notification**:
+The operator-recorded time at which the collection owner is told about a closure. The export window starts from this time; a subscription renewal does not move it.
+
+**Closure export window**:
+The thirty calendar days after closure notification during which the owner may start and download collection exports. When it ends, both actions stop even for an archive that was already built. An operator may cancel the closure before the window ends.
+
 **Collection export**:
 A portable copy of one collection's inventory and attachments. It is distinct from an instance backup, which is used to recover the service and its accounts after a failure.
 

@@ -8,14 +8,16 @@
 <script setup lang="ts">
   import { useI18n } from "vue-i18n";
   import { Badge } from "@/components/ui/badge";
-  import type { SubscriptionActivity } from "~/lib/api/types/non-generated";
+  import { blockedClosureState, closureStatusKeys } from "~/lib/collection-status";
+  import type { CollectionClosureState, SubscriptionActivity } from "~/lib/api/types/non-generated";
 
   const props = withDefaults(
     defineProps<{
       status?: SubscriptionActivity | null;
+      closure?: CollectionClosureState | null;
       compact?: boolean;
     }>(),
-    { status: null, compact: false }
+    { status: null, closure: null, compact: false }
   );
 
   const { t } = useI18n();
@@ -38,5 +40,22 @@
     },
   } satisfies Record<SubscriptionActivity, { label: string; badge: string; dot: string }>;
 
-  const appearance = computed(() => (props.status ? activityAppearance[props.status] : null));
+  const closureAppearance = {
+    open: {
+      badge: "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-400",
+      dot: "bg-amber-500",
+    },
+    expired: {
+      badge: "border-destructive/40 bg-destructive/10 text-destructive",
+      dot: "bg-destructive",
+    },
+  } satisfies Record<Exclude<CollectionClosureState, "cancelled">, { badge: string; dot: string }>;
+
+  const appearance = computed(() => {
+    const closure = blockedClosureState(props.closure);
+    if (closure) {
+      return { label: closureStatusKeys[closure].label, ...closureAppearance[closure] };
+    }
+    return props.status ? activityAppearance[props.status] : null;
+  });
 </script>

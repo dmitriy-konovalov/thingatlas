@@ -1,23 +1,15 @@
 import { ref, computed } from "vue";
 import { useUserApi } from "~/composables/use-api";
 import { useViewPreferences } from "~/composables/use-preferences";
-import type { SubscriptionActivity } from "~/lib/api/types/non-generated";
+import type { CollectionClosure, SubscriptionActivity } from "~/lib/api/types/non-generated";
 import { useRoute, navigateTo } from "#imports";
 
 export type CollectionSummary = {
   id: string;
   name: string;
   subscriptionActivity?: SubscriptionActivity;
+  closure?: CollectionClosure;
 };
-
-/**
- * A hosted collection blocks ordinary access until its first activity is
- * confirmed, and again while the subscription is inactive. Self-hosted
- * collections report no activity and are never blocked.
- */
-export function isSubscriptionActivityBlocked(activity?: SubscriptionActivity | null): boolean {
-  return activity === "inactive" || activity === "unconfirmed";
-}
 
 const collections = ref<CollectionSummary[]>([]);
 const selectedId = ref<string | null>(null);
@@ -54,6 +46,7 @@ export const useCollections = () => {
             id: g.id,
             name: g.name,
             subscriptionActivity: g.subscriptionActivity,
+            closure: g.closure,
           }))
         : [];
 
@@ -135,9 +128,11 @@ export const useCollections = () => {
       if (error || !Array.isArray(data)) return;
 
       const activityById = new Map(data.map(g => [g.id, g.subscriptionActivity]));
+      const closureById = new Map(data.map(g => [g.id, g.closure]));
       collections.value = collections.value.map(collection => ({
         ...collection,
         subscriptionActivity: activityById.get(collection.id) ?? collection.subscriptionActivity,
+        closure: closureById.get(collection.id) ?? collection.closure,
       }));
     } catch {
       // Status polling is best-effort; a transient failure must not disturb

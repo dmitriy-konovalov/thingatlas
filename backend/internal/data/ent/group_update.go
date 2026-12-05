@@ -267,6 +267,107 @@ func (_u *GroupUpdate) AddAttachmentBytes(v int64) *GroupUpdate {
 	return _u
 }
 
+// SetClosureRequestedAt sets the "closure_requested_at" field.
+func (_u *GroupUpdate) SetClosureRequestedAt(v time.Time) *GroupUpdate {
+	_u.mutation.SetClosureRequestedAt(v)
+	return _u
+}
+
+// SetNillableClosureRequestedAt sets the "closure_requested_at" field if the given value is not nil.
+func (_u *GroupUpdate) SetNillableClosureRequestedAt(v *time.Time) *GroupUpdate {
+	if v != nil {
+		_u.SetClosureRequestedAt(*v)
+	}
+	return _u
+}
+
+// ClearClosureRequestedAt clears the value of the "closure_requested_at" field.
+func (_u *GroupUpdate) ClearClosureRequestedAt() *GroupUpdate {
+	_u.mutation.ClearClosureRequestedAt()
+	return _u
+}
+
+// SetClosureNotifiedAt sets the "closure_notified_at" field.
+func (_u *GroupUpdate) SetClosureNotifiedAt(v time.Time) *GroupUpdate {
+	_u.mutation.SetClosureNotifiedAt(v)
+	return _u
+}
+
+// SetNillableClosureNotifiedAt sets the "closure_notified_at" field if the given value is not nil.
+func (_u *GroupUpdate) SetNillableClosureNotifiedAt(v *time.Time) *GroupUpdate {
+	if v != nil {
+		_u.SetClosureNotifiedAt(*v)
+	}
+	return _u
+}
+
+// ClearClosureNotifiedAt clears the value of the "closure_notified_at" field.
+func (_u *GroupUpdate) ClearClosureNotifiedAt() *GroupUpdate {
+	_u.mutation.ClearClosureNotifiedAt()
+	return _u
+}
+
+// SetClosureDeadlineAt sets the "closure_deadline_at" field.
+func (_u *GroupUpdate) SetClosureDeadlineAt(v time.Time) *GroupUpdate {
+	_u.mutation.SetClosureDeadlineAt(v)
+	return _u
+}
+
+// SetNillableClosureDeadlineAt sets the "closure_deadline_at" field if the given value is not nil.
+func (_u *GroupUpdate) SetNillableClosureDeadlineAt(v *time.Time) *GroupUpdate {
+	if v != nil {
+		_u.SetClosureDeadlineAt(*v)
+	}
+	return _u
+}
+
+// ClearClosureDeadlineAt clears the value of the "closure_deadline_at" field.
+func (_u *GroupUpdate) ClearClosureDeadlineAt() *GroupUpdate {
+	_u.mutation.ClearClosureDeadlineAt()
+	return _u
+}
+
+// SetClosureCancelledAt sets the "closure_cancelled_at" field.
+func (_u *GroupUpdate) SetClosureCancelledAt(v time.Time) *GroupUpdate {
+	_u.mutation.SetClosureCancelledAt(v)
+	return _u
+}
+
+// SetNillableClosureCancelledAt sets the "closure_cancelled_at" field if the given value is not nil.
+func (_u *GroupUpdate) SetNillableClosureCancelledAt(v *time.Time) *GroupUpdate {
+	if v != nil {
+		_u.SetClosureCancelledAt(*v)
+	}
+	return _u
+}
+
+// ClearClosureCancelledAt clears the value of the "closure_cancelled_at" field.
+func (_u *GroupUpdate) ClearClosureCancelledAt() *GroupUpdate {
+	_u.mutation.ClearClosureCancelledAt()
+	return _u
+}
+
+// SetClosureRevision sets the "closure_revision" field.
+func (_u *GroupUpdate) SetClosureRevision(v int64) *GroupUpdate {
+	_u.mutation.ResetClosureRevision()
+	_u.mutation.SetClosureRevision(v)
+	return _u
+}
+
+// SetNillableClosureRevision sets the "closure_revision" field if the given value is not nil.
+func (_u *GroupUpdate) SetNillableClosureRevision(v *int64) *GroupUpdate {
+	if v != nil {
+		_u.SetClosureRevision(*v)
+	}
+	return _u
+}
+
+// AddClosureRevision adds value to the "closure_revision" field.
+func (_u *GroupUpdate) AddClosureRevision(v int64) *GroupUpdate {
+	_u.mutation.AddClosureRevision(v)
+	return _u
+}
+
 // AddUserIDs adds the "users" edge to the User entity by IDs.
 func (_u *GroupUpdate) AddUserIDs(ids ...uuid.UUID) *GroupUpdate {
 	_u.mutation.AddUserIDs(ids...)
@@ -683,6 +784,36 @@ func (_u *GroupUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if value, ok := _u.mutation.AddedAttachmentBytes(); ok {
 		_spec.AddField(group.FieldAttachmentBytes, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.ClosureRequestedAt(); ok {
+		_spec.SetField(group.FieldClosureRequestedAt, field.TypeTime, value)
+	}
+	if _u.mutation.ClosureRequestedAtCleared() {
+		_spec.ClearField(group.FieldClosureRequestedAt, field.TypeTime)
+	}
+	if value, ok := _u.mutation.ClosureNotifiedAt(); ok {
+		_spec.SetField(group.FieldClosureNotifiedAt, field.TypeTime, value)
+	}
+	if _u.mutation.ClosureNotifiedAtCleared() {
+		_spec.ClearField(group.FieldClosureNotifiedAt, field.TypeTime)
+	}
+	if value, ok := _u.mutation.ClosureDeadlineAt(); ok {
+		_spec.SetField(group.FieldClosureDeadlineAt, field.TypeTime, value)
+	}
+	if _u.mutation.ClosureDeadlineAtCleared() {
+		_spec.ClearField(group.FieldClosureDeadlineAt, field.TypeTime)
+	}
+	if value, ok := _u.mutation.ClosureCancelledAt(); ok {
+		_spec.SetField(group.FieldClosureCancelledAt, field.TypeTime, value)
+	}
+	if _u.mutation.ClosureCancelledAtCleared() {
+		_spec.ClearField(group.FieldClosureCancelledAt, field.TypeTime)
+	}
+	if value, ok := _u.mutation.ClosureRevision(); ok {
+		_spec.SetField(group.FieldClosureRevision, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedClosureRevision(); ok {
+		_spec.AddField(group.FieldClosureRevision, field.TypeInt64, value)
 	}
 	if _u.mutation.UsersCleared() {
 		edge := &sqlgraph.EdgeSpec{
@@ -1306,6 +1437,107 @@ func (_u *GroupUpdateOne) AddAttachmentBytes(v int64) *GroupUpdateOne {
 	return _u
 }
 
+// SetClosureRequestedAt sets the "closure_requested_at" field.
+func (_u *GroupUpdateOne) SetClosureRequestedAt(v time.Time) *GroupUpdateOne {
+	_u.mutation.SetClosureRequestedAt(v)
+	return _u
+}
+
+// SetNillableClosureRequestedAt sets the "closure_requested_at" field if the given value is not nil.
+func (_u *GroupUpdateOne) SetNillableClosureRequestedAt(v *time.Time) *GroupUpdateOne {
+	if v != nil {
+		_u.SetClosureRequestedAt(*v)
+	}
+	return _u
+}
+
+// ClearClosureRequestedAt clears the value of the "closure_requested_at" field.
+func (_u *GroupUpdateOne) ClearClosureRequestedAt() *GroupUpdateOne {
+	_u.mutation.ClearClosureRequestedAt()
+	return _u
+}
+
+// SetClosureNotifiedAt sets the "closure_notified_at" field.
+func (_u *GroupUpdateOne) SetClosureNotifiedAt(v time.Time) *GroupUpdateOne {
+	_u.mutation.SetClosureNotifiedAt(v)
+	return _u
+}
+
+// SetNillableClosureNotifiedAt sets the "closure_notified_at" field if the given value is not nil.
+func (_u *GroupUpdateOne) SetNillableClosureNotifiedAt(v *time.Time) *GroupUpdateOne {
+	if v != nil {
+		_u.SetClosureNotifiedAt(*v)
+	}
+	return _u
+}
+
+// ClearClosureNotifiedAt clears the value of the "closure_notified_at" field.
+func (_u *GroupUpdateOne) ClearClosureNotifiedAt() *GroupUpdateOne {
+	_u.mutation.ClearClosureNotifiedAt()
+	return _u
+}
+
+// SetClosureDeadlineAt sets the "closure_deadline_at" field.
+func (_u *GroupUpdateOne) SetClosureDeadlineAt(v time.Time) *GroupUpdateOne {
+	_u.mutation.SetClosureDeadlineAt(v)
+	return _u
+}
+
+// SetNillableClosureDeadlineAt sets the "closure_deadline_at" field if the given value is not nil.
+func (_u *GroupUpdateOne) SetNillableClosureDeadlineAt(v *time.Time) *GroupUpdateOne {
+	if v != nil {
+		_u.SetClosureDeadlineAt(*v)
+	}
+	return _u
+}
+
+// ClearClosureDeadlineAt clears the value of the "closure_deadline_at" field.
+func (_u *GroupUpdateOne) ClearClosureDeadlineAt() *GroupUpdateOne {
+	_u.mutation.ClearClosureDeadlineAt()
+	return _u
+}
+
+// SetClosureCancelledAt sets the "closure_cancelled_at" field.
+func (_u *GroupUpdateOne) SetClosureCancelledAt(v time.Time) *GroupUpdateOne {
+	_u.mutation.SetClosureCancelledAt(v)
+	return _u
+}
+
+// SetNillableClosureCancelledAt sets the "closure_cancelled_at" field if the given value is not nil.
+func (_u *GroupUpdateOne) SetNillableClosureCancelledAt(v *time.Time) *GroupUpdateOne {
+	if v != nil {
+		_u.SetClosureCancelledAt(*v)
+	}
+	return _u
+}
+
+// ClearClosureCancelledAt clears the value of the "closure_cancelled_at" field.
+func (_u *GroupUpdateOne) ClearClosureCancelledAt() *GroupUpdateOne {
+	_u.mutation.ClearClosureCancelledAt()
+	return _u
+}
+
+// SetClosureRevision sets the "closure_revision" field.
+func (_u *GroupUpdateOne) SetClosureRevision(v int64) *GroupUpdateOne {
+	_u.mutation.ResetClosureRevision()
+	_u.mutation.SetClosureRevision(v)
+	return _u
+}
+
+// SetNillableClosureRevision sets the "closure_revision" field if the given value is not nil.
+func (_u *GroupUpdateOne) SetNillableClosureRevision(v *int64) *GroupUpdateOne {
+	if v != nil {
+		_u.SetClosureRevision(*v)
+	}
+	return _u
+}
+
+// AddClosureRevision adds value to the "closure_revision" field.
+func (_u *GroupUpdateOne) AddClosureRevision(v int64) *GroupUpdateOne {
+	_u.mutation.AddClosureRevision(v)
+	return _u
+}
+
 // AddUserIDs adds the "users" edge to the User entity by IDs.
 func (_u *GroupUpdateOne) AddUserIDs(ids ...uuid.UUID) *GroupUpdateOne {
 	_u.mutation.AddUserIDs(ids...)
@@ -1752,6 +1984,36 @@ func (_u *GroupUpdateOne) sqlSave(ctx context.Context) (_node *Group, err error)
 	}
 	if value, ok := _u.mutation.AddedAttachmentBytes(); ok {
 		_spec.AddField(group.FieldAttachmentBytes, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.ClosureRequestedAt(); ok {
+		_spec.SetField(group.FieldClosureRequestedAt, field.TypeTime, value)
+	}
+	if _u.mutation.ClosureRequestedAtCleared() {
+		_spec.ClearField(group.FieldClosureRequestedAt, field.TypeTime)
+	}
+	if value, ok := _u.mutation.ClosureNotifiedAt(); ok {
+		_spec.SetField(group.FieldClosureNotifiedAt, field.TypeTime, value)
+	}
+	if _u.mutation.ClosureNotifiedAtCleared() {
+		_spec.ClearField(group.FieldClosureNotifiedAt, field.TypeTime)
+	}
+	if value, ok := _u.mutation.ClosureDeadlineAt(); ok {
+		_spec.SetField(group.FieldClosureDeadlineAt, field.TypeTime, value)
+	}
+	if _u.mutation.ClosureDeadlineAtCleared() {
+		_spec.ClearField(group.FieldClosureDeadlineAt, field.TypeTime)
+	}
+	if value, ok := _u.mutation.ClosureCancelledAt(); ok {
+		_spec.SetField(group.FieldClosureCancelledAt, field.TypeTime, value)
+	}
+	if _u.mutation.ClosureCancelledAtCleared() {
+		_spec.ClearField(group.FieldClosureCancelledAt, field.TypeTime)
+	}
+	if value, ok := _u.mutation.ClosureRevision(); ok {
+		_spec.SetField(group.FieldClosureRevision, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedClosureRevision(); ok {
+		_spec.AddField(group.FieldClosureRevision, field.TypeInt64, value)
 	}
 	if _u.mutation.UsersCleared() {
 		edge := &sqlgraph.EdgeSpec{

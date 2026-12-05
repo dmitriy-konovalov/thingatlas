@@ -217,6 +217,76 @@ func (_c *GroupCreate) SetNillableAttachmentBytes(v *int64) *GroupCreate {
 	return _c
 }
 
+// SetClosureRequestedAt sets the "closure_requested_at" field.
+func (_c *GroupCreate) SetClosureRequestedAt(v time.Time) *GroupCreate {
+	_c.mutation.SetClosureRequestedAt(v)
+	return _c
+}
+
+// SetNillableClosureRequestedAt sets the "closure_requested_at" field if the given value is not nil.
+func (_c *GroupCreate) SetNillableClosureRequestedAt(v *time.Time) *GroupCreate {
+	if v != nil {
+		_c.SetClosureRequestedAt(*v)
+	}
+	return _c
+}
+
+// SetClosureNotifiedAt sets the "closure_notified_at" field.
+func (_c *GroupCreate) SetClosureNotifiedAt(v time.Time) *GroupCreate {
+	_c.mutation.SetClosureNotifiedAt(v)
+	return _c
+}
+
+// SetNillableClosureNotifiedAt sets the "closure_notified_at" field if the given value is not nil.
+func (_c *GroupCreate) SetNillableClosureNotifiedAt(v *time.Time) *GroupCreate {
+	if v != nil {
+		_c.SetClosureNotifiedAt(*v)
+	}
+	return _c
+}
+
+// SetClosureDeadlineAt sets the "closure_deadline_at" field.
+func (_c *GroupCreate) SetClosureDeadlineAt(v time.Time) *GroupCreate {
+	_c.mutation.SetClosureDeadlineAt(v)
+	return _c
+}
+
+// SetNillableClosureDeadlineAt sets the "closure_deadline_at" field if the given value is not nil.
+func (_c *GroupCreate) SetNillableClosureDeadlineAt(v *time.Time) *GroupCreate {
+	if v != nil {
+		_c.SetClosureDeadlineAt(*v)
+	}
+	return _c
+}
+
+// SetClosureCancelledAt sets the "closure_cancelled_at" field.
+func (_c *GroupCreate) SetClosureCancelledAt(v time.Time) *GroupCreate {
+	_c.mutation.SetClosureCancelledAt(v)
+	return _c
+}
+
+// SetNillableClosureCancelledAt sets the "closure_cancelled_at" field if the given value is not nil.
+func (_c *GroupCreate) SetNillableClosureCancelledAt(v *time.Time) *GroupCreate {
+	if v != nil {
+		_c.SetClosureCancelledAt(*v)
+	}
+	return _c
+}
+
+// SetClosureRevision sets the "closure_revision" field.
+func (_c *GroupCreate) SetClosureRevision(v int64) *GroupCreate {
+	_c.mutation.SetClosureRevision(v)
+	return _c
+}
+
+// SetNillableClosureRevision sets the "closure_revision" field if the given value is not nil.
+func (_c *GroupCreate) SetNillableClosureRevision(v *int64) *GroupCreate {
+	if v != nil {
+		_c.SetClosureRevision(*v)
+	}
+	return _c
+}
+
 // SetID sets the "id" field.
 func (_c *GroupCreate) SetID(v uuid.UUID) *GroupCreate {
 	_c.mutation.SetID(v)
@@ -410,6 +480,10 @@ func (_c *GroupCreate) defaults() {
 		v := group.DefaultAttachmentBytes
 		_c.mutation.SetAttachmentBytes(v)
 	}
+	if _, ok := _c.mutation.ClosureRevision(); !ok {
+		v := group.DefaultClosureRevision
+		_c.mutation.SetClosureRevision(v)
+	}
 	if _, ok := _c.mutation.ID(); !ok {
 		v := group.DefaultID()
 		_c.mutation.SetID(v)
@@ -443,6 +517,9 @@ func (_c *GroupCreate) check() error {
 	}
 	if _, ok := _c.mutation.AttachmentBytes(); !ok {
 		return &ValidationError{Name: "attachment_bytes", err: errors.New(`ent: missing required field "Group.attachment_bytes"`)}
+	}
+	if _, ok := _c.mutation.ClosureRevision(); !ok {
+		return &ValidationError{Name: "closure_revision", err: errors.New(`ent: missing required field "Group.closure_revision"`)}
 	}
 	return nil
 }
@@ -534,6 +611,26 @@ func (_c *GroupCreate) createSpec() (*Group, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.AttachmentBytes(); ok {
 		_spec.SetField(group.FieldAttachmentBytes, field.TypeInt64, value)
 		_node.AttachmentBytes = value
+	}
+	if value, ok := _c.mutation.ClosureRequestedAt(); ok {
+		_spec.SetField(group.FieldClosureRequestedAt, field.TypeTime, value)
+		_node.ClosureRequestedAt = &value
+	}
+	if value, ok := _c.mutation.ClosureNotifiedAt(); ok {
+		_spec.SetField(group.FieldClosureNotifiedAt, field.TypeTime, value)
+		_node.ClosureNotifiedAt = &value
+	}
+	if value, ok := _c.mutation.ClosureDeadlineAt(); ok {
+		_spec.SetField(group.FieldClosureDeadlineAt, field.TypeTime, value)
+		_node.ClosureDeadlineAt = &value
+	}
+	if value, ok := _c.mutation.ClosureCancelledAt(); ok {
+		_spec.SetField(group.FieldClosureCancelledAt, field.TypeTime, value)
+		_node.ClosureCancelledAt = &value
+	}
+	if value, ok := _c.mutation.ClosureRevision(); ok {
+		_spec.SetField(group.FieldClosureRevision, field.TypeInt64, value)
+		_node.ClosureRevision = value
 	}
 	if nodes := _c.mutation.UsersIDs(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{

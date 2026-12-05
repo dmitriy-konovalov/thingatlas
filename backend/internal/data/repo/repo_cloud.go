@@ -16,13 +16,63 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/pkgs/hasher"
 )
 
+// CollectionClosureWindowDays is the owner's export window after the operator
+// records closure and notification. It is a calendar-day window, so a closure
+// notified on the last day of a month ends on the same day thirty calendar
+// days later rather than after a fixed number of hours.
+const CollectionClosureWindowDays = 30
+
 var (
 	ErrActivityConflict      = errors.New("revision was already accepted with different activity")
+	ErrClosureConflict       = errors.New("closure revision conflicts with a different action or notification")
+	ErrClosureWindowEnded    = errors.New("collection closure export window has ended")
 	ErrOwnerInvitation       = errors.New("owner invitation is invalid, expired, or addressed to another account")
 	ErrOwnerAccountExists    = errors.New("sign in to the account addressed by the invitation")
 	ErrMemberAccountExists   = errors.New("sign in to accept the member invitation")
 	ErrCollectionUnavailable = errors.New("collection is not available for ordinary use")
 )
+
+// ClosureState is the operator-facing state of a collection closure.
+type ClosureState string
+
+const (
+	ClosureOpen      ClosureState = "open"
+	ClosureExpired   ClosureState = "expired"
+	ClosureCancelled ClosureState = "cancelled"
+)
+
+// GroupClosure is the operator-confirmed closure state exposed on a collection.
+// Self-hosted collections never have one.
+type GroupClosure struct {
+	State       ClosureState `json:"state"                 enums:"open,expired,cancelled"`
+	Revision    int64        `json:"revision"`
+	RequestedAt *time.Time   `json:"requestedAt,omitempty"`
+	NotifiedAt  *time.Time   `json:"notifiedAt,omitempty"`
+	DeadlineAt  *time.Time   `json:"deadlineAt,omitempty"`
+	CancelledAt *time.Time   `json:"cancelledAt,omitempty"`
+}
+
+func closureFromGroup(g *ent.Group, now time.Time) *GroupClosure {
+	if g.ClosureRequestedAt == nil {
+		return nil
+	}
+	closure := &GroupClosure{
+		Revision:    g.ClosureRevision,
+		RequestedAt: g.ClosureRequestedAt,
+		NotifiedAt:  g.ClosureNotifiedAt,
+		DeadlineAt:  g.ClosureDeadlineAt,
+		CancelledAt: g.ClosureCancelledAt,
+	}
+	switch {
+	case g.ClosureCancelledAt != nil:
+		closure.State = ClosureCancelled
+	case g.ClosureDeadlineAt == nil || !now.Before(*g.ClosureDeadlineAt):
+		closure.State = ClosureExpired
+	default:
+		closure.State = ClosureOpen
+	}
+	return closure
+}
 
 func invitationDigest(token string) string {
 	return hex.EncodeToString(hasher.HashToken(token))
@@ -146,6 +196,169 @@ func (r *GroupRepository) HostedCollectionUsable(ctx context.Context, id uuid.UU
 	return r.db.Group.Query().Where(group.ID(id), hostedCollectionUsable()).Exist(ctx)
 }
 
+// SetHostedClosure records an operator-confirmed closure and the notification
+// that starts the owner's thirty-day export window. Revisions order operator
+// actions: a stale close is ignored, an exact repeat is safe, and the same
+// revision cannot change the notification or action. A later revision may
+// close a cancelled collection again.
+func (r *GroupRepository) SetHostedClosure(ctx context.Context, id uuid.UUID, revision int64, notifiedAt time.Time) (*GroupClosure, error) {
+	if revision < 1 {
+		return nil, ErrClosureConflict
+	}
+	now := time.Now()
+	notifiedAt = notifiedAt.UTC()
+	deadlineAt := notifiedAt.AddDate(0, 0, CollectionClosureWindowDays)
+
+	tx, err := r.db.Tx(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	hosted := group.And(group.ID(id), group.ProvisionOperationNotNil())
+	g, err := tx.Group.Query().Where(hosted).Only(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if revision <= g.ClosureRevision {
+		return closedOrConflicted(g, revision, notifiedAt, now)
+	}
+	if g.ClosureRequestedAt != nil && g.ClosureCancelledAt == nil &&
+		(g.ClosureDeadlineAt == nil || !now.Before(*g.ClosureDeadlineAt)) {
+		return nil, ErrClosureWindowEnded
+	}
+
+	n, err := tx.Group.Update().
+		Where(hosted, group.ClosureRevisionLT(revision)).
+		SetClosureRevision(revision).
+		SetClosureRequestedAt(now).
+		SetClosureNotifiedAt(notifiedAt).
+		SetClosureDeadlineAt(deadlineAt).
+		ClearClosureCancelledAt().
+		Save(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if n == 0 {
+		// A concurrent request applied a different state between the read and
+		// the conditional update. Resolve it with the same revision rules.
+		g, err = tx.Group.Query().Where(hosted).Only(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return closedOrConflicted(g, revision, notifiedAt, now)
+	}
+	g, err = tx.Group.Query().Where(hosted).Only(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return closureFromGroup(g, now), nil
+}
+
+// closedOrConflicted resolves a close request whose revision is already
+// recorded. A lower revision is stale and returns the current state; the same
+// revision is accepted only when it repeats the active notification.
+func closedOrConflicted(g *ent.Group, revision int64, notifiedAt, now time.Time) (*GroupClosure, error) {
+	if revision < g.ClosureRevision {
+		return closureFromGroup(g, now), nil
+	}
+	if g.ClosureRequestedAt != nil && g.ClosureCancelledAt == nil &&
+		g.ClosureNotifiedAt != nil && g.ClosureNotifiedAt.Equal(notifiedAt) {
+		return closureFromGroup(g, now), nil
+	}
+	return nil, ErrClosureConflict
+}
+
+// CancelHostedClosure withdraws an active closure before its export window
+// ends. Revisions order actions, so a delayed cancellation cannot withdraw a
+// newer closure. A repeated cancellation at the same revision is safe.
+// Cancelling after the window has ended is refused because deletion is then
+// the only remaining outcome.
+func (r *GroupRepository) CancelHostedClosure(ctx context.Context, id uuid.UUID, revision int64) (*GroupClosure, error) {
+	if revision < 1 {
+		return nil, ErrClosureConflict
+	}
+	now := time.Now()
+
+	tx, err := r.db.Tx(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	hosted := group.And(group.ID(id), group.ProvisionOperationNotNil())
+	g, err := tx.Group.Query().Where(hosted).Only(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if revision <= g.ClosureRevision {
+		return cancelledOrConflicted(g, revision, now)
+	}
+	active := g.ClosureRequestedAt != nil && g.ClosureCancelledAt == nil
+	if active && (g.ClosureDeadlineAt == nil || !now.Before(*g.ClosureDeadlineAt)) {
+		return nil, ErrClosureWindowEnded
+	}
+
+	update := tx.Group.Update().
+		Where(hosted, group.ClosureRevisionLT(revision)).
+		SetClosureRevision(revision)
+	if active {
+		update = update.
+			Where(group.ClosureRequestedAtNotNil(), group.ClosureCancelledAtIsNil(),
+				group.ClosureDeadlineAtGT(now)).
+			SetClosureCancelledAt(now)
+	}
+	n, err := update.Save(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if n == 0 {
+		g, err = tx.Group.Query().Where(hosted).Only(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if g.ClosureRequestedAt != nil && g.ClosureCancelledAt == nil &&
+			(g.ClosureDeadlineAt == nil || !now.Before(*g.ClosureDeadlineAt)) {
+			return nil, ErrClosureWindowEnded
+		}
+		return cancelledOrConflicted(g, revision, now)
+	}
+	g, err = tx.Group.Query().Where(hosted).Only(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return closureFromGroup(g, now), nil
+}
+
+// cancelledOrConflicted resolves a cancellation whose revision is already
+// recorded. A lower revision is stale and returns the current state; the same
+// revision is accepted only when the closure is already cancelled or absent.
+func cancelledOrConflicted(g *ent.Group, revision int64, now time.Time) (*GroupClosure, error) {
+	if revision < g.ClosureRevision {
+		return closureFromGroup(g, now), nil
+	}
+	if g.ClosureRequestedAt == nil || g.ClosureCancelledAt != nil {
+		return closureFromGroup(g, now), nil
+	}
+	return nil, ErrClosureConflict
+}
+
+// ExportWindowOpen reports whether a collection may create or download an
+// export now. Collections without an active closure are always allowed. A
+// cancelled closure no longer restricts exports, while an active closure
+// stops them at its deadline even when an archive was already built.
+func (r *GroupRepository) ExportWindowOpen(ctx context.Context, id uuid.UUID, now time.Time) (bool, error) {
+	return r.db.Group.Query().
+		Where(group.ID(id), collectionExportWindowOpen(now)).
+		Exist(ctx)
+}
+
 // InvitationCreationAllowed reports whether the collection may issue new member
 // invitations. Self-hosted collections are unrestricted. A hosted collection
 // must have a confirmed owner and confirmed active subscription activity, so an
@@ -167,6 +380,21 @@ func hostedCollectionUsable() predicate.Group {
 		group.ProvisionOperationNotNil(), group.OwnerConfirmedAtNotNil(),
 		group.SubscriptionRevisionGT(0), group.SubscriptionActiveEQ(true),
 		group.HasUserGroupsWith(usergroup.RoleEQ(usergroup.RoleOwner)),
+		collectionHasNoActiveClosure(),
+	)
+}
+
+// collectionHasNoActiveClosure keeps ordinary work blocked for as long as a
+// confirmed closure is active. Only an explicit cancellation reopens it; an
+// expired window never does.
+func collectionHasNoActiveClosure() predicate.Group {
+	return group.Or(group.ClosureRequestedAtIsNil(), group.ClosureCancelledAtNotNil())
+}
+
+func collectionExportWindowOpen(now time.Time) predicate.Group {
+	return group.Or(
+		collectionHasNoActiveClosure(),
+		group.ClosureDeadlineAtGT(now),
 	)
 }
 

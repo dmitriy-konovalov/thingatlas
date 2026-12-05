@@ -126,6 +126,31 @@ func AttachmentBytes(v int64) predicate.Group {
 	return predicate.Group(sql.FieldEQ(FieldAttachmentBytes, v))
 }
 
+// ClosureRequestedAt applies equality check predicate on the "closure_requested_at" field. It's identical to ClosureRequestedAtEQ.
+func ClosureRequestedAt(v time.Time) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldClosureRequestedAt, v))
+}
+
+// ClosureNotifiedAt applies equality check predicate on the "closure_notified_at" field. It's identical to ClosureNotifiedAtEQ.
+func ClosureNotifiedAt(v time.Time) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldClosureNotifiedAt, v))
+}
+
+// ClosureDeadlineAt applies equality check predicate on the "closure_deadline_at" field. It's identical to ClosureDeadlineAtEQ.
+func ClosureDeadlineAt(v time.Time) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldClosureDeadlineAt, v))
+}
+
+// ClosureCancelledAt applies equality check predicate on the "closure_cancelled_at" field. It's identical to ClosureCancelledAtEQ.
+func ClosureCancelledAt(v time.Time) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldClosureCancelledAt, v))
+}
+
+// ClosureRevision applies equality check predicate on the "closure_revision" field. It's identical to ClosureRevisionEQ.
+func ClosureRevision(v int64) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldClosureRevision, v))
+}
+
 // CreatedAtEQ applies the EQ predicate on the "created_at" field.
 func CreatedAtEQ(v time.Time) predicate.Group {
 	return predicate.Group(sql.FieldEQ(FieldCreatedAt, v))
@@ -899,6 +924,246 @@ func AttachmentBytesLT(v int64) predicate.Group {
 // AttachmentBytesLTE applies the LTE predicate on the "attachment_bytes" field.
 func AttachmentBytesLTE(v int64) predicate.Group {
 	return predicate.Group(sql.FieldLTE(FieldAttachmentBytes, v))
+}
+
+// ClosureRequestedAtEQ applies the EQ predicate on the "closure_requested_at" field.
+func ClosureRequestedAtEQ(v time.Time) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldClosureRequestedAt, v))
+}
+
+// ClosureRequestedAtNEQ applies the NEQ predicate on the "closure_requested_at" field.
+func ClosureRequestedAtNEQ(v time.Time) predicate.Group {
+	return predicate.Group(sql.FieldNEQ(FieldClosureRequestedAt, v))
+}
+
+// ClosureRequestedAtIn applies the In predicate on the "closure_requested_at" field.
+func ClosureRequestedAtIn(vs ...time.Time) predicate.Group {
+	return predicate.Group(sql.FieldIn(FieldClosureRequestedAt, vs...))
+}
+
+// ClosureRequestedAtNotIn applies the NotIn predicate on the "closure_requested_at" field.
+func ClosureRequestedAtNotIn(vs ...time.Time) predicate.Group {
+	return predicate.Group(sql.FieldNotIn(FieldClosureRequestedAt, vs...))
+}
+
+// ClosureRequestedAtGT applies the GT predicate on the "closure_requested_at" field.
+func ClosureRequestedAtGT(v time.Time) predicate.Group {
+	return predicate.Group(sql.FieldGT(FieldClosureRequestedAt, v))
+}
+
+// ClosureRequestedAtGTE applies the GTE predicate on the "closure_requested_at" field.
+func ClosureRequestedAtGTE(v time.Time) predicate.Group {
+	return predicate.Group(sql.FieldGTE(FieldClosureRequestedAt, v))
+}
+
+// ClosureRequestedAtLT applies the LT predicate on the "closure_requested_at" field.
+func ClosureRequestedAtLT(v time.Time) predicate.Group {
+	return predicate.Group(sql.FieldLT(FieldClosureRequestedAt, v))
+}
+
+// ClosureRequestedAtLTE applies the LTE predicate on the "closure_requested_at" field.
+func ClosureRequestedAtLTE(v time.Time) predicate.Group {
+	return predicate.Group(sql.FieldLTE(FieldClosureRequestedAt, v))
+}
+
+// ClosureRequestedAtIsNil applies the IsNil predicate on the "closure_requested_at" field.
+func ClosureRequestedAtIsNil() predicate.Group {
+	return predicate.Group(sql.FieldIsNull(FieldClosureRequestedAt))
+}
+
+// ClosureRequestedAtNotNil applies the NotNil predicate on the "closure_requested_at" field.
+func ClosureRequestedAtNotNil() predicate.Group {
+	return predicate.Group(sql.FieldNotNull(FieldClosureRequestedAt))
+}
+
+// ClosureNotifiedAtEQ applies the EQ predicate on the "closure_notified_at" field.
+func ClosureNotifiedAtEQ(v time.Time) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldClosureNotifiedAt, v))
+}
+
+// ClosureNotifiedAtNEQ applies the NEQ predicate on the "closure_notified_at" field.
+func ClosureNotifiedAtNEQ(v time.Time) predicate.Group {
+	return predicate.Group(sql.FieldNEQ(FieldClosureNotifiedAt, v))
+}
+
+// ClosureNotifiedAtIn applies the In predicate on the "closure_notified_at" field.
+func ClosureNotifiedAtIn(vs ...time.Time) predicate.Group {
+	return predicate.Group(sql.FieldIn(FieldClosureNotifiedAt, vs...))
+}
+
+// ClosureNotifiedAtNotIn applies the NotIn predicate on the "closure_notified_at" field.
+func ClosureNotifiedAtNotIn(vs ...time.Time) predicate.Group {
+	return predicate.Group(sql.FieldNotIn(FieldClosureNotifiedAt, vs...))
+}
+
+// ClosureNotifiedAtGT applies the GT predicate on the "closure_notified_at" field.
+func ClosureNotifiedAtGT(v time.Time) predicate.Group {
+	return predicate.Group(sql.FieldGT(FieldClosureNotifiedAt, v))
+}
+
+// ClosureNotifiedAtGTE applies the GTE predicate on the "closure_notified_at" field.
+func ClosureNotifiedAtGTE(v time.Time) predicate.Group {
+	return predicate.Group(sql.FieldGTE(FieldClosureNotifiedAt, v))
+}
+
+// ClosureNotifiedAtLT applies the LT predicate on the "closure_notified_at" field.
+func ClosureNotifiedAtLT(v time.Time) predicate.Group {
+	return predicate.Group(sql.FieldLT(FieldClosureNotifiedAt, v))
+}
+
+// ClosureNotifiedAtLTE applies the LTE predicate on the "closure_notified_at" field.
+func ClosureNotifiedAtLTE(v time.Time) predicate.Group {
+	return predicate.Group(sql.FieldLTE(FieldClosureNotifiedAt, v))
+}
+
+// ClosureNotifiedAtIsNil applies the IsNil predicate on the "closure_notified_at" field.
+func ClosureNotifiedAtIsNil() predicate.Group {
+	return predicate.Group(sql.FieldIsNull(FieldClosureNotifiedAt))
+}
+
+// ClosureNotifiedAtNotNil applies the NotNil predicate on the "closure_notified_at" field.
+func ClosureNotifiedAtNotNil() predicate.Group {
+	return predicate.Group(sql.FieldNotNull(FieldClosureNotifiedAt))
+}
+
+// ClosureDeadlineAtEQ applies the EQ predicate on the "closure_deadline_at" field.
+func ClosureDeadlineAtEQ(v time.Time) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldClosureDeadlineAt, v))
+}
+
+// ClosureDeadlineAtNEQ applies the NEQ predicate on the "closure_deadline_at" field.
+func ClosureDeadlineAtNEQ(v time.Time) predicate.Group {
+	return predicate.Group(sql.FieldNEQ(FieldClosureDeadlineAt, v))
+}
+
+// ClosureDeadlineAtIn applies the In predicate on the "closure_deadline_at" field.
+func ClosureDeadlineAtIn(vs ...time.Time) predicate.Group {
+	return predicate.Group(sql.FieldIn(FieldClosureDeadlineAt, vs...))
+}
+
+// ClosureDeadlineAtNotIn applies the NotIn predicate on the "closure_deadline_at" field.
+func ClosureDeadlineAtNotIn(vs ...time.Time) predicate.Group {
+	return predicate.Group(sql.FieldNotIn(FieldClosureDeadlineAt, vs...))
+}
+
+// ClosureDeadlineAtGT applies the GT predicate on the "closure_deadline_at" field.
+func ClosureDeadlineAtGT(v time.Time) predicate.Group {
+	return predicate.Group(sql.FieldGT(FieldClosureDeadlineAt, v))
+}
+
+// ClosureDeadlineAtGTE applies the GTE predicate on the "closure_deadline_at" field.
+func ClosureDeadlineAtGTE(v time.Time) predicate.Group {
+	return predicate.Group(sql.FieldGTE(FieldClosureDeadlineAt, v))
+}
+
+// ClosureDeadlineAtLT applies the LT predicate on the "closure_deadline_at" field.
+func ClosureDeadlineAtLT(v time.Time) predicate.Group {
+	return predicate.Group(sql.FieldLT(FieldClosureDeadlineAt, v))
+}
+
+// ClosureDeadlineAtLTE applies the LTE predicate on the "closure_deadline_at" field.
+func ClosureDeadlineAtLTE(v time.Time) predicate.Group {
+	return predicate.Group(sql.FieldLTE(FieldClosureDeadlineAt, v))
+}
+
+// ClosureDeadlineAtIsNil applies the IsNil predicate on the "closure_deadline_at" field.
+func ClosureDeadlineAtIsNil() predicate.Group {
+	return predicate.Group(sql.FieldIsNull(FieldClosureDeadlineAt))
+}
+
+// ClosureDeadlineAtNotNil applies the NotNil predicate on the "closure_deadline_at" field.
+func ClosureDeadlineAtNotNil() predicate.Group {
+	return predicate.Group(sql.FieldNotNull(FieldClosureDeadlineAt))
+}
+
+// ClosureCancelledAtEQ applies the EQ predicate on the "closure_cancelled_at" field.
+func ClosureCancelledAtEQ(v time.Time) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldClosureCancelledAt, v))
+}
+
+// ClosureCancelledAtNEQ applies the NEQ predicate on the "closure_cancelled_at" field.
+func ClosureCancelledAtNEQ(v time.Time) predicate.Group {
+	return predicate.Group(sql.FieldNEQ(FieldClosureCancelledAt, v))
+}
+
+// ClosureCancelledAtIn applies the In predicate on the "closure_cancelled_at" field.
+func ClosureCancelledAtIn(vs ...time.Time) predicate.Group {
+	return predicate.Group(sql.FieldIn(FieldClosureCancelledAt, vs...))
+}
+
+// ClosureCancelledAtNotIn applies the NotIn predicate on the "closure_cancelled_at" field.
+func ClosureCancelledAtNotIn(vs ...time.Time) predicate.Group {
+	return predicate.Group(sql.FieldNotIn(FieldClosureCancelledAt, vs...))
+}
+
+// ClosureCancelledAtGT applies the GT predicate on the "closure_cancelled_at" field.
+func ClosureCancelledAtGT(v time.Time) predicate.Group {
+	return predicate.Group(sql.FieldGT(FieldClosureCancelledAt, v))
+}
+
+// ClosureCancelledAtGTE applies the GTE predicate on the "closure_cancelled_at" field.
+func ClosureCancelledAtGTE(v time.Time) predicate.Group {
+	return predicate.Group(sql.FieldGTE(FieldClosureCancelledAt, v))
+}
+
+// ClosureCancelledAtLT applies the LT predicate on the "closure_cancelled_at" field.
+func ClosureCancelledAtLT(v time.Time) predicate.Group {
+	return predicate.Group(sql.FieldLT(FieldClosureCancelledAt, v))
+}
+
+// ClosureCancelledAtLTE applies the LTE predicate on the "closure_cancelled_at" field.
+func ClosureCancelledAtLTE(v time.Time) predicate.Group {
+	return predicate.Group(sql.FieldLTE(FieldClosureCancelledAt, v))
+}
+
+// ClosureCancelledAtIsNil applies the IsNil predicate on the "closure_cancelled_at" field.
+func ClosureCancelledAtIsNil() predicate.Group {
+	return predicate.Group(sql.FieldIsNull(FieldClosureCancelledAt))
+}
+
+// ClosureCancelledAtNotNil applies the NotNil predicate on the "closure_cancelled_at" field.
+func ClosureCancelledAtNotNil() predicate.Group {
+	return predicate.Group(sql.FieldNotNull(FieldClosureCancelledAt))
+}
+
+// ClosureRevisionEQ applies the EQ predicate on the "closure_revision" field.
+func ClosureRevisionEQ(v int64) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldClosureRevision, v))
+}
+
+// ClosureRevisionNEQ applies the NEQ predicate on the "closure_revision" field.
+func ClosureRevisionNEQ(v int64) predicate.Group {
+	return predicate.Group(sql.FieldNEQ(FieldClosureRevision, v))
+}
+
+// ClosureRevisionIn applies the In predicate on the "closure_revision" field.
+func ClosureRevisionIn(vs ...int64) predicate.Group {
+	return predicate.Group(sql.FieldIn(FieldClosureRevision, vs...))
+}
+
+// ClosureRevisionNotIn applies the NotIn predicate on the "closure_revision" field.
+func ClosureRevisionNotIn(vs ...int64) predicate.Group {
+	return predicate.Group(sql.FieldNotIn(FieldClosureRevision, vs...))
+}
+
+// ClosureRevisionGT applies the GT predicate on the "closure_revision" field.
+func ClosureRevisionGT(v int64) predicate.Group {
+	return predicate.Group(sql.FieldGT(FieldClosureRevision, v))
+}
+
+// ClosureRevisionGTE applies the GTE predicate on the "closure_revision" field.
+func ClosureRevisionGTE(v int64) predicate.Group {
+	return predicate.Group(sql.FieldGTE(FieldClosureRevision, v))
+}
+
+// ClosureRevisionLT applies the LT predicate on the "closure_revision" field.
+func ClosureRevisionLT(v int64) predicate.Group {
+	return predicate.Group(sql.FieldLT(FieldClosureRevision, v))
+}
+
+// ClosureRevisionLTE applies the LTE predicate on the "closure_revision" field.
+func ClosureRevisionLTE(v int64) predicate.Group {
+	return predicate.Group(sql.FieldLTE(FieldClosureRevision, v))
 }
 
 // HasUsers applies the HasEdge predicate on the "users" edge.

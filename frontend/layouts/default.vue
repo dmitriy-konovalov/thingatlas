@@ -216,7 +216,7 @@
           >
             <div class="min-w-0 grow">
               <div class="flex flex-wrap items-center gap-2 font-medium">
-                <CollectionStatusBadge :status="blockedActivity" />
+                <CollectionStatusBadge :status="blockedActivity" :closure="blockedClosure" />
                 <span>{{ $t(blockedTitleKey) }}</span>
               </div>
               <p class="mt-1 text-muted-foreground">
@@ -227,7 +227,7 @@
               <Button size="sm" variant="secondary" @click="openCollectionSettings">
                 {{ $t("collection.status.manage") }}
               </Button>
-              <Button size="sm" @click="openCollectionTools">
+              <Button v-if="exportAvailable" size="sm" @click="openCollectionTools">
                 {{ $t("collection.status.export") }}
               </Button>
             </div>
@@ -330,7 +330,12 @@
   import CollectionJoinModal from "~/components/Collection/JoinModal.vue";
   import CollectionInviteCreateModal from "~/components/Collection/InviteCreateModal.vue";
   import { useAppStatus } from "~/composables/use-app-status";
-  import { isSubscriptionActivityBlocked } from "~/composables/use-collections";
+  import {
+    collectionClosureBodyKey,
+    collectionClosureTitleKey,
+    isCollectionBlocked as collectionAccessBlocked,
+    isCollectionExportAvailable,
+  } from "~/lib/collection-status";
   import {
     clearOwnerInvitationHash,
     clearStoredOwnerInvitationToken,
@@ -358,12 +363,20 @@
   const { selectedCollection, load: loadCollections, set: setSelectedCollection, refreshStatuses } = useCollections();
 
   const blockedActivity = computed(() => selectedCollection.value?.subscriptionActivity ?? null);
-  const isCollectionBlocked = computed(() => isSubscriptionActivityBlocked(blockedActivity.value));
-  const blockedTitleKey = computed(() =>
-    blockedActivity.value === "inactive" ? "collection.status.inactive_title" : "collection.status.unconfirmed_title"
+  const blockedClosure = computed(() => selectedCollection.value?.closure?.state ?? null);
+  const isCollectionBlocked = computed(() => collectionAccessBlocked(selectedCollection.value));
+  const exportAvailable = computed(() => isCollectionExportAvailable(selectedCollection.value));
+  const blockedTitleKey = computed(
+    () =>
+      collectionClosureTitleKey(blockedClosure.value) ??
+      (blockedActivity.value === "inactive"
+        ? "collection.status.inactive_title"
+        : "collection.status.unconfirmed_title")
   );
-  const blockedBodyKey = computed(() =>
-    blockedActivity.value === "inactive" ? "collection.status.inactive_body" : "collection.status.unconfirmed_body"
+  const blockedBodyKey = computed(
+    () =>
+      collectionClosureBodyKey(blockedClosure.value) ??
+      (blockedActivity.value === "inactive" ? "collection.status.inactive_body" : "collection.status.unconfirmed_body")
   );
 
   // Only account, collection management, and export screens stay usable while
@@ -738,6 +751,24 @@
           entityTypeStore.refresh(),
         ]);
       }
+    }
+  );
+
+  watch(
+    () => selectedCollection.value?.closure?.state,
+    async (next, previous) => {
+      if (!previous || !next || next === previous || next !== "cancelled") return;
+      if (selectedCollection.value?.subscriptionActivity !== "active") return;
+
+      // Cancelling a closure remounts ordinary collection content while the
+      // subscription activity itself did not change.
+      await Promise.allSettled([
+        tagStore.refresh(),
+        locationStore.refreshChildren(),
+        locationStore.refreshParents(),
+        locationStore.refreshTree(),
+        entityTypeStore.refresh(),
+      ]);
     }
   );
 

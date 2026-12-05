@@ -9748,6 +9748,12 @@ type GroupMutation struct {
 	subscription_active         *bool
 	attachment_bytes            *int64
 	addattachment_bytes         *int64
+	closure_requested_at        *time.Time
+	closure_notified_at         *time.Time
+	closure_deadline_at         *time.Time
+	closure_cancelled_at        *time.Time
+	closure_revision            *int64
+	addclosure_revision         *int64
 	clearedFields               map[string]struct{}
 	users                       map[uuid.UUID]struct{}
 	removedusers                map[uuid.UUID]struct{}
@@ -10517,6 +10523,258 @@ func (m *GroupMutation) ResetAttachmentBytes() {
 	m.addattachment_bytes = nil
 }
 
+// SetClosureRequestedAt sets the "closure_requested_at" field.
+func (m *GroupMutation) SetClosureRequestedAt(t time.Time) {
+	m.closure_requested_at = &t
+}
+
+// ClosureRequestedAt returns the value of the "closure_requested_at" field in the mutation.
+func (m *GroupMutation) ClosureRequestedAt() (r time.Time, exists bool) {
+	v := m.closure_requested_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldClosureRequestedAt returns the old "closure_requested_at" field's value of the Group entity.
+// If the Group object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupMutation) OldClosureRequestedAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldClosureRequestedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldClosureRequestedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldClosureRequestedAt: %w", err)
+	}
+	return oldValue.ClosureRequestedAt, nil
+}
+
+// ClearClosureRequestedAt clears the value of the "closure_requested_at" field.
+func (m *GroupMutation) ClearClosureRequestedAt() {
+	m.closure_requested_at = nil
+	m.clearedFields[group.FieldClosureRequestedAt] = struct{}{}
+}
+
+// ClosureRequestedAtCleared returns if the "closure_requested_at" field was cleared in this mutation.
+func (m *GroupMutation) ClosureRequestedAtCleared() bool {
+	_, ok := m.clearedFields[group.FieldClosureRequestedAt]
+	return ok
+}
+
+// ResetClosureRequestedAt resets all changes to the "closure_requested_at" field.
+func (m *GroupMutation) ResetClosureRequestedAt() {
+	m.closure_requested_at = nil
+	delete(m.clearedFields, group.FieldClosureRequestedAt)
+}
+
+// SetClosureNotifiedAt sets the "closure_notified_at" field.
+func (m *GroupMutation) SetClosureNotifiedAt(t time.Time) {
+	m.closure_notified_at = &t
+}
+
+// ClosureNotifiedAt returns the value of the "closure_notified_at" field in the mutation.
+func (m *GroupMutation) ClosureNotifiedAt() (r time.Time, exists bool) {
+	v := m.closure_notified_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldClosureNotifiedAt returns the old "closure_notified_at" field's value of the Group entity.
+// If the Group object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupMutation) OldClosureNotifiedAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldClosureNotifiedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldClosureNotifiedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldClosureNotifiedAt: %w", err)
+	}
+	return oldValue.ClosureNotifiedAt, nil
+}
+
+// ClearClosureNotifiedAt clears the value of the "closure_notified_at" field.
+func (m *GroupMutation) ClearClosureNotifiedAt() {
+	m.closure_notified_at = nil
+	m.clearedFields[group.FieldClosureNotifiedAt] = struct{}{}
+}
+
+// ClosureNotifiedAtCleared returns if the "closure_notified_at" field was cleared in this mutation.
+func (m *GroupMutation) ClosureNotifiedAtCleared() bool {
+	_, ok := m.clearedFields[group.FieldClosureNotifiedAt]
+	return ok
+}
+
+// ResetClosureNotifiedAt resets all changes to the "closure_notified_at" field.
+func (m *GroupMutation) ResetClosureNotifiedAt() {
+	m.closure_notified_at = nil
+	delete(m.clearedFields, group.FieldClosureNotifiedAt)
+}
+
+// SetClosureDeadlineAt sets the "closure_deadline_at" field.
+func (m *GroupMutation) SetClosureDeadlineAt(t time.Time) {
+	m.closure_deadline_at = &t
+}
+
+// ClosureDeadlineAt returns the value of the "closure_deadline_at" field in the mutation.
+func (m *GroupMutation) ClosureDeadlineAt() (r time.Time, exists bool) {
+	v := m.closure_deadline_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldClosureDeadlineAt returns the old "closure_deadline_at" field's value of the Group entity.
+// If the Group object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupMutation) OldClosureDeadlineAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldClosureDeadlineAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldClosureDeadlineAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldClosureDeadlineAt: %w", err)
+	}
+	return oldValue.ClosureDeadlineAt, nil
+}
+
+// ClearClosureDeadlineAt clears the value of the "closure_deadline_at" field.
+func (m *GroupMutation) ClearClosureDeadlineAt() {
+	m.closure_deadline_at = nil
+	m.clearedFields[group.FieldClosureDeadlineAt] = struct{}{}
+}
+
+// ClosureDeadlineAtCleared returns if the "closure_deadline_at" field was cleared in this mutation.
+func (m *GroupMutation) ClosureDeadlineAtCleared() bool {
+	_, ok := m.clearedFields[group.FieldClosureDeadlineAt]
+	return ok
+}
+
+// ResetClosureDeadlineAt resets all changes to the "closure_deadline_at" field.
+func (m *GroupMutation) ResetClosureDeadlineAt() {
+	m.closure_deadline_at = nil
+	delete(m.clearedFields, group.FieldClosureDeadlineAt)
+}
+
+// SetClosureCancelledAt sets the "closure_cancelled_at" field.
+func (m *GroupMutation) SetClosureCancelledAt(t time.Time) {
+	m.closure_cancelled_at = &t
+}
+
+// ClosureCancelledAt returns the value of the "closure_cancelled_at" field in the mutation.
+func (m *GroupMutation) ClosureCancelledAt() (r time.Time, exists bool) {
+	v := m.closure_cancelled_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldClosureCancelledAt returns the old "closure_cancelled_at" field's value of the Group entity.
+// If the Group object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupMutation) OldClosureCancelledAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldClosureCancelledAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldClosureCancelledAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldClosureCancelledAt: %w", err)
+	}
+	return oldValue.ClosureCancelledAt, nil
+}
+
+// ClearClosureCancelledAt clears the value of the "closure_cancelled_at" field.
+func (m *GroupMutation) ClearClosureCancelledAt() {
+	m.closure_cancelled_at = nil
+	m.clearedFields[group.FieldClosureCancelledAt] = struct{}{}
+}
+
+// ClosureCancelledAtCleared returns if the "closure_cancelled_at" field was cleared in this mutation.
+func (m *GroupMutation) ClosureCancelledAtCleared() bool {
+	_, ok := m.clearedFields[group.FieldClosureCancelledAt]
+	return ok
+}
+
+// ResetClosureCancelledAt resets all changes to the "closure_cancelled_at" field.
+func (m *GroupMutation) ResetClosureCancelledAt() {
+	m.closure_cancelled_at = nil
+	delete(m.clearedFields, group.FieldClosureCancelledAt)
+}
+
+// SetClosureRevision sets the "closure_revision" field.
+func (m *GroupMutation) SetClosureRevision(i int64) {
+	m.closure_revision = &i
+	m.addclosure_revision = nil
+}
+
+// ClosureRevision returns the value of the "closure_revision" field in the mutation.
+func (m *GroupMutation) ClosureRevision() (r int64, exists bool) {
+	v := m.closure_revision
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldClosureRevision returns the old "closure_revision" field's value of the Group entity.
+// If the Group object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupMutation) OldClosureRevision(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldClosureRevision is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldClosureRevision requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldClosureRevision: %w", err)
+	}
+	return oldValue.ClosureRevision, nil
+}
+
+// AddClosureRevision adds i to the "closure_revision" field.
+func (m *GroupMutation) AddClosureRevision(i int64) {
+	if m.addclosure_revision != nil {
+		*m.addclosure_revision += i
+	} else {
+		m.addclosure_revision = &i
+	}
+}
+
+// AddedClosureRevision returns the value that was added to the "closure_revision" field in this mutation.
+func (m *GroupMutation) AddedClosureRevision() (r int64, exists bool) {
+	v := m.addclosure_revision
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetClosureRevision resets all changes to the "closure_revision" field.
+func (m *GroupMutation) ResetClosureRevision() {
+	m.closure_revision = nil
+	m.addclosure_revision = nil
+}
+
 // AddUserIDs adds the "users" edge to the User entity by ids.
 func (m *GroupMutation) AddUserIDs(ids ...uuid.UUID) {
 	if m.users == nil {
@@ -10983,7 +11241,7 @@ func (m *GroupMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *GroupMutation) Fields() []string {
-	fields := make([]string, 0, 14)
+	fields := make([]string, 0, 19)
 	if m.created_at != nil {
 		fields = append(fields, group.FieldCreatedAt)
 	}
@@ -11026,6 +11284,21 @@ func (m *GroupMutation) Fields() []string {
 	if m.attachment_bytes != nil {
 		fields = append(fields, group.FieldAttachmentBytes)
 	}
+	if m.closure_requested_at != nil {
+		fields = append(fields, group.FieldClosureRequestedAt)
+	}
+	if m.closure_notified_at != nil {
+		fields = append(fields, group.FieldClosureNotifiedAt)
+	}
+	if m.closure_deadline_at != nil {
+		fields = append(fields, group.FieldClosureDeadlineAt)
+	}
+	if m.closure_cancelled_at != nil {
+		fields = append(fields, group.FieldClosureCancelledAt)
+	}
+	if m.closure_revision != nil {
+		fields = append(fields, group.FieldClosureRevision)
+	}
 	return fields
 }
 
@@ -11062,6 +11335,16 @@ func (m *GroupMutation) Field(name string) (ent.Value, bool) {
 		return m.SubscriptionActive()
 	case group.FieldAttachmentBytes:
 		return m.AttachmentBytes()
+	case group.FieldClosureRequestedAt:
+		return m.ClosureRequestedAt()
+	case group.FieldClosureNotifiedAt:
+		return m.ClosureNotifiedAt()
+	case group.FieldClosureDeadlineAt:
+		return m.ClosureDeadlineAt()
+	case group.FieldClosureCancelledAt:
+		return m.ClosureCancelledAt()
+	case group.FieldClosureRevision:
+		return m.ClosureRevision()
 	}
 	return nil, false
 }
@@ -11099,6 +11382,16 @@ func (m *GroupMutation) OldField(ctx context.Context, name string) (ent.Value, e
 		return m.OldSubscriptionActive(ctx)
 	case group.FieldAttachmentBytes:
 		return m.OldAttachmentBytes(ctx)
+	case group.FieldClosureRequestedAt:
+		return m.OldClosureRequestedAt(ctx)
+	case group.FieldClosureNotifiedAt:
+		return m.OldClosureNotifiedAt(ctx)
+	case group.FieldClosureDeadlineAt:
+		return m.OldClosureDeadlineAt(ctx)
+	case group.FieldClosureCancelledAt:
+		return m.OldClosureCancelledAt(ctx)
+	case group.FieldClosureRevision:
+		return m.OldClosureRevision(ctx)
 	}
 	return nil, fmt.Errorf("unknown Group field %s", name)
 }
@@ -11206,6 +11499,41 @@ func (m *GroupMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetAttachmentBytes(v)
 		return nil
+	case group.FieldClosureRequestedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetClosureRequestedAt(v)
+		return nil
+	case group.FieldClosureNotifiedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetClosureNotifiedAt(v)
+		return nil
+	case group.FieldClosureDeadlineAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetClosureDeadlineAt(v)
+		return nil
+	case group.FieldClosureCancelledAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetClosureCancelledAt(v)
+		return nil
+	case group.FieldClosureRevision:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetClosureRevision(v)
+		return nil
 	}
 	return fmt.Errorf("unknown Group field %s", name)
 }
@@ -11220,6 +11548,9 @@ func (m *GroupMutation) AddedFields() []string {
 	if m.addattachment_bytes != nil {
 		fields = append(fields, group.FieldAttachmentBytes)
 	}
+	if m.addclosure_revision != nil {
+		fields = append(fields, group.FieldClosureRevision)
+	}
 	return fields
 }
 
@@ -11232,6 +11563,8 @@ func (m *GroupMutation) AddedField(name string) (ent.Value, bool) {
 		return m.AddedSubscriptionRevision()
 	case group.FieldAttachmentBytes:
 		return m.AddedAttachmentBytes()
+	case group.FieldClosureRevision:
+		return m.AddedClosureRevision()
 	}
 	return nil, false
 }
@@ -11254,6 +11587,13 @@ func (m *GroupMutation) AddField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.AddAttachmentBytes(v)
+		return nil
+	case group.FieldClosureRevision:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddClosureRevision(v)
 		return nil
 	}
 	return fmt.Errorf("unknown Group numeric field %s", name)
@@ -11283,6 +11623,18 @@ func (m *GroupMutation) ClearedFields() []string {
 	}
 	if m.FieldCleared(group.FieldOwnerConfirmedAt) {
 		fields = append(fields, group.FieldOwnerConfirmedAt)
+	}
+	if m.FieldCleared(group.FieldClosureRequestedAt) {
+		fields = append(fields, group.FieldClosureRequestedAt)
+	}
+	if m.FieldCleared(group.FieldClosureNotifiedAt) {
+		fields = append(fields, group.FieldClosureNotifiedAt)
+	}
+	if m.FieldCleared(group.FieldClosureDeadlineAt) {
+		fields = append(fields, group.FieldClosureDeadlineAt)
+	}
+	if m.FieldCleared(group.FieldClosureCancelledAt) {
+		fields = append(fields, group.FieldClosureCancelledAt)
 	}
 	return fields
 }
@@ -11318,6 +11670,18 @@ func (m *GroupMutation) ClearField(name string) error {
 		return nil
 	case group.FieldOwnerConfirmedAt:
 		m.ClearOwnerConfirmedAt()
+		return nil
+	case group.FieldClosureRequestedAt:
+		m.ClearClosureRequestedAt()
+		return nil
+	case group.FieldClosureNotifiedAt:
+		m.ClearClosureNotifiedAt()
+		return nil
+	case group.FieldClosureDeadlineAt:
+		m.ClearClosureDeadlineAt()
+		return nil
+	case group.FieldClosureCancelledAt:
+		m.ClearClosureCancelledAt()
 		return nil
 	}
 	return fmt.Errorf("unknown Group nullable field %s", name)
@@ -11368,6 +11732,21 @@ func (m *GroupMutation) ResetField(name string) error {
 		return nil
 	case group.FieldAttachmentBytes:
 		m.ResetAttachmentBytes()
+		return nil
+	case group.FieldClosureRequestedAt:
+		m.ResetClosureRequestedAt()
+		return nil
+	case group.FieldClosureNotifiedAt:
+		m.ResetClosureNotifiedAt()
+		return nil
+	case group.FieldClosureDeadlineAt:
+		m.ResetClosureDeadlineAt()
+		return nil
+	case group.FieldClosureCancelledAt:
+		m.ResetClosureCancelledAt()
+		return nil
+	case group.FieldClosureRevision:
+		m.ResetClosureRevision()
 		return nil
 	}
 	return fmt.Errorf("unknown Group field %s", name)

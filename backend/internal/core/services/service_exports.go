@@ -74,6 +74,9 @@ var (
 	// ErrExportQueueFull is returned when the shared waiting queue is full.
 	// The request may be retried after existing jobs finish.
 	ErrExportQueueFull = errors.New("export queue is full; retry later")
+	// ErrExportWindowEnded is returned when an operator-confirmed collection
+	// closure has passed its export deadline.
+	ErrExportWindowEnded = errors.New("collection export window has ended")
 )
 
 // ManifestFile is the name of the manifest entry inside the zip artifact.
@@ -262,6 +265,13 @@ type ExportService struct {
 	admissionMu sync.Mutex
 }
 
+// ExportWindowOpen reports whether the collection may create or download an
+// export now. The repository owns the date comparison; this method keeps the
+// service and HTTP handler on one business rule.
+func (s *ExportService) ExportWindowOpen(ctx context.Context, gid uuid.UUID) (bool, error) {
+	return s.repos.Groups.ExportWindowOpen(ctx, gid, time.Now())
+}
+
 // Enqueue admits and creates a pending Export row for gid. A collection may
 // have only one pending or running export, and the instance accepts at most
 // the configured number of waiting jobs. The worker builds the zip later.
@@ -277,6 +287,14 @@ func (s *ExportService) Enqueue(ctx context.Context, gid uuid.UUID) (repo.Export
 	// briefly overshoot the shared count by one request each.
 	s.admissionMu.Lock()
 	defer s.admissionMu.Unlock()
+
+	open, err := s.ExportWindowOpen(ctx, gid)
+	if err != nil {
+		return repo.ExportOut{}, err
+	}
+	if !open {
+		return repo.ExportOut{}, ErrExportWindowEnded
+	}
 
 	unfinished, err := s.repos.Exports.CountUnfinishedByGroup(ctx, gid)
 	if err != nil {
