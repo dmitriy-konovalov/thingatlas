@@ -10,10 +10,14 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/usergroup"
 )
 
+// LegacyMembershipID marks a membership created before membership_id existed.
+// The journal stores it as the nil UUID and applies it to the NULL row.
+var LegacyMembershipID = uuid.Nil
+
 // RevocableMembership returns the incarnation identifier of the user's
 // ordinary membership in the group. Owners are not revocable through this
 // path, so their membership is reported as not found. Memberships created
-// before membership_id was introduced return uuid.Nil.
+// before membership_id was introduced return LegacyMembershipID.
 func (r *GroupRepository) RevocableMembership(ctx context.Context, groupID, userID uuid.UUID) (uuid.UUID, error) {
 	membership, err := r.db.UserGroup.Query().
 		Where(
@@ -26,13 +30,13 @@ func (r *GroupRepository) RevocableMembership(ctx context.Context, groupID, user
 		return uuid.Nil, err
 	}
 	if membership.MembershipID == nil {
-		return uuid.Nil, nil
+		return LegacyMembershipID, nil
 	}
 	return *membership.MembershipID, nil
 }
 
-// ApplyMembershipRevocation removes exactly one membership incarnation. A nil
-// membershipID targets a legacy row whose membership_id was never assigned.
+// ApplyMembershipRevocation removes exactly one membership incarnation.
+// LegacyMembershipID targets a legacy row whose membership_id was never assigned.
 // The user's default group moves to another remaining membership only when
 // this call actually removed the membership and the default still points at
 // the revoked group. A missing user, group or membership is a no-op so an
@@ -59,7 +63,7 @@ func (r *GroupRepository) ApplyMembershipRevocation(ctx context.Context, groupID
 		// Ownership is never removable through membership revocation.
 		usergroup.RoleEQ(usergroup.RoleUser),
 	}
-	if membershipID == uuid.Nil {
+	if membershipID == LegacyMembershipID {
 		where = append(where, usergroup.MembershipIDIsNil())
 	} else {
 		where = append(where, usergroup.MembershipID(membershipID))

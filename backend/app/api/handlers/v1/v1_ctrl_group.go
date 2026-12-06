@@ -3,7 +3,6 @@ package v1
 import (
 	"errors"
 	"net/http"
-	"slices"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -128,16 +127,7 @@ func (ctrl *V1Controller) HandleGroupInvitationsCreate() errchain.HandlerFunc {
 //	@Security	Bearer
 func (ctrl *V1Controller) HandleGroupsGetAll() errchain.HandlerFunc {
 	fn := func(r *http.Request) ([]repo.Group, error) {
-		auth := services.NewContext(r.Context())
-		groups, err := ctrl.repo.Groups.GetAllGroups(auth, auth.UID)
-		if err == nil && ctrl.svc.Group.HasMembershipJournal() {
-			// The repository reads working memberships directly, so enforce the
-			// verified snapshot that the middleware placed in the context.
-			groups = slices.DeleteFunc(groups, func(group repo.Group) bool {
-				return !slices.Contains(auth.User.GroupIDs, group.ID)
-			})
-		}
-		return groups, err
+		return ctrl.svc.Group.GetAllGroups(services.NewContext(r.Context()))
 	}
 
 	return adapters.Command(fn, http.StatusOK)
@@ -342,9 +332,6 @@ func (ctrl *V1Controller) HandleGroupInvitationsAccept() errchain.HandlerFunc {
 	}
 
 	handler := adapters.Command(fn, http.StatusOK)
-	if !ctrl.svc.Group.HasMembershipJournal() {
-		return handler
-	}
 	return func(w http.ResponseWriter, r *http.Request) error {
 		invitation, err := ctrl.repo.Groups.InvitationGet(r.Context(), hasher.HashToken(chi.URLParam(r, "id")))
 		if err != nil {

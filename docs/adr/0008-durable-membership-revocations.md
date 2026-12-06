@@ -25,3 +25,33 @@ journal-wide failure closes all collection access.
 This implements membership revocation for [#40](https://github.com/dmitriy-konovalov/thingatlas/issues/40)
 and supports the recovery policy in [ADR 0003](0003-separate-collection-closure-from-subscription-activity.md).
 The rest of the instance restore procedure is tracked in [#17](https://github.com/dmitriy-konovalov/thingatlas/issues/17).
+
+## Separate database and host
+
+The journal must use its own PostgreSQL database on an independent failure
+domain, not a second database on the working server. A database on the same
+host shares storage, backups and the PostgreSQL process with the working
+database, so the same failure can destroy both. Startup therefore refuses a
+journal URL whose host and port match the working database. DNS aliases and
+separate clusters on one host remain an operator responsibility, as described
+in [`docs/hosted-pilot.md`](../hosted-pilot.md).
+
+## Journal schema ownership
+
+The journal lives outside the working Goose migration set, so it owns its
+schema. `membership_revocation_schema.version` is the compatibility contract:
+`revocations.Claim` creates the current layout for a new journal and refuses a
+version it does not understand. A layout change must add an explicit,
+idempotent upgrade step before the version check and bump
+`journalSchemaVersion`; an older binary then refuses the newer layout instead
+of reading it incorrectly. The journal tables are append-only apart from the
+single writer-generation row.
+
+## Client retry scope
+
+The issue requires an uncertain result to be resolved by the same operation
+ID. The endpoint accepts an `Idempotency-Key` UUID because the client, not the
+server, owns the retry. The web client keeps that key across uncertain failures
+and reloads and clears it on a definitive answer. A retry over a later
+membership returns `409`: reporting success would claim that the new grant was
+removed when it was not.

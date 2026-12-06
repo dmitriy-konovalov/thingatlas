@@ -3,10 +3,8 @@ package migrations_test
 import (
 	"context"
 	"database/sql"
-	"os"
 	"testing"
 
-	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
 	"github.com/stretchr/testify/require"
 
@@ -15,25 +13,15 @@ import (
 )
 
 // TestPostgresCollectionClosureMigration mirrors the SQLite closure migration
-// check on PostgreSQL. It is opt-in through TEST_POSTGRES_URL and drops the
-// public schema of that disposable database.
+// check on PostgreSQL. It is opt-in through TEST_POSTGRES_URL and uses its own
+// disposable database.
 func TestPostgresCollectionClosureMigration(t *testing.T) {
-	url := os.Getenv("TEST_POSTGRES_URL")
-	if url == "" {
-		t.Skip("TEST_POSTGRES_URL not set; skipping PostgreSQL migration check")
-	}
-
-	db, err := sql.Open("pgx", url)
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = db.Close() })
+	db := postgresTestDB(t)
 
 	files, err := migrations.Migrations("postgres")
 	require.NoError(t, err)
 	goose.SetBaseFS(files)
 	require.NoError(t, goose.SetDialect("postgres"))
-
-	_, err = db.Exec(`DROP SCHEMA public CASCADE; CREATE SCHEMA public;`)
-	require.NoError(t, err)
 
 	const beforeClosure = 20261205000001
 	require.NoError(t, goose.UpTo(db, "postgres", beforeClosure))

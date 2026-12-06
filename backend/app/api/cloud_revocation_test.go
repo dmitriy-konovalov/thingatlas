@@ -280,6 +280,34 @@ func TestCloudMembershipRevocationClosesUnverifiedReadScope(t *testing.T) {
 	f.request("GET", "/api/v1/entities", f.shared, f.first, "", http.StatusServiceUnavailable)
 }
 
+// TestCloudMembershipRevocationRepairsUnconfirmedRecordOnRead proves a
+// collection does not stay closed until the client retries: once the journal
+// fault clears, the next read resolves the same operation in-process.
+func TestCloudMembershipRevocationRepairsUnconfirmedRecordOnRead(t *testing.T) {
+	db := revocationTestJournal(t)
+	f := newCloudIsolationFixture(t).revocationServer(db, 1)
+	_, err := db.Exec(fmt.Sprintf(`ALTER TABLE membership_revocations ADD CONSTRAINT injected_journal_fault
+		CHECK (collection_id <> '%s')`, f.second))
+	require.NoError(t, err)
+
+	id := uuid.New()
+	response := f.revoke(id, f.sharedID)
+	require.Equal(t, http.StatusServiceUnavailable, response.Code, response.Body.String())
+	f.request("GET", "/api/v1/entities", f.shared, f.second, "", http.StatusServiceUnavailable)
+	f.request("GET", "/api/v1/entities", f.shared, f.first, "", http.StatusOK)
+
+	_, err = db.Exec(`ALTER TABLE membership_revocations DROP CONSTRAINT injected_journal_fault`)
+	require.NoError(t, err)
+	// No client retry and no restart: the next read resolves the pending
+	// operation, applies it, and opens the collection.
+	f.request("GET", "/api/v1/entities", f.shared, f.second, "", http.StatusForbidden)
+	f.request("GET", "/api/v1/entities", f.shared, f.first, "", http.StatusOK)
+
+	var recorded bool
+	require.NoError(t, db.QueryRow(`SELECT EXISTS (SELECT FROM membership_revocations WHERE operation_id = $1)`, id).Scan(&recorded))
+	require.True(t, recorded)
+}
+
 func TestRevocationJournalRejectsUnknownSchemaVersion(t *testing.T) {
 	db := revocationTestJournal(t)
 	_, err := revocations.Claim(t.Context(), db, 1)

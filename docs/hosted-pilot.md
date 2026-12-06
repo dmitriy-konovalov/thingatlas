@@ -153,7 +153,7 @@ If journal verification is unavailable, the affected collection returns `503`;
 if no collection can be independently verified, all collection access is closed.
 A committed revocation whose local apply failed is retried on the next access to
 that collection, so recovery does not require a restart. See
-[the membership revocation ADR](adr/0006-durable-membership-revocations.md).
+[the membership revocation ADR](adr/0008-durable-membership-revocations.md).
 
 ## Service API
 

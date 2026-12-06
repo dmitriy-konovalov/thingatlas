@@ -57,11 +57,14 @@ jobs:
       - name: Test
         run: task go:coverage
 
-      # The full suite uses TEST_POSTGRES_URL to opt into unrelated PostgreSQL
-      # integration tests that share one database and are not safe to run in
-      # parallel. Run only the revocation journal tests against the service.
-      - name: Test revocation journal
+      # PostgreSQL-backed tests create their own databases, but the whole set
+      # is serialized so a shared test server is never a source of cross-package
+      # interference. The ordinary suite runs without TEST_POSTGRES_URL.
+      - name: Test PostgreSQL revocation paths
         working-directory: backend
         env:
           TEST_POSTGRES_URL: postgres://postgres:thingatlas-test@127.0.0.1:${{ job.services.postgres.ports[5432] }}/postgres?sslmode=disable
-        run: go test ./app/api -run '^(TestCloudMembershipRevocation|TestRevocationJournal)' -count=1
+        run: >-
+          go test -race -p 1 -count=1
+          ./app/api ./internal/data/revocations ./internal/data/repo ./internal/data/migrations
+          -run '^(TestCloudMembershipRevocation|TestSetupMembershipRevocations|TestStartMembershipRevocations|TestJournal|TestApplyMembershipRevocation|TestSQLiteMembershipRevocationMigration|TestPostgresMembershipRevocationMigration|TestPostgresCollectionClosureMigration|TestPostgresAttachmentQuotaMigration)'

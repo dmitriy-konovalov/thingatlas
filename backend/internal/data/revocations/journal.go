@@ -17,6 +17,9 @@ var (
 )
 
 const (
+	// journalSchemaVersion is the only layout this binary understands. A layout
+	// change must add an idempotent upgrade in Claim before the version check
+	// and bump this value; see ADR 0008.
 	journalSchemaVersion = 1
 	claimLockNamespace   = 784568
 	claimLockKey         = 1

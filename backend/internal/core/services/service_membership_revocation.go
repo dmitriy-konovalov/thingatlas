@@ -23,7 +23,11 @@ var (
 	ErrMembershipRegranted   = errors.New("membership was granted again after the original revocation; start a new removal")
 )
 
-const collectionFenceCapacity = 1 << 32
+// exclusiveIssuanceFence is the whole capacity of a scope's semaphore.
+// Acquiring all of it takes the issuance lock exclusively; each ordinary read
+// acquires one unit. The size only needs to exceed the maximum number of
+// concurrent reads in one process.
+const exclusiveIssuanceFence = 1 << 32
 
 type membershipRevocations struct {
 	journal *revocations.Journal
@@ -34,9 +38,23 @@ type revocationScope struct {
 	writer      sync.Mutex
 	issuance    *semaphore.Weighted
 	pending     revocations.Request // protected by writer
+	unconfirmed atomic.Bool         // an in-memory pending request needs resolution
 	blocked     atomic.Bool
 	needsReplay atomic.Bool
 	position    atomic.Int64
+}
+
+// setPending records an unconfirmed operation. The caller must hold writer.
+func (s *revocationScope) setPending(request revocations.Request) {
+	s.pending = request
+	s.unconfirmed.Store(true)
+}
+
+// clearPending forgets an operation that is either durable or no longer
+// relevant. The caller must hold writer.
+func (s *revocationScope) clearPending() {
+	s.pending = revocations.Request{}
+	s.unconfirmed.Store(false)
 }
 
 func (r *membershipRevocations) scope(id uuid.UUID) *revocationScope {
@@ -44,7 +62,7 @@ func (r *membershipRevocations) scope(id uuid.UUID) *revocationScope {
 		return value.(*revocationScope)
 	}
 	value, _ := r.scopes.LoadOrStore(id, &revocationScope{
-		issuance: semaphore.NewWeighted(collectionFenceCapacity),
+		issuance: semaphore.NewWeighted(exclusiveIssuanceFence),
 	})
 	return value.(*revocationScope)
 }
@@ -60,7 +78,7 @@ func (svc *GroupService) StartMembershipRevocations(ctx context.Context, journal
 		return err
 	}
 	for _, id := range collections {
-		if err := svc.applyRevocations(ctx, r, id); err != nil {
+		if err := svc.applyCollectionRevocations(ctx, r, id); err != nil {
 			scope := r.scope(id)
 			scope.blocked.Store(true)
 			scope.needsReplay.Store(true)
@@ -71,7 +89,7 @@ func (svc *GroupService) StartMembershipRevocations(ctx context.Context, journal
 	return nil
 }
 
-func (svc *GroupService) applyRevocations(ctx context.Context, r *membershipRevocations, id uuid.UUID) error {
+func (svc *GroupService) applyCollectionRevocations(ctx context.Context, r *membershipRevocations, id uuid.UUID) error {
 	scope := r.scope(id)
 	return r.journal.Apply(ctx, id, scope.position.Load(), func(op revocations.Operation) error {
 		if err := svc.repos.Groups.ApplyMembershipRevocation(ctx, id, op.Member, op.Membership); err != nil {
@@ -112,34 +130,36 @@ func (svc *GroupService) RevokeMembership(ctx Context, member, operationID uuid.
 		return revocationUnavailable()
 	}
 	scope.blocked.Store(true)
-	scope.pending = request
+	scope.setPending(request)
 	journalCtx, cancel := context.WithTimeout(ctx.Context, 10*time.Second)
 	defer cancel()
 	// If a PostgreSQL connection drops while a response is being written,
 	// its database locks can disappear before the handler exits. Retain a
 	// local fence so a retry on this process still waits for that issuance.
-	if err := scope.issuance.Acquire(journalCtx, collectionFenceCapacity); err != nil {
+	if err := scope.issuance.Acquire(journalCtx, exclusiveIssuanceFence); err != nil {
+		// No journal call was made, so the collection cannot have an
+		// unrecorded restriction. Reopen it immediately.
+		scope.clearPending()
+		scope.blocked.Store(false)
 		return revocationUnavailable()
 	}
-	defer scope.issuance.Release(collectionFenceCapacity)
+	defer scope.issuance.Release(exclusiveIssuanceFence)
 
-	operation, replayed, err := r.journal.Record(journalCtx, request, func() (uuid.UUID, error) {
-		return svc.repos.Groups.RevocableMembership(journalCtx, ctx.GID, member)
-	})
+	operation, replayed, err := svc.recordRevocation(journalCtx, r, request)
 	if errors.Is(err, revocations.ErrConflict) || ent.IsNotFound(err) {
-		scope.pending = revocations.Request{}
+		scope.clearPending()
 		scope.blocked.Store(false)
 		return validate.NewRequestError(err, revocationRejectionStatus(err))
 	}
 	if err != nil {
 		log.Error().Err(err).Str("collection_id", ctx.GID.String()).Str("operation_id", operationID.String()).
-			Msg("membership revocation is unconfirmed; retry the same operation")
+			Msg("membership revocation is unconfirmed; the next access retries the same operation")
 		return revocationUnavailable()
 	}
 	// Once durable, the operation no longer needs in-memory retry state; a
 	// later repair or exact retry can read it from the journal.
-	scope.pending = revocations.Request{}
-	if err = svc.applyRevocations(journalCtx, r, ctx.GID); err != nil {
+	scope.clearPending()
+	if err = svc.applyCollectionRevocations(journalCtx, r, ctx.GID); err != nil {
 		scope.needsReplay.Store(true)
 		log.Error().Err(err).Str("collection_id", ctx.GID.String()).Str("operation_id", operationID.String()).
 			Msg("membership revocation applied too late; retry or wait for repair")
@@ -158,6 +178,15 @@ func (svc *GroupService) RevokeMembership(ctx Context, member, operationID uuid.
 		}
 	}
 	return nil
+}
+
+// recordRevocation writes the operation to the journal. The working membership
+// is looked up inside the journal transaction so its collection lock covers the
+// lookup and the append.
+func (svc *GroupService) recordRevocation(ctx context.Context, r *membershipRevocations, request revocations.Request) (revocations.Operation, bool, error) {
+	return r.journal.Record(ctx, request, func() (uuid.UUID, error) {
+		return svc.repos.Groups.RevocableMembership(ctx, request.Collection, request.Member)
+	})
 }
 
 func revocationRejectionStatus(err error) int {
@@ -212,26 +241,95 @@ func (svc *GroupService) readVerifiedCollections(ctx context.Context, ids []uuid
 	return err
 }
 
-// repairScopes retries a durable revocation whose local application failed,
-// such as during startup replay. Only a blocked scope is touched, so ordinary
-// requests neither wait nor write. A successful repair reopens reads.
+// repairScopes resolves a scope that was closed by a durable operation whose
+// local apply failed, or by an operation whose journal record is still
+// unconfirmed. Only such a scope is touched, so ordinary requests neither wait
+// nor write. A successful repair reopens reads.
 func (svc *GroupService) repairScopes(ctx context.Context, r *membershipRevocations, ids []uuid.UUID) {
 	for _, id := range ids {
 		scope := r.scope(id)
-		if !scope.needsReplay.Load() || !scope.writer.TryLock() {
+		if !scope.needsReplay.Load() && !scope.unconfirmed.Load() {
+			continue
+		}
+		if !scope.writer.TryLock() {
 			continue
 		}
 		repairCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		err := svc.applyRevocations(repairCtx, r, id)
+		var err error
+		if scope.needsReplay.Load() {
+			err = svc.applyCollectionRevocations(repairCtx, r, id)
+			if err == nil {
+				scope.needsReplay.Store(false)
+			}
+		}
+		// An apply failure and an unconfirmed record can coexist when a new
+		// operation was attempted before the earlier one repaired. Resolve both
+		// before reopening, otherwise a committed-but-unconfirmed record could
+		// be hidden by the earlier apply succeeding.
+		if err == nil && scope.unconfirmed.Load() {
+			if scope.pending.ID != uuid.Nil {
+				err = svc.repairPending(repairCtx, r, scope)
+			} else {
+				scope.unconfirmed.Store(false)
+			}
+		}
 		cancel()
 		if err != nil {
 			log.Warn().Err(err).Str("collection_id", id.String()).Msg("membership revocation repair is still pending")
-		} else {
+		} else if !scope.needsReplay.Load() && !scope.unconfirmed.Load() {
 			scope.blocked.Store(false)
-			scope.needsReplay.Store(false)
 		}
 		scope.writer.Unlock()
 	}
+}
+
+// repairPending retries an operation that was not confirmed on the original
+// request. Reusing the operation ID lets the journal resolve a commit whose
+// response was lost; if the member is already gone the collection reopens.
+func (svc *GroupService) repairPending(ctx context.Context, r *membershipRevocations, scope *revocationScope) error {
+	request := scope.pending
+	if request.ID == uuid.Nil {
+		scope.clearPending()
+		scope.blocked.Store(false)
+		return nil
+	}
+	if err := scope.issuance.Acquire(ctx, exclusiveIssuanceFence); err != nil {
+		return err
+	}
+	defer scope.issuance.Release(exclusiveIssuanceFence)
+
+	operation, replayed, err := svc.recordRevocation(ctx, r, request)
+	if errors.Is(err, revocations.ErrConflict) {
+		return err
+	}
+	if ent.IsNotFound(err) {
+		// The member is already gone, so the intended effect holds.
+		scope.clearPending()
+		scope.blocked.Store(false)
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	scope.clearPending()
+	if err := svc.applyCollectionRevocations(ctx, r, request.Collection); err != nil {
+		scope.needsReplay.Store(true)
+		return err
+	}
+	scope.blocked.Store(false)
+	scope.needsReplay.Store(false)
+	if replayed {
+		current, lookupErr := svc.repos.Groups.RevocableMembership(ctx, request.Collection, request.Member)
+		if lookupErr == nil && current != operation.Membership {
+			log.Warn().Str("collection_id", request.Collection.String()).
+				Msg("an earlier revocation was resolved after a newer membership was granted; the newer membership stays")
+		}
+		if lookupErr != nil && !ent.IsNotFound(lookupErr) {
+			log.Warn().Err(lookupErr).Str("collection_id", request.Collection.String()).
+				Msg("could not check for a membership granted after the replayed revocation")
+		}
+	}
+	return nil
 }
 
 func (svc *GroupService) ReadVerifiedCollection(ctx context.Context, id uuid.UUID, serve func() error) error {
