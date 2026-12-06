@@ -7,6 +7,9 @@ ThingAtlas already supports membership and roles per collection. The closed pilo
 
 The collection is both the isolation boundary and the unit of subscription. Its owner pays, invited members do not need a personal subscription, and a user may belong to multiple collections. Each collection's membership, role, and subscription activity are evaluated independently. A subscription is neither a user-wide entitlement nor a substitute for membership. The pilot has no separate customer account or payer role in ThingAtlas.
 
+For hosted SaaS, [ADR 0007](0007-owner-commercial-snapshots.md) replaces the
+one-subscription-per-collection model while retaining collection isolation.
+
 ## Rationale and consequences
 
 A shared deployment avoids operating a separate instance for every customer. Attaching the subscription to a user or a new customer account would add a second grouping model where the pilot already has a suitable boundary. In return, application-level enforcement must cover every enabled path: APIs and data relationships, search, private files, exports, jobs, and live events. An access change must take effect for already connected users without affecting their other collections.

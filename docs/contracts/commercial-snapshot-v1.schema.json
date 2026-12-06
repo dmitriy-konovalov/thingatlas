@@ -1,0 +1,154 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ThingAtlas hosted commercial snapshot v1",
+  "oneOf": [
+    { "$ref": "#/$defs/snapshot" },
+    { "$ref": "#/$defs/acknowledgement" },
+    { "$ref": "#/$defs/error" }
+  ],
+  "$defs": {
+    "nonNegativeSafeInteger": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "positiveSafeInteger": {
+      "$ref": "#/$defs/nonNegativeSafeInteger",
+      "minimum": 1
+    },
+    "instanceId": {
+      "type": "string",
+      "format": "uuid",
+      "minLength": 36,
+      "maxLength": 36,
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "customerKey": {
+      "type": "object",
+      "required": ["iss", "sub"],
+      "additionalProperties": false,
+      "properties": {
+        "iss": { "type": "string", "format": "uri", "pattern": "^https://[^/?#]+(/[^?#]*)?$" },
+        "sub": { "type": "string", "minLength": 1 }
+      }
+    },
+    "timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "minLength": 20,
+      "maxLength": 20,
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-5][0-9]Z$"
+    },
+    "scope": {
+      "type": "object",
+      "required": ["status", "features", "requiredRestrictions"],
+      "properties": {
+        "status": { "type": "string", "minLength": 1 },
+        "features": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "requiredRestrictions": {
+          "type": "object",
+          "propertyNames": { "minLength": 1 }
+        },
+        "metadata": { "type": "object" }
+      }
+    },
+    "ownedCollections": {
+      "$ref": "#/$defs/scope",
+      "required": ["collectionSlots", "limits"],
+      "properties": {
+        "collectionSlots": { "$ref": "#/$defs/nonNegativeSafeInteger" },
+        "limits": {
+          "type": "object",
+          "propertyNames": { "minLength": 1 },
+          "required": ["items", "attachmentBytes"],
+          "properties": {
+            "items": { "$ref": "#/$defs/nonNegativeSafeInteger" },
+            "attachmentBytes": { "$ref": "#/$defs/nonNegativeSafeInteger" }
+          }
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "personalCapabilities": {
+      "$ref": "#/$defs/scope",
+      "unevaluatedProperties": false
+    },
+    "snapshot": {
+      "type": "object",
+      "required": [
+        "version", "instanceId", "customerKey", "revision", "issuedAt",
+        "expiresAt", "ownedCollections", "personalCapabilities"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "version": { "const": 1 },
+        "instanceId": { "$ref": "#/$defs/instanceId" },
+        "customerKey": { "$ref": "#/$defs/customerKey" },
+        "revision": { "$ref": "#/$defs/positiveSafeInteger" },
+        "issuedAt": { "$ref": "#/$defs/timestamp" },
+        "expiresAt": { "$ref": "#/$defs/timestamp" },
+        "ownedCollections": { "$ref": "#/$defs/ownedCollections" },
+        "personalCapabilities": { "$ref": "#/$defs/personalCapabilities" },
+        "metadata": { "type": "object" }
+      }
+    },
+    "scopeOutcome": {
+      "enum": ["enabled", "disabled", "unsupported"]
+    },
+    "acknowledgement": {
+      "type": "object",
+      "required": [
+        "version", "instanceId", "customerKey", "revision", "expiresAt",
+        "delivery", "application", "scopes"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "version": { "$ref": "#/$defs/positiveSafeInteger" },
+        "instanceId": { "$ref": "#/$defs/instanceId" },
+        "customerKey": { "$ref": "#/$defs/customerKey" },
+        "revision": { "$ref": "#/$defs/positiveSafeInteger" },
+        "expiresAt": { "$ref": "#/$defs/timestamp" },
+        "delivery": { "enum": ["recorded", "replay", "stale"] },
+        "application": { "enum": ["applied", "partiallyApplied"] },
+        "scopes": {
+          "type": "object",
+          "required": ["ownedCollections", "personalCapabilities"],
+          "additionalProperties": false,
+          "properties": {
+            "ownedCollections": { "$ref": "#/$defs/scopeOutcome" },
+            "personalCapabilities": { "$ref": "#/$defs/scopeOutcome" }
+          }
+        }
+      },
+      "if": {
+        "properties": {
+          "scopes": {
+            "anyOf": [
+              { "properties": { "ownedCollections": { "const": "unsupported" } } },
+              { "properties": { "personalCapabilities": { "const": "unsupported" } } }
+            ]
+          }
+        }
+      },
+      "then": { "properties": { "application": { "const": "partiallyApplied" } } },
+      "else": { "properties": { "application": { "const": "applied" } } }
+    },
+    "error": {
+      "type": "object",
+      "required": ["code"],
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "enum": [
+            "invalidSnapshot", "invalidCredential", "forbidden", "revisionConflict",
+            "unsupportedVersion", "unavailable"
+          ]
+        }
+      }
+    }
+  }
+}
