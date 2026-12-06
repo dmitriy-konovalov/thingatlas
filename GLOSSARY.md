@@ -20,6 +20,23 @@ The member responsible for a collection who can invite people and revoke their m
 **Collection isolation**:
 The rule that membership and access apply to one collection at a time. Permission in one collection does not give a user access to another collection's data or operations.
 
+## Hosted identity
+
+**Hosted cabinet**:
+The user-facing service where hosted users register and manage their subscription.
+
+**Hosted identity**:
+The stable identity of a person across the hosted cabinet and ThingAtlas, distinguished by the provider that issued it and the provider's permanent subject identifier. A user's email address can change without changing their identity.
+
+**Local profile**:
+ThingAtlas's record of a user on one instance. Its UUID identifies that record, while the hosted identity is shared across services.
+
+**Addressed invitation**:
+A one-time offer to join a specific collection in a specific role, addressed to a hosted identity or to the current verified email of the recipient.
+
+**Global session revocation**:
+The withdrawal of all existing hosted user sessions for one hosted identity, across browsers and devices.
+
 ## Hosted pilot
 
 **Collection subscription**:
