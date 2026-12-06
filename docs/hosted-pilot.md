@@ -4,6 +4,10 @@ Hosted mode is opt-in (`HBOX_CLOUD_ENABLED=true`). Run one ThingAtlas process
 against a PostgreSQL database and private persistent storage, behind an HTTPS
 reverse proxy. Self-hosted installations keep their existing configuration.
 
+For the hosted identity integration profile, see the
+[Hosted identity contract v1](hosted-identity-v1.md). The deployment described
+here uses the pilot's local sign-in and invitation flow.
+
 ## Deployment
 
 Example environment for the ThingAtlas process. Supply secrets through your

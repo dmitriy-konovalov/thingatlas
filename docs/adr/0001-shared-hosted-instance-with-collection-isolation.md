@@ -1,6 +1,7 @@
 # Run the hosted pilot on a shared instance with collection isolation
 
-Status: Accepted for the paid pilot
+Status: Accepted for the paid pilot. For the hosted MVP authentication
+decision, see [ADR 0006](0006-hosted-identity-profile.md).
 
 ThingAtlas already supports membership and roles per collection. The closed pilot will reuse that model on one application instance with shared PostgreSQL, private shared file storage, and an internal job queue. Hosting is an explicit mode in the same codebase; self-host remains the default and requires no subscription service.
 
