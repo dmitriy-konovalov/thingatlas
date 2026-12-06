@@ -167,6 +167,10 @@ database; successful delivery clears the raw token.
 
 ### Set activity
 
+This endpoint documents the legacy pilot. Hosted SaaS uses the
+[commercial snapshot contract](hosted-commercial-snapshot-v1.md) instead;
+the legacy route, credentials and stored activity cannot grant SaaS rights.
+
 `PUT /api/service/v1/collections/{collectionId}/activity`
 
 ```json

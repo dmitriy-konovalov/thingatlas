@@ -40,16 +40,16 @@ The withdrawal of all existing hosted user sessions for one hosted identity, acr
 ## Hosted pilot
 
 **Collection subscription**:
-A paid arrangement for ordinary use of one hosted collection by its members. A subscription does not grant membership.
+In the legacy pilot, a paid arrangement for ordinary use of one hosted collection by its members. Hosted SaaS uses the owner's subscription instead.
 
 **Payer**:
 The person responsible for payment for a collection subscription. In the pilot, the payer is the collection owner.
 
 **Subscription activity**:
-Whether a hosted collection's subscription is currently active or inactive. A paused or ended subscription is inactive; inactivity does not end membership or close the collection.
+In the legacy pilot, whether a hosted collection's subscription is active or inactive. Inactivity does not end membership or close the collection.
 
 **Confirmed subscription activity**:
-The last subscription activity that ThingAtlas has accepted for a hosted collection. A change requested by an operator is pending until ThingAtlas confirms it.
+The last subscription activity accepted by ThingAtlas in the legacy pilot. It does not confer rights in hosted SaaS.
 
 **Collection closure**:
 A confirmed process that ends ordinary use of a hosted collection, gives its owner an opportunity to export it, and ends in deletion unless cancelled before the export window expires. Subscription inactivity alone does not start closure.
@@ -69,4 +69,32 @@ The technical limit on stored attachment bytes for one hosted collection. Reachi
 _See also_: [ADR 0005](docs/adr/0005-per-collection-attachment-ceiling.md).
 
 **Corresponding Source offer**:
-The free, public link from a hosted deployment to the source of the exact build it is running, including hosted integration code and build and installation material. Its availability does not depend on collection subscription activity.
+The free, public link from a hosted deployment to the source of the exact build it is running, including hosted integration code and build and installation material. Its availability does not depend on commercial rights.
+
+## SaaS commercial rights
+
+**Hosted SaaS**:
+The hosted ThingAtlas offering that uses a shared hosted identity and an owner subscription. It replaces the legacy pilot model of subscriptions for individual collections.
+
+**Customer**:
+A registered hosted user for whom the commercial service determines rights, identified by the same stable hosted identity across services.
+
+**Owner subscription**:
+The customer's single current subscription for ordinary use of their own hosted collections, subject to available places and shared owner limits. Membership in someone else's collection uses that collection owner's terms.
+
+**Commercial snapshot**:
+The full, time-limited statement of one customer's owned-collection terms and personal capabilities on one hosted instance.
+
+**Confirmed commercial snapshot**:
+The latest commercial snapshot recorded by ThingAtlas, with the result of applying each scope. A confirmed snapshot may be partial or expired.
+
+**Collection place**:
+One unit of an owner's allowance for a prepared or retained collection. Pausing or closing a collection without deleting it does not free the place.
+
+**Ordinary access**:
+Use of a hosted collection for work such as inventory, search and invitations. It is distinct from the owner's basic export and revocation rights.
+
+**Personal capability**:
+A right of the acting user, separate from the terms of a collection they use. It does not grant collection membership or extend a role.
+
+_See also_: [ADR 0007](docs/adr/0007-owner-commercial-snapshots.md).

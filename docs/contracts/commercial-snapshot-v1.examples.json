@@ -1,0 +1,101 @@
+[
+  {
+    "description": "Grant ordinary collection use and MCP; ignore an unknown optional feature.",
+    "receivedAt": "2026-12-06T12:00:05Z",
+    "request": {
+      "version": 1,
+      "instanceId": "c303d421-421b-4c4a-964a-586ffb0ddb9a",
+      "customerKey": {
+        "iss": "https://identity.example.test",
+        "sub": "example-user-001"
+      },
+      "revision": 42,
+      "issuedAt": "2026-12-06T12:00:00Z",
+      "expiresAt": "2026-12-06T13:00:00Z",
+      "ownedCollections": {
+        "status": "enabled",
+        "features": [],
+        "requiredRestrictions": {},
+        "collectionSlots": 3,
+        "limits": {
+          "items": 5000,
+          "attachmentBytes": 3221225472
+        }
+      },
+      "personalCapabilities": {
+        "status": "enabled",
+        "features": ["mcp", "example-optional-channel"],
+        "requiredRestrictions": {}
+      }
+    },
+    "response": {
+      "status": 200,
+      "body": {
+        "version": 1,
+        "instanceId": "c303d421-421b-4c4a-964a-586ffb0ddb9a",
+        "customerKey": {
+          "iss": "https://identity.example.test",
+          "sub": "example-user-001"
+        },
+        "revision": 42,
+        "expiresAt": "2026-12-06T13:00:00Z",
+        "delivery": "recorded",
+        "application": "applied",
+        "scopes": {
+          "ownedCollections": "enabled",
+          "personalCapabilities": "enabled"
+        }
+      }
+    }
+  },
+  {
+    "description": "Close the owned scope on an unknown mandatory limit; apply the personal scope.",
+    "receivedAt": "2026-12-06T12:04:05Z",
+    "request": {
+      "version": 1,
+      "instanceId": "c303d421-421b-4c4a-964a-586ffb0ddb9a",
+      "customerKey": {
+        "iss": "https://identity.example.test",
+        "sub": "example-user-001"
+      },
+      "revision": 43,
+      "issuedAt": "2026-12-06T12:04:00Z",
+      "expiresAt": "2026-12-06T12:30:00Z",
+      "ownedCollections": {
+        "status": "enabled",
+        "features": [],
+        "requiredRestrictions": {},
+        "collectionSlots": 1,
+        "limits": {
+          "items": 1000,
+          "attachmentBytes": 1073741824,
+          "exampleLabels": 20
+        }
+      },
+      "personalCapabilities": {
+        "status": "enabled",
+        "features": ["mcp"],
+        "requiredRestrictions": {}
+      }
+    },
+    "response": {
+      "status": 200,
+      "body": {
+        "version": 1,
+        "instanceId": "c303d421-421b-4c4a-964a-586ffb0ddb9a",
+        "customerKey": {
+          "iss": "https://identity.example.test",
+          "sub": "example-user-001"
+        },
+        "revision": 43,
+        "expiresAt": "2026-12-06T12:30:00Z",
+        "delivery": "recorded",
+        "application": "partiallyApplied",
+        "scopes": {
+          "ownedCollections": "unsupported",
+          "personalCapabilities": "enabled"
+        }
+      }
+    }
+  }
+]

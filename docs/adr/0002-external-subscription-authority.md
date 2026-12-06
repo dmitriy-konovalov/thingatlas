@@ -2,6 +2,10 @@
 
 Status: Accepted for the paid pilot
 
+For SaaS, [ADR 0007](0007-owner-commercial-snapshots.md) supersedes the
+per-collection, non-expiring activity interface. The external commercial
+authority and local enforcement boundary remains.
+
 The commercial site, subscription portal, payments, and operator tooling live in separate repositories and deployments from ThingAtlas. The external tooling owns billing and decides whether a collection's subscription is active. ThingAtlas owns users, collections, membership, and enforcement; it does not interpret payment dates, amounts, or reasons for a change.
 
 The boundary is an authenticated, documented HTTPS service interface. The external tooling can prepare a collection idempotently, with the prospective owner confirming a one-time invitation in ThingAtlas, and push subscription activity by collection UUID with a monotonically increasing revision. ThingAtlas acknowledges the update only after persisting it. Exact retries are safe, stale revisions do not change state, and conflicting updates at the same revision are rejected. Service credentials are distinct from user credentials and scoped to those operations on the target instance.
