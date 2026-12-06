@@ -1,4 +1,5 @@
 import { BaseAPI, route } from "../base";
+import { clearMembershipRemovalIdempotencyKey, membershipRemovalIdempotencyKey } from "../idempotency";
 import type {
   CurrenciesCurrency,
   Group,
@@ -8,6 +9,12 @@ import type {
   GroupUpdate,
   UserSummary,
 } from "../types/data-contracts";
+
+const TERMINAL_MEMBER_REMOVAL_STATUSES = new Set([400, 404, 409]);
+
+function isTerminalMemberRemoval(status: number): boolean {
+  return (status >= 200 && status < 300) || TERMINAL_MEMBER_REMOVAL_STATUSES.has(status);
+}
 
 export class GroupApi extends BaseAPI {
   /**
@@ -75,17 +82,37 @@ export class GroupApi extends BaseAPI {
 
   /**
    * Remove a user from the current (or specified) group.
+   *
+   * The request carries an idempotency key scoped to the collection and member
+   * so an uncertain failure (network error, timeout, throttling, auth, or 5xx)
+   * can be retried safely, even after a reload. A terminal answer (successful
+   * dispatch, or an ordinary application rejection) clears the key.
+   * Self-hosted servers ignore the header, so this stays optional there.
    */
-  removeMember(userId: string, groupId?: string) {
-    const headers = groupId
-      ? {
-          "X-Tenant": groupId,
-        }
-      : undefined;
-    return this.http.delete<void>({
+  async removeMember(userId: string, groupId?: string) {
+    const tenantId = groupId?.trim() || "";
+    const idempotencyKey = membershipRemovalIdempotencyKey(tenantId, userId);
+    const headers: Record<string, string> = {
+      "Idempotency-Key": idempotencyKey,
+    };
+
+    if (tenantId) {
+      headers["X-Tenant"] = tenantId;
+    }
+
+    const response = await this.http.delete<void>({
       url: route(`/groups/members/${userId}`),
       headers,
     });
+
+    // 400/404/409 and any 2xx are terminal: the server applied the removal or
+    // knows it cannot. Auth failures, timeouts, throttling, and 5xx may follow
+    // an earlier ambiguous attempt, so they keep the key for a safe retry.
+    if (isTerminalMemberRemoval(response.status)) {
+      clearMembershipRemovalIdempotencyKey(tenantId, userId, idempotencyKey);
+    }
+
+    return response;
   }
 
   /**

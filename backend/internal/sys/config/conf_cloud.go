@@ -19,9 +19,11 @@ import (
 // identifies the exact revision that was built and deployed. The optional
 // {version} placeholder is replaced with the build version.
 type CloudConfig struct {
-	Enabled                bool   `yaml:"enabled"                  conf:"default:false"`
-	ServiceToken           string `yaml:"service_token"            conf:"mask"`
-	CorrespondingSourceURL string `yaml:"corresponding_source_url"`
+	Enabled                    bool   `yaml:"enabled"                      conf:"default:false"`
+	ServiceToken               string `yaml:"service_token"                conf:"mask"`
+	CorrespondingSourceURL     string `yaml:"corresponding_source_url"`
+	RevocationJournalURL       string `yaml:"revocation_journal_url"       conf:"mask"`
+	RevocationWriterGeneration int64  `yaml:"revocation_writer_generation"`
 }
 
 const (
@@ -47,6 +49,9 @@ func (c CloudConfig) MarshalJSON() ([]byte, error) {
 	a := alias(c)
 	if a.ServiceToken != "" {
 		a.ServiceToken = redactedValue
+	}
+	if a.RevocationJournalURL != "" {
+		a.RevocationJournalURL = redactedValue
 	}
 	return json.Marshal(a)
 }
@@ -132,6 +137,17 @@ func (c *Config) ValidateCloud() error {
 	if err := validateCloudCorrespondingSource(c.Cloud.CorrespondingSourceURL); err != nil {
 		return err
 	}
+	journalURL, err := url.Parse(c.Cloud.RevocationJournalURL)
+	if err != nil || (journalURL.Scheme != "postgres" && journalURL.Scheme != "postgresql") ||
+		journalURL.Hostname() == "" || journalURL.Path == "" || journalURL.Path == "/" {
+		return errors.New("cloud mode: cloud.revocation_journal_url must name a separate PostgreSQL database")
+	}
+	if samePostgresEndpoint(journalURL, c.Database) {
+		return errors.New("cloud mode: cloud.revocation_journal_url must not share the working database host and port")
+	}
+	if c.Cloud.RevocationWriterGeneration <= 0 {
+		return errors.New("cloud mode: cloud.revocation_writer_generation must be positive")
+	}
 
 	return nil
 }
@@ -173,6 +189,25 @@ func validateCloudCorrespondingSource(raw string) error {
 	}
 
 	return nil
+}
+
+// samePostgresEndpoint catches the common mistake of giving the journal a
+// different database name on the working server. DNS aliases and separate
+// clusters on one host still require operator care; docs/hosted-pilot.md asks
+// for an independent failure domain.
+func samePostgresEndpoint(journal *url.URL, working Database) bool {
+	host := strings.Trim(working.Host, "[]")
+	if host == "" || !strings.EqualFold(host, journal.Hostname()) {
+		return false
+	}
+	port, journalPort := working.Port, journal.Port()
+	if port == "" {
+		port = "5432"
+	}
+	if journalPort == "" {
+		journalPort = "5432"
+	}
+	return port == journalPort
 }
 
 func validateCloudStorage(storage Storage) error {

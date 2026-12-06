@@ -8,6 +8,7 @@ source "$STAND_DIR/app.sh"
 mkdir -p "$STAND_DIR/.runtime"
 "$STAND_DIR/certs.sh"
 
+next_writer_generation
 compose up -d --wait --wait-timeout 240
 wait_for_https
 

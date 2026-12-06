@@ -13,6 +13,8 @@ deployment's secret manager and replace the example hosts and addresses.
 HBOX_CLOUD_ENABLED=true
 HBOX_CLOUD_SERVICE_TOKEN=<unique random token for this instance>
 HBOX_CLOUD_CORRESPONDING_SOURCE_URL=https://github.com/dmitriy-konovalov/thingatlas/tree/{commit}
+HBOX_CLOUD_REVOCATION_JOURNAL_URL=postgresql://revocation:<journal password>@revocation-postgres:5432/thingatlas_revocation?sslmode=require
+HBOX_CLOUD_REVOCATION_WRITER_GENERATION=1
 HBOX_OPTIONS_HOSTNAME=https://inventory.example.com
 HBOX_OPTIONS_TRUST_PROXY=true
 HBOX_OPTIONS_ALLOW_LOCAL_LOGIN=true
@@ -37,6 +39,9 @@ HBOX_MAILER_FROM=invites@example.com
 - Mount `/var/lib/thingatlas` on a private writable volume. A supported private
   object-storage bucket also works. Do not expose the volume or bucket through
   the proxy. The application authorizes attachment and export downloads.
+- Give the membership revocation journal its own PostgreSQL database in a
+  separate failure domain. See [Membership revocation journal](#membership-revocation-journal)
+  for startup and recovery.
 - Publish only the HTTPS proxy. Restrict the upstream listener so only the
   proxy can reach it; overwrite client-supplied `X-Forwarded-*` and `X-Real-IP`
   headers with proxy-generated values. Set `X-Forwarded-Proto: https` on HTTPS
@@ -118,6 +123,37 @@ uses only the public toolchain and pinned dependencies; it needs no ThingAtlas
 commercial service. The landing page, subscription portal, billing, and
 operator tooling are separate deployments. This archive does not determine
 whether they are separate works or what their licensing status is.
+
+## Membership revocation journal
+
+Hosted membership removal is recorded in a separate PostgreSQL journal before
+the working database changes. The journal is the durable authority for
+revocations: after a working-database restore, startup replays the journal and
+re-applies every removal the older copy is missing. While serving collection
+data the application holds the journal fence, so a writer whose generation has
+been superseded can no longer authorize access.
+
+`HBOX_CLOUD_REVOCATION_JOURNAL_URL` names a database on a separate PostgreSQL
+instance with independent storage, credentials and backups. The application
+creates its own versioned journal tables and refuses a database with the
+working `user_groups` table or with the working database's host and port. Keep
+`fsync` enabled; journal writes use synchronous commits.
+
+Stop or isolate the old application before a restart or switch. Set
+`HBOX_CLOUD_REVOCATION_WRITER_GENERATION` to a strictly higher positive integer
+on every start, including after a crash. Generation `1` is suitable for a new
+journal. The journal refuses a reused generation and fences an older live
+process once the new generation is claimed.
+
+Restore the working database and files in isolation and keep the journal
+current. If the journal itself needs recovery, keep the instance closed until
+the complete committed journal tail and the last issued generation have been
+verified. Replaying an older journal cannot recover missing revocations.
+If journal verification is unavailable, the affected collection returns `503`;
+if no collection can be independently verified, all collection access is closed.
+A committed revocation whose local apply failed is retried on the next access to
+that collection, so recovery does not require a restart. See
+[the membership revocation ADR](adr/0006-durable-membership-revocations.md).
 
 ## Service API
 
@@ -276,6 +312,40 @@ active closure remains; a removed membership is not restored, a second active
 collection is unaffected, and non-revoked invitations keep their original
 expiry.
 
+### Remove a member
+
+`DELETE /api/v1/groups/members/{userId}` removes a member from the current
+collection. In hosted mode the request must carry an `Idempotency-Key` header
+whose value is a UUID:
+
+```http
+DELETE /api/v1/groups/members/6e0e9d54-4d1a-4e8f-9b2d-7a0a6f4f5b21 HTTP/1.1
+Authorization: Bearer <session token>
+X-Tenant: <collection UUID>
+Idempotency-Key: 3f2a6c1e-8b7d-4f0a-9c3e-2d1b5a6f7e80
+```
+
+The key identifies one removal request. The application records it in the
+revocation journal before applying the removal to the working database, so a
+retry after an uncertain failure resolves to the original outcome instead of
+removing a different membership or reporting a misleading error.
+
+- Reuse the same key with the same collection and member whenever the outcome
+  is uncertain: `503 Service Unavailable`, a timeout, a connection reset, or
+  another network error. A repeat of a request that already committed returns
+  `204 No Content` like the original success.
+- The same key with a different member or collection returns `409 Conflict`.
+  An exact retry also returns `409 Conflict` when a new membership was granted
+  after the original operation; the old key must not claim success over the new
+  grant. Start a new removal with a fresh UUID in either case.
+- A definitive answer ends the operation: `2xx`, `400 Bad Request`, `404 Not
+  Found`, or `409 Conflict`. Keep the key on `401`, `403`, `408`, `425`, `429`,
+  `5xx`, a timeout, a reset, or another network error because the earlier
+  request may have committed. The web client stores the key locally so a reload
+  during an uncertain failure retries the same request.
+- A missing or non-UUID key is an invalid request (`400 Bad Request`).
+  Self-hosted installations do not require the header and ignore it.
+
 ## Verification
 
 `cd backend && go test ./app/api -run TestCloudProvisioningThroughHTTP -count=1`
@@ -292,6 +362,12 @@ and membership and invitation state after reactivation.
 checks the operator closure procedure, idempotent close and cancel requests,
 blocked ordinary and attachment access while the subscription stays active,
 the owner's bounded export window, and refusal after the deadline.
+
+Set `TEST_POSTGRES_URL` to a disposable PostgreSQL instance with permission to
+create test databases, then run
+`cd backend && go test ./app/api -run '^TestCloudMembershipRevocation' -count=1`.
+This checks retries, restart after interrupted apply, writer fencing, file and
+event access, and scoped and journal-wide failure.
 
 For a deployment smoke test, use the same operations through its public HTTPS
 endpoint, read the actual SMTP invitation, confirm through the app, and verify

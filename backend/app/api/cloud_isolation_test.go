@@ -213,6 +213,11 @@ func TestCloudInventoryFollowsSelectedCollection(t *testing.T) {
 
 func TestCloudAttachmentDownloadsFollowCurrentAccess(t *testing.T) {
 	f := newCloudIsolationFixture(t)
+	testCloudAttachmentDownloadsFollowCurrentAccess(t, f)
+}
+
+func testCloudAttachmentDownloadsFollowCurrentAccess(t *testing.T, f *cloudIsolationFixture) {
+	t.Helper()
 	file := image.NewRGBA(image.Rect(0, 0, 8, 8))
 	file.Set(2, 2, color.RGBA{R: 255, A: 255})
 	var original bytes.Buffer
@@ -303,7 +308,8 @@ func TestCloudAttachmentDownloadsFollowCurrentAccess(t *testing.T) {
 	f.activity(f.first, 3, true)
 	assertDownload(firstPath, f.first)
 
-	f.request("DELETE", "/api/v1/groups/members/"+f.sharedID.String(), f.otherOwner, f.second, "", http.StatusNoContent)
+	response := f.revoke(uuid.New(), f.sharedID)
+	require.Equal(t, http.StatusNoContent, response.Code, response.Body.String())
 	f.request("GET", secondPath+fileQuery, "", f.second, "", http.StatusForbidden)
 	f.request("GET", secondThumb+fileQuery, "", f.second, "", http.StatusForbidden)
 	assertDownload(firstPath, f.first)

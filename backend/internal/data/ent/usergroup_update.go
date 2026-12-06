@@ -72,6 +72,26 @@ func (_u *UserGroupUpdate) SetNillableRole(v *usergroup.Role) *UserGroupUpdate {
 	return _u
 }
 
+// SetMembershipID sets the "membership_id" field.
+func (_u *UserGroupUpdate) SetMembershipID(v uuid.UUID) *UserGroupUpdate {
+	_u.mutation.SetMembershipID(v)
+	return _u
+}
+
+// SetNillableMembershipID sets the "membership_id" field if the given value is not nil.
+func (_u *UserGroupUpdate) SetNillableMembershipID(v *uuid.UUID) *UserGroupUpdate {
+	if v != nil {
+		_u.SetMembershipID(*v)
+	}
+	return _u
+}
+
+// ClearMembershipID clears the value of the "membership_id" field.
+func (_u *UserGroupUpdate) ClearMembershipID() *UserGroupUpdate {
+	_u.mutation.ClearMembershipID()
+	return _u
+}
+
 // SetUser sets the "user" edge to the User entity.
 func (_u *UserGroupUpdate) SetUser(v *User) *UserGroupUpdate {
 	return _u.SetUserID(v.ID)
@@ -156,6 +176,12 @@ func (_u *UserGroupUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if value, ok := _u.mutation.Role(); ok {
 		_spec.SetField(usergroup.FieldRole, field.TypeEnum, value)
+	}
+	if value, ok := _u.mutation.MembershipID(); ok {
+		_spec.SetField(usergroup.FieldMembershipID, field.TypeUUID, value)
+	}
+	if _u.mutation.MembershipIDCleared() {
+		_spec.ClearField(usergroup.FieldMembershipID, field.TypeUUID)
 	}
 	if _u.mutation.UserCleared() {
 		edge := &sqlgraph.EdgeSpec{
@@ -277,6 +303,26 @@ func (_u *UserGroupUpdateOne) SetNillableRole(v *usergroup.Role) *UserGroupUpdat
 	return _u
 }
 
+// SetMembershipID sets the "membership_id" field.
+func (_u *UserGroupUpdateOne) SetMembershipID(v uuid.UUID) *UserGroupUpdateOne {
+	_u.mutation.SetMembershipID(v)
+	return _u
+}
+
+// SetNillableMembershipID sets the "membership_id" field if the given value is not nil.
+func (_u *UserGroupUpdateOne) SetNillableMembershipID(v *uuid.UUID) *UserGroupUpdateOne {
+	if v != nil {
+		_u.SetMembershipID(*v)
+	}
+	return _u
+}
+
+// ClearMembershipID clears the value of the "membership_id" field.
+func (_u *UserGroupUpdateOne) ClearMembershipID() *UserGroupUpdateOne {
+	_u.mutation.ClearMembershipID()
+	return _u
+}
+
 // SetUser sets the "user" edge to the User entity.
 func (_u *UserGroupUpdateOne) SetUser(v *User) *UserGroupUpdateOne {
 	return _u.SetUserID(v.ID)
@@ -393,6 +439,12 @@ func (_u *UserGroupUpdateOne) sqlSave(ctx context.Context) (_node *UserGroup, er
 	}
 	if value, ok := _u.mutation.Role(); ok {
 		_spec.SetField(usergroup.FieldRole, field.TypeEnum, value)
+	}
+	if value, ok := _u.mutation.MembershipID(); ok {
+		_spec.SetField(usergroup.FieldMembershipID, field.TypeUUID, value)
+	}
+	if _u.mutation.MembershipIDCleared() {
+		_spec.ClearField(usergroup.FieldMembershipID, field.TypeUUID)
 	}
 	if _u.mutation.UserCleared() {
 		edge := &sqlgraph.EdgeSpec{

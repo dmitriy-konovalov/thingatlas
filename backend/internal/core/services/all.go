@@ -123,7 +123,7 @@ func New(repos *repo.AllRepos, opts ...OptionsFunc) *AllServices {
 
 	return &AllServices{
 		User:  &UserService{repos: repos, mailer: options.mailer},
-		Group: &GroupService{repos},
+		Group: &GroupService{repos: repos},
 		Entities: &EntityService{
 			repo:                 repos,
 			autoIncrementAssetID: options.autoIncrementAssetID,

@@ -16,8 +16,10 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/core/services"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/authroles"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/config"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/validate"
+	"github.com/sysadminsmedia/homebox/backend/internal/web/mid"
 	"github.com/sysadminsmedia/homebox/backend/pkgs/hasher"
 	"github.com/sysadminsmedia/homebox/backend/pkgs/set"
 
@@ -395,6 +397,40 @@ func (a *app) mwTenant(next errchain.Handler) errchain.Handler {
 		span.SetAttributes(attribute.String("tenant.outcome", "ok"))
 		r = r.WithContext(services.SetTenantCtx(spanCtx, tenantID))
 		return next.ServeHTTP(w, r)
+	})
+}
+
+func (a *app) mwVerifiedCollection(next errchain.Handler) errchain.Handler {
+	if !a.services.Group.HasMembershipJournal() {
+		return next
+	}
+	return errchain.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
+		auth := services.NewContext(r.Context())
+		return a.services.Group.ReadVerifiedCollection(auth, auth.GID, func() error {
+			// The tenant was selected from the session lookup, which can race
+			// with a revocation. Recheck membership under the issuance fence.
+			member, err := a.repos.Groups.IsMember(auth, auth.GID, auth.UID)
+			if err != nil {
+				return err
+			}
+			if !member {
+				return validate.NewRequestError(errors.New("user does not have access to the requested tenant"), http.StatusForbidden)
+			}
+			return mid.FlushCollectionResponse(w, next.ServeHTTP(w, r))
+		})
+	})
+}
+
+func (a *app) mwVerifiedAccountCollections(next errchain.Handler) errchain.Handler {
+	if !a.services.Group.HasMembershipJournal() {
+		return next
+	}
+	return errchain.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
+		auth := services.NewContext(r.Context())
+		return a.services.Group.ReadVerifiedMemberships(auth, *auth.User, func(user repo.UserOut) error {
+			r = r.WithContext(services.SetUserCtx(auth, &user, services.UseTokenCtx(auth)))
+			return mid.FlushCollectionResponse(w, next.ServeHTTP(w, r))
+		})
 	})
 }
 

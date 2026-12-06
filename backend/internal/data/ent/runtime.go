@@ -23,6 +23,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/tag"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/templatefield"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/user"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/usergroup"
 )
 
 // The init function reads all schema descriptors with runtime code
@@ -847,4 +848,8 @@ func init() {
 	user.DefaultID = userDescID.Default.(func() uuid.UUID)
 	usergroupFields := schema.UserGroup{}.Fields()
 	_ = usergroupFields
+	// usergroupDescMembershipID is the schema descriptor for membership_id field.
+	usergroupDescMembershipID := usergroupFields[3].Descriptor()
+	// usergroup.DefaultMembershipID holds the default value on creation for the membership_id field.
+	usergroup.DefaultMembershipID = usergroupDescMembershipID.Default.(func() uuid.UUID)
 }

@@ -30,6 +30,14 @@ func (UserGroup) Fields() []ent.Field {
 		field.Enum("role").
 			Values("user", "owner").
 			Default("user"),
+		// membership_id identifies one membership incarnation. New memberships
+		// get a fresh UUID so replaying a revocation cannot delete a later
+		// reinvite. Rows created before this field keep NULL.
+		field.UUID("membership_id", uuid.UUID{}).
+			Optional().
+			Nillable().
+			StructTag(`json:"-"`).
+			Default(uuid.New),
 	}
 }
 

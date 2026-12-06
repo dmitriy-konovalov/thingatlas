@@ -119,15 +119,32 @@ func TestValidateCloudRequiresSourceOffer(t *testing.T) {
 	assert.Contains(t, err.Error(), "corresponding_source_url")
 }
 
+func TestValidateCloudRequiresIndependentRevocationJournal(t *testing.T) {
+	c := cloudConfigForValidation()
+	require.NoError(t, c.ValidateCloud())
+	c.Cloud.RevocationWriterGeneration = 0
+	require.ErrorContains(t, c.ValidateCloud(), "revocation_writer_generation")
+	c.Cloud.RevocationJournalURL = ""
+	require.ErrorContains(t, c.ValidateCloud(), "revocation_journal_url")
+
+	c = cloudConfigForValidation()
+	c.Cloud.RevocationJournalURL = "postgresql://revocation:secret@working.example.test:5432/revocations"
+	require.ErrorContains(t, c.ValidateCloud(), "must not share")
+}
+
 func cloudConfigForValidation() *Config {
 	return &Config{
 		Cloud: CloudConfig{
-			Enabled:                true,
-			ServiceToken:           "cloud-test-operator-token-0123456789abcdef",
-			CorrespondingSourceURL: "https://source.example.test/thingatlas/tree/{commit}",
+			Enabled:                    true,
+			ServiceToken:               "cloud-test-operator-token-0123456789abcdef",
+			CorrespondingSourceURL:     "https://source.example.test/thingatlas/tree/{commit}",
+			RevocationJournalURL:       "postgresql://journal.example.test/revocations",
+			RevocationWriterGeneration: 1,
 		},
 		Database: Database{
 			Driver:           DriverPostgres,
+			Host:             "working.example.test",
+			Port:             "5432",
 			PubSubConnString: "mem://{{ .Topic }}",
 		},
 		Storage: Storage{ConnString: "file:///var/lib/thingatlas"},

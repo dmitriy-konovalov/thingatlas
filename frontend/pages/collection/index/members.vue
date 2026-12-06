@@ -18,6 +18,12 @@
   const api = useUserApi();
   const auth = useAuthContext();
   const confirm = useConfirm();
+  const { selectedId } = useCollections();
+  const viewPreferences = useViewPreferences();
+
+  // Match the tenant that useUserApi() sends in X-Tenant so the idempotency
+  // key is scoped to the collection the request actually targets.
+  const collectionId = computed(() => selectedId.value ?? viewPreferences.value.collectionId ?? undefined);
 
   const loading = ref(true);
   const members = ref<UserSummary[]>([]);
@@ -68,7 +74,7 @@
     removing.value = { ...removing.value, [user.id]: true };
 
     try {
-      const res = await api.group.removeMember(user.id);
+      const res = await api.group.removeMember(user.id, collectionId.value);
       if (res.error) {
         const msg = t("errors.api_failure") + String(res.error);
         toast.error(msg);

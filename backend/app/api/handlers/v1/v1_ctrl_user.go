@@ -13,6 +13,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/core/services/reporting/eventbus"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/validate"
+	"github.com/sysadminsmedia/homebox/backend/internal/web/mid"
 	"go.opentelemetry.io/otel/attribute"
 )
 
@@ -139,7 +140,13 @@ func (ctrl *V1Controller) HandleUserSelfUpdate() errchain.HandlerFunc {
 		}
 		span.SetAttributes(attribute.String("update.outcome", "success"))
 
-		return server.JSON(w, http.StatusOK, Wrap(newData))
+		return ctrl.svc.Group.ReadVerifiedMemberships(spanCtx, newData, func(user repo.UserOut) error {
+			err := server.JSON(w, http.StatusOK, Wrap(user))
+			if ctrl.svc.Group.HasMembershipJournal() {
+				return mid.FlushCollectionResponse(w, err)
+			}
+			return err
+		})
 	}
 }
 

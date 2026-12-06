@@ -16,7 +16,8 @@ import (
 var ErrNotGroupOwner = errors.New("only the owner of this collection can perform this action")
 
 type GroupService struct {
-	repos *repo.AllRepos
+	repos       *repo.AllRepos
+	revocations *membershipRevocations
 }
 
 // requireOwner asserts the acting user owns the collection identified by
