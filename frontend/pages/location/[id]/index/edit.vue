@@ -30,9 +30,10 @@
   import DropZone from "~/components/global/DropZone.vue";
   import EntitySelector from "~/components/Entity/Selector.vue";
   import { useEntityTypeStore } from "~/stores/entityTypes";
-  import { commercialErrorMessageKey } from "~/lib/api/growth-errors";
+  import { useCommercialErrorToast } from "~/composables/use-commercial-error";
 
   const { t } = useI18n();
+  const showCommercialError = useCommercialErrorToast();
 
   const { openDialog, closeDialog } = useDialog();
 
@@ -110,8 +111,7 @@
     saving.value = false;
 
     if (error) {
-      const messageKey = commercialErrorMessageKey(status, data);
-      toast.error(messageKey ? t(messageKey) : t("locations.toast.failed_update_location"));
+      showCommercialError(status, data, "locations.toast.failed_update_location");
       return;
     }
 
@@ -214,14 +214,15 @@
     const { data, error, status } = await api.items.attachments.add(locationId.value, files[0], files[0].name, type);
 
     if (error) {
-      const messageKey = commercialErrorMessageKey(status, data);
-      if (messageKey) {
-        toast.error(t(messageKey));
-      } else if (status === 507) {
-        toast.error(t("items.toast.attachment_storage_full"));
-      } else {
-        toast.error(status === 413 ? t("items.toast.attachment_too_large") : t("items.toast.failed_upload_attachment"));
-      }
+      showCommercialError(
+        status,
+        data,
+        status === 507
+          ? "items.toast.attachment_storage_full"
+          : status === 413
+            ? "items.toast.attachment_too_large"
+            : "items.toast.failed_upload_attachment"
+      );
       return;
     }
 

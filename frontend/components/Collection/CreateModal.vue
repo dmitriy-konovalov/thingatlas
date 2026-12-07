@@ -33,9 +33,10 @@
   import { Button, ButtonGroup } from "~/components/ui/button";
   import { useUserApi } from "~/composables/use-api";
   import { useCollections } from "~/composables/use-collections";
-  import { commercialErrorMessageKey } from "~/lib/api/growth-errors";
+  import { useCommercialErrorToast } from "~/composables/use-commercial-error";
 
   const { t } = useI18n();
+  const showCommercialError = useCommercialErrorToast();
 
   const { activeDialog, closeDialog, registerOpenDialogCallback } = useDialog();
 
@@ -88,8 +89,7 @@
 
     if (error) {
       loading.value = false;
-      const messageKey = commercialErrorMessageKey(status, data);
-      toast.error(messageKey ? t(messageKey) : t("components.collection.create_modal.toast.create_failed"));
+      showCommercialError(status, data, "components.collection.create_modal.toast.create_failed");
       return;
     }
 

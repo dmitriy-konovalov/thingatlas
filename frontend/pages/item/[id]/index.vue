@@ -46,9 +46,10 @@
   import DetailsSection from "~/components/global/DetailsSection/DetailsSection.vue";
   import ItemAttachmentsList from "~/components/Item/AttachmentsList.vue";
   import ItemViewSelectable from "~/components/Item/View/Selectable.vue";
-  import { commercialErrorMessageKey } from "~/lib/api/growth-errors";
+  import { useCommercialErrorToast } from "~/composables/use-commercial-error";
 
   const { t } = useI18n();
+  const showCommercialError = useCommercialErrorToast();
 
   const { openDialog, closeDialog } = useDialog();
 
@@ -539,8 +540,7 @@
     const { error, data, status } = await api.items.duplicate(itemId.value, duplicateSettings);
 
     if (error) {
-      const messageKey = commercialErrorMessageKey(status, data);
-      toast.error(messageKey ? t(messageKey) : t("items.toast.failed_duplicate_item"));
+      showCommercialError(status, data, "items.toast.failed_duplicate_item");
       return;
     }
 

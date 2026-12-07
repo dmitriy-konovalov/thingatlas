@@ -266,9 +266,11 @@
   } from "~/components/Form/photo-uploader";
   import { useEntityTypeStore } from "~~/stores/entityTypes";
   import EntitySelector from "~/components/Entity/Selector.vue";
-  import { commercialErrorMessageKey, uploadPhotosUntilCommercialLimit } from "~/lib/api/growth-errors";
+  import { uploadPhotosUntilCommercialLimit } from "~/lib/api/growth-errors";
+  import { useCommercialErrorToast } from "~/composables/use-commercial-error";
 
   const { t } = useI18n();
+  const showCommercialError = useCommercialErrorToast();
   const { openDialog, closeDialog, registerOpenDialogCallback } = useDialog();
 
   useDialogHotkey(DialogID.CreateEntity, { code: "Digit1", shift: true }, () => ({
@@ -665,7 +667,7 @@
     // limit. Retry only the photos that were not uploaded.
     if (pendingPhotoItemId.value) {
       const createdId = pendingPhotoItemId.value;
-      const messageKey = await uploadCreatedItemPhotos(createdId);
+      const messageKey = await uploadPendingPhotos(createdId);
       if (messageKey) {
         loading.value = false;
         return;
@@ -730,14 +732,9 @@
 
     if (error) {
       loading.value = false;
-      const messageKey = commercialErrorMessageKey(status, data);
-      toast.error(
-        messageKey
-          ? t(messageKey)
-          : t("components.entity.create_modal.toast.create_failed", {
-              type: t(selectedEntityType.value ? selectedEntityType.value.name : "global.entity"),
-            })
-      );
+      showCommercialError(status, data, "components.entity.create_modal.toast.create_failed", {
+        type: t(selectedEntityType.value ? selectedEntityType.value.name : "global.entity"),
+      });
       return;
     }
 
@@ -748,7 +745,7 @@
     );
 
     if (form.photos.length > 0) {
-      const messageKey = await uploadCreatedItemPhotos(data.id);
+      const messageKey = await uploadPendingPhotos(data.id);
       if (messageKey) {
         // Keep the dialog and the unsent photos; the next submit retries them.
         loading.value = false;
@@ -759,10 +756,10 @@
     await finishCreate(data.id, !!selectedEntityType.value?.isLocation, close);
   }
 
-  // Uploads the photos still in the form to an existing item. Returns the
-  // translation key when the owner's commercial limit stopped the uploads, so
-  // the caller can keep the form open for a retry.
-  async function uploadCreatedItemPhotos(itemId: string): Promise<string | null> {
+  // Uploads the photos still in the form to an already created item. Returns
+  // the translation key when the owner's commercial limit stopped the uploads,
+  // so the caller can keep the form open for a retry.
+  async function uploadPendingPhotos(itemId: string): Promise<string | null> {
     const total = form.photos.length;
     if (total === 0) {
       return null;
