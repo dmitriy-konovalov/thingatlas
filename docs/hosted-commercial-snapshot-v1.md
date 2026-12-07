@@ -207,13 +207,18 @@ A commercial snapshot cannot raise those ceilings.
 
 Check the local decision on requests and file delivery, during open streams
 and event delivery, and before a background operation produces a side effect
-or publishes a result. For example, revoking a member affects their access to
-that collection even while the owner's snapshot remains fresh.
+or publishes a result. An attachment transfer already under way rechecks the
+collection at least once per second and stops when ordinary access closes; it
+does not finish delivering the remaining bytes. A background export started by
+a member also stops before publishing its artifact. For example, revoking a
+member affects their access to that collection even while the owner's snapshot
+remains fresh.
 
 A missing, expired or disabled scope does not sign the user out or start
 collection closure. When the lifecycle permits, a current owner keeps basic
 export and can revoke invitations and memberships; new invitations and
-acceptance need ordinary access. The service represents a pause by disabling the
+acceptance need ordinary access. The owner's basic export and revocation
+exceptions do not extend to members. The service represents a pause by disabling the
 affected scope, and only an explicit resumption changes that decision; payment
 renewal alone does not. The core neither infers a grace period nor lifts an
 explicit closure or restores a revoked membership on renewal. See

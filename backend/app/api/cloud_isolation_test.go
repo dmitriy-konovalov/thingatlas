@@ -20,6 +20,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/require"
+	v1 "github.com/sysadminsmedia/homebox/backend/app/api/handlers/v1"
 	"github.com/sysadminsmedia/homebox/backend/internal/core/services/reporting/eventbus"
 )
 
@@ -297,6 +298,76 @@ func testCloudAttachmentDownloadsFollowCurrentAccess(t *testing.T, f *cloudIsola
 	f.request("GET", secondThumb+fileQuery, "", f.second, "", http.StatusForbidden)
 	assertDownload(firstPath, f.first)
 	assertThumbnail(firstThumb, f.first)
+}
+
+// revokingRecorder flips ordinary access after the first response write, which
+// is the point where an attachment transfer is already under way.
+type revokingRecorder struct {
+	*httptest.ResponseRecorder
+	revoke  func()
+	revoked bool
+}
+
+func (r *revokingRecorder) Write(p []byte) (int, error) {
+	if !r.revoked {
+		r.revoked = true
+		r.revoke()
+	}
+	return r.ResponseRecorder.Write(p)
+}
+
+func TestCloudAttachmentTransferStopsWhenRightChanges(t *testing.T) {
+	f := newCloudIsolationFixture(t)
+
+	previous := v1.AttachmentAccessCheckInterval
+	v1.AttachmentAccessCheckInterval = 0 // recheck on every read
+	t.Cleanup(func() { v1.AttachmentAccessCheckInterval = previous })
+
+	payload := bytes.Repeat([]byte("attachment payload\n"), 8192)
+	entityType := f.create("/api/v1/entity-types", f.shared, f.first, `{"name":"Device"}`)
+	item := f.create("/api/v1/entities", f.shared, f.first, fmt.Sprintf(`{"name":"Manual","entityTypeId":%q}`, entityType))
+
+	var body bytes.Buffer
+	form := multipart.NewWriter(&body)
+	part, err := form.CreateFormFile("file", "manual.txt")
+	require.NoError(t, err)
+	_, err = part.Write(payload)
+	require.NoError(t, err)
+	require.NoError(t, form.WriteField("name", "manual.txt"))
+	require.NoError(t, form.Close())
+	request := httptest.NewRequest("POST", "/api/v1/entities/"+item.String()+"/attachments", &body)
+	request.Header.Set("Content-Type", form.FormDataContentType())
+	request.Header.Set("Authorization", "Bearer "+f.shared)
+	request.Header.Set("X-Tenant", f.first.String())
+	uploaded := httptest.NewRecorder()
+	f.router.ServeHTTP(uploaded, request)
+	require.Equal(t, http.StatusCreated, uploaded.Code, uploaded.Body.String())
+	var result struct{ Attachments []struct{ ID uuid.UUID } }
+	require.NoError(t, json.Unmarshal(uploaded.Body.Bytes(), &result))
+	require.Len(t, result.Attachments, 1)
+
+	path := "/api/v1/entities/" + item.String() + "/attachments/" + result.Attachments[0].ID.String() +
+		"?access_token=" + url.QueryEscape(f.filesToken)
+	transfer := httptest.NewRequest("GET", "https://pilot.example.test"+path, nil)
+	transfer.Header.Set("X-Tenant", f.first.String())
+	recorder := &revokingRecorder{
+		ResponseRecorder: httptest.NewRecorder(),
+		revoke: func() {
+			now := time.Now().UTC().Truncate(time.Second)
+			paused := ownedStatusBody(
+				snapshotBody(testCloudInstanceID, f.sharedSubject, 2, 100, now.Add(-time.Minute), now.Add(30*time.Minute)),
+				"disabled")
+			deliverCommercial(t, f.router, testCloudCommercialToken, paused, http.StatusOK)
+		},
+	}
+	f.router.ServeHTTP(recorder, transfer)
+
+	require.Equal(t, http.StatusOK, recorder.Code)
+	require.NotEmpty(t, recorder.Body.Bytes(), "the transfer must start before access closes")
+	require.Less(t, recorder.Body.Len(), len(payload),
+		"an in-flight transfer must stop delivering after ordinary access closes")
+
+	f.request("GET", path, "", f.first, "", http.StatusForbidden)
 }
 
 func TestCloudCollectionEventsFollowCurrentAccess(t *testing.T) {

@@ -50,17 +50,19 @@ func (a *app) mwActiveCollection(next errchain.Handler) errchain.Handler {
 }
 
 func (a *app) mwActiveCollectionOrOwner(next errchain.Handler) errchain.Handler {
-	active := a.mwActiveCollection(next)
+	if !a.conf.Cloud.Enabled {
+		return next
+	}
 	return errchain.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
 		auth := services.NewContext(r.Context())
-		owner, err := a.repos.Groups.IsOwnerOf(auth, auth.UID, auth.GID)
+		ok, err := a.repos.Groups.HostedOwnerOrUsable(auth, auth.UID, auth.GID)
 		if err != nil {
 			return err
 		}
-		if owner {
-			return next.ServeHTTP(w, r)
+		if !ok {
+			return validate.NewRequestError(repo.ErrCollectionUnavailable, http.StatusForbidden)
 		}
-		return active.ServeHTTP(w, r)
+		return next.ServeHTTP(w, r)
 	})
 }
 

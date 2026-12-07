@@ -1,12 +1,15 @@
 package v1
 
 import (
+	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/url"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/hay-kot/httpkit/errchain"
 	"github.com/hay-kot/httpkit/server"
@@ -24,6 +27,42 @@ import (
 	_ "gocloud.dev/blob/memblob"
 	_ "gocloud.dev/blob/s3blob"
 )
+
+// AttachmentAccessCheckInterval bounds how long an in-flight hosted attachment
+// transfer may keep delivering after ordinary access closes. The route checks
+// access before the transfer starts; this periodic recheck closes a transfer
+// that is already under way. Tests shorten it to observe the stop without a
+// long stream.
+var AttachmentAccessCheckInterval = time.Second
+
+// attachmentAccessCheckTimeout bounds one recheck so a slow database cannot
+// stall a transfer indefinitely.
+const attachmentAccessCheckTimeout = 2 * time.Second
+
+// guardedReadSeeker rechecks access between reads and stops the transfer with
+// an error once the right is gone. http.ServeContent copies from it, so a
+// denied read ends the response instead of delivering the remaining bytes.
+type guardedReadSeeker struct {
+	file     io.ReadSeeker
+	check    func() error
+	interval time.Duration
+	last     time.Time
+}
+
+func (g *guardedReadSeeker) Read(p []byte) (int, error) {
+	now := time.Now()
+	if g.last.IsZero() || now.Sub(g.last) >= g.interval {
+		if err := g.check(); err != nil {
+			return 0, err
+		}
+		g.last = now
+	}
+	return g.file.Read(p)
+}
+
+func (g *guardedReadSeeker) Seek(offset int64, whence int) (int64, error) {
+	return g.file.Seek(offset, whence)
+}
 
 func sanitizeAttachmentName(name string) string {
 	name = filepath.Base(name)
@@ -316,7 +355,29 @@ func (ctrl *V1Controller) handleEntityAttachmentsHandler(w http.ResponseWriter, 
 
 		_, serveSpan := startEntityCtrlSpan(getCtx, "controller.V1.handleEntityAttachmentsHandler.serveContent",
 			attribute.String("attachment.disposition", disposition))
-		http.ServeContent(w, r, doc.Title, doc.CreatedAt, file)
+		var content io.ReadSeeker = file
+		if ctrl.config.Cloud.Enabled {
+			gid := ctx.GID
+			content = &guardedReadSeeker{
+				file:     file,
+				interval: AttachmentAccessCheckInterval,
+				check: func() error {
+					checkCtx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), attachmentAccessCheckTimeout)
+					defer cancel()
+					check := ctx
+					check.Context = checkCtx
+					if !ctrl.svc.Group.CanReceiveHostedCollectionEvents(check) {
+						log.Warn().
+							Str("collection_id", gid.String()).
+							Str("attachment_id", attachmentID.String()).
+							Msg("attachment transfer stopped after ordinary access closed")
+						return repo.ErrCollectionUnavailable
+					}
+					return nil
+				},
+			}
+		}
+		http.ServeContent(w, r, doc.Title, doc.CreatedAt, content)
 		serveSpan.End()
 		return nil
 

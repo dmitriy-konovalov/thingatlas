@@ -631,10 +631,9 @@ func (s *ExportService) runClaimedExport(ctx context.Context, gid, exportID uuid
 	if s.hostedSessions != nil {
 		row, getErr := s.repos.Exports.Get(statusCtx, gid, exportID)
 		if getErr == nil && row.SessionID != nil && *row.SessionID != uuid.Nil {
-			if authErr := s.hostedSessions.Authorize(statusCtx, *row.SessionID); authErr != nil {
+			if accessErr := s.exportAccessError(statusCtx, gid, *row.SessionID); accessErr != nil {
 				s.deleteArtifact(statusCtx, artifactPath)
-				_, _ = s.repos.Exports.FailRunning(statusCtx, gid, exportID,
-					"session no longer authorized: "+authErr.Error())
+				_, _ = s.repos.Exports.FailRunning(statusCtx, gid, exportID, accessErr.Error())
 				s.publishMutation(gid)
 				return
 			}
@@ -651,6 +650,36 @@ func (s *ExportService) runClaimedExport(ctx context.Context, gid, exportID uuid
 		s.deleteArtifact(statusCtx, artifactPath)
 	}
 	s.publishMutation(gid)
+}
+
+// exportAccessError rechecks the rights a queued hosted export needs before
+// its artifact is published. The session must still be authorized. A member
+// also needs ordinary collection access at that moment; the owner's basic
+// export is the documented exception and keeps only the session and export
+// window checks.
+func (s *ExportService) exportAccessError(ctx context.Context, gid, sessionID uuid.UUID) error {
+	if err := s.hostedSessions.Authorize(ctx, sessionID); err != nil {
+		return fmt.Errorf("session no longer authorized: %w", err)
+	}
+	session, err := s.repos.HostedSessions.Get(ctx, sessionID)
+	if err != nil {
+		return fmt.Errorf("session status could not be verified: %w", err)
+	}
+	allowed, err := s.repos.Groups.HostedOwnerOrUsable(ctx, session.UserID, gid)
+	if err != nil {
+		return fmt.Errorf("collection access could not be verified: %w", err)
+	}
+	if !allowed {
+		return fmt.Errorf("collection is no longer available for ordinary use: %w", repo.ErrCollectionUnavailable)
+	}
+	open, err := s.repos.Groups.ExportWindowOpen(ctx, gid, time.Now())
+	if err != nil {
+		return fmt.Errorf("collection export window could not be verified: %w", err)
+	}
+	if !open {
+		return fmt.Errorf("collection export window has ended: %w", ErrExportWindowEnded)
+	}
+	return nil
 }
 
 // deleteArtifact removes a produced export zip that no row will reference.

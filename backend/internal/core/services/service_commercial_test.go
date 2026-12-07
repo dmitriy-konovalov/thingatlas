@@ -44,8 +44,8 @@ func TestParseCommercialSnapshotScopesAndValidity(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, repo.CommercialEnabled, snapshot.OwnedStatus)
 	require.Equal(t, int64(2), snapshot.CollectionSlots)
-	require.Equal(t, []string{"mcp", "unknown-optional"}, snapshot.PersonalFeatures,
-		"an unknown optional feature is retained but grants nothing")
+	require.Equal(t, []string{"mcp"}, snapshot.PersonalFeatures,
+		"only recognized v1 features are recorded; an unknown optional feature grants nothing")
 
 	unsupportedStatus, err := parseCommercialSnapshot([]byte(commercialTestBody("paused", "{}", "", validIssued, validExpires)), now)
 	require.NoError(t, err)
