@@ -1,0 +1,234 @@
+# Isolated local stand for the hosted identity contract. Not a deployment.
+name: ${THINGATLAS_IDENTITY_PROJECT:-thingatlas-hosted-identity}
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: thingatlas
+      POSTGRES_USER: thingatlas
+      POSTGRES_PASSWORD: thingatlas-test-only
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U thingatlas -d thingatlas"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+
+  # The revocation journal must not share the working database host and port.
+  revocation-postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: revocation
+      POSTGRES_USER: revocation
+      POSTGRES_PASSWORD: revocation-test-only
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U revocation -d revocation"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    volumes:
+      - revocation-data:/var/lib/postgresql/data
+
+  mailpit:
+    image: axllent/mailpit:v1.27
+    environment:
+      MP_SMTP_AUTH_ACCEPT_ANY: "1"
+      MP_SMTP_REQUIRE_STARTTLS: "1"
+      MP_SMTP_TLS_CERT: /certs/mailpit.crt
+      MP_SMTP_TLS_KEY: /certs/mailpit.key
+    volumes:
+      - ./.data/certs/mailpit.crt:/certs/mailpit.crt:ro
+      - ./.data/certs/mailpit.key:/certs/mailpit.key:ro
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  keycloak-postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: keycloak
+      POSTGRES_USER: keycloak
+      POSTGRES_PASSWORD: keycloak-test-only
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U keycloak -d keycloak"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    volumes:
+      - keycloak-postgres-data:/var/lib/postgresql/data
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.2@sha256:b12c63c23040beff917078db3d32acfefae21383dc96362cd4b47dd7a9e3ec43
+    command:
+      - start-dev
+      - --import-realm
+      - --http-port=8080
+      - --hostname=${THINGATLAS_KEYCLOAK_URL}
+      - --proxy-headers=xforwarded
+      - --health-enabled=true
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${THINGATLAS_KEYCLOAK_ADMIN_PASSWORD}
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://keycloak-postgres:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: keycloak-test-only
+      KC_HOSTNAME: ${THINGATLAS_KEYCLOAK_URL}
+      KC_HTTP_ENABLED: "true"
+      KC_HTTP_PORT: "8080"
+      KC_PROXY_HEADERS: xforwarded
+      KC_HEALTH_ENABLED: "true"
+      KC_LOG_LEVEL: info
+    healthcheck:
+      # start-dev opens the HTTP port once the realm import is complete
+      # enough to accept requests; the core waits for discovery separately.
+      test: ["CMD-SHELL", "timeout 3 bash -c '</dev/tcp/127.0.0.1/8080'"]
+      interval: 3s
+      timeout: 5s
+      retries: 60
+      start_period: 10s
+    volumes:
+      - ./.runtime/keycloak-import:/opt/keycloak/data/import:ro
+    depends_on:
+      keycloak-postgres:
+        condition: service_healthy
+
+  gateway:
+    build:
+      context: ./gateway
+    environment:
+      PORT: "8080"
+      CORE_BACKCHANNEL_URL: http://core:7745/api/v1/users/login/oidc/backchannel-logout
+      CLIENT_BACKCHANNEL_URL: http://testclient:8080/backchannel-logout
+    ports:
+      - "127.0.0.1:18081:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  testclient:
+    build:
+      context: .
+      dockerfile: testclient/Dockerfile
+    environment:
+      PORT: "8080"
+      PUBLIC_URL: ${THINGATLAS_TEST_CLIENT_URL}
+      ISSUER: ${THINGATLAS_ISSUER}
+      CLIENT_ID: ${THINGATLAS_TEST_CLIENT_ID}
+      CLIENT_SECRET: ${THINGATLAS_TEST_CLIENT_SECRET}
+      COOKIE_NAME: thingatlas_test_session
+      SSL_CERT_FILE: /certs/root.crt
+    volumes:
+      - ./.data/certs/root.crt:/certs/root.crt:ro
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    depends_on:
+      keycloak:
+        condition: service_healthy
+      caddy:
+        condition: service_started
+
+  core:
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+      args:
+        COMMIT: ${THINGATLAS_COMMIT}
+        VERSION: ${THINGATLAS_VERSION}
+        BUILD_TIME: ${THINGATLAS_BUILD_TIME}
+    image: thingatlas-hosted-identity-stand:${THINGATLAS_COMMIT}
+    entrypoint:
+      - /bin/sh
+      - -c
+      - /usr/local/bin/wait-for-keycloak.sh && exec /app/api /data/config.yml
+    environment:
+      HBOX_MODE: production
+      HBOX_CLOUD_ENABLED: "true"
+      HBOX_CLOUD_INSTANCE_ID: 11111111-1111-4111-8111-111111111111
+      HBOX_CLOUD_SERVICE_TOKEN: stand-service-token-0123456789abcdef0123456789abcdef
+      HBOX_CLOUD_COMMERCIAL_TOKEN: stand-commercial-token-0123456789abcdef0123456789abcdef
+      HBOX_CLOUD_CORRESPONDING_SOURCE_URL: https://source.example.test/thingatlas/tree/{commit}
+      HBOX_CLOUD_REVOCATION_JOURNAL_URL: postgresql://revocation:revocation-test-only@revocation-postgres:5432/revocation?sslmode=disable
+      HBOX_CLOUD_REVOCATION_WRITER_GENERATION: "1"
+      HBOX_OPTIONS_HOSTNAME: ${E2E_BASE_URL}
+      HBOX_OPTIONS_TRUST_PROXY: "true"
+      HBOX_OPTIONS_ALLOW_LOCAL_LOGIN: "false"
+      HBOX_DATABASE_DRIVER: postgres
+      HBOX_DATABASE_HOST: postgres
+      HBOX_DATABASE_PORT: "5432"
+      HBOX_DATABASE_DATABASE: thingatlas
+      HBOX_DATABASE_USERNAME: thingatlas
+      HBOX_DATABASE_PASSWORD: thingatlas-test-only
+      HBOX_DATABASE_SSL_MODE: disable
+      HBOX_DATABASE_PUBSUB_CONN_STRING: "mem://{{ .Topic }}"
+      HBOX_EXPORTS_RUNNING: "1"
+      HBOX_EXPORTS_WAITING: "10"
+      HBOX_STORAGE_CONN_STRING: "file:///?no_tmp_dir=true"
+      HBOX_STORAGE_PREFIX_PATH: data
+      HBOX_SEARCH_DRIVER: database
+      HBOX_OIDC_ENABLED: "true"
+      HBOX_OIDC_ISSUER_URL: ${THINGATLAS_ISSUER}
+      HBOX_OIDC_CLIENT_ID: ${THINGATLAS_CORE_CLIENT_ID}
+      HBOX_OIDC_CLIENT_SECRET: ${THINGATLAS_CORE_CLIENT_SECRET}
+      HBOX_OIDC_SCOPE: openid email
+      HBOX_OIDC_SESSION_LEASE: ${THINGATLAS_SESSION_LEASE}
+      HBOX_MAILER_HOST: mailpit
+      HBOX_MAILER_PORT: "1025"
+      HBOX_MAILER_USERNAME: stand
+      HBOX_MAILER_PASSWORD: stand-mailer-test-only
+      HBOX_MAILER_FROM: invites@example.test
+      HBOX_AUTH_API_KEY_PEPPER: stand-api-key-pepper-0123456789abcdef
+      HBOX_LOG_LEVEL: info
+      SSL_CERT_FILE: /certs/root.crt
+    volumes:
+      - ./.data/certs/root.crt:/certs/root.crt:ro
+      - ./scripts/wait-for-keycloak.sh:/usr/local/bin/wait-for-keycloak.sh:ro
+      - core-data:/data
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "-O", "-", "http://127.0.0.1:7745/api/v1/status"]
+      interval: 5s
+      timeout: 3s
+      retries: 60
+      start_period: 10s
+    depends_on:
+      postgres:
+        condition: service_healthy
+      revocation-postgres:
+        condition: service_healthy
+      mailpit:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+      caddy:
+        condition: service_started
+
+  caddy:
+    image: caddy:2.10-alpine
+    ports:
+      - "${THINGATLAS_IDENTITY_PORT}:9443"
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./.data/certs:/certs:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks:
+      default:
+        aliases:
+          - keycloak.localhost
+
+volumes:
+  postgres-data:
+  revocation-data:
+  keycloak-postgres-data:
+  core-data:
+  caddy-data:
+  caddy-config:

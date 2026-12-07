@@ -8,11 +8,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/hay-kot/httpkit/errchain"
 	"github.com/hay-kot/httpkit/server"
 	"github.com/rs/zerolog/log"
 	"github.com/samber/lo"
 	"github.com/sysadminsmedia/homebox/backend/internal/core/services"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/validate"
 	"go.opentelemetry.io/otel/attribute"
 )
@@ -28,6 +30,14 @@ type (
 		Token           string    `json:"token"`
 		ExpiresAt       time.Time `json:"expiresAt"`
 		AttachmentToken string    `json:"attachmentToken"`
+	}
+
+	// LogoutResponse carries the RP-initiated logout address for a hosted
+	// session. The browser must follow it so the provider's own cookie takes
+	// part; an empty value means SSO logout is not available and no SSO
+	// completion is claimed.
+	LogoutResponse struct {
+		EndSessionURL string `json:"endSessionUrl,omitempty"`
 	}
 
 	LoginForm struct {
@@ -313,11 +323,15 @@ func (ctrl *V1Controller) HandleResetPassword() errchain.HandlerFunc {
 
 // HandleAuthLogout godoc
 //
-//	@Summary	User Logout
-//	@Tags		Authentication
-//	@Success	204
-//	@Router		/v1/users/logout [POST]
-//	@Security	Bearer
+//	@Summary		User Logout
+//	@Description	A local session returns 204. A hosted session also returns the
+//	@Description	RP-initiated logout address the browser must follow; an empty
+//	@Description	address means SSO sign-out is unavailable and is not claimed.
+//	@Tags			Authentication
+//	@Success		200	{object}	LogoutResponse
+//	@Success		204
+//	@Router			/v1/users/logout [POST]
+//	@Security		Bearer
 func (ctrl *V1Controller) HandleAuthLogout() errchain.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) error {
 		spanCtx, span := startEntityCtrlSpan(r.Context(), "controller.V1.HandleAuthLogout")
@@ -340,6 +354,13 @@ func (ctrl *V1Controller) HandleAuthLogout() errchain.HandlerFunc {
 			)
 		}
 
+		auth := services.NewContext(spanCtx)
+		sessionID := auth.HostedSessionID
+		var hostedSession repo.HostedSessionOut
+		if sessionID != uuid.Nil {
+			hostedSession, _ = ctrl.svc.HostedSessions.Get(spanCtx, sessionID)
+		}
+
 		err := ctrl.svc.User.Logout(spanCtx, token)
 		if err != nil {
 			recordCtrlSpanError(span, err)
@@ -347,8 +368,34 @@ func (ctrl *V1Controller) HandleAuthLogout() errchain.HandlerFunc {
 			return validate.NewRequestError(err, http.StatusInternalServerError)
 		}
 
+		if sessionID != uuid.Nil {
+			// Local sign-out applies even when the provider cannot be reached.
+			if revokeErr := ctrl.svc.HostedSessions.Revoke(spanCtx, sessionID, "rp_initiated_logout"); revokeErr != nil {
+				recordCtrlSpanError(span, revokeErr)
+				span.SetAttributes(attribute.String("logout.outcome", "hosted_revoke_failed"))
+				return validate.NewRequestError(revokeErr, http.StatusInternalServerError)
+			}
+		}
+
 		span.SetAttributes(attribute.String("logout.outcome", "success"))
 		ctrl.unsetCookies(w, noPort(r.Host))
+
+		if sessionID != uuid.Nil {
+			endSessionURL := ""
+			if ctrl.oidcProvider != nil {
+				baseURL := SecureBaseURL(r, &ctrl.config.Options)
+				if baseURL == "" {
+					baseURL = "https://" + r.Host
+				}
+				endSessionURL = ctrl.oidcProvider.EndSessionURL(baseURL, hostedSession.IDToken, hostedSession.SID)
+			}
+			span.SetAttributes(
+				attribute.Bool("logout.end_session_url", endSessionURL != ""),
+				attribute.String("logout.sso", "pending_browser"),
+			)
+			return server.JSON(w, http.StatusOK, LogoutResponse{EndSessionURL: endSessionURL})
+		}
+
 		return server.JSON(w, http.StatusNoContent, nil)
 	}
 }
@@ -377,6 +424,13 @@ func (ctrl *V1Controller) HandleAuthLogoutAll() errchain.HandlerFunc {
 			recordCtrlSpanError(span, err)
 			span.SetAttributes(attribute.String("logout_all.outcome", "delete_failed"))
 			return validate.NewRequestError(err, http.StatusInternalServerError)
+		}
+		if ctrl.svc.HostedSessions != nil {
+			if err := ctrl.svc.HostedSessions.RevokeByUser(spanCtx, auth.UID, "logout_all"); err != nil {
+				recordCtrlSpanError(span, err)
+				span.SetAttributes(attribute.String("logout_all.outcome", "hosted_revoke_failed"))
+				return validate.NewRequestError(err, http.StatusInternalServerError)
+			}
 		}
 
 		span.SetAttributes(

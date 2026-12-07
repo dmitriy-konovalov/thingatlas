@@ -3,9 +3,10 @@ import { fileURLToPath } from "node:url";
 
 export default defineConfig({
   testDir: "./e2e",
-  // The hosted offer check needs the PostgreSQL/HTTPS stand in
-  // stand/hosted-pilot. run-browser-check.sh loads its dedicated config.
-  testIgnore: ["**/hosted-offer.browser.spec.ts"],
+  // These checks need their own Compose stands and are run through their
+  // dedicated configs: stand/hosted-pilot for the offer and
+  // stand/hosted-identity for session revocation.
+  testIgnore: ["**/hosted-offer.browser.spec.ts", "**/hosted-identity.browser.spec.ts"],
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 1,

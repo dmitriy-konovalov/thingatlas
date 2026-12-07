@@ -117,7 +117,7 @@ func (ctrl *V1Controller) writeVerifiedEvent(ctx context.Context, conn *websocke
 	defer cancel()
 	auth.Context = ctx
 	return ctrl.svc.Group.ReadVerifiedCollection(ctx, auth.GID, func() error {
-		if !ctrl.svc.Group.CanReceiveHostedCollectionEvents(auth) {
+		if !ctrl.svc.Group.CanReceiveHostedCollectionEvents(auth) || !ctrl.hostedStreamAuthorized(auth.Context) {
 			return errEventAccess
 		}
 		if err := conn.SetWriteDeadline(time.Now().Add(time.Second)); err != nil {

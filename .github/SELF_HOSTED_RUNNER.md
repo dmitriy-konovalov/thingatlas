@@ -41,6 +41,20 @@ downloads it into `backend/app/api/static/public`, which `//go:embed` bakes
 into the server when `go run` compiles. The artifact must be in place before
 the server starts.
 
+## Hosted identity stand
+
+`hosted-identity-stand.yaml` runs one unsharded job and needs Docker Compose
+and Playwright's Chromium (`~/.cache/ms-playwright`). It uses the same
+`stand/hosted-identity/run.sh` entry point as a local developer, publishes only
+`127.0.0.1:18081` (the delivery gateway) and `9443` (the stand's HTTPS
+boundary), and removes its containers and volumes on exit. On failure it
+uploads `stand/hosted-identity/.runtime/artifacts`, which contain redacted
+Compose logs and client counters, not tokens.
+
+The stand builds the core image from the checked-out commit, so the first run
+after a large backend change spends a few minutes in the Docker build. Later
+runs reuse the layer cache.
+
 ## Limits of a single runner
 
 A full pull-request matrix (backend, five frontend jobs, four E2E shards and

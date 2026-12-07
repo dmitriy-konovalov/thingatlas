@@ -791,6 +791,29 @@ func HasNotifiersWith(preds ...predicate.Notifier) predicate.User {
 	})
 }
 
+// HasHostedSessions applies the HasEdge predicate on the "hosted_sessions" edge.
+func HasHostedSessions() predicate.User {
+	return predicate.User(func(s *sql.Selector) {
+		step := sqlgraph.NewStep(
+			sqlgraph.From(Table, FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, HostedSessionsTable, HostedSessionsColumn),
+		)
+		sqlgraph.HasNeighbors(s, step)
+	})
+}
+
+// HasHostedSessionsWith applies the HasEdge predicate on the "hosted_sessions" edge with a given conditions (other predicates).
+func HasHostedSessionsWith(preds ...predicate.HostedSession) predicate.User {
+	return predicate.User(func(s *sql.Selector) {
+		step := newHostedSessionsStep()
+		sqlgraph.HasNeighborsWith(s, step, func(s *sql.Selector) {
+			for _, p := range preds {
+				p(s)
+			}
+		})
+	})
+}
+
 // HasUserGroups applies the HasEdge predicate on the "user_groups" edge.
 func HasUserGroups() predicate.User {
 	return predicate.User(func(s *sql.Selector) {

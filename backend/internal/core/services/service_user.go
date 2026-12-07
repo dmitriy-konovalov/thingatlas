@@ -40,8 +40,9 @@ var (
 const PasswordMinLength = 6
 
 type UserService struct {
-	repos  *repo.AllRepos
-	mailer *mailer.Mailer
+	repos          *repo.AllRepos
+	mailer         *mailer.Mailer
+	hostedSessions *HostedSessionService
 }
 
 type (
@@ -314,10 +315,15 @@ func (svc *UserService) UpdateSelf(ctx context.Context, id uuid.UUID, data repo.
 // User Authentication
 
 func (svc *UserService) createSessionToken(ctx context.Context, userID uuid.UUID, extendedSession bool) (UserAuthTokenDetail, error) {
+	return svc.createSessionTokenWithSession(ctx, userID, extendedSession, uuid.Nil)
+}
+
+func (svc *UserService) createSessionTokenWithSession(ctx context.Context, userID uuid.UUID, extendedSession bool, hostedSessionID uuid.UUID) (UserAuthTokenDetail, error) {
 	ctx, span := entityServiceTracer().Start(ctx, "service.UserService.createSessionToken",
 		trace.WithAttributes(
 			attribute.String("user.id", userID.String()),
 			attribute.Bool("session.extended", extendedSession),
+			attribute.String("session.id", hostedSessionID.String()),
 		))
 	defer span.End()
 
@@ -329,10 +335,15 @@ func (svc *UserService) createSessionToken(ctx context.Context, userID uuid.UUID
 	}
 	span.SetAttributes(attribute.String("session.expires_at", expiresAt.Format(time.RFC3339)))
 
+	var sessionID *uuid.UUID
+	if hostedSessionID != uuid.Nil {
+		sessionID = &hostedSessionID
+	}
 	attachmentData := repo.UserAuthTokenCreate{
 		UserID:    userID,
 		TokenHash: attachmentToken.Hash,
 		ExpiresAt: expiresAt,
+		SessionID: sessionID,
 	}
 
 	attCtx, attSpan := entityServiceTracer().Start(ctx, "service.UserService.createSessionToken.attachmentToken")
@@ -350,6 +361,7 @@ func (svc *UserService) createSessionToken(ctx context.Context, userID uuid.UUID
 		UserID:    userID,
 		TokenHash: userToken.Hash,
 		ExpiresAt: expiresAt,
+		SessionID: sessionID,
 	}
 
 	userCtx, userSpan := entityServiceTracer().Start(ctx, "service.UserService.createSessionToken.userToken")
@@ -631,6 +643,115 @@ func (svc *UserService) LoginHostedIdentity(ctx context.Context, issuer, subject
 	return out, err
 }
 
+// LoginHostedIdentityWithSession resolves the hosted profile and binds the new
+// application session to the provider browser session. The provider access,
+// refresh and ID tokens stay server-side for bounded introspection and
+// RP-initiated logout.
+func (svc *UserService) LoginHostedIdentityWithSession(
+	ctx context.Context,
+	issuer, subject, email, name, sid, accessToken, refreshToken, idToken string,
+	accessExpiresAt time.Time,
+) (UserAuthTokenDetail, error) {
+	ctx, span := entityServiceTracer().Start(ctx, "service.UserService.LoginHostedIdentityWithSession",
+		trace.WithAttributes(
+			attribute.String("oidc.issuer", issuer),
+			attribute.Int("oidc.subject.length", len(subject)),
+			attribute.Bool("oidc.has_sid", sid != ""),
+		))
+	defer span.End()
+
+	if strings.TrimSpace(sid) == "" {
+		span.SetAttributes(attribute.String("hosted.outcome", "missing_sid"))
+		return UserAuthTokenDetail{}, ErrorInvalidLogin
+	}
+	if accessToken == "" {
+		span.SetAttributes(attribute.String("hosted.outcome", "missing_access_token"))
+		return UserAuthTokenDetail{}, ErrorInvalidLogin
+	}
+	if svc.hostedSessions == nil {
+		return UserAuthTokenDetail{}, ErrorInvalidLogin
+	}
+
+	// Resolve or create the local profile with the same rules as the plain
+	// hosted login. The identity key, never the email, selects the profile.
+	email = strings.ToLower(strings.TrimSpace(email))
+	name = strings.TrimSpace(name)
+	if issuer == "" || subject == "" || email == "" {
+		span.SetAttributes(attribute.String("hosted.outcome", "missing_identity_claim"))
+		return UserAuthTokenDetail{}, ErrorInvalidLogin
+	}
+
+	usr, err := svc.repos.Users.GetOneOIDC(ctx, issuer, subject)
+	if err != nil {
+		if !ent.IsNotFound(err) {
+			recordServiceSpanError(span, err)
+			return UserAuthTokenDetail{}, err
+		}
+		if name == "" {
+			name = email
+		}
+		usr, err = svc.repos.Users.CreateHostedProfile(ctx, name, email, issuer, subject)
+		if err != nil {
+			if ent.IsConstraintError(err) {
+				if existing, getErr := svc.repos.Users.GetOneOIDC(ctx, issuer, subject); getErr == nil {
+					usr = existing
+				} else {
+					recordServiceSpanError(span, getErr)
+					span.SetAttributes(attribute.String("hosted.outcome", "email_conflict"))
+					return UserAuthTokenDetail{}, ErrorInvalidLogin
+				}
+			} else {
+				recordServiceSpanError(span, err)
+				return UserAuthTokenDetail{}, err
+			}
+		}
+	}
+	if name == "" {
+		name = usr.Name
+	}
+	if !strings.EqualFold(usr.Email, email) || name != usr.Name {
+		updateErr := svc.repos.Users.Update(ctx, usr.ID, repo.UserUpdate{Name: name, Email: email})
+		if updateErr != nil {
+			if ent.IsConstraintError(updateErr) {
+				span.SetAttributes(attribute.String("hosted.email_update", "conflict"))
+				return UserAuthTokenDetail{}, ErrorInvalidLogin
+			}
+			recordServiceSpanError(span, updateErr)
+			return UserAuthTokenDetail{}, updateErr
+		}
+	}
+
+	if accessExpiresAt.IsZero() {
+		accessExpiresAt = time.Now().Add(5 * time.Minute)
+	}
+	sessionID, err := svc.hostedSessions.Start(ctx, repo.HostedSessionCreate{
+		UserID:          usr.ID,
+		Issuer:          issuer,
+		Subject:         subject,
+		SID:             sid,
+		AccessToken:     accessToken,
+		IDToken:         idToken,
+		RefreshToken:    refreshToken,
+		AccessExpiresAt: accessExpiresAt,
+	})
+	if err != nil {
+		recordServiceSpanError(span, err)
+		return UserAuthTokenDetail{}, err
+	}
+	span.SetAttributes(attribute.String("hosted.session_id", sessionID.String()))
+
+	out, err := svc.createSessionTokenWithSession(ctx, usr.ID, true, sessionID)
+	if err != nil {
+		// A token-issuance failure must not leave a live session behind.
+		if revokeErr := svc.hostedSessions.Revoke(context.WithoutCancel(ctx), sessionID, "token_issue_failed"); revokeErr != nil {
+			log.Err(revokeErr).Str("session.id", sessionID.String()).Msg("failed to revoke hosted session after token issuance failure")
+		}
+		recordServiceSpanError(span, err)
+		return UserAuthTokenDetail{}, err
+	}
+	return out, nil
+}
+
 // registerOIDCUser creates a new user for OIDC authentication with issuer+subject identity.
 func (svc *UserService) registerOIDCUser(ctx context.Context, issuer, subject, email, name string) (repo.UserOut, error) {
 	ctx, span := entityServiceTracer().Start(ctx, "service.UserService.registerOIDCUser",
@@ -748,7 +869,7 @@ func (svc *UserService) RenewToken(ctx context.Context, token string) (UserAuthT
 
 	hash := hasher.HashToken(token)
 
-	dbToken, err := svc.repos.AuthTokens.GetUserFromToken(ctx, hash)
+	dbToken, hostedSessionID, err := svc.repos.AuthTokens.GetUserFromTokenWithSession(ctx, hash)
 	if err != nil {
 		span.SetAttributes(
 			attribute.Bool("user.found", false),
@@ -764,7 +885,20 @@ func (svc *UserService) RenewToken(ctx context.Context, token string) (UserAuthT
 		attribute.String("user.id", dbToken.ID.String()),
 	)
 
-	out, err := svc.createSessionToken(ctx, dbToken.ID, false)
+	// A hosted refresh must recheck the lease on this path as well: the
+	// middleware check can be bypassed by a direct service call, and the new
+	// token pair must stay inside the same session.
+	if hostedSessionID != uuid.Nil {
+		if svc.hostedSessions == nil {
+			return UserAuthTokenDetail{}, ErrorInvalidToken
+		}
+		if err := svc.hostedSessions.Authorize(ctx, hostedSessionID); err != nil {
+			span.SetAttributes(attribute.String("renew.outcome", "hosted_session_denied"))
+			return UserAuthTokenDetail{}, ErrorInvalidToken
+		}
+	}
+
+	out, err := svc.createSessionTokenWithSession(ctx, dbToken.ID, false, hostedSessionID)
 	if err != nil {
 		recordServiceSpanError(span, err)
 		return out, err

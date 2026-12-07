@@ -71,6 +71,20 @@ func (_c *AuthTokensCreate) SetNillableExpiresAt(v *time.Time) *AuthTokensCreate
 	return _c
 }
 
+// SetSessionID sets the "session_id" field.
+func (_c *AuthTokensCreate) SetSessionID(v uuid.UUID) *AuthTokensCreate {
+	_c.mutation.SetSessionID(v)
+	return _c
+}
+
+// SetNillableSessionID sets the "session_id" field if the given value is not nil.
+func (_c *AuthTokensCreate) SetNillableSessionID(v *uuid.UUID) *AuthTokensCreate {
+	if v != nil {
+		_c.SetSessionID(*v)
+	}
+	return _c
+}
+
 // SetID sets the "id" field.
 func (_c *AuthTokensCreate) SetID(v uuid.UUID) *AuthTokensCreate {
 	_c.mutation.SetID(v)
@@ -240,6 +254,10 @@ func (_c *AuthTokensCreate) createSpec() (*AuthTokens, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.ExpiresAt(); ok {
 		_spec.SetField(authtokens.FieldExpiresAt, field.TypeTime, value)
 		_node.ExpiresAt = value
+	}
+	if value, ok := _c.mutation.SessionID(); ok {
+		_spec.SetField(authtokens.FieldSessionID, field.TypeUUID, value)
+		_node.SessionID = &value
 	}
 	if nodes := _c.mutation.UserIDs(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{

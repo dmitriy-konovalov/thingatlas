@@ -28,6 +28,8 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/export"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/group"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/groupinvitationtoken"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/hostedlogoutreceipt"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/hostedsession"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/maintenanceentry"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/notifier"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/passwordresettokens"
@@ -66,6 +68,10 @@ type Client struct {
 	Group *GroupClient
 	// GroupInvitationToken is the client for interacting with the GroupInvitationToken builders.
 	GroupInvitationToken *GroupInvitationTokenClient
+	// HostedLogoutReceipt is the client for interacting with the HostedLogoutReceipt builders.
+	HostedLogoutReceipt *HostedLogoutReceiptClient
+	// HostedSession is the client for interacting with the HostedSession builders.
+	HostedSession *HostedSessionClient
 	// MaintenanceEntry is the client for interacting with the MaintenanceEntry builders.
 	MaintenanceEntry *MaintenanceEntryClient
 	// Notifier is the client for interacting with the Notifier builders.
@@ -103,6 +109,8 @@ func (c *Client) init() {
 	c.Export = NewExportClient(c.config)
 	c.Group = NewGroupClient(c.config)
 	c.GroupInvitationToken = NewGroupInvitationTokenClient(c.config)
+	c.HostedLogoutReceipt = NewHostedLogoutReceiptClient(c.config)
+	c.HostedSession = NewHostedSessionClient(c.config)
 	c.MaintenanceEntry = NewMaintenanceEntryClient(c.config)
 	c.Notifier = NewNotifierClient(c.config)
 	c.PasswordResetTokens = NewPasswordResetTokensClient(c.config)
@@ -214,6 +222,8 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		Export:               NewExportClient(cfg),
 		Group:                NewGroupClient(cfg),
 		GroupInvitationToken: NewGroupInvitationTokenClient(cfg),
+		HostedLogoutReceipt:  NewHostedLogoutReceiptClient(cfg),
+		HostedSession:        NewHostedSessionClient(cfg),
 		MaintenanceEntry:     NewMaintenanceEntryClient(cfg),
 		Notifier:             NewNotifierClient(cfg),
 		PasswordResetTokens:  NewPasswordResetTokensClient(cfg),
@@ -252,6 +262,8 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		Export:               NewExportClient(cfg),
 		Group:                NewGroupClient(cfg),
 		GroupInvitationToken: NewGroupInvitationTokenClient(cfg),
+		HostedLogoutReceipt:  NewHostedLogoutReceiptClient(cfg),
+		HostedSession:        NewHostedSessionClient(cfg),
 		MaintenanceEntry:     NewMaintenanceEntryClient(cfg),
 		Notifier:             NewNotifierClient(cfg),
 		PasswordResetTokens:  NewPasswordResetTokensClient(cfg),
@@ -290,8 +302,9 @@ func (c *Client) Use(hooks ...Hook) {
 	for _, n := range []interface{ Use(...Hook) }{
 		c.APIKey, c.Attachment, c.AuthRoles, c.AuthTokens, c.CommercialSnapshot,
 		c.Entity, c.EntityField, c.EntityTemplate, c.EntityType, c.Export, c.Group,
-		c.GroupInvitationToken, c.MaintenanceEntry, c.Notifier, c.PasswordResetTokens,
-		c.Tag, c.TemplateField, c.User, c.UserGroup,
+		c.GroupInvitationToken, c.HostedLogoutReceipt, c.HostedSession,
+		c.MaintenanceEntry, c.Notifier, c.PasswordResetTokens, c.Tag, c.TemplateField,
+		c.User, c.UserGroup,
 	} {
 		n.Use(hooks...)
 	}
@@ -303,8 +316,9 @@ func (c *Client) Intercept(interceptors ...Interceptor) {
 	for _, n := range []interface{ Intercept(...Interceptor) }{
 		c.APIKey, c.Attachment, c.AuthRoles, c.AuthTokens, c.CommercialSnapshot,
 		c.Entity, c.EntityField, c.EntityTemplate, c.EntityType, c.Export, c.Group,
-		c.GroupInvitationToken, c.MaintenanceEntry, c.Notifier, c.PasswordResetTokens,
-		c.Tag, c.TemplateField, c.User, c.UserGroup,
+		c.GroupInvitationToken, c.HostedLogoutReceipt, c.HostedSession,
+		c.MaintenanceEntry, c.Notifier, c.PasswordResetTokens, c.Tag, c.TemplateField,
+		c.User, c.UserGroup,
 	} {
 		n.Intercept(interceptors...)
 	}
@@ -337,6 +351,10 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.Group.mutate(ctx, m)
 	case *GroupInvitationTokenMutation:
 		return c.GroupInvitationToken.mutate(ctx, m)
+	case *HostedLogoutReceiptMutation:
+		return c.HostedLogoutReceipt.mutate(ctx, m)
+	case *HostedSessionMutation:
+		return c.HostedSession.mutate(ctx, m)
 	case *MaintenanceEntryMutation:
 		return c.MaintenanceEntry.mutate(ctx, m)
 	case *NotifierMutation:
@@ -2496,6 +2514,288 @@ func (c *GroupInvitationTokenClient) mutate(ctx context.Context, m *GroupInvitat
 	}
 }
 
+// HostedLogoutReceiptClient is a client for the HostedLogoutReceipt schema.
+type HostedLogoutReceiptClient struct {
+	config
+}
+
+// NewHostedLogoutReceiptClient returns a client for the HostedLogoutReceipt from the given config.
+func NewHostedLogoutReceiptClient(c config) *HostedLogoutReceiptClient {
+	return &HostedLogoutReceiptClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `hostedlogoutreceipt.Hooks(f(g(h())))`.
+func (c *HostedLogoutReceiptClient) Use(hooks ...Hook) {
+	c.hooks.HostedLogoutReceipt = append(c.hooks.HostedLogoutReceipt, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `hostedlogoutreceipt.Intercept(f(g(h())))`.
+func (c *HostedLogoutReceiptClient) Intercept(interceptors ...Interceptor) {
+	c.inters.HostedLogoutReceipt = append(c.inters.HostedLogoutReceipt, interceptors...)
+}
+
+// Create returns a builder for creating a HostedLogoutReceipt entity.
+func (c *HostedLogoutReceiptClient) Create() *HostedLogoutReceiptCreate {
+	mutation := newHostedLogoutReceiptMutation(c.config, OpCreate)
+	return &HostedLogoutReceiptCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of HostedLogoutReceipt entities.
+func (c *HostedLogoutReceiptClient) CreateBulk(builders ...*HostedLogoutReceiptCreate) *HostedLogoutReceiptCreateBulk {
+	return &HostedLogoutReceiptCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *HostedLogoutReceiptClient) MapCreateBulk(slice any, setFunc func(*HostedLogoutReceiptCreate, int)) *HostedLogoutReceiptCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &HostedLogoutReceiptCreateBulk{err: fmt.Errorf("calling to HostedLogoutReceiptClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*HostedLogoutReceiptCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &HostedLogoutReceiptCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for HostedLogoutReceipt.
+func (c *HostedLogoutReceiptClient) Update() *HostedLogoutReceiptUpdate {
+	mutation := newHostedLogoutReceiptMutation(c.config, OpUpdate)
+	return &HostedLogoutReceiptUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *HostedLogoutReceiptClient) UpdateOne(_m *HostedLogoutReceipt) *HostedLogoutReceiptUpdateOne {
+	mutation := newHostedLogoutReceiptMutation(c.config, OpUpdateOne, withHostedLogoutReceipt(_m))
+	return &HostedLogoutReceiptUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *HostedLogoutReceiptClient) UpdateOneID(id uuid.UUID) *HostedLogoutReceiptUpdateOne {
+	mutation := newHostedLogoutReceiptMutation(c.config, OpUpdateOne, withHostedLogoutReceiptID(id))
+	return &HostedLogoutReceiptUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for HostedLogoutReceipt.
+func (c *HostedLogoutReceiptClient) Delete() *HostedLogoutReceiptDelete {
+	mutation := newHostedLogoutReceiptMutation(c.config, OpDelete)
+	return &HostedLogoutReceiptDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *HostedLogoutReceiptClient) DeleteOne(_m *HostedLogoutReceipt) *HostedLogoutReceiptDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *HostedLogoutReceiptClient) DeleteOneID(id uuid.UUID) *HostedLogoutReceiptDeleteOne {
+	builder := c.Delete().Where(hostedlogoutreceipt.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &HostedLogoutReceiptDeleteOne{builder}
+}
+
+// Query returns a query builder for HostedLogoutReceipt.
+func (c *HostedLogoutReceiptClient) Query() *HostedLogoutReceiptQuery {
+	return &HostedLogoutReceiptQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeHostedLogoutReceipt},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a HostedLogoutReceipt entity by its id.
+func (c *HostedLogoutReceiptClient) Get(ctx context.Context, id uuid.UUID) (*HostedLogoutReceipt, error) {
+	return c.Query().Where(hostedlogoutreceipt.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *HostedLogoutReceiptClient) GetX(ctx context.Context, id uuid.UUID) *HostedLogoutReceipt {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *HostedLogoutReceiptClient) Hooks() []Hook {
+	return c.hooks.HostedLogoutReceipt
+}
+
+// Interceptors returns the client interceptors.
+func (c *HostedLogoutReceiptClient) Interceptors() []Interceptor {
+	return c.inters.HostedLogoutReceipt
+}
+
+func (c *HostedLogoutReceiptClient) mutate(ctx context.Context, m *HostedLogoutReceiptMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&HostedLogoutReceiptCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&HostedLogoutReceiptUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&HostedLogoutReceiptUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&HostedLogoutReceiptDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown HostedLogoutReceipt mutation op: %q", m.Op())
+	}
+}
+
+// HostedSessionClient is a client for the HostedSession schema.
+type HostedSessionClient struct {
+	config
+}
+
+// NewHostedSessionClient returns a client for the HostedSession from the given config.
+func NewHostedSessionClient(c config) *HostedSessionClient {
+	return &HostedSessionClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `hostedsession.Hooks(f(g(h())))`.
+func (c *HostedSessionClient) Use(hooks ...Hook) {
+	c.hooks.HostedSession = append(c.hooks.HostedSession, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `hostedsession.Intercept(f(g(h())))`.
+func (c *HostedSessionClient) Intercept(interceptors ...Interceptor) {
+	c.inters.HostedSession = append(c.inters.HostedSession, interceptors...)
+}
+
+// Create returns a builder for creating a HostedSession entity.
+func (c *HostedSessionClient) Create() *HostedSessionCreate {
+	mutation := newHostedSessionMutation(c.config, OpCreate)
+	return &HostedSessionCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of HostedSession entities.
+func (c *HostedSessionClient) CreateBulk(builders ...*HostedSessionCreate) *HostedSessionCreateBulk {
+	return &HostedSessionCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *HostedSessionClient) MapCreateBulk(slice any, setFunc func(*HostedSessionCreate, int)) *HostedSessionCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &HostedSessionCreateBulk{err: fmt.Errorf("calling to HostedSessionClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*HostedSessionCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &HostedSessionCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for HostedSession.
+func (c *HostedSessionClient) Update() *HostedSessionUpdate {
+	mutation := newHostedSessionMutation(c.config, OpUpdate)
+	return &HostedSessionUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *HostedSessionClient) UpdateOne(_m *HostedSession) *HostedSessionUpdateOne {
+	mutation := newHostedSessionMutation(c.config, OpUpdateOne, withHostedSession(_m))
+	return &HostedSessionUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *HostedSessionClient) UpdateOneID(id uuid.UUID) *HostedSessionUpdateOne {
+	mutation := newHostedSessionMutation(c.config, OpUpdateOne, withHostedSessionID(id))
+	return &HostedSessionUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for HostedSession.
+func (c *HostedSessionClient) Delete() *HostedSessionDelete {
+	mutation := newHostedSessionMutation(c.config, OpDelete)
+	return &HostedSessionDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *HostedSessionClient) DeleteOne(_m *HostedSession) *HostedSessionDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *HostedSessionClient) DeleteOneID(id uuid.UUID) *HostedSessionDeleteOne {
+	builder := c.Delete().Where(hostedsession.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &HostedSessionDeleteOne{builder}
+}
+
+// Query returns a query builder for HostedSession.
+func (c *HostedSessionClient) Query() *HostedSessionQuery {
+	return &HostedSessionQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeHostedSession},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a HostedSession entity by its id.
+func (c *HostedSessionClient) Get(ctx context.Context, id uuid.UUID) (*HostedSession, error) {
+	return c.Query().Where(hostedsession.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *HostedSessionClient) GetX(ctx context.Context, id uuid.UUID) *HostedSession {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// QueryUser queries the user edge of a HostedSession.
+func (c *HostedSessionClient) QueryUser(_m *HostedSession) *UserQuery {
+	query := (&UserClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(hostedsession.Table, hostedsession.FieldID, id),
+			sqlgraph.To(user.Table, user.FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, true, hostedsession.UserTable, hostedsession.UserColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// Hooks returns the client hooks.
+func (c *HostedSessionClient) Hooks() []Hook {
+	return c.hooks.HostedSession
+}
+
+// Interceptors returns the client interceptors.
+func (c *HostedSessionClient) Interceptors() []Interceptor {
+	return c.inters.HostedSession
+}
+
+func (c *HostedSessionClient) mutate(ctx context.Context, m *HostedSessionMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&HostedSessionCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&HostedSessionUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&HostedSessionUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&HostedSessionDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown HostedSession mutation op: %q", m.Op())
+	}
+}
+
 // MaintenanceEntryClient is a client for the MaintenanceEntry schema.
 type MaintenanceEntryClient struct {
 	config
@@ -3493,6 +3793,22 @@ func (c *UserClient) QueryNotifiers(_m *User) *NotifierQuery {
 	return query
 }
 
+// QueryHostedSessions queries the hosted_sessions edge of a User.
+func (c *UserClient) QueryHostedSessions(_m *User) *HostedSessionQuery {
+	query := (&HostedSessionClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(user.Table, user.FieldID, id),
+			sqlgraph.To(hostedsession.Table, hostedsession.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, user.HostedSessionsTable, user.HostedSessionsColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
 // QueryUserGroups queries the user_groups edge of a User.
 func (c *UserClient) QueryUserGroups(_m *User) *UserGroupQuery {
 	query := (&UserGroupClient{config: c.config}).Query()
@@ -3655,13 +3971,13 @@ type (
 	hooks struct {
 		APIKey, Attachment, AuthRoles, AuthTokens, CommercialSnapshot, Entity,
 		EntityField, EntityTemplate, EntityType, Export, Group, GroupInvitationToken,
-		MaintenanceEntry, Notifier, PasswordResetTokens, Tag, TemplateField, User,
-		UserGroup []ent.Hook
+		HostedLogoutReceipt, HostedSession, MaintenanceEntry, Notifier,
+		PasswordResetTokens, Tag, TemplateField, User, UserGroup []ent.Hook
 	}
 	inters struct {
 		APIKey, Attachment, AuthRoles, AuthTokens, CommercialSnapshot, Entity,
 		EntityField, EntityTemplate, EntityType, Export, Group, GroupInvitationToken,
-		MaintenanceEntry, Notifier, PasswordResetTokens, Tag, TemplateField, User,
-		UserGroup []ent.Interceptor
+		HostedLogoutReceipt, HostedSession, MaintenanceEntry, Notifier,
+		PasswordResetTokens, Tag, TemplateField, User, UserGroup []ent.Interceptor
 	}
 )

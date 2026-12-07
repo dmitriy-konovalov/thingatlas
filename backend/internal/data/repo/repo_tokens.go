@@ -22,9 +22,10 @@ type TokenRepository struct {
 
 type (
 	UserAuthTokenCreate struct {
-		TokenHash []byte    `json:"token"`
-		UserID    uuid.UUID `json:"userId"`
-		ExpiresAt time.Time `json:"expiresAt"`
+		TokenHash []byte     `json:"token"`
+		UserID    uuid.UUID  `json:"userId"`
+		ExpiresAt time.Time  `json:"expiresAt"`
+		SessionID *uuid.UUID `json:"sessionId,omitempty"`
 	}
 
 	UserAuthToken struct {
@@ -39,6 +40,13 @@ func (u UserAuthToken) IsExpired() bool {
 
 // GetUserFromToken get's a user from a token
 func (r *TokenRepository) GetUserFromToken(ctx context.Context, token []byte) (UserOut, error) {
+	user, _, err := r.GetUserFromTokenWithSession(ctx, token)
+	return user, err
+}
+
+// GetUserFromTokenWithSession returns the user and the hosted session bound to
+// this token, if any. Local and self-hosted tokens return uuid.Nil.
+func (r *TokenRepository) GetUserFromTokenWithSession(ctx context.Context, token []byte) (UserOut, uuid.UUID, error) {
 	ctx, span := entityTracer().Start(ctx, "repo.TokenRepository.GetUserFromToken",
 		trace.WithAttributes(attribute.Int("token.hash.length", len(token))))
 	defer span.End()
@@ -58,13 +66,30 @@ func (r *TokenRepository) GetUserFromToken(ctx context.Context, token []byte) (U
 		if !ent.IsNotFound(err) {
 			recordSpanError(span, err)
 		}
-		return UserOut{}, err
+		return UserOut{}, uuid.Nil, err
+	}
+
+	dbToken, err := r.db.AuthTokens.Query().
+		Where(authtokens.Token(token)).
+		Where(authtokens.ExpiresAtGTE(time.Now())).
+		Select(authtokens.FieldSessionID).
+		Only(ctx)
+	if err != nil {
+		if !ent.IsNotFound(err) {
+			recordSpanError(span, err)
+		}
+		return UserOut{}, uuid.Nil, err
+	}
+	sessionID := uuid.Nil
+	if dbToken.SessionID != nil {
+		sessionID = *dbToken.SessionID
 	}
 
 	out := mapUserOut(user)
 	span.SetAttributes(attribute.Bool("user.found", true))
 	span.SetAttributes(userSpanAttrs(out)...)
-	return out, nil
+	span.SetAttributes(attribute.String("session.id", sessionID.String()))
+	return out, sessionID, nil
 }
 
 func (r *TokenRepository) GetRoles(ctx context.Context, token string) (*set.Set[string], error) {
@@ -104,11 +129,14 @@ func (r *TokenRepository) CreateToken(ctx context.Context, createToken UserAuthT
 	defer span.End()
 
 	tokenCtx, tokenSpan := entityTracer().Start(ctx, "repo.TokenRepository.CreateToken.token")
-	dbToken, err := r.db.AuthTokens.Create().
+	create := r.db.AuthTokens.Create().
 		SetToken(createToken.TokenHash).
 		SetUserID(createToken.UserID).
-		SetExpiresAt(createToken.ExpiresAt).
-		Save(tokenCtx)
+		SetExpiresAt(createToken.ExpiresAt)
+	if createToken.SessionID != nil {
+		create.SetSessionID(*createToken.SessionID)
+	}
+	dbToken, err := create.Save(tokenCtx)
 	if err != nil {
 		recordSpanError(tokenSpan, err)
 		tokenSpan.End()
@@ -140,6 +168,7 @@ func (r *TokenRepository) CreateToken(ctx context.Context, createToken UserAuthT
 			TokenHash: dbToken.Token,
 			UserID:    createToken.UserID,
 			ExpiresAt: dbToken.ExpiresAt,
+			SessionID: createToken.SessionID,
 		},
 		CreatedAt: dbToken.CreatedAt,
 	}, nil
@@ -200,6 +229,24 @@ func (r *TokenRepository) DeleteToken(ctx context.Context, token []byte) error {
 	}
 	span.SetAttributes(attribute.Int("tokens.deleted.count", deleted))
 	return nil
+}
+
+// DeleteBySession removes every token derived from one hosted session: the
+// user session token, its attachment token and any refreshed replacement.
+func (r *TokenRepository) DeleteBySession(ctx context.Context, sessionID uuid.UUID) (int, error) {
+	ctx, span := entityTracer().Start(ctx, "repo.TokenRepository.DeleteBySession",
+		trace.WithAttributes(attribute.String("session.id", sessionID.String())))
+	defer span.End()
+
+	deleted, err := r.db.AuthTokens.Delete().
+		Where(authtokens.SessionID(sessionID)).
+		Exec(ctx)
+	if err != nil {
+		recordSpanError(span, err)
+		return 0, err
+	}
+	span.SetAttributes(attribute.Int("tokens.deleted.count", deleted))
+	return deleted, nil
 }
 
 // PurgeExpiredTokens removes all expired tokens from the database

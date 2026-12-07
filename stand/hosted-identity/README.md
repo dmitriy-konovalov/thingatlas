@@ -1,0 +1,98 @@
+# Hosted identity stand
+
+A reproducible local and CI stand for the session-termination part of
+[`docs/hosted-identity-v1.md`](../../docs/hosted-identity-v1.md). It runs the
+real ThingAtlas core from the checked-out commit, a pinned Keycloak, and a
+second independent OIDC client that stands in for the hosted cabinet. It needs
+no private checkout, external identity provider or production secret.
+
+| Piece | Stand-in |
+| --- | --- |
+| Core | Production image built from this commit, hosted mode |
+| Identity provider | `quay.io/keycloak/keycloak:26.8.2` (digest pinned), imported test realm |
+| Second client | `stand/hosted-identity/testclient`, own client registration, local session and back-channel endpoint |
+| Back-channel delivery control | `stand/hosted-identity/gateway`, a reverse proxy that can drop deliveries |
+| HTTPS | Run-local CA and a certificate for `localhost`, `client.localhost` and `keycloak.localhost` |
+| Data | Disposable PostgreSQL, revocation journal, Keycloak database and app volumes |
+| Browser | Chromium through Playwright |
+
+Everything listens on one HTTPS port (`9443` by default): Caddy routes
+`https://localhost`, `https://client.localhost` and
+`https://keycloak.localhost` to the core, the second client and the provider.
+The provider's internal back-channel URL is HTTP to the gateway or the second
+client, because it never leaves the Compose network.
+
+## Usage
+
+Prerequisites: Docker with Compose, Node 24, pnpm, and Playwright's
+Chromium with its system libraries (see
+[`.github/SELF_HOSTED_RUNNER.md`](../../.github/SELF_HOSTED_RUNNER.md)).
+
+```bash
+cd frontend && pnpm install --frozen-lockfile --store-dir "$HOME/.pnpm-store"
+stand/hosted-identity/run.sh
+```
+
+`run.sh` is the single entry point for local runs and PR CI. It:
+
+1. removes earlier containers, volumes and generated credentials;
+2. builds the core from `git rev-parse HEAD`, the second client and the
+   delivery gateway;
+3. renders a test-only realm with per-run client secrets and user password;
+4. starts the stand behind the run-local HTTPS boundary;
+5. runs `frontend/test/e2e/hosted-identity.browser.spec.ts` in Chromium;
+6. on failure collects token-free diagnostics under `.runtime/artifacts`;
+7. removes containers, volumes and temporary data.
+
+For a persistent interactive stand:
+
+```bash
+stand/hosted-identity/up.sh
+stand/hosted-identity/down.sh --volumes
+```
+
+`up.sh` reuses `.runtime/secrets.env` and `.data/certs` if present. Remove
+volumes before changing generated credentials.
+
+## What the scenario checks
+
+1. **Sign-out of one browser.** Browser A signs in to the core and the second
+   client. Logout from the core ends both A sessions and A's SSO session;
+   browser B and its refresh keep working. The run repeats with logout started
+   in the second client. Keycloak's actual back-channel delivery is required:
+   the gateway and second-client counters must show applied notifications.
+2. **Global revocation without notifications.** Back-channel delivery is
+   dropped in both clients. Keycloak's Admin REST logs out all user sessions.
+   The core must answer `401` on its protected route no later than the contract
+   bound, through its introspection lease. A new sign-in is allowed afterwards,
+   while the old cookie stays `401`.
+3. **Block, separately.** Delivery is dropped again; the identity is disabled
+   and all sessions are logged out. The protected route stops, a fresh sign-in
+   is refused while blocked, and after unblocking an old cookie stays `401`
+   while a fresh sign-in works.
+
+The stand uses `THINGATLAS_SESSION_LEASE=45s` so CI does not wait five minutes.
+The scenario asserts the observed interval is below 300 seconds, and the Go
+suite verifies the exact 300-second boundary, unavailable introspection and
+late notifications with a controlled clock.
+
+Diagnostics contain Compose logs, container status and client counters. They
+are redacted for JWTs, bearer values, authorization codes and secrets. Playwright
+traces and videos are disabled because they can capture session cookies;
+screenshots are kept only for failures.
+
+## Trust and limitations
+
+This is a local approximation, not a deployment. Caddy terminates HTTPS with a
+CA generated for the run; the Go services trust it through `SSL_CERT_FILE`, and
+the Playwright browser context trusts the run through `ignoreHTTPSErrors`.
+Keycloak, PostgreSQL and the test client use disposable test credentials. The
+second client implements only the session and logout behavior of the cabinet;
+it is not the cabinet, does not call the commercial service, and does not
+implement addressed invitations or the commercial snapshot (#36).
+
+The core runs the standard hosted session protection routes. Current cloud-mode
+validation also requires `cloud.instance_id` and a distinct
+`cloud.commercial_token`; the stand supplies test-only values so the core can
+start. It never calls the commercial snapshot route, and no scenario depends on
+commercial rights. The imported identity is test-only.

@@ -2898,6 +2898,38 @@
                 }
             }
         },
+        "/v1/users/login/oidc/backchannel-logout": {
+            "post": {
+                "description": "Receives a signed logout token from the hosted OpenID Provider.\nThe token is validated before any local session changes.",
+                "consumes": [
+                    "application/x-www-form-urlencoded"
+                ],
+                "tags": [
+                    "Authentication"
+                ],
+                "summary": "OIDC Back-Channel Logout",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Signed logout token",
+                        "name": "logout_token",
+                        "in": "formData",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK"
+                    },
+                    "400": {
+                        "description": "invalid logout token",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            }
+        },
         "/v1/users/login/oidc/callback": {
             "get": {
                 "tags": [
@@ -2934,11 +2966,18 @@
                         "Bearer": []
                     }
                 ],
+                "description": "A local session returns 204. A hosted session also returns the\nRP-initiated logout address the browser must follow; an empty\naddress means SSO sign-out is unavailable and is not claimed.",
                 "tags": [
                     "Authentication"
                 ],
                 "summary": "User Logout",
                 "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/v1.LogoutResponse"
+                        }
+                    },
                     "204": {
                         "description": "No Content"
                     }
@@ -3585,6 +3624,10 @@
                     "description": "ID of the ent.",
                     "type": "string"
                 },
+                "session_id": {
+                    "description": "SessionID holds the value of the \"session_id\" field.",
+                    "type": "string"
+                },
                 "token": {
                     "description": "Token holds the value of the \"token\" field.",
                     "type": "array",
@@ -4109,6 +4152,10 @@
                     "description": "Progress holds the value of the \"progress\" field.",
                     "type": "integer"
                 },
+                "session_id": {
+                    "description": "SessionID holds the value of the \"session_id\" field.",
+                    "type": "string"
+                },
                 "size_bytes": {
                     "description": "SizeBytes holds the value of the \"size_bytes\" field.",
                     "type": "integer"
@@ -4289,6 +4336,80 @@
                     "allOf": [
                         {
                             "$ref": "#/definitions/ent.Group"
+                        }
+                    ]
+                }
+            }
+        },
+        "ent.HostedSession": {
+            "type": "object",
+            "properties": {
+                "access_expires_at": {
+                    "description": "AccessExpiresAt holds the value of the \"access_expires_at\" field.",
+                    "type": "string"
+                },
+                "created_at": {
+                    "description": "CreatedAt holds the value of the \"created_at\" field.",
+                    "type": "string"
+                },
+                "edges": {
+                    "description": "Edges holds the relations/edges for other nodes in the graph.\nThe values are being populated by the HostedSessionQuery when eager-loading is set.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.HostedSessionEdges"
+                        }
+                    ]
+                },
+                "id": {
+                    "description": "ID of the ent.",
+                    "type": "string"
+                },
+                "issuer": {
+                    "description": "Issuer holds the value of the \"issuer\" field.",
+                    "type": "string"
+                },
+                "lease_checked_at": {
+                    "description": "LeaseCheckedAt holds the value of the \"lease_checked_at\" field.",
+                    "type": "string"
+                },
+                "lease_until": {
+                    "description": "LeaseUntil holds the value of the \"lease_until\" field.",
+                    "type": "string"
+                },
+                "revoked_at": {
+                    "description": "RevokedAt holds the value of the \"revoked_at\" field.",
+                    "type": "string"
+                },
+                "revoked_reason": {
+                    "description": "RevokedReason holds the value of the \"revoked_reason\" field.",
+                    "type": "string"
+                },
+                "sid": {
+                    "description": "Sid holds the value of the \"sid\" field.",
+                    "type": "string"
+                },
+                "subject": {
+                    "description": "Subject holds the value of the \"subject\" field.",
+                    "type": "string"
+                },
+                "updated_at": {
+                    "description": "UpdatedAt holds the value of the \"updated_at\" field.",
+                    "type": "string"
+                },
+                "user_id": {
+                    "description": "UserID holds the value of the \"user_id\" field.",
+                    "type": "string"
+                }
+            }
+        },
+        "ent.HostedSessionEdges": {
+            "type": "object",
+            "properties": {
+                "user": {
+                    "description": "User holds the value of the user edge.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.User"
                         }
                     ]
                 }
@@ -4705,6 +4826,13 @@
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/ent.Group"
+                    }
+                },
+                "hosted_sessions": {
+                    "description": "HostedSessions holds the value of the hosted_sessions edge.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ent.HostedSession"
                     }
                 },
                 "notifiers": {
@@ -5860,6 +5988,9 @@
                 "progress": {
                     "type": "integer"
                 },
+                "sessionId": {
+                    "type": "string"
+                },
                 "sizeBytes": {
                     "type": "integer"
                 },
@@ -6814,6 +6945,14 @@
                 "username": {
                     "type": "string",
                     "example": "admin@admin.com"
+                }
+            }
+        },
+        "v1.LogoutResponse": {
+            "type": "object",
+            "properties": {
+                "endSessionUrl": {
+                    "type": "string"
                 }
             }
         },

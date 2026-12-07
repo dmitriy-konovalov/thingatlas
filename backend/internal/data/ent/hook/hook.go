@@ -153,6 +153,30 @@ func (f GroupInvitationTokenFunc) Mutate(ctx context.Context, m ent.Mutation) (e
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.GroupInvitationTokenMutation", m)
 }
 
+// The HostedLogoutReceiptFunc type is an adapter to allow the use of ordinary
+// function as HostedLogoutReceipt mutator.
+type HostedLogoutReceiptFunc func(context.Context, *ent.HostedLogoutReceiptMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f HostedLogoutReceiptFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.HostedLogoutReceiptMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.HostedLogoutReceiptMutation", m)
+}
+
+// The HostedSessionFunc type is an adapter to allow the use of ordinary
+// function as HostedSession mutator.
+type HostedSessionFunc func(context.Context, *ent.HostedSessionMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f HostedSessionFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.HostedSessionMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.HostedSessionMutation", m)
+}
+
 // The MaintenanceEntryFunc type is an adapter to allow the use of ordinary
 // function as MaintenanceEntry mutator.
 type MaintenanceEntryFunc func(context.Context, *ent.MaintenanceEntryMutation) (ent.Value, error)

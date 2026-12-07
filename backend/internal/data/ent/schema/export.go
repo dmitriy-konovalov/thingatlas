@@ -5,6 +5,7 @@ import (
 	"entgo.io/ent/dialect/entsql"
 	"entgo.io/ent/schema/field"
 	"entgo.io/ent/schema/index"
+	"github.com/google/uuid"
 
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/schema/mixins"
 )
@@ -52,6 +53,12 @@ func (Export) Fields() []ent.Field {
 		field.String("error").
 			MaxLen(1000).
 			Optional(),
+		// session_id binds a hosted export to the application session that
+		// requested it. The worker checks that session before committing or
+		// publishing a protected result; self-hosted exports leave it null.
+		field.UUID("session_id", uuid.UUID{}).
+			Optional().
+			Nillable(),
 	}
 }
 
@@ -59,6 +66,7 @@ func (Export) Indexes() []ent.Index {
 	return []ent.Index{
 		index.Fields("group_id"),
 		index.Fields("group_id", "status"),
+		index.Fields("session_id"),
 		// A collection may have at most one unfinished export. The partial
 		// predicate keeps completed and failed rows out, so users can start a
 		// new export after the previous one finishes or fails. Imports are a

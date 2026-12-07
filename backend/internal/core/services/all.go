@@ -17,6 +17,7 @@ type AllServices struct {
 	Entities          *EntityService
 	BackgroundService *BackgroundService
 	Exports           *ExportService
+	HostedSessions    *HostedSessionService
 	Currencies        *currencies.CurrencyRegistry
 }
 
@@ -122,8 +123,10 @@ func New(repos *repo.AllRepos, opts ...OptionsFunc) *AllServices {
 		opt(options)
 	}
 
+	hostedSessions := newHostedSessionService(repos)
+
 	return &AllServices{
-		User:       &UserService{repos: repos, mailer: options.mailer},
+		User:       &UserService{repos: repos, mailer: options.mailer, hostedSessions: hostedSessions},
 		Group:      &GroupService{repos: repos},
 		Commercial: &CommercialService{repos: repos},
 		Entities: &EntityService{
@@ -135,15 +138,17 @@ func New(repos *repo.AllRepos, opts ...OptionsFunc) *AllServices {
 			latest:         Latest{},
 			notifierConfig: options.notifierConfig,
 		},
+		HostedSessions: hostedSessions,
 		Exports: &ExportService{
-			db:         options.db,
-			repos:      repos,
-			bus:        options.bus,
-			storage:    options.storage,
-			pubSubConn: options.pubSubConn,
-			dialect:    options.dialect,
-			queue:      options.exportQueue,
-			wake:       make(chan struct{}, 1),
+			hostedSessions: hostedSessions,
+			db:             options.db,
+			repos:          repos,
+			bus:            options.bus,
+			storage:        options.storage,
+			pubSubConn:     options.pubSubConn,
+			dialect:        options.dialect,
+			queue:          options.exportQueue,
+			wake:           make(chan struct{}, 1),
 		},
 		Currencies: currencies.NewCurrencyService(options.currencies),
 	}

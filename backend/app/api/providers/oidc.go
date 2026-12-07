@@ -5,7 +5,10 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -22,6 +25,7 @@ import (
 
 type OIDCProvider struct {
 	service        *services.UserService
+	hostedSessions *services.HostedSessionService
 	config         *config.OIDCConf
 	options        *config.Options
 	cookieSecure   bool
@@ -29,6 +33,10 @@ type OIDCProvider struct {
 	provider       *oidc.Provider
 	verifier       *oidc.IDTokenVerifier
 	endpoint       oauth2.Endpoint
+
+	introspectionEndpoint string
+	endSessionEndpoint    string
+	httpClient            *http.Client
 }
 
 const hostedRegistrationRole = "registration_complete"
@@ -39,10 +47,11 @@ type OIDCClaims struct {
 	Name          string
 	Subject       string
 	Issuer        string
+	SessionID     string
 	EmailVerified *bool
 }
 
-func NewOIDCProvider(service *services.UserService, config *config.OIDCConf, options *config.Options, cookieSecure bool, hostedIdentity bool) (*OIDCProvider, error) {
+func NewOIDCProvider(service *services.UserService, hostedSessions *services.HostedSessionService, config *config.OIDCConf, options *config.Options, cookieSecure bool, hostedIdentity bool) (*OIDCProvider, error) {
 	if !config.Enabled {
 		return nil, fmt.Errorf("OIDC is not enabled")
 	}
@@ -105,8 +114,9 @@ func NewOIDCProvider(service *services.UserService, config *config.OIDCConf, opt
 		Str("scope", config.Scope).
 		Msg("OIDC provider initialized successfully with discovery")
 
-	return &OIDCProvider{
+	p := &OIDCProvider{
 		service:        service,
+		hostedSessions: hostedSessions,
 		config:         config,
 		options:        options,
 		cookieSecure:   cookieSecure,
@@ -114,7 +124,37 @@ func NewOIDCProvider(service *services.UserService, config *config.OIDCConf, opt
 		provider:       provider,
 		verifier:       verifier,
 		endpoint:       provider.Endpoint(),
-	}, nil
+		httpClient:     &http.Client{Timeout: config.RequestTimeout},
+	}
+
+	var metadata struct {
+		IntrospectionEndpoint string `json:"introspection_endpoint"`
+		EndSessionEndpoint    string `json:"end_session_endpoint"`
+	}
+	if err := provider.Claims(&metadata); err == nil {
+		p.introspectionEndpoint = metadata.IntrospectionEndpoint
+		p.endSessionEndpoint = metadata.EndSessionEndpoint
+	}
+
+	if hostedIdentity && hostedSessions != nil {
+		hostedSessions.SetIntrospector(p)
+		hostedSessions.SetRefresher(p)
+		hostedSessions.SetLease(config.SessionLease)
+		if p.introspectionEndpoint == "" {
+			log.Warn().Msg("hosted identity: provider discovery has no introspection_endpoint; hosted sessions cannot be verified")
+		}
+		if p.endSessionEndpoint == "" {
+			log.Warn().Msg("hosted identity: provider discovery has no end_session_endpoint; RP-initiated logout cannot end the provider session")
+		}
+	}
+
+	log.Info().
+		Bool("hosted", hostedIdentity).
+		Bool("introspection", p.introspectionEndpoint != "").
+		Bool("end_session", p.endSessionEndpoint != "").
+		Msg("OIDC provider metadata loaded")
+
+	return p, nil
 }
 
 func (p *OIDCProvider) Name() string {
@@ -185,7 +225,22 @@ func (p *OIDCProvider) AuthenticateWithBaseURL(baseURL, expectedNonce, pkceVerif
 			return services.UserAuthTokenDetail{}, err
 		}
 
-		sessionToken, err := p.service.LoginHostedIdentity(r.Context(), claims.Issuer, claims.Subject, claims.Email, claims.Name)
+		expiresAt := token.Expiry
+		if expiresAt.IsZero() {
+			expiresAt = time.Now().Add(5 * time.Minute)
+		}
+		sessionToken, err := p.service.LoginHostedIdentityWithSession(
+			r.Context(),
+			claims.Issuer,
+			claims.Subject,
+			claims.Email,
+			claims.Name,
+			claims.SessionID,
+			token.AccessToken,
+			token.RefreshToken,
+			idToken,
+			expiresAt,
+		)
 		if err != nil {
 			log.Err(err).Str("issuer", claims.Issuer).Msg("hosted OIDC login failed")
 			return services.UserAuthTokenDetail{}, fmt.Errorf("hosted OIDC login failed: %w", err)
@@ -396,6 +451,7 @@ func (p *OIDCProvider) parseHostedClaims(rawClaims map[string]interface{}, token
 	name, _ := rawClaims["name"].(string)
 	claims.Email = strings.TrimSpace(email)
 	claims.Name = strings.TrimSpace(name)
+	claims.SessionID = sessionID
 	return claims, nil
 }
 
@@ -754,4 +810,183 @@ func isEmptyClaim(v interface{}) bool {
 	default:
 		return false
 	}
+}
+
+// IntrospectToken asks the provider about the server-held access token bound
+// to one hosted session. Only a definitive active/inactive answer is useful;
+// transport and server errors are indeterminate.
+func (p *OIDCProvider) IntrospectToken(ctx context.Context, token string) (bool, error) {
+	if p.introspectionEndpoint == "" {
+		return false, errors.New("provider does not advertise an introspection endpoint")
+	}
+	form := url.Values{
+		"token":           {token},
+		"token_type_hint": {"access_token"},
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.introspectionEndpoint, strings.NewReader(form.Encode()))
+	if err != nil {
+		return false, err
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.SetBasicAuth(p.config.ClientID, p.config.ClientSecret)
+
+	resp, err := p.httpClient.Do(req)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return false, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return false, fmt.Errorf("introspection returned status %d", resp.StatusCode)
+	}
+	var payload struct {
+		Active *bool `json:"active"`
+	}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		return false, err
+	}
+	if payload.Active == nil {
+		return false, errors.New("introspection response has no active member")
+	}
+	return *payload.Active, nil
+}
+
+// RefreshHostedToken renews the provider credentials for one hosted session.
+// A definitive refusal ends the local session; other failures stay
+// indeterminate.
+func (p *OIDCProvider) RefreshHostedToken(ctx context.Context, refreshToken string) (string, string, string, time.Time, error) {
+	form := url.Values{
+		"grant_type":    {"refresh_token"},
+		"refresh_token": {refreshToken},
+		"client_id":     {p.config.ClientID},
+		"client_secret": {p.config.ClientSecret},
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.endpoint.TokenURL, strings.NewReader(form.Encode()))
+	if err != nil {
+		return "", "", "", time.Time{}, err
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+
+	resp, err := p.httpClient.Do(req)
+	if err != nil {
+		return "", "", "", time.Time{}, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return "", "", "", time.Time{}, err
+	}
+	if resp.StatusCode == http.StatusBadRequest || resp.StatusCode == http.StatusUnauthorized {
+		return "", "", "", time.Time{}, services.ErrHostedRefreshRejected
+	}
+	if resp.StatusCode != http.StatusOK {
+		return "", "", "", time.Time{}, fmt.Errorf("refresh returned status %d", resp.StatusCode)
+	}
+	var payload struct {
+		AccessToken  string `json:"access_token"`
+		IDToken      string `json:"id_token"`
+		RefreshToken string `json:"refresh_token"`
+		ExpiresIn    int64  `json:"expires_in"`
+	}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		return "", "", "", time.Time{}, err
+	}
+	if payload.AccessToken == "" {
+		return "", "", "", time.Time{}, errors.New("refresh response has no access_token")
+	}
+	expiresAt := time.Now().Add(5 * time.Minute)
+	if payload.ExpiresIn > 0 {
+		expiresAt = time.Now().Add(time.Duration(payload.ExpiresIn) * time.Second)
+	}
+	if payload.RefreshToken == "" {
+		payload.RefreshToken = refreshToken
+	}
+	return payload.AccessToken, payload.IDToken, payload.RefreshToken, expiresAt, nil
+}
+
+// LogoutTokenClaims carries the validated members of an OIDC back-channel
+// logout token.
+type LogoutTokenClaims struct {
+	Issuer    string
+	Subject   string
+	SessionID string
+	JTI       string
+	IssuedAt  time.Time
+}
+
+// ValidateLogoutToken verifies the signature, issuer, audience, lifetime and
+// the back-channel logout event, then requires exactly the session or subject
+// scoping the contract permits.
+func (p *OIDCProvider) ValidateLogoutToken(ctx context.Context, raw string) (LogoutTokenClaims, error) {
+	token, err := p.verifier.Verify(ctx, raw)
+	if err != nil {
+		return LogoutTokenClaims{}, err
+	}
+	var claims map[string]interface{}
+	if err := token.Claims(&claims); err != nil {
+		return LogoutTokenClaims{}, err
+	}
+	if token.IssuedAt.IsZero() {
+		return LogoutTokenClaims{}, errors.New("logout token has no iat")
+	}
+	if token.IssuedAt.After(time.Now().Add(5 * time.Minute)) {
+		return LogoutTokenClaims{}, errors.New("logout token iat is in the future")
+	}
+	if _, present := claims["nonce"]; present {
+		return LogoutTokenClaims{}, errors.New("logout token must not contain nonce")
+	}
+	events, ok := claims["events"].(map[string]interface{})
+	if !ok {
+		return LogoutTokenClaims{}, errors.New("logout token has no events claim")
+	}
+	if _, ok := events["http://schemas.openid.net/event/backchannel-logout"]; !ok {
+		return LogoutTokenClaims{}, errors.New("logout token lacks the back-channel logout event")
+	}
+	sid, _ := claims["sid"].(string)
+	jti, _ := claims["jti"].(string)
+	if strings.TrimSpace(jti) == "" {
+		return LogoutTokenClaims{}, errors.New("logout token has no jti")
+	}
+	if strings.TrimSpace(sid) == "" && strings.TrimSpace(token.Subject) == "" {
+		return LogoutTokenClaims{}, errors.New("logout token has neither sid nor sub")
+	}
+	return LogoutTokenClaims{
+		Issuer:    token.Issuer,
+		Subject:   token.Subject,
+		SessionID: strings.TrimSpace(sid),
+		JTI:       jti,
+		IssuedAt:  token.IssuedAt,
+	}, nil
+}
+
+// EndSessionURL builds the RP-initiated logout request for one browser
+// session. The browser must follow it so its provider cookie participates; a
+// server-side request would not end the right SSO session.
+func (p *OIDCProvider) EndSessionURL(baseURL, idToken, sid string) string {
+	if p.endSessionEndpoint == "" {
+		return ""
+	}
+	u, err := url.Parse(p.endSessionEndpoint)
+	if err != nil {
+		return ""
+	}
+	q := u.Query()
+	q.Set("client_id", p.config.ClientID)
+	q.Set("post_logout_redirect_uri", strings.TrimSuffix(baseURL, "/")+"/")
+	if idToken != "" {
+		q.Set("id_token_hint", idToken)
+	} else if sid != "" {
+		q.Set("logout_hint", sid)
+	}
+	u.RawQuery = q.Encode()
+	return u.String()
+}
+
+// HostedIdentityEnabled reports whether this provider uses the hosted
+// contract rather than optional self-hosted OIDC.
+func (p *OIDCProvider) HostedIdentityEnabled() bool {
+	return p.hostedIdentity
 }

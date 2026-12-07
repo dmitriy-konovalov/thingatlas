@@ -1,0 +1,358 @@
+import {
+  test,
+  expect,
+  request as playwrightRequest,
+  type APIRequestContext,
+  type BrowserContext,
+} from "@playwright/test";
+
+const base = process.env.E2E_BASE_URL ?? "https://localhost:9443";
+const clientURL = process.env.THINGATLAS_TEST_CLIENT_URL ?? "https://client.localhost:9443";
+const keycloakURL = process.env.THINGATLAS_KEYCLOAK_URL ?? "https://keycloak.localhost:9443";
+const gatewayURL = process.env.THINGATLAS_GATEWAY_URL ?? "http://127.0.0.1:18081";
+const realm = process.env.THINGATLAS_IDENTITY_REALM ?? "thingatlas-identity-test";
+const user = process.env.THINGATLAS_IDENTITY_USER ?? "identity@example.test";
+const password = required("THINGATLAS_IDENTITY_PASSWORD");
+const adminPassword = required("THINGATLAS_KEYCLOAK_ADMIN_PASSWORD");
+const leaseSeconds = Number.parseInt(process.env.THINGATLAS_SESSION_LEASE ?? "45s", 10);
+
+const CONTRACT_LIMIT_MS = 300_000;
+
+test.describe.configure({ mode: "serial" });
+
+let admin: APIRequestContext;
+let adminToken = "";
+let userID = "";
+
+test.beforeAll(async () => {
+  expect(leaseSeconds, "the stand lease must stay within the contract ceiling").toBeLessThanOrEqual(300);
+  admin = await playwrightRequest.newContext({ ignoreHTTPSErrors: true });
+  adminToken = await fetchAdminToken();
+  userID = await fetchUserID();
+});
+
+test.beforeEach(async () => {
+  adminToken = await fetchAdminToken();
+});
+
+test.afterAll(async () => {
+  await admin?.dispose();
+});
+
+test("sign-out in either client ends browser A and leaves browser B active", async ({ browser }) => {
+  const browserA = await newContext(browser);
+  const browserB = await newContext(browser);
+
+  await loginCore(browserA);
+  await loginTestClient(browserA);
+  await loginCore(browserB);
+  await loginTestClient(browserB);
+
+  // Browser A signs out from the core.
+  await logoutCore(browserA);
+  await waitForStatus(() => coreSelf(browserA), 401, 15_000);
+  await waitForStatus(() => clientMe(browserA), 401, 15_000);
+  expect(await clientMe(browserB)).toBe(200);
+  expect(statusOf(await coreSelf(browserB))).toBe(200);
+  expect(statusOf(await coreRefresh(browserB))).toBe(200);
+
+  // The provider SSO session in browser A ended too: a fresh sign-in attempt
+  // must ask for credentials instead of silently reusing the old session.
+  const ssoCheck = await browserA.newPage();
+  await ssoCheck.goto(`${base}/api/v1/users/login/oidc`);
+  await expect(ssoCheck.locator("#username")).toBeVisible({ timeout: 20_000 });
+  await ssoCheck.close();
+
+  const gateway = await (await admin.get(`${gatewayURL}/test/state`)).json();
+  expect(gateway.targets.core.delivered, "Keycloak must actually deliver the core back-channel token").toBeGreaterThan(
+    0
+  );
+  const clientState = await (await admin.get(`${clientURL}/test/state`)).json();
+  expect(clientState.backchannel.applied, "the second client must apply its own back-channel token").toBeGreaterThan(0);
+
+  // Browser A signs back in and signs out from the second client instead.
+  await loginCore(browserA);
+  await loginTestClient(browserA);
+  const clientPage = await browserA.newPage();
+  await clientPage.goto(clientURL + "/");
+  await clientPage.getByRole("link", { name: "Log out" }).click();
+  await clientPage.waitForURL(new RegExp(`^${escapeRegExp(clientURL)}/?$`));
+  await clientPage.close();
+  await waitForStatus(() => coreSelf(browserA), 401, 15_000);
+  await waitForStatus(() => clientMe(browserA), 401, 15_000);
+  expect(await clientMe(browserB)).toBe(200);
+  const refreshed = await coreRefresh(browserB);
+  expect(statusOf(refreshed)).toBe(200);
+
+  await browserA.close();
+  await browserB.close();
+});
+
+test("global revocation ends old sessions within the bound without back-channel delivery", async ({ browser }) => {
+  const browserA = await newContext(browser);
+  const browserB = await newContext(browser);
+  await loginCore(browserA);
+  await loginCore(browserB);
+
+  const oldCookie = await sessionCookie(browserA);
+
+  await controlDelivery(true);
+  const started = Date.now();
+  const revoke = await admin.post(`${keycloakURL}/admin/realms/${realm}/users/${userID}/logout`, {
+    headers: { authorization: `Bearer ${adminToken}` },
+  });
+  expect(revoke.ok(), await revoke.text()).toBeTruthy();
+
+  const timeout = Math.min(CONTRACT_LIMIT_MS, leaseSeconds * 1000 + 90_000);
+  await waitForStatus(() => coreSelf(browserA), 401, timeout);
+  await waitForStatus(() => coreSelf(browserB), 401, timeout);
+  const elapsed = Date.now() - started;
+  console.log(`global revocation stopped protected access after ${elapsed} ms (lease ${leaseSeconds}s)`);
+  expect(elapsed, `revocation must stop access within ${CONTRACT_LIMIT_MS} ms`).toBeLessThan(CONTRACT_LIMIT_MS);
+
+  const gateway = await (await admin.get(`${gatewayURL}/test/state`)).json();
+  expect(gateway.targets.core.dropped, "the scenario must have dropped real back-channel delivery").toBeGreaterThan(0);
+
+  // A new sign-in is allowed after revocation, but it never revives the old
+  // session or its credentials.
+  await loginCore(browserA);
+  expect(await statusWithCookie(oldCookie)).toBe(401);
+
+  await controlDelivery(false);
+  await browserA.close();
+  await browserB.close();
+});
+
+test("block denies sign-in until unblock and never revives an old session", async ({ browser }) => {
+  const browserA = await newContext(browser);
+  const browserB = await newContext(browser);
+  await loginCore(browserA);
+  await loginCore(browserB);
+  const oldCookie = await sessionCookie(browserA);
+
+  await controlDelivery(true);
+  const started = Date.now();
+  await setUserEnabled(false);
+  const revoke = await admin.post(`${keycloakURL}/admin/realms/${realm}/users/${userID}/logout`, {
+    headers: { authorization: `Bearer ${adminToken}` },
+  });
+  expect(revoke.ok(), await revoke.text()).toBeTruthy();
+
+  const timeout = Math.min(CONTRACT_LIMIT_MS, leaseSeconds * 1000 + 90_000);
+  await waitForStatus(() => coreSelf(browserA), 401, timeout);
+  await waitForStatus(() => coreSelf(browserB), 401, timeout);
+  const elapsed = Date.now() - started;
+  console.log(`block stopped protected access after ${elapsed} ms (lease ${leaseSeconds}s)`);
+  expect(elapsed).toBeLessThan(CONTRACT_LIMIT_MS);
+
+  const blockedContext = await newContext(browser);
+  const blockedPage = await blockedContext.newPage();
+  await blockedPage.goto(`${base}/api/v1/users/login/oidc`);
+  await blockedPage.fill("#username", user);
+  await blockedPage.fill("#password", password);
+  await blockedPage.click("#kc-login");
+  await expect(blockedPage.locator("#input-error, .pf-v5-c-alert, .pf-c-alert, [role=alert]").first()).toContainText(
+    /disabled|blocked/i,
+    { timeout: 20_000 }
+  );
+  expect(statusOf(await coreSelf(blockedContext))).toBe(401);
+  await blockedContext.close();
+
+  await setUserEnabled(true);
+  expect(await statusWithCookie(oldCookie)).toBe(401);
+
+  const fresh = await newContext(browser);
+  await loginCore(fresh);
+  expect(statusOf(await coreSelf(fresh))).toBe(200);
+  await fresh.close();
+
+  await controlDelivery(false);
+  await browserA.close();
+  await browserB.close();
+});
+
+async function newContext(browser: import("@playwright/test").Browser): Promise<BrowserContext> {
+  return browser.newContext({ ignoreHTTPSErrors: true, baseURL: base });
+}
+
+async function loginCore(context: BrowserContext): Promise<void> {
+  const page = await context.newPage();
+  await page.goto(`${base}/api/v1/users/login/oidc`);
+  if (
+    await page
+      .locator("#username")
+      .isVisible()
+      .catch(() => false)
+  ) {
+    await page.fill("#username", user);
+    await page.fill("#password", password);
+    await Promise.all([
+      page.waitForURL(new RegExp(`^${escapeRegExp(base)}/home`), {
+        timeout: 60_000,
+      }),
+      page.click("#kc-login"),
+    ]);
+  } else {
+    await page.waitForURL(new RegExp(`^${escapeRegExp(base)}/home`), {
+      timeout: 60_000,
+    });
+  }
+  await page.close();
+  expect(statusOf(await coreSelf(context)), "the core must accept the hosted session").toBe(200);
+}
+
+async function loginTestClient(context: BrowserContext): Promise<void> {
+  const page = await context.newPage();
+  await page.goto(`${clientURL}/login`);
+  await page.waitForURL(new RegExp(`^${escapeRegExp(clientURL)}/?$`), {
+    timeout: 60_000,
+  });
+  await page.close();
+  expect(await clientMe(context)).toBe(200);
+}
+
+async function logoutCore(context: BrowserContext): Promise<void> {
+  const page = await context.newPage();
+  await page.goto(`${base}/home`);
+  const result = await page.evaluate(async () => {
+    const response = await fetch("/api/v1/users/logout", {
+      method: "POST",
+      credentials: "include",
+    });
+    return {
+      status: response.status,
+      body: await response.json().catch(() => ({})),
+    };
+  });
+  expect(result.status).toBe(200);
+  expect(result.body.endSessionUrl, "hosted logout returns the RP-initiated logout address").toBeTruthy();
+  await page.goto(result.body.endSessionUrl);
+  await page.waitForLoadState("domcontentloaded");
+  await page.close();
+}
+
+async function coreSelf(context: BrowserContext) {
+  return context.request.get(`${base}/api/v1/users/self`, {
+    failOnStatusCode: false,
+  });
+}
+
+async function coreRefresh(context: BrowserContext) {
+  return context.request.get(`${base}/api/v1/users/refresh`, {
+    failOnStatusCode: false,
+  });
+}
+
+async function clientMe(context: BrowserContext): Promise<number> {
+  const response = await context.request.get(`${clientURL}/api/me`, {
+    failOnStatusCode: false,
+  });
+  return statusOf(response);
+}
+
+async function waitForStatus(read: () => Promise<unknown>, want: number, timeoutMs: number): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const response = await read();
+    if (statusOf(response) === want) {
+      return;
+    }
+    await new Promise(resolve => setTimeout(resolve, 1000));
+  }
+  throw new Error(`status ${want} was not observed within ${timeoutMs} ms`);
+}
+
+function statusOf(response: unknown): number {
+  if (typeof response === "number") {
+    return response;
+  }
+  const candidate = response as { status?: (() => number) | number };
+  if (typeof candidate.status === "function") {
+    return candidate.status();
+  }
+  return Number(candidate.status);
+}
+
+async function sessionCookie(context: BrowserContext): Promise<string> {
+  const cookies = await context.cookies(base);
+  const token = cookies.find(cookie => cookie.name === "hb.auth.token");
+  expect(token, "a session cookie must exist").toBeTruthy();
+  return token!.value;
+}
+
+async function statusWithCookie(rawToken: string): Promise<number> {
+  const context = await playwrightRequest.newContext({
+    ignoreHTTPSErrors: true,
+    extraHTTPHeaders: {
+      cookie: `hb.auth.token=${rawToken}; hb.auth.remember=true`,
+    },
+  });
+  try {
+    const response = await context.get(`${base}/api/v1/users/self`, {
+      failOnStatusCode: false,
+    });
+    return statusOf(response);
+  } finally {
+    await context.dispose();
+  }
+}
+
+async function controlDelivery(drop: boolean): Promise<void> {
+  const gateway = await admin.post(`${gatewayURL}/test/delivery`, {
+    data: { core: drop, client: drop },
+  });
+  expect(gateway.ok(), await gateway.text()).toBeTruthy();
+  const client = await admin.post(`${clientURL}/test/delivery`, {
+    data: { drop },
+  });
+  expect(client.ok(), await client.text()).toBeTruthy();
+}
+
+async function setUserEnabled(enabled: boolean): Promise<void> {
+  const response = await admin.put(`${keycloakURL}/admin/realms/${realm}/users/${userID}`, {
+    headers: {
+      authorization: `Bearer ${adminToken}`,
+      "content-type": "application/json",
+    },
+    data: { enabled },
+  });
+  expect(response.ok(), await response.text()).toBeTruthy();
+}
+
+async function fetchAdminToken(): Promise<string> {
+  const response = await admin.post(`${keycloakURL}/realms/master/protocol/openid-connect/token`, {
+    form: {
+      client_id: "admin-cli",
+      grant_type: "password",
+      username: "admin",
+      password: adminPassword,
+    },
+  });
+  expect(response.ok(), await response.text()).toBeTruthy();
+  const body = (await response.json()) as { access_token?: string };
+  expect(body.access_token).toBeTruthy();
+  return body.access_token!;
+}
+
+async function fetchUserID(): Promise<string> {
+  const response = await admin.get(
+    `${keycloakURL}/admin/realms/${realm}/users?exact=true&username=${encodeURIComponent(user)}`,
+    { headers: { authorization: `Bearer ${adminToken}` } }
+  );
+  expect(response.ok(), await response.text()).toBeTruthy();
+  const users = (await response.json()) as Array<{ id: string }>;
+  expect(users[0]?.id, "the imported test identity must exist").toBeTruthy();
+  return users[0]!.id;
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function required(name: string): string {
+  const value = process.env[name];
+  if (!value) {
+    throw new Error(`${name} is required; run the scenario through stand/hosted-identity/run.sh`);
+  }
+  return value;
+}

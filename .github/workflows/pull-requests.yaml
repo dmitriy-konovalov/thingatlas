@@ -15,9 +15,12 @@ on:
     paths:
       - 'backend/**'
       - 'frontend/**'
+      - 'stand/hosted-identity/**'
+      - 'docs/hosted-identity-v1.md'
       - '.github/workflows/partial-backend.yaml'
       - '.github/workflows/partial-frontend.yaml'
       - '.github/workflows/e2e-partial.yaml'
+      - '.github/workflows/hosted-identity-stand.yaml'
       - '.github/workflows/pull-requests.yaml'
   workflow_dispatch:
 
@@ -37,3 +40,7 @@ jobs:
   e2e-tests:
     name: "End-to-End Playwright Tests"
     uses: ./.github/workflows/e2e-partial.yaml
+
+  hosted-identity-tests:
+    name: "Hosted Identity Stand"
+    uses: ./.github/workflows/hosted-identity-stand.yaml

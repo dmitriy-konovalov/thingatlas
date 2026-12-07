@@ -1,0 +1,58 @@
+name: Hosted identity stand
+
+permissions:
+  contents: read
+  actions: read
+  checks: write
+  pull-requests: write
+
+on:
+  workflow_call:
+
+jobs:
+  hosted-identity:
+    name: Hosted identity (real Keycloak)
+    runs-on: [self-hosted, Linux, X64]
+    # One unsharded job: the stand owns isolated containers and the scenario
+    # depends on one provider state across its steps.
+    timeout-minutes: 45
+    env:
+      # Browser system libraries are installed once on the runner; see
+      # .github/SELF_HOSTED_RUNNER.md.
+      PLAYWRIGHT_SKIP_INSTALL_DEPS: "1"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@395ad3262231945c25e8478fd5baf05154b1d79f
+        with:
+          node-version: "24"
+
+      - uses: pnpm/action-setup@41ff72655975bd51cab0327fa583b6e92b6d3061
+        with:
+          version: 10
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile --store-dir "$HOME/.pnpm-store"
+        working-directory: frontend
+
+      - name: Install Chromium
+        run: pnpm exec playwright install chromium
+        working-directory: frontend
+
+      # Local and CI use this same entry point. It builds the core from the
+      # checked-out commit, starts the isolated Compose stand, runs the
+      # Chromium scenario and removes containers and volumes afterwards.
+      - name: Run hosted identity stand
+        run: stand/hosted-identity/run.sh
+
+      - name: Upload token-free diagnostics
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: hosted-identity-diagnostics
+          path: stand/hosted-identity/.runtime/artifacts
+          retention-days: 7
+          if-no-files-found: ignore

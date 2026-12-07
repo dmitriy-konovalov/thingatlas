@@ -128,6 +128,11 @@ func (a *app) mountRoutes(r *chi.Mux, chain *errchain.ErrChain, repos *repo.AllR
 			r.Get("/users/login/oidc", chain.ToHandlerFunc(v1Ctrl.HandleOIDCLogin(), a.mwAuthRateLimit))
 			r.Get("/users/login/oidc/callback", chain.ToHandlerFunc(v1Ctrl.HandleOIDCCallback(), a.mwAuthRateLimit))
 		}
+		if a.conf.OIDC.Enabled && a.conf.Cloud.Enabled {
+			// The provider calls this endpoint without a user session. The
+			// signed logout token is the credential.
+			r.Post("/users/login/oidc/backchannel-logout", chain.ToHandlerFunc(v1Ctrl.HandleOIDCBackchannelLogout()))
+		}
 
 		accountMW := []errchain.Middleware{
 			a.mwAuthToken,

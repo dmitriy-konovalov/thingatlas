@@ -12,10 +12,11 @@ type contextKeys struct {
 }
 
 var (
-	ContextUser      = &contextKeys{name: "User"}
-	ContextUserToken = &contextKeys{name: "UserToken"}
-	ContextTenant    = &contextKeys{name: "Tenant"}
-	ContextAPIKey    = &contextKeys{name: "APIKey"}
+	ContextUser          = &contextKeys{name: "User"}
+	ContextUserToken     = &contextKeys{name: "UserToken"}
+	ContextTenant        = &contextKeys{name: "Tenant"}
+	ContextAPIKey        = &contextKeys{name: "APIKey"}
+	ContextHostedSession = &contextKeys{name: "HostedSession"}
 )
 
 type Context struct {
@@ -29,6 +30,10 @@ type Context struct {
 
 	// User is the acting user.
 	User *repo.UserOut
+
+	// HostedSessionID identifies the hosted session bound to the request
+	// token. It is uuid.Nil for local/self-hosted sessions and API keys.
+	HostedSessionID uuid.UUID
 }
 
 // NewContext is a helper function that returns the service context from the context.
@@ -46,10 +51,11 @@ func NewContext(ctx context.Context) Context {
 	}
 
 	return Context{
-		Context: ctx,
-		UID:     uid,
-		GID:     gid,
-		User:    user,
+		Context:         ctx,
+		UID:             uid,
+		GID:             gid,
+		User:            user,
+		HostedSessionID: UseHostedSessionCtx(ctx),
 	}
 }
 
@@ -103,4 +109,20 @@ func SetAPIKeyAuth(ctx context.Context) context.Context {
 func IsAPIKeyAuth(ctx context.Context) bool {
 	v, _ := ctx.Value(ContextAPIKey).(bool)
 	return v
+}
+
+// SetHostedSessionCtx records the hosted session bound to the request token.
+func SetHostedSessionCtx(ctx context.Context, sessionID uuid.UUID) context.Context {
+	return context.WithValue(ctx, ContextHostedSession, sessionID)
+}
+
+// UseHostedSessionCtx returns the hosted session bound to the request token,
+// or uuid.Nil when the request does not use hosted identity.
+func UseHostedSessionCtx(ctx context.Context) uuid.UUID {
+	if val := ctx.Value(ContextHostedSession); val != nil {
+		if id, ok := val.(uuid.UUID); ok {
+			return id
+		}
+	}
+	return uuid.Nil
 }
