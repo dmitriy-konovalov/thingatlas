@@ -1094,10 +1094,10 @@
     "api": {
         "errors": {
             "commercial": {
-                "itemLimitReached": "The shared item limit for this collection has been reached. Delete items you no longer need, or ask the collection owner to free up space.",
-                "attachmentLimitReached": "The shared attachment limit for this collection has been reached. Delete attachments you no longer need, or ask the collection owner to free up space.",
+                "itemLimitReached": "The shared item limit has been reached. Delete items that are no longer needed, or ask the collection owner to free up space.",
+                "attachmentLimitReached": "The shared attachment limit has been reached. Delete attachments that are no longer needed, or ask the collection owner to free up space.",
                 "collectionSlotLimitReached": "The collection limit has been reached. Delete an existing collection before creating a new one.",
-                "collectionUnavailable": "This collection is not available for normal use. Reload the page or ask the collection owner to check the commercial status."
+                "collectionUnavailable": "Ordinary use is currently unavailable. Reload the page or ask the collection owner to check the commercial status."
             }
         }
     }

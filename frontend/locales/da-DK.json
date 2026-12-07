@@ -1040,10 +1040,10 @@
     "api": {
         "errors": {
             "commercial": {
-                "itemLimitReached": "Den fælles grænse for genstande i denne samling er nået. Slet genstande, du ikke længere har brug for, eller bed samlingens ejer om at frigøre plads.",
-                "attachmentLimitReached": "Den fælles grænse for vedhæftede filer i denne samling er nået. Slet vedhæftede filer, du ikke længere har brug for, eller bed samlingens ejer om at frigøre plads.",
+                "itemLimitReached": "Den fælles grænse for genstande er nået. Slet genstande, du ikke længere har brug for, eller bed samlingens ejer om at frigøre plads.",
+                "attachmentLimitReached": "Den fælles grænse for vedhæftede filer er nået. Slet vedhæftede filer, du ikke længere har brug for, eller bed samlingens ejer om at frigøre plads.",
                 "collectionSlotLimitReached": "Grænsen for samlinger er nået. Slet en eksisterende samling, før du opretter en ny.",
-                "collectionUnavailable": "Denne samling er ikke tilgængelig til almindelig brug. Genindlæs siden, eller bed samlingens ejer om at kontrollere den kommercielle status."
+                "collectionUnavailable": "Almindelig brug er ikke tilgængelig lige nu. Genindlæs siden, eller bed samlingens ejer om at kontrollere den kommercielle status."
             }
         }
     }

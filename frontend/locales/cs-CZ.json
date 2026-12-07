@@ -1040,10 +1040,10 @@
     "api": {
         "errors": {
             "commercial": {
-                "itemLimitReached": "Byl dosažen společný limit položek v této sbírce. Smažte položky, které už nepotřebujete, nebo požádejte vlastníka sbírky o uvolnění místa.",
-                "attachmentLimitReached": "Byl dosažen společný limit příloh v této sbírce. Smažte přílohy, které už nepotřebujete, nebo požádejte vlastníka sbírky o uvolnění místa.",
+                "itemLimitReached": "Byl dosažen společný limit položek. Smažte položky, které už nepotřebujete, nebo požádejte vlastníka sbírky o uvolnění místa.",
+                "attachmentLimitReached": "Byl dosažen společný limit příloh. Smažte přílohy, které už nepotřebujete, nebo požádejte vlastníka sbírky o uvolnění místa.",
                 "collectionSlotLimitReached": "Byl dosažen limit sbírek. Před vytvořením nové sbírky smažte některou existující.",
-                "collectionUnavailable": "Tato sbírka není dostupná pro běžné používání. Obnovte stránku nebo požádejte vlastníka sbírky, aby zkontroloval obchodní stav."
+                "collectionUnavailable": "Běžné používání není momentálně dostupné. Obnovte stránku nebo požádejte vlastníka sbírky, aby zkontroloval obchodní stav."
             }
         }
     }

@@ -1035,10 +1035,10 @@
     "api": {
         "errors": {
             "commercial": {
-                "itemLimitReached": "Das gemeinsame Artikel-Limit dieser Sammlung ist erreicht. Löschen Sie nicht mehr benötigte Artikel, um Platz zu schaffen, oder wenden Sie sich an den Besitzer der Sammlung.",
-                "attachmentLimitReached": "Das gemeinsame Anhangs-Limit dieser Sammlung ist erreicht. Löschen Sie nicht mehr benötigte Anhänge, um Platz zu schaffen, oder wenden Sie sich an den Besitzer der Sammlung.",
+                "itemLimitReached": "Das gemeinsame Artikel-Limit ist erreicht. Löschen Sie nicht mehr benötigte Artikel, um Platz zu schaffen, oder wenden Sie sich an den Besitzer der Sammlung.",
+                "attachmentLimitReached": "Das gemeinsame Anhangs-Limit ist erreicht. Löschen Sie nicht mehr benötigte Anhänge, um Platz zu schaffen, oder wenden Sie sich an den Besitzer der Sammlung.",
                 "collectionSlotLimitReached": "Das Sammlungs-Limit ist erreicht. Löschen Sie eine vorhandene Sammlung, bevor Sie eine neue erstellen.",
-                "collectionUnavailable": "Diese Sammlung ist für die normale Nutzung nicht verfügbar. Aktualisieren Sie die Seite oder bitten Sie den Besitzer der Sammlung, den kommerziellen Status zu prüfen."
+                "collectionUnavailable": "Die normale Nutzung ist derzeit nicht verfügbar. Aktualisieren Sie die Seite oder bitten Sie den Besitzer der Sammlung, den kommerziellen Status zu prüfen."
             }
         }
     }

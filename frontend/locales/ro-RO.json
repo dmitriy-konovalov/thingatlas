@@ -484,10 +484,10 @@
     "api": {
         "errors": {
             "commercial": {
-                "itemLimitReached": "Limita partajată a articolelor din această colecție a fost atinsă. Șterge articolele de care nu mai ai nevoie sau roagă proprietarul colecției să elibereze spațiu.",
-                "attachmentLimitReached": "Limita partajată a atașamentelor din această colecție a fost atinsă. Șterge atașamentele de care nu mai ai nevoie sau roagă proprietarul colecției să elibereze spațiu.",
+                "itemLimitReached": "Limita partajată a articolelor a fost atinsă. Șterge articolele de care nu mai ai nevoie sau roagă proprietarul colecției să elibereze spațiu.",
+                "attachmentLimitReached": "Limita partajată a atașamentelor a fost atinsă. Șterge atașamentele de care nu mai ai nevoie sau roagă proprietarul colecției să elibereze spațiu.",
                 "collectionSlotLimitReached": "Limita de colecții a fost atinsă. Șterge o colecție existentă înainte de a crea una nouă.",
-                "collectionUnavailable": "Această colecție nu este disponibilă pentru utilizare normală. Reîncarcă pagina sau roagă proprietarul colecției să verifice starea comercială."
+                "collectionUnavailable": "Utilizarea normală nu este disponibilă momentan. Reîncarcă pagina sau roagă proprietarul colecției să verifice starea comercială."
             }
         }
     }

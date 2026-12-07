@@ -551,10 +551,10 @@
     "api": {
         "errors": {
             "commercial": {
-                "itemLimitReached": "Dosežena je skupna omejitev predmetov v tej zbirki. Izbrišite predmete, ki jih ne potrebujete več, ali prosite lastnika zbirke, da sprosti prostor.",
-                "attachmentLimitReached": "Dosežena je skupna omejitev prilog v tej zbirki. Izbrišite priloge, ki jih ne potrebujete več, ali prosite lastnika zbirke, da sprosti prostor.",
+                "itemLimitReached": "Dosežena je skupna omejitev predmetov. Izbrišite predmete, ki jih ne potrebujete več, ali prosite lastnika zbirke, da sprosti prostor.",
+                "attachmentLimitReached": "Dosežena je skupna omejitev prilog. Izbrišite priloge, ki jih ne potrebujete več, ali prosite lastnika zbirke, da sprosti prostor.",
                 "collectionSlotLimitReached": "Dosežena je omejitev zbirk. Preden ustvarite novo, izbrišite obstoječo zbirko.",
-                "collectionUnavailable": "Ta zbirka ni na voljo za običajno uporabo. Znova naložite stran ali prosite lastnika zbirke, da preveri komercialni status."
+                "collectionUnavailable": "Običajna uporaba trenutno ni na voljo. Znova naložite stran ali prosite lastnika zbirke, da preveri komercialni status."
             }
         }
     }

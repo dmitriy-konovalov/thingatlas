@@ -725,10 +725,10 @@
     "api": {
         "errors": {
             "commercial": {
-                "itemLimitReached": "Bu koleksiyonun ortak öğe sınırına ulaşıldı. Artık ihtiyacınız olmayan öğeleri silin veya koleksiyon sahibinden yer açmasını isteyin.",
-                "attachmentLimitReached": "Bu koleksiyonun ortak ek sınırına ulaşıldı. Artık ihtiyacınız olmayan ekleri silin veya koleksiyon sahibinden yer açmasını isteyin.",
+                "itemLimitReached": "Ortak öğe sınırına ulaşıldı. Artık ihtiyacınız olmayan öğeleri silin veya koleksiyon sahibinden yer açmasını isteyin.",
+                "attachmentLimitReached": "Ortak ek sınırına ulaşıldı. Artık ihtiyacınız olmayan ekleri silin veya koleksiyon sahibinden yer açmasını isteyin.",
                 "collectionSlotLimitReached": "Koleksiyon sınırına ulaşıldı. Yeni bir koleksiyon oluşturmadan önce mevcut bir koleksiyonu silin.",
-                "collectionUnavailable": "Bu koleksiyon normal kullanım için kullanılamıyor. Sayfayı yenileyin veya koleksiyon sahibinden ticari durumu kontrol etmesini isteyin."
+                "collectionUnavailable": "Normal kullanım şu anda kullanılamıyor. Sayfayı yenileyin veya koleksiyon sahibinden ticari durumu kontrol etmesini isteyin."
             }
         }
     }

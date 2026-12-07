@@ -456,10 +456,10 @@
     "api": {
         "errors": {
             "commercial": {
-                "itemLimitReached": "Batas bersama item untuk koleksi ini telah tercapai. Hapus item yang tidak lagi Anda butuhkan, atau minta pemilik koleksi mengosongkan ruang.",
-                "attachmentLimitReached": "Batas bersama lampiran untuk koleksi ini telah tercapai. Hapus lampiran yang tidak lagi Anda butuhkan, atau minta pemilik koleksi mengosongkan ruang.",
+                "itemLimitReached": "Batas bersama item telah tercapai. Hapus item yang tidak lagi Anda butuhkan, atau minta pemilik koleksi mengosongkan ruang.",
+                "attachmentLimitReached": "Batas bersama lampiran telah tercapai. Hapus lampiran yang tidak lagi Anda butuhkan, atau minta pemilik koleksi mengosongkan ruang.",
                 "collectionSlotLimitReached": "Batas koleksi telah tercapai. Hapus koleksi yang ada sebelum membuat koleksi baru.",
-                "collectionUnavailable": "Koleksi ini tidak tersedia untuk penggunaan normal. Muat ulang halaman atau minta pemilik koleksi memeriksa status komersial."
+                "collectionUnavailable": "Penggunaan normal saat ini tidak tersedia. Muat ulang halaman atau minta pemilik koleksi memeriksa status komersial."
             }
         }
     }

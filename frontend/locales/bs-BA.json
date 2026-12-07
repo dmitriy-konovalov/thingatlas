@@ -168,10 +168,10 @@
     "api": {
         "errors": {
             "commercial": {
-                "itemLimitReached": "Dostignut je zajednički limit predmeta u ovoj kolekciji. Izbrišite predmete koji vam više nisu potrebni ili zamolite vlasnika kolekcije da oslobodi prostor.",
-                "attachmentLimitReached": "Dostignut je zajednički limit priloga u ovoj kolekciji. Izbrišite priloge koji vam više nisu potrebni ili zamolite vlasnika kolekcije da oslobodi prostor.",
+                "itemLimitReached": "Dostignut je zajednički limit predmeta. Izbrišite predmete koji vam više nisu potrebni ili zamolite vlasnika kolekcije da oslobodi prostor.",
+                "attachmentLimitReached": "Dostignut je zajednički limit priloga. Izbrišite priloge koji vam više nisu potrebni ili zamolite vlasnika kolekcije da oslobodi prostor.",
                 "collectionSlotLimitReached": "Dostignut je limit kolekcija. Izbrišite postojeću kolekciju prije nego što kreirate novu.",
-                "collectionUnavailable": "Ova kolekcija nije dostupna za uobičajeno korištenje. Osvježite stranicu ili zamolite vlasnika kolekcije da provjeri komercijalni status."
+                "collectionUnavailable": "Uobičajeno korištenje trenutno nije dostupno. Osvježite stranicu ili zamolite vlasnika kolekcije da provjeri komercijalni status."
             }
         }
     }

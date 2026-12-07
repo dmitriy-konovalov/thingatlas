@@ -945,10 +945,10 @@
     "api": {
         "errors": {
             "commercial": {
-                "itemLimitReached": "Sînorê hevpar ê hêmanan ê vê koleksiyonê hate dagirtin. Hêmanên ku êdî pêwîstiya we bi wan nîne jêbirin an jî ji xwediyê koleksiyonê bixwazin cih vala bike.",
-                "attachmentLimitReached": "Sînorê hevpar ê pêvekên vê koleksiyonê hate dagirtin. Pêvekên ku êdî pêwîstiya we bi wan nîne jêbirin an jî ji xwediyê koleksiyonê bixwazin cih vala bike.",
+                "itemLimitReached": "Sînorê hevpar ê hêmanan hate dagirtin. Hêmanên ku êdî pêwîstiya we bi wan nîne jêbirin an jî ji xwediyê koleksiyonê bixwazin cih vala bike.",
+                "attachmentLimitReached": "Sînorê hevpar ê pêvekan hate dagirtin. Pêvekên ku êdî pêwîstiya we bi wan nîne jêbirin an jî ji xwediyê koleksiyonê bixwazin cih vala bike.",
                 "collectionSlotLimitReached": "Sînorê koleksiyonan hate dagirtin. Berî ku koleksiyonek nû çêbikin, koleksiyonek heyî jêbirin.",
-                "collectionUnavailable": "Ev koleksiyon ji bo karanîna asayî ne berdest e. Rûpelê nû bike an jî ji xwediyê koleksiyonê bixwaze rewşa bazirganî kontrol bike."
+                "collectionUnavailable": "Karanîna asayî niha berdest nîne. Rûpelê nû bike an jî ji xwediyê koleksiyonê bixwaze rewşa bazirganî kontrol bike."
             }
         }
     }

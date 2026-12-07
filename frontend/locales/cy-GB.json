@@ -428,10 +428,10 @@
     "api": {
         "errors": {
             "commercial": {
-                "itemLimitReached": "Cyraeddir y terfyn eitemau a rennir ar gyfer y casgliad hwn. Dilëwch eitemau nad oes eu hangen arnoch mwyach, neu gofynnwch i berchennog y casgliad ryddhau lle.",
-                "attachmentLimitReached": "Cyraeddir y terfyn atodiadau a rennir ar gyfer y casgliad hwn. Dilëwch atodiadau nad oes eu hangen arnoch mwyach, neu gofynnwch i berchennog y casgliad ryddhau lle.",
+                "itemLimitReached": "Cyraeddir y terfyn eitemau a rennir. Dilëwch eitemau nad oes eu hangen arnoch mwyach, neu gofynnwch i berchennog y casgliad ryddhau lle.",
+                "attachmentLimitReached": "Cyraeddir y terfyn atodiadau a rennir. Dilëwch atodiadau nad oes eu hangen arnoch mwyach, neu gofynnwch i berchennog y casgliad ryddhau lle.",
                 "collectionSlotLimitReached": "Cyraeddir y terfyn casgliadau. Dilëwch gasgliad sy'n bodoli eisoes cyn creu un newydd.",
-                "collectionUnavailable": "Nid yw'r casgliad hwn ar gael i'w ddefnyddio'n arferol. Ail-lwythwch y dudalen neu gofynnwch i berchennog y casgliad wirio'r statws masnachol."
+                "collectionUnavailable": "Nid yw defnydd arferol ar gael ar hyn o bryd. Ail-lwythwch y dudalen neu gofynnwch i berchennog y casgliad wirio'r statws masnachol."
             }
         }
     }

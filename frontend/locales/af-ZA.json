@@ -38,10 +38,10 @@
     "api": {
         "errors": {
             "commercial": {
-                "itemLimitReached": "Die gedeelde limiet vir items in hierdie versameling is bereik. Verwyder items wat jy nie meer nodig het nie, of vra die eienaar van die versameling om plek vry te maak.",
-                "attachmentLimitReached": "Die gedeelde limiet vir aanhegsels in hierdie versameling is bereik. Verwyder aanhegsels wat jy nie meer nodig het nie, of vra die eienaar van die versameling om plek vry te maak.",
+                "itemLimitReached": "Die gedeelde limiet vir items is bereik. Verwyder items wat jy nie meer nodig het nie, of vra die eienaar van die versameling om plek vry te maak.",
+                "attachmentLimitReached": "Die gedeelde limiet vir aanhegsels is bereik. Verwyder aanhegsels wat jy nie meer nodig het nie, of vra die eienaar van die versameling om plek vry te maak.",
                 "collectionSlotLimitReached": "Die limiet vir versamelings is bereik. Verwyder 'n bestaande versameling voordat jy 'n nuwe een skep.",
-                "collectionUnavailable": "Hierdie versameling is nie vir normale gebruik beskikbaar nie. Herlaai die bladsy of vra die eienaar van die versameling om die kommersiële status na te gaan."
+                "collectionUnavailable": "Gewone gebruik is tans nie beskikbaar nie. Herlaai die bladsy of vra die eienaar van die versameling om die kommersiële status na te gaan."
             }
         }
     }

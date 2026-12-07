@@ -1040,10 +1040,10 @@
     "api": {
         "errors": {
             "commercial": {
-                "itemLimitReached": "Osiągnięto wspólny limit przedmiotów w tej kolekcji. Usuń niepotrzebne przedmioty lub poproś właściciela kolekcji o zwolnienie miejsca.",
-                "attachmentLimitReached": "Osiągnięto wspólny limit załączników w tej kolekcji. Usuń niepotrzebne załączniki lub poproś właściciela kolekcji o zwolnienie miejsca.",
+                "itemLimitReached": "Osiągnięto wspólny limit przedmiotów. Usuń niepotrzebne przedmioty lub poproś właściciela kolekcji o zwolnienie miejsca.",
+                "attachmentLimitReached": "Osiągnięto wspólny limit załączników. Usuń niepotrzebne załączniki lub poproś właściciela kolekcji o zwolnienie miejsca.",
                 "collectionSlotLimitReached": "Osiągnięto limit kolekcji. Usuń istniejącą kolekcję przed utworzeniem nowej.",
-                "collectionUnavailable": "Ta kolekcja nie jest dostępna do normalnego użytku. Odśwież stronę lub poproś właściciela kolekcji o sprawdzenie statusu komercyjnego."
+                "collectionUnavailable": "Normalne korzystanie jest obecnie niedostępne. Odśwież stronę lub poproś właściciela kolekcji o sprawdzenie statusu komercyjnego."
             }
         }
     }

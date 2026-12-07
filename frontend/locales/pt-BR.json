@@ -971,10 +971,10 @@
     "api": {
         "errors": {
             "commercial": {
-                "itemLimitReached": "O limite compartilhado de itens desta coleção foi atingido. Exclua os itens que não precisa mais ou peça ao proprietário da coleção para liberar espaço.",
-                "attachmentLimitReached": "O limite compartilhado de anexos desta coleção foi atingido. Exclua os anexos que não precisa mais ou peça ao proprietário da coleção para liberar espaço.",
+                "itemLimitReached": "O limite compartilhado de itens foi atingido. Exclua os itens que não precisa mais ou peça ao proprietário da coleção para liberar espaço.",
+                "attachmentLimitReached": "O limite compartilhado de anexos foi atingido. Exclua os anexos que não precisa mais ou peça ao proprietário da coleção para liberar espaço.",
                 "collectionSlotLimitReached": "O limite de coleções foi atingido. Exclua uma coleção existente antes de criar uma nova.",
-                "collectionUnavailable": "Esta coleção não está disponível para uso normal. Recarregue a página ou peça ao proprietário da coleção para verificar o status comercial."
+                "collectionUnavailable": "O uso normal não está disponível no momento. Recarregue a página ou peça ao proprietário da coleção para verificar o status comercial."
             }
         }
     }

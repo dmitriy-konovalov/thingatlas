@@ -183,10 +183,10 @@
     "api": {
         "errors": {
             "commercial": {
-                "itemLimitReached": "De gemeinsamen Artikel-Limit vun dëser Sammlung ass erreecht. Läscht Artikelen, déi Dir net méi braucht, oder freet de Besëtzer vun der Sammlung, Plaz fräi ze maachen.",
-                "attachmentLimitReached": "De gemeinsamen Uhang-Limit vun dëser Sammlung ass erreecht. Läscht Uhäng, déi Dir net méi braucht, oder freet de Besëtzer vun der Sammlung, Plaz fräi ze maachen.",
+                "itemLimitReached": "De gemeinsamen Artikel-Limit ass erreecht. Läscht Artikelen, déi Dir net méi braucht, oder freet de Besëtzer vun der Sammlung, Plaz fräi ze maachen.",
+                "attachmentLimitReached": "De gemeinsamen Uhang-Limit ass erreecht. Läscht Uhäng, déi Dir net méi braucht, oder freet de Besëtzer vun der Sammlung, Plaz fräi ze maachen.",
                 "collectionSlotLimitReached": "De Limit vun de Sammlungen ass erreecht. Läscht eng existéierend Sammlung, ier Dir eng nei erstellt.",
-                "collectionUnavailable": "Dës Sammlung ass net fir den normale Gebrauch disponibel. Luet d'Säit nei oder freet de Besëtzer vun der Sammlung, de kommerziellen Status ze kontrolléieren."
+                "collectionUnavailable": "Den normale Gebrauch ass de Moment net disponibel. Luet d'Säit nei oder freet de Besëtzer vun der Sammlung, de kommerziellen Status ze kontrolléieren."
             }
         }
     }

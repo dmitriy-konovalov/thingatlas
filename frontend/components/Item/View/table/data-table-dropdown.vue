@@ -16,10 +16,9 @@
   import { useDialog } from "@/components/ui/dialog-provider";
   import { DialogID } from "~/components/ui/dialog-provider/utils";
   import { formatValueAsCsvField } from "~/lib/utils";
-  import { useCommercialErrorToast } from "~/composables/use-commercial-error";
+  import { commercialErrorMessageKey } from "~/lib/api/growth-errors";
 
   const { t } = useI18n();
-  const showCommercialError = useCommercialErrorToast();
   const api = useUserApi();
   const confirm = useConfirm();
   const preferences = useViewPreferences();
@@ -147,7 +146,12 @@
           copyPrefix: preferences.value.duplicateSettings.copyPrefixOverride ?? t("items.duplicate.prefix"),
         });
         if (error) {
-          showCommercialError(status, data, "components.item.view.table.dropdown.error_duplicating");
+          const messageKey = commercialErrorMessageKey(status, data);
+          if (messageKey) {
+            // The rest of the selection would hit the same limit.
+            toast.error(t(messageKey));
+            break;
+          }
         }
       } catch (err) {
         toast.error(t("components.item.view.table.dropdown.error_duplicating"));

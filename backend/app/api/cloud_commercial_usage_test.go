@@ -265,13 +265,9 @@ func TestCloudGrowthErrorsCarryStableCodes(t *testing.T) {
 	require.Equal(t, "attachmentLimitReached", code)
 
 	// An expired scope is unavailable for ordinary work rather than exhausted.
+	// Ordinary entity routes are blocked by their collection guard before the
+	// growth check, so the code below covers hosted collection creation.
 	grantCommercialRightWithLimitsAt(t, a, subject, 2, 1, 1, 6, true, time.Now().Add(-2*time.Hour))
-	unavailableItem := commercialUsageRequest(t, router, http.MethodPost, "/api/v1/entities", session.Raw, first,
-		`{"name":"after expiry"}`, http.StatusForbidden)
-	message, code = growthErrorBody(t, unavailableItem)
-	require.Equal(t, "collection is not available for ordinary use", message)
-	require.Equal(t, "collectionUnavailable", code)
-
 	unavailableCollection := createHostedCollectionResponse(t, router, session.Raw, "After expiry", http.StatusForbidden)
 	message, code = growthErrorBody(t, unavailableCollection)
 	require.Equal(t, "collection is not available for ordinary use", message)

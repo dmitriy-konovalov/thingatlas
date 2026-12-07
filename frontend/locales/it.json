@@ -976,10 +976,10 @@
     "api": {
         "errors": {
             "commercial": {
-                "itemLimitReached": "È stato raggiunto il limite condiviso di articoli di questa collezione. Elimina gli articoli che non ti servono più o chiedi al proprietario della collezione di liberare spazio.",
-                "attachmentLimitReached": "È stato raggiunto il limite condiviso di allegati di questa collezione. Elimina gli allegati che non ti servono più o chiedi al proprietario della collezione di liberare spazio.",
+                "itemLimitReached": "È stato raggiunto il limite condiviso di articoli. Elimina gli articoli che non ti servono più o chiedi al proprietario della collezione di liberare spazio.",
+                "attachmentLimitReached": "È stato raggiunto il limite condiviso di allegati. Elimina gli allegati che non ti servono più o chiedi al proprietario della collezione di liberare spazio.",
                 "collectionSlotLimitReached": "È stato raggiunto il limite di collezioni. Elimina una collezione esistente prima di crearne una nuova.",
-                "collectionUnavailable": "Questa collezione non è disponibile per l'uso normale. Ricarica la pagina o chiedi al proprietario della collezione di verificare lo stato commerciale."
+                "collectionUnavailable": "L'uso normale non è disponibile al momento. Ricarica la pagina o chiedi al proprietario della collezione di verificare lo stato commerciale."
             }
         }
     }
