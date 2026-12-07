@@ -89,7 +89,7 @@ func TestCloudMembershipRevocationRetry(t *testing.T) {
 	f.request("GET", "/api/v1/entities", f.shared, f.second, "", http.StatusForbidden)
 	f.request("GET", "/api/v1/entities", f.shared, f.first, "", http.StatusOK)
 
-	invitation := f.request("POST", "/api/v1/groups/invitations", f.otherOwner, f.second, `{"uses":1}`, http.StatusCreated)
+	invitation := f.request("POST", "/api/v1/groups/invitations", f.otherOwner, f.second, f.invitationForShared(), http.StatusCreated)
 	var invite struct{ Token string }
 	require.NoError(t, json.Unmarshal(invitation.Body.Bytes(), &invite))
 	f.request("POST", "/api/v1/groups/invitations/"+invite.Token, f.shared, uuid.Nil, "", http.StatusOK)

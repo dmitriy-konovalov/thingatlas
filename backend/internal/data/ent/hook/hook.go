@@ -153,6 +153,30 @@ func (f GroupInvitationTokenFunc) Mutate(ctx context.Context, m ent.Mutation) (e
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.GroupInvitationTokenMutation", m)
 }
 
+// The HostedInvitationBindingFunc type is an adapter to allow the use of ordinary
+// function as HostedInvitationBinding mutator.
+type HostedInvitationBindingFunc func(context.Context, *ent.HostedInvitationBindingMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f HostedInvitationBindingFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.HostedInvitationBindingMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.HostedInvitationBindingMutation", m)
+}
+
+// The HostedInvitationContinuationFunc type is an adapter to allow the use of ordinary
+// function as HostedInvitationContinuation mutator.
+type HostedInvitationContinuationFunc func(context.Context, *ent.HostedInvitationContinuationMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f HostedInvitationContinuationFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.HostedInvitationContinuationMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.HostedInvitationContinuationMutation", m)
+}
+
 // The HostedLogoutReceiptFunc type is an adapter to allow the use of ordinary
 // function as HostedLogoutReceipt mutator.
 type HostedLogoutReceiptFunc func(context.Context, *ent.HostedLogoutReceiptMutation) (ent.Value, error)

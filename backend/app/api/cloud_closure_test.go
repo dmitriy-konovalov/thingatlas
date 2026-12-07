@@ -38,7 +38,7 @@ func TestCloudCollectionClosureThroughServiceAPI(t *testing.T) {
 	attachmentPath := fmt.Sprintf("/api/v1/entities/%s/attachments/%s?access_token=%s",
 		uuid.New(), uuid.New(), url.QueryEscape(f.filesToken))
 	f.request("GET", attachmentPath, "", f.first, "", http.StatusNotFound)
-	invitation := f.create("/api/v1/groups/invitations", f.shared, f.first, `{"uses":1}`)
+	invitation := f.create("/api/v1/groups/invitations", f.shared, f.first, f.invitationForShared())
 
 	request := func(method, path, token, body string, status int) *httptest.ResponseRecorder {
 		return f.request(method, path, token, uuid.Nil, body, status)
@@ -73,7 +73,7 @@ func TestCloudCollectionClosureThroughServiceAPI(t *testing.T) {
 	request("PUT", path, serviceToken, body(1, now.Add(-time.Hour)), http.StatusConflict)
 
 	f.request("GET", "/api/v1/entities", f.shared, f.first, "", http.StatusForbidden)
-	f.request("POST", "/api/v1/groups/invitations", f.shared, f.first, `{"uses":1}`, http.StatusForbidden)
+	f.request("POST", "/api/v1/groups/invitations", f.shared, f.first, f.invitationForShared(), http.StatusForbidden)
 	f.request("DELETE", "/api/v1/groups/invitations/"+invitation.String(), f.shared, f.first, "", http.StatusNoContent)
 	f.activity(f.first, 2, true) // A renewal does not cancel closure.
 	f.request("GET", "/api/v1/entities", f.shared, f.first, "", http.StatusForbidden)

@@ -56,6 +56,17 @@ type (
 		Raw             string    `json:"raw"`
 		AttachmentToken string    `json:"attachmentToken"`
 		ExpiresAt       time.Time `json:"expiresAt"`
+		// UserID and HostedSessionID identify the local profile and bound
+		// hosted session for server-side flows that continue after sign-in.
+		UserID          uuid.UUID `json:"-"`
+		HostedSessionID uuid.UUID `json:"-"`
+		// InvitationID is set when the sign-in completed an OIDC transaction
+		// that was started for an addressed invitation.
+		InvitationID uuid.UUID `json:"-"`
+		// InvitationBindingFailed reports that the invitation could not be
+		// bound to the new session. The user is signed in, but acceptance must
+		// be retried from the original link.
+		InvitationBindingFailed bool `json:"-"`
 	}
 	LoginForm struct {
 		Username string `json:"username"`
@@ -378,6 +389,8 @@ func (svc *UserService) createSessionTokenWithSession(ctx context.Context, userI
 		Raw:             userToken.Raw,
 		ExpiresAt:       created.ExpiresAt,
 		AttachmentToken: attachmentToken.Raw,
+		UserID:          userID,
+		HostedSessionID: hostedSessionID,
 	}, nil
 }
 

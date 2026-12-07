@@ -69,7 +69,8 @@
             "settings": "Settings",
             "tools": "Tools"
         },
-        "uses": "Uses"
+        "uses": "Uses",
+        "invite_recipient_email": "Recipient email"
     },
     "components": {
         "app": {
@@ -111,7 +112,8 @@
                 "toast": {
                     "invalid_expiry_missing": "Please choose an expiration date and time.",
                     "invalid_expiry_past": "Expiration date must be in the future.",
-                    "invalid_uses": "Uses must be a number between 1 and 100."
+                    "invalid_uses": "Uses must be a number between 1 and 100.",
+                    "recipient_required": "Enter the recipient's email address."
                 }
             },
             "join_modal": {

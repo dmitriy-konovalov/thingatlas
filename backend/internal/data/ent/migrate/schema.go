@@ -463,6 +463,11 @@ var (
 		{Name: "token", Type: field.TypeBytes, Unique: true},
 		{Name: "expires_at", Type: field.TypeTime},
 		{Name: "uses", Type: field.TypeInt, Default: 0},
+		{Name: "recipient_issuer", Type: field.TypeString, Nullable: true, Size: 512},
+		{Name: "recipient_subject", Type: field.TypeString, Nullable: true, Size: 255},
+		{Name: "recipient_email", Type: field.TypeString, Nullable: true, Size: 320},
+		{Name: "role", Type: field.TypeString, Size: 32, Default: "user"},
+		{Name: "revoked_at", Type: field.TypeTime, Nullable: true},
 		{Name: "group_invitation_tokens", Type: field.TypeUUID, Nullable: true},
 	}
 	// GroupInvitationTokensTable holds the schema information for the "group_invitation_tokens" table.
@@ -473,9 +478,84 @@ var (
 		ForeignKeys: []*schema.ForeignKey{
 			{
 				Symbol:     "group_invitation_tokens_groups_invitation_tokens",
-				Columns:    []*schema.Column{GroupInvitationTokensColumns[6]},
+				Columns:    []*schema.Column{GroupInvitationTokensColumns[11]},
 				RefColumns: []*schema.Column{GroupsColumns[0]},
 				OnDelete:   schema.Cascade,
+			},
+		},
+	}
+	// HostedInvitationBindingsColumns holds the columns for the "hosted_invitation_bindings" table.
+	HostedInvitationBindingsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeUUID},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "email", Type: field.TypeString, Size: 320},
+		{Name: "email_verified", Type: field.TypeBool, Default: false},
+		{Name: "expires_at", Type: field.TypeTime},
+		{Name: "consumed_at", Type: field.TypeTime, Nullable: true},
+		{Name: "session_id", Type: field.TypeUUID},
+		{Name: "invitation_id", Type: field.TypeUUID},
+	}
+	// HostedInvitationBindingsTable holds the schema information for the "hosted_invitation_bindings" table.
+	HostedInvitationBindingsTable = &schema.Table{
+		Name:       "hosted_invitation_bindings",
+		Columns:    HostedInvitationBindingsColumns,
+		PrimaryKey: []*schema.Column{HostedInvitationBindingsColumns[0]},
+		ForeignKeys: []*schema.ForeignKey{
+			{
+				Symbol:     "hosted_invitation_bindings_hosted_sessions_session",
+				Columns:    []*schema.Column{HostedInvitationBindingsColumns[7]},
+				RefColumns: []*schema.Column{HostedSessionsColumns[0]},
+				OnDelete:   schema.Cascade,
+			},
+			{
+				Symbol:     "hosted_invitation_bindings_group_invitation_tokens_invitation",
+				Columns:    []*schema.Column{HostedInvitationBindingsColumns[8]},
+				RefColumns: []*schema.Column{GroupInvitationTokensColumns[0]},
+				OnDelete:   schema.Cascade,
+			},
+		},
+		Indexes: []*schema.Index{
+			{
+				Name:    "hostedinvitationbinding_session_id",
+				Unique:  true,
+				Columns: []*schema.Column{HostedInvitationBindingsColumns[7]},
+			},
+			{
+				Name:    "hostedinvitationbinding_invitation_id",
+				Unique:  false,
+				Columns: []*schema.Column{HostedInvitationBindingsColumns[8]},
+			},
+		},
+	}
+	// HostedInvitationContinuationsColumns holds the columns for the "hosted_invitation_continuations" table.
+	HostedInvitationContinuationsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeUUID},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "handle", Type: field.TypeBytes, Unique: true},
+		{Name: "expires_at", Type: field.TypeTime},
+		{Name: "used_at", Type: field.TypeTime, Nullable: true},
+		{Name: "invitation_id", Type: field.TypeUUID},
+	}
+	// HostedInvitationContinuationsTable holds the schema information for the "hosted_invitation_continuations" table.
+	HostedInvitationContinuationsTable = &schema.Table{
+		Name:       "hosted_invitation_continuations",
+		Columns:    HostedInvitationContinuationsColumns,
+		PrimaryKey: []*schema.Column{HostedInvitationContinuationsColumns[0]},
+		ForeignKeys: []*schema.ForeignKey{
+			{
+				Symbol:     "hosted_invitation_continuations_group_invitation_tokens_invitation",
+				Columns:    []*schema.Column{HostedInvitationContinuationsColumns[6]},
+				RefColumns: []*schema.Column{GroupInvitationTokensColumns[0]},
+				OnDelete:   schema.Cascade,
+			},
+		},
+		Indexes: []*schema.Index{
+			{
+				Name:    "hostedinvitationcontinuation_invitation_id",
+				Unique:  false,
+				Columns: []*schema.Column{HostedInvitationContinuationsColumns[6]},
 			},
 		},
 	}
@@ -814,6 +894,8 @@ var (
 		ExportsTable,
 		GroupsTable,
 		GroupInvitationTokensTable,
+		HostedInvitationBindingsTable,
+		HostedInvitationContinuationsTable,
 		HostedLogoutReceiptsTable,
 		HostedSessionsTable,
 		MaintenanceEntriesTable,
@@ -844,6 +926,9 @@ func init() {
 	EntityTypesTable.ForeignKeys[1].RefTable = GroupsTable
 	ExportsTable.ForeignKeys[0].RefTable = GroupsTable
 	GroupInvitationTokensTable.ForeignKeys[0].RefTable = GroupsTable
+	HostedInvitationBindingsTable.ForeignKeys[0].RefTable = HostedSessionsTable
+	HostedInvitationBindingsTable.ForeignKeys[1].RefTable = GroupInvitationTokensTable
+	HostedInvitationContinuationsTable.ForeignKeys[0].RefTable = GroupInvitationTokensTable
 	HostedSessionsTable.ForeignKeys[0].RefTable = UsersTable
 	MaintenanceEntriesTable.ForeignKeys[0].RefTable = EntitiesTable
 	NotifiersTable.ForeignKeys[0].RefTable = GroupsTable

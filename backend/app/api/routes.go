@@ -134,6 +134,12 @@ func (a *app) mountRoutes(r *chi.Mux, chain *errchain.ErrChain, repos *repo.AllR
 			r.Post("/users/login/oidc/backchannel-logout", chain.ToHandlerFunc(v1Ctrl.HandleOIDCBackchannelLogout()))
 		}
 
+		// Addressed invitation links open and resume without an authenticated
+		// session. The continuation handle, not the invitation credential, is
+		// what crosses the cabinet registration flow.
+		r.Get("/groups/invitations/continue", chain.ToHandlerFunc(v1Ctrl.HandleGroupInvitationContinue(), a.mwAuthRateLimit))
+		r.Get("/groups/invitations/resume", chain.ToHandlerFunc(v1Ctrl.HandleGroupInvitationResume(), a.mwAuthRateLimit))
+
 		accountMW := []errchain.Middleware{
 			a.mwAuthToken,
 			a.mwRoles(RoleModeOr, authroles.RoleUser.String()),
@@ -202,6 +208,7 @@ func (a *app) mountRoutes(r *chi.Mux, chain *errchain.ErrChain, repos *repo.AllR
 		r.Post("/groups/invitations", chain.ToHandlerFunc(v1Ctrl.HandleGroupInvitationsCreate(), activeOwnerMW...))
 		r.Delete("/groups/invitations/{id}", chain.ToHandlerFunc(v1Ctrl.HandleGroupInvitationsDelete(), ownerMW...))
 		r.Post("/groups/invitations/{id}", chain.ToHandlerFunc(v1Ctrl.HandleGroupInvitationsAccept(), accountMW...))
+		r.Post("/groups/invitations/{id}/accept", chain.ToHandlerFunc(v1Ctrl.HandleGroupInvitationAcceptBound(), accountMW...))
 
 		// Collection export/import (group-scoped)
 		r.Post("/group/exports", chain.ToHandlerFunc(v1Ctrl.HandleExportsCreate(), activeOrOwnerMW...))

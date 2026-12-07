@@ -24,6 +24,8 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/export"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/group"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/groupinvitationtoken"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/hostedinvitationbinding"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/hostedinvitationcontinuation"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/hostedlogoutreceipt"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/hostedsession"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/maintenanceentry"
@@ -93,27 +95,29 @@ var (
 func checkColumn(t, c string) error {
 	initCheck.Do(func() {
 		columnCheck = sql.NewColumnCheck(map[string]func(string) bool{
-			apikey.Table:               apikey.ValidColumn,
-			attachment.Table:           attachment.ValidColumn,
-			authroles.Table:            authroles.ValidColumn,
-			authtokens.Table:           authtokens.ValidColumn,
-			commercialsnapshot.Table:   commercialsnapshot.ValidColumn,
-			entity.Table:               entity.ValidColumn,
-			entityfield.Table:          entityfield.ValidColumn,
-			entitytemplate.Table:       entitytemplate.ValidColumn,
-			entitytype.Table:           entitytype.ValidColumn,
-			export.Table:               export.ValidColumn,
-			group.Table:                group.ValidColumn,
-			groupinvitationtoken.Table: groupinvitationtoken.ValidColumn,
-			hostedlogoutreceipt.Table:  hostedlogoutreceipt.ValidColumn,
-			hostedsession.Table:        hostedsession.ValidColumn,
-			maintenanceentry.Table:     maintenanceentry.ValidColumn,
-			notifier.Table:             notifier.ValidColumn,
-			passwordresettokens.Table:  passwordresettokens.ValidColumn,
-			tag.Table:                  tag.ValidColumn,
-			templatefield.Table:        templatefield.ValidColumn,
-			user.Table:                 user.ValidColumn,
-			usergroup.Table:            usergroup.ValidColumn,
+			apikey.Table:                       apikey.ValidColumn,
+			attachment.Table:                   attachment.ValidColumn,
+			authroles.Table:                    authroles.ValidColumn,
+			authtokens.Table:                   authtokens.ValidColumn,
+			commercialsnapshot.Table:           commercialsnapshot.ValidColumn,
+			entity.Table:                       entity.ValidColumn,
+			entityfield.Table:                  entityfield.ValidColumn,
+			entitytemplate.Table:               entitytemplate.ValidColumn,
+			entitytype.Table:                   entitytype.ValidColumn,
+			export.Table:                       export.ValidColumn,
+			group.Table:                        group.ValidColumn,
+			groupinvitationtoken.Table:         groupinvitationtoken.ValidColumn,
+			hostedinvitationbinding.Table:      hostedinvitationbinding.ValidColumn,
+			hostedinvitationcontinuation.Table: hostedinvitationcontinuation.ValidColumn,
+			hostedlogoutreceipt.Table:          hostedlogoutreceipt.ValidColumn,
+			hostedsession.Table:                hostedsession.ValidColumn,
+			maintenanceentry.Table:             maintenanceentry.ValidColumn,
+			notifier.Table:                     notifier.ValidColumn,
+			passwordresettokens.Table:          passwordresettokens.ValidColumn,
+			tag.Table:                          tag.ValidColumn,
+			templatefield.Table:                templatefield.ValidColumn,
+			user.Table:                         user.ValidColumn,
+			usergroup.Table:                    usergroup.ValidColumn,
 		})
 	})
 	return columnCheck(t, c)

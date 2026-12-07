@@ -127,7 +127,7 @@ func New(repos *repo.AllRepos, opts ...OptionsFunc) *AllServices {
 
 	return &AllServices{
 		User:       &UserService{repos: repos, mailer: options.mailer, hostedSessions: hostedSessions},
-		Group:      &GroupService{repos: repos},
+		Group:      &GroupService{repos: repos, hostedSessions: hostedSessions},
 		Commercial: &CommercialService{repos: repos},
 		Entities: &EntityService{
 			repo:                 repos,

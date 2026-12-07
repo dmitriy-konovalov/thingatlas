@@ -24,6 +24,8 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/export"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/group"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/groupinvitationtoken"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/hostedinvitationbinding"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/hostedinvitationcontinuation"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/hostedlogoutreceipt"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/hostedsession"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/maintenanceentry"
@@ -45,27 +47,29 @@ const (
 	OpUpdateOne = ent.OpUpdateOne
 
 	// Node types.
-	TypeAPIKey               = "APIKey"
-	TypeAttachment           = "Attachment"
-	TypeAuthRoles            = "AuthRoles"
-	TypeAuthTokens           = "AuthTokens"
-	TypeCommercialSnapshot   = "CommercialSnapshot"
-	TypeEntity               = "Entity"
-	TypeEntityField          = "EntityField"
-	TypeEntityTemplate       = "EntityTemplate"
-	TypeEntityType           = "EntityType"
-	TypeExport               = "Export"
-	TypeGroup                = "Group"
-	TypeGroupInvitationToken = "GroupInvitationToken"
-	TypeHostedLogoutReceipt  = "HostedLogoutReceipt"
-	TypeHostedSession        = "HostedSession"
-	TypeMaintenanceEntry     = "MaintenanceEntry"
-	TypeNotifier             = "Notifier"
-	TypePasswordResetTokens  = "PasswordResetTokens"
-	TypeTag                  = "Tag"
-	TypeTemplateField        = "TemplateField"
-	TypeUser                 = "User"
-	TypeUserGroup            = "UserGroup"
+	TypeAPIKey                       = "APIKey"
+	TypeAttachment                   = "Attachment"
+	TypeAuthRoles                    = "AuthRoles"
+	TypeAuthTokens                   = "AuthTokens"
+	TypeCommercialSnapshot           = "CommercialSnapshot"
+	TypeEntity                       = "Entity"
+	TypeEntityField                  = "EntityField"
+	TypeEntityTemplate               = "EntityTemplate"
+	TypeEntityType                   = "EntityType"
+	TypeExport                       = "Export"
+	TypeGroup                        = "Group"
+	TypeGroupInvitationToken         = "GroupInvitationToken"
+	TypeHostedInvitationBinding      = "HostedInvitationBinding"
+	TypeHostedInvitationContinuation = "HostedInvitationContinuation"
+	TypeHostedLogoutReceipt          = "HostedLogoutReceipt"
+	TypeHostedSession                = "HostedSession"
+	TypeMaintenanceEntry             = "MaintenanceEntry"
+	TypeNotifier                     = "Notifier"
+	TypePasswordResetTokens          = "PasswordResetTokens"
+	TypeTag                          = "Tag"
+	TypeTemplateField                = "TemplateField"
+	TypeUser                         = "User"
+	TypeUserGroup                    = "UserGroup"
 )
 
 // APIKeyMutation represents an operation that mutates the APIKey nodes in the graph.
@@ -12981,21 +12985,26 @@ func (m *GroupMutation) ResetEdge(name string) error {
 // GroupInvitationTokenMutation represents an operation that mutates the GroupInvitationToken nodes in the graph.
 type GroupInvitationTokenMutation struct {
 	config
-	op            Op
-	typ           string
-	id            *uuid.UUID
-	created_at    *time.Time
-	updated_at    *time.Time
-	token         *[]byte
-	expires_at    *time.Time
-	uses          *int
-	adduses       *int
-	clearedFields map[string]struct{}
-	group         *uuid.UUID
-	clearedgroup  bool
-	done          bool
-	oldValue      func(context.Context) (*GroupInvitationToken, error)
-	predicates    []predicate.GroupInvitationToken
+	op                Op
+	typ               string
+	id                *uuid.UUID
+	created_at        *time.Time
+	updated_at        *time.Time
+	token             *[]byte
+	expires_at        *time.Time
+	uses              *int
+	adduses           *int
+	recipient_issuer  *string
+	recipient_subject *string
+	recipient_email   *string
+	role              *string
+	revoked_at        *time.Time
+	clearedFields     map[string]struct{}
+	group             *uuid.UUID
+	clearedgroup      bool
+	done              bool
+	oldValue          func(context.Context) (*GroupInvitationToken, error)
+	predicates        []predicate.GroupInvitationToken
 }
 
 var _ ent.Mutation = (*GroupInvitationTokenMutation)(nil)
@@ -13302,6 +13311,238 @@ func (m *GroupInvitationTokenMutation) ResetUses() {
 	m.adduses = nil
 }
 
+// SetRecipientIssuer sets the "recipient_issuer" field.
+func (m *GroupInvitationTokenMutation) SetRecipientIssuer(s string) {
+	m.recipient_issuer = &s
+}
+
+// RecipientIssuer returns the value of the "recipient_issuer" field in the mutation.
+func (m *GroupInvitationTokenMutation) RecipientIssuer() (r string, exists bool) {
+	v := m.recipient_issuer
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRecipientIssuer returns the old "recipient_issuer" field's value of the GroupInvitationToken entity.
+// If the GroupInvitationToken object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupInvitationTokenMutation) OldRecipientIssuer(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRecipientIssuer is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRecipientIssuer requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRecipientIssuer: %w", err)
+	}
+	return oldValue.RecipientIssuer, nil
+}
+
+// ClearRecipientIssuer clears the value of the "recipient_issuer" field.
+func (m *GroupInvitationTokenMutation) ClearRecipientIssuer() {
+	m.recipient_issuer = nil
+	m.clearedFields[groupinvitationtoken.FieldRecipientIssuer] = struct{}{}
+}
+
+// RecipientIssuerCleared returns if the "recipient_issuer" field was cleared in this mutation.
+func (m *GroupInvitationTokenMutation) RecipientIssuerCleared() bool {
+	_, ok := m.clearedFields[groupinvitationtoken.FieldRecipientIssuer]
+	return ok
+}
+
+// ResetRecipientIssuer resets all changes to the "recipient_issuer" field.
+func (m *GroupInvitationTokenMutation) ResetRecipientIssuer() {
+	m.recipient_issuer = nil
+	delete(m.clearedFields, groupinvitationtoken.FieldRecipientIssuer)
+}
+
+// SetRecipientSubject sets the "recipient_subject" field.
+func (m *GroupInvitationTokenMutation) SetRecipientSubject(s string) {
+	m.recipient_subject = &s
+}
+
+// RecipientSubject returns the value of the "recipient_subject" field in the mutation.
+func (m *GroupInvitationTokenMutation) RecipientSubject() (r string, exists bool) {
+	v := m.recipient_subject
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRecipientSubject returns the old "recipient_subject" field's value of the GroupInvitationToken entity.
+// If the GroupInvitationToken object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupInvitationTokenMutation) OldRecipientSubject(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRecipientSubject is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRecipientSubject requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRecipientSubject: %w", err)
+	}
+	return oldValue.RecipientSubject, nil
+}
+
+// ClearRecipientSubject clears the value of the "recipient_subject" field.
+func (m *GroupInvitationTokenMutation) ClearRecipientSubject() {
+	m.recipient_subject = nil
+	m.clearedFields[groupinvitationtoken.FieldRecipientSubject] = struct{}{}
+}
+
+// RecipientSubjectCleared returns if the "recipient_subject" field was cleared in this mutation.
+func (m *GroupInvitationTokenMutation) RecipientSubjectCleared() bool {
+	_, ok := m.clearedFields[groupinvitationtoken.FieldRecipientSubject]
+	return ok
+}
+
+// ResetRecipientSubject resets all changes to the "recipient_subject" field.
+func (m *GroupInvitationTokenMutation) ResetRecipientSubject() {
+	m.recipient_subject = nil
+	delete(m.clearedFields, groupinvitationtoken.FieldRecipientSubject)
+}
+
+// SetRecipientEmail sets the "recipient_email" field.
+func (m *GroupInvitationTokenMutation) SetRecipientEmail(s string) {
+	m.recipient_email = &s
+}
+
+// RecipientEmail returns the value of the "recipient_email" field in the mutation.
+func (m *GroupInvitationTokenMutation) RecipientEmail() (r string, exists bool) {
+	v := m.recipient_email
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRecipientEmail returns the old "recipient_email" field's value of the GroupInvitationToken entity.
+// If the GroupInvitationToken object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupInvitationTokenMutation) OldRecipientEmail(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRecipientEmail is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRecipientEmail requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRecipientEmail: %w", err)
+	}
+	return oldValue.RecipientEmail, nil
+}
+
+// ClearRecipientEmail clears the value of the "recipient_email" field.
+func (m *GroupInvitationTokenMutation) ClearRecipientEmail() {
+	m.recipient_email = nil
+	m.clearedFields[groupinvitationtoken.FieldRecipientEmail] = struct{}{}
+}
+
+// RecipientEmailCleared returns if the "recipient_email" field was cleared in this mutation.
+func (m *GroupInvitationTokenMutation) RecipientEmailCleared() bool {
+	_, ok := m.clearedFields[groupinvitationtoken.FieldRecipientEmail]
+	return ok
+}
+
+// ResetRecipientEmail resets all changes to the "recipient_email" field.
+func (m *GroupInvitationTokenMutation) ResetRecipientEmail() {
+	m.recipient_email = nil
+	delete(m.clearedFields, groupinvitationtoken.FieldRecipientEmail)
+}
+
+// SetRole sets the "role" field.
+func (m *GroupInvitationTokenMutation) SetRole(s string) {
+	m.role = &s
+}
+
+// Role returns the value of the "role" field in the mutation.
+func (m *GroupInvitationTokenMutation) Role() (r string, exists bool) {
+	v := m.role
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRole returns the old "role" field's value of the GroupInvitationToken entity.
+// If the GroupInvitationToken object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupInvitationTokenMutation) OldRole(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRole is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRole requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRole: %w", err)
+	}
+	return oldValue.Role, nil
+}
+
+// ResetRole resets all changes to the "role" field.
+func (m *GroupInvitationTokenMutation) ResetRole() {
+	m.role = nil
+}
+
+// SetRevokedAt sets the "revoked_at" field.
+func (m *GroupInvitationTokenMutation) SetRevokedAt(t time.Time) {
+	m.revoked_at = &t
+}
+
+// RevokedAt returns the value of the "revoked_at" field in the mutation.
+func (m *GroupInvitationTokenMutation) RevokedAt() (r time.Time, exists bool) {
+	v := m.revoked_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRevokedAt returns the old "revoked_at" field's value of the GroupInvitationToken entity.
+// If the GroupInvitationToken object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupInvitationTokenMutation) OldRevokedAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRevokedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRevokedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRevokedAt: %w", err)
+	}
+	return oldValue.RevokedAt, nil
+}
+
+// ClearRevokedAt clears the value of the "revoked_at" field.
+func (m *GroupInvitationTokenMutation) ClearRevokedAt() {
+	m.revoked_at = nil
+	m.clearedFields[groupinvitationtoken.FieldRevokedAt] = struct{}{}
+}
+
+// RevokedAtCleared returns if the "revoked_at" field was cleared in this mutation.
+func (m *GroupInvitationTokenMutation) RevokedAtCleared() bool {
+	_, ok := m.clearedFields[groupinvitationtoken.FieldRevokedAt]
+	return ok
+}
+
+// ResetRevokedAt resets all changes to the "revoked_at" field.
+func (m *GroupInvitationTokenMutation) ResetRevokedAt() {
+	m.revoked_at = nil
+	delete(m.clearedFields, groupinvitationtoken.FieldRevokedAt)
+}
+
 // SetGroupID sets the "group" edge to the Group entity by id.
 func (m *GroupInvitationTokenMutation) SetGroupID(id uuid.UUID) {
 	m.group = &id
@@ -13375,7 +13616,7 @@ func (m *GroupInvitationTokenMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *GroupInvitationTokenMutation) Fields() []string {
-	fields := make([]string, 0, 5)
+	fields := make([]string, 0, 10)
 	if m.created_at != nil {
 		fields = append(fields, groupinvitationtoken.FieldCreatedAt)
 	}
@@ -13390,6 +13631,21 @@ func (m *GroupInvitationTokenMutation) Fields() []string {
 	}
 	if m.uses != nil {
 		fields = append(fields, groupinvitationtoken.FieldUses)
+	}
+	if m.recipient_issuer != nil {
+		fields = append(fields, groupinvitationtoken.FieldRecipientIssuer)
+	}
+	if m.recipient_subject != nil {
+		fields = append(fields, groupinvitationtoken.FieldRecipientSubject)
+	}
+	if m.recipient_email != nil {
+		fields = append(fields, groupinvitationtoken.FieldRecipientEmail)
+	}
+	if m.role != nil {
+		fields = append(fields, groupinvitationtoken.FieldRole)
+	}
+	if m.revoked_at != nil {
+		fields = append(fields, groupinvitationtoken.FieldRevokedAt)
 	}
 	return fields
 }
@@ -13409,6 +13665,16 @@ func (m *GroupInvitationTokenMutation) Field(name string) (ent.Value, bool) {
 		return m.ExpiresAt()
 	case groupinvitationtoken.FieldUses:
 		return m.Uses()
+	case groupinvitationtoken.FieldRecipientIssuer:
+		return m.RecipientIssuer()
+	case groupinvitationtoken.FieldRecipientSubject:
+		return m.RecipientSubject()
+	case groupinvitationtoken.FieldRecipientEmail:
+		return m.RecipientEmail()
+	case groupinvitationtoken.FieldRole:
+		return m.Role()
+	case groupinvitationtoken.FieldRevokedAt:
+		return m.RevokedAt()
 	}
 	return nil, false
 }
@@ -13428,6 +13694,16 @@ func (m *GroupInvitationTokenMutation) OldField(ctx context.Context, name string
 		return m.OldExpiresAt(ctx)
 	case groupinvitationtoken.FieldUses:
 		return m.OldUses(ctx)
+	case groupinvitationtoken.FieldRecipientIssuer:
+		return m.OldRecipientIssuer(ctx)
+	case groupinvitationtoken.FieldRecipientSubject:
+		return m.OldRecipientSubject(ctx)
+	case groupinvitationtoken.FieldRecipientEmail:
+		return m.OldRecipientEmail(ctx)
+	case groupinvitationtoken.FieldRole:
+		return m.OldRole(ctx)
+	case groupinvitationtoken.FieldRevokedAt:
+		return m.OldRevokedAt(ctx)
 	}
 	return nil, fmt.Errorf("unknown GroupInvitationToken field %s", name)
 }
@@ -13471,6 +13747,41 @@ func (m *GroupInvitationTokenMutation) SetField(name string, value ent.Value) er
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetUses(v)
+		return nil
+	case groupinvitationtoken.FieldRecipientIssuer:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRecipientIssuer(v)
+		return nil
+	case groupinvitationtoken.FieldRecipientSubject:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRecipientSubject(v)
+		return nil
+	case groupinvitationtoken.FieldRecipientEmail:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRecipientEmail(v)
+		return nil
+	case groupinvitationtoken.FieldRole:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRole(v)
+		return nil
+	case groupinvitationtoken.FieldRevokedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRevokedAt(v)
 		return nil
 	}
 	return fmt.Errorf("unknown GroupInvitationToken field %s", name)
@@ -13516,7 +13827,20 @@ func (m *GroupInvitationTokenMutation) AddField(name string, value ent.Value) er
 // ClearedFields returns all nullable fields that were cleared during this
 // mutation.
 func (m *GroupInvitationTokenMutation) ClearedFields() []string {
-	return nil
+	var fields []string
+	if m.FieldCleared(groupinvitationtoken.FieldRecipientIssuer) {
+		fields = append(fields, groupinvitationtoken.FieldRecipientIssuer)
+	}
+	if m.FieldCleared(groupinvitationtoken.FieldRecipientSubject) {
+		fields = append(fields, groupinvitationtoken.FieldRecipientSubject)
+	}
+	if m.FieldCleared(groupinvitationtoken.FieldRecipientEmail) {
+		fields = append(fields, groupinvitationtoken.FieldRecipientEmail)
+	}
+	if m.FieldCleared(groupinvitationtoken.FieldRevokedAt) {
+		fields = append(fields, groupinvitationtoken.FieldRevokedAt)
+	}
+	return fields
 }
 
 // FieldCleared returns a boolean indicating if a field with the given name was
@@ -13529,6 +13853,20 @@ func (m *GroupInvitationTokenMutation) FieldCleared(name string) bool {
 // ClearField clears the value of the field with the given name. It returns an
 // error if the field is not defined in the schema.
 func (m *GroupInvitationTokenMutation) ClearField(name string) error {
+	switch name {
+	case groupinvitationtoken.FieldRecipientIssuer:
+		m.ClearRecipientIssuer()
+		return nil
+	case groupinvitationtoken.FieldRecipientSubject:
+		m.ClearRecipientSubject()
+		return nil
+	case groupinvitationtoken.FieldRecipientEmail:
+		m.ClearRecipientEmail()
+		return nil
+	case groupinvitationtoken.FieldRevokedAt:
+		m.ClearRevokedAt()
+		return nil
+	}
 	return fmt.Errorf("unknown GroupInvitationToken nullable field %s", name)
 }
 
@@ -13550,6 +13888,21 @@ func (m *GroupInvitationTokenMutation) ResetField(name string) error {
 		return nil
 	case groupinvitationtoken.FieldUses:
 		m.ResetUses()
+		return nil
+	case groupinvitationtoken.FieldRecipientIssuer:
+		m.ResetRecipientIssuer()
+		return nil
+	case groupinvitationtoken.FieldRecipientSubject:
+		m.ResetRecipientSubject()
+		return nil
+	case groupinvitationtoken.FieldRecipientEmail:
+		m.ResetRecipientEmail()
+		return nil
+	case groupinvitationtoken.FieldRole:
+		m.ResetRole()
+		return nil
+	case groupinvitationtoken.FieldRevokedAt:
+		m.ResetRevokedAt()
 		return nil
 	}
 	return fmt.Errorf("unknown GroupInvitationToken field %s", name)
@@ -13627,6 +13980,1516 @@ func (m *GroupInvitationTokenMutation) ResetEdge(name string) error {
 		return nil
 	}
 	return fmt.Errorf("unknown GroupInvitationToken edge %s", name)
+}
+
+// HostedInvitationBindingMutation represents an operation that mutates the HostedInvitationBinding nodes in the graph.
+type HostedInvitationBindingMutation struct {
+	config
+	op                Op
+	typ               string
+	id                *uuid.UUID
+	created_at        *time.Time
+	updated_at        *time.Time
+	email             *string
+	email_verified    *bool
+	expires_at        *time.Time
+	consumed_at       *time.Time
+	clearedFields     map[string]struct{}
+	session           *uuid.UUID
+	clearedsession    bool
+	invitation        *uuid.UUID
+	clearedinvitation bool
+	done              bool
+	oldValue          func(context.Context) (*HostedInvitationBinding, error)
+	predicates        []predicate.HostedInvitationBinding
+}
+
+var _ ent.Mutation = (*HostedInvitationBindingMutation)(nil)
+
+// hostedinvitationbindingOption allows management of the mutation configuration using functional options.
+type hostedinvitationbindingOption func(*HostedInvitationBindingMutation)
+
+// newHostedInvitationBindingMutation creates new mutation for the HostedInvitationBinding entity.
+func newHostedInvitationBindingMutation(c config, op Op, opts ...hostedinvitationbindingOption) *HostedInvitationBindingMutation {
+	m := &HostedInvitationBindingMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeHostedInvitationBinding,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withHostedInvitationBindingID sets the ID field of the mutation.
+func withHostedInvitationBindingID(id uuid.UUID) hostedinvitationbindingOption {
+	return func(m *HostedInvitationBindingMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *HostedInvitationBinding
+		)
+		m.oldValue = func(ctx context.Context) (*HostedInvitationBinding, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().HostedInvitationBinding.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withHostedInvitationBinding sets the old HostedInvitationBinding of the mutation.
+func withHostedInvitationBinding(node *HostedInvitationBinding) hostedinvitationbindingOption {
+	return func(m *HostedInvitationBindingMutation) {
+		m.oldValue = func(context.Context) (*HostedInvitationBinding, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m HostedInvitationBindingMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m HostedInvitationBindingMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of HostedInvitationBinding entities.
+func (m *HostedInvitationBindingMutation) SetID(id uuid.UUID) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *HostedInvitationBindingMutation) ID() (id uuid.UUID, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *HostedInvitationBindingMutation) IDs(ctx context.Context) ([]uuid.UUID, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []uuid.UUID{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().HostedInvitationBinding.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *HostedInvitationBindingMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *HostedInvitationBindingMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the HostedInvitationBinding entity.
+// If the HostedInvitationBinding object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *HostedInvitationBindingMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *HostedInvitationBindingMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (m *HostedInvitationBindingMutation) SetUpdatedAt(t time.Time) {
+	m.updated_at = &t
+}
+
+// UpdatedAt returns the value of the "updated_at" field in the mutation.
+func (m *HostedInvitationBindingMutation) UpdatedAt() (r time.Time, exists bool) {
+	v := m.updated_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedAt returns the old "updated_at" field's value of the HostedInvitationBinding entity.
+// If the HostedInvitationBinding object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *HostedInvitationBindingMutation) OldUpdatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedAt: %w", err)
+	}
+	return oldValue.UpdatedAt, nil
+}
+
+// ResetUpdatedAt resets all changes to the "updated_at" field.
+func (m *HostedInvitationBindingMutation) ResetUpdatedAt() {
+	m.updated_at = nil
+}
+
+// SetSessionID sets the "session_id" field.
+func (m *HostedInvitationBindingMutation) SetSessionID(u uuid.UUID) {
+	m.session = &u
+}
+
+// SessionID returns the value of the "session_id" field in the mutation.
+func (m *HostedInvitationBindingMutation) SessionID() (r uuid.UUID, exists bool) {
+	v := m.session
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSessionID returns the old "session_id" field's value of the HostedInvitationBinding entity.
+// If the HostedInvitationBinding object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *HostedInvitationBindingMutation) OldSessionID(ctx context.Context) (v uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSessionID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSessionID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSessionID: %w", err)
+	}
+	return oldValue.SessionID, nil
+}
+
+// ResetSessionID resets all changes to the "session_id" field.
+func (m *HostedInvitationBindingMutation) ResetSessionID() {
+	m.session = nil
+}
+
+// SetInvitationID sets the "invitation_id" field.
+func (m *HostedInvitationBindingMutation) SetInvitationID(u uuid.UUID) {
+	m.invitation = &u
+}
+
+// InvitationID returns the value of the "invitation_id" field in the mutation.
+func (m *HostedInvitationBindingMutation) InvitationID() (r uuid.UUID, exists bool) {
+	v := m.invitation
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldInvitationID returns the old "invitation_id" field's value of the HostedInvitationBinding entity.
+// If the HostedInvitationBinding object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *HostedInvitationBindingMutation) OldInvitationID(ctx context.Context) (v uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldInvitationID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldInvitationID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldInvitationID: %w", err)
+	}
+	return oldValue.InvitationID, nil
+}
+
+// ResetInvitationID resets all changes to the "invitation_id" field.
+func (m *HostedInvitationBindingMutation) ResetInvitationID() {
+	m.invitation = nil
+}
+
+// SetEmail sets the "email" field.
+func (m *HostedInvitationBindingMutation) SetEmail(s string) {
+	m.email = &s
+}
+
+// Email returns the value of the "email" field in the mutation.
+func (m *HostedInvitationBindingMutation) Email() (r string, exists bool) {
+	v := m.email
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldEmail returns the old "email" field's value of the HostedInvitationBinding entity.
+// If the HostedInvitationBinding object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *HostedInvitationBindingMutation) OldEmail(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldEmail is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldEmail requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldEmail: %w", err)
+	}
+	return oldValue.Email, nil
+}
+
+// ResetEmail resets all changes to the "email" field.
+func (m *HostedInvitationBindingMutation) ResetEmail() {
+	m.email = nil
+}
+
+// SetEmailVerified sets the "email_verified" field.
+func (m *HostedInvitationBindingMutation) SetEmailVerified(b bool) {
+	m.email_verified = &b
+}
+
+// EmailVerified returns the value of the "email_verified" field in the mutation.
+func (m *HostedInvitationBindingMutation) EmailVerified() (r bool, exists bool) {
+	v := m.email_verified
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldEmailVerified returns the old "email_verified" field's value of the HostedInvitationBinding entity.
+// If the HostedInvitationBinding object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *HostedInvitationBindingMutation) OldEmailVerified(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldEmailVerified is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldEmailVerified requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldEmailVerified: %w", err)
+	}
+	return oldValue.EmailVerified, nil
+}
+
+// ResetEmailVerified resets all changes to the "email_verified" field.
+func (m *HostedInvitationBindingMutation) ResetEmailVerified() {
+	m.email_verified = nil
+}
+
+// SetExpiresAt sets the "expires_at" field.
+func (m *HostedInvitationBindingMutation) SetExpiresAt(t time.Time) {
+	m.expires_at = &t
+}
+
+// ExpiresAt returns the value of the "expires_at" field in the mutation.
+func (m *HostedInvitationBindingMutation) ExpiresAt() (r time.Time, exists bool) {
+	v := m.expires_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldExpiresAt returns the old "expires_at" field's value of the HostedInvitationBinding entity.
+// If the HostedInvitationBinding object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *HostedInvitationBindingMutation) OldExpiresAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldExpiresAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldExpiresAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldExpiresAt: %w", err)
+	}
+	return oldValue.ExpiresAt, nil
+}
+
+// ResetExpiresAt resets all changes to the "expires_at" field.
+func (m *HostedInvitationBindingMutation) ResetExpiresAt() {
+	m.expires_at = nil
+}
+
+// SetConsumedAt sets the "consumed_at" field.
+func (m *HostedInvitationBindingMutation) SetConsumedAt(t time.Time) {
+	m.consumed_at = &t
+}
+
+// ConsumedAt returns the value of the "consumed_at" field in the mutation.
+func (m *HostedInvitationBindingMutation) ConsumedAt() (r time.Time, exists bool) {
+	v := m.consumed_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldConsumedAt returns the old "consumed_at" field's value of the HostedInvitationBinding entity.
+// If the HostedInvitationBinding object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *HostedInvitationBindingMutation) OldConsumedAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldConsumedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldConsumedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldConsumedAt: %w", err)
+	}
+	return oldValue.ConsumedAt, nil
+}
+
+// ClearConsumedAt clears the value of the "consumed_at" field.
+func (m *HostedInvitationBindingMutation) ClearConsumedAt() {
+	m.consumed_at = nil
+	m.clearedFields[hostedinvitationbinding.FieldConsumedAt] = struct{}{}
+}
+
+// ConsumedAtCleared returns if the "consumed_at" field was cleared in this mutation.
+func (m *HostedInvitationBindingMutation) ConsumedAtCleared() bool {
+	_, ok := m.clearedFields[hostedinvitationbinding.FieldConsumedAt]
+	return ok
+}
+
+// ResetConsumedAt resets all changes to the "consumed_at" field.
+func (m *HostedInvitationBindingMutation) ResetConsumedAt() {
+	m.consumed_at = nil
+	delete(m.clearedFields, hostedinvitationbinding.FieldConsumedAt)
+}
+
+// ClearSession clears the "session" edge to the HostedSession entity.
+func (m *HostedInvitationBindingMutation) ClearSession() {
+	m.clearedsession = true
+	m.clearedFields[hostedinvitationbinding.FieldSessionID] = struct{}{}
+}
+
+// SessionCleared reports if the "session" edge to the HostedSession entity was cleared.
+func (m *HostedInvitationBindingMutation) SessionCleared() bool {
+	return m.clearedsession
+}
+
+// SessionIDs returns the "session" edge IDs in the mutation.
+// Note that IDs always returns len(IDs) <= 1 for unique edges, and you should use
+// SessionID instead. It exists only for internal usage by the builders.
+func (m *HostedInvitationBindingMutation) SessionIDs() (ids []uuid.UUID) {
+	if id := m.session; id != nil {
+		ids = append(ids, *id)
+	}
+	return
+}
+
+// ResetSession resets all changes to the "session" edge.
+func (m *HostedInvitationBindingMutation) ResetSession() {
+	m.session = nil
+	m.clearedsession = false
+}
+
+// ClearInvitation clears the "invitation" edge to the GroupInvitationToken entity.
+func (m *HostedInvitationBindingMutation) ClearInvitation() {
+	m.clearedinvitation = true
+	m.clearedFields[hostedinvitationbinding.FieldInvitationID] = struct{}{}
+}
+
+// InvitationCleared reports if the "invitation" edge to the GroupInvitationToken entity was cleared.
+func (m *HostedInvitationBindingMutation) InvitationCleared() bool {
+	return m.clearedinvitation
+}
+
+// InvitationIDs returns the "invitation" edge IDs in the mutation.
+// Note that IDs always returns len(IDs) <= 1 for unique edges, and you should use
+// InvitationID instead. It exists only for internal usage by the builders.
+func (m *HostedInvitationBindingMutation) InvitationIDs() (ids []uuid.UUID) {
+	if id := m.invitation; id != nil {
+		ids = append(ids, *id)
+	}
+	return
+}
+
+// ResetInvitation resets all changes to the "invitation" edge.
+func (m *HostedInvitationBindingMutation) ResetInvitation() {
+	m.invitation = nil
+	m.clearedinvitation = false
+}
+
+// Where appends a list predicates to the HostedInvitationBindingMutation builder.
+func (m *HostedInvitationBindingMutation) Where(ps ...predicate.HostedInvitationBinding) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the HostedInvitationBindingMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *HostedInvitationBindingMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.HostedInvitationBinding, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *HostedInvitationBindingMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *HostedInvitationBindingMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (HostedInvitationBinding).
+func (m *HostedInvitationBindingMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *HostedInvitationBindingMutation) Fields() []string {
+	fields := make([]string, 0, 8)
+	if m.created_at != nil {
+		fields = append(fields, hostedinvitationbinding.FieldCreatedAt)
+	}
+	if m.updated_at != nil {
+		fields = append(fields, hostedinvitationbinding.FieldUpdatedAt)
+	}
+	if m.session != nil {
+		fields = append(fields, hostedinvitationbinding.FieldSessionID)
+	}
+	if m.invitation != nil {
+		fields = append(fields, hostedinvitationbinding.FieldInvitationID)
+	}
+	if m.email != nil {
+		fields = append(fields, hostedinvitationbinding.FieldEmail)
+	}
+	if m.email_verified != nil {
+		fields = append(fields, hostedinvitationbinding.FieldEmailVerified)
+	}
+	if m.expires_at != nil {
+		fields = append(fields, hostedinvitationbinding.FieldExpiresAt)
+	}
+	if m.consumed_at != nil {
+		fields = append(fields, hostedinvitationbinding.FieldConsumedAt)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *HostedInvitationBindingMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case hostedinvitationbinding.FieldCreatedAt:
+		return m.CreatedAt()
+	case hostedinvitationbinding.FieldUpdatedAt:
+		return m.UpdatedAt()
+	case hostedinvitationbinding.FieldSessionID:
+		return m.SessionID()
+	case hostedinvitationbinding.FieldInvitationID:
+		return m.InvitationID()
+	case hostedinvitationbinding.FieldEmail:
+		return m.Email()
+	case hostedinvitationbinding.FieldEmailVerified:
+		return m.EmailVerified()
+	case hostedinvitationbinding.FieldExpiresAt:
+		return m.ExpiresAt()
+	case hostedinvitationbinding.FieldConsumedAt:
+		return m.ConsumedAt()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *HostedInvitationBindingMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case hostedinvitationbinding.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	case hostedinvitationbinding.FieldUpdatedAt:
+		return m.OldUpdatedAt(ctx)
+	case hostedinvitationbinding.FieldSessionID:
+		return m.OldSessionID(ctx)
+	case hostedinvitationbinding.FieldInvitationID:
+		return m.OldInvitationID(ctx)
+	case hostedinvitationbinding.FieldEmail:
+		return m.OldEmail(ctx)
+	case hostedinvitationbinding.FieldEmailVerified:
+		return m.OldEmailVerified(ctx)
+	case hostedinvitationbinding.FieldExpiresAt:
+		return m.OldExpiresAt(ctx)
+	case hostedinvitationbinding.FieldConsumedAt:
+		return m.OldConsumedAt(ctx)
+	}
+	return nil, fmt.Errorf("unknown HostedInvitationBinding field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *HostedInvitationBindingMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case hostedinvitationbinding.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	case hostedinvitationbinding.FieldUpdatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedAt(v)
+		return nil
+	case hostedinvitationbinding.FieldSessionID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSessionID(v)
+		return nil
+	case hostedinvitationbinding.FieldInvitationID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetInvitationID(v)
+		return nil
+	case hostedinvitationbinding.FieldEmail:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetEmail(v)
+		return nil
+	case hostedinvitationbinding.FieldEmailVerified:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetEmailVerified(v)
+		return nil
+	case hostedinvitationbinding.FieldExpiresAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetExpiresAt(v)
+		return nil
+	case hostedinvitationbinding.FieldConsumedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetConsumedAt(v)
+		return nil
+	}
+	return fmt.Errorf("unknown HostedInvitationBinding field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *HostedInvitationBindingMutation) AddedFields() []string {
+	return nil
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *HostedInvitationBindingMutation) AddedField(name string) (ent.Value, bool) {
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *HostedInvitationBindingMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	}
+	return fmt.Errorf("unknown HostedInvitationBinding numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *HostedInvitationBindingMutation) ClearedFields() []string {
+	var fields []string
+	if m.FieldCleared(hostedinvitationbinding.FieldConsumedAt) {
+		fields = append(fields, hostedinvitationbinding.FieldConsumedAt)
+	}
+	return fields
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *HostedInvitationBindingMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *HostedInvitationBindingMutation) ClearField(name string) error {
+	switch name {
+	case hostedinvitationbinding.FieldConsumedAt:
+		m.ClearConsumedAt()
+		return nil
+	}
+	return fmt.Errorf("unknown HostedInvitationBinding nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *HostedInvitationBindingMutation) ResetField(name string) error {
+	switch name {
+	case hostedinvitationbinding.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	case hostedinvitationbinding.FieldUpdatedAt:
+		m.ResetUpdatedAt()
+		return nil
+	case hostedinvitationbinding.FieldSessionID:
+		m.ResetSessionID()
+		return nil
+	case hostedinvitationbinding.FieldInvitationID:
+		m.ResetInvitationID()
+		return nil
+	case hostedinvitationbinding.FieldEmail:
+		m.ResetEmail()
+		return nil
+	case hostedinvitationbinding.FieldEmailVerified:
+		m.ResetEmailVerified()
+		return nil
+	case hostedinvitationbinding.FieldExpiresAt:
+		m.ResetExpiresAt()
+		return nil
+	case hostedinvitationbinding.FieldConsumedAt:
+		m.ResetConsumedAt()
+		return nil
+	}
+	return fmt.Errorf("unknown HostedInvitationBinding field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *HostedInvitationBindingMutation) AddedEdges() []string {
+	edges := make([]string, 0, 2)
+	if m.session != nil {
+		edges = append(edges, hostedinvitationbinding.EdgeSession)
+	}
+	if m.invitation != nil {
+		edges = append(edges, hostedinvitationbinding.EdgeInvitation)
+	}
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *HostedInvitationBindingMutation) AddedIDs(name string) []ent.Value {
+	switch name {
+	case hostedinvitationbinding.EdgeSession:
+		if id := m.session; id != nil {
+			return []ent.Value{*id}
+		}
+	case hostedinvitationbinding.EdgeInvitation:
+		if id := m.invitation; id != nil {
+			return []ent.Value{*id}
+		}
+	}
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *HostedInvitationBindingMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 2)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *HostedInvitationBindingMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *HostedInvitationBindingMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 2)
+	if m.clearedsession {
+		edges = append(edges, hostedinvitationbinding.EdgeSession)
+	}
+	if m.clearedinvitation {
+		edges = append(edges, hostedinvitationbinding.EdgeInvitation)
+	}
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *HostedInvitationBindingMutation) EdgeCleared(name string) bool {
+	switch name {
+	case hostedinvitationbinding.EdgeSession:
+		return m.clearedsession
+	case hostedinvitationbinding.EdgeInvitation:
+		return m.clearedinvitation
+	}
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *HostedInvitationBindingMutation) ClearEdge(name string) error {
+	switch name {
+	case hostedinvitationbinding.EdgeSession:
+		m.ClearSession()
+		return nil
+	case hostedinvitationbinding.EdgeInvitation:
+		m.ClearInvitation()
+		return nil
+	}
+	return fmt.Errorf("unknown HostedInvitationBinding unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *HostedInvitationBindingMutation) ResetEdge(name string) error {
+	switch name {
+	case hostedinvitationbinding.EdgeSession:
+		m.ResetSession()
+		return nil
+	case hostedinvitationbinding.EdgeInvitation:
+		m.ResetInvitation()
+		return nil
+	}
+	return fmt.Errorf("unknown HostedInvitationBinding edge %s", name)
+}
+
+// HostedInvitationContinuationMutation represents an operation that mutates the HostedInvitationContinuation nodes in the graph.
+type HostedInvitationContinuationMutation struct {
+	config
+	op                Op
+	typ               string
+	id                *uuid.UUID
+	created_at        *time.Time
+	updated_at        *time.Time
+	handle            *[]byte
+	expires_at        *time.Time
+	used_at           *time.Time
+	clearedFields     map[string]struct{}
+	invitation        *uuid.UUID
+	clearedinvitation bool
+	done              bool
+	oldValue          func(context.Context) (*HostedInvitationContinuation, error)
+	predicates        []predicate.HostedInvitationContinuation
+}
+
+var _ ent.Mutation = (*HostedInvitationContinuationMutation)(nil)
+
+// hostedinvitationcontinuationOption allows management of the mutation configuration using functional options.
+type hostedinvitationcontinuationOption func(*HostedInvitationContinuationMutation)
+
+// newHostedInvitationContinuationMutation creates new mutation for the HostedInvitationContinuation entity.
+func newHostedInvitationContinuationMutation(c config, op Op, opts ...hostedinvitationcontinuationOption) *HostedInvitationContinuationMutation {
+	m := &HostedInvitationContinuationMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeHostedInvitationContinuation,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withHostedInvitationContinuationID sets the ID field of the mutation.
+func withHostedInvitationContinuationID(id uuid.UUID) hostedinvitationcontinuationOption {
+	return func(m *HostedInvitationContinuationMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *HostedInvitationContinuation
+		)
+		m.oldValue = func(ctx context.Context) (*HostedInvitationContinuation, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().HostedInvitationContinuation.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withHostedInvitationContinuation sets the old HostedInvitationContinuation of the mutation.
+func withHostedInvitationContinuation(node *HostedInvitationContinuation) hostedinvitationcontinuationOption {
+	return func(m *HostedInvitationContinuationMutation) {
+		m.oldValue = func(context.Context) (*HostedInvitationContinuation, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m HostedInvitationContinuationMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m HostedInvitationContinuationMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of HostedInvitationContinuation entities.
+func (m *HostedInvitationContinuationMutation) SetID(id uuid.UUID) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *HostedInvitationContinuationMutation) ID() (id uuid.UUID, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *HostedInvitationContinuationMutation) IDs(ctx context.Context) ([]uuid.UUID, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []uuid.UUID{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().HostedInvitationContinuation.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *HostedInvitationContinuationMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *HostedInvitationContinuationMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the HostedInvitationContinuation entity.
+// If the HostedInvitationContinuation object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *HostedInvitationContinuationMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *HostedInvitationContinuationMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (m *HostedInvitationContinuationMutation) SetUpdatedAt(t time.Time) {
+	m.updated_at = &t
+}
+
+// UpdatedAt returns the value of the "updated_at" field in the mutation.
+func (m *HostedInvitationContinuationMutation) UpdatedAt() (r time.Time, exists bool) {
+	v := m.updated_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedAt returns the old "updated_at" field's value of the HostedInvitationContinuation entity.
+// If the HostedInvitationContinuation object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *HostedInvitationContinuationMutation) OldUpdatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedAt: %w", err)
+	}
+	return oldValue.UpdatedAt, nil
+}
+
+// ResetUpdatedAt resets all changes to the "updated_at" field.
+func (m *HostedInvitationContinuationMutation) ResetUpdatedAt() {
+	m.updated_at = nil
+}
+
+// SetHandle sets the "handle" field.
+func (m *HostedInvitationContinuationMutation) SetHandle(b []byte) {
+	m.handle = &b
+}
+
+// Handle returns the value of the "handle" field in the mutation.
+func (m *HostedInvitationContinuationMutation) Handle() (r []byte, exists bool) {
+	v := m.handle
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldHandle returns the old "handle" field's value of the HostedInvitationContinuation entity.
+// If the HostedInvitationContinuation object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *HostedInvitationContinuationMutation) OldHandle(ctx context.Context) (v []byte, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldHandle is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldHandle requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldHandle: %w", err)
+	}
+	return oldValue.Handle, nil
+}
+
+// ResetHandle resets all changes to the "handle" field.
+func (m *HostedInvitationContinuationMutation) ResetHandle() {
+	m.handle = nil
+}
+
+// SetInvitationID sets the "invitation_id" field.
+func (m *HostedInvitationContinuationMutation) SetInvitationID(u uuid.UUID) {
+	m.invitation = &u
+}
+
+// InvitationID returns the value of the "invitation_id" field in the mutation.
+func (m *HostedInvitationContinuationMutation) InvitationID() (r uuid.UUID, exists bool) {
+	v := m.invitation
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldInvitationID returns the old "invitation_id" field's value of the HostedInvitationContinuation entity.
+// If the HostedInvitationContinuation object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *HostedInvitationContinuationMutation) OldInvitationID(ctx context.Context) (v uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldInvitationID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldInvitationID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldInvitationID: %w", err)
+	}
+	return oldValue.InvitationID, nil
+}
+
+// ResetInvitationID resets all changes to the "invitation_id" field.
+func (m *HostedInvitationContinuationMutation) ResetInvitationID() {
+	m.invitation = nil
+}
+
+// SetExpiresAt sets the "expires_at" field.
+func (m *HostedInvitationContinuationMutation) SetExpiresAt(t time.Time) {
+	m.expires_at = &t
+}
+
+// ExpiresAt returns the value of the "expires_at" field in the mutation.
+func (m *HostedInvitationContinuationMutation) ExpiresAt() (r time.Time, exists bool) {
+	v := m.expires_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldExpiresAt returns the old "expires_at" field's value of the HostedInvitationContinuation entity.
+// If the HostedInvitationContinuation object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *HostedInvitationContinuationMutation) OldExpiresAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldExpiresAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldExpiresAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldExpiresAt: %w", err)
+	}
+	return oldValue.ExpiresAt, nil
+}
+
+// ResetExpiresAt resets all changes to the "expires_at" field.
+func (m *HostedInvitationContinuationMutation) ResetExpiresAt() {
+	m.expires_at = nil
+}
+
+// SetUsedAt sets the "used_at" field.
+func (m *HostedInvitationContinuationMutation) SetUsedAt(t time.Time) {
+	m.used_at = &t
+}
+
+// UsedAt returns the value of the "used_at" field in the mutation.
+func (m *HostedInvitationContinuationMutation) UsedAt() (r time.Time, exists bool) {
+	v := m.used_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUsedAt returns the old "used_at" field's value of the HostedInvitationContinuation entity.
+// If the HostedInvitationContinuation object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *HostedInvitationContinuationMutation) OldUsedAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUsedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUsedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUsedAt: %w", err)
+	}
+	return oldValue.UsedAt, nil
+}
+
+// ClearUsedAt clears the value of the "used_at" field.
+func (m *HostedInvitationContinuationMutation) ClearUsedAt() {
+	m.used_at = nil
+	m.clearedFields[hostedinvitationcontinuation.FieldUsedAt] = struct{}{}
+}
+
+// UsedAtCleared returns if the "used_at" field was cleared in this mutation.
+func (m *HostedInvitationContinuationMutation) UsedAtCleared() bool {
+	_, ok := m.clearedFields[hostedinvitationcontinuation.FieldUsedAt]
+	return ok
+}
+
+// ResetUsedAt resets all changes to the "used_at" field.
+func (m *HostedInvitationContinuationMutation) ResetUsedAt() {
+	m.used_at = nil
+	delete(m.clearedFields, hostedinvitationcontinuation.FieldUsedAt)
+}
+
+// ClearInvitation clears the "invitation" edge to the GroupInvitationToken entity.
+func (m *HostedInvitationContinuationMutation) ClearInvitation() {
+	m.clearedinvitation = true
+	m.clearedFields[hostedinvitationcontinuation.FieldInvitationID] = struct{}{}
+}
+
+// InvitationCleared reports if the "invitation" edge to the GroupInvitationToken entity was cleared.
+func (m *HostedInvitationContinuationMutation) InvitationCleared() bool {
+	return m.clearedinvitation
+}
+
+// InvitationIDs returns the "invitation" edge IDs in the mutation.
+// Note that IDs always returns len(IDs) <= 1 for unique edges, and you should use
+// InvitationID instead. It exists only for internal usage by the builders.
+func (m *HostedInvitationContinuationMutation) InvitationIDs() (ids []uuid.UUID) {
+	if id := m.invitation; id != nil {
+		ids = append(ids, *id)
+	}
+	return
+}
+
+// ResetInvitation resets all changes to the "invitation" edge.
+func (m *HostedInvitationContinuationMutation) ResetInvitation() {
+	m.invitation = nil
+	m.clearedinvitation = false
+}
+
+// Where appends a list predicates to the HostedInvitationContinuationMutation builder.
+func (m *HostedInvitationContinuationMutation) Where(ps ...predicate.HostedInvitationContinuation) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the HostedInvitationContinuationMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *HostedInvitationContinuationMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.HostedInvitationContinuation, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *HostedInvitationContinuationMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *HostedInvitationContinuationMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (HostedInvitationContinuation).
+func (m *HostedInvitationContinuationMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *HostedInvitationContinuationMutation) Fields() []string {
+	fields := make([]string, 0, 6)
+	if m.created_at != nil {
+		fields = append(fields, hostedinvitationcontinuation.FieldCreatedAt)
+	}
+	if m.updated_at != nil {
+		fields = append(fields, hostedinvitationcontinuation.FieldUpdatedAt)
+	}
+	if m.handle != nil {
+		fields = append(fields, hostedinvitationcontinuation.FieldHandle)
+	}
+	if m.invitation != nil {
+		fields = append(fields, hostedinvitationcontinuation.FieldInvitationID)
+	}
+	if m.expires_at != nil {
+		fields = append(fields, hostedinvitationcontinuation.FieldExpiresAt)
+	}
+	if m.used_at != nil {
+		fields = append(fields, hostedinvitationcontinuation.FieldUsedAt)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *HostedInvitationContinuationMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case hostedinvitationcontinuation.FieldCreatedAt:
+		return m.CreatedAt()
+	case hostedinvitationcontinuation.FieldUpdatedAt:
+		return m.UpdatedAt()
+	case hostedinvitationcontinuation.FieldHandle:
+		return m.Handle()
+	case hostedinvitationcontinuation.FieldInvitationID:
+		return m.InvitationID()
+	case hostedinvitationcontinuation.FieldExpiresAt:
+		return m.ExpiresAt()
+	case hostedinvitationcontinuation.FieldUsedAt:
+		return m.UsedAt()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *HostedInvitationContinuationMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case hostedinvitationcontinuation.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	case hostedinvitationcontinuation.FieldUpdatedAt:
+		return m.OldUpdatedAt(ctx)
+	case hostedinvitationcontinuation.FieldHandle:
+		return m.OldHandle(ctx)
+	case hostedinvitationcontinuation.FieldInvitationID:
+		return m.OldInvitationID(ctx)
+	case hostedinvitationcontinuation.FieldExpiresAt:
+		return m.OldExpiresAt(ctx)
+	case hostedinvitationcontinuation.FieldUsedAt:
+		return m.OldUsedAt(ctx)
+	}
+	return nil, fmt.Errorf("unknown HostedInvitationContinuation field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *HostedInvitationContinuationMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case hostedinvitationcontinuation.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	case hostedinvitationcontinuation.FieldUpdatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedAt(v)
+		return nil
+	case hostedinvitationcontinuation.FieldHandle:
+		v, ok := value.([]byte)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetHandle(v)
+		return nil
+	case hostedinvitationcontinuation.FieldInvitationID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetInvitationID(v)
+		return nil
+	case hostedinvitationcontinuation.FieldExpiresAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetExpiresAt(v)
+		return nil
+	case hostedinvitationcontinuation.FieldUsedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUsedAt(v)
+		return nil
+	}
+	return fmt.Errorf("unknown HostedInvitationContinuation field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *HostedInvitationContinuationMutation) AddedFields() []string {
+	return nil
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *HostedInvitationContinuationMutation) AddedField(name string) (ent.Value, bool) {
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *HostedInvitationContinuationMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	}
+	return fmt.Errorf("unknown HostedInvitationContinuation numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *HostedInvitationContinuationMutation) ClearedFields() []string {
+	var fields []string
+	if m.FieldCleared(hostedinvitationcontinuation.FieldUsedAt) {
+		fields = append(fields, hostedinvitationcontinuation.FieldUsedAt)
+	}
+	return fields
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *HostedInvitationContinuationMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *HostedInvitationContinuationMutation) ClearField(name string) error {
+	switch name {
+	case hostedinvitationcontinuation.FieldUsedAt:
+		m.ClearUsedAt()
+		return nil
+	}
+	return fmt.Errorf("unknown HostedInvitationContinuation nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *HostedInvitationContinuationMutation) ResetField(name string) error {
+	switch name {
+	case hostedinvitationcontinuation.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	case hostedinvitationcontinuation.FieldUpdatedAt:
+		m.ResetUpdatedAt()
+		return nil
+	case hostedinvitationcontinuation.FieldHandle:
+		m.ResetHandle()
+		return nil
+	case hostedinvitationcontinuation.FieldInvitationID:
+		m.ResetInvitationID()
+		return nil
+	case hostedinvitationcontinuation.FieldExpiresAt:
+		m.ResetExpiresAt()
+		return nil
+	case hostedinvitationcontinuation.FieldUsedAt:
+		m.ResetUsedAt()
+		return nil
+	}
+	return fmt.Errorf("unknown HostedInvitationContinuation field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *HostedInvitationContinuationMutation) AddedEdges() []string {
+	edges := make([]string, 0, 1)
+	if m.invitation != nil {
+		edges = append(edges, hostedinvitationcontinuation.EdgeInvitation)
+	}
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *HostedInvitationContinuationMutation) AddedIDs(name string) []ent.Value {
+	switch name {
+	case hostedinvitationcontinuation.EdgeInvitation:
+		if id := m.invitation; id != nil {
+			return []ent.Value{*id}
+		}
+	}
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *HostedInvitationContinuationMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 1)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *HostedInvitationContinuationMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *HostedInvitationContinuationMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 1)
+	if m.clearedinvitation {
+		edges = append(edges, hostedinvitationcontinuation.EdgeInvitation)
+	}
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *HostedInvitationContinuationMutation) EdgeCleared(name string) bool {
+	switch name {
+	case hostedinvitationcontinuation.EdgeInvitation:
+		return m.clearedinvitation
+	}
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *HostedInvitationContinuationMutation) ClearEdge(name string) error {
+	switch name {
+	case hostedinvitationcontinuation.EdgeInvitation:
+		m.ClearInvitation()
+		return nil
+	}
+	return fmt.Errorf("unknown HostedInvitationContinuation unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *HostedInvitationContinuationMutation) ResetEdge(name string) error {
+	switch name {
+	case hostedinvitationcontinuation.EdgeInvitation:
+		m.ResetInvitation()
+		return nil
+	}
+	return fmt.Errorf("unknown HostedInvitationContinuation edge %s", name)
 }
 
 // HostedLogoutReceiptMutation represents an operation that mutates the HostedLogoutReceipt nodes in the graph.

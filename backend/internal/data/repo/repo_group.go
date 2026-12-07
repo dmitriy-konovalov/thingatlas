@@ -22,9 +22,15 @@ import (
 )
 
 var (
-	ErrInvitationExpired       = errors.New("invitation expired")
-	ErrInvitationUsedUp        = errors.New("invitation used up")
-	ErrInvitationAlreadyMember = errors.New("user already a member of this group")
+	ErrInvitationExpired            = errors.New("invitation expired")
+	ErrInvitationUsedUp             = errors.New("invitation used up")
+	ErrInvitationAlreadyMember      = errors.New("user already a member of this group")
+	ErrInvitationRevoked            = errors.New("invitation revoked")
+	ErrInvitationRecipientMismatch  = errors.New("invitation is addressed to another recipient")
+	ErrInvitationFreshEmailRequired = errors.New("a fresh verified email is required to accept this invitation")
+	ErrInvitationContinuation       = errors.New("invitation continuation is not valid")
+	ErrInvitationBinding            = errors.New("invitation binding is not available")
+	ErrInvitationBindingConsumed    = errors.New("invitation binding was already used")
 )
 
 type GroupRepository struct {
@@ -49,10 +55,15 @@ func NewGroupRepository(db *ent.Client, attachments *AttachmentRepo) *GroupRepos
 
 	imap := func(i *ent.GroupInvitationToken) GroupInvitation {
 		return GroupInvitation{
-			ID:        i.ID,
-			ExpiresAt: i.ExpiresAt,
-			Uses:      i.Uses,
-			Group:     gmap(i.Edges.Group),
+			ID:               i.ID,
+			ExpiresAt:        i.ExpiresAt,
+			Uses:             i.Uses,
+			RecipientIssuer:  i.RecipientIssuer,
+			RecipientSubject: i.RecipientSubject,
+			RecipientEmail:   i.RecipientEmail,
+			Role:             i.Role,
+			RevokedAt:        i.RevokedAt,
+			Group:            gmap(i.Edges.Group),
 		}
 	}
 
@@ -82,16 +93,25 @@ type (
 	}
 
 	GroupInvitationCreate struct {
-		Token     []byte    `json:"-"`
-		ExpiresAt time.Time `json:"expiresAt"`
-		Uses      int       `json:"uses"`
+		Token            []byte    `json:"-"`
+		ExpiresAt        time.Time `json:"expiresAt"`
+		Uses             int       `json:"uses"`
+		RecipientIssuer  string    `json:"recipientIssuer,omitempty"`
+		RecipientSubject string    `json:"recipientSubject,omitempty"`
+		RecipientEmail   string    `json:"recipientEmail,omitempty"`
+		Role             string    `json:"role,omitempty"`
 	}
 
 	GroupInvitation struct {
-		ID        uuid.UUID `json:"id"`
-		ExpiresAt time.Time `json:"expiresAt"`
-		Uses      int       `json:"uses"`
-		Group     Group     `json:"group"`
+		ID               uuid.UUID  `json:"id"`
+		ExpiresAt        time.Time  `json:"expiresAt"`
+		Uses             int        `json:"uses"`
+		RecipientIssuer  string     `json:"recipientIssuer,omitempty"`
+		RecipientSubject string     `json:"recipientSubject,omitempty"`
+		RecipientEmail   string     `json:"recipientEmail,omitempty"`
+		Role             string     `json:"role"`
+		RevokedAt        *time.Time `json:"revokedAt,omitempty"`
+		Group            Group      `json:"group"`
 	}
 
 	GroupStatistics struct {
@@ -437,7 +457,10 @@ func (r *GroupRepository) InvitationGet(ctx context.Context, token []byte) (Grou
 
 func (r *GroupRepository) InvitationGetAll(ctx context.Context, groupID uuid.UUID) ([]GroupInvitation, error) {
 	invitations, err := r.db.GroupInvitationToken.Query().
-		Where(groupinvitationtoken.HasGroupWith(group.ID(groupID))).
+		Where(
+			groupinvitationtoken.HasGroupWith(group.ID(groupID)),
+			groupinvitationtoken.RevokedAtIsNil(),
+		).
 		WithGroup().
 		All(ctx)
 	if err != nil {
@@ -448,11 +471,19 @@ func (r *GroupRepository) InvitationGetAll(ctx context.Context, groupID uuid.UUI
 }
 
 func (r *GroupRepository) InvitationCreate(ctx context.Context, groupID uuid.UUID, invite GroupInvitationCreate) (GroupInvitation, error) {
+	role := invite.Role
+	if role == "" {
+		role = string(usergroup.RoleUser)
+	}
 	entity, err := r.db.GroupInvitationToken.Create().
 		SetGroupID(groupID).
 		SetToken(invite.Token).
 		SetExpiresAt(invite.ExpiresAt).
 		SetUses(invite.Uses).
+		SetRecipientIssuer(invite.RecipientIssuer).
+		SetRecipientSubject(invite.RecipientSubject).
+		SetRecipientEmail(invite.RecipientEmail).
+		SetRole(role).
 		Save(ctx)
 	if err != nil {
 		return GroupInvitation{}, err
@@ -467,12 +498,40 @@ func (r *GroupRepository) InvitationUpdate(ctx context.Context, id uuid.UUID, us
 }
 
 func (r *GroupRepository) InvitationDelete(ctx context.Context, groupID uuid.UUID, id uuid.UUID) error {
+	hosted, err := r.db.Group.Query().Where(group.ID(groupID), group.HostedEQ(true)).Exist(ctx)
+	if err != nil {
+		return err
+	}
+	if hosted {
+		return r.InvitationRevoke(ctx, groupID, id)
+	}
+
 	n, err := r.db.GroupInvitationToken.Delete().
 		Where(
 			groupinvitationtoken.ID(id),
 			groupinvitationtoken.HasGroupWith(group.ID(groupID)),
 		).
 		Exec(ctx)
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return &ent.NotFoundError{}
+	}
+	return nil
+}
+
+// InvitationRevoke marks an unused invitation as revoked without deleting its
+// membership history. A later reissue can replace it atomically.
+func (r *GroupRepository) InvitationRevoke(ctx context.Context, groupID uuid.UUID, id uuid.UUID) error {
+	n, err := r.db.GroupInvitationToken.Update().
+		Where(
+			groupinvitationtoken.ID(id),
+			groupinvitationtoken.HasGroupWith(group.ID(groupID)),
+			groupinvitationtoken.RevokedAtIsNil(),
+		).
+		SetRevokedAt(time.Now()).
+		Save(ctx)
 	if err != nil {
 		return err
 	}
@@ -489,6 +548,7 @@ func (r *GroupRepository) InvitationPurge(ctx context.Context) (amount int, err 
 	q.Where(groupinvitationtoken.Or(
 		groupinvitationtoken.ExpiresAtLT(time.Now()),
 		groupinvitationtoken.UsesLTE(0),
+		groupinvitationtoken.RevokedAtNotNil(),
 	))
 
 	return q.Exec(ctx)
@@ -540,76 +600,12 @@ func (r *GroupRepository) InvitationRefund(ctx context.Context, id uuid.UUID) er
 	return r.db.GroupInvitationToken.UpdateOneID(id).AddUses(1).Exec(ctx)
 }
 
-func (r *GroupRepository) InvitationAccept(ctx context.Context, token []byte, userID uuid.UUID, hosted bool) (Group, error) {
-	tx, err := r.db.Tx(ctx)
-	if err != nil {
-		return Group{}, err
-	}
-	defer func() { _ = tx.Rollback() }()
-
-	// 1. Get invitation
-	invitation, err := tx.GroupInvitationToken.Query().
-		Where(groupinvitationtoken.Token(token)).
-		WithGroup().
-		Only(ctx)
-	if err != nil {
-		return Group{}, err
-	}
-
-	// 2. Checks
-	if invitation.ExpiresAt.Before(time.Now()) {
-		return Group{}, ErrInvitationExpired
-	}
-	if invitation.Uses <= 0 {
-		return Group{}, ErrInvitationUsedUp
-	}
-	if hosted {
-		if err := lockUsableHostedCollection(ctx, tx, invitation.Edges.Group.ID); err != nil {
-			return Group{}, err
-		}
-	}
-
-	// 3. Check membership
-	isMember, err := tx.Group.Query().
-		Where(group.ID(invitation.Edges.Group.ID), group.HasUsersWith(user.ID(userID))).
-		Exist(ctx)
-	if err != nil {
-		return Group{}, err
-	}
-	if isMember {
-		return Group{}, ErrInvitationAlreadyMember
-	}
-
-	// 4. Add member with role=user; ownership is reserved for whoever created the group.
-	if _, err := tx.UserGroup.Create().
-		SetUserID(userID).
-		SetGroupID(invitation.Edges.Group.ID).
-		SetRole(usergroup.RoleUser).
-		Save(ctx); err != nil {
-		return Group{}, err
-	}
-
-	if err := consumeMemberInvitation(ctx, tx, invitation.ID); err != nil {
-		return Group{}, err
-	}
-	if err := tx.Commit(); err != nil {
-		return Group{}, err
-	}
-	group := r.groupMapper.Map(invitation.Edges.Group)
-	if invitation.Edges.Group.Hosted {
-		group.CommercialStatus, err = r.commercialStatusForGroup(ctx, invitation.Edges.Group)
-		if err != nil {
-			return Group{}, err
-		}
-	}
-	return group, nil
-}
-
 func consumeMemberInvitation(ctx context.Context, tx *ent.Tx, id uuid.UUID) error {
 	n, err := tx.GroupInvitationToken.Update().
 		Where(
 			groupinvitationtoken.ID(id),
 			groupinvitationtoken.UsesGT(0),
+			groupinvitationtoken.RevokedAtIsNil(),
 		).
 		AddUses(-1).
 		Save(ctx)

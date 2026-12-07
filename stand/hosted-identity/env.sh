@@ -31,6 +31,7 @@ export THINGATLAS_TEST_USER_PASSWORD THINGATLAS_KEYCLOAK_ADMIN_PASSWORD
 
 export THINGATLAS_IDENTITY_REALM="thingatlas-identity-test"
 export THINGATLAS_IDENTITY_USER="identity@example.test"
+export THINGATLAS_INVITEE_USER="${THINGATLAS_INVITEE_USER:-invitee@example.test}"
 export THINGATLAS_CORE_CLIENT_ID="thingatlas-core"
 export THINGATLAS_TEST_CLIENT_ID="thingatlas-test-client"
 
@@ -47,6 +48,11 @@ export THINGATLAS_GATEWAY_URL="${THINGATLAS_GATEWAY_URL:-http://127.0.0.1:18081}
 # the protected route stops access without a five-minute wait. The Go suite
 # verifies the exact 300-second boundary with a controlled clock.
 export THINGATLAS_SESSION_LEASE="${THINGATLAS_SESSION_LEASE:-45s}"
+
+# Test-only commercial delivery credential and instance identity. The invitation
+# scenario needs an owner snapshot before it can create a hosted collection.
+export THINGATLAS_CLOUD_INSTANCE_ID="11111111-1111-4111-8111-111111111111"
+export THINGATLAS_CLOUD_COMMERCIAL_TOKEN="stand-commercial-token-0123456789abcdef0123456789abcdef"
 
 export THINGATLAS_COMMIT="${THINGATLAS_COMMIT:-$(git -C "$REPO_ROOT" rev-parse HEAD 2>/dev/null || true)}"
 if [[ ! "$THINGATLAS_COMMIT" =~ ^[0-9a-fA-F]{7,64}$ ]]; then

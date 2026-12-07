@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
+	"github.com/google/uuid"
 	"github.com/rs/zerolog/log"
 	"github.com/samber/lo"
 	"github.com/sysadminsmedia/homebox/backend/internal/core/services"
@@ -39,7 +40,13 @@ type OIDCProvider struct {
 	httpClient            *http.Client
 }
 
-const hostedRegistrationRole = "registration_complete"
+const (
+	hostedRegistrationRole = "registration_complete"
+	// oidcInvitationCookie binds an addressed invitation to the OIDC
+	// transaction started for it. It holds an invitation ID, not the raw
+	// invitation credential, and is never placed in the OAuth state.
+	oidcInvitationCookie = "oidc_invitation"
+)
 
 type OIDCClaims struct {
 	Email         string
@@ -172,6 +179,10 @@ func (p *OIDCProvider) Authenticate(w http.ResponseWriter, r *http.Request) (ser
 // AuthenticateWithBaseURL is the main authentication method that requires baseURL
 // Called from handleCallback after state, nonce, and PKCE verification
 func (p *OIDCProvider) AuthenticateWithBaseURL(baseURL, expectedNonce, pkceVerifier string, _ http.ResponseWriter, r *http.Request) (services.UserAuthTokenDetail, error) {
+	return p.authenticateWithInvitation(baseURL, expectedNonce, pkceVerifier, uuid.Nil, r)
+}
+
+func (p *OIDCProvider) authenticateWithInvitation(baseURL, expectedNonce, pkceVerifier string, invitationID uuid.UUID, r *http.Request) (services.UserAuthTokenDetail, error) {
 	code := r.URL.Query().Get("code")
 	if code == "" {
 		return services.UserAuthTokenDetail{}, fmt.Errorf("missing authorization code")
@@ -244,6 +255,20 @@ func (p *OIDCProvider) AuthenticateWithBaseURL(baseURL, expectedNonce, pkceVerif
 		if err != nil {
 			log.Err(err).Str("issuer", claims.Issuer).Msg("hosted OIDC login failed")
 			return services.UserAuthTokenDetail{}, fmt.Errorf("hosted OIDC login failed: %w", err)
+		}
+		if invitationID != uuid.Nil && sessionToken.HostedSessionID != uuid.Nil {
+			emailVerified := claims.EmailVerified != nil && *claims.EmailVerified
+			if bindErr := p.bindInvitation(r.Context(), sessionToken.HostedSessionID, invitationID, claims.Email, emailVerified); bindErr != nil {
+				// The user is already signed in. Do not turn a failed binding
+				// into a sign-in failure; acceptance will simply be refused.
+				log.Warn().Err(bindErr).
+					Str("session.id", sessionToken.HostedSessionID.String()).
+					Str("invitation.id", invitationID.String()).
+					Msg("hosted invitation could not be bound to the session")
+				sessionToken.InvitationBindingFailed = true
+			} else {
+				sessionToken.InvitationID = invitationID
+			}
 		}
 		return sessionToken, nil
 	}
@@ -434,6 +459,7 @@ func (p *OIDCProvider) parseHostedClaims(rawClaims map[string]interface{}, token
 	if !ok || !emailVerified {
 		return OIDCClaims{}, fmt.Errorf("email is not verified")
 	}
+	claims.EmailVerified = &emailVerified
 
 	roles, ok := stringSliceClaim(rawClaims["realm_roles"])
 	if !ok {
@@ -453,6 +479,11 @@ func (p *OIDCProvider) parseHostedClaims(rawClaims map[string]interface{}, token
 	claims.Name = strings.TrimSpace(name)
 	claims.SessionID = sessionID
 	return claims, nil
+}
+
+func (p *OIDCProvider) bindInvitation(ctx context.Context, sessionID, invitationID uuid.UUID, email string, emailVerified bool) error {
+	_, err := p.service.BindHostedInvitation(services.NewContext(ctx), sessionID, invitationID, email, emailVerified)
+	return err
 }
 
 func stringSliceClaim(value interface{}) ([]string, bool) {
@@ -535,7 +566,7 @@ func (p *OIDCProvider) getOAuth2Config(baseURL string) oauth2.Config {
 }
 
 // initiateOIDCFlow handles the initial OIDC authentication request by redirecting to the provider
-func (p *OIDCProvider) initiateOIDCFlow(w http.ResponseWriter, r *http.Request) (services.UserAuthTokenDetail, error) {
+func (p *OIDCProvider) initiateOIDCFlow(w http.ResponseWriter, r *http.Request, invitationID uuid.UUID) (services.UserAuthTokenDetail, error) {
 	// Generate state parameter for CSRF protection
 	state, err := generateSecureToken()
 	if err != nil {
@@ -601,6 +632,23 @@ func (p *OIDCProvider) initiateOIDCFlow(w http.ResponseWriter, r *http.Request) 
 		SameSite: http.SameSiteLaxMode,
 	})
 
+	// Bind an addressed invitation to this OIDC transaction without putting
+	// the invitation credential or its handle into OAuth state.
+	if invitationID != uuid.Nil {
+		http.SetCookie(w, &http.Cookie{
+			Name:     oidcInvitationCookie,
+			Value:    invitationID.String(),
+			Expires:  time.Now().Add(p.config.StateExpiry),
+			Domain:   domain,
+			Secure:   p.isSecure(r),
+			HttpOnly: true,
+			Path:     "/",
+			SameSite: http.SameSiteLaxMode,
+		})
+	} else {
+		clearOIDCInvitationCookie(w, domain, p.isSecure(r))
+	}
+
 	// Generate auth URL and redirect
 	authURL := p.GetAuthURL(baseURL, state, nonce, pkceVerifier)
 	http.Redirect(w, r, authURL, http.StatusFound)
@@ -652,6 +700,7 @@ func (p *OIDCProvider) handleCallback(w http.ResponseWriter, r *http.Request) (s
 			Path:     "/",
 			SameSite: http.SameSiteLaxMode,
 		})
+		clearOIDCInvitationCookie(w, domain, p.isSecure(r))
 	}
 
 	// Check for OAuth error responses first
@@ -699,11 +748,18 @@ func (p *OIDCProvider) handleCallback(w http.ResponseWriter, r *http.Request) (s
 		return services.UserAuthTokenDetail{}, fmt.Errorf("PKCE verifier cookie not found")
 	}
 
+	invitationID := uuid.Nil
+	if invitationCookie, cookieErr := r.Cookie(oidcInvitationCookie); cookieErr == nil {
+		if parsed, parseErr := uuid.Parse(invitationCookie.Value); parseErr == nil {
+			invitationID = parsed
+		}
+	}
+
 	// Clear cookies before proceeding to token verification
 	clearCookies()
 
 	// Use the existing callback logic but return the token instead of redirecting
-	return p.AuthenticateWithBaseURL(baseURL, nonceCookie.Value, pkceCookie.Value, w, r)
+	return p.authenticateWithInvitation(baseURL, nonceCookie.Value, pkceCookie.Value, invitationID, r)
 }
 
 // Helper functions
@@ -774,12 +830,60 @@ func (p *OIDCProvider) isSecure(r *http.Request) bool {
 
 // InitiateOIDCFlow starts the OIDC authentication flow by redirecting to the provider
 func (p *OIDCProvider) InitiateOIDCFlow(w http.ResponseWriter, r *http.Request) (services.UserAuthTokenDetail, error) {
-	return p.initiateOIDCFlow(w, r)
+	return p.initiateOIDCFlow(w, r, uuid.Nil)
+}
+
+// InitiateOIDCFlowForInvitation starts an OIDC transaction bound to one
+// addressed invitation. The invitation ID is carried in an HttpOnly cookie,
+// never in OAuth state or a URL parameter.
+func (p *OIDCProvider) InitiateOIDCFlowForInvitation(w http.ResponseWriter, r *http.Request, invitationID uuid.UUID) (services.UserAuthTokenDetail, error) {
+	return p.initiateOIDCFlow(w, r, invitationID)
+}
+
+// CabinetRegistrationURL returns the configured cabinet registration entry
+// point, or an empty string when the cabinet round trip is not configured.
+func (p *OIDCProvider) CabinetRegistrationURL() string {
+	return strings.TrimSpace(p.config.CabinetRegistrationURL)
+}
+
+// ResumeURLMatches reports whether the incoming resume request reaches the
+// configured ThingAtlas resume address. A deployment that configures the
+// cabinet round trip therefore refuses the handle on any other host or path.
+func (p *OIDCProvider) ResumeURLMatches(r *http.Request) bool {
+	configured := strings.TrimSpace(p.config.InvitationResumeURL)
+	if configured == "" {
+		return true
+	}
+	expected, err := url.Parse(configured)
+	if err != nil {
+		return false
+	}
+	actual, err := url.Parse(strings.TrimSuffix(p.getBaseURL(r), "/") + r.URL.Path)
+	if err != nil {
+		return false
+	}
+	return expected.Scheme == actual.Scheme &&
+		expected.Host == actual.Host &&
+		expected.EscapedPath() == actual.EscapedPath()
 }
 
 // HandleCallback processes the OIDC callback and returns the authenticated user token
 func (p *OIDCProvider) HandleCallback(w http.ResponseWriter, r *http.Request) (services.UserAuthTokenDetail, error) {
 	return p.handleCallback(w, r)
+}
+
+func clearOIDCInvitationCookie(w http.ResponseWriter, domain string, secure bool) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     oidcInvitationCookie,
+		Value:    "",
+		Expires:  time.Unix(0, 0),
+		Domain:   domain,
+		MaxAge:   -1,
+		Secure:   secure,
+		HttpOnly: true,
+		Path:     "/",
+		SameSite: http.SameSiteLaxMode,
+	})
 }
 
 func mergeOIDCClaims(primary, secondary map[string]interface{}) map[string]interface{} {

@@ -84,6 +84,76 @@ func (_c *GroupInvitationTokenCreate) SetNillableUses(v *int) *GroupInvitationTo
 	return _c
 }
 
+// SetRecipientIssuer sets the "recipient_issuer" field.
+func (_c *GroupInvitationTokenCreate) SetRecipientIssuer(v string) *GroupInvitationTokenCreate {
+	_c.mutation.SetRecipientIssuer(v)
+	return _c
+}
+
+// SetNillableRecipientIssuer sets the "recipient_issuer" field if the given value is not nil.
+func (_c *GroupInvitationTokenCreate) SetNillableRecipientIssuer(v *string) *GroupInvitationTokenCreate {
+	if v != nil {
+		_c.SetRecipientIssuer(*v)
+	}
+	return _c
+}
+
+// SetRecipientSubject sets the "recipient_subject" field.
+func (_c *GroupInvitationTokenCreate) SetRecipientSubject(v string) *GroupInvitationTokenCreate {
+	_c.mutation.SetRecipientSubject(v)
+	return _c
+}
+
+// SetNillableRecipientSubject sets the "recipient_subject" field if the given value is not nil.
+func (_c *GroupInvitationTokenCreate) SetNillableRecipientSubject(v *string) *GroupInvitationTokenCreate {
+	if v != nil {
+		_c.SetRecipientSubject(*v)
+	}
+	return _c
+}
+
+// SetRecipientEmail sets the "recipient_email" field.
+func (_c *GroupInvitationTokenCreate) SetRecipientEmail(v string) *GroupInvitationTokenCreate {
+	_c.mutation.SetRecipientEmail(v)
+	return _c
+}
+
+// SetNillableRecipientEmail sets the "recipient_email" field if the given value is not nil.
+func (_c *GroupInvitationTokenCreate) SetNillableRecipientEmail(v *string) *GroupInvitationTokenCreate {
+	if v != nil {
+		_c.SetRecipientEmail(*v)
+	}
+	return _c
+}
+
+// SetRole sets the "role" field.
+func (_c *GroupInvitationTokenCreate) SetRole(v string) *GroupInvitationTokenCreate {
+	_c.mutation.SetRole(v)
+	return _c
+}
+
+// SetNillableRole sets the "role" field if the given value is not nil.
+func (_c *GroupInvitationTokenCreate) SetNillableRole(v *string) *GroupInvitationTokenCreate {
+	if v != nil {
+		_c.SetRole(*v)
+	}
+	return _c
+}
+
+// SetRevokedAt sets the "revoked_at" field.
+func (_c *GroupInvitationTokenCreate) SetRevokedAt(v time.Time) *GroupInvitationTokenCreate {
+	_c.mutation.SetRevokedAt(v)
+	return _c
+}
+
+// SetNillableRevokedAt sets the "revoked_at" field if the given value is not nil.
+func (_c *GroupInvitationTokenCreate) SetNillableRevokedAt(v *time.Time) *GroupInvitationTokenCreate {
+	if v != nil {
+		_c.SetRevokedAt(*v)
+	}
+	return _c
+}
+
 // SetID sets the "id" field.
 func (_c *GroupInvitationTokenCreate) SetID(v uuid.UUID) *GroupInvitationTokenCreate {
 	_c.mutation.SetID(v)
@@ -168,6 +238,10 @@ func (_c *GroupInvitationTokenCreate) defaults() {
 		v := groupinvitationtoken.DefaultUses
 		_c.mutation.SetUses(v)
 	}
+	if _, ok := _c.mutation.Role(); !ok {
+		v := groupinvitationtoken.DefaultRole
+		_c.mutation.SetRole(v)
+	}
 	if _, ok := _c.mutation.ID(); !ok {
 		v := groupinvitationtoken.DefaultID()
 		_c.mutation.SetID(v)
@@ -190,6 +264,29 @@ func (_c *GroupInvitationTokenCreate) check() error {
 	}
 	if _, ok := _c.mutation.Uses(); !ok {
 		return &ValidationError{Name: "uses", err: errors.New(`ent: missing required field "GroupInvitationToken.uses"`)}
+	}
+	if v, ok := _c.mutation.RecipientIssuer(); ok {
+		if err := groupinvitationtoken.RecipientIssuerValidator(v); err != nil {
+			return &ValidationError{Name: "recipient_issuer", err: fmt.Errorf(`ent: validator failed for field "GroupInvitationToken.recipient_issuer": %w`, err)}
+		}
+	}
+	if v, ok := _c.mutation.RecipientSubject(); ok {
+		if err := groupinvitationtoken.RecipientSubjectValidator(v); err != nil {
+			return &ValidationError{Name: "recipient_subject", err: fmt.Errorf(`ent: validator failed for field "GroupInvitationToken.recipient_subject": %w`, err)}
+		}
+	}
+	if v, ok := _c.mutation.RecipientEmail(); ok {
+		if err := groupinvitationtoken.RecipientEmailValidator(v); err != nil {
+			return &ValidationError{Name: "recipient_email", err: fmt.Errorf(`ent: validator failed for field "GroupInvitationToken.recipient_email": %w`, err)}
+		}
+	}
+	if _, ok := _c.mutation.Role(); !ok {
+		return &ValidationError{Name: "role", err: errors.New(`ent: missing required field "GroupInvitationToken.role"`)}
+	}
+	if v, ok := _c.mutation.Role(); ok {
+		if err := groupinvitationtoken.RoleValidator(v); err != nil {
+			return &ValidationError{Name: "role", err: fmt.Errorf(`ent: validator failed for field "GroupInvitationToken.role": %w`, err)}
+		}
 	}
 	return nil
 }
@@ -245,6 +342,26 @@ func (_c *GroupInvitationTokenCreate) createSpec() (*GroupInvitationToken, *sqlg
 	if value, ok := _c.mutation.Uses(); ok {
 		_spec.SetField(groupinvitationtoken.FieldUses, field.TypeInt, value)
 		_node.Uses = value
+	}
+	if value, ok := _c.mutation.RecipientIssuer(); ok {
+		_spec.SetField(groupinvitationtoken.FieldRecipientIssuer, field.TypeString, value)
+		_node.RecipientIssuer = value
+	}
+	if value, ok := _c.mutation.RecipientSubject(); ok {
+		_spec.SetField(groupinvitationtoken.FieldRecipientSubject, field.TypeString, value)
+		_node.RecipientSubject = value
+	}
+	if value, ok := _c.mutation.RecipientEmail(); ok {
+		_spec.SetField(groupinvitationtoken.FieldRecipientEmail, field.TypeString, value)
+		_node.RecipientEmail = value
+	}
+	if value, ok := _c.mutation.Role(); ok {
+		_spec.SetField(groupinvitationtoken.FieldRole, field.TypeString, value)
+		_node.Role = value
+	}
+	if value, ok := _c.mutation.RevokedAt(); ok {
+		_spec.SetField(groupinvitationtoken.FieldRevokedAt, field.TypeTime, value)
+		_node.RevokedAt = &value
 	}
 	if nodes := _c.mutation.GroupIDs(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{

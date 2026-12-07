@@ -1,6 +1,7 @@
 package v1
 
 import (
+	"crypto/subtle"
 	"errors"
 	"fmt"
 	"net/http"
@@ -615,7 +616,20 @@ func (ctrl *V1Controller) HandleOIDCLogin() errchain.HandlerFunc {
 			return validate.NewRequestError(errors.New("OIDC provider not available"), http.StatusInternalServerError)
 		}
 
-		_, err := ctrl.oidcProvider.InitiateOIDCFlow(w, r.WithContext(spanCtx))
+		invitationID := uuid.Nil
+		if continuation := r.URL.Query().Get("continuation"); continuation != "" {
+			cookie, err := r.Cookie(cookieNameInvitationContinuation)
+			if err != nil || subtle.ConstantTimeCompare([]byte(cookie.Value), []byte(continuation)) != 1 {
+				return validate.NewRequestError(errors.New("invitation continuation is not valid"), http.StatusForbidden)
+			}
+			invitationID, err = ctrl.svc.Group.ConsumeInvitationContinuation(services.NewContext(spanCtx), continuation)
+			if err != nil {
+				return validate.NewRequestError(errors.New("invitation continuation is not valid"), http.StatusForbidden)
+			}
+			ctrl.clearInvitationContinuationCookie(w, r)
+		}
+
+		_, err := ctrl.oidcProvider.InitiateOIDCFlowForInvitation(w, r.WithContext(spanCtx), invitationID)
 		if err != nil {
 			recordCtrlSpanError(span, err)
 			span.SetAttributes(attribute.String("oidc.outcome", "initiate_failed"))
@@ -667,7 +681,16 @@ func (ctrl *V1Controller) HandleOIDCCallback() errchain.HandlerFunc {
 			attribute.String("session.expires_at", newToken.ExpiresAt.Format(time.RFC3339)),
 		)
 		ctrl.setCookies(w, noPort(r.Host), newToken.Raw, newToken.ExpiresAt, true, newToken.AttachmentToken)
-		http.Redirect(w, r, "/home", http.StatusFound)
+		target := "/home"
+		if newToken.InvitationID != uuid.Nil {
+			// The session now carries fresh claims for this invitation. The
+			// authenticated page performs the one-time acceptance so a session
+			// revoked between the return and the acceptance is still denied.
+			target = "/home?invitation=" + newToken.InvitationID.String()
+		} else if newToken.InvitationBindingFailed {
+			target = "/home?invitation_error=binding_failed"
+		}
+		http.Redirect(w, r, target, http.StatusFound)
 		return nil
 	}
 }

@@ -35,6 +35,11 @@ HBOX_OIDC_ISSUER_URL=https://identity.example.com
 HBOX_OIDC_CLIENT_ID=thingatlas
 HBOX_OIDC_CLIENT_SECRET=<OIDC client secret>
 HBOX_OIDC_SCOPE="openid email"
+# Optional addressed-invitation round trip. Set both or neither. The cabinet
+# entry point receives only an opaque continuation handle; the resume URL is
+# this instance's own HTTPS endpoint.
+HBOX_OIDC_CABINET_REGISTRATION_URL=https://cabinet.example.com/register
+HBOX_OIDC_INVITATION_RESUME_URL=https://inventory.example.com/api/v1/groups/invitations/resume
 HBOX_DATABASE_DRIVER=postgres
 HBOX_DATABASE_HOST=postgres
 HBOX_DATABASE_PORT=5432
@@ -338,6 +343,12 @@ joins the existing collection, receives no separate collection, and needs no
 commercial rights of their own. Only the owner can create or revoke invitations and
 remove members. Members may share an active collection's inventory but cannot
 administer it.
+
+For the hosted identity profile, invitations are addressed to one stable key or
+verified email and follow the [browser-bound continuation and OIDC
+acceptance](hosted-identity-v1.md#addressed-invitations) instead. The local
+registration path above remains only for links issued before that profile was
+enabled.
 
 While a hosted owner has no fresh enabled scope, or a collection has an active
 operator-confirmed closure, ordinary use stops and the collection cannot create
