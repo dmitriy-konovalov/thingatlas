@@ -386,14 +386,7 @@ func (r *GroupRepository) invitationAccept(ctx context.Context, in InvitationAcc
 		return Group{}, err
 	}
 	if preparation {
-		blocked, err := accountDeletionExists(ctx, tx.AccountDeletion, in.Issuer, in.Subject)
-		if err != nil {
-			return Group{}, err
-		}
-		if blocked {
-			return Group{}, ErrAccountDeletionPending
-		}
-		if err := confirmPreparedCollection(ctx, tx, invitation, in); err != nil {
+		if err := confirmPreparationAcceptance(ctx, tx, invitation, in); err != nil {
 			return Group{}, err
 		}
 	} else {
@@ -494,6 +487,19 @@ func invitationMatchesRecipient(invitation *ent.GroupInvitationToken, in Invitat
 // does not require another free place: confirmation converts the existing
 // reservation instead of reserving a second one. Pause or expiry refuses the
 // confirmation before the link is consumed; a reduced slot count does not.
+// confirmPreparationAcceptance refuses an owner confirmation while the
+// identity's account deletion is in progress, then applies the preparation.
+func confirmPreparationAcceptance(ctx context.Context, tx *ent.Tx, invitation *ent.GroupInvitationToken, in InvitationAcceptance) error {
+	blocked, err := accountDeletionExists(ctx, tx.AccountDeletion, in.Issuer, in.Subject)
+	if err != nil {
+		return err
+	}
+	if blocked {
+		return ErrAccountDeletionPending
+	}
+	return confirmPreparedCollection(ctx, tx, invitation, in)
+}
+
 func confirmPreparedCollection(ctx context.Context, tx *ent.Tx, invitation *ent.GroupInvitationToken, in InvitationAcceptance) error {
 	groupID := invitation.Edges.Group.ID
 	now := in.Now

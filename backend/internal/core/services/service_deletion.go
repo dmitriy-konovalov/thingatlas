@@ -228,7 +228,7 @@ func (svc *GroupService) collectionDeletionState(ctx context.Context, operationI
 	if err != nil {
 		return repo.CollectionDeletionOut{}, err
 	}
-	return record, fmt.Errorf("%w: %v", ErrCollectionCleanupPending, failure)
+	return record, fmt.Errorf("%w: %w", ErrCollectionCleanupPending, failure)
 }
 
 // RunCollectionDeletionSweep finalizes collections whose export window ended
