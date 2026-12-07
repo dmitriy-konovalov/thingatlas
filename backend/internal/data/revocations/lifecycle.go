@@ -123,7 +123,7 @@ func (j *Journal) RecordLifecycle(ctx context.Context, request LifecycleRequest)
 				` FROM collection_lifecycle WHERE operation_id = $1`, request.ID))
 		}
 		match := func(existing LifecycleOperation) error {
-			if !existing.LifecycleRequest.matches(request) {
+			if !existing.matches(request) {
 				return ErrConflict
 			}
 			return nil

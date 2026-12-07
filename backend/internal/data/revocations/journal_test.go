@@ -202,7 +202,7 @@ func TestJournalUpgradesVersionOneAndRecordsLifecycle(t *testing.T) {
 	var version int
 	require.NoError(t, db.QueryRowContext(ctx,
 		`SELECT version FROM membership_revocation_schema WHERE singleton`).Scan(&version))
-	require.EqualValues(t, journalSchemaVersion, version)
+	require.Equal(t, journalSchemaVersion, version)
 
 	collection, invitation := uuid.New(), uuid.New()
 	now := time.Now().UTC().Truncate(time.Second)
