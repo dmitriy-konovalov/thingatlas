@@ -81,9 +81,16 @@ RUN mkdir /app
 COPY --from=builder /go/bin/api /app
 RUN chmod +x /app/api
 
-# Labels and configuration for the final image
-LABEL Name=homebox Version=0.0.1
-LABEL org.opencontainers.image.source="https://github.com/sysadminsmedia/homebox"
+# Labels and configuration for the final image. Pass VERSION and COMMIT as
+# build arguments to carry the same identity in a local build; the publish
+# workflow supplies them and overrides the labels with its own metadata.
+ARG VERSION
+ARG COMMIT
+LABEL org.opencontainers.image.title="ThingAtlas"
+LABEL org.opencontainers.image.source="https://github.com/dmitriy-konovalov/thingatlas"
+LABEL org.opencontainers.image.licenses="AGPL-3.0-only"
+LABEL org.opencontainers.image.version="${VERSION}"
+LABEL org.opencontainers.image.revision="${COMMIT}"
 
 # Expose necessary ports for Homebox
 EXPOSE 7745

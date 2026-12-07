@@ -56,6 +56,9 @@ You can also try the demo instances of Homebox:
 
 For the opt-in managed deployment, see the [ThingAtlas hosted pilot configuration and service API](docs/hosted-pilot.md).
 
+The core server image and the procedure to pull it by digest are described in
+[ThingAtlas container image](docs/container-image.md).
+
 [Configuration & Docker Compose](https://homebox.software/en/quick-start/)
 
 ```bash
