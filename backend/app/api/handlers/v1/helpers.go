@@ -1,14 +1,31 @@
 package v1
 
 import (
+	"errors"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
 
 	"github.com/rs/zerolog/log"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/config"
+	"github.com/sysadminsmedia/homebox/backend/internal/sys/validate"
 )
+
+func isGrowthError(err error) bool {
+	return errors.Is(err, repo.ErrCommercialLimitExceeded) ||
+		errors.Is(err, repo.ErrCollectionUnavailable)
+}
+
+// mapGrowthError turns an exhausted owner commercial allowance, or a closed
+// hosted collection, into a forbidden response. Other errors pass through.
+func mapGrowthError(err error) error {
+	if isGrowthError(err) {
+		return validate.NewRequestError(err, http.StatusForbidden)
+	}
+	return err
+}
 
 // allowSlowResponse clears the server's write deadline for the current
 // response.

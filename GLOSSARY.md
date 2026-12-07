@@ -112,6 +112,12 @@ The latest commercial snapshot recorded by ThingAtlas, with the result of applyi
 **Collection place**:
 One unit of an owner's allowance for a prepared or retained collection. Pausing or closing a collection without deleting it does not free the place.
 
+**Item allowance**:
+The owner-wide commercial limit on saved non-location item records across all their collections. Archived records count and locations do not. A reduced limit keeps existing records but blocks creation until usage falls below it.
+
+**Attachment allowance**:
+The owner-wide commercial limit on original attachment bytes across all their collections. Each distinct blob counts once per collection; derived previews are excluded and use only the collection's technical ceiling.
+
 **Ordinary access**:
 Use of a hosted collection for work such as inventory, search and invitations. It is distinct from the owner's basic export and revocation rights.
 

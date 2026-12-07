@@ -3,11 +3,17 @@ package repo
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/attachment"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/commercialsnapshot"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entity"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entitytype"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/group"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/predicate"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/user"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/usergroup"
 )
@@ -42,6 +48,10 @@ var (
 	// ErrCollectionSlotUnavailable is returned when the owner has no fresh
 	// enabled owned-collections scope or no free collection place.
 	ErrCollectionSlotUnavailable = errors.New("no collection place is available for this owner")
+	// ErrCommercialLimitExceeded is returned when a write would push one of the
+	// owner's aggregate counters above its current commercial limit. Reads,
+	// decreases and writes that leave the counter unchanged remain allowed.
+	ErrCommercialLimitExceeded = errors.New("commercial usage limit reached")
 	// ErrHostedIdentityRequired is returned when a signed-in profile has no
 	// hosted identity key to match a commercial snapshot.
 	ErrHostedIdentityRequired = errors.New("a hosted identity is required to create a hosted collection")
@@ -376,4 +386,187 @@ func (r *GroupRepository) CreateHostedCollection(ctx context.Context, userID uui
 	group := r.groupMapper.Map(created)
 	group.CommercialStatus = CommercialStatusActive
 	return group, nil
+}
+
+// lockedHostedOwner returns the owner of a hosted collection after taking the
+// owner row lock that serializes usage accounting. It returns a nil owner for a
+// self-hosted collection, which keeps autonomous behavior and never consults a
+// commercial snapshot.
+func lockedHostedOwner(ctx context.Context, tx *ent.Tx, gid uuid.UUID) (*ent.User, error) {
+	hosted, err := tx.Group.Query().Where(group.ID(gid), group.HostedEQ(true)).Exist(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !hosted {
+		return nil, nil
+	}
+	owner, err := ownerOfGroup(ctx, tx.UserGroup.Query(), gid)
+	if ent.IsNotFound(err) {
+		return nil, ErrCollectionUnavailable
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := lockCollectionOwner(ctx, tx, owner.ID); err != nil {
+		return nil, err
+	}
+	return owner, nil
+}
+
+// freshOwnedSnapshot loads the owner's recorded rights and rejects growth when
+// ordinary access is closed. Expiry is exclusive and evaluated locally.
+func freshOwnedSnapshot(ctx context.Context, tx *ent.Tx, owner *ent.User) (*ent.CommercialSnapshot, error) {
+	snapshot, err := snapshotForIdentity(ctx, tx.CommercialSnapshot.Query(), owner)
+	if err != nil {
+		return nil, err
+	}
+	if !snapshotUsable(snapshot, time.Now()) {
+		return nil, ErrCollectionUnavailable
+	}
+	return snapshot, nil
+}
+
+// ensureCommercialItemGrowth allows one more saved non-location record across
+// all the owner's collections. The owner row is locked before the count so
+// concurrent writes in different collections, including by guests, cannot both
+// take the last place. Archived records are part of the count.
+func ensureCommercialItemGrowth(ctx context.Context, tx *ent.Tx, gid uuid.UUID) error {
+	owner, err := lockedHostedOwner(ctx, tx, gid)
+	if err != nil || owner == nil {
+		return err
+	}
+	snapshot, err := freshOwnedSnapshot(ctx, tx, owner)
+	if err != nil {
+		return err
+	}
+	used, err := commercialItemCount(ctx, tx, owner.ID)
+	if err != nil {
+		return err
+	}
+	if used >= snapshot.ItemsLimit {
+		return ErrCommercialLimitExceeded
+	}
+	return nil
+}
+
+// ownerMembership selects the owner role for one profile. Usage limits apply to
+// every collection the profile owns, including closing and over-limit ones.
+func ownerMembership(ownerID uuid.UUID) predicate.UserGroup {
+	return usergroup.And(
+		usergroup.UserID(ownerID), usergroup.RoleEQ(usergroup.RoleOwner),
+	)
+}
+
+// ensureItemTypeChangeGrowth allows a type change that turns a location into a
+// saved item record. Moving an item to a location reduces the counter and is
+// always allowed.
+func ensureItemTypeChangeGrowth(ctx context.Context, tx *ent.Tx, gid, id, nextTypeID uuid.UUID) error {
+	current, err := tx.Entity.Query().
+		Where(entity.ID(id), entity.HasGroupWith(group.ID(gid))).
+		QueryEntityType().
+		Only(ctx)
+	if ent.IsNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	next, err := tx.EntityType.Query().
+		Where(entitytype.ID(nextTypeID), entitytype.HasGroupWith(group.ID(gid))).
+		Only(ctx)
+	if err != nil {
+		return err
+	}
+	if current.IsLocation && !next.IsLocation {
+		return ensureCommercialItemGrowth(ctx, tx, gid)
+	}
+	return nil
+}
+
+func commercialItemCount(ctx context.Context, tx *ent.Tx, ownerID uuid.UUID) (int64, error) {
+	count, err := tx.Entity.Query().
+		Where(
+			entity.HasGroupWith(group.HasUserGroupsWith(ownerMembership(ownerID))),
+			entity.HasEntityTypeWith(entitytype.IsLocationEQ(false)),
+		).
+		Count(ctx)
+	return int64(count), err
+}
+
+// ensureCommercialAttachmentGrowth allows a new original blob inside gid when
+// the owner's combined usage stays within the commercial limit. Original
+// bytes count once per distinct blob in a collection; derived previews are
+// excluded. Reusing a blob already recorded in this collection is unchanged
+// usage and is always allowed.
+func ensureCommercialAttachmentGrowth(ctx context.Context, tx *ent.Tx, gid uuid.UUID, path string, size int64) error {
+	if size <= 0 {
+		return nil
+	}
+	owner, err := lockedHostedOwner(ctx, tx, gid)
+	if err != nil || owner == nil {
+		return err
+	}
+	snapshot, err := freshOwnedSnapshot(ctx, tx, owner)
+	if err != nil {
+		return err
+	}
+	present, err := commercialBlobPresent(ctx, tx, gid, path)
+	if err != nil {
+		return err
+	}
+	if present {
+		return nil
+	}
+	used, err := commercialAttachmentBytes(ctx, tx, owner.ID)
+	if err != nil {
+		return err
+	}
+	if size > snapshot.AttachmentBytesLimit-used {
+		return ErrCommercialLimitExceeded
+	}
+	return nil
+}
+
+func commercialBlobPresent(ctx context.Context, tx *ent.Tx, gid uuid.UUID, path string) (bool, error) {
+	return tx.Attachment.Query().
+		Where(
+			attachment.PathIn(blobPathVariants(path)...),
+			attachment.TypeNEQ(attachment.TypeThumbnail),
+			attachment.HasEntityWith(entity.HasGroupWith(group.ID(gid))),
+		).
+		Exist(ctx)
+}
+
+// commercialAttachmentBytes sums the owner's original attachment bytes once per
+// distinct blob in each collection. Paths include the collection prefix, so the
+// same content stored in two collections is counted twice. Thumbnail rows are
+// excluded because previews only consume a collection's technical ceiling.
+func commercialAttachmentBytes(ctx context.Context, tx *ent.Tx, ownerID uuid.UUID) (int64, error) {
+	rows, err := tx.Attachment.Query().
+		Where(
+			attachment.TypeNEQ(attachment.TypeThumbnail),
+			attachment.HasEntityWith(entity.HasGroupWith(
+				group.HasUserGroupsWith(ownerMembership(ownerID)),
+			)),
+		).
+		Select(attachment.FieldPath, attachment.FieldSizeBytes).
+		All(ctx)
+	if err != nil {
+		return 0, err
+	}
+	// Normalize legacy Windows spellings before grouping so one blob can never
+	// occupy two entries. Rows from before size accounting are zero and do not
+	// change the maximum.
+	blobs := make(map[string]int64, len(rows))
+	for _, row := range rows {
+		path := strings.ReplaceAll(row.Path, "\\", "/")
+		if row.SizeBytes > blobs[path] {
+			blobs[path] = row.SizeBytes
+		}
+	}
+	var total int64
+	for _, size := range blobs {
+		total += size
+	}
+	return total, nil
 }

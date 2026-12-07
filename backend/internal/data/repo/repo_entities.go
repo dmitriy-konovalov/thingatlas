@@ -1292,7 +1292,53 @@ func (r *EntityRepository) Create(ctx context.Context, gid uuid.UUID, data Entit
 		return EntityOut{}, err
 	}
 
-	q := r.db.Entity.Create().
+	entityTypeID := data.EntityTypeID
+	if entityTypeID == uuid.Nil {
+		// Auto-resolve default "Item" entity type for the group
+		etID, err := r.resolveDefaultEntityType(ctx, gid, false)
+		if err != nil {
+			recordSpanError(span, err)
+			return EntityOut{}, err
+		}
+		entityTypeID = etID
+	}
+	isLocation, err := r.entityTypeIsLocation(ctx, gid, entityTypeID)
+	if err != nil {
+		recordSpanError(span, err)
+		return EntityOut{}, err
+	}
+
+	// Self-hosted collections never consult a commercial snapshot, so keep
+	// their create path as a single statement. Hosted growth needs the owner
+	// lock and the insert in one transaction.
+	hosted, err := r.groupIsHosted(ctx, gid)
+	if err != nil {
+		recordSpanError(span, err)
+		return EntityOut{}, err
+	}
+	var tx *ent.Tx
+	if hosted {
+		tx, err = r.db.Tx(ctx)
+		if err != nil {
+			recordSpanError(span, err)
+			return EntityOut{}, err
+		}
+		defer func() { _ = tx.Rollback() }()
+		if !isLocation {
+			if err := ensureCommercialItemGrowth(ctx, tx, gid); err != nil {
+				recordSpanError(span, err)
+				return EntityOut{}, err
+			}
+		}
+	}
+
+	var q *ent.EntityCreate
+	if tx != nil {
+		q = tx.Entity.Create()
+	} else {
+		q = r.db.Entity.Create()
+	}
+	q = q.
 		SetImportRef(data.ImportRef).
 		SetName(data.Name).
 		SetQuantity(data.Quantity).
@@ -1300,7 +1346,8 @@ func (r *EntityRepository) Create(ctx context.Context, gid uuid.UUID, data Entit
 		SetModelNumber(data.ModelNumber).
 		SetManufacturer(data.Manufacturer).
 		SetGroupID(gid).
-		SetAssetID(int64(data.AssetID))
+		SetAssetID(int64(data.AssetID)).
+		SetEntityTypeID(entityTypeID)
 
 	if parentID != uuid.Nil {
 		q.SetParentID(parentID)
@@ -1308,18 +1355,6 @@ func (r *EntityRepository) Create(ctx context.Context, gid uuid.UUID, data Entit
 
 	if locationOverride != uuid.Nil {
 		q.SetLocationID(locationOverride)
-	}
-
-	if data.EntityTypeID != uuid.Nil {
-		q.SetEntityTypeID(data.EntityTypeID)
-	} else {
-		// Auto-resolve default "Item" entity type for the group
-		etID, err := r.resolveDefaultEntityType(ctx, gid, false)
-		if err != nil {
-			recordSpanError(span, err)
-			return EntityOut{}, err
-		}
-		q.SetEntityTypeID(etID)
 	}
 
 	if len(data.TagIDs) > 0 {
@@ -1331,6 +1366,12 @@ func (r *EntityRepository) Create(ctx context.Context, gid uuid.UUID, data Entit
 		recordSpanError(span, err)
 		return EntityOut{}, err
 	}
+	if tx != nil {
+		if err := tx.Commit(); err != nil {
+			recordSpanError(span, err)
+			return EntityOut{}, err
+		}
+	}
 
 	span.SetAttributes(
 		attribute.String("entity.id", result.ID.String()),
@@ -1340,6 +1381,55 @@ func (r *EntityRepository) Create(ctx context.Context, gid uuid.UUID, data Entit
 	out, err := r.GetOne(ctx, result.ID)
 	recordSpanError(span, err)
 	return out, err
+}
+
+// groupIsHosted reports whether the collection belongs to the managed hosted
+// deployment and therefore consults commercial limits.
+func (r *EntityRepository) groupIsHosted(ctx context.Context, gid uuid.UUID) (bool, error) {
+	return r.db.Group.Query().Where(group.ID(gid), group.HostedEQ(true)).Exist(ctx)
+}
+
+// hostedTypeChangeTx starts the transaction that keeps a hosted location-to-item
+// growth check with the update it guards. It returns a nil transaction when the
+// update cannot change item usage or the collection is self-hosted.
+func (r *EntityRepository) hostedTypeChangeTx(ctx context.Context, gid, id, nextTypeID uuid.UUID) (*ent.Tx, error) {
+	if nextTypeID == uuid.Nil {
+		return nil, nil
+	}
+	hosted, err := r.groupIsHosted(ctx, gid)
+	if err != nil || !hosted {
+		return nil, err
+	}
+	tx, err := r.db.Tx(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := ensureItemTypeChangeGrowth(ctx, tx, gid, id, nextTypeID); err != nil {
+		_ = tx.Rollback()
+		return nil, err
+	}
+	return tx, nil
+}
+
+// ensureCopiedItemGrowth allows duplicating a saved item when the owner has a
+// free place. Copying a location does not increase the item counter.
+func ensureCopiedItemGrowth(ctx context.Context, tx *ent.Tx, gid uuid.UUID, source *EntityTypeSummary) error {
+	if source != nil && source.IsLocation {
+		return nil
+	}
+	return ensureCommercialItemGrowth(ctx, tx, gid)
+}
+
+// entityTypeIsLocation reports whether a group-scoped entity type is a
+// location. Locations do not count against the owner's item allowance.
+func (r *EntityRepository) entityTypeIsLocation(ctx context.Context, gid, id uuid.UUID) (bool, error) {
+	et, err := r.db.EntityType.Query().
+		Where(entitytype.ID(id), entitytype.HasGroupWith(group.ID(gid))).
+		Only(ctx)
+	if err != nil {
+		return false, err
+	}
+	return et.IsLocation, nil
 }
 
 // EntityCreateFromTemplate contains all data needed to create an entity from a template.
@@ -1404,6 +1494,11 @@ func (r *EntityRepository) CreateFromTemplate(ctx context.Context, gid uuid.UUID
 		}
 		data.EntityTypeID = etID
 	}
+	isLocation, err := r.entityTypeIsLocation(ctx, gid, data.EntityTypeID)
+	if err != nil {
+		recordSpanError(span, err)
+		return EntityOut{}, err
+	}
 
 	templateParentID, templateLocationOverride, err := resolveLocationOverride(ctx, r.db.Entity, gid, uuid.Nil, data.ParentID, data.LocationID)
 	if err != nil {
@@ -1424,6 +1519,13 @@ func (r *EntityRepository) CreateFromTemplate(ctx context.Context, gid uuid.UUID
 			}
 		}
 	}()
+
+	if !isLocation {
+		if err := ensureCommercialItemGrowth(ctx, tx, gid); err != nil {
+			recordSpanError(span, err)
+			return EntityOut{}, err
+		}
+	}
 
 	// Get next asset ID within transaction
 	nextAssetID, err := r.GetHighestAssetIDTx(ctx, tx, gid)
@@ -1755,6 +1857,27 @@ func (r *EntityRepository) WipeInventory(ctx context.Context, gid uuid.UUID, wip
 	return deleted, nil
 }
 
+// applyNullableDates clears absent date columns instead of writing the
+// 0001-01-01 sentinel that ZeroOutTimeFields then has to chase, so absent dates
+// round-trip as NULL.
+func applyNullableDates(q *ent.EntityUpdate, data EntityUpdate) {
+	if t := data.PurchaseDate.Time(); t.IsZero() {
+		q.ClearPurchaseDate()
+	} else {
+		q.SetPurchaseDate(t)
+	}
+	if t := data.SoldDate.Time(); t.IsZero() {
+		q.ClearSoldDate()
+	} else {
+		q.SetSoldDate(t)
+	}
+	if t := data.WarrantyExpires.Time(); t.IsZero() {
+		q.ClearWarrantyExpires()
+	} else {
+		q.SetWarrantyExpires(t)
+	}
+}
+
 func (r *EntityRepository) UpdateByGroup(ctx context.Context, gid uuid.UUID, data EntityUpdate) (EntityOut, error) {
 	ctx, span := entityTracer().Start(ctx, "repo.EntityRepository.UpdateByGroup",
 		trace.WithAttributes(
@@ -1809,15 +1932,29 @@ func (r *EntityRepository) UpdateByGroup(ctx context.Context, gid uuid.UUID, dat
 		return EntityOut{}, err
 	}
 
+	// A hosted type change may turn a location into an item, so the check and
+	// the update share one transaction. Other updates keep the single-statement
+	// path.
+	db := r.db
+	tx, err := r.hostedTypeChangeTx(ctx, gid, data.ID, data.EntityTypeID)
+	if err != nil {
+		recordSpanError(span, err)
+		return EntityOut{}, err
+	}
+	if tx != nil {
+		defer func() { _ = tx.Rollback() }()
+		db = tx.Client()
+	}
+
 	// parentID may come back rewritten; see repo_entity_location.go.
-	parentID, locationOverride, err := resolveLocationOverride(ctx, r.db.Entity, gid, data.ID, data.ParentID, data.LocationID)
+	parentID, locationOverride, err := resolveLocationOverride(ctx, db.Entity, gid, data.ID, data.ParentID, data.LocationID)
 	if err != nil {
 		recordSpanError(span, err)
 		return EntityOut{}, err
 	}
 	span.SetAttributes(attribute.Bool("entity.location_override.set", locationOverride != uuid.Nil))
 
-	q := r.db.Entity.Update().Where(entity.ID(data.ID), entity.HasGroupWith(group.ID(gid))).
+	q := db.Entity.Update().Where(entity.ID(data.ID), entity.HasGroupWith(group.ID(gid))).
 		SetName(data.Name).
 		SetDescription(data.Description).
 		SetSerialNumber(data.SerialNumber).
@@ -1837,31 +1974,14 @@ func (r *EntityRepository) UpdateByGroup(ctx context.Context, gid uuid.UUID, dat
 		SetAssetID(int64(data.AssetID)).
 		SetSyncChildEntityLocations(data.SyncChildEntityLocations)
 
-	// Date fields are nullable. Writing types.Date{}.Time() would persist
-	// the 0001-01-01 sentinel that ZeroOutTimeFields then has to chase —
-	// clear the column instead so absent dates round-trip as NULL/"".
-	if t := data.PurchaseDate.Time(); t.IsZero() {
-		q.ClearPurchaseDate()
-	} else {
-		q.SetPurchaseDate(t)
-	}
-	if t := data.SoldDate.Time(); t.IsZero() {
-		q.ClearSoldDate()
-	} else {
-		q.SetSoldDate(t)
-	}
-	if t := data.WarrantyExpires.Time(); t.IsZero() {
-		q.ClearWarrantyExpires()
-	} else {
-		q.SetWarrantyExpires(t)
-	}
+	applyNullableDates(q, data)
 
 	if data.EntityTypeID != uuid.Nil {
 		q.SetEntityTypeID(data.EntityTypeID)
 	}
 
 	tagsCtx, tagsSpan := entityTracer().Start(ctx, "repo.EntityRepository.UpdateByGroup.tags")
-	currentTags, err := r.db.Entity.Query().
+	currentTags, err := db.Entity.Query().
 		Where(entity.ID(data.ID), entity.HasGroupWith(group.ID(gid))).
 		QueryTag().All(tagsCtx)
 	if err != nil {
@@ -1920,7 +2040,7 @@ func (r *EntityRepository) UpdateByGroup(ctx context.Context, gid uuid.UUID, dat
 	// hierarchy on every save before #1591.
 	if data.SyncChildEntityLocations {
 		syncCtx, syncSpan := entityTracer().Start(ctx, "repo.EntityRepository.UpdateByGroup.syncChildLocations")
-		cleared, err := clearChildLocationOverrides(syncCtx, r.db.Entity, gid, data.ID)
+		cleared, err := clearChildLocationOverrides(syncCtx, db.Entity, gid, data.ID)
 		if err != nil {
 			recordSpanError(syncSpan, err)
 			syncSpan.End()
@@ -1933,7 +2053,7 @@ func (r *EntityRepository) UpdateByGroup(ctx context.Context, gid uuid.UUID, dat
 
 	fieldsCtx, fieldsSpan := entityTracer().Start(ctx, "repo.EntityRepository.UpdateByGroup.fields",
 		trace.WithAttributes(attribute.Int("fields.input.count", len(data.Fields))))
-	fields, err := r.db.EntityField.Query().
+	fields, err := db.EntityField.Query().
 		Where(entityfield.HasEntityWith(entity.ID(data.ID), entity.HasGroupWith(group.ID(gid)))).
 		All(fieldsCtx)
 	if err != nil {
@@ -1951,7 +2071,7 @@ func (r *EntityRepository) UpdateByGroup(ctx context.Context, gid uuid.UUID, dat
 	// Update Existing Fields
 	for _, f := range data.Fields {
 		if f.ID == uuid.Nil {
-			_, err = r.db.EntityField.Create().
+			_, err = db.EntityField.Create().
 				SetEntityID(data.ID).
 				SetType(entityfield.Type(f.Type)).
 				SetName(f.Name).
@@ -1968,7 +2088,7 @@ func (r *EntityRepository) UpdateByGroup(ctx context.Context, gid uuid.UUID, dat
 			createdFields++
 		}
 
-		opt := r.db.EntityField.Update().
+		opt := db.EntityField.Update().
 			Where(
 				entityfield.ID(f.ID),
 				entityfield.HasEntityWith(entity.ID(data.ID), entity.HasGroupWith(group.ID(gid))),
@@ -1994,7 +2114,7 @@ func (r *EntityRepository) UpdateByGroup(ctx context.Context, gid uuid.UUID, dat
 
 	deletedFields := 0
 	if fieldIds.Len() > 0 {
-		deletedFields, err = r.db.EntityField.Delete().
+		deletedFields, err = db.EntityField.Delete().
 			Where(
 				entityfield.IDIn(fieldIds.Slice()...),
 				entityfield.HasEntityWith(entity.ID(data.ID), entity.HasGroupWith(group.ID(gid))),
@@ -2012,6 +2132,13 @@ func (r *EntityRepository) UpdateByGroup(ctx context.Context, gid uuid.UUID, dat
 		attribute.Int("fields.deleted.count", deletedFields),
 	)
 	fieldsSpan.End()
+
+	if tx != nil {
+		if err := tx.Commit(); err != nil {
+			recordSpanError(span, err)
+			return EntityOut{}, err
+		}
+	}
 
 	r.publishMutationEvent(gid)
 	// Fetch the returned record scoped to the caller's group. The update above is
@@ -2144,6 +2271,13 @@ func (r *EntityRepository) Patch(ctx context.Context, gid, id uuid.UUID, data En
 			}
 		}
 	}()
+
+	if data.EntityTypeID != uuid.Nil {
+		if err := ensureItemTypeChangeGrowth(ctx, tx, gid, id, data.EntityTypeID); err != nil {
+			recordSpanError(span, err)
+			return err
+		}
+	}
 
 	q := tx.Entity.Update().
 		Where(
@@ -2521,6 +2655,10 @@ func (r *EntityRepository) Duplicate(ctx context.Context, gid, id uuid.UUID, opt
 	// Get the original entity with all its data
 	originalEntity, err := r.getOneTx(ctx, tx, entity.ID(id), entity.HasGroupWith(group.ID(gid)))
 	if err != nil {
+		recordSpanError(span, err)
+		return EntityOut{}, err
+	}
+	if err := ensureCopiedItemGrowth(ctx, tx, gid, originalEntity.EntityType); err != nil {
 		recordSpanError(span, err)
 		return EntityOut{}, err
 	}

@@ -45,6 +45,7 @@ func sanitizeAttachmentName(name string) string {
 //	@Param		primary	formData	bool	false	"Is this the primary attachment"
 //	@Param		name	formData	string	true	"name of the file including extension"
 //	@Success	201		{object}	repo.EntityOut
+//	@Failure	403		{object}	validate.ErrorResponse	"Owner usage limit reached or collection unavailable"
 //	@Failure	422		{object}	validate.ErrorResponse
 //	@Failure	507		{object}	validate.ErrorResponse	"Collection attachment storage is full"
 //	@Router		/v1/entities/{id}/attachments [POST]
@@ -106,6 +107,12 @@ func (ctrl *V1Controller) HandleEntityAttachmentCreate() errchain.HandlerFunc {
 				attachmentType = attachment.TypeAttachment.String()
 			}
 		}
+		// Previews are derived from originals by the server. A client-supplied
+		// thumbnail row would be an uncounted original, so reserve the type.
+		if attachmentType == attachment.TypeThumbnail.String() {
+			errs = validate.NewFieldErrors().Append("type", "thumbnail is reserved for derived previews")
+			return server.JSON(w, http.StatusUnprocessableEntity, errs)
+		}
 
 		primary, err := strconv.ParseBool(r.FormValue("primary"))
 		if err != nil {
@@ -140,10 +147,14 @@ func (ctrl *V1Controller) HandleEntityAttachmentCreate() errchain.HandlerFunc {
 		if err != nil {
 			recordCtrlSpanError(span, err)
 			log.Err(err).Msg("failed to add attachment")
-			if errors.Is(err, repo.ErrAttachmentQuotaExceeded) {
+			switch {
+			case errors.Is(err, repo.ErrAttachmentQuotaExceeded):
 				return validate.NewRequestError(err, http.StatusInsufficientStorage)
+			case isGrowthError(err):
+				return mapGrowthError(err)
+			default:
+				return validate.NewRequestError(err, http.StatusInternalServerError)
 			}
-			return validate.NewRequestError(err, http.StatusInternalServerError)
 		}
 
 		return server.JSON(w, http.StatusCreated, item)
@@ -188,6 +199,7 @@ func (ctrl *V1Controller) HandleEntityAttachmentDelete() errchain.HandlerFunc {
 //	@Param		payload			body		repo.ItemAttachmentUpdate	true	"Attachment Update"
 //	@Success	200				{object}	repo.EntityOut
 //	@Failure	404				{object}	validate.ErrorResponse
+//	@Failure	422				{object}	validate.ErrorResponse	"Thumbnail is reserved for derived previews"
 //	@Router		/v1/entities/{id}/attachments/{attachment_id} [PUT]
 //	@Security	Bearer
 func (ctrl *V1Controller) HandleEntityAttachmentUpdate() errchain.HandlerFunc {
@@ -319,22 +331,30 @@ func (ctrl *V1Controller) handleEntityAttachmentsHandler(w http.ResponseWriter, 
 		return server.JSON(w, http.StatusNoContent, nil)
 
 	case http.MethodPut:
-		var attachment repo.ItemAttachmentUpdate
-		err = server.Decode(r, &attachment)
+		if doc.Type == attachment.TypeThumbnail {
+			return server.JSON(w, http.StatusUnprocessableEntity,
+				validate.NewFieldErrors().Append("type", "derived previews cannot be updated"))
+		}
+		var update repo.ItemAttachmentUpdate
+		err = server.Decode(r, &update)
 		if err != nil {
 			recordCtrlSpanError(span, err)
 			log.Err(err).Msg("failed to decode attachment")
 			return validate.NewRequestError(err, http.StatusBadRequest)
 		}
+		if update.Type == attachment.TypeThumbnail.String() {
+			return server.JSON(w, http.StatusUnprocessableEntity,
+				validate.NewFieldErrors().Append("type", "thumbnail is reserved for derived previews"))
+		}
 
-		attachment.ID = attachmentID
+		update.ID = attachmentID
 		span.SetAttributes(
-			attribute.String("attachment.type", attachment.Type),
-			attribute.String("attachment.title", attachment.Title),
-			attribute.Bool("attachment.primary", attachment.Primary),
+			attribute.String("attachment.type", update.Type),
+			attribute.String("attachment.title", update.Title),
+			attribute.Bool("attachment.primary", update.Primary),
 		)
 
-		val, err := ctrl.svc.Entities.AttachmentUpdate(ctx, ctx.GID, ID, &attachment)
+		val, err := ctrl.svc.Entities.AttachmentUpdate(ctx, ctx.GID, ID, &update)
 		if err != nil {
 			recordCtrlSpanError(span, err)
 			log.Err(err).Msg("failed to update attachment")

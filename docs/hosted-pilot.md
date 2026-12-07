@@ -243,6 +243,26 @@ partial collection. Every owner collection occupies a place, including paused,
 closing and over-limit collections; only deletion frees one. A self-hosted
 instance keeps autonomous collection creation without snapshots.
 
+### Grow item and attachment usage
+
+The owner's `limits.items` and `limits.attachmentBytes` apply to the combined
+usage of all their retained collections, including collections past their
+place allowance. Every saved non-location entity counts as one item, archived
+records included; locations do not count. Original attachment bytes count once
+per distinct blob in one collection, and the same blob stored in another
+collection counts again. Derived previews count only against the collection's
+technical [attachment ceiling](adr/0005-per-collection-attachment-ceiling.md).
+
+Creating, copying or instantiating a template item, converting a location into
+an item, and uploading a new original reserve growth against the owner's
+current snapshot in the same transaction as the write. The owner row serializes
+concurrent growth in different collections, including requests from invited
+members. A downgrade keeps existing collections
+and data on the new terms: a write that would raise usage above a reduced
+limit returns `403 Forbidden`, while reads, exports, deletes and writes that
+reuse an already-counted blob continue. Self-hosted collections never consult
+commercial limits.
+
 ### Close a collection
 
 `PUT /api/service/v1/collections/{collectionId}/closure`
