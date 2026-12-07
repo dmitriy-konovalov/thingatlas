@@ -52,9 +52,19 @@ echo "$GHCR_READ_TOKEN" | docker login ghcr.io -u <github-user> --password-stdin
 ```
 
 GitHub Actions in this repository can pull the same package with the workflow
-`GITHUB_TOKEN` and only the `packages: read` permission; the publish workflow
-uses exactly that permission to pull the finished image in a fresh runner and
-does not need repository write access.
+`GITHUB_TOKEN` and only the `packages: read` permission after the repository is
+granted access to the package under **Manage Actions access**. The publish
+workflow uses exactly that permission to pull the finished image in a fresh
+runner and does not need repository write access.
+
+A first publish needs special care. Because this source repository is public,
+a package created by the workflow's `GITHUB_TOKEN` inherits the repository's
+public visibility. GitHub does not allow a public package to become private
+again. Create the first version with a classic PAT that has `write:packages`,
+then grant the repository **Manage Actions access** with **Write**. Once the
+package exists privately, the workflow's `GITHUB_TOKEN` can push to it and
+keeps that visibility. The workflow accepts an optional classic
+`GHCR_PUBLISH_TOKEN` secret for this first publish.
 
 ## Tags and source commit
 
@@ -242,9 +252,21 @@ gh run list --repo dmitriy-konovalov/thingatlas --workflow docker-publish.yaml -
 ```
 
 A manual dispatch always publishes the `sha-<full commit>` tag; the branch and
-semver tags depend on the ref that triggered the run. The first publish creates
-the package. Confirm in the package settings that its visibility is private;
-the verification job fails if an anonymous pull of the new digest succeeds. To
-grant an external tester access, add the test account under the package's
-**Manage access** settings or issue it a read-only package token, never
-repository write access.
+semver tags depend on the ref that triggered the run.
+
+The first publish creates the package. Do not let the workflow create it with
+`GITHUB_TOKEN`: in this public repository that makes the package public, and
+GitHub cannot make it private afterwards. Set a classic PAT with
+`write:packages` as the `GHCR_PUBLISH_TOKEN` repository secret before the first
+run. The workflow uses it for the registry login; the package is then created
+privately.
+
+After the package exists, open its settings and add
+`dmitriy-konovalov/thingatlas` under **Manage Actions access** with **Write**
+permission. That lets the workflow's `GITHUB_TOKEN` verify and, if the PAT
+secret is removed later, keep publishing. The verification job fails if an
+anonymous pull of the published digest succeeds.
+
+To grant an external tester access, add the test account under the package's
+**Manage access** settings or issue it a classic token with only `read:packages`,
+never repository write access.

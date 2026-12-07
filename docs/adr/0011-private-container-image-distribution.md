@@ -33,7 +33,19 @@ public status response for the build commit and the expanded
 `correspondingSource` offer, verifies the attestation, and stores the digest,
 commit, ref, check time and status response as a workflow artifact and in the
 run summary. The workflow still runs only after a maintainer enables it in the
-fork.
+fork. The repository must have read access to the private package for this
+check; Write access is needed when the same `GITHUB_TOKEN` publishes.
+
+## First publish in a public repository
+
+The source repository is public. A package created by a workflow's
+`GITHUB_TOKEN` inherits the repository's public visibility, and GitHub cannot
+make a public package private again. The first version is therefore created
+with a classic personal access token that has `write:packages`, supplied as the
+optional `GHCR_PUBLISH_TOKEN` repository secret. That creates the package
+privately. The repository is then added under the package's **Manage Actions
+access** with Write permission so `GITHUB_TOKEN` can publish and verify later;
+the package keeps its private visibility.
 
 ## Consequences
 
