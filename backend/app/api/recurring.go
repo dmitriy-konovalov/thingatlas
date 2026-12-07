@@ -149,19 +149,7 @@ func registerRecurringTasks(app *app, cfg *config.Config, runner *graceful.Runne
 						log.Warn().Msg("received nil message from pubsub topic")
 						continue
 					}
-					groupId, err := uuid.Parse(msg.Metadata["group_id"])
-					if err != nil {
-						log.Error().Err(err).Str("group_id", msg.Metadata["group_id"]).Msg("failed to parse group ID from message metadata")
-					}
-					attachmentId, err := uuid.Parse(msg.Metadata["attachment_id"])
-					if err != nil {
-						log.Error().Err(err).Str("attachment_id", msg.Metadata["attachment_id"]).Msg("failed to parse attachment ID from message metadata")
-					}
-					err = app.repos.Attachments.CreateThumbnail(ctx, groupId, attachmentId)
-					if err != nil {
-						log.Err(err).Msg("failed to create thumbnail")
-					}
-					msg.Ack()
+					handleThumbnailMessage(ctx, msg.Metadata, msg.Ack, app.repos.Attachments.CreateThumbnail)
 				}
 			}
 		})
@@ -179,6 +167,34 @@ func registerRecurringTasks(app *app, cfg *config.Config, runner *graceful.Runne
 
 	if cfg.Debug.Enabled {
 		registerDebugServer(app, cfg, runner)
+	}
+}
+
+// thumbnailCreator creates the thumbnail for an attachment in a collection.
+type thumbnailCreator func(ctx context.Context, groupID, attachmentID uuid.UUID) error
+
+// handleThumbnailMessage processes one thumbnail generation request. The
+// message is acknowledged exactly once, whatever the outcome: malformed
+// metadata is skipped and a failed CreateThumbnail is only logged, so neither
+// can cause the message to be redelivered forever. Only well-formed metadata
+// reaches createThumbnail.
+func handleThumbnailMessage(ctx context.Context, metadata map[string]string, ack func(), createThumbnail thumbnailCreator) {
+	defer ack()
+
+	groupID, err := uuid.Parse(metadata["group_id"])
+	if err != nil {
+		log.Err(err).Str("group_id", metadata["group_id"]).Msg("thumbnail job: skipping message with invalid group_id")
+		return
+	}
+
+	attachmentID, err := uuid.Parse(metadata["attachment_id"])
+	if err != nil {
+		log.Err(err).Str("attachment_id", metadata["attachment_id"]).Msg("thumbnail job: skipping message with invalid attachment_id")
+		return
+	}
+
+	if err := createThumbnail(ctx, groupID, attachmentID); err != nil {
+		log.Err(err).Msg("failed to create thumbnail")
 	}
 }
 
