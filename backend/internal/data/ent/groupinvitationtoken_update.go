@@ -151,6 +151,20 @@ func (_u *GroupInvitationTokenUpdate) SetNillableRole(v *string) *GroupInvitatio
 	return _u
 }
 
+// SetPurpose sets the "purpose" field.
+func (_u *GroupInvitationTokenUpdate) SetPurpose(v string) *GroupInvitationTokenUpdate {
+	_u.mutation.SetPurpose(v)
+	return _u
+}
+
+// SetNillablePurpose sets the "purpose" field if the given value is not nil.
+func (_u *GroupInvitationTokenUpdate) SetNillablePurpose(v *string) *GroupInvitationTokenUpdate {
+	if v != nil {
+		_u.SetPurpose(*v)
+	}
+	return _u
+}
+
 // SetRevokedAt sets the "revoked_at" field.
 func (_u *GroupInvitationTokenUpdate) SetRevokedAt(v time.Time) *GroupInvitationTokenUpdate {
 	_u.mutation.SetRevokedAt(v)
@@ -259,6 +273,11 @@ func (_u *GroupInvitationTokenUpdate) check() error {
 			return &ValidationError{Name: "role", err: fmt.Errorf(`ent: validator failed for field "GroupInvitationToken.role": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.Purpose(); ok {
+		if err := groupinvitationtoken.PurposeValidator(v); err != nil {
+			return &ValidationError{Name: "purpose", err: fmt.Errorf(`ent: validator failed for field "GroupInvitationToken.purpose": %w`, err)}
+		}
+	}
 	return nil
 }
 
@@ -309,6 +328,9 @@ func (_u *GroupInvitationTokenUpdate) sqlSave(ctx context.Context) (_node int, e
 	}
 	if value, ok := _u.mutation.Role(); ok {
 		_spec.SetField(groupinvitationtoken.FieldRole, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.Purpose(); ok {
+		_spec.SetField(groupinvitationtoken.FieldPurpose, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.RevokedAt(); ok {
 		_spec.SetField(groupinvitationtoken.FieldRevokedAt, field.TypeTime, value)
@@ -486,6 +508,20 @@ func (_u *GroupInvitationTokenUpdateOne) SetNillableRole(v *string) *GroupInvita
 	return _u
 }
 
+// SetPurpose sets the "purpose" field.
+func (_u *GroupInvitationTokenUpdateOne) SetPurpose(v string) *GroupInvitationTokenUpdateOne {
+	_u.mutation.SetPurpose(v)
+	return _u
+}
+
+// SetNillablePurpose sets the "purpose" field if the given value is not nil.
+func (_u *GroupInvitationTokenUpdateOne) SetNillablePurpose(v *string) *GroupInvitationTokenUpdateOne {
+	if v != nil {
+		_u.SetPurpose(*v)
+	}
+	return _u
+}
+
 // SetRevokedAt sets the "revoked_at" field.
 func (_u *GroupInvitationTokenUpdateOne) SetRevokedAt(v time.Time) *GroupInvitationTokenUpdateOne {
 	_u.mutation.SetRevokedAt(v)
@@ -607,6 +643,11 @@ func (_u *GroupInvitationTokenUpdateOne) check() error {
 			return &ValidationError{Name: "role", err: fmt.Errorf(`ent: validator failed for field "GroupInvitationToken.role": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.Purpose(); ok {
+		if err := groupinvitationtoken.PurposeValidator(v); err != nil {
+			return &ValidationError{Name: "purpose", err: fmt.Errorf(`ent: validator failed for field "GroupInvitationToken.purpose": %w`, err)}
+		}
+	}
 	return nil
 }
 
@@ -674,6 +715,9 @@ func (_u *GroupInvitationTokenUpdateOne) sqlSave(ctx context.Context) (_node *Gr
 	}
 	if value, ok := _u.mutation.Role(); ok {
 		_spec.SetField(groupinvitationtoken.FieldRole, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.Purpose(); ok {
+		_spec.SetField(groupinvitationtoken.FieldPurpose, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.RevokedAt(); ok {
 		_spec.SetField(groupinvitationtoken.FieldRevokedAt, field.TypeTime, value)

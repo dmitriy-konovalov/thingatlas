@@ -45,6 +45,32 @@ func (Group) Fields() []ent.Field {
 		field.Time("closure_deadline_at").Optional().Nillable().StructTag(`json:"-"`),
 		field.Time("closure_cancelled_at").Optional().Nillable().StructTag(`json:"-"`),
 		field.Int64("closure_revision").Default(0).StructTag(`json:"-"`),
+		// An operator can prepare a hosted collection for a known hosted
+		// identity before that owner has signed in. The prepared collection
+		// reserves a place but stays unavailable until the owner confirms the
+		// one-time preparation invitation. The operation UUID makes an operator
+		// retry idempotent.
+		field.UUID("provisioning_operation_id", uuid.UUID{}).
+			Optional().
+			Nillable().
+			Unique().
+			StructTag(`json:"-"`),
+		field.String("provisioning_issuer").
+			MaxLen(512).
+			Optional().
+			StructTag(`json:"-"`),
+		field.String("provisioning_subject").
+			MaxLen(255).
+			Optional().
+			StructTag(`json:"-"`),
+		field.Time("provisioning_prepared_at").
+			Optional().
+			Nillable().
+			StructTag(`json:"-"`),
+		field.Time("preparation_confirmed_at").
+			Optional().
+			Nillable().
+			StructTag(`json:"-"`),
 	}
 }
 

@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/rs/zerolog/log"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/usergroup"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/revocations"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/validate"
@@ -42,6 +43,7 @@ type revocationScope struct {
 	blocked     atomic.Bool
 	needsReplay atomic.Bool
 	position    atomic.Int64
+	lifecycle   atomic.Int64
 }
 
 // setPending records an unconfirmed operation. The caller must hold writer.
@@ -91,13 +93,67 @@ func (svc *GroupService) StartMembershipRevocations(ctx context.Context, journal
 
 func (svc *GroupService) applyCollectionRevocations(ctx context.Context, r *membershipRevocations, id uuid.UUID) error {
 	scope := r.scope(id)
-	return r.journal.Apply(ctx, id, scope.position.Load(), func(op revocations.Operation) error {
+	err := r.journal.Apply(ctx, id, scope.position.Load(), func(op revocations.Operation) error {
 		if err := svc.repos.Groups.ApplyMembershipRevocation(ctx, id, op.Member, op.Membership); err != nil {
 			return err
 		}
 		scope.position.Store(op.Position)
 		return nil
 	})
+	if err != nil {
+		return err
+	}
+	return r.journal.ApplyLifecycle(ctx, id, scope.lifecycle.Load(), func(op revocations.LifecycleOperation) error {
+		if err := svc.applyLifecycleOperation(ctx, op); err != nil {
+			return err
+		}
+		scope.lifecycle.Store(op.Position)
+		return nil
+	})
+}
+
+// applyLifecycleOperation restores one confirmed collection lifecycle effect
+// on the working database. Every effect is idempotent and ordered by journal
+// position, so an exact retry or a replay after an older restore is safe.
+func (svc *GroupService) applyLifecycleOperation(ctx context.Context, op revocations.LifecycleOperation) error {
+	switch op.Kind {
+	case revocations.LifecycleClosureClose, revocations.LifecycleClosureCancel:
+		event := repo.ClosureJournalEvent{
+			Revision:    op.Revision,
+			RequestedAt: op.RequestedAt,
+			NotifiedAt:  op.NotifiedAt,
+			DeadlineAt:  op.DeadlineAt,
+		}
+		if !op.CancelledAt.IsZero() {
+			cancelledAt := op.CancelledAt
+			event.CancelledAt = &cancelledAt
+		}
+		return svc.repos.Groups.ApplyHostedClosure(ctx, op.Collection, event)
+	case revocations.LifecycleInvitationRevoke:
+		at := op.RecordedAt
+		if !op.CancelledAt.IsZero() {
+			at = op.CancelledAt
+		}
+		return svc.repos.Groups.InvitationApplyRevocation(ctx, op.Collection, op.InvitationID, at)
+	case revocations.LifecyclePreparationCancel:
+		if err := svc.repos.Groups.CancelPreparedCollection(ctx, op.Collection); err != nil &&
+			!errors.Is(err, repo.ErrPreparationNotPending) {
+			return err
+		}
+		return nil
+	case revocations.LifecycleInvitationUse:
+		return svc.repos.Groups.InvitationApplyUse(ctx, repo.InvitationUse{
+			InvitationID: op.InvitationID,
+			GroupID:      op.Collection,
+			UserID:       op.UserID,
+			MembershipID: op.MembershipID,
+			Role:         op.Role,
+			Preparation:  op.Role == usergroup.RoleOwner.String(),
+			Now:          op.RecordedAt,
+		})
+	default:
+		return nil
+	}
 }
 
 func (svc *GroupService) HasMembershipJournal() bool {
@@ -225,12 +281,14 @@ func (svc *GroupService) readVerifiedCollections(ctx context.Context, ids []uuid
 		candidates = append(candidates, id)
 	}
 	entered := false
-	err := r.journal.Read(ctx, candidates, func(positions map[uuid.UUID]int64) error {
+	err := r.journal.ReadPositions(ctx, candidates, func(positions map[uuid.UUID]revocations.Positions) error {
 		entered = true
 		verified := make(map[uuid.UUID]bool, len(positions))
 		for id, position := range positions {
 			scope := r.scope(id)
-			verified[id] = !scope.blocked.Load() && scope.position.Load() == position
+			verified[id] = !scope.blocked.Load() &&
+				scope.position.Load() == position.Revocation &&
+				scope.lifecycle.Load() == position.Lifecycle
 		}
 		return serve(verified)
 	})
@@ -338,6 +396,20 @@ func (svc *GroupService) ReadVerifiedCollection(ctx context.Context, id uuid.UUI
 			return revocationUnavailable()
 		}
 		return serve()
+	})
+}
+
+// CheckVerifiedCollection verifies and repairs a collection's journal state
+// without holding the issuance fence for the caller's later work.
+func (svc *GroupService) CheckVerifiedCollection(ctx context.Context, id uuid.UUID) error {
+	if !svc.HasMembershipJournal() {
+		return nil
+	}
+	return svc.readVerifiedCollections(ctx, []uuid.UUID{id}, func(verified map[uuid.UUID]bool) error {
+		if !verified[id] {
+			return revocationUnavailable()
+		}
+		return nil
 	})
 }
 

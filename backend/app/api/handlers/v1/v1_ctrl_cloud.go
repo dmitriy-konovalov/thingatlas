@@ -18,6 +18,8 @@ func hostedInvitationError(err error) error {
 		return validate.NewRequestError(err, http.StatusConflict)
 	case errors.Is(err, repo.ErrInvitationAlreadyMember):
 		return validate.NewRequestError(err, http.StatusBadRequest)
+	case errors.Is(err, repo.ErrPreparationConfirmation):
+		return validate.NewRequestError(errors.New("preparation confirmation is required"), http.StatusForbidden)
 	case ent.IsNotFound(err), errors.Is(err, repo.ErrCollectionUnavailable),
 		errors.Is(err, repo.ErrInvitationExpired), errors.Is(err, repo.ErrInvitationUsedUp),
 		errors.Is(err, repo.ErrInvitationRevoked), errors.Is(err, repo.ErrInvitationRecipientMismatch),

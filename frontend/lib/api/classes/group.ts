@@ -48,6 +48,17 @@ export class GroupApi extends BaseAPI {
   }
 
   /**
+   * Explicitly confirm an operator-prepared collection for the current
+   * hosted identity. Opening the preparation link or signing in alone does
+   * not call this endpoint.
+   */
+  confirmPreparation(id: string) {
+    return this.http.post<null, GroupAcceptInvitationResponse>({
+      url: route(`/groups/invitations/${id}/confirm`),
+    });
+  }
+
+  /**
    * Get all invitations for the current group.
    */
   getInvitations() {

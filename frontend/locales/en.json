@@ -116,6 +116,11 @@
                     "recipient_required": "Enter the recipient's email address."
                 }
             },
+            "preparation": {
+                "confirm": "Confirm Collection",
+                "message": "An operator prepared this collection for your account. Confirm it to start using it.",
+                "title": "Confirm Prepared Collection"
+            },
             "join_modal": {
                 "invite_code_label": "Collection Invite Code",
                 "invites_should_look_like": "Invites should look like:",

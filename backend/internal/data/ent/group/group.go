@@ -37,6 +37,16 @@ const (
 	FieldClosureCancelledAt = "closure_cancelled_at"
 	// FieldClosureRevision holds the string denoting the closure_revision field in the database.
 	FieldClosureRevision = "closure_revision"
+	// FieldProvisioningOperationID holds the string denoting the provisioning_operation_id field in the database.
+	FieldProvisioningOperationID = "provisioning_operation_id"
+	// FieldProvisioningIssuer holds the string denoting the provisioning_issuer field in the database.
+	FieldProvisioningIssuer = "provisioning_issuer"
+	// FieldProvisioningSubject holds the string denoting the provisioning_subject field in the database.
+	FieldProvisioningSubject = "provisioning_subject"
+	// FieldProvisioningPreparedAt holds the string denoting the provisioning_prepared_at field in the database.
+	FieldProvisioningPreparedAt = "provisioning_prepared_at"
+	// FieldPreparationConfirmedAt holds the string denoting the preparation_confirmed_at field in the database.
+	FieldPreparationConfirmedAt = "preparation_confirmed_at"
 	// EdgeUsers holds the string denoting the users edge name in mutations.
 	EdgeUsers = "users"
 	// EdgeEntityTypes holds the string denoting the entity_types edge name in mutations.
@@ -134,6 +144,11 @@ var Columns = []string{
 	FieldClosureDeadlineAt,
 	FieldClosureCancelledAt,
 	FieldClosureRevision,
+	FieldProvisioningOperationID,
+	FieldProvisioningIssuer,
+	FieldProvisioningSubject,
+	FieldProvisioningPreparedAt,
+	FieldPreparationConfirmedAt,
 }
 
 var (
@@ -169,6 +184,10 @@ var (
 	DefaultAttachmentBytes int64
 	// DefaultClosureRevision holds the default value on creation for the "closure_revision" field.
 	DefaultClosureRevision int64
+	// ProvisioningIssuerValidator is a validator for the "provisioning_issuer" field. It is called by the builders before save.
+	ProvisioningIssuerValidator func(string) error
+	// ProvisioningSubjectValidator is a validator for the "provisioning_subject" field. It is called by the builders before save.
+	ProvisioningSubjectValidator func(string) error
 	// DefaultID holds the default value on creation for the "id" field.
 	DefaultID func() uuid.UUID
 )
@@ -234,6 +253,31 @@ func ByClosureCancelledAt(opts ...sql.OrderTermOption) OrderOption {
 // ByClosureRevision orders the results by the closure_revision field.
 func ByClosureRevision(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldClosureRevision, opts...).ToFunc()
+}
+
+// ByProvisioningOperationID orders the results by the provisioning_operation_id field.
+func ByProvisioningOperationID(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldProvisioningOperationID, opts...).ToFunc()
+}
+
+// ByProvisioningIssuer orders the results by the provisioning_issuer field.
+func ByProvisioningIssuer(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldProvisioningIssuer, opts...).ToFunc()
+}
+
+// ByProvisioningSubject orders the results by the provisioning_subject field.
+func ByProvisioningSubject(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldProvisioningSubject, opts...).ToFunc()
+}
+
+// ByProvisioningPreparedAt orders the results by the provisioning_prepared_at field.
+func ByProvisioningPreparedAt(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldProvisioningPreparedAt, opts...).ToFunc()
+}
+
+// ByPreparationConfirmedAt orders the results by the preparation_confirmed_at field.
+func ByPreparationConfirmedAt(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldPreparationConfirmedAt, opts...).ToFunc()
 }
 
 // ByUsersCount orders the results by users count.

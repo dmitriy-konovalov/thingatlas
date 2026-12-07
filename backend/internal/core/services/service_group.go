@@ -170,7 +170,19 @@ func (svc *GroupService) DeleteInvitation(ctx Context, id uuid.UUID) error {
 	if err := svc.requireOwner(ctx); err != nil {
 		return err
 	}
+	if err := svc.CheckVerifiedCollection(ctx.Context, ctx.GID); err != nil {
+		return err
+	}
 
+	if svc.revocations != nil {
+		// Confirm the invitation belongs to this collection before recording
+		// its revocation, and journal the revocation before the working copy
+		// stops accepting the link.
+		if _, err := svc.repos.Groups.InvitationGroup(ctx.Context, ctx.GID, id); err != nil {
+			return err
+		}
+		return svc.recordInvitationRevocation(ctx.Context, ctx.GID, id)
+	}
 	return svc.repos.Groups.InvitationDelete(ctx.Context, ctx.GID, id)
 }
 
@@ -186,5 +198,17 @@ func (svc *GroupService) AcceptInvitation(ctx Context, token string, hosted bool
 		}
 		email = ctx.User.Email
 	}
-	return svc.repos.Groups.InvitationAccept(ctx.Context, hashedToken, ctx.UID, issuer, subject, email, false, hosted)
+	acceptance := repo.InvitationAcceptance{
+		Token:      hashedToken,
+		UserID:     ctx.UID,
+		Issuer:     issuer,
+		Subject:    subject,
+		Email:      email,
+		FreshEmail: false,
+		Hosted:     hosted,
+		Now:        time.Now(),
+	}
+	return svc.acceptInvitationUse(ctx, acceptance, repo.InvitationPurposeMember, func(repo.GroupInvitation, bool) (repo.Group, error) {
+		return svc.repos.Groups.InvitationAccept(ctx.Context, hashedToken, ctx.UID, issuer, subject, email, false, hosted)
+	})
 }

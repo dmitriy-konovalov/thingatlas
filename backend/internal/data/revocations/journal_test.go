@@ -6,6 +6,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -181,6 +182,73 @@ func TestJournalRejectsUnknownSchemaVersion(t *testing.T) {
 
 	_, err = Claim(ctx, db, 2)
 	require.ErrorIs(t, err, ErrSchemaVersion)
+}
+
+func TestJournalUpgradesVersionOneAndRecordsLifecycle(t *testing.T) {
+	db := journalTestDB(t)
+	ctx := t.Context()
+	journal, err := Claim(ctx, db, 1)
+	require.NoError(t, err)
+	require.NotNil(t, journal)
+
+	// Recreate the exact version 1 layout: no lifecycle stream and version 1.
+	_, err = db.ExecContext(ctx, `DROP TABLE collection_lifecycle`)
+	require.NoError(t, err)
+	_, err = db.ExecContext(ctx, `UPDATE membership_revocation_schema SET version = 1`)
+	require.NoError(t, err)
+
+	upgraded, err := Claim(ctx, db, 2)
+	require.NoError(t, err)
+	var version int
+	require.NoError(t, db.QueryRowContext(ctx,
+		`SELECT version FROM membership_revocation_schema WHERE singleton`).Scan(&version))
+	require.EqualValues(t, journalSchemaVersion, version)
+
+	collection, invitation := uuid.New(), uuid.New()
+	now := time.Now().UTC().Truncate(time.Second)
+	request := LifecycleRequest{
+		ID:           uuid.New(),
+		Collection:   collection,
+		Kind:         LifecycleInvitationUse,
+		InvitationID: invitation,
+		UserID:       uuid.New(),
+		MembershipID: uuid.New(),
+		Role:         "user",
+		RecordedAt:   now,
+	}
+	recorded, replay, err := upgraded.RecordLifecycle(ctx, request)
+	require.NoError(t, err)
+	require.False(t, replay)
+	require.Positive(t, recorded.Position)
+
+	replayed, replay, err := upgraded.RecordLifecycle(ctx, request)
+	require.NoError(t, err)
+	require.True(t, replay)
+	require.Equal(t, recorded.Position, replayed.Position)
+
+	conflict := request
+	conflict.UserID = uuid.New()
+	_, _, err = upgraded.RecordLifecycle(ctx, conflict)
+	require.ErrorIs(t, err, ErrConflict)
+
+	collections, err := upgraded.Collections(ctx)
+	require.NoError(t, err)
+	require.Contains(t, collections, collection)
+
+	var applied []LifecycleOperation
+	require.NoError(t, upgraded.ApplyLifecycle(ctx, collection, 0, func(op LifecycleOperation) error {
+		applied = append(applied, op)
+		return nil
+	}))
+	require.Len(t, applied, 1)
+	require.Equal(t, recorded, applied[0])
+
+	var positions map[uuid.UUID]Positions
+	require.NoError(t, upgraded.ReadPositions(ctx, []uuid.UUID{collection}, func(read map[uuid.UUID]Positions) error {
+		positions = read
+		return nil
+	}))
+	require.Equal(t, recorded.Position, positions[collection].Lifecycle)
 }
 
 func TestJournalRefusesWorkingDatabase(t *testing.T) {

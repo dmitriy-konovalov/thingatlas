@@ -1842,6 +1842,65 @@ const docTemplate = `{
                 }
             }
         },
+        "/v1/groups/invitations/{id}/confirm": {
+            "post": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "description": "Explicitly claims a collection an operator prepared for the\nauthenticated session's hosted identity. Opening the link or\nsigning in does not call this endpoint.",
+                "tags": [
+                    "Group"
+                ],
+                "summary": "Confirm an owner preparation",
+                "operationId": "groupInvitationConfirmPreparation",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Invitation ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/v1.GroupAcceptInvitationResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "invalid invitation ID",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "authentication required or session revoked",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "preparation is not available",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/v1/groups/members": {
             "get": {
                 "security": [
@@ -4478,6 +4537,10 @@ const docTemplate = `{
                     "description": "ID of the ent.",
                     "type": "string"
                 },
+                "purpose": {
+                    "description": "Purpose holds the value of the \"purpose\" field.",
+                    "type": "string"
+                },
                 "recipientEmail": {
                     "description": "RecipientEmail holds the value of the \"recipient_email\" field.",
                     "type": "string"
@@ -6266,6 +6329,9 @@ const docTemplate = `{
                     "$ref": "#/definitions/repo.Group"
                 },
                 "id": {
+                    "type": "string"
+                },
+                "purpose": {
                     "type": "string"
                 },
                 "recipientEmail": {

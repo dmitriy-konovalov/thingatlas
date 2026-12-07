@@ -205,10 +205,17 @@ func (a *app) mountRoutes(r *chi.Mux, chain *errchain.ErrChain, repos *repo.AllR
 		r.Delete("/groups/members/{user_id}", chain.ToHandlerFunc(v1Ctrl.HandleGroupMemberRemove(), revokeMW...))
 
 		r.Get("/groups/invitations", chain.ToHandlerFunc(v1Ctrl.HandleGroupInvitationsGetAll(), activeOrOwnerMW...))
-		r.Post("/groups/invitations", chain.ToHandlerFunc(v1Ctrl.HandleGroupInvitationsCreate(), activeOwnerMW...))
-		r.Delete("/groups/invitations/{id}", chain.ToHandlerFunc(v1Ctrl.HandleGroupInvitationsDelete(), ownerMW...))
+		// Invitation writes journal their revocation/use before applying it, so
+		// they must not hold the collection issuance fence across the handler.
+		// They recheck the verified collection through the service instead.
+		activeOwnerWriteMW := slices.Concat(selectedTenantMW, []errchain.Middleware{a.mwGroupOwner, a.mwActiveCollection})
+		r.Post("/groups/invitations", chain.ToHandlerFunc(v1Ctrl.HandleGroupInvitationsCreate(), activeOwnerWriteMW...))
+		r.Delete("/groups/invitations/{id}", chain.ToHandlerFunc(v1Ctrl.HandleGroupInvitationsDelete(), revokeMW...))
 		r.Post("/groups/invitations/{id}", chain.ToHandlerFunc(v1Ctrl.HandleGroupInvitationsAccept(), accountMW...))
 		r.Post("/groups/invitations/{id}/accept", chain.ToHandlerFunc(v1Ctrl.HandleGroupInvitationAcceptBound(), accountMW...))
+		// An operator-prepared collection is claimed only by this explicit
+		// owner action; the automatic post-sign-in acceptance path never calls it.
+		r.Post("/groups/invitations/{id}/confirm", chain.ToHandlerFunc(v1Ctrl.HandleGroupInvitationConfirmPreparation(), accountMW...))
 
 		// Collection export/import (group-scoped)
 		r.Post("/group/exports", chain.ToHandlerFunc(v1Ctrl.HandleExportsCreate(), activeOrOwnerMW...))

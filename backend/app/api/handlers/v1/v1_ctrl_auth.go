@@ -686,7 +686,14 @@ func (ctrl *V1Controller) HandleOIDCCallback() errchain.HandlerFunc {
 			// The session now carries fresh claims for this invitation. The
 			// authenticated page performs the one-time acceptance so a session
 			// revoked between the return and the acceptance is still denied.
-			target = "/home?invitation=" + newToken.InvitationID.String()
+			// An owner preparation needs an explicit confirmation instead of
+			// the automatic acceptance that follows a member invitation.
+			purpose, purposeErr := ctrl.repo.Groups.InvitationPurpose(r.Context(), newToken.InvitationID)
+			if purposeErr == nil && purpose == repo.InvitationPurposeOwnerPreparation {
+				target = "/home?preparation=" + newToken.InvitationID.String()
+			} else {
+				target = "/home?invitation=" + newToken.InvitationID.String()
+			}
 		} else if newToken.InvitationBindingFailed {
 			target = "/home?invitation_error=binding_failed"
 		}

@@ -347,16 +347,23 @@ func (r *GroupRepository) CreateHostedCollection(ctx context.Context, userID uui
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	if err := lockCollectionOwner(ctx, tx, userID); err != nil {
-		return Group{}, err
-	}
-
 	owner, err := tx.User.Get(ctx, userID)
 	if err != nil {
 		return Group{}, err
 	}
 	if owner.OidcIssuer == nil || owner.OidcSubject == nil {
 		return Group{}, ErrHostedIdentityRequired
+	}
+	// A preparation may exist before this profile signed in, so both place
+	// reservations lock the identity's snapshot row rather than only the user.
+	if err := lockHostedIdentity(ctx, tx, *owner.OidcIssuer, *owner.OidcSubject); err != nil {
+		if errors.Is(err, errCommercialIdentityNotFound) {
+			return Group{}, ErrCollectionUnavailable
+		}
+		return Group{}, err
+	}
+	if err := lockCollectionOwner(ctx, tx, userID); err != nil {
+		return Group{}, err
 	}
 	snapshot, err := snapshotForIdentity(ctx, tx.CommercialSnapshot.Query(), owner)
 	if err != nil {
@@ -367,13 +374,11 @@ func (r *GroupRepository) CreateHostedCollection(ctx context.Context, userID uui
 		return Group{}, ErrCollectionUnavailable
 	}
 
-	occupied, err := tx.UserGroup.Query().
-		Where(usergroup.UserID(userID), usergroup.RoleEQ(usergroup.RoleOwner)).
-		Count(ctx)
+	occupied, err := occupiedCollectionPlaces(ctx, tx, *owner.OidcIssuer, *owner.OidcSubject)
 	if err != nil {
 		return Group{}, err
 	}
-	if int64(occupied) >= snapshot.CollectionSlots {
+	if occupied >= snapshot.CollectionSlots {
 		return Group{}, ErrCollectionSlotUnavailable
 	}
 

@@ -90,7 +90,10 @@ _See also_: [ADR 0005](docs/adr/0005-per-collection-attachment-ceiling.md).
 Removing one membership incarnation from a hosted collection. It is confirmed only after the removal is durably recorded in the revocation journal and applied to the working database.
 
 **Revocation journal**:
-The independent PostgreSQL record of hosted membership revocations. It survives a restore of the working database, so startup can re-apply removals that the older working copy is missing.
+The independent PostgreSQL record of hosted membership revocations and one-time invitation use. It survives a restore of the working database, so startup can re-apply removals that the older working copy is missing.
+
+**Lifecycle journal**:
+The independent PostgreSQL stream for confirmed collection closure and cancellation, explicit preparation cancellation, and one-time invitation revocation or replacement. It survives a restore of the working database so the original closure deadline, freed preparation place and link replacement survive too.
 
 **Writer generation**:
 A strictly increasing number that identifies the one application process allowed to write the revocation journal. Claiming a higher generation fences the previous process.
@@ -117,6 +120,12 @@ The latest commercial snapshot recorded by ThingAtlas, with the result of applyi
 
 **Collection place**:
 One unit of an owner's allowance for a prepared or retained collection. Pausing or closing a collection without deleting it does not free the place.
+
+**Collection preparation**:
+An operator-reserved collection place for a known hosted identity before its owner signs in or has a local profile. It is unavailable for ordinary use until the owner explicitly confirms the preparation invitation.
+
+**Preparation invitation**:
+The one-time link addressed to a prepared hosted identity that confirms a collection preparation. The only way to learn the link is through the operator, and only the matching signed-in identity can accept it.
 
 **Item allowance**:
 The owner-wide commercial limit on saved non-location item records across all their collections. Archived records count and locations do not. A reduced limit keeps existing records but blocks creation until usage falls below it.

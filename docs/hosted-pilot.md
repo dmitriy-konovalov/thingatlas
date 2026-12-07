@@ -74,8 +74,9 @@ HBOX_MAILER_FROM=invites@example.com
 - Generate different credentials per instance with `openssl rand -base64 48`.
   Keep them on the operator side and in the matching ThingAtlas deployment.
   Replacing a configured token and restarting invalidates the previous one. The
-  service token authorizes collection closure only; the commercial token
-  authorizes snapshot delivery only. Neither can act as a user.
+  service token authorizes collection preparation and closure only; the
+  commercial token authorizes snapshot delivery only. Neither can act as a
+  user.
 - Keep `HBOX_CLOUD_INSTANCE_ID` unchanged across restarts and restores of the
   same logical instance. Use a different lowercase UUID only for an independent
   instance; snapshots delivered for another instance are rejected.
@@ -172,12 +173,17 @@ whether they are separate works or what their licensing status is.
 
 ## Membership revocation journal
 
-Hosted membership removal is recorded in a separate PostgreSQL journal before
-the working database changes. The journal is the durable authority for
-revocations: after a working-database restore, startup replays the journal and
-re-applies every removal the older copy is missing. While serving collection
-data the application holds the journal fence, so a writer whose generation has
-been superseded can no longer authorize access.
+Hosted membership removal, confirmed collection closure or cancellation, and
+one-time invitation revocation, replacement and use are recorded in a separate
+PostgreSQL journal before the working database changes. The journal is the
+durable authority for these effects: after a working-database restore, startup
+replays both journal streams and re-applies every operation the older copy is
+missing. Closure replay restores the original notification and deadline.
+Invitation replay keeps a used, revoked or replaced link unacceptable; it never
+stores a raw link secret. While serving collection data the application holds
+the journal fence, so a writer whose generation has been superseded can no
+longer authorize access, and a collection is served only when both its
+revocation and lifecycle positions have been applied.
 
 `HBOX_CLOUD_REVOCATION_JOURNAL_URL` names a database on a separate PostgreSQL
 instance with independent storage, credentials and backups. The application
@@ -205,7 +211,8 @@ that collection, so recovery does not require a restart. See
 
 All service operations require HTTPS, a JSON request and the `Authorization:
 Bearer` header with the credential that covers that operation. Snapshot
-delivery uses the commercial token; closure uses the lifecycle service token.
+delivery uses the commercial token; preparation, preparation cancellation and
+closure use the lifecycle service token.
 User sessions, attachment tokens, user API keys and the other service
 credential do not authorize an operation. Missing or incorrect credentials
 return `401`; requests without HTTPS return `403`; invalid request data returns
@@ -247,6 +254,48 @@ without a fresh snapshot, creation returns `403 Forbidden` and leaves no
 partial collection. Every owner collection occupies a place, including paused,
 closing and over-limit collections; only deletion frees one. A self-hosted
 instance keeps autonomous collection creation without snapshots.
+
+### Prepare a collection for an owner
+
+An authorized operator can reserve a place for a known hosted identity before
+its owner signs in, including an identity without a local profile:
+
+```http
+POST /api/service/v1/collections
+Authorization: Bearer <lifecycle service token>
+
+{
+  "operationId": "b3b2c0e8-93e5-4f0f-8122-7d0d6c7a8f01",
+  "name": "Family archive",
+  "identity": {"iss": "https://identity.example.com", "sub": "customer-001"}
+}
+```
+
+The response is `201 Created` with the collection ID and a one-time
+`token` for the preparation link. The place is counted with the identity's
+owned collections in the same transaction, so preparation and self-service
+creation share one allowance. The prepared collection is not usable until its
+owner confirms. Repeating the same `operationId` returns `200 OK` with
+`"alreadyPrepared":true` and the same collection without a new link; the
+previously delivered link stays valid. Use
+`POST /api/service/v1/collections/{collectionId}/preparation-invitation` to
+explicitly replace the link for an existing preparation; that revokes the old
+link.
+
+The owner opens the link, signs in with the matching hosted identity and
+explicitly confirms it with
+`POST /api/v1/groups/invitations/{invitationId}/confirm`. The automatic
+post-sign-in member-invitation acceptance does not confirm a preparation.
+Opening the link or signing in alone does not confirm it either.
+Confirmation rechecks the fresh enabled `ownedCollections` scope but does not
+require another free place, so a reduced slot count does not invalidate the
+reservation. A pause or expiry refuses confirmation without consuming the
+link. Revocation, reissue or expiry of the link does not cancel the
+preparation. Only
+`DELETE /api/service/v1/collections/{collectionId}/preparation` cancels an
+unconfirmed preparation and frees its place; pause and closure never do. The
+cancellation is journaled, so a restore of an older working copy cannot
+resurrect the reservation or its link.
 
 ### Grow item and attachment usage
 
@@ -431,6 +480,16 @@ invitation state after a fresh revision.
 checks the operator closure procedure, idempotent close and cancel requests,
 blocked ordinary and attachment access, the owner's bounded export window, and
 refusal after the deadline.
+
+`cd backend && go test ./app/api -run 'TestCloudCollectionExportWindowMatrix|TestHostedPreparation' -count=1`
+checks the export permission matrix inside a closure window and the operator
+preparation, confirmation, slot, pause, downgrade, reissue and cancel rules.
+
+`cd backend && go test ./app/api -run 'TestHostedClosureJournal|TestPreparationJournal|TestPreparationCancellationIsJournaled|TestAddressedInvitationJournal|TestInvitationJournalFailureKeepsAcceptanceClosed|TestLifecycleJournalUnavailableClosesAccess' -count=1`
+uses the independent journal and requires `TEST_POSTGRES_URL`. It checks replay
+of closure and cancellation without a deadline shift, invitation use and
+revocation replay, preparation confirmation replay, local apply failure, and
+unavailable journal behavior.
 
 Set `TEST_POSTGRES_URL` to a disposable PostgreSQL instance with permission to
 create test databases, then run

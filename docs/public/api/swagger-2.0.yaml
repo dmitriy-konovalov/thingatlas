@@ -642,6 +642,9 @@ definitions:
       id:
         description: ID of the ent.
         type: string
+      purpose:
+        description: Purpose holds the value of the "purpose" field.
+        type: string
       recipientEmail:
         description: RecipientEmail holds the value of the "recipient_email" field.
         type: string
@@ -1895,6 +1898,8 @@ definitions:
       group:
         $ref: '#/definitions/repo.Group'
       id:
+        type: string
+      purpose:
         type: string
       recipientEmail:
         type: string
@@ -3690,6 +3695,47 @@ paths:
       security:
       - Bearer: []
       summary: Accept a bound addressed invitation
+      tags:
+      - Group
+  /v1/groups/invitations/{id}/confirm:
+    post:
+      description: |-
+        Explicitly claims a collection an operator prepared for the
+        authenticated session's hosted identity. Opening the link or
+        signing in does not call this endpoint.
+      operationId: groupInvitationConfirmPreparation
+      parameters:
+      - description: Invitation ID
+        in: path
+        name: id
+        required: true
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/v1.GroupAcceptInvitationResponse'
+        "400":
+          description: invalid invitation ID
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: authentication required or session revoked
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: preparation is not available
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - Bearer: []
+      summary: Confirm an owner preparation
       tags:
       - Group
   /v1/groups/invitations/continue:

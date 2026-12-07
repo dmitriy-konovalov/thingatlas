@@ -479,6 +479,8 @@ export interface EntGroupInvitationToken {
   expires_at: string;
   /** ID of the ent. */
   id: string;
+  /** Purpose holds the value of the "purpose" field. */
+  purpose: string;
   /** RecipientEmail holds the value of the "recipient_email" field. */
   recipientEmail: string;
   /** RecipientIssuer holds the value of the "recipient_issuer" field. */
@@ -1174,6 +1176,7 @@ export interface GroupInvitation {
   expiresAt: Date | string;
   group: Group;
   id: string;
+  purpose: string;
   recipientEmail: string;
   recipientIssuer: string;
   recipientSubject: string;

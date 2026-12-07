@@ -41,7 +41,11 @@ type InvitationAcceptance struct {
 	Email        string
 	FreshEmail   bool
 	Hosted       bool
-	Now          time.Time
+	// ConfirmPreparation distinguishes an explicit owner confirmation from the
+	// automatic post-sign-in acceptance path.
+	ConfirmPreparation bool
+	MembershipID       uuid.UUID
+	Now                time.Time
 }
 
 // InvitationCreateAddressed creates one hosted invitation and atomically
@@ -55,9 +59,18 @@ func (r *GroupRepository) InvitationCreateAddressed(ctx context.Context, groupID
 	defer func() { _ = tx.Rollback() }()
 
 	now := time.Now()
+	role := invite.Role
+	if role == "" {
+		role = usergroup.RoleUser.String()
+	}
+	purpose := invite.Purpose
+	if purpose == "" {
+		purpose = InvitationPurposeMember
+	}
 	revoke := tx.GroupInvitationToken.Update().
 		Where(
 			groupinvitationtoken.HasGroupWith(group.ID(groupID)),
+			groupinvitationtoken.PurposeEQ(purpose),
 			groupinvitationtoken.RevokedAtIsNil(),
 			groupinvitationtoken.UsesGT(0),
 			groupinvitationtoken.ExpiresAtGT(now),
@@ -75,10 +88,6 @@ func (r *GroupRepository) InvitationCreateAddressed(ctx context.Context, groupID
 		return GroupInvitation{}, err
 	}
 
-	role := invite.Role
-	if role == "" {
-		role = usergroup.RoleUser.String()
-	}
 	created, err := tx.GroupInvitationToken.Create().
 		SetGroupID(groupID).
 		SetToken(invite.Token).
@@ -88,6 +97,7 @@ func (r *GroupRepository) InvitationCreateAddressed(ctx context.Context, groupID
 		SetRecipientSubject(invite.RecipientSubject).
 		SetRecipientEmail(normalizeInvitationEmail(invite.RecipientEmail)).
 		SetRole(role).
+		SetPurpose(purpose).
 		Save(ctx)
 	if err != nil {
 		return GroupInvitation{}, err
@@ -245,6 +255,89 @@ func (r *GroupRepository) InvitationAcceptByID(ctx context.Context, acceptance I
 	return r.invitationAccept(ctx, acceptance)
 }
 
+// ValidateInvitationAcceptance performs every read-only check that must pass
+// before an acceptance may be recorded in the independent journal. It never
+// consumes an invitation, so a rejected attempt leaves the link usable.
+func (r *GroupRepository) ValidateInvitationAcceptance(ctx context.Context, in InvitationAcceptance) (GroupInvitation, error) {
+	query := r.db.GroupInvitationToken.Query().WithGroup()
+	if in.InvitationID != uuid.Nil {
+		query = query.Where(groupinvitationtoken.ID(in.InvitationID))
+	} else {
+		query = query.Where(groupinvitationtoken.Token(in.Token))
+	}
+	invitation, err := query.Only(ctx)
+	if err != nil {
+		return GroupInvitation{}, err
+	}
+	if in.Now.IsZero() {
+		in.Now = time.Now()
+	}
+	if invitation.RevokedAt != nil {
+		return GroupInvitation{}, ErrInvitationRevoked
+	}
+	if !invitation.ExpiresAt.After(in.Now) {
+		return GroupInvitation{}, ErrInvitationExpired
+	}
+	if invitation.Uses <= 0 {
+		return GroupInvitation{}, ErrInvitationUsedUp
+	}
+	preparation := invitation.Purpose == InvitationPurposeOwnerPreparation
+	if preparation && (!in.Hosted || !in.ConfirmPreparation) {
+		return GroupInvitation{}, ErrPreparationConfirmation
+	}
+	if err := invitationMatchesRecipient(invitation, in); err != nil {
+		return GroupInvitation{}, err
+	}
+	if preparation {
+		group := invitation.Edges.Group
+		if !group.Hosted || group.ProvisioningPreparedAt == nil || group.PreparationConfirmedAt != nil {
+			return GroupInvitation{}, ErrCollectionUnavailable
+		}
+		if group.ProvisioningIssuer != in.Issuer || group.ProvisioningSubject != in.Subject {
+			return GroupInvitation{}, ErrInvitationRecipientMismatch
+		}
+		snapshot, err := snapshotForKey(ctx, r.db.CommercialSnapshot.Query(), group.ProvisioningIssuer, group.ProvisioningSubject)
+		if err != nil {
+			return GroupInvitation{}, err
+		}
+		if !snapshotUsable(snapshot, in.Now) {
+			return GroupInvitation{}, ErrCollectionUnavailable
+		}
+		owner, err := r.IsOwnerOf(ctx, in.UserID, group.ID)
+		if err != nil {
+			return GroupInvitation{}, err
+		}
+		if owner {
+			return GroupInvitation{}, ErrInvitationAlreadyMember
+		}
+	} else {
+		if in.Hosted {
+			usable, err := r.HostedCollectionUsable(ctx, invitation.Edges.Group.ID)
+			if err != nil {
+				return GroupInvitation{}, err
+			}
+			if !usable {
+				return GroupInvitation{}, ErrCollectionUnavailable
+			}
+		}
+		isMember, err := r.IsMember(ctx, invitation.Edges.Group.ID, in.UserID)
+		if err != nil {
+			return GroupInvitation{}, err
+		}
+		if isMember {
+			return GroupInvitation{}, ErrInvitationAlreadyMember
+		}
+		role := usergroup.Role(invitation.Role)
+		if role == "" {
+			role = usergroup.RoleUser
+		}
+		if err := usergroup.RoleValidator(role); err != nil {
+			return GroupInvitation{}, err
+		}
+	}
+	return r.invitationMapper.Map(invitation), nil
+}
+
 func (r *GroupRepository) invitationAccept(ctx context.Context, in InvitationAcceptance) (Group, error) {
 	tx, err := r.db.Tx(ctx)
 	if err != nil {
@@ -276,38 +369,55 @@ func (r *GroupRepository) invitationAccept(ctx context.Context, in InvitationAcc
 	if invitation.Uses <= 0 {
 		return Group{}, ErrInvitationUsedUp
 	}
+	preparation := invitation.Purpose == InvitationPurposeOwnerPreparation
+	if preparation && (!in.Hosted || !in.ConfirmPreparation) {
+		// Opening a preparation link or signing in does not confirm it. Only
+		// the explicit confirmation endpoint sets ConfirmPreparation.
+		return Group{}, ErrPreparationConfirmation
+	}
 	if err := invitationMatchesRecipient(invitation, in); err != nil {
 		return Group{}, err
 	}
-	if in.Hosted {
-		if err := lockUsableHostedCollection(ctx, tx, invitation.Edges.Group.ID); err != nil {
+	if preparation {
+		if err := confirmPreparedCollection(ctx, tx, invitation, in); err != nil {
 			return Group{}, err
 		}
-	}
+	} else {
+		if in.Hosted {
+			if err := lockUsableHostedCollection(ctx, tx, invitation.Edges.Group.ID); err != nil {
+				return Group{}, err
+			}
+		}
 
-	isMember, err := tx.Group.Query().
-		Where(group.ID(invitation.Edges.Group.ID), group.HasUsersWith(user.ID(in.UserID))).
-		Exist(ctx)
-	if err != nil {
-		return Group{}, err
-	}
-	if isMember {
-		return Group{}, ErrInvitationAlreadyMember
-	}
+		isMember, err := tx.Group.Query().
+			Where(group.ID(invitation.Edges.Group.ID), group.HasUsersWith(user.ID(in.UserID))).
+			Exist(ctx)
+		if err != nil {
+			return Group{}, err
+		}
+		if isMember {
+			return Group{}, ErrInvitationAlreadyMember
+		}
 
-	role := usergroup.Role(invitation.Role)
-	if role == "" {
-		role = usergroup.RoleUser
-	}
-	if err := usergroup.RoleValidator(role); err != nil {
-		return Group{}, err
-	}
-	if _, err := tx.UserGroup.Create().
-		SetUserID(in.UserID).
-		SetGroupID(invitation.Edges.Group.ID).
-		SetRole(role).
-		Save(ctx); err != nil {
-		return Group{}, err
+		role := usergroup.Role(invitation.Role)
+		if role == "" {
+			role = usergroup.RoleUser
+		}
+		if err := usergroup.RoleValidator(role); err != nil {
+			return Group{}, err
+		}
+		membershipID := in.MembershipID
+		if membershipID == uuid.Nil {
+			membershipID = uuid.New()
+		}
+		if _, err := tx.UserGroup.Create().
+			SetUserID(in.UserID).
+			SetGroupID(invitation.Edges.Group.ID).
+			SetRole(role).
+			SetMembershipID(membershipID).
+			Save(ctx); err != nil {
+			return Group{}, err
+		}
 	}
 
 	if in.BindingID != nil {
@@ -360,6 +470,106 @@ func invitationMatchesRecipient(invitation *ent.GroupInvitationToken, in Invitat
 		}
 		if normalizeInvitationEmail(invitation.RecipientEmail) != normalizeInvitationEmail(in.Email) {
 			return ErrInvitationRecipientMismatch
+		}
+	}
+	return nil
+}
+
+// confirmPreparedCollection claims an operator-prepared collection for the
+// signed-in owner. It rechecks the fresh commercial right but deliberately
+// does not require another free place: confirmation converts the existing
+// reservation instead of reserving a second one. Pause or expiry refuses the
+// confirmation before the link is consumed; a reduced slot count does not.
+func confirmPreparedCollection(ctx context.Context, tx *ent.Tx, invitation *ent.GroupInvitationToken, in InvitationAcceptance) error {
+	groupID := invitation.Edges.Group.ID
+	now := in.Now
+	if now.IsZero() {
+		now = time.Now()
+	}
+	// Lock the collection row before checking its preparation state. The
+	// conditional update also serializes an operator cancellation.
+	locked, err := tx.Group.Update().
+		Where(
+			group.ID(groupID),
+			group.HostedEQ(true),
+			group.ProvisioningPreparedAtNotNil(),
+			group.PreparationConfirmedAtIsNil(),
+		).
+		SetUpdatedAt(now).
+		Save(ctx)
+	if err != nil {
+		return err
+	}
+	if locked == 0 {
+		// An exact retry after a successful confirmation is a success when the
+		// caller is already the owner; otherwise the preparation is gone.
+		owner, err := tx.UserGroup.Query().
+			Where(usergroup.GroupID(groupID), usergroup.UserID(in.UserID), usergroup.RoleEQ(usergroup.RoleOwner)).
+			Exist(ctx)
+		if err != nil {
+			return err
+		}
+		if owner {
+			return nil
+		}
+		return ErrCollectionUnavailable
+	}
+
+	prepared, err := tx.Group.Query().Where(group.ID(groupID)).Only(ctx)
+	if err != nil {
+		return err
+	}
+	if prepared.ProvisioningIssuer != in.Issuer || prepared.ProvisioningSubject != in.Subject {
+		return ErrInvitationRecipientMismatch
+	}
+	snapshot, err := snapshotForKey(ctx, tx.CommercialSnapshot.Query(), prepared.ProvisioningIssuer, prepared.ProvisioningSubject)
+	if err != nil {
+		return err
+	}
+	if !snapshotUsable(snapshot, now) {
+		// The invitation stays unconsumed so the owner can retry once the
+		// commercial right is restored.
+		return ErrCollectionUnavailable
+	}
+
+	alreadyOwner, err := tx.UserGroup.Query().
+		Where(usergroup.GroupID(groupID), usergroup.UserID(in.UserID), usergroup.RoleEQ(usergroup.RoleOwner)).
+		Exist(ctx)
+	if err != nil {
+		return err
+	}
+	if !alreadyOwner {
+		membershipID := in.MembershipID
+		if membershipID == uuid.Nil {
+			membershipID = uuid.New()
+		}
+		if _, err := tx.UserGroup.Create().
+			SetUserID(in.UserID).
+			SetGroupID(groupID).
+			SetRole(usergroup.RoleOwner).
+			SetMembershipID(membershipID).
+			Save(ctx); err != nil {
+			return err
+		}
+	}
+	if err := tx.Group.UpdateOneID(groupID).SetPreparationConfirmedAt(now).Exec(ctx); err != nil {
+		return err
+	}
+
+	current, err := tx.User.Get(ctx, in.UserID)
+	if err != nil {
+		return err
+	}
+	if current.DefaultGroupID == nil || *current.DefaultGroupID == uuid.Nil {
+		if err := tx.User.UpdateOneID(in.UserID).SetDefaultGroupID(groupID).Exec(ctx); err != nil {
+			return err
+		}
+	}
+
+	types := EntityTypeRepository{db: tx.Client()}
+	for _, isLocation := range []bool{false, true} {
+		if _, err := types.GetDefault(ctx, groupID, isLocation); err != nil {
+			return err
 		}
 	}
 	return nil

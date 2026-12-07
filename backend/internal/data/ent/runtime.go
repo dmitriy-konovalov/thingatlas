@@ -579,6 +579,14 @@ func init() {
 	groupDescClosureRevision := groupFields[8].Descriptor()
 	// group.DefaultClosureRevision holds the default value on creation for the closure_revision field.
 	group.DefaultClosureRevision = groupDescClosureRevision.Default.(int64)
+	// groupDescProvisioningIssuer is the schema descriptor for provisioning_issuer field.
+	groupDescProvisioningIssuer := groupFields[10].Descriptor()
+	// group.ProvisioningIssuerValidator is a validator for the "provisioning_issuer" field. It is called by the builders before save.
+	group.ProvisioningIssuerValidator = groupDescProvisioningIssuer.Validators[0].(func(string) error)
+	// groupDescProvisioningSubject is the schema descriptor for provisioning_subject field.
+	groupDescProvisioningSubject := groupFields[11].Descriptor()
+	// group.ProvisioningSubjectValidator is a validator for the "provisioning_subject" field. It is called by the builders before save.
+	group.ProvisioningSubjectValidator = groupDescProvisioningSubject.Validators[0].(func(string) error)
 	// groupDescID is the schema descriptor for id field.
 	groupDescID := groupMixinFields0[0].Descriptor()
 	// group.DefaultID holds the default value on creation for the id field.
@@ -624,6 +632,12 @@ func init() {
 	groupinvitationtoken.DefaultRole = groupinvitationtokenDescRole.Default.(string)
 	// groupinvitationtoken.RoleValidator is a validator for the "role" field. It is called by the builders before save.
 	groupinvitationtoken.RoleValidator = groupinvitationtokenDescRole.Validators[0].(func(string) error)
+	// groupinvitationtokenDescPurpose is the schema descriptor for purpose field.
+	groupinvitationtokenDescPurpose := groupinvitationtokenFields[7].Descriptor()
+	// groupinvitationtoken.DefaultPurpose holds the default value on creation for the purpose field.
+	groupinvitationtoken.DefaultPurpose = groupinvitationtokenDescPurpose.Default.(string)
+	// groupinvitationtoken.PurposeValidator is a validator for the "purpose" field. It is called by the builders before save.
+	groupinvitationtoken.PurposeValidator = groupinvitationtokenDescPurpose.Validators[0].(func(string) error)
 	// groupinvitationtokenDescID is the schema descriptor for id field.
 	groupinvitationtokenDescID := groupinvitationtokenMixinFields0[0].Descriptor()
 	// groupinvitationtoken.DefaultID holds the default value on creation for the id field.

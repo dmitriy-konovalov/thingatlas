@@ -33,6 +33,8 @@ const (
 	FieldRecipientEmail = "recipient_email"
 	// FieldRole holds the string denoting the role field in the database.
 	FieldRole = "role"
+	// FieldPurpose holds the string denoting the purpose field in the database.
+	FieldPurpose = "purpose"
 	// FieldRevokedAt holds the string denoting the revoked_at field in the database.
 	FieldRevokedAt = "revoked_at"
 	// EdgeGroup holds the string denoting the group edge name in mutations.
@@ -60,6 +62,7 @@ var Columns = []string{
 	FieldRecipientSubject,
 	FieldRecipientEmail,
 	FieldRole,
+	FieldPurpose,
 	FieldRevokedAt,
 }
 
@@ -105,6 +108,10 @@ var (
 	DefaultRole string
 	// RoleValidator is a validator for the "role" field. It is called by the builders before save.
 	RoleValidator func(string) error
+	// DefaultPurpose holds the default value on creation for the "purpose" field.
+	DefaultPurpose string
+	// PurposeValidator is a validator for the "purpose" field. It is called by the builders before save.
+	PurposeValidator func(string) error
 	// DefaultID holds the default value on creation for the "id" field.
 	DefaultID func() uuid.UUID
 )
@@ -155,6 +162,11 @@ func ByRecipientEmail(opts ...sql.OrderTermOption) OrderOption {
 // ByRole orders the results by the role field.
 func ByRole(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldRole, opts...).ToFunc()
+}
+
+// ByPurpose orders the results by the purpose field.
+func ByPurpose(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldPurpose, opts...).ToFunc()
 }
 
 // ByRevokedAt orders the results by the revoked_at field.

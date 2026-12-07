@@ -140,6 +140,20 @@ func (_c *GroupInvitationTokenCreate) SetNillableRole(v *string) *GroupInvitatio
 	return _c
 }
 
+// SetPurpose sets the "purpose" field.
+func (_c *GroupInvitationTokenCreate) SetPurpose(v string) *GroupInvitationTokenCreate {
+	_c.mutation.SetPurpose(v)
+	return _c
+}
+
+// SetNillablePurpose sets the "purpose" field if the given value is not nil.
+func (_c *GroupInvitationTokenCreate) SetNillablePurpose(v *string) *GroupInvitationTokenCreate {
+	if v != nil {
+		_c.SetPurpose(*v)
+	}
+	return _c
+}
+
 // SetRevokedAt sets the "revoked_at" field.
 func (_c *GroupInvitationTokenCreate) SetRevokedAt(v time.Time) *GroupInvitationTokenCreate {
 	_c.mutation.SetRevokedAt(v)
@@ -242,6 +256,10 @@ func (_c *GroupInvitationTokenCreate) defaults() {
 		v := groupinvitationtoken.DefaultRole
 		_c.mutation.SetRole(v)
 	}
+	if _, ok := _c.mutation.Purpose(); !ok {
+		v := groupinvitationtoken.DefaultPurpose
+		_c.mutation.SetPurpose(v)
+	}
 	if _, ok := _c.mutation.ID(); !ok {
 		v := groupinvitationtoken.DefaultID()
 		_c.mutation.SetID(v)
@@ -286,6 +304,14 @@ func (_c *GroupInvitationTokenCreate) check() error {
 	if v, ok := _c.mutation.Role(); ok {
 		if err := groupinvitationtoken.RoleValidator(v); err != nil {
 			return &ValidationError{Name: "role", err: fmt.Errorf(`ent: validator failed for field "GroupInvitationToken.role": %w`, err)}
+		}
+	}
+	if _, ok := _c.mutation.Purpose(); !ok {
+		return &ValidationError{Name: "purpose", err: errors.New(`ent: missing required field "GroupInvitationToken.purpose"`)}
+	}
+	if v, ok := _c.mutation.Purpose(); ok {
+		if err := groupinvitationtoken.PurposeValidator(v); err != nil {
+			return &ValidationError{Name: "purpose", err: fmt.Errorf(`ent: validator failed for field "GroupInvitationToken.purpose": %w`, err)}
 		}
 	}
 	return nil
@@ -358,6 +384,10 @@ func (_c *GroupInvitationTokenCreate) createSpec() (*GroupInvitationToken, *sqlg
 	if value, ok := _c.mutation.Role(); ok {
 		_spec.SetField(groupinvitationtoken.FieldRole, field.TypeString, value)
 		_node.Role = value
+	}
+	if value, ok := _c.mutation.Purpose(); ok {
+		_spec.SetField(groupinvitationtoken.FieldPurpose, field.TypeString, value)
+		_node.Purpose = value
 	}
 	if value, ok := _c.mutation.RevokedAt(); ok {
 		_spec.SetField(groupinvitationtoken.FieldRevokedAt, field.TypeTime, value)

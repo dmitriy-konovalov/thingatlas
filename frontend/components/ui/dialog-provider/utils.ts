@@ -19,6 +19,7 @@ export enum DialogID {
   CreateCollection = "create-collection",
   CreateGroupInvite = "create-group-invite",
   JoinCollection = "join-collection",
+  ConfirmPreparation = "confirm-preparation",
   CreateNotifier = "create-notifier",
   CreateTemplate = "create-template",
   DuplicateSettings = "duplicate-settings",
@@ -77,6 +78,7 @@ export type DialogParamsMap = {
   };
   [DialogID.CreateCollection]?: { redirectTo?: string };
   [DialogID.JoinCollection]?: { redirectTo?: string; inviteCode?: string };
+  [DialogID.ConfirmPreparation]: { invitationId: string };
 };
 
 /**
