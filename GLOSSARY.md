@@ -40,6 +40,15 @@ A one-time offer to join a specific collection in a specific role, addressed to 
 **Global session revocation**:
 The withdrawal of all existing hosted user sessions for one hosted identity, across browsers and devices.
 
+**Hosted session**:
+An application session in ThingAtlas bound to one hosted identity and the provider's browser session identifier `sid`. It owns the user token, the attachment token derived from it, and the server-held provider credentials.
+
+**Access lease**:
+The period during which a hosted session may grant access after an authoritative status check. It never exceeds 300 seconds and is not extended while status cannot be checked.
+
+**Back-channel logout**:
+A signed logout notification from the OpenID Provider, scoped to one `sid` or to a subject. It ends only the matching local sessions and is idempotent by `jti`.
+
 ## Hosted pilot
 
 **Collection subscription**:

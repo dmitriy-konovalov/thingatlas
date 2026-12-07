@@ -24,6 +24,8 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/export"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/group"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/groupinvitationtoken"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/hostedlogoutreceipt"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/hostedsession"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/maintenanceentry"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/notifier"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/passwordresettokens"
@@ -55,6 +57,8 @@ const (
 	TypeExport               = "Export"
 	TypeGroup                = "Group"
 	TypeGroupInvitationToken = "GroupInvitationToken"
+	TypeHostedLogoutReceipt  = "HostedLogoutReceipt"
+	TypeHostedSession        = "HostedSession"
 	TypeMaintenanceEntry     = "MaintenanceEntry"
 	TypeNotifier             = "Notifier"
 	TypePasswordResetTokens  = "PasswordResetTokens"
@@ -2090,6 +2094,7 @@ type AuthTokensMutation struct {
 	updated_at    *time.Time
 	token         *[]byte
 	expires_at    *time.Time
+	session_id    *uuid.UUID
 	clearedFields map[string]struct{}
 	user          *uuid.UUID
 	cleareduser   bool
@@ -2348,6 +2353,55 @@ func (m *AuthTokensMutation) ResetExpiresAt() {
 	m.expires_at = nil
 }
 
+// SetSessionID sets the "session_id" field.
+func (m *AuthTokensMutation) SetSessionID(u uuid.UUID) {
+	m.session_id = &u
+}
+
+// SessionID returns the value of the "session_id" field in the mutation.
+func (m *AuthTokensMutation) SessionID() (r uuid.UUID, exists bool) {
+	v := m.session_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSessionID returns the old "session_id" field's value of the AuthTokens entity.
+// If the AuthTokens object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AuthTokensMutation) OldSessionID(ctx context.Context) (v *uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSessionID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSessionID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSessionID: %w", err)
+	}
+	return oldValue.SessionID, nil
+}
+
+// ClearSessionID clears the value of the "session_id" field.
+func (m *AuthTokensMutation) ClearSessionID() {
+	m.session_id = nil
+	m.clearedFields[authtokens.FieldSessionID] = struct{}{}
+}
+
+// SessionIDCleared returns if the "session_id" field was cleared in this mutation.
+func (m *AuthTokensMutation) SessionIDCleared() bool {
+	_, ok := m.clearedFields[authtokens.FieldSessionID]
+	return ok
+}
+
+// ResetSessionID resets all changes to the "session_id" field.
+func (m *AuthTokensMutation) ResetSessionID() {
+	m.session_id = nil
+	delete(m.clearedFields, authtokens.FieldSessionID)
+}
+
 // SetUserID sets the "user" edge to the User entity by id.
 func (m *AuthTokensMutation) SetUserID(id uuid.UUID) {
 	m.user = &id
@@ -2460,7 +2514,7 @@ func (m *AuthTokensMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *AuthTokensMutation) Fields() []string {
-	fields := make([]string, 0, 4)
+	fields := make([]string, 0, 5)
 	if m.created_at != nil {
 		fields = append(fields, authtokens.FieldCreatedAt)
 	}
@@ -2472,6 +2526,9 @@ func (m *AuthTokensMutation) Fields() []string {
 	}
 	if m.expires_at != nil {
 		fields = append(fields, authtokens.FieldExpiresAt)
+	}
+	if m.session_id != nil {
+		fields = append(fields, authtokens.FieldSessionID)
 	}
 	return fields
 }
@@ -2489,6 +2546,8 @@ func (m *AuthTokensMutation) Field(name string) (ent.Value, bool) {
 		return m.Token()
 	case authtokens.FieldExpiresAt:
 		return m.ExpiresAt()
+	case authtokens.FieldSessionID:
+		return m.SessionID()
 	}
 	return nil, false
 }
@@ -2506,6 +2565,8 @@ func (m *AuthTokensMutation) OldField(ctx context.Context, name string) (ent.Val
 		return m.OldToken(ctx)
 	case authtokens.FieldExpiresAt:
 		return m.OldExpiresAt(ctx)
+	case authtokens.FieldSessionID:
+		return m.OldSessionID(ctx)
 	}
 	return nil, fmt.Errorf("unknown AuthTokens field %s", name)
 }
@@ -2543,6 +2604,13 @@ func (m *AuthTokensMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetExpiresAt(v)
 		return nil
+	case authtokens.FieldSessionID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSessionID(v)
+		return nil
 	}
 	return fmt.Errorf("unknown AuthTokens field %s", name)
 }
@@ -2572,7 +2640,11 @@ func (m *AuthTokensMutation) AddField(name string, value ent.Value) error {
 // ClearedFields returns all nullable fields that were cleared during this
 // mutation.
 func (m *AuthTokensMutation) ClearedFields() []string {
-	return nil
+	var fields []string
+	if m.FieldCleared(authtokens.FieldSessionID) {
+		fields = append(fields, authtokens.FieldSessionID)
+	}
+	return fields
 }
 
 // FieldCleared returns a boolean indicating if a field with the given name was
@@ -2585,6 +2657,11 @@ func (m *AuthTokensMutation) FieldCleared(name string) bool {
 // ClearField clears the value of the field with the given name. It returns an
 // error if the field is not defined in the schema.
 func (m *AuthTokensMutation) ClearField(name string) error {
+	switch name {
+	case authtokens.FieldSessionID:
+		m.ClearSessionID()
+		return nil
+	}
 	return fmt.Errorf("unknown AuthTokens nullable field %s", name)
 }
 
@@ -2603,6 +2680,9 @@ func (m *AuthTokensMutation) ResetField(name string) error {
 		return nil
 	case authtokens.FieldExpiresAt:
 		m.ResetExpiresAt()
+		return nil
+	case authtokens.FieldSessionID:
+		m.ResetSessionID()
 		return nil
 	}
 	return fmt.Errorf("unknown AuthTokens field %s", name)
@@ -10219,6 +10299,7 @@ type ExportMutation struct {
 	size_bytes    *int64
 	addsize_bytes *int64
 	error         *string
+	session_id    *uuid.UUID
 	clearedFields map[string]struct{}
 	group         *uuid.UUID
 	clearedgroup  bool
@@ -10721,6 +10802,55 @@ func (m *ExportMutation) ResetError() {
 	delete(m.clearedFields, export.FieldError)
 }
 
+// SetSessionID sets the "session_id" field.
+func (m *ExportMutation) SetSessionID(u uuid.UUID) {
+	m.session_id = &u
+}
+
+// SessionID returns the value of the "session_id" field in the mutation.
+func (m *ExportMutation) SessionID() (r uuid.UUID, exists bool) {
+	v := m.session_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSessionID returns the old "session_id" field's value of the Export entity.
+// If the Export object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ExportMutation) OldSessionID(ctx context.Context) (v *uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSessionID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSessionID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSessionID: %w", err)
+	}
+	return oldValue.SessionID, nil
+}
+
+// ClearSessionID clears the value of the "session_id" field.
+func (m *ExportMutation) ClearSessionID() {
+	m.session_id = nil
+	m.clearedFields[export.FieldSessionID] = struct{}{}
+}
+
+// SessionIDCleared returns if the "session_id" field was cleared in this mutation.
+func (m *ExportMutation) SessionIDCleared() bool {
+	_, ok := m.clearedFields[export.FieldSessionID]
+	return ok
+}
+
+// ResetSessionID resets all changes to the "session_id" field.
+func (m *ExportMutation) ResetSessionID() {
+	m.session_id = nil
+	delete(m.clearedFields, export.FieldSessionID)
+}
+
 // ClearGroup clears the "group" edge to the Group entity.
 func (m *ExportMutation) ClearGroup() {
 	m.clearedgroup = true
@@ -10782,7 +10912,7 @@ func (m *ExportMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *ExportMutation) Fields() []string {
-	fields := make([]string, 0, 9)
+	fields := make([]string, 0, 10)
 	if m.created_at != nil {
 		fields = append(fields, export.FieldCreatedAt)
 	}
@@ -10810,6 +10940,9 @@ func (m *ExportMutation) Fields() []string {
 	if m.error != nil {
 		fields = append(fields, export.FieldError)
 	}
+	if m.session_id != nil {
+		fields = append(fields, export.FieldSessionID)
+	}
 	return fields
 }
 
@@ -10836,6 +10969,8 @@ func (m *ExportMutation) Field(name string) (ent.Value, bool) {
 		return m.SizeBytes()
 	case export.FieldError:
 		return m.Error()
+	case export.FieldSessionID:
+		return m.SessionID()
 	}
 	return nil, false
 }
@@ -10863,6 +10998,8 @@ func (m *ExportMutation) OldField(ctx context.Context, name string) (ent.Value, 
 		return m.OldSizeBytes(ctx)
 	case export.FieldError:
 		return m.OldError(ctx)
+	case export.FieldSessionID:
+		return m.OldSessionID(ctx)
 	}
 	return nil, fmt.Errorf("unknown Export field %s", name)
 }
@@ -10935,6 +11072,13 @@ func (m *ExportMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetError(v)
 		return nil
+	case export.FieldSessionID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSessionID(v)
+		return nil
 	}
 	return fmt.Errorf("unknown Export field %s", name)
 }
@@ -10998,6 +11142,9 @@ func (m *ExportMutation) ClearedFields() []string {
 	if m.FieldCleared(export.FieldError) {
 		fields = append(fields, export.FieldError)
 	}
+	if m.FieldCleared(export.FieldSessionID) {
+		fields = append(fields, export.FieldSessionID)
+	}
 	return fields
 }
 
@@ -11017,6 +11164,9 @@ func (m *ExportMutation) ClearField(name string) error {
 		return nil
 	case export.FieldError:
 		m.ClearError()
+		return nil
+	case export.FieldSessionID:
+		m.ClearSessionID()
 		return nil
 	}
 	return fmt.Errorf("unknown Export nullable field %s", name)
@@ -11052,6 +11202,9 @@ func (m *ExportMutation) ResetField(name string) error {
 		return nil
 	case export.FieldError:
 		m.ResetError()
+		return nil
+	case export.FieldSessionID:
+		m.ResetSessionID()
 		return nil
 	}
 	return fmt.Errorf("unknown Export field %s", name)
@@ -13474,6 +13627,1629 @@ func (m *GroupInvitationTokenMutation) ResetEdge(name string) error {
 		return nil
 	}
 	return fmt.Errorf("unknown GroupInvitationToken edge %s", name)
+}
+
+// HostedLogoutReceiptMutation represents an operation that mutates the HostedLogoutReceipt nodes in the graph.
+type HostedLogoutReceiptMutation struct {
+	config
+	op            Op
+	typ           string
+	id            *uuid.UUID
+	created_at    *time.Time
+	updated_at    *time.Time
+	issuer        *string
+	jti           *string
+	clearedFields map[string]struct{}
+	done          bool
+	oldValue      func(context.Context) (*HostedLogoutReceipt, error)
+	predicates    []predicate.HostedLogoutReceipt
+}
+
+var _ ent.Mutation = (*HostedLogoutReceiptMutation)(nil)
+
+// hostedlogoutreceiptOption allows management of the mutation configuration using functional options.
+type hostedlogoutreceiptOption func(*HostedLogoutReceiptMutation)
+
+// newHostedLogoutReceiptMutation creates new mutation for the HostedLogoutReceipt entity.
+func newHostedLogoutReceiptMutation(c config, op Op, opts ...hostedlogoutreceiptOption) *HostedLogoutReceiptMutation {
+	m := &HostedLogoutReceiptMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeHostedLogoutReceipt,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withHostedLogoutReceiptID sets the ID field of the mutation.
+func withHostedLogoutReceiptID(id uuid.UUID) hostedlogoutreceiptOption {
+	return func(m *HostedLogoutReceiptMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *HostedLogoutReceipt
+		)
+		m.oldValue = func(ctx context.Context) (*HostedLogoutReceipt, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().HostedLogoutReceipt.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withHostedLogoutReceipt sets the old HostedLogoutReceipt of the mutation.
+func withHostedLogoutReceipt(node *HostedLogoutReceipt) hostedlogoutreceiptOption {
+	return func(m *HostedLogoutReceiptMutation) {
+		m.oldValue = func(context.Context) (*HostedLogoutReceipt, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m HostedLogoutReceiptMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m HostedLogoutReceiptMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of HostedLogoutReceipt entities.
+func (m *HostedLogoutReceiptMutation) SetID(id uuid.UUID) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *HostedLogoutReceiptMutation) ID() (id uuid.UUID, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *HostedLogoutReceiptMutation) IDs(ctx context.Context) ([]uuid.UUID, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []uuid.UUID{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().HostedLogoutReceipt.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *HostedLogoutReceiptMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *HostedLogoutReceiptMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the HostedLogoutReceipt entity.
+// If the HostedLogoutReceipt object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *HostedLogoutReceiptMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *HostedLogoutReceiptMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (m *HostedLogoutReceiptMutation) SetUpdatedAt(t time.Time) {
+	m.updated_at = &t
+}
+
+// UpdatedAt returns the value of the "updated_at" field in the mutation.
+func (m *HostedLogoutReceiptMutation) UpdatedAt() (r time.Time, exists bool) {
+	v := m.updated_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedAt returns the old "updated_at" field's value of the HostedLogoutReceipt entity.
+// If the HostedLogoutReceipt object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *HostedLogoutReceiptMutation) OldUpdatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedAt: %w", err)
+	}
+	return oldValue.UpdatedAt, nil
+}
+
+// ResetUpdatedAt resets all changes to the "updated_at" field.
+func (m *HostedLogoutReceiptMutation) ResetUpdatedAt() {
+	m.updated_at = nil
+}
+
+// SetIssuer sets the "issuer" field.
+func (m *HostedLogoutReceiptMutation) SetIssuer(s string) {
+	m.issuer = &s
+}
+
+// Issuer returns the value of the "issuer" field in the mutation.
+func (m *HostedLogoutReceiptMutation) Issuer() (r string, exists bool) {
+	v := m.issuer
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldIssuer returns the old "issuer" field's value of the HostedLogoutReceipt entity.
+// If the HostedLogoutReceipt object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *HostedLogoutReceiptMutation) OldIssuer(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldIssuer is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldIssuer requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldIssuer: %w", err)
+	}
+	return oldValue.Issuer, nil
+}
+
+// ResetIssuer resets all changes to the "issuer" field.
+func (m *HostedLogoutReceiptMutation) ResetIssuer() {
+	m.issuer = nil
+}
+
+// SetJti sets the "jti" field.
+func (m *HostedLogoutReceiptMutation) SetJti(s string) {
+	m.jti = &s
+}
+
+// Jti returns the value of the "jti" field in the mutation.
+func (m *HostedLogoutReceiptMutation) Jti() (r string, exists bool) {
+	v := m.jti
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldJti returns the old "jti" field's value of the HostedLogoutReceipt entity.
+// If the HostedLogoutReceipt object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *HostedLogoutReceiptMutation) OldJti(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldJti is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldJti requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldJti: %w", err)
+	}
+	return oldValue.Jti, nil
+}
+
+// ResetJti resets all changes to the "jti" field.
+func (m *HostedLogoutReceiptMutation) ResetJti() {
+	m.jti = nil
+}
+
+// Where appends a list predicates to the HostedLogoutReceiptMutation builder.
+func (m *HostedLogoutReceiptMutation) Where(ps ...predicate.HostedLogoutReceipt) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the HostedLogoutReceiptMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *HostedLogoutReceiptMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.HostedLogoutReceipt, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *HostedLogoutReceiptMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *HostedLogoutReceiptMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (HostedLogoutReceipt).
+func (m *HostedLogoutReceiptMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *HostedLogoutReceiptMutation) Fields() []string {
+	fields := make([]string, 0, 4)
+	if m.created_at != nil {
+		fields = append(fields, hostedlogoutreceipt.FieldCreatedAt)
+	}
+	if m.updated_at != nil {
+		fields = append(fields, hostedlogoutreceipt.FieldUpdatedAt)
+	}
+	if m.issuer != nil {
+		fields = append(fields, hostedlogoutreceipt.FieldIssuer)
+	}
+	if m.jti != nil {
+		fields = append(fields, hostedlogoutreceipt.FieldJti)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *HostedLogoutReceiptMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case hostedlogoutreceipt.FieldCreatedAt:
+		return m.CreatedAt()
+	case hostedlogoutreceipt.FieldUpdatedAt:
+		return m.UpdatedAt()
+	case hostedlogoutreceipt.FieldIssuer:
+		return m.Issuer()
+	case hostedlogoutreceipt.FieldJti:
+		return m.Jti()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *HostedLogoutReceiptMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case hostedlogoutreceipt.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	case hostedlogoutreceipt.FieldUpdatedAt:
+		return m.OldUpdatedAt(ctx)
+	case hostedlogoutreceipt.FieldIssuer:
+		return m.OldIssuer(ctx)
+	case hostedlogoutreceipt.FieldJti:
+		return m.OldJti(ctx)
+	}
+	return nil, fmt.Errorf("unknown HostedLogoutReceipt field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *HostedLogoutReceiptMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case hostedlogoutreceipt.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	case hostedlogoutreceipt.FieldUpdatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedAt(v)
+		return nil
+	case hostedlogoutreceipt.FieldIssuer:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetIssuer(v)
+		return nil
+	case hostedlogoutreceipt.FieldJti:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetJti(v)
+		return nil
+	}
+	return fmt.Errorf("unknown HostedLogoutReceipt field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *HostedLogoutReceiptMutation) AddedFields() []string {
+	return nil
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *HostedLogoutReceiptMutation) AddedField(name string) (ent.Value, bool) {
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *HostedLogoutReceiptMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	}
+	return fmt.Errorf("unknown HostedLogoutReceipt numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *HostedLogoutReceiptMutation) ClearedFields() []string {
+	return nil
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *HostedLogoutReceiptMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *HostedLogoutReceiptMutation) ClearField(name string) error {
+	return fmt.Errorf("unknown HostedLogoutReceipt nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *HostedLogoutReceiptMutation) ResetField(name string) error {
+	switch name {
+	case hostedlogoutreceipt.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	case hostedlogoutreceipt.FieldUpdatedAt:
+		m.ResetUpdatedAt()
+		return nil
+	case hostedlogoutreceipt.FieldIssuer:
+		m.ResetIssuer()
+		return nil
+	case hostedlogoutreceipt.FieldJti:
+		m.ResetJti()
+		return nil
+	}
+	return fmt.Errorf("unknown HostedLogoutReceipt field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *HostedLogoutReceiptMutation) AddedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *HostedLogoutReceiptMutation) AddedIDs(name string) []ent.Value {
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *HostedLogoutReceiptMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *HostedLogoutReceiptMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *HostedLogoutReceiptMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *HostedLogoutReceiptMutation) EdgeCleared(name string) bool {
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *HostedLogoutReceiptMutation) ClearEdge(name string) error {
+	return fmt.Errorf("unknown HostedLogoutReceipt unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *HostedLogoutReceiptMutation) ResetEdge(name string) error {
+	return fmt.Errorf("unknown HostedLogoutReceipt edge %s", name)
+}
+
+// HostedSessionMutation represents an operation that mutates the HostedSession nodes in the graph.
+type HostedSessionMutation struct {
+	config
+	op                Op
+	typ               string
+	id                *uuid.UUID
+	created_at        *time.Time
+	updated_at        *time.Time
+	issuer            *string
+	subject           *string
+	sid               *string
+	access_token      *string
+	id_token          *string
+	refresh_token     *string
+	access_expires_at *time.Time
+	lease_until       *time.Time
+	lease_checked_at  *time.Time
+	revoked_at        *time.Time
+	revoked_reason    *string
+	clearedFields     map[string]struct{}
+	user              *uuid.UUID
+	cleareduser       bool
+	done              bool
+	oldValue          func(context.Context) (*HostedSession, error)
+	predicates        []predicate.HostedSession
+}
+
+var _ ent.Mutation = (*HostedSessionMutation)(nil)
+
+// hostedsessionOption allows management of the mutation configuration using functional options.
+type hostedsessionOption func(*HostedSessionMutation)
+
+// newHostedSessionMutation creates new mutation for the HostedSession entity.
+func newHostedSessionMutation(c config, op Op, opts ...hostedsessionOption) *HostedSessionMutation {
+	m := &HostedSessionMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeHostedSession,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withHostedSessionID sets the ID field of the mutation.
+func withHostedSessionID(id uuid.UUID) hostedsessionOption {
+	return func(m *HostedSessionMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *HostedSession
+		)
+		m.oldValue = func(ctx context.Context) (*HostedSession, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().HostedSession.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withHostedSession sets the old HostedSession of the mutation.
+func withHostedSession(node *HostedSession) hostedsessionOption {
+	return func(m *HostedSessionMutation) {
+		m.oldValue = func(context.Context) (*HostedSession, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m HostedSessionMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m HostedSessionMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of HostedSession entities.
+func (m *HostedSessionMutation) SetID(id uuid.UUID) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *HostedSessionMutation) ID() (id uuid.UUID, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *HostedSessionMutation) IDs(ctx context.Context) ([]uuid.UUID, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []uuid.UUID{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().HostedSession.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *HostedSessionMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *HostedSessionMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the HostedSession entity.
+// If the HostedSession object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *HostedSessionMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *HostedSessionMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (m *HostedSessionMutation) SetUpdatedAt(t time.Time) {
+	m.updated_at = &t
+}
+
+// UpdatedAt returns the value of the "updated_at" field in the mutation.
+func (m *HostedSessionMutation) UpdatedAt() (r time.Time, exists bool) {
+	v := m.updated_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedAt returns the old "updated_at" field's value of the HostedSession entity.
+// If the HostedSession object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *HostedSessionMutation) OldUpdatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedAt: %w", err)
+	}
+	return oldValue.UpdatedAt, nil
+}
+
+// ResetUpdatedAt resets all changes to the "updated_at" field.
+func (m *HostedSessionMutation) ResetUpdatedAt() {
+	m.updated_at = nil
+}
+
+// SetUserID sets the "user_id" field.
+func (m *HostedSessionMutation) SetUserID(u uuid.UUID) {
+	m.user = &u
+}
+
+// UserID returns the value of the "user_id" field in the mutation.
+func (m *HostedSessionMutation) UserID() (r uuid.UUID, exists bool) {
+	v := m.user
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUserID returns the old "user_id" field's value of the HostedSession entity.
+// If the HostedSession object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *HostedSessionMutation) OldUserID(ctx context.Context) (v uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUserID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUserID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUserID: %w", err)
+	}
+	return oldValue.UserID, nil
+}
+
+// ResetUserID resets all changes to the "user_id" field.
+func (m *HostedSessionMutation) ResetUserID() {
+	m.user = nil
+}
+
+// SetIssuer sets the "issuer" field.
+func (m *HostedSessionMutation) SetIssuer(s string) {
+	m.issuer = &s
+}
+
+// Issuer returns the value of the "issuer" field in the mutation.
+func (m *HostedSessionMutation) Issuer() (r string, exists bool) {
+	v := m.issuer
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldIssuer returns the old "issuer" field's value of the HostedSession entity.
+// If the HostedSession object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *HostedSessionMutation) OldIssuer(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldIssuer is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldIssuer requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldIssuer: %w", err)
+	}
+	return oldValue.Issuer, nil
+}
+
+// ResetIssuer resets all changes to the "issuer" field.
+func (m *HostedSessionMutation) ResetIssuer() {
+	m.issuer = nil
+}
+
+// SetSubject sets the "subject" field.
+func (m *HostedSessionMutation) SetSubject(s string) {
+	m.subject = &s
+}
+
+// Subject returns the value of the "subject" field in the mutation.
+func (m *HostedSessionMutation) Subject() (r string, exists bool) {
+	v := m.subject
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSubject returns the old "subject" field's value of the HostedSession entity.
+// If the HostedSession object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *HostedSessionMutation) OldSubject(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSubject is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSubject requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSubject: %w", err)
+	}
+	return oldValue.Subject, nil
+}
+
+// ResetSubject resets all changes to the "subject" field.
+func (m *HostedSessionMutation) ResetSubject() {
+	m.subject = nil
+}
+
+// SetSid sets the "sid" field.
+func (m *HostedSessionMutation) SetSid(s string) {
+	m.sid = &s
+}
+
+// Sid returns the value of the "sid" field in the mutation.
+func (m *HostedSessionMutation) Sid() (r string, exists bool) {
+	v := m.sid
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSid returns the old "sid" field's value of the HostedSession entity.
+// If the HostedSession object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *HostedSessionMutation) OldSid(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSid is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSid requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSid: %w", err)
+	}
+	return oldValue.Sid, nil
+}
+
+// ResetSid resets all changes to the "sid" field.
+func (m *HostedSessionMutation) ResetSid() {
+	m.sid = nil
+}
+
+// SetAccessToken sets the "access_token" field.
+func (m *HostedSessionMutation) SetAccessToken(s string) {
+	m.access_token = &s
+}
+
+// AccessToken returns the value of the "access_token" field in the mutation.
+func (m *HostedSessionMutation) AccessToken() (r string, exists bool) {
+	v := m.access_token
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAccessToken returns the old "access_token" field's value of the HostedSession entity.
+// If the HostedSession object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *HostedSessionMutation) OldAccessToken(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAccessToken is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAccessToken requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAccessToken: %w", err)
+	}
+	return oldValue.AccessToken, nil
+}
+
+// ResetAccessToken resets all changes to the "access_token" field.
+func (m *HostedSessionMutation) ResetAccessToken() {
+	m.access_token = nil
+}
+
+// SetIDToken sets the "id_token" field.
+func (m *HostedSessionMutation) SetIDToken(s string) {
+	m.id_token = &s
+}
+
+// IDToken returns the value of the "id_token" field in the mutation.
+func (m *HostedSessionMutation) IDToken() (r string, exists bool) {
+	v := m.id_token
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldIDToken returns the old "id_token" field's value of the HostedSession entity.
+// If the HostedSession object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *HostedSessionMutation) OldIDToken(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldIDToken is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldIDToken requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldIDToken: %w", err)
+	}
+	return oldValue.IDToken, nil
+}
+
+// ResetIDToken resets all changes to the "id_token" field.
+func (m *HostedSessionMutation) ResetIDToken() {
+	m.id_token = nil
+}
+
+// SetRefreshToken sets the "refresh_token" field.
+func (m *HostedSessionMutation) SetRefreshToken(s string) {
+	m.refresh_token = &s
+}
+
+// RefreshToken returns the value of the "refresh_token" field in the mutation.
+func (m *HostedSessionMutation) RefreshToken() (r string, exists bool) {
+	v := m.refresh_token
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRefreshToken returns the old "refresh_token" field's value of the HostedSession entity.
+// If the HostedSession object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *HostedSessionMutation) OldRefreshToken(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRefreshToken is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRefreshToken requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRefreshToken: %w", err)
+	}
+	return oldValue.RefreshToken, nil
+}
+
+// ResetRefreshToken resets all changes to the "refresh_token" field.
+func (m *HostedSessionMutation) ResetRefreshToken() {
+	m.refresh_token = nil
+}
+
+// SetAccessExpiresAt sets the "access_expires_at" field.
+func (m *HostedSessionMutation) SetAccessExpiresAt(t time.Time) {
+	m.access_expires_at = &t
+}
+
+// AccessExpiresAt returns the value of the "access_expires_at" field in the mutation.
+func (m *HostedSessionMutation) AccessExpiresAt() (r time.Time, exists bool) {
+	v := m.access_expires_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAccessExpiresAt returns the old "access_expires_at" field's value of the HostedSession entity.
+// If the HostedSession object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *HostedSessionMutation) OldAccessExpiresAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAccessExpiresAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAccessExpiresAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAccessExpiresAt: %w", err)
+	}
+	return oldValue.AccessExpiresAt, nil
+}
+
+// ResetAccessExpiresAt resets all changes to the "access_expires_at" field.
+func (m *HostedSessionMutation) ResetAccessExpiresAt() {
+	m.access_expires_at = nil
+}
+
+// SetLeaseUntil sets the "lease_until" field.
+func (m *HostedSessionMutation) SetLeaseUntil(t time.Time) {
+	m.lease_until = &t
+}
+
+// LeaseUntil returns the value of the "lease_until" field in the mutation.
+func (m *HostedSessionMutation) LeaseUntil() (r time.Time, exists bool) {
+	v := m.lease_until
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldLeaseUntil returns the old "lease_until" field's value of the HostedSession entity.
+// If the HostedSession object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *HostedSessionMutation) OldLeaseUntil(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldLeaseUntil is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldLeaseUntil requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldLeaseUntil: %w", err)
+	}
+	return oldValue.LeaseUntil, nil
+}
+
+// ResetLeaseUntil resets all changes to the "lease_until" field.
+func (m *HostedSessionMutation) ResetLeaseUntil() {
+	m.lease_until = nil
+}
+
+// SetLeaseCheckedAt sets the "lease_checked_at" field.
+func (m *HostedSessionMutation) SetLeaseCheckedAt(t time.Time) {
+	m.lease_checked_at = &t
+}
+
+// LeaseCheckedAt returns the value of the "lease_checked_at" field in the mutation.
+func (m *HostedSessionMutation) LeaseCheckedAt() (r time.Time, exists bool) {
+	v := m.lease_checked_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldLeaseCheckedAt returns the old "lease_checked_at" field's value of the HostedSession entity.
+// If the HostedSession object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *HostedSessionMutation) OldLeaseCheckedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldLeaseCheckedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldLeaseCheckedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldLeaseCheckedAt: %w", err)
+	}
+	return oldValue.LeaseCheckedAt, nil
+}
+
+// ResetLeaseCheckedAt resets all changes to the "lease_checked_at" field.
+func (m *HostedSessionMutation) ResetLeaseCheckedAt() {
+	m.lease_checked_at = nil
+}
+
+// SetRevokedAt sets the "revoked_at" field.
+func (m *HostedSessionMutation) SetRevokedAt(t time.Time) {
+	m.revoked_at = &t
+}
+
+// RevokedAt returns the value of the "revoked_at" field in the mutation.
+func (m *HostedSessionMutation) RevokedAt() (r time.Time, exists bool) {
+	v := m.revoked_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRevokedAt returns the old "revoked_at" field's value of the HostedSession entity.
+// If the HostedSession object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *HostedSessionMutation) OldRevokedAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRevokedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRevokedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRevokedAt: %w", err)
+	}
+	return oldValue.RevokedAt, nil
+}
+
+// ClearRevokedAt clears the value of the "revoked_at" field.
+func (m *HostedSessionMutation) ClearRevokedAt() {
+	m.revoked_at = nil
+	m.clearedFields[hostedsession.FieldRevokedAt] = struct{}{}
+}
+
+// RevokedAtCleared returns if the "revoked_at" field was cleared in this mutation.
+func (m *HostedSessionMutation) RevokedAtCleared() bool {
+	_, ok := m.clearedFields[hostedsession.FieldRevokedAt]
+	return ok
+}
+
+// ResetRevokedAt resets all changes to the "revoked_at" field.
+func (m *HostedSessionMutation) ResetRevokedAt() {
+	m.revoked_at = nil
+	delete(m.clearedFields, hostedsession.FieldRevokedAt)
+}
+
+// SetRevokedReason sets the "revoked_reason" field.
+func (m *HostedSessionMutation) SetRevokedReason(s string) {
+	m.revoked_reason = &s
+}
+
+// RevokedReason returns the value of the "revoked_reason" field in the mutation.
+func (m *HostedSessionMutation) RevokedReason() (r string, exists bool) {
+	v := m.revoked_reason
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRevokedReason returns the old "revoked_reason" field's value of the HostedSession entity.
+// If the HostedSession object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *HostedSessionMutation) OldRevokedReason(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRevokedReason is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRevokedReason requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRevokedReason: %w", err)
+	}
+	return oldValue.RevokedReason, nil
+}
+
+// ClearRevokedReason clears the value of the "revoked_reason" field.
+func (m *HostedSessionMutation) ClearRevokedReason() {
+	m.revoked_reason = nil
+	m.clearedFields[hostedsession.FieldRevokedReason] = struct{}{}
+}
+
+// RevokedReasonCleared returns if the "revoked_reason" field was cleared in this mutation.
+func (m *HostedSessionMutation) RevokedReasonCleared() bool {
+	_, ok := m.clearedFields[hostedsession.FieldRevokedReason]
+	return ok
+}
+
+// ResetRevokedReason resets all changes to the "revoked_reason" field.
+func (m *HostedSessionMutation) ResetRevokedReason() {
+	m.revoked_reason = nil
+	delete(m.clearedFields, hostedsession.FieldRevokedReason)
+}
+
+// ClearUser clears the "user" edge to the User entity.
+func (m *HostedSessionMutation) ClearUser() {
+	m.cleareduser = true
+	m.clearedFields[hostedsession.FieldUserID] = struct{}{}
+}
+
+// UserCleared reports if the "user" edge to the User entity was cleared.
+func (m *HostedSessionMutation) UserCleared() bool {
+	return m.cleareduser
+}
+
+// UserIDs returns the "user" edge IDs in the mutation.
+// Note that IDs always returns len(IDs) <= 1 for unique edges, and you should use
+// UserID instead. It exists only for internal usage by the builders.
+func (m *HostedSessionMutation) UserIDs() (ids []uuid.UUID) {
+	if id := m.user; id != nil {
+		ids = append(ids, *id)
+	}
+	return
+}
+
+// ResetUser resets all changes to the "user" edge.
+func (m *HostedSessionMutation) ResetUser() {
+	m.user = nil
+	m.cleareduser = false
+}
+
+// Where appends a list predicates to the HostedSessionMutation builder.
+func (m *HostedSessionMutation) Where(ps ...predicate.HostedSession) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the HostedSessionMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *HostedSessionMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.HostedSession, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *HostedSessionMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *HostedSessionMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (HostedSession).
+func (m *HostedSessionMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *HostedSessionMutation) Fields() []string {
+	fields := make([]string, 0, 14)
+	if m.created_at != nil {
+		fields = append(fields, hostedsession.FieldCreatedAt)
+	}
+	if m.updated_at != nil {
+		fields = append(fields, hostedsession.FieldUpdatedAt)
+	}
+	if m.user != nil {
+		fields = append(fields, hostedsession.FieldUserID)
+	}
+	if m.issuer != nil {
+		fields = append(fields, hostedsession.FieldIssuer)
+	}
+	if m.subject != nil {
+		fields = append(fields, hostedsession.FieldSubject)
+	}
+	if m.sid != nil {
+		fields = append(fields, hostedsession.FieldSid)
+	}
+	if m.access_token != nil {
+		fields = append(fields, hostedsession.FieldAccessToken)
+	}
+	if m.id_token != nil {
+		fields = append(fields, hostedsession.FieldIDToken)
+	}
+	if m.refresh_token != nil {
+		fields = append(fields, hostedsession.FieldRefreshToken)
+	}
+	if m.access_expires_at != nil {
+		fields = append(fields, hostedsession.FieldAccessExpiresAt)
+	}
+	if m.lease_until != nil {
+		fields = append(fields, hostedsession.FieldLeaseUntil)
+	}
+	if m.lease_checked_at != nil {
+		fields = append(fields, hostedsession.FieldLeaseCheckedAt)
+	}
+	if m.revoked_at != nil {
+		fields = append(fields, hostedsession.FieldRevokedAt)
+	}
+	if m.revoked_reason != nil {
+		fields = append(fields, hostedsession.FieldRevokedReason)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *HostedSessionMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case hostedsession.FieldCreatedAt:
+		return m.CreatedAt()
+	case hostedsession.FieldUpdatedAt:
+		return m.UpdatedAt()
+	case hostedsession.FieldUserID:
+		return m.UserID()
+	case hostedsession.FieldIssuer:
+		return m.Issuer()
+	case hostedsession.FieldSubject:
+		return m.Subject()
+	case hostedsession.FieldSid:
+		return m.Sid()
+	case hostedsession.FieldAccessToken:
+		return m.AccessToken()
+	case hostedsession.FieldIDToken:
+		return m.IDToken()
+	case hostedsession.FieldRefreshToken:
+		return m.RefreshToken()
+	case hostedsession.FieldAccessExpiresAt:
+		return m.AccessExpiresAt()
+	case hostedsession.FieldLeaseUntil:
+		return m.LeaseUntil()
+	case hostedsession.FieldLeaseCheckedAt:
+		return m.LeaseCheckedAt()
+	case hostedsession.FieldRevokedAt:
+		return m.RevokedAt()
+	case hostedsession.FieldRevokedReason:
+		return m.RevokedReason()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *HostedSessionMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case hostedsession.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	case hostedsession.FieldUpdatedAt:
+		return m.OldUpdatedAt(ctx)
+	case hostedsession.FieldUserID:
+		return m.OldUserID(ctx)
+	case hostedsession.FieldIssuer:
+		return m.OldIssuer(ctx)
+	case hostedsession.FieldSubject:
+		return m.OldSubject(ctx)
+	case hostedsession.FieldSid:
+		return m.OldSid(ctx)
+	case hostedsession.FieldAccessToken:
+		return m.OldAccessToken(ctx)
+	case hostedsession.FieldIDToken:
+		return m.OldIDToken(ctx)
+	case hostedsession.FieldRefreshToken:
+		return m.OldRefreshToken(ctx)
+	case hostedsession.FieldAccessExpiresAt:
+		return m.OldAccessExpiresAt(ctx)
+	case hostedsession.FieldLeaseUntil:
+		return m.OldLeaseUntil(ctx)
+	case hostedsession.FieldLeaseCheckedAt:
+		return m.OldLeaseCheckedAt(ctx)
+	case hostedsession.FieldRevokedAt:
+		return m.OldRevokedAt(ctx)
+	case hostedsession.FieldRevokedReason:
+		return m.OldRevokedReason(ctx)
+	}
+	return nil, fmt.Errorf("unknown HostedSession field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *HostedSessionMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case hostedsession.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	case hostedsession.FieldUpdatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedAt(v)
+		return nil
+	case hostedsession.FieldUserID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUserID(v)
+		return nil
+	case hostedsession.FieldIssuer:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetIssuer(v)
+		return nil
+	case hostedsession.FieldSubject:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSubject(v)
+		return nil
+	case hostedsession.FieldSid:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSid(v)
+		return nil
+	case hostedsession.FieldAccessToken:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAccessToken(v)
+		return nil
+	case hostedsession.FieldIDToken:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetIDToken(v)
+		return nil
+	case hostedsession.FieldRefreshToken:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRefreshToken(v)
+		return nil
+	case hostedsession.FieldAccessExpiresAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAccessExpiresAt(v)
+		return nil
+	case hostedsession.FieldLeaseUntil:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetLeaseUntil(v)
+		return nil
+	case hostedsession.FieldLeaseCheckedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetLeaseCheckedAt(v)
+		return nil
+	case hostedsession.FieldRevokedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRevokedAt(v)
+		return nil
+	case hostedsession.FieldRevokedReason:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRevokedReason(v)
+		return nil
+	}
+	return fmt.Errorf("unknown HostedSession field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *HostedSessionMutation) AddedFields() []string {
+	return nil
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *HostedSessionMutation) AddedField(name string) (ent.Value, bool) {
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *HostedSessionMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	}
+	return fmt.Errorf("unknown HostedSession numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *HostedSessionMutation) ClearedFields() []string {
+	var fields []string
+	if m.FieldCleared(hostedsession.FieldRevokedAt) {
+		fields = append(fields, hostedsession.FieldRevokedAt)
+	}
+	if m.FieldCleared(hostedsession.FieldRevokedReason) {
+		fields = append(fields, hostedsession.FieldRevokedReason)
+	}
+	return fields
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *HostedSessionMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *HostedSessionMutation) ClearField(name string) error {
+	switch name {
+	case hostedsession.FieldRevokedAt:
+		m.ClearRevokedAt()
+		return nil
+	case hostedsession.FieldRevokedReason:
+		m.ClearRevokedReason()
+		return nil
+	}
+	return fmt.Errorf("unknown HostedSession nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *HostedSessionMutation) ResetField(name string) error {
+	switch name {
+	case hostedsession.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	case hostedsession.FieldUpdatedAt:
+		m.ResetUpdatedAt()
+		return nil
+	case hostedsession.FieldUserID:
+		m.ResetUserID()
+		return nil
+	case hostedsession.FieldIssuer:
+		m.ResetIssuer()
+		return nil
+	case hostedsession.FieldSubject:
+		m.ResetSubject()
+		return nil
+	case hostedsession.FieldSid:
+		m.ResetSid()
+		return nil
+	case hostedsession.FieldAccessToken:
+		m.ResetAccessToken()
+		return nil
+	case hostedsession.FieldIDToken:
+		m.ResetIDToken()
+		return nil
+	case hostedsession.FieldRefreshToken:
+		m.ResetRefreshToken()
+		return nil
+	case hostedsession.FieldAccessExpiresAt:
+		m.ResetAccessExpiresAt()
+		return nil
+	case hostedsession.FieldLeaseUntil:
+		m.ResetLeaseUntil()
+		return nil
+	case hostedsession.FieldLeaseCheckedAt:
+		m.ResetLeaseCheckedAt()
+		return nil
+	case hostedsession.FieldRevokedAt:
+		m.ResetRevokedAt()
+		return nil
+	case hostedsession.FieldRevokedReason:
+		m.ResetRevokedReason()
+		return nil
+	}
+	return fmt.Errorf("unknown HostedSession field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *HostedSessionMutation) AddedEdges() []string {
+	edges := make([]string, 0, 1)
+	if m.user != nil {
+		edges = append(edges, hostedsession.EdgeUser)
+	}
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *HostedSessionMutation) AddedIDs(name string) []ent.Value {
+	switch name {
+	case hostedsession.EdgeUser:
+		if id := m.user; id != nil {
+			return []ent.Value{*id}
+		}
+	}
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *HostedSessionMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 1)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *HostedSessionMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *HostedSessionMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 1)
+	if m.cleareduser {
+		edges = append(edges, hostedsession.EdgeUser)
+	}
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *HostedSessionMutation) EdgeCleared(name string) bool {
+	switch name {
+	case hostedsession.EdgeUser:
+		return m.cleareduser
+	}
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *HostedSessionMutation) ClearEdge(name string) error {
+	switch name {
+	case hostedsession.EdgeUser:
+		m.ClearUser()
+		return nil
+	}
+	return fmt.Errorf("unknown HostedSession unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *HostedSessionMutation) ResetEdge(name string) error {
+	switch name {
+	case hostedsession.EdgeUser:
+		m.ResetUser()
+		return nil
+	}
+	return fmt.Errorf("unknown HostedSession edge %s", name)
 }
 
 // MaintenanceEntryMutation represents an operation that mutates the MaintenanceEntry nodes in the graph.
@@ -17688,6 +19464,9 @@ type UserMutation struct {
 	notifiers                    map[uuid.UUID]struct{}
 	removednotifiers             map[uuid.UUID]struct{}
 	clearednotifiers             bool
+	hosted_sessions              map[uuid.UUID]struct{}
+	removedhosted_sessions       map[uuid.UUID]struct{}
+	clearedhosted_sessions       bool
 	done                         bool
 	oldValue                     func(context.Context) (*User, error)
 	predicates                   []predicate.User
@@ -18577,6 +20356,60 @@ func (m *UserMutation) ResetNotifiers() {
 	m.removednotifiers = nil
 }
 
+// AddHostedSessionIDs adds the "hosted_sessions" edge to the HostedSession entity by ids.
+func (m *UserMutation) AddHostedSessionIDs(ids ...uuid.UUID) {
+	if m.hosted_sessions == nil {
+		m.hosted_sessions = make(map[uuid.UUID]struct{})
+	}
+	for i := range ids {
+		m.hosted_sessions[ids[i]] = struct{}{}
+	}
+}
+
+// ClearHostedSessions clears the "hosted_sessions" edge to the HostedSession entity.
+func (m *UserMutation) ClearHostedSessions() {
+	m.clearedhosted_sessions = true
+}
+
+// HostedSessionsCleared reports if the "hosted_sessions" edge to the HostedSession entity was cleared.
+func (m *UserMutation) HostedSessionsCleared() bool {
+	return m.clearedhosted_sessions
+}
+
+// RemoveHostedSessionIDs removes the "hosted_sessions" edge to the HostedSession entity by IDs.
+func (m *UserMutation) RemoveHostedSessionIDs(ids ...uuid.UUID) {
+	if m.removedhosted_sessions == nil {
+		m.removedhosted_sessions = make(map[uuid.UUID]struct{})
+	}
+	for i := range ids {
+		delete(m.hosted_sessions, ids[i])
+		m.removedhosted_sessions[ids[i]] = struct{}{}
+	}
+}
+
+// RemovedHostedSessions returns the removed IDs of the "hosted_sessions" edge to the HostedSession entity.
+func (m *UserMutation) RemovedHostedSessionsIDs() (ids []uuid.UUID) {
+	for id := range m.removedhosted_sessions {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// HostedSessionsIDs returns the "hosted_sessions" edge IDs in the mutation.
+func (m *UserMutation) HostedSessionsIDs() (ids []uuid.UUID) {
+	for id := range m.hosted_sessions {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// ResetHostedSessions resets all changes to the "hosted_sessions" edge.
+func (m *UserMutation) ResetHostedSessions() {
+	m.hosted_sessions = nil
+	m.clearedhosted_sessions = false
+	m.removedhosted_sessions = nil
+}
+
 // Where appends a list predicates to the UserMutation builder.
 func (m *UserMutation) Where(ps ...predicate.User) {
 	m.predicates = append(m.predicates, ps...)
@@ -18936,7 +20769,7 @@ func (m *UserMutation) ResetField(name string) error {
 
 // AddedEdges returns all edge names that were set/added in this mutation.
 func (m *UserMutation) AddedEdges() []string {
-	edges := make([]string, 0, 5)
+	edges := make([]string, 0, 6)
 	if m.groups != nil {
 		edges = append(edges, user.EdgeGroups)
 	}
@@ -18951,6 +20784,9 @@ func (m *UserMutation) AddedEdges() []string {
 	}
 	if m.notifiers != nil {
 		edges = append(edges, user.EdgeNotifiers)
+	}
+	if m.hosted_sessions != nil {
+		edges = append(edges, user.EdgeHostedSessions)
 	}
 	return edges
 }
@@ -18989,13 +20825,19 @@ func (m *UserMutation) AddedIDs(name string) []ent.Value {
 			ids = append(ids, id)
 		}
 		return ids
+	case user.EdgeHostedSessions:
+		ids := make([]ent.Value, 0, len(m.hosted_sessions))
+		for id := range m.hosted_sessions {
+			ids = append(ids, id)
+		}
+		return ids
 	}
 	return nil
 }
 
 // RemovedEdges returns all edge names that were removed in this mutation.
 func (m *UserMutation) RemovedEdges() []string {
-	edges := make([]string, 0, 5)
+	edges := make([]string, 0, 6)
 	if m.removedgroups != nil {
 		edges = append(edges, user.EdgeGroups)
 	}
@@ -19010,6 +20852,9 @@ func (m *UserMutation) RemovedEdges() []string {
 	}
 	if m.removednotifiers != nil {
 		edges = append(edges, user.EdgeNotifiers)
+	}
+	if m.removedhosted_sessions != nil {
+		edges = append(edges, user.EdgeHostedSessions)
 	}
 	return edges
 }
@@ -19048,13 +20893,19 @@ func (m *UserMutation) RemovedIDs(name string) []ent.Value {
 			ids = append(ids, id)
 		}
 		return ids
+	case user.EdgeHostedSessions:
+		ids := make([]ent.Value, 0, len(m.removedhosted_sessions))
+		for id := range m.removedhosted_sessions {
+			ids = append(ids, id)
+		}
+		return ids
 	}
 	return nil
 }
 
 // ClearedEdges returns all edge names that were cleared in this mutation.
 func (m *UserMutation) ClearedEdges() []string {
-	edges := make([]string, 0, 5)
+	edges := make([]string, 0, 6)
 	if m.clearedgroups {
 		edges = append(edges, user.EdgeGroups)
 	}
@@ -19069,6 +20920,9 @@ func (m *UserMutation) ClearedEdges() []string {
 	}
 	if m.clearednotifiers {
 		edges = append(edges, user.EdgeNotifiers)
+	}
+	if m.clearedhosted_sessions {
+		edges = append(edges, user.EdgeHostedSessions)
 	}
 	return edges
 }
@@ -19087,6 +20941,8 @@ func (m *UserMutation) EdgeCleared(name string) bool {
 		return m.clearedapi_keys
 	case user.EdgeNotifiers:
 		return m.clearednotifiers
+	case user.EdgeHostedSessions:
+		return m.clearedhosted_sessions
 	}
 	return false
 }
@@ -19117,6 +20973,9 @@ func (m *UserMutation) ResetEdge(name string) error {
 		return nil
 	case user.EdgeNotifiers:
 		m.ResetNotifiers()
+		return nil
+	case user.EdgeHostedSessions:
+		m.ResetHostedSessions()
 		return nil
 	}
 	return fmt.Errorf("unknown User edge %s", name)

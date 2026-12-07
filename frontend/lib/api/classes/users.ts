@@ -7,8 +7,13 @@ export class UserApi extends BaseAPI {
     return this.http.get<Result<UserOut>>({ url: route("/users/self") });
   }
 
+  /** Ends the local session. A hosted session also returns an end-session
+   * URL the browser must follow to end the provider's SSO session; an empty
+   * value means SSO logout is unavailable and must not be reported. */
   public logout() {
-    return this.http.post<object, void>({ url: route("/users/logout") });
+    return this.http.post<object, { endSessionUrl?: string }>({
+      url: route("/users/logout"),
+    });
   }
 
   /** Revokes every session token for the current user across all devices,

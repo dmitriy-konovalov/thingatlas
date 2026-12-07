@@ -34,6 +34,8 @@ const (
 	FieldSizeBytes = "size_bytes"
 	// FieldError holds the string denoting the error field in the database.
 	FieldError = "error"
+	// FieldSessionID holds the string denoting the session_id field in the database.
+	FieldSessionID = "session_id"
 	// EdgeGroup holds the string denoting the group edge name in mutations.
 	EdgeGroup = "group"
 	// Table holds the table name of the export in the database.
@@ -59,6 +61,7 @@ var Columns = []string{
 	FieldArtifactPath,
 	FieldSizeBytes,
 	FieldError,
+	FieldSessionID,
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).
@@ -193,6 +196,11 @@ func BySizeBytes(opts ...sql.OrderTermOption) OrderOption {
 // ByError orders the results by the error field.
 func ByError(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldError, opts...).ToFunc()
+}
+
+// BySessionID orders the results by the session_id field.
+func BySessionID(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldSessionID, opts...).ToFunc()
 }
 
 // ByGroupField orders the results by group field.

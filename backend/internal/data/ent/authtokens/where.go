@@ -76,6 +76,11 @@ func ExpiresAt(v time.Time) predicate.AuthTokens {
 	return predicate.AuthTokens(sql.FieldEQ(FieldExpiresAt, v))
 }
 
+// SessionID applies equality check predicate on the "session_id" field. It's identical to SessionIDEQ.
+func SessionID(v uuid.UUID) predicate.AuthTokens {
+	return predicate.AuthTokens(sql.FieldEQ(FieldSessionID, v))
+}
+
 // CreatedAtEQ applies the EQ predicate on the "created_at" field.
 func CreatedAtEQ(v time.Time) predicate.AuthTokens {
 	return predicate.AuthTokens(sql.FieldEQ(FieldCreatedAt, v))
@@ -234,6 +239,56 @@ func ExpiresAtLT(v time.Time) predicate.AuthTokens {
 // ExpiresAtLTE applies the LTE predicate on the "expires_at" field.
 func ExpiresAtLTE(v time.Time) predicate.AuthTokens {
 	return predicate.AuthTokens(sql.FieldLTE(FieldExpiresAt, v))
+}
+
+// SessionIDEQ applies the EQ predicate on the "session_id" field.
+func SessionIDEQ(v uuid.UUID) predicate.AuthTokens {
+	return predicate.AuthTokens(sql.FieldEQ(FieldSessionID, v))
+}
+
+// SessionIDNEQ applies the NEQ predicate on the "session_id" field.
+func SessionIDNEQ(v uuid.UUID) predicate.AuthTokens {
+	return predicate.AuthTokens(sql.FieldNEQ(FieldSessionID, v))
+}
+
+// SessionIDIn applies the In predicate on the "session_id" field.
+func SessionIDIn(vs ...uuid.UUID) predicate.AuthTokens {
+	return predicate.AuthTokens(sql.FieldIn(FieldSessionID, vs...))
+}
+
+// SessionIDNotIn applies the NotIn predicate on the "session_id" field.
+func SessionIDNotIn(vs ...uuid.UUID) predicate.AuthTokens {
+	return predicate.AuthTokens(sql.FieldNotIn(FieldSessionID, vs...))
+}
+
+// SessionIDGT applies the GT predicate on the "session_id" field.
+func SessionIDGT(v uuid.UUID) predicate.AuthTokens {
+	return predicate.AuthTokens(sql.FieldGT(FieldSessionID, v))
+}
+
+// SessionIDGTE applies the GTE predicate on the "session_id" field.
+func SessionIDGTE(v uuid.UUID) predicate.AuthTokens {
+	return predicate.AuthTokens(sql.FieldGTE(FieldSessionID, v))
+}
+
+// SessionIDLT applies the LT predicate on the "session_id" field.
+func SessionIDLT(v uuid.UUID) predicate.AuthTokens {
+	return predicate.AuthTokens(sql.FieldLT(FieldSessionID, v))
+}
+
+// SessionIDLTE applies the LTE predicate on the "session_id" field.
+func SessionIDLTE(v uuid.UUID) predicate.AuthTokens {
+	return predicate.AuthTokens(sql.FieldLTE(FieldSessionID, v))
+}
+
+// SessionIDIsNil applies the IsNil predicate on the "session_id" field.
+func SessionIDIsNil() predicate.AuthTokens {
+	return predicate.AuthTokens(sql.FieldIsNull(FieldSessionID))
+}
+
+// SessionIDNotNil applies the NotNil predicate on the "session_id" field.
+func SessionIDNotNil() predicate.AuthTokens {
+	return predicate.AuthTokens(sql.FieldNotNull(FieldSessionID))
 }
 
 // HasUser applies the HasEdge predicate on the "user" edge.

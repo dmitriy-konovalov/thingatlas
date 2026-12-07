@@ -1,0 +1,14 @@
+https://localhost:9443 {
+	tls /certs/site.crt /certs/site.key
+	reverse_proxy core:7745
+}
+
+https://client.localhost:9443 {
+	tls /certs/site.crt /certs/site.key
+	reverse_proxy testclient:8080
+}
+
+https://keycloak.localhost:9443 {
+	tls /certs/site.crt /certs/site.key
+	reverse_proxy keycloak:8080
+}

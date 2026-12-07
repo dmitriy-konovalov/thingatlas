@@ -226,10 +226,14 @@ type OIDCConf struct {
 	EmailVerifiedClaim string        `yaml:"email_verified_claim" conf:"default:email_verified"`
 	ButtonText         string        `yaml:"button_text"          conf:"default:Sign in with OIDC"`
 	StateExpiry        time.Duration `yaml:"state_expiry"         conf:"default:10m"`
-	RequestTimeout     time.Duration `yaml:"request_timeout"      conf:"default:30s"`
-	Enabled            bool          `yaml:"enabled"              conf:"default:false"`
-	AutoRedirect       bool          `yaml:"auto_redirect"        conf:"default:false"`
-	VerifyEmail        bool          `yaml:"verify_email"         conf:"default:false"`
+	// SessionLease bounds how long a hosted session may keep granting access
+	// after its last authoritative status check. The hosted identity contract
+	// caps it at 300 seconds; the service clamps larger values.
+	SessionLease   time.Duration `yaml:"session_lease"        conf:"default:300s"`
+	RequestTimeout time.Duration `yaml:"request_timeout"      conf:"default:30s"`
+	Enabled        bool          `yaml:"enabled"              conf:"default:false"`
+	AutoRedirect   bool          `yaml:"auto_redirect"        conf:"default:false"`
+	VerifyEmail    bool          `yaml:"verify_email"         conf:"default:false"`
 }
 
 func (c OIDCConf) MarshalJSON() ([]byte, error) {

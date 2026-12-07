@@ -57,6 +57,26 @@ func (_u *AuthTokensUpdate) SetNillableExpiresAt(v *time.Time) *AuthTokensUpdate
 	return _u
 }
 
+// SetSessionID sets the "session_id" field.
+func (_u *AuthTokensUpdate) SetSessionID(v uuid.UUID) *AuthTokensUpdate {
+	_u.mutation.SetSessionID(v)
+	return _u
+}
+
+// SetNillableSessionID sets the "session_id" field if the given value is not nil.
+func (_u *AuthTokensUpdate) SetNillableSessionID(v *uuid.UUID) *AuthTokensUpdate {
+	if v != nil {
+		_u.SetSessionID(*v)
+	}
+	return _u
+}
+
+// ClearSessionID clears the value of the "session_id" field.
+func (_u *AuthTokensUpdate) ClearSessionID() *AuthTokensUpdate {
+	_u.mutation.ClearSessionID()
+	return _u
+}
+
 // SetUserID sets the "user" edge to the User entity by ID.
 func (_u *AuthTokensUpdate) SetUserID(id uuid.UUID) *AuthTokensUpdate {
 	_u.mutation.SetUserID(id)
@@ -166,6 +186,12 @@ func (_u *AuthTokensUpdate) sqlSave(ctx context.Context) (_node int, err error) 
 	if value, ok := _u.mutation.ExpiresAt(); ok {
 		_spec.SetField(authtokens.FieldExpiresAt, field.TypeTime, value)
 	}
+	if value, ok := _u.mutation.SessionID(); ok {
+		_spec.SetField(authtokens.FieldSessionID, field.TypeUUID, value)
+	}
+	if _u.mutation.SessionIDCleared() {
+		_spec.ClearField(authtokens.FieldSessionID, field.TypeUUID)
+	}
 	if _u.mutation.UserCleared() {
 		edge := &sqlgraph.EdgeSpec{
 			Rel:     sqlgraph.M2O,
@@ -267,6 +293,26 @@ func (_u *AuthTokensUpdateOne) SetNillableExpiresAt(v *time.Time) *AuthTokensUpd
 	if v != nil {
 		_u.SetExpiresAt(*v)
 	}
+	return _u
+}
+
+// SetSessionID sets the "session_id" field.
+func (_u *AuthTokensUpdateOne) SetSessionID(v uuid.UUID) *AuthTokensUpdateOne {
+	_u.mutation.SetSessionID(v)
+	return _u
+}
+
+// SetNillableSessionID sets the "session_id" field if the given value is not nil.
+func (_u *AuthTokensUpdateOne) SetNillableSessionID(v *uuid.UUID) *AuthTokensUpdateOne {
+	if v != nil {
+		_u.SetSessionID(*v)
+	}
+	return _u
+}
+
+// ClearSessionID clears the value of the "session_id" field.
+func (_u *AuthTokensUpdateOne) ClearSessionID() *AuthTokensUpdateOne {
+	_u.mutation.ClearSessionID()
 	return _u
 }
 
@@ -408,6 +454,12 @@ func (_u *AuthTokensUpdateOne) sqlSave(ctx context.Context) (_node *AuthTokens, 
 	}
 	if value, ok := _u.mutation.ExpiresAt(); ok {
 		_spec.SetField(authtokens.FieldExpiresAt, field.TypeTime, value)
+	}
+	if value, ok := _u.mutation.SessionID(); ok {
+		_spec.SetField(authtokens.FieldSessionID, field.TypeUUID, value)
+	}
+	if _u.mutation.SessionIDCleared() {
+		_spec.ClearField(authtokens.FieldSessionID, field.TypeUUID)
 	}
 	if _u.mutation.UserCleared() {
 		edge := &sqlgraph.EdgeSpec{

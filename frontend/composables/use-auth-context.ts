@@ -103,6 +103,11 @@ class AuthContext implements IAuthContext {
 
     if (!r.error) {
       this.invalidateSession();
+      // The provider's browser session can only be ended by the browser, so
+      // follow the RP-initiated logout address after the local session ends.
+      if (r.data?.endSessionUrl && typeof window !== "undefined") {
+        window.location.assign(r.data.endSessionUrl);
+      }
     }
 
     return r;

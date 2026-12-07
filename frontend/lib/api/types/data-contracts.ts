@@ -180,6 +180,8 @@ export interface EntAuthTokens {
   expires_at: string;
   /** ID of the ent. */
   id: string;
+  /** SessionID holds the value of the "session_id" field. */
+  session_id: string;
   /** Token holds the value of the "token" field. */
   token: number[];
   /** UpdatedAt holds the value of the "updated_at" field. */
@@ -411,6 +413,8 @@ export interface EntExport {
   kind: ExportKind;
   /** Progress holds the value of the "progress" field. */
   progress: number;
+  /** SessionID holds the value of the "session_id" field. */
+  session_id: string;
   /** SizeBytes holds the value of the "size_bytes" field. */
   size_bytes: number;
   /** Status holds the value of the "status" field. */
@@ -486,6 +490,43 @@ export interface EntGroupInvitationToken {
 export interface EntGroupInvitationTokenEdges {
   /** Group holds the value of the group edge. */
   group: EntGroup;
+}
+
+export interface EntHostedSession {
+  /** AccessExpiresAt holds the value of the "access_expires_at" field. */
+  access_expires_at: string;
+  /** CreatedAt holds the value of the "created_at" field. */
+  created_at: string;
+  /**
+   * Edges holds the relations/edges for other nodes in the graph.
+   * The values are being populated by the HostedSessionQuery when eager-loading is set.
+   */
+  edges: EntHostedSessionEdges;
+  /** ID of the ent. */
+  id: string;
+  /** Issuer holds the value of the "issuer" field. */
+  issuer: string;
+  /** LeaseCheckedAt holds the value of the "lease_checked_at" field. */
+  lease_checked_at: string;
+  /** LeaseUntil holds the value of the "lease_until" field. */
+  lease_until: string;
+  /** RevokedAt holds the value of the "revoked_at" field. */
+  revoked_at: string;
+  /** RevokedReason holds the value of the "revoked_reason" field. */
+  revoked_reason: string;
+  /** Sid holds the value of the "sid" field. */
+  sid: string;
+  /** Subject holds the value of the "subject" field. */
+  subject: string;
+  /** UpdatedAt holds the value of the "updated_at" field. */
+  updated_at: string;
+  /** UserID holds the value of the "user_id" field. */
+  user_id: string;
+}
+
+export interface EntHostedSessionEdges {
+  /** User holds the value of the user edge. */
+  user: EntUser;
 }
 
 export interface EntMaintenanceEntry {
@@ -680,6 +721,8 @@ export interface EntUserEdges {
   auth_tokens: EntAuthTokens[];
   /** Groups holds the value of the groups edge. */
   groups: EntGroup[];
+  /** HostedSessions holds the value of the hosted_sessions edge. */
+  hosted_sessions: EntHostedSession[];
   /** Notifiers holds the value of the notifiers edge. */
   notifiers: EntNotifier[];
   /** PasswordResetTokens holds the value of the password_reset_tokens edge. */
@@ -1092,6 +1135,7 @@ export interface ExportOut {
    */
   kind: string;
   progress: number;
+  sessionId: string;
   sizeBytes: number;
   status: string;
   updatedAt: Date | string;
@@ -1459,6 +1503,10 @@ export interface LoginForm {
   stayLoggedIn: boolean;
   /** @example "admin@admin.com" */
   username: string;
+}
+
+export interface LogoutResponse {
+  endSessionUrl: string;
 }
 
 export interface OIDCStatus {

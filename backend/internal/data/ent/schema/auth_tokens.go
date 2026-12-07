@@ -3,6 +3,8 @@ package schema
 import (
 	"time"
 
+	"github.com/google/uuid"
+
 	"entgo.io/ent"
 	"entgo.io/ent/dialect/entsql"
 	"entgo.io/ent/schema/edge"
@@ -29,6 +31,12 @@ func (AuthTokens) Fields() []ent.Field {
 			Unique(),
 		field.Time("expires_at").
 			Default(func() time.Time { return time.Now().Add(time.Hour * 24 * 7) }),
+		// session_id links both the user token and its derived attachment
+		// token to one hosted session. Local and self-hosted sessions leave
+		// it null and keep their previous behavior.
+		field.UUID("session_id", uuid.UUID{}).
+			Optional().
+			Nillable(),
 	}
 }
 
@@ -49,5 +57,6 @@ func (AuthTokens) Edges() []ent.Edge {
 func (AuthTokens) Indexes() []ent.Index {
 	return []ent.Index{
 		index.Fields("token"),
+		index.Fields("session_id"),
 	}
 }

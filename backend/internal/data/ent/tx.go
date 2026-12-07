@@ -36,6 +36,10 @@ type Tx struct {
 	Group *GroupClient
 	// GroupInvitationToken is the client for interacting with the GroupInvitationToken builders.
 	GroupInvitationToken *GroupInvitationTokenClient
+	// HostedLogoutReceipt is the client for interacting with the HostedLogoutReceipt builders.
+	HostedLogoutReceipt *HostedLogoutReceiptClient
+	// HostedSession is the client for interacting with the HostedSession builders.
+	HostedSession *HostedSessionClient
 	// MaintenanceEntry is the client for interacting with the MaintenanceEntry builders.
 	MaintenanceEntry *MaintenanceEntryClient
 	// Notifier is the client for interacting with the Notifier builders.
@@ -193,6 +197,8 @@ func (tx *Tx) init() {
 	tx.Export = NewExportClient(tx.config)
 	tx.Group = NewGroupClient(tx.config)
 	tx.GroupInvitationToken = NewGroupInvitationTokenClient(tx.config)
+	tx.HostedLogoutReceipt = NewHostedLogoutReceiptClient(tx.config)
+	tx.HostedSession = NewHostedSessionClient(tx.config)
 	tx.MaintenanceEntry = NewMaintenanceEntryClient(tx.config)
 	tx.Notifier = NewNotifierClient(tx.config)
 	tx.PasswordResetTokens = NewPasswordResetTokensClient(tx.config)

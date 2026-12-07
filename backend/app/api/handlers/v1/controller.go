@@ -179,6 +179,7 @@ func (ctrl *V1Controller) initOIDCProvider() {
 	}
 	oidcProvider, err := providers.NewOIDCProvider(
 		ctrl.svc.User,
+		ctrl.svc.HostedSessions,
 		&ctrl.config.OIDC,
 		&ctrl.config.Options,
 		ctrl.cookieSecure,
@@ -254,6 +255,27 @@ func (ctrl *V1Controller) HandleCurrency() errchain.HandlerFunc {
 	}
 }
 
+// HostedStreamInterval controls how often an open stream rechecks hosted
+// access. Production uses ten seconds; tests shorten it to observe revocation
+// without waiting for a real 300-second lease.
+var HostedStreamInterval = 10 * time.Second
+
+// hostedStreamAuthorized reports whether an open stream may keep delivering
+// protected events. A revoked session, an expired lease, or an unavailable
+// status check all deny delivery.
+func (ctrl *V1Controller) hostedStreamAuthorized(ctx context.Context) bool {
+	id := services.UseHostedSessionCtx(ctx)
+	if id == uuid.Nil {
+		return true
+	}
+	if ctrl.svc.HostedSessions == nil {
+		return false
+	}
+	checkCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	return ctrl.svc.HostedSessions.Authorize(checkCtx, id) == nil
+}
+
 func (ctrl *V1Controller) HandleCacheWS() errchain.HandlerFunc {
 	if ctrl.svc.Group.HasMembershipJournal() {
 		return ctrl.handleJournaledCacheWS()
@@ -275,7 +297,7 @@ func (ctrl *V1Controller) HandleCacheWS() errchain.HandlerFunc {
 		ctx, cancel := context.WithTimeout(auth.Context, 2*time.Second)
 		defer cancel()
 		auth.Context = ctx
-		return ctrl.svc.Group.CanReceiveHostedCollectionEvents(auth)
+		return ctrl.svc.Group.CanReceiveHostedCollectionEvents(auth) && ctrl.hostedStreamAuthorized(auth.Context)
 	}
 
 	ctrl.subscribeCacheEvents(func(gid uuid.UUID, message []byte) {
@@ -285,11 +307,24 @@ func (ctrl *V1Controller) HandleCacheWS() errchain.HandlerFunc {
 		})
 	})
 
+	interval := HostedStreamInterval
 	go func() {
-		ping := time.NewTicker(10 * time.Second)
+		ping := time.NewTicker(interval)
 		defer ping.Stop()
 		for range ping.C {
 			_ = m.BroadcastFilter(cachePing, canReceive)
+			// Closing the connection, not merely skipping a frame, makes an
+			// already-open stream stop protected delivery when the session
+			// ends without a new browser request.
+			sessions, err := m.Sessions()
+			if err != nil {
+				continue
+			}
+			for _, s := range sessions {
+				if !canReceive(s) {
+					_ = s.Close()
+				}
+			}
 		}
 	}()
 

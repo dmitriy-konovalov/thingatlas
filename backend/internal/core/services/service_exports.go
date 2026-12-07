@@ -239,12 +239,13 @@ type Manifest struct {
 // Every public method takes the requesting tenant's group id and refuses to
 // operate on data that does not belong to that group.
 type ExportService struct {
-	db         *ent.Client
-	repos      *repo.AllRepos
-	bus        *eventbus.EventBus
-	storage    config.Storage
-	pubSubConn string
-	dialect    string // "sqlite3" or "postgres"
+	hostedSessions *HostedSessionService
+	db             *ent.Client
+	repos          *repo.AllRepos
+	bus            *eventbus.EventBus
+	storage        config.Storage
+	pubSubConn     string
+	dialect        string // "sqlite3" or "postgres"
 
 	// topics caches the publisher topic per topic name so it is opened once
 	// and reused for the lifetime of the process. Publishers must never call
@@ -312,7 +313,11 @@ func (s *ExportService) Enqueue(ctx context.Context, gid uuid.UUID) (repo.Export
 		return repo.ExportOut{}, ErrExportQueueFull
 	}
 
-	out, err := s.repos.Exports.Create(ctx, gid)
+	var sessionID *uuid.UUID
+	if id := UseHostedSessionCtx(ctx); id != uuid.Nil {
+		sessionID = &id
+	}
+	out, err := s.repos.Exports.CreateForSession(ctx, gid, sessionID)
 	if err != nil {
 		// A concurrent request from another process may have won the race
 		// between the count above and this insert. Re-check to distinguish
@@ -617,6 +622,23 @@ func (s *ExportService) runClaimedExport(ctx context.Context, gid, exportID uuid
 		_, _ = s.repos.Exports.FailRunning(statusCtx, gid, exportID, message)
 		s.publishMutation(gid)
 		return
+	}
+
+	// A hosted session that has ended or whose lease expired must not commit
+	// the artifact or publish its result. The check runs after the build so a
+	// revocation during a long build is still observed, and the guard is
+	// authoritative rather than a cached lease.
+	if s.hostedSessions != nil {
+		row, getErr := s.repos.Exports.Get(statusCtx, gid, exportID)
+		if getErr == nil && row.SessionID != nil && *row.SessionID != uuid.Nil {
+			if authErr := s.hostedSessions.Authorize(statusCtx, *row.SessionID); authErr != nil {
+				s.deleteArtifact(statusCtx, artifactPath)
+				_, _ = s.repos.Exports.FailRunning(statusCtx, gid, exportID,
+					"session no longer authorized: "+authErr.Error())
+				s.publishMutation(gid)
+				return
+			}
+		}
 	}
 
 	completed, err := s.repos.Exports.CompleteRunning(statusCtx, gid, exportID, artifactPath, sizeBytes)

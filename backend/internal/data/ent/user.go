@@ -61,11 +61,13 @@ type UserEdges struct {
 	APIKeys []*APIKey `json:"api_keys,omitempty"`
 	// Notifiers holds the value of the notifiers edge.
 	Notifiers []*Notifier `json:"notifiers,omitempty"`
+	// HostedSessions holds the value of the hosted_sessions edge.
+	HostedSessions []*HostedSession `json:"hosted_sessions,omitempty"`
 	// UserGroups holds the value of the user_groups edge.
 	UserGroups []*UserGroup `json:"user_groups,omitempty"`
 	// loadedTypes holds the information for reporting if a
 	// type was loaded (or requested) in eager-loading or not.
-	loadedTypes [6]bool
+	loadedTypes [7]bool
 }
 
 // GroupsOrErr returns the Groups value or an error if the edge
@@ -113,10 +115,19 @@ func (e UserEdges) NotifiersOrErr() ([]*Notifier, error) {
 	return nil, &NotLoadedError{edge: "notifiers"}
 }
 
+// HostedSessionsOrErr returns the HostedSessions value or an error if the edge
+// was not loaded in eager-loading.
+func (e UserEdges) HostedSessionsOrErr() ([]*HostedSession, error) {
+	if e.loadedTypes[5] {
+		return e.HostedSessions, nil
+	}
+	return nil, &NotLoadedError{edge: "hosted_sessions"}
+}
+
 // UserGroupsOrErr returns the UserGroups value or an error if the edge
 // was not loaded in eager-loading.
 func (e UserEdges) UserGroupsOrErr() ([]*UserGroup, error) {
-	if e.loadedTypes[5] {
+	if e.loadedTypes[6] {
 		return e.UserGroups, nil
 	}
 	return nil, &NotLoadedError{edge: "user_groups"}
@@ -274,6 +285,11 @@ func (_m *User) QueryAPIKeys() *APIKeyQuery {
 // QueryNotifiers queries the "notifiers" edge of the User entity.
 func (_m *User) QueryNotifiers() *NotifierQuery {
 	return NewUserClient(_m.config).QueryNotifiers(_m)
+}
+
+// QueryHostedSessions queries the "hosted_sessions" edge of the User entity.
+func (_m *User) QueryHostedSessions() *HostedSessionQuery {
+	return NewUserClient(_m.config).QueryHostedSessions(_m)
 }
 
 // QueryUserGroups queries the "user_groups" edge of the User entity.

@@ -30,14 +30,15 @@ type ExportOut struct {
 	// Kind is "export" for server-produced backup artifacts, "import" for
 	// user-uploaded restore zips. The lifecycle fields below behave the
 	// same for both.
-	Kind         string    `json:"kind"`
-	CreatedAt    time.Time `json:"createdAt"`
-	UpdatedAt    time.Time `json:"updatedAt"`
-	Status       string    `json:"status"`
-	Progress     int       `json:"progress"`
-	ArtifactPath string    `json:"artifactPath,omitempty"`
-	SizeBytes    int64     `json:"sizeBytes"`
-	Error        string    `json:"error,omitempty"`
+	Kind         string     `json:"kind"`
+	CreatedAt    time.Time  `json:"createdAt"`
+	UpdatedAt    time.Time  `json:"updatedAt"`
+	Status       string     `json:"status"`
+	Progress     int        `json:"progress"`
+	ArtifactPath string     `json:"artifactPath,omitempty"`
+	SizeBytes    int64      `json:"sizeBytes"`
+	Error        string     `json:"error,omitempty"`
+	SessionID    *uuid.UUID `json:"sessionId,omitempty"`
 }
 
 func mapExport(e *ent.Export) ExportOut {
@@ -52,13 +53,23 @@ func mapExport(e *ent.Export) ExportOut {
 		ArtifactPath: e.ArtifactPath,
 		SizeBytes:    e.SizeBytes,
 		Error:        e.Error,
+		SessionID:    e.SessionID,
 	}
 }
 
 func (r *ExportRepository) Create(ctx context.Context, gid uuid.UUID) (ExportOut, error) {
-	e, err := r.db.Export.Create().
-		SetGroupID(gid).
-		Save(ctx)
+	return r.CreateForSession(ctx, gid, nil)
+}
+
+// CreateForSession records the hosted application session that requested the
+// export. The worker refuses to commit a protected result when that session is
+// no longer authorized.
+func (r *ExportRepository) CreateForSession(ctx context.Context, gid uuid.UUID, sessionID *uuid.UUID) (ExportOut, error) {
+	create := r.db.Export.Create().SetGroupID(gid)
+	if sessionID != nil && *sessionID != uuid.Nil {
+		create.SetSessionID(*sessionID)
+	}
+	e, err := create.Save(ctx)
 	if err != nil {
 		return ExportOut{}, err
 	}

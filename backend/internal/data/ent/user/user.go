@@ -49,6 +49,8 @@ const (
 	EdgeAPIKeys = "api_keys"
 	// EdgeNotifiers holds the string denoting the notifiers edge name in mutations.
 	EdgeNotifiers = "notifiers"
+	// EdgeHostedSessions holds the string denoting the hosted_sessions edge name in mutations.
+	EdgeHostedSessions = "hosted_sessions"
 	// EdgeUserGroups holds the string denoting the user_groups edge name in mutations.
 	EdgeUserGroups = "user_groups"
 	// Table holds the table name of the user in the database.
@@ -86,6 +88,13 @@ const (
 	NotifiersInverseTable = "notifiers"
 	// NotifiersColumn is the table column denoting the notifiers relation/edge.
 	NotifiersColumn = "user_id"
+	// HostedSessionsTable is the table that holds the hosted_sessions relation/edge.
+	HostedSessionsTable = "hosted_sessions"
+	// HostedSessionsInverseTable is the table name for the HostedSession entity.
+	// It exists in this package in order to avoid circular dependency with the "hostedsession" package.
+	HostedSessionsInverseTable = "hosted_sessions"
+	// HostedSessionsColumn is the table column denoting the hosted_sessions relation/edge.
+	HostedSessionsColumn = "user_id"
 	// UserGroupsTable is the table that holds the user_groups relation/edge.
 	UserGroupsTable = "user_groups"
 	// UserGroupsInverseTable is the table name for the UserGroup entity.
@@ -282,6 +291,20 @@ func ByNotifiers(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption {
 	}
 }
 
+// ByHostedSessionsCount orders the results by hosted_sessions count.
+func ByHostedSessionsCount(opts ...sql.OrderTermOption) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborsCount(s, newHostedSessionsStep(), opts...)
+	}
+}
+
+// ByHostedSessions orders the results by hosted_sessions terms.
+func ByHostedSessions(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborTerms(s, newHostedSessionsStep(), append([]sql.OrderTerm{term}, terms...)...)
+	}
+}
+
 // ByUserGroupsCount orders the results by user_groups count.
 func ByUserGroupsCount(opts ...sql.OrderTermOption) OrderOption {
 	return func(s *sql.Selector) {
@@ -328,6 +351,13 @@ func newNotifiersStep() *sqlgraph.Step {
 		sqlgraph.From(Table, FieldID),
 		sqlgraph.To(NotifiersInverseTable, FieldID),
 		sqlgraph.Edge(sqlgraph.O2M, false, NotifiersTable, NotifiersColumn),
+	)
+}
+func newHostedSessionsStep() *sqlgraph.Step {
+	return sqlgraph.NewStep(
+		sqlgraph.From(Table, FieldID),
+		sqlgraph.To(HostedSessionsInverseTable, FieldID),
+		sqlgraph.Edge(sqlgraph.O2M, false, HostedSessionsTable, HostedSessionsColumn),
 	)
 }
 func newUserGroupsStep() *sqlgraph.Step {

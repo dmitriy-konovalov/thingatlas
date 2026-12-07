@@ -107,6 +107,7 @@ var (
 		{Name: "updated_at", Type: field.TypeTime},
 		{Name: "token", Type: field.TypeBytes, Unique: true},
 		{Name: "expires_at", Type: field.TypeTime},
+		{Name: "session_id", Type: field.TypeUUID, Nullable: true},
 		{Name: "user_auth_tokens", Type: field.TypeUUID, Nullable: true},
 	}
 	// AuthTokensTable holds the schema information for the "auth_tokens" table.
@@ -117,7 +118,7 @@ var (
 		ForeignKeys: []*schema.ForeignKey{
 			{
 				Symbol:     "auth_tokens_users_auth_tokens",
-				Columns:    []*schema.Column{AuthTokensColumns[5]},
+				Columns:    []*schema.Column{AuthTokensColumns[6]},
 				RefColumns: []*schema.Column{UsersColumns[0]},
 				OnDelete:   schema.Cascade,
 			},
@@ -127,6 +128,11 @@ var (
 				Name:    "authtokens_token",
 				Unique:  false,
 				Columns: []*schema.Column{AuthTokensColumns[3]},
+			},
+			{
+				Name:    "authtokens_session_id",
+				Unique:  false,
+				Columns: []*schema.Column{AuthTokensColumns[5]},
 			},
 		},
 	}
@@ -386,6 +392,7 @@ var (
 		{Name: "artifact_path", Type: field.TypeString, Nullable: true},
 		{Name: "size_bytes", Type: field.TypeInt64, Default: 0},
 		{Name: "error", Type: field.TypeString, Nullable: true, Size: 1000},
+		{Name: "session_id", Type: field.TypeUUID, Nullable: true},
 		{Name: "group_id", Type: field.TypeUUID},
 	}
 	// ExportsTable holds the schema information for the "exports" table.
@@ -396,7 +403,7 @@ var (
 		ForeignKeys: []*schema.ForeignKey{
 			{
 				Symbol:     "exports_groups_exports",
-				Columns:    []*schema.Column{ExportsColumns[9]},
+				Columns:    []*schema.Column{ExportsColumns[10]},
 				RefColumns: []*schema.Column{GroupsColumns[0]},
 				OnDelete:   schema.Cascade,
 			},
@@ -405,17 +412,22 @@ var (
 			{
 				Name:    "export_group_id",
 				Unique:  false,
-				Columns: []*schema.Column{ExportsColumns[9]},
+				Columns: []*schema.Column{ExportsColumns[10]},
 			},
 			{
 				Name:    "export_group_id_status",
 				Unique:  false,
-				Columns: []*schema.Column{ExportsColumns[9], ExportsColumns[4]},
+				Columns: []*schema.Column{ExportsColumns[10], ExportsColumns[4]},
+			},
+			{
+				Name:    "export_session_id",
+				Unique:  false,
+				Columns: []*schema.Column{ExportsColumns[9]},
 			},
 			{
 				Name:    "exports_one_unfinished_per_group",
 				Unique:  true,
-				Columns: []*schema.Column{ExportsColumns[9]},
+				Columns: []*schema.Column{ExportsColumns[10]},
 				Annotation: &entsql.IndexAnnotation{
 					Where: "kind = 'export' AND status IN ('pending', 'running')",
 				},
@@ -464,6 +476,76 @@ var (
 				Columns:    []*schema.Column{GroupInvitationTokensColumns[6]},
 				RefColumns: []*schema.Column{GroupsColumns[0]},
 				OnDelete:   schema.Cascade,
+			},
+		},
+	}
+	// HostedLogoutReceiptsColumns holds the columns for the "hosted_logout_receipts" table.
+	HostedLogoutReceiptsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeUUID},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "issuer", Type: field.TypeString, Size: 512},
+		{Name: "jti", Type: field.TypeString, Size: 255},
+	}
+	// HostedLogoutReceiptsTable holds the schema information for the "hosted_logout_receipts" table.
+	HostedLogoutReceiptsTable = &schema.Table{
+		Name:       "hosted_logout_receipts",
+		Columns:    HostedLogoutReceiptsColumns,
+		PrimaryKey: []*schema.Column{HostedLogoutReceiptsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "hostedlogoutreceipt_issuer_jti",
+				Unique:  true,
+				Columns: []*schema.Column{HostedLogoutReceiptsColumns[3], HostedLogoutReceiptsColumns[4]},
+			},
+		},
+	}
+	// HostedSessionsColumns holds the columns for the "hosted_sessions" table.
+	HostedSessionsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeUUID},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "issuer", Type: field.TypeString, Size: 512},
+		{Name: "subject", Type: field.TypeString, Size: 255},
+		{Name: "sid", Type: field.TypeString, Size: 255},
+		{Name: "access_token", Type: field.TypeString, Size: 8192},
+		{Name: "id_token", Type: field.TypeString, Size: 8192},
+		{Name: "refresh_token", Type: field.TypeString, Size: 8192},
+		{Name: "access_expires_at", Type: field.TypeTime},
+		{Name: "lease_until", Type: field.TypeTime},
+		{Name: "lease_checked_at", Type: field.TypeTime},
+		{Name: "revoked_at", Type: field.TypeTime, Nullable: true},
+		{Name: "revoked_reason", Type: field.TypeString, Nullable: true, Size: 64},
+		{Name: "user_id", Type: field.TypeUUID},
+	}
+	// HostedSessionsTable holds the schema information for the "hosted_sessions" table.
+	HostedSessionsTable = &schema.Table{
+		Name:       "hosted_sessions",
+		Columns:    HostedSessionsColumns,
+		PrimaryKey: []*schema.Column{HostedSessionsColumns[0]},
+		ForeignKeys: []*schema.ForeignKey{
+			{
+				Symbol:     "hosted_sessions_users_hosted_sessions",
+				Columns:    []*schema.Column{HostedSessionsColumns[14]},
+				RefColumns: []*schema.Column{UsersColumns[0]},
+				OnDelete:   schema.Cascade,
+			},
+		},
+		Indexes: []*schema.Index{
+			{
+				Name:    "hostedsession_issuer_subject",
+				Unique:  false,
+				Columns: []*schema.Column{HostedSessionsColumns[3], HostedSessionsColumns[4]},
+			},
+			{
+				Name:    "hostedsession_issuer_sid",
+				Unique:  false,
+				Columns: []*schema.Column{HostedSessionsColumns[3], HostedSessionsColumns[5]},
+			},
+			{
+				Name:    "hostedsession_revoked_at",
+				Unique:  false,
+				Columns: []*schema.Column{HostedSessionsColumns[12]},
 			},
 		},
 	}
@@ -732,6 +814,8 @@ var (
 		ExportsTable,
 		GroupsTable,
 		GroupInvitationTokensTable,
+		HostedLogoutReceiptsTable,
+		HostedSessionsTable,
 		MaintenanceEntriesTable,
 		NotifiersTable,
 		PasswordResetTokensTable,
@@ -760,6 +844,7 @@ func init() {
 	EntityTypesTable.ForeignKeys[1].RefTable = GroupsTable
 	ExportsTable.ForeignKeys[0].RefTable = GroupsTable
 	GroupInvitationTokensTable.ForeignKeys[0].RefTable = GroupsTable
+	HostedSessionsTable.ForeignKeys[0].RefTable = UsersTable
 	MaintenanceEntriesTable.ForeignKeys[0].RefTable = EntitiesTable
 	NotifiersTable.ForeignKeys[0].RefTable = GroupsTable
 	NotifiersTable.ForeignKeys[1].RefTable = UsersTable

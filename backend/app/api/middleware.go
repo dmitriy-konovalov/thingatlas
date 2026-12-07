@@ -254,7 +254,7 @@ func (a *app) mwAuthToken(next errchain.Handler) errchain.Handler {
 
 		r = r.WithContext(context.WithValue(spanCtx, hashedToken, requestToken))
 
-		usr, err := a.services.User.GetSelf(r.Context(), requestToken)
+		usr, hostedSessionID, err := a.repos.AuthTokens.GetUserFromTokenWithSession(r.Context(), hasher.HashToken(requestToken))
 		if err != nil && !ent.IsNotFound(err) {
 			recordMwSpanError(span, err)
 			span.SetAttributes(attribute.String("auth.outcome", "lookup_error"))
@@ -323,6 +323,20 @@ func (a *app) mwAuthToken(next errchain.Handler) errchain.Handler {
 		ctxOut := services.SetUserCtx(r.Context(), &usr, requestToken)
 		if isAPIKey {
 			ctxOut = services.SetAPIKeyAuth(ctxOut)
+		} else if hostedSessionID != uuid.Nil {
+			if a.services.HostedSessions == nil {
+				span.SetAttributes(attribute.String("auth.outcome", "hosted_session_unavailable"))
+				return validate.NewRequestError(errors.New("hosted session cannot be verified"), http.StatusUnauthorized)
+			}
+			if err := a.services.HostedSessions.Authorize(r.Context(), hostedSessionID); err != nil {
+				recordMwSpanError(span, err)
+				span.SetAttributes(
+					attribute.String("auth.outcome", "hosted_session_denied"),
+					attribute.String("session.id", hostedSessionID.String()),
+				)
+				return validate.NewRequestError(errors.New("hosted session is no longer authorized"), http.StatusUnauthorized)
+			}
+			ctxOut = services.SetHostedSessionCtx(ctxOut, hostedSessionID)
 		}
 		r = r.WithContext(ctxOut)
 		return next.ServeHTTP(w, r)

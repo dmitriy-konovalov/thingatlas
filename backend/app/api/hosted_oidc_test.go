@@ -41,10 +41,34 @@ type standInOIDCProvider struct {
 	clientID string
 	key      *rsa.PrivateKey
 
-	mu      sync.Mutex
-	codes   map[string]string
-	claims  map[string]interface{}
-	omitted map[string]bool
+	mu       sync.Mutex
+	codes    map[string]standInCode
+	claims   map[string]interface{}
+	omitted  map[string]bool
+	nextSID  string
+	nowFunc  func() time.Time
+	blocked  map[string]bool
+	down     bool
+	delivery bool
+
+	activeTokens map[string]bool
+	tokenSID     map[string]string
+	tokenSubject map[string]string
+	refreshSID   map[string]string
+	idTokenSID   map[string]string
+
+	introspectionCalls int
+	droppedDeliveries  int
+	deliveredLogout    int
+	endSessionRequests int
+
+	backchannel func(rawToken string)
+}
+
+type standInCode struct {
+	nonce   string
+	sid     string
+	subject string
 }
 
 func newStandInOIDCProvider(t *testing.T, clientID string) *standInOIDCProvider {
@@ -54,11 +78,20 @@ func newStandInOIDCProvider(t *testing.T, clientID string) *standInOIDCProvider 
 	require.NoError(t, err)
 
 	p := &standInOIDCProvider{
-		clientID: clientID,
-		key:      key,
-		codes:    make(map[string]string),
-		claims:   make(map[string]interface{}),
-		omitted:  make(map[string]bool),
+		clientID:     clientID,
+		key:          key,
+		codes:        make(map[string]standInCode),
+		claims:       make(map[string]interface{}),
+		omitted:      make(map[string]bool),
+		nextSID:      "hosted-browser-a",
+		nowFunc:      time.Now,
+		blocked:      make(map[string]bool),
+		delivery:     true,
+		activeTokens: make(map[string]bool),
+		tokenSID:     make(map[string]string),
+		tokenSubject: make(map[string]string),
+		refreshSID:   make(map[string]string),
+		idTokenSID:   make(map[string]string),
 	}
 	p.server = httptest.NewServer(http.HandlerFunc(p.handle))
 	p.issuer = p.server.URL
@@ -76,6 +109,62 @@ func (p *standInOIDCProvider) setClaims(claims map[string]interface{}, omitted .
 	}
 }
 
+func (p *standInOIDCProvider) setNextSID(sid string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.nextSID = sid
+}
+
+func (p *standInOIDCProvider) setDelivery(enabled bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.delivery = enabled
+}
+
+func (p *standInOIDCProvider) setIntrospectionDown(down bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.down = down
+}
+
+func (p *standInOIDCProvider) setBlocked(subject string, blocked bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.blocked[subject] = blocked
+}
+
+func (p *standInOIDCProvider) setBackchannel(fn func(string)) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.backchannel = fn
+}
+
+func (p *standInOIDCProvider) now() time.Time {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.nowFunc()
+}
+
+func (p *standInOIDCProvider) stats() (introspection, delivered, dropped int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.introspectionCalls, p.deliveredLogout, p.droppedDeliveries
+}
+
+func (p *standInOIDCProvider) defaultClaims() map[string]interface{} {
+	return map[string]interface{}{
+		"iss":            p.issuer,
+		"sub":            "hosted-user-1",
+		"aud":            p.clientID,
+		"iat":            time.Now().Unix(),
+		"exp":            time.Now().Add(24 * time.Hour).Unix(),
+		"email":          "hosted@example.test",
+		"email_verified": true,
+		"realm_roles":    []string{"registration_complete"},
+		"name":           "Hosted Test User",
+	}
+}
+
 func (p *standInOIDCProvider) handle(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
 	case "/.well-known/openid-configuration":
@@ -84,6 +173,8 @@ func (p *standInOIDCProvider) handle(w http.ResponseWriter, r *http.Request) {
 			"authorization_endpoint":                p.issuer + "/authorize",
 			"token_endpoint":                        p.issuer + "/token",
 			"jwks_uri":                              p.issuer + "/jwks",
+			"introspection_endpoint":                p.issuer + "/introspect",
+			"end_session_endpoint":                  p.issuer + "/end_session",
 			"response_types_supported":              []string{"code"},
 			"subject_types_supported":               []string{"public"},
 			"id_token_signing_alg_values_supported": []string{"RS256"},
@@ -107,9 +198,17 @@ func (p *standInOIDCProvider) handle(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "missing redirect_uri", http.StatusBadRequest)
 			return
 		}
-		code := uuid.NewString()
 		p.mu.Lock()
-		p.codes[code] = query.Get("nonce")
+		claims := p.defaultClaims()
+		for key, value := range p.claims {
+			claims[key] = value
+		}
+		for key := range p.omitted {
+			delete(claims, key)
+		}
+		subject, _ := claims["sub"].(string)
+		sid := p.nextSID
+		blocked := p.blocked[subject]
 		p.mu.Unlock()
 
 		u, err := url.Parse(redirectURI)
@@ -118,58 +217,189 @@ func (p *standInOIDCProvider) handle(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		q := u.Query()
-		q.Set("code", code)
+		if blocked {
+			q.Set("error", "access_denied")
+			q.Set("error_description", "identity is blocked")
+		} else {
+			code := uuid.NewString()
+			p.mu.Lock()
+			p.codes[code] = standInCode{nonce: query.Get("nonce"), sid: sid, subject: subject}
+			p.mu.Unlock()
+			q.Set("code", code)
+		}
 		q.Set("state", query.Get("state"))
 		u.RawQuery = q.Encode()
 		http.Redirect(w, r, u.String(), http.StatusFound)
 	case "/token":
 		_ = r.ParseForm()
+		if r.Form.Get("grant_type") == "refresh_token" {
+			p.mu.Lock()
+			sid, ok := p.refreshSID[r.Form.Get("refresh_token")]
+			subject := p.tokenSubject[r.Form.Get("refresh_token")]
+			blocked := p.blocked[subject]
+			p.mu.Unlock()
+			if !ok || blocked {
+				writeJSON(w, map[string]interface{}{"error": "invalid_grant"})
+				return
+			}
+			p.issueTokens(w, sid, subject, "")
+			return
+		}
 		code := r.Form.Get("code")
 		p.mu.Lock()
-		nonce, ok := p.codes[code]
-		claims := make(map[string]interface{})
-		for key, value := range p.claims {
-			claims[key] = value
-		}
-		omitted := make(map[string]bool, len(p.omitted))
-		for key, value := range p.omitted {
-			omitted[key] = value
+		info, ok := p.codes[code]
+		blocked := p.blocked[info.subject]
+		if ok {
+			delete(p.codes, code)
 		}
 		p.mu.Unlock()
-		if !ok {
+		if !ok || blocked {
 			writeJSON(w, map[string]interface{}{"error": "invalid_grant"})
 			return
 		}
-
-		tokenClaims := map[string]interface{}{
-			"iss":            p.issuer,
-			"sub":            "hosted-user-1",
-			"aud":            p.clientID,
-			"iat":            time.Now().Unix(),
-			"exp":            time.Now().Add(5 * time.Minute).Unix(),
-			"nonce":          nonce,
-			"sid":            "hosted-browser-a",
-			hostedEmailClaim: "hosted@example.test",
-			"email_verified": true,
-			"realm_roles":    []string{"registration_complete"},
-			"name":           "Hosted Test User",
+		p.issueTokens(w, info.sid, info.subject, info.nonce)
+	case "/introspect":
+		_ = r.ParseForm()
+		p.mu.Lock()
+		p.introspectionCalls++
+		down := p.down
+		active := p.activeTokens[r.Form.Get("token")]
+		p.mu.Unlock()
+		if down {
+			http.Error(w, "introspection unavailable", http.StatusServiceUnavailable)
+			return
 		}
-		for key, value := range claims {
-			tokenClaims[key] = value
+		writeJSON(w, map[string]interface{}{"active": active, "iss": p.issuer, "aud": p.clientID})
+	case "/end_session":
+		query := r.URL.Query()
+		p.mu.Lock()
+		p.endSessionRequests++
+		sid := query.Get("logout_hint")
+		if hint := query.Get("id_token_hint"); hint != "" {
+			if mapped, ok := p.idTokenSID[hint]; ok {
+				sid = mapped
+			}
 		}
-		for key := range omitted {
-			delete(tokenClaims, key)
+		p.revokeSIDLocked(sid)
+		delivery := p.delivery
+		backchannel := p.backchannel
+		p.mu.Unlock()
+		if delivery && backchannel != nil {
+			p.deliverLogout(backchannel, map[string]interface{}{
+				"iss":    p.issuer,
+				"aud":    p.clientID,
+				"iat":    p.clock().Unix(),
+				"exp":    p.clock().Add(5 * time.Minute).Unix(),
+				"jti":    uuid.NewString(),
+				"sid":    sid,
+				"events": map[string]interface{}{"http://schemas.openid.net/event/backchannel-logout": map[string]interface{}{}},
+			})
+		} else if !delivery {
+			p.mu.Lock()
+			p.droppedDeliveries++
+			p.mu.Unlock()
 		}
-
-		writeJSON(w, map[string]interface{}{
-			"access_token": "hosted-test-access-token",
-			"token_type":   "Bearer",
-			"expires_in":   300,
-			"id_token":     p.signIDToken(tokenClaims),
-		})
+		target := query.Get("post_logout_redirect_uri")
+		if target == "" {
+			target = "/"
+		}
+		http.Redirect(w, r, target, http.StatusFound)
 	default:
 		http.NotFound(w, r)
 	}
+}
+
+func (p *standInOIDCProvider) issueTokens(w http.ResponseWriter, sid, subject, nonce string) {
+	access := "access-" + uuid.NewString()
+	refresh := "refresh-" + uuid.NewString()
+	p.mu.Lock()
+	p.activeTokens[access] = true
+	p.tokenSID[access] = sid
+	p.tokenSubject[access] = subject
+	p.tokenSubject[refresh] = subject
+	p.refreshSID[refresh] = sid
+	claims := p.defaultClaims()
+	for key, value := range p.claims {
+		claims[key] = value
+	}
+	for key := range p.omitted {
+		delete(claims, key)
+	}
+	if !p.omitted["sid"] {
+		claims["sid"] = sid
+	}
+	claims["sub"] = subject
+	if nonce != "" {
+		claims["nonce"] = nonce
+	}
+	idToken := p.signIDToken(claims)
+	p.idTokenSID[idToken] = sid
+	p.mu.Unlock()
+
+	writeJSON(w, map[string]interface{}{
+		"access_token":  access,
+		"refresh_token": refresh,
+		"token_type":    "Bearer",
+		"expires_in":    3600,
+		"id_token":      idToken,
+	})
+}
+
+func (p *standInOIDCProvider) clock() time.Time {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.nowFunc()
+}
+
+func (p *standInOIDCProvider) revokeSIDLocked(sid string) {
+	for token, bound := range p.tokenSID {
+		if bound == sid {
+			p.activeTokens[token] = false
+		}
+	}
+}
+
+func (p *standInOIDCProvider) revokeSubject(subject string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for token, bound := range p.tokenSubject {
+		if bound == subject {
+			p.activeTokens[token] = false
+		}
+	}
+}
+
+func (p *standInOIDCProvider) deliverLogout(backchannel func(string), claims map[string]interface{}) {
+	raw := p.signIDToken(claims)
+	p.mu.Lock()
+	p.deliveredLogout++
+	delivery := p.delivery
+	if !delivery {
+		p.droppedDeliveries++
+	}
+	p.mu.Unlock()
+	if delivery && backchannel != nil {
+		backchannel(raw)
+	}
+}
+
+func (p *standInOIDCProvider) logoutToken(claims map[string]interface{}) string {
+	base := map[string]interface{}{
+		"iss":    p.issuer,
+		"aud":    p.clientID,
+		"iat":    p.clock().Unix(),
+		"exp":    p.clock().Add(5 * time.Minute).Unix(),
+		"jti":    uuid.NewString(),
+		"events": map[string]interface{}{"http://schemas.openid.net/event/backchannel-logout": map[string]interface{}{}},
+	}
+	for key, value := range claims {
+		if value == nil {
+			delete(base, key)
+			continue
+		}
+		base[key] = value
+	}
+	return p.signIDToken(base)
 }
 
 func (p *standInOIDCProvider) signIDToken(claims map[string]interface{}) string {
@@ -220,12 +450,21 @@ func newHostedOIDCTestApp(t *testing.T) *hostedOIDCTestApp {
 		ClientSecret:   "hosted-test-secret",
 		Scope:          "openid email",
 		StateExpiry:    10 * time.Minute,
+		SessionLease:   300 * time.Second,
 		RequestTimeout: 5 * time.Second,
 	}
 
 	router := chi.NewRouter()
 	a.mountRoutes(router, errchain.New(mid.Errors(zerolog.New(zerolog.NewTestWriter(t)))), a.repos)
-	return &hostedOIDCTestApp{app: a, router: router, provider: provider}
+	h := &hostedOIDCTestApp{app: a, router: router, provider: provider}
+	provider.setBackchannel(func(raw string) {
+		form := url.Values{"logout_token": {raw}}
+		request := httptest.NewRequest(http.MethodPost, hostedTestOrigin+"/api/v1/users/login/oidc/backchannel-logout", strings.NewReader(form.Encode()))
+		request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		response := h.serve(request)
+		require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	})
+	return h
 }
 
 func (h *hostedOIDCTestApp) serve(r *http.Request) *httptest.ResponseRecorder {

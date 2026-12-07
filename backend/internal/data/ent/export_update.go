@@ -160,6 +160,26 @@ func (_u *ExportUpdate) ClearError() *ExportUpdate {
 	return _u
 }
 
+// SetSessionID sets the "session_id" field.
+func (_u *ExportUpdate) SetSessionID(v uuid.UUID) *ExportUpdate {
+	_u.mutation.SetSessionID(v)
+	return _u
+}
+
+// SetNillableSessionID sets the "session_id" field if the given value is not nil.
+func (_u *ExportUpdate) SetNillableSessionID(v *uuid.UUID) *ExportUpdate {
+	if v != nil {
+		_u.SetSessionID(*v)
+	}
+	return _u
+}
+
+// ClearSessionID clears the value of the "session_id" field.
+func (_u *ExportUpdate) ClearSessionID() *ExportUpdate {
+	_u.mutation.ClearSessionID()
+	return _u
+}
+
 // SetGroup sets the "group" edge to the Group entity.
 func (_u *ExportUpdate) SetGroup(v *Group) *ExportUpdate {
 	return _u.SetGroupID(v.ID)
@@ -279,6 +299,12 @@ func (_u *ExportUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if _u.mutation.ErrorCleared() {
 		_spec.ClearField(export.FieldError, field.TypeString)
+	}
+	if value, ok := _u.mutation.SessionID(); ok {
+		_spec.SetField(export.FieldSessionID, field.TypeUUID, value)
+	}
+	if _u.mutation.SessionIDCleared() {
+		_spec.ClearField(export.FieldSessionID, field.TypeUUID)
 	}
 	if _u.mutation.GroupCleared() {
 		edge := &sqlgraph.EdgeSpec{
@@ -459,6 +485,26 @@ func (_u *ExportUpdateOne) ClearError() *ExportUpdateOne {
 	return _u
 }
 
+// SetSessionID sets the "session_id" field.
+func (_u *ExportUpdateOne) SetSessionID(v uuid.UUID) *ExportUpdateOne {
+	_u.mutation.SetSessionID(v)
+	return _u
+}
+
+// SetNillableSessionID sets the "session_id" field if the given value is not nil.
+func (_u *ExportUpdateOne) SetNillableSessionID(v *uuid.UUID) *ExportUpdateOne {
+	if v != nil {
+		_u.SetSessionID(*v)
+	}
+	return _u
+}
+
+// ClearSessionID clears the value of the "session_id" field.
+func (_u *ExportUpdateOne) ClearSessionID() *ExportUpdateOne {
+	_u.mutation.ClearSessionID()
+	return _u
+}
+
 // SetGroup sets the "group" edge to the Group entity.
 func (_u *ExportUpdateOne) SetGroup(v *Group) *ExportUpdateOne {
 	return _u.SetGroupID(v.ID)
@@ -608,6 +654,12 @@ func (_u *ExportUpdateOne) sqlSave(ctx context.Context) (_node *Export, err erro
 	}
 	if _u.mutation.ErrorCleared() {
 		_spec.ClearField(export.FieldError, field.TypeString)
+	}
+	if value, ok := _u.mutation.SessionID(); ok {
+		_spec.SetField(export.FieldSessionID, field.TypeUUID, value)
+	}
+	if _u.mutation.SessionIDCleared() {
+		_spec.ClearField(export.FieldSessionID, field.TypeUUID)
 	}
 	if _u.mutation.GroupCleared() {
 		edge := &sqlgraph.EdgeSpec{

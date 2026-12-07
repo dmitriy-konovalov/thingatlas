@@ -17,6 +17,8 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/export"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/group"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/groupinvitationtoken"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/hostedlogoutreceipt"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/hostedsession"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/maintenanceentry"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/notifier"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/passwordresettokens"
@@ -606,6 +608,150 @@ func init() {
 	groupinvitationtokenDescID := groupinvitationtokenMixinFields0[0].Descriptor()
 	// groupinvitationtoken.DefaultID holds the default value on creation for the id field.
 	groupinvitationtoken.DefaultID = groupinvitationtokenDescID.Default.(func() uuid.UUID)
+	hostedlogoutreceiptMixin := schema.HostedLogoutReceipt{}.Mixin()
+	hostedlogoutreceiptMixinFields0 := hostedlogoutreceiptMixin[0].Fields()
+	_ = hostedlogoutreceiptMixinFields0
+	hostedlogoutreceiptFields := schema.HostedLogoutReceipt{}.Fields()
+	_ = hostedlogoutreceiptFields
+	// hostedlogoutreceiptDescCreatedAt is the schema descriptor for created_at field.
+	hostedlogoutreceiptDescCreatedAt := hostedlogoutreceiptMixinFields0[1].Descriptor()
+	// hostedlogoutreceipt.DefaultCreatedAt holds the default value on creation for the created_at field.
+	hostedlogoutreceipt.DefaultCreatedAt = hostedlogoutreceiptDescCreatedAt.Default.(func() time.Time)
+	// hostedlogoutreceiptDescUpdatedAt is the schema descriptor for updated_at field.
+	hostedlogoutreceiptDescUpdatedAt := hostedlogoutreceiptMixinFields0[2].Descriptor()
+	// hostedlogoutreceipt.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	hostedlogoutreceipt.DefaultUpdatedAt = hostedlogoutreceiptDescUpdatedAt.Default.(func() time.Time)
+	// hostedlogoutreceipt.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	hostedlogoutreceipt.UpdateDefaultUpdatedAt = hostedlogoutreceiptDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// hostedlogoutreceiptDescIssuer is the schema descriptor for issuer field.
+	hostedlogoutreceiptDescIssuer := hostedlogoutreceiptFields[0].Descriptor()
+	// hostedlogoutreceipt.IssuerValidator is a validator for the "issuer" field. It is called by the builders before save.
+	hostedlogoutreceipt.IssuerValidator = func() func(string) error {
+		validators := hostedlogoutreceiptDescIssuer.Validators
+		fns := [...]func(string) error{
+			validators[0].(func(string) error),
+			validators[1].(func(string) error),
+		}
+		return func(issuer string) error {
+			for _, fn := range fns {
+				if err := fn(issuer); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+	}()
+	// hostedlogoutreceiptDescJti is the schema descriptor for jti field.
+	hostedlogoutreceiptDescJti := hostedlogoutreceiptFields[1].Descriptor()
+	// hostedlogoutreceipt.JtiValidator is a validator for the "jti" field. It is called by the builders before save.
+	hostedlogoutreceipt.JtiValidator = func() func(string) error {
+		validators := hostedlogoutreceiptDescJti.Validators
+		fns := [...]func(string) error{
+			validators[0].(func(string) error),
+			validators[1].(func(string) error),
+		}
+		return func(jti string) error {
+			for _, fn := range fns {
+				if err := fn(jti); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+	}()
+	// hostedlogoutreceiptDescID is the schema descriptor for id field.
+	hostedlogoutreceiptDescID := hostedlogoutreceiptMixinFields0[0].Descriptor()
+	// hostedlogoutreceipt.DefaultID holds the default value on creation for the id field.
+	hostedlogoutreceipt.DefaultID = hostedlogoutreceiptDescID.Default.(func() uuid.UUID)
+	hostedsessionMixin := schema.HostedSession{}.Mixin()
+	hostedsessionMixinFields0 := hostedsessionMixin[0].Fields()
+	_ = hostedsessionMixinFields0
+	hostedsessionFields := schema.HostedSession{}.Fields()
+	_ = hostedsessionFields
+	// hostedsessionDescCreatedAt is the schema descriptor for created_at field.
+	hostedsessionDescCreatedAt := hostedsessionMixinFields0[1].Descriptor()
+	// hostedsession.DefaultCreatedAt holds the default value on creation for the created_at field.
+	hostedsession.DefaultCreatedAt = hostedsessionDescCreatedAt.Default.(func() time.Time)
+	// hostedsessionDescUpdatedAt is the schema descriptor for updated_at field.
+	hostedsessionDescUpdatedAt := hostedsessionMixinFields0[2].Descriptor()
+	// hostedsession.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	hostedsession.DefaultUpdatedAt = hostedsessionDescUpdatedAt.Default.(func() time.Time)
+	// hostedsession.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	hostedsession.UpdateDefaultUpdatedAt = hostedsessionDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// hostedsessionDescIssuer is the schema descriptor for issuer field.
+	hostedsessionDescIssuer := hostedsessionFields[1].Descriptor()
+	// hostedsession.IssuerValidator is a validator for the "issuer" field. It is called by the builders before save.
+	hostedsession.IssuerValidator = func() func(string) error {
+		validators := hostedsessionDescIssuer.Validators
+		fns := [...]func(string) error{
+			validators[0].(func(string) error),
+			validators[1].(func(string) error),
+		}
+		return func(issuer string) error {
+			for _, fn := range fns {
+				if err := fn(issuer); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+	}()
+	// hostedsessionDescSubject is the schema descriptor for subject field.
+	hostedsessionDescSubject := hostedsessionFields[2].Descriptor()
+	// hostedsession.SubjectValidator is a validator for the "subject" field. It is called by the builders before save.
+	hostedsession.SubjectValidator = func() func(string) error {
+		validators := hostedsessionDescSubject.Validators
+		fns := [...]func(string) error{
+			validators[0].(func(string) error),
+			validators[1].(func(string) error),
+		}
+		return func(subject string) error {
+			for _, fn := range fns {
+				if err := fn(subject); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+	}()
+	// hostedsessionDescSid is the schema descriptor for sid field.
+	hostedsessionDescSid := hostedsessionFields[3].Descriptor()
+	// hostedsession.SidValidator is a validator for the "sid" field. It is called by the builders before save.
+	hostedsession.SidValidator = func() func(string) error {
+		validators := hostedsessionDescSid.Validators
+		fns := [...]func(string) error{
+			validators[0].(func(string) error),
+			validators[1].(func(string) error),
+		}
+		return func(sid string) error {
+			for _, fn := range fns {
+				if err := fn(sid); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+	}()
+	// hostedsessionDescAccessToken is the schema descriptor for access_token field.
+	hostedsessionDescAccessToken := hostedsessionFields[4].Descriptor()
+	// hostedsession.AccessTokenValidator is a validator for the "access_token" field. It is called by the builders before save.
+	hostedsession.AccessTokenValidator = hostedsessionDescAccessToken.Validators[0].(func(string) error)
+	// hostedsessionDescIDToken is the schema descriptor for id_token field.
+	hostedsessionDescIDToken := hostedsessionFields[5].Descriptor()
+	// hostedsession.IDTokenValidator is a validator for the "id_token" field. It is called by the builders before save.
+	hostedsession.IDTokenValidator = hostedsessionDescIDToken.Validators[0].(func(string) error)
+	// hostedsessionDescRefreshToken is the schema descriptor for refresh_token field.
+	hostedsessionDescRefreshToken := hostedsessionFields[6].Descriptor()
+	// hostedsession.RefreshTokenValidator is a validator for the "refresh_token" field. It is called by the builders before save.
+	hostedsession.RefreshTokenValidator = hostedsessionDescRefreshToken.Validators[0].(func(string) error)
+	// hostedsessionDescRevokedReason is the schema descriptor for revoked_reason field.
+	hostedsessionDescRevokedReason := hostedsessionFields[11].Descriptor()
+	// hostedsession.RevokedReasonValidator is a validator for the "revoked_reason" field. It is called by the builders before save.
+	hostedsession.RevokedReasonValidator = hostedsessionDescRevokedReason.Validators[0].(func(string) error)
+	// hostedsessionDescID is the schema descriptor for id field.
+	hostedsessionDescID := hostedsessionMixinFields0[0].Descriptor()
+	// hostedsession.DefaultID holds the default value on creation for the id field.
+	hostedsession.DefaultID = hostedsessionDescID.Default.(func() uuid.UUID)
 	maintenanceentryMixin := schema.MaintenanceEntry{}.Mixin()
 	maintenanceentryMixinFields0 := maintenanceentryMixin[0].Fields()
 	_ = maintenanceentryMixinFields0
