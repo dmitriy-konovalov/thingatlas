@@ -173,11 +173,37 @@ func TestValidateCloudRequiresIndependentRevocationJournal(t *testing.T) {
 	require.ErrorContains(t, c.ValidateCloud(), "must not share")
 }
 
+func TestValidateCloudRequiresInstanceIDAndSeparateCommercialCredential(t *testing.T) {
+	c := cloudConfigForValidation()
+	require.NoError(t, c.ValidateCloud())
+
+	c.Cloud.InstanceID = ""
+	require.ErrorContains(t, c.ValidateCloud(), "instance_id must be set")
+
+	c = cloudConfigForValidation()
+	c.Cloud.InstanceID = "C303D421-421B-4C4A-964A-586FFB0DDB9A"
+	require.ErrorContains(t, c.ValidateCloud(), "lowercase canonical UUID")
+
+	c = cloudConfigForValidation()
+	c.Cloud.CommercialToken = ""
+	require.ErrorContains(t, c.ValidateCloud(), "commercial_token must be set")
+
+	c = cloudConfigForValidation()
+	c.Cloud.CommercialToken = c.Cloud.ServiceToken
+	require.ErrorContains(t, c.ValidateCloud(), "must be different from cloud.service_token")
+
+	c = cloudConfigForValidation()
+	c.Cloud.CommercialToken = "short"
+	require.ErrorContains(t, c.ValidateCloud(), "at least 32 characters")
+}
+
 func cloudConfigForValidation() *Config {
 	return &Config{
 		Cloud: CloudConfig{
 			Enabled:                    true,
+			InstanceID:                 "c303d421-421b-4c4a-964a-586ffb0ddb9a",
 			ServiceToken:               "cloud-test-operator-token-0123456789abcdef",
+			CommercialToken:            "cloud-test-commercial-token-0123456789abcdef",
 			CorrespondingSourceURL:     "https://source.example.test/thingatlas/tree/{commit}",
 			RevocationJournalURL:       "postgresql://journal.example.test/revocations",
 			RevocationWriterGeneration: 1,

@@ -4,7 +4,7 @@ This is the integration contract for the hosted cabinet and ThingAtlas as
 separate OpenID Connect (OIDC) clients, and for the hosted OpenID Provider (OP).
 It specifies interoperable behavior for registration, sign-in, session
 termination, and addressed invitations. It does not describe the local sign-in
-flow in the [current hosted pilot](hosted-pilot.md).
+flow in the [hosted deployment](hosted-pilot.md).
 
 Self-hosted ThingAtlas can build, start, and run without the hosted cabinet or
 its OP. Its local accounts and optional administrator-configured OIDC are

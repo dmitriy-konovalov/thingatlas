@@ -6,9 +6,11 @@ REPO_ROOT="$(cd "$STAND_DIR/../.." && pwd)"
 
 export STAND_DIR REPO_ROOT
 
-# Operator token shared by the service API and the acceptance scenario.
-export HBOX_CLOUD_SERVICE_TOKEN="${HBOX_CLOUD_SERVICE_TOKEN:-local-pilot-service-token-0123456789abcdef0123456789}"
-export HOSTED_PILOT_SERVICE_TOKEN="$HBOX_CLOUD_SERVICE_TOKEN"
+# Lifecycle and commercial credentials are separate. The service token drives
+# closure; the commercial token can only deliver snapshots to this instance.
+export HBOX_CLOUD_INSTANCE_ID="${HBOX_CLOUD_INSTANCE_ID:-c303d421-421b-4c4a-964a-586ffb0ddb9a}"
+export HBOX_CLOUD_SERVICE_TOKEN="${HBOX_CLOUD_SERVICE_TOKEN:-local-service-token-0123456789abcdef0123456789}"
+export HBOX_CLOUD_COMMERCIAL_TOKEN="${HBOX_CLOUD_COMMERCIAL_TOKEN:-local-commercial-token-0123456789abcdef0123456789}"
 
 # Every application start must claim a strictly greater writer generation in
 # the revocation journal. The stand records the last issued value under
@@ -19,13 +21,6 @@ export HBOX_CLOUD_REVOCATION_GENERATION_FILE="${HBOX_CLOUD_REVOCATION_GENERATION
 export E2E_BASE_URL="${E2E_BASE_URL:-https://localhost:8543}"
 export HOSTED_PILOT_MAILPIT_URL="${HOSTED_PILOT_MAILPIT_URL:-http://localhost:8125}"
 
-# Owner used by the browser scenario.
-export HOSTED_PILOT_OWNER_EMAIL="${HOSTED_PILOT_OWNER_EMAIL:-owner@example.test}"
-export HOSTED_PILOT_OWNER_NAME="${HOSTED_PILOT_OWNER_NAME:-Pilot Owner}"
-# Must pass the registration form's strength check. The frontend rejects
-# passwords containing flagged words such as "password", even if long enough.
-export HOSTED_PILOT_OWNER_PASSWORD="${HOSTED_PILOT_OWNER_PASSWORD:-Pilot-Owner-2026!}"
-export HOSTED_PILOT_OPERATION_ID="${HOSTED_PILOT_OPERATION_ID:-acceptance-household}"
 
 # Image built from this repository. Rebuild with:
 #   docker build --build-arg COMMIT="$(git rev-parse HEAD)" \

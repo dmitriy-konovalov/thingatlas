@@ -29,21 +29,16 @@ func (Group) Fields() []ent.Field {
 			NotEmpty(),
 		field.String("currency").
 			Default("usd"),
-		field.String("provision_operation").Optional().Nillable().Unique().StructTag(`json:"-"`),
-		field.String("provision_fingerprint").Optional().Sensitive(),
-		field.String("owner_invitation_email").Optional().Sensitive(),
-		field.String("owner_invitation_token").Optional().Sensitive(),
-		field.String("owner_invitation_hash").Optional().Sensitive().Unique(),
-		field.Time("owner_invitation_expires_at").Optional().Nillable().StructTag(`json:"-"`),
-		field.Time("owner_confirmed_at").Optional().Nillable().StructTag(`json:"-"`),
-		field.Int64("subscription_revision").Default(0).StructTag(`json:"-"`),
-		field.Bool("subscription_active").Default(false).StructTag(`json:"-"`),
+		// hosted marks a collection that belongs to the managed hosted
+		// deployment. Self-hosted collections keep their autonomous behavior
+		// and never consult commercial snapshots.
+		field.Bool("hosted").Default(false).StructTag(`json:"-"`),
 		// attachment_bytes is the sum of the collection's distinct attachment
-		// blob sizes. The hosted pilot uses it to enforce a technical storage
-		// ceiling; self-hosted collections keep accounting but no limit.
+		// blob sizes. The hosted deployment uses it to enforce a technical
+		// storage ceiling; self-hosted collections keep accounting but no limit.
 		field.Int64("attachment_bytes").Default(0).StructTag(`json:"-"`),
-		// Closure is separate from subscription activity. The operator starts
-		// it explicitly, the owner keeps an export window, and cancellation
+		// Closure is separate from commercial rights. The operator starts it
+		// explicitly, the owner keeps an export window, and cancellation
 		// clears the active closure before deletion begins.
 		field.Time("closure_requested_at").Optional().Nillable().StructTag(`json:"-"`),
 		field.Time("closure_notified_at").Optional().Nillable().StructTag(`json:"-"`),

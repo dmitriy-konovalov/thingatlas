@@ -22,15 +22,6 @@
   import PasswordScore from "~/components/global/PasswordScore.vue";
   import { PASSWORD_MIN_LENGTH, PASSWORD_RULES } from "~/lib/passwords";
   import { useAppStatus } from "~/composables/use-app-status";
-  import {
-    clearOwnerInvitationHash,
-    clearStoredOwnerInvitationToken,
-    getStoredOwnerInvitationToken,
-    isOwnerInvitationToken,
-    ownerInvitationHomePath,
-    readOwnerInvitationTokenFromHash,
-    storeOwnerInvitationToken,
-  } from "~/lib/owner-invitation";
 
   const { t } = useI18n();
 
@@ -45,14 +36,7 @@
         const ctx = useAuthContext();
         const route = useRoute();
         if (ctx.isAuthorized()) {
-          // The owner token must stay in the hash/JS only. Preserve it while
-          // moving an already signed-in user to the authenticated layout.
-          const rawHash = route.hash || (typeof window === "undefined" ? "" : window.location.hash);
-          const ownerHash = rawHash.startsWith("#owner-invitation=") ? rawHash.slice("#owner-invitation=".length) : "";
-          if (ownerHash) {
-            return { path: "/home", hash: `#owner-invitation=${ownerHash}` };
-          }
-          // Member invitations keep their existing query-string flow.
+          // Member invitations keep their query-string flow.
           if (route.query.token) {
             return `/home?token=${encodeURIComponent(route.query.token as string)}`;
           }
@@ -115,8 +99,6 @@
   const remember = ref(false);
 
   const isCloud = computed(() => status.value?.cloud === true);
-  const ownerToken = ref("");
-  const isOwnerInvitation = computed(() => isOwnerInvitationToken(ownerToken.value));
 
   const groupToken = computed<string>({
     get() {
@@ -137,10 +119,6 @@
     },
   });
 
-  // Owner tokens come from the URL fragment and are mirrored in sessionStorage.
-  // Member invitation tokens keep the existing ?token= flow.
-  const registrationToken = computed(() => ownerToken.value || groupToken.value);
-
   async function registerUser() {
     loading.value = true;
 
@@ -156,23 +134,10 @@
       name: username.value,
       email: email.value,
       password: password.value,
-      token: registrationToken.value,
+      token: groupToken.value,
     });
 
     if (error) {
-      if (isOwnerInvitation.value && httpStatus === 409) {
-        // The address already has an account. Keep the one-time token in JS
-        // only, switch to sign-in, and hand it to /home after a successful login.
-        toast.error(t("index.toast.owner_account_exists"), {
-          classes: {
-            title: "login-error",
-          },
-        });
-        registerForm.value = false;
-        loading.value = false;
-        return;
-      }
-
       if (httpStatus === 409 && groupToken.value !== "") {
         // A member invitation is not bound to an email address, so an existing
         // account is sent to sign in and accept the same invitation there.
@@ -186,25 +151,16 @@
         return;
       }
 
-      toast.error(
-        t(isOwnerInvitation.value ? "index.toast.owner_invitation_failed" : "index.toast.problem_registering"),
-        {
-          classes: {
-            title: "login-error",
-          },
-        }
-      );
+      toast.error(t("index.toast.problem_registering"), {
+        classes: {
+          title: "login-error",
+        },
+      });
       loading.value = false;
       return;
     }
 
-    if (isOwnerInvitation.value) {
-      // Registration consumed the owner invitation. It must not be replayed
-      // during the subsequent sign-in.
-      ownerToken.value = "";
-      clearStoredOwnerInvitationToken();
-      clearOwnerInvitationHash();
-    } else if (groupToken.value) {
+    if (groupToken.value) {
       // Registration consumed the member invitation too. Remove it from the
       // URL so signing in does not replay a used token.
       const { token: _consumed, ...cleanQuery } = route.query;
@@ -218,26 +174,7 @@
   }
 
   onMounted(() => {
-    const rawHash = typeof window === "undefined" ? "" : window.location.hash;
-    const hashOwnerToken = readOwnerInvitationTokenFromHash(rawHash);
-    if (hashOwnerToken) {
-      ownerToken.value = hashOwnerToken;
-      storeOwnerInvitationToken(hashOwnerToken);
-      clearOwnerInvitationHash();
-      registerForm.value = true;
-    } else if (rawHash.startsWith("#owner-invitation=")) {
-      // Never leave even a malformed token in the address bar.
-      clearOwnerInvitationHash();
-      toast.error(t("collection.owner_invitation.invalid"));
-    } else {
-      const storedOwnerToken = getStoredOwnerInvitationToken();
-      if (storedOwnerToken) {
-        ownerToken.value = storedOwnerToken;
-        registerForm.value = true;
-      }
-    }
-
-    if (registrationToken.value !== "") {
+    if (groupToken.value !== "") {
       registerForm.value = true;
     }
 
@@ -290,11 +227,7 @@
 
     toast.success(t("index.toast.login_success"));
 
-    const tokenToConfirm = ownerToken.value || getStoredOwnerInvitationToken();
-    if (tokenToConfirm) {
-      // The fragment is not sent to the server, proxies, or referrers.
-      await navigateTo(ownerInvitationHomePath(tokenToConfirm));
-    } else if (groupToken.value) {
+    if (groupToken.value) {
       // Keep the member invitation after sign-in so the authenticated layout
       // opens the join dialog with the same token.
       await navigateTo({ path: "/home", query: { token: groupToken.value } });
@@ -425,14 +358,9 @@
                     :required="true"
                     data-testid="name-input"
                   />
-                  <div v-if="registrationToken !== ''" class="pb-1 pt-4 text-center">
-                    <p>{{ $t(isOwnerInvitation ? "index.confirming_owner_invitation" : "index.joining_group") }}</p>
-                    <button
-                      v-if="!isOwnerInvitation && !isCloud"
-                      type="button"
-                      class="text-xs underline"
-                      @click="groupToken = ''"
-                    >
+                  <div v-if="groupToken !== ''" class="pb-1 pt-4 text-center">
+                    <p>{{ $t("index.joining_group") }}</p>
+                    <button v-if="!isCloud" type="button" class="text-xs underline" @click="groupToken = ''">
                       {{ $t("index.dont_join_group") }}
                     </button>
                     <p class="mt-1 text-xs text-muted-foreground">

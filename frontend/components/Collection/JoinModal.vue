@@ -19,13 +19,7 @@
         </div>
       </div>
 
-      <Button
-        v-if="!isCloud"
-        type="button"
-        class="mt-2"
-        variant="outline"
-        @click="openDialog(DialogID.CreateCollection)"
-      >
+      <Button type="button" class="mt-2" variant="outline" @click="openDialog(DialogID.CreateCollection)">
         {{ $t("components.collection.join_modal.no_invite_code_create_one") }}
       </Button>
 
@@ -47,15 +41,8 @@
   import { Badge } from "~/components/ui/badge";
   import { useUserApi } from "~/composables/use-api";
   import { useCollections } from "~/composables/use-collections";
-  import { useAppStatus } from "~/composables/use-app-status";
-  import {
-    clearStoredOwnerInvitationToken,
-    isOwnerInvitationToken,
-    readOwnerInvitationTokenFromHash,
-  } from "~/lib/owner-invitation";
 
   const { t } = useI18n();
-  const { isCloud } = useAppStatus();
 
   const { activeDialog, closeDialog, openDialog, registerOpenDialogCallback } = useDialog();
 
@@ -105,49 +92,27 @@
     }
 
     const rawCode = form.inviteCode.trim();
-    const hashOwnerToken = rawCode.includes("#owner-invitation=")
-      ? readOwnerInvitationTokenFromHash(`#${rawCode.split("#owner-invitation=")[1] ?? ""}`)
-      : null;
 
     // remove everything before the first '?' character
-    const code = hashOwnerToken
-      ? hashOwnerToken
-      : rawCode.includes("?")
-        ? rawCode.split("?")[1]?.replace("token=", "").trim()
-        : rawCode;
+    const code = rawCode.includes("?") ? rawCode.split("?")[1]?.replace("token=", "").trim() : rawCode;
 
-    const ownerCode = isOwnerInvitationToken(code);
-    if (!code || (!ownerCode && code.length !== 26)) {
+    if (!code || code.length !== 26) {
       toast.error(t("components.collection.join_modal.toast.please_enter_valid_join_code"));
       return;
     }
 
     loading.value = true;
 
-    const {
-      data,
-      error,
-      status: httpStatus,
-    } = ownerCode ? await api.group.acceptOwnerInvitation(code) : await api.group.acceptInvitation(code);
+    const { data, error } = await api.group.acceptInvitation(code);
 
     if (error) {
       loading.value = false;
-      if (ownerCode && (httpStatus === 403 || httpStatus === 400)) {
-        clearStoredOwnerInvitationToken();
-        toast.error(t("collection.owner_invitation.invalid"));
-      } else {
-        toast.error(t("components.collection.join_modal.toast.join_failed"));
-      }
+      toast.error(t("components.collection.join_modal.toast.join_failed"));
       return;
     }
 
     if (data) {
-      if (ownerCode) {
-        clearStoredOwnerInvitationToken();
-        toast.success(t("collection.owner_invitation.accepted"));
-      } else {
-        toast.success(t("components.collection.join_modal.toast.join_success"));
-      }
+      toast.success(t("components.collection.join_modal.toast.join_success"));
     }
 
     form.inviteCode = "";

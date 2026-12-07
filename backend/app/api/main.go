@@ -194,9 +194,17 @@ func run(cfg *config.Config) error {
 		return err
 	}
 	app.repos = repo.New(c, app.bus, cfg.Storage, cfg.Database.PubSubConnString, cfg.Thumbnail, searchEngine)
-	// Hosted mode enforces the pilot's technical attachment ceiling. Self-host
-	// keeps unlimited storage and the same accounting for a future migration.
+	// Hosted mode enforces the technical attachment ceiling. Self-host keeps
+	// unlimited storage and the same accounting for a future migration.
 	app.repos.Attachments.SetSizeLimit(cfg.AttachmentSizeLimit())
+	if cfg.Cloud.Enabled {
+		// One database serves one logical instance. Keep only snapshots for the
+		// configured instance ID so a changed ID cannot leave old rights in force.
+		if _, err := app.repos.Commercial.PurgeOtherInstances(context.Background(), cfg.Cloud.InstanceID); err != nil {
+			log.Error().Err(err).Msg("failed to remove commercial snapshots for another instance")
+			return err
+		}
+	}
 
 	// Attachment-key escaping in fileblob only flattens paths on Windows
 	// (where os.PathSeparator is "\"), so the legacy-path rename is a Windows-

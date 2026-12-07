@@ -1,6 +1,6 @@
 import type { Group } from "./data-contracts";
 
-export type SubscriptionActivity = NonNullable<Group["subscriptionActivity"]>;
+export type CommercialStatus = NonNullable<Group["commercialStatus"]>;
 export type CollectionClosure = NonNullable<Group["closure"]>;
 export type CollectionClosureState = CollectionClosure["state"];
 

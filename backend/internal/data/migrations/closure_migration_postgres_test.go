@@ -60,5 +60,5 @@ func TestPostgresCollectionClosureMigration(t *testing.T) {
 	require.True(t, notified.Valid)
 	require.True(t, deadline.Valid)
 
-	require.NoError(t, goose.Down(db, "postgres"))
+	require.NoError(t, goose.DownTo(db, "postgres", beforeClosure))
 }

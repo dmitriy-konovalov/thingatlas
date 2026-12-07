@@ -32,6 +32,7 @@ const (
 	hostedTestOrigin   = "https://pilot.example.test"
 	hostedTestClientID = "thingatlas-hosted-test"
 	hostedTestKeyID    = "hosted-test-key"
+	hostedEmailClaim   = "email"
 )
 
 type standInOIDCProvider struct {
@@ -86,7 +87,7 @@ func (p *standInOIDCProvider) handle(w http.ResponseWriter, r *http.Request) {
 			"response_types_supported":              []string{"code"},
 			"subject_types_supported":               []string{"public"},
 			"id_token_signing_alg_values_supported": []string{"RS256"},
-			"scopes_supported":                      []string{"openid", "email"},
+			"scopes_supported":                      []string{"openid", hostedEmailClaim},
 		})
 	case "/jwks":
 		writeJSON(w, map[string]interface{}{
@@ -95,8 +96,8 @@ func (p *standInOIDCProvider) handle(w http.ResponseWriter, r *http.Request) {
 				"kid": hostedTestKeyID,
 				"use": "sig",
 				"alg": "RS256",
-				"n":   base64.RawURLEncoding.EncodeToString(p.key.PublicKey.N.Bytes()),
-				"e":   base64.RawURLEncoding.EncodeToString(big.NewInt(int64(p.key.PublicKey.E)).Bytes()),
+				"n":   base64.RawURLEncoding.EncodeToString(p.key.N.Bytes()),
+				"e":   base64.RawURLEncoding.EncodeToString(big.NewInt(int64(p.key.E)).Bytes()),
 			}},
 		})
 	case "/authorize":
@@ -148,7 +149,7 @@ func (p *standInOIDCProvider) handle(w http.ResponseWriter, r *http.Request) {
 			"exp":            time.Now().Add(5 * time.Minute).Unix(),
 			"nonce":          nonce,
 			"sid":            "hosted-browser-a",
-			"email":          "hosted@example.test",
+			hostedEmailClaim: "hosted@example.test",
 			"email_verified": true,
 			"realm_roles":    []string{"registration_complete"},
 			"name":           "Hosted Test User",
@@ -250,7 +251,7 @@ func (h *hostedOIDCTestApp) login(t *testing.T, claims map[string]interface{}, o
 	}}
 	authResponse, err := client.Get(authURL.String())
 	require.NoError(t, err)
-	defer authResponse.Body.Close()
+	defer func() { _ = authResponse.Body.Close() }()
 	require.Equal(t, http.StatusFound, authResponse.StatusCode)
 
 	callbackURL, err := url.Parse(authResponse.Header.Get("Location"))
@@ -360,7 +361,7 @@ func TestHostedIdentityLoginKeepsOneProfile(t *testing.T) {
 	secondProfile := h.self(t, authTokenFrom(second))
 	assert.Equal(t, firstProfile.Item.ID, secondProfile.Item.ID)
 
-	changed := h.login(t, map[string]interface{}{"email": "changed@example.test"})
+	changed := h.login(t, map[string]interface{}{hostedEmailClaim: "changed@example.test"})
 	require.Equal(t, http.StatusFound, changed.Code)
 	changedProfile := h.self(t, authTokenFrom(changed))
 	assert.Equal(t, firstProfile.Item.ID, changedProfile.Item.ID, "a verified email change keeps the local UUID")
@@ -404,7 +405,7 @@ func TestHostedIdentityLoginRejectsUnadmittedClaims(t *testing.T) {
 		},
 		{
 			name:    "missing email",
-			omitted: []string{"email"},
+			omitted: []string{hostedEmailClaim},
 		},
 		{
 			name:    "missing session identifier",
@@ -442,8 +443,8 @@ func TestHostedIdentityLoginDoesNotReuseProfileByEmail(t *testing.T) {
 	firstProfile := h.self(t, authTokenFrom(first))
 
 	response := h.login(t, map[string]interface{}{
-		"sub":   "different-hosted-identity",
-		"email": firstProfile.Item.Email,
+		"sub":            "different-hosted-identity",
+		hostedEmailClaim: firstProfile.Item.Email,
 	})
 	require.Equal(t, http.StatusFound, response.Code)
 	assert.Equal(t, "/?oidc_error=oidc_auth_failed", response.Header().Get("Location"))

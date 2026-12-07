@@ -53,12 +53,12 @@
             "closing_title": "Collection closing",
             "export": "Export data",
             "inactive": "Inactive",
-            "inactive_body": "Ordinary access is blocked while the collection subscription is inactive. The owner can still manage the collection or export its data.",
+            "inactive_body": "Ordinary access is blocked while the owner's commercial scope is inactive. The owner can still manage the collection or export its data.",
             "inactive_title": "Collection inactive",
             "label": "Status",
             "manage": "Manage collection",
             "unconfirmed": "Awaiting activation",
-            "unconfirmed_body": "The collection owner is confirmed. Ordinary access opens after the first subscription activity is confirmed.",
+            "unconfirmed_body": "Ordinary access opens after the owner's first commercial scope is confirmed.",
             "unconfirmed_title": "Collection awaiting activation"
         },
         "tabs": {

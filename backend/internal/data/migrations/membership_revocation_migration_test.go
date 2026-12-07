@@ -57,7 +57,7 @@ func TestSQLiteMembershipRevocationMigration(t *testing.T) {
 	require.True(t, incarnation.Valid)
 	require.Equal(t, want.String(), incarnation.String)
 
-	require.NoError(t, goose.Down(db, "sqlite3"))
+	require.NoError(t, goose.DownTo(db, "sqlite3", beforeMembershipRevocation))
 	var columns int
 	require.NoError(t, db.QueryRowContext(ctx, `
 		SELECT count(*) FROM pragma_table_info('user_groups') WHERE name = 'membership_id'`).Scan(&columns))

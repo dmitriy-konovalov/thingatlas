@@ -9,11 +9,11 @@
   import { useI18n } from "vue-i18n";
   import { Badge } from "@/components/ui/badge";
   import { blockedClosureState, closureStatusKeys } from "~/lib/collection-status";
-  import type { CollectionClosureState, SubscriptionActivity } from "~/lib/api/types/non-generated";
+  import type { CollectionClosureState, CommercialStatus } from "~/lib/api/types/non-generated";
 
   const props = withDefaults(
     defineProps<{
-      status?: SubscriptionActivity | null;
+      status?: CommercialStatus | null;
       closure?: CollectionClosureState | null;
       compact?: boolean;
     }>(),
@@ -22,7 +22,7 @@
 
   const { t } = useI18n();
 
-  const activityAppearance = {
+  const statusAppearance = {
     active: {
       label: "collection.status.active",
       badge: "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400",
@@ -38,7 +38,7 @@
       badge: "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-400",
       dot: "bg-amber-500",
     },
-  } satisfies Record<SubscriptionActivity, { label: string; badge: string; dot: string }>;
+  } satisfies Record<CommercialStatus, { label: string; badge: string; dot: string }>;
 
   const closureAppearance = {
     open: {
@@ -56,6 +56,6 @@
     if (closure) {
       return { label: closureStatusKeys[closure].label, ...closureAppearance[closure] };
     }
-    return props.status ? activityAppearance[props.status] : null;
+    return props.status ? statusAppearance[props.status] : null;
   });
 </script>

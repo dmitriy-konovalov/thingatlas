@@ -7,12 +7,18 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+
+	"github.com/google/uuid"
 )
 
 // CloudConfig turns on the managed hosted mode. It is off by default so a
 // normal self-hosted installation keeps every feature and needs no external
-// service. ServiceToken authenticates the operator-only service API; it is
-// separate from user credentials and from the API key pepper.
+// service. ServiceToken authenticates the operator-only lifecycle service API;
+// it is separate from user credentials and from the API key pepper.
+// CommercialToken authorizes only commercial snapshot delivery for this
+// instance and cannot prepare, close or delete collections or act as a user.
+// InstanceID is the stable lowercase UUID that names this logical instance in
+// the commercial contract and survives restarts and restores.
 //
 // CorrespondingSourceURL is a URL template for the free source offer required
 // by AGPLv3 section 13. It must contain {commit} so the published link
@@ -20,7 +26,9 @@ import (
 // {version} placeholder is replaced with the build version.
 type CloudConfig struct {
 	Enabled                    bool   `yaml:"enabled"                      conf:"default:false"`
+	InstanceID                 string `yaml:"instance_id"`
 	ServiceToken               string `yaml:"service_token"                conf:"mask"`
+	CommercialToken            string `yaml:"commercial_token"             conf:"mask"`
 	CorrespondingSourceURL     string `yaml:"corresponding_source_url"`
 	RevocationJournalURL       string `yaml:"revocation_journal_url"       conf:"mask"`
 	RevocationWriterGeneration int64  `yaml:"revocation_writer_generation"`
@@ -49,6 +57,9 @@ func (c CloudConfig) MarshalJSON() ([]byte, error) {
 	a := alias(c)
 	if a.ServiceToken != "" {
 		a.ServiceToken = redactedValue
+	}
+	if a.CommercialToken != "" {
+		a.CommercialToken = redactedValue
 	}
 	if a.RevocationJournalURL != "" {
 		a.RevocationJournalURL = redactedValue
@@ -133,7 +144,13 @@ func (c *Config) ValidateCloud() error {
 		return errors.New("cloud mode: mailer must be configured for invitations and account recovery")
 	}
 
+	if err := validateCloudInstanceID(c.Cloud.InstanceID); err != nil {
+		return err
+	}
 	if err := validateCloudServiceToken(c); err != nil {
+		return err
+	}
+	if err := validateCloudCommercialToken(c); err != nil {
 		return err
 	}
 	if err := validateCloudCorrespondingSource(c.Cloud.CorrespondingSourceURL); err != nil {
@@ -298,23 +315,46 @@ func validateCloudOrigin(options *Options) error {
 	return nil
 }
 
+func validateCloudInstanceID(id string) error {
+	if id == "" {
+		return errors.New("cloud mode: cloud.instance_id must be set")
+	}
+	parsed, err := uuid.Parse(id)
+	if err != nil || parsed == uuid.Nil || parsed.String() != id {
+		return errors.New("cloud mode: cloud.instance_id must be a lowercase canonical UUID")
+	}
+	return nil
+}
+
 func validateCloudServiceToken(c *Config) error {
-	token := c.Cloud.ServiceToken
+	return validateCloudToken("service_token", c.Cloud.ServiceToken, c.Auth.APIKeyPepper)
+}
+
+func validateCloudCommercialToken(c *Config) error {
+	if err := validateCloudToken("commercial_token", c.Cloud.CommercialToken, c.Auth.APIKeyPepper); err != nil {
+		return err
+	}
+	if c.Cloud.CommercialToken == c.Cloud.ServiceToken {
+		return errors.New("cloud mode: cloud.commercial_token must be different from cloud.service_token")
+	}
+	return nil
+}
+
+func validateCloudToken(name, token, apiKeyPepper string) error {
 	if token == "" {
-		return errors.New("cloud mode: cloud.service_token must be set")
+		return fmt.Errorf("cloud mode: cloud.%s must be set", name)
 	}
 	if len(token) < cloudServiceTokenMinLength {
-		return fmt.Errorf("cloud mode: cloud.service_token must be at least %d characters; generate one with `openssl rand -base64 48`", cloudServiceTokenMinLength)
+		return fmt.Errorf("cloud mode: cloud.%s must be at least %d characters; generate one with `openssl rand -base64 48`", name, cloudServiceTokenMinLength)
 	}
 	if strings.ContainsAny(token, " \t\r\n") {
-		return errors.New("cloud mode: cloud.service_token must not contain whitespace")
+		return fmt.Errorf("cloud mode: cloud.%s must not contain whitespace", name)
 	}
 	if strings.HasPrefix(strings.ToLower(token), apiKeyPrefix) {
-		return fmt.Errorf("cloud mode: cloud.service_token must not use the user API key prefix %q", apiKeyPrefix)
+		return fmt.Errorf("cloud mode: cloud.%s must not use the user API key prefix %q", name, apiKeyPrefix)
 	}
-	if token == c.Auth.APIKeyPepper {
-		return errors.New("cloud mode: cloud.service_token must be different from auth.api_key_pepper")
+	if token == apiKeyPepper {
+		return fmt.Errorf("cloud mode: cloud.%s must be different from auth.api_key_pepper", name)
 	}
-
 	return nil
 }

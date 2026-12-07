@@ -1477,6 +1477,7 @@ const docTemplate = `{
                         "Bearer": []
                     }
                 ],
+                "description": "Self-hosted instances create autonomously. A hosted owner must have a fresh commercial owned-collections scope and a free collection place.",
                 "produces": [
                     "application/json"
                 ],
@@ -1500,6 +1501,15 @@ const docTemplate = `{
                         "description": "Created",
                         "schema": {
                             "$ref": "#/definitions/repo.Group"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
                         }
                     }
                 }
@@ -1772,53 +1782,6 @@ const docTemplate = `{
                     },
                     "503": {
                         "description": "Revocation unconfirmed; retry with the same operation ID",
-                        "schema": {
-                            "type": "object",
-                            "additionalProperties": {
-                                "type": "string"
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        "/v1/groups/owner-invitations/accept": {
-            "post": {
-                "security": [
-                    {
-                        "Bearer": []
-                    }
-                ],
-                "consumes": [
-                    "application/json"
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "Group"
-                ],
-                "summary": "Confirm a hosted collection owner invitation",
-                "parameters": [
-                    {
-                        "description": "Owner invitation",
-                        "name": "payload",
-                        "in": "body",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/definitions/v1.HostedOwnerInvitationRequest"
-                        }
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/v1.GroupAcceptInvitationResponse"
-                        }
-                    },
-                    "403": {
-                        "description": "Forbidden",
                         "schema": {
                             "type": "object",
                             "additionalProperties": {
@@ -4979,6 +4942,19 @@ const docTemplate = `{
                 "ClosureCancelled"
             ]
         },
+        "repo.CommercialStatus": {
+            "type": "string",
+            "enum": [
+                "unconfirmed",
+                "active",
+                "inactive"
+            ],
+            "x-enum-varnames": [
+                "CommercialStatusUnconfirmed",
+                "CommercialStatusActive",
+                "CommercialStatusInactive"
+            ]
+        },
         "repo.DuplicateOptions": {
             "type": "object",
             "properties": {
@@ -5904,6 +5880,18 @@ const docTemplate = `{
                 "closure": {
                     "$ref": "#/definitions/repo.GroupClosure"
                 },
+                "commercialStatus": {
+                    "enum": [
+                        "unconfirmed",
+                        "active",
+                        "inactive"
+                    ],
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/repo.CommercialStatus"
+                        }
+                    ]
+                },
                 "createdAt": {
                     "type": "string"
                 },
@@ -5915,14 +5903,6 @@ const docTemplate = `{
                 },
                 "name": {
                     "type": "string"
-                },
-                "subscriptionActivity": {
-                    "type": "string",
-                    "enum": [
-                        "unconfirmed",
-                        "active",
-                        "inactive"
-                    ]
                 },
                 "updatedAt": {
                     "type": "string"
@@ -6821,18 +6801,6 @@ const docTemplate = `{
                     "type": "integer",
                     "maximum": 100,
                     "minimum": 1
-                }
-            }
-        },
-        "v1.HostedOwnerInvitationRequest": {
-            "type": "object",
-            "required": [
-                "token"
-            ],
-            "properties": {
-                "token": {
-                    "type": "string",
-                    "maxLength": 64
                 }
             }
         },

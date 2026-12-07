@@ -1,13 +1,13 @@
 import { ref, computed } from "vue";
 import { useUserApi } from "~/composables/use-api";
 import { useViewPreferences } from "~/composables/use-preferences";
-import type { CollectionClosure, SubscriptionActivity } from "~/lib/api/types/non-generated";
+import type { CollectionClosure, CommercialStatus } from "~/lib/api/types/non-generated";
 import { useRoute, navigateTo } from "#imports";
 
 export type CollectionSummary = {
   id: string;
   name: string;
-  subscriptionActivity?: SubscriptionActivity;
+  commercialStatus?: CommercialStatus;
   closure?: CollectionClosure;
 };
 
@@ -45,7 +45,7 @@ export const useCollections = () => {
         ? allGroups.map(g => ({
             id: g.id,
             name: g.name,
-            subscriptionActivity: g.subscriptionActivity,
+            commercialStatus: g.commercialStatus,
             closure: g.closure,
           }))
         : [];
@@ -114,7 +114,7 @@ export const useCollections = () => {
   };
 
   /**
-   * Refresh only the subscription state of the collections already known to
+   * Refresh only the commercial status of the collections already known to
    * the app. This is deliberately cheap enough to poll: it never changes the
    * selected collection or resets the current page.
    */
@@ -127,11 +127,11 @@ export const useCollections = () => {
       const { data, error } = await api.group.getAll();
       if (error || !Array.isArray(data)) return;
 
-      const activityById = new Map(data.map(g => [g.id, g.subscriptionActivity]));
+      const statusById = new Map(data.map(g => [g.id, g.commercialStatus]));
       const closureById = new Map(data.map(g => [g.id, g.closure]));
       collections.value = collections.value.map(collection => ({
         ...collection,
-        subscriptionActivity: activityById.get(collection.id) ?? collection.subscriptionActivity,
+        commercialStatus: statusById.get(collection.id) ?? collection.commercialStatus,
         closure: closureById.get(collection.id) ?? collection.closure,
       }));
     } catch {

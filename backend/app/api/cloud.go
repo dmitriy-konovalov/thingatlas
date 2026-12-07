@@ -5,15 +5,10 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
-	"html"
 	"io"
 	"net/http"
-	"net/mail"
-	"net/textproto"
-	"net/url"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -23,7 +18,6 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/core/services"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/validate"
-	"github.com/sysadminsmedia/homebox/backend/pkgs/mailer"
 )
 
 func (a *app) mountCloudRoutes(r chi.Router, chain *errchain.ErrChain) {
@@ -32,8 +26,7 @@ func (a *app) mountCloudRoutes(r chi.Router, chain *errchain.ErrChain) {
 		if !a.conf.Cloud.Enabled {
 			return
 		}
-		r.Post("/collections", chain.ToHandlerFunc(a.prepareHostedCollection, a.mwCloudServiceAuth))
-		r.Put("/collections/{id}/activity", chain.ToHandlerFunc(a.setHostedActivity, a.mwCloudServiceAuth))
+		r.Put("/commercial-snapshots", chain.ToHandlerFunc(a.putCommercialSnapshot, a.mwCloudCommercialAuth))
 		r.Put("/collections/{id}/closure", chain.ToHandlerFunc(a.setHostedClosure, a.mwCloudServiceAuth))
 		r.Delete("/collections/{id}/closure", chain.ToHandlerFunc(a.cancelHostedClosure, a.mwCloudServiceAuth))
 	})
@@ -71,20 +64,48 @@ func (a *app) mwActiveCollectionOrOwner(next errchain.Handler) errchain.Handler 
 	})
 }
 
+func (a *app) requireHTTPS(w http.ResponseWriter, r *http.Request) error {
+	proxyHTTPS := a.conf.Options.TrustProxy && r.Header.Get("X-Forwarded-Proto") == "https"
+	if r.TLS == nil && !proxyHTTPS {
+		return validate.NewRequestError(errors.New("HTTPS required"), http.StatusForbidden)
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	return nil
+}
+
 func (a *app) mwCloudServiceAuth(next errchain.Handler) errchain.Handler {
+	return errchain.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
+		if err := a.requireHTTPS(w, r); err != nil {
+			return err
+		}
+		if !a.matchesCloudToken(r, a.conf.Cloud.ServiceToken) {
+			return validate.NewUnauthorizedError()
+		}
+		return next.ServeHTTP(w, r)
+	})
+}
+
+// mwCloudCommercialAuth accepts only the dedicated commercial credential. It
+// cannot authorize closure or preparation, and the operator service token
+// cannot deliver snapshots.
+func (a *app) mwCloudCommercialAuth(next errchain.Handler) errchain.Handler {
 	return errchain.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
 		proxyHTTPS := a.conf.Options.TrustProxy && r.Header.Get("X-Forwarded-Proto") == "https"
 		if r.TLS == nil && !proxyHTTPS {
-			return validate.NewRequestError(errors.New("HTTPS required"), http.StatusForbidden)
-		}
-		token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-		got, expected := sha256.Sum256([]byte(token)), sha256.Sum256([]byte(a.conf.Cloud.ServiceToken))
-		if !ok || a.conf.Cloud.ServiceToken == "" || subtle.ConstantTimeCompare(got[:], expected[:]) != 1 {
-			return validate.NewUnauthorizedError()
+			return server.JSON(w, http.StatusForbidden, cloudErrorResponse{Code: "forbidden"})
 		}
 		w.Header().Set("Cache-Control", "no-store")
+		if !a.matchesCloudToken(r, a.conf.Cloud.CommercialToken) {
+			return server.JSON(w, http.StatusUnauthorized, cloudErrorResponse{Code: "invalidCredential"})
+		}
 		return next.ServeHTTP(w, r)
 	})
+}
+
+func (a *app) matchesCloudToken(r *http.Request, expected string) bool {
+	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	got, want := sha256.Sum256([]byte(token)), sha256.Sum256([]byte(expected))
+	return ok && expected != "" && subtle.ConstantTimeCompare(got[:], want[:]) == 1
 }
 
 func decodeCloudRequest(w http.ResponseWriter, r *http.Request, body any) error {
@@ -97,102 +118,44 @@ func decodeCloudRequest(w http.ResponseWriter, r *http.Request, body any) error 
 	return nil
 }
 
-func (a *app) prepareHostedCollection(w http.ResponseWriter, r *http.Request) error {
-	var body struct {
-		OperationID string `json:"operationId"`
-		Name        string `json:"name"`
-		OwnerEmail  string `json:"ownerEmail"`
-	}
-	if err := decodeCloudRequest(w, r, &body); err != nil {
-		return err
-	}
-	body.OperationID = strings.TrimSpace(body.OperationID)
-	body.Name = strings.TrimSpace(body.Name)
-	body.OwnerEmail = strings.ToLower(strings.TrimSpace(body.OwnerEmail))
-	addr, err := mail.ParseAddress(body.OwnerEmail)
-	if body.OperationID == "" || len(body.OperationID) > 128 ||
-		body.Name == "" || utf8.RuneCountInString(body.Name) > 255 ||
-		len(body.OwnerEmail) > 255 || err != nil || addr.Address != body.OwnerEmail ||
-		strings.ContainsRune(body.OperationID+body.Name, '\x00') {
-		return validate.NewRequestError(errors.New("valid operationId, name, and ownerEmail are required"), http.StatusBadRequest)
-	}
-
-	prepared, err := a.services.Group.PrepareHostedCollection(services.NewContext(r.Context()), body.OperationID, body.Name, body.OwnerEmail)
-	if errors.Is(err, services.ErrProvisionConflict) {
-		return validate.NewRequestError(err, http.StatusConflict)
-	}
-	if err != nil {
-		return err
-	}
-
-	if prepared.InvitationToken != "" {
-		deliver := a.deliverOwnerInvitation
-		if deliver == nil {
-			deliver = a.sendOwnerInvitation
-		}
-		if err := deliver(body.OwnerEmail, prepared.InvitationToken); err != nil {
-			event := log.Warn().Str("collection_id", prepared.ID.String()).Type("error_type", err)
-			var smtpErr *textproto.Error
-			if errors.As(err, &smtpErr) {
-				event = event.Int("smtp_status", smtpErr.Code)
-			}
-			event.Msg("owner invitation delivery failed")
-			return validate.NewRequestError(errors.New("owner invitation delivery failed; retry preparation"), http.StatusServiceUnavailable)
-		}
-		if err := a.repos.Groups.MarkOwnerInvitationSent(r.Context(), prepared.ID, prepared.InvitationToken); err != nil {
-			return err
-		}
-	}
-
-	log.Info().Str("collection_id", prepared.ID.String()).Msg("hosted collection preparation acknowledged")
-	return server.JSON(w, http.StatusOK, struct {
-		CollectionID uuid.UUID `json:"collectionId"`
-	}{CollectionID: prepared.ID})
+type cloudErrorResponse struct {
+	Code string `json:"code"`
 }
 
-func (a *app) sendOwnerInvitation(email, token string) error {
-	// A URL fragment keeps the one-time credential out of HTTP paths,
-	// reverse-proxy logs, and Referer headers.
-	link := strings.TrimRight(a.conf.Options.Hostname, "/") + "/#owner-invitation=" + url.QueryEscape(token)
-	message := mailer.NewMessageBuilder().
-		SetFrom("ThingAtlas", a.mailer.From).
-		SetTo("", email).
-		SetSubject("Confirm your ThingAtlas collection").
-		SetBody(`<p>You have been invited to own a ThingAtlas collection.</p><p><a href="` +
-			html.EscapeString(link) + `">Confirm the invitation</a> within seven days.</p>`).
-		Build()
-	return a.mailer.Send(message)
-}
-
-func (a *app) setHostedActivity(w http.ResponseWriter, r *http.Request) error {
-	id, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil || id == uuid.Nil {
-		return validate.NewRequestError(errors.New("valid collection UUID required"), http.StatusBadRequest)
-	}
-	var body struct {
-		Revision int64 `json:"revision"`
-		Active   *bool `json:"active"`
-	}
-	if err := decodeCloudRequest(w, r, &body); err != nil {
-		return err
-	}
-	if body.Revision < 1 || body.Active == nil {
-		return validate.NewRequestError(errors.New("positive revision and explicit active flag required"), http.StatusBadRequest)
-	}
-	confirmed, err := a.repos.Groups.SetHostedActivity(r.Context(), id, repo.ConfirmedActivity{
-		Revision: body.Revision, Active: *body.Active,
-	})
-	if errors.Is(err, repo.ErrActivityConflict) {
-		log.Warn().Str("collection_id", id.String()).Int64("revision", body.Revision).Msg("hosted collection activity conflict")
-		return validate.NewRequestError(err, http.StatusConflict)
-	}
+// putCommercialSnapshot records one commercial snapshot for this instance. The
+// success body always describes the recorded snapshot, which may be older than
+// the submitted one when the delivery is stale.
+func (a *app) putCommercialSnapshot(w http.ResponseWriter, r *http.Request) error {
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
 	if err != nil {
-		return err
+		return server.JSON(w, http.StatusBadRequest, cloudErrorResponse{Code: "invalidSnapshot"})
 	}
-	log.Info().Str("collection_id", id.String()).Int64("requested_revision", body.Revision).
-		Int64("confirmed_revision", confirmed.Revision).Bool("active", confirmed.Active).
-		Msg("hosted collection activity acknowledged")
-	return server.JSON(w, http.StatusOK, confirmed)
+	ack, err := a.services.Commercial.DeliverCommercialSnapshot(
+		r.Context(), a.conf.Cloud.InstanceID, body, time.Now(),
+	)
+	switch {
+	case err == nil:
+		log.Info().
+			Str("instance_id", ack.InstanceID).
+			Int64("revision", ack.Revision).
+			Str("delivery", ack.Delivery).
+			Str("owned_scope", ack.Scopes.OwnedCollections).
+			Str("personal_scope", ack.Scopes.PersonalCapabilities).
+			Msg("commercial snapshot acknowledged")
+		return server.JSON(w, http.StatusOK, ack)
+	case errors.Is(err, services.ErrCommercialInvalidSnapshot):
+		return server.JSON(w, http.StatusBadRequest, cloudErrorResponse{Code: "invalidSnapshot"})
+	case errors.Is(err, services.ErrCommercialUnsupportedVersion):
+		return server.JSON(w, http.StatusUnprocessableEntity, cloudErrorResponse{Code: "unsupportedVersion"})
+	case errors.Is(err, services.ErrCommercialForbidden):
+		log.Warn().Str("instance_id", a.conf.Cloud.InstanceID).Msg("commercial snapshot rejected for another instance")
+		return server.JSON(w, http.StatusForbidden, cloudErrorResponse{Code: "forbidden"})
+	case errors.Is(err, repo.ErrCommercialRevisionConflict):
+		return server.JSON(w, http.StatusConflict, cloudErrorResponse{Code: "revisionConflict"})
+	default:
+		log.Warn().Err(err).Msg("commercial snapshot could not be recorded")
+		return server.JSON(w, http.StatusServiceUnavailable, cloudErrorResponse{Code: "unavailable"})
+	}
 }
 
 type hostedClosureResponse struct {

@@ -130,6 +130,45 @@ var (
 			},
 		},
 	}
+	// CommercialSnapshotsColumns holds the columns for the "commercial_snapshots" table.
+	CommercialSnapshotsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeUUID},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "instance_id", Type: field.TypeString},
+		{Name: "issuer", Type: field.TypeString},
+		{Name: "subject", Type: field.TypeString},
+		{Name: "version", Type: field.TypeInt64},
+		{Name: "revision", Type: field.TypeInt64},
+		{Name: "issued_at", Type: field.TypeTime},
+		{Name: "expires_at", Type: field.TypeTime},
+		{Name: "received_at", Type: field.TypeTime},
+		{Name: "canonical_content", Type: field.TypeString},
+		{Name: "owned_status", Type: field.TypeString},
+		{Name: "personal_status", Type: field.TypeString},
+		{Name: "personal_features", Type: field.TypeJSON, Nullable: true},
+		{Name: "collection_slots", Type: field.TypeInt64},
+		{Name: "items_limit", Type: field.TypeInt64},
+		{Name: "attachment_bytes_limit", Type: field.TypeInt64},
+	}
+	// CommercialSnapshotsTable holds the schema information for the "commercial_snapshots" table.
+	CommercialSnapshotsTable = &schema.Table{
+		Name:       "commercial_snapshots",
+		Columns:    CommercialSnapshotsColumns,
+		PrimaryKey: []*schema.Column{CommercialSnapshotsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "commercialsnapshot_instance_id_issuer_subject",
+				Unique:  true,
+				Columns: []*schema.Column{CommercialSnapshotsColumns[3], CommercialSnapshotsColumns[4], CommercialSnapshotsColumns[5]},
+			},
+			{
+				Name:    "commercialsnapshot_issuer_subject",
+				Unique:  false,
+				Columns: []*schema.Column{CommercialSnapshotsColumns[4], CommercialSnapshotsColumns[5]},
+			},
+		},
+	}
 	// EntitiesColumns holds the columns for the "entities" table.
 	EntitiesColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeUUID},
@@ -390,15 +429,7 @@ var (
 		{Name: "updated_at", Type: field.TypeTime},
 		{Name: "name", Type: field.TypeString, Size: 255},
 		{Name: "currency", Type: field.TypeString, Default: "usd"},
-		{Name: "provision_operation", Type: field.TypeString, Unique: true, Nullable: true},
-		{Name: "provision_fingerprint", Type: field.TypeString, Nullable: true},
-		{Name: "owner_invitation_email", Type: field.TypeString, Nullable: true},
-		{Name: "owner_invitation_token", Type: field.TypeString, Nullable: true},
-		{Name: "owner_invitation_hash", Type: field.TypeString, Unique: true, Nullable: true},
-		{Name: "owner_invitation_expires_at", Type: field.TypeTime, Nullable: true},
-		{Name: "owner_confirmed_at", Type: field.TypeTime, Nullable: true},
-		{Name: "subscription_revision", Type: field.TypeInt64, Default: 0},
-		{Name: "subscription_active", Type: field.TypeBool, Default: false},
+		{Name: "hosted", Type: field.TypeBool, Default: false},
 		{Name: "attachment_bytes", Type: field.TypeInt64, Default: 0},
 		{Name: "closure_requested_at", Type: field.TypeTime, Nullable: true},
 		{Name: "closure_notified_at", Type: field.TypeTime, Nullable: true},
@@ -693,6 +724,7 @@ var (
 		AttachmentsTable,
 		AuthRolesTable,
 		AuthTokensTable,
+		CommercialSnapshotsTable,
 		EntitiesTable,
 		EntityFieldsTable,
 		EntityTemplatesTable,

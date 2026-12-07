@@ -19,11 +19,8 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
-	"github.com/hay-kot/httpkit/errchain"
-	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/require"
 	"github.com/sysadminsmedia/homebox/backend/internal/core/services/reporting/eventbus"
-	"github.com/sysadminsmedia/homebox/backend/internal/web/mid"
 )
 
 type cloudIsolationFixture struct {
@@ -40,59 +37,36 @@ type cloudIsolationFixture struct {
 
 func newCloudIsolationFixture(t *testing.T) *cloudIsolationFixture {
 	t.Helper()
-	a, shared := newAuthTestApp(t)
-	a.conf.Cloud.Enabled = true
-	a.conf.Cloud.ServiceToken = "thingatlas_test_isolation_operator_secret"
-	a.conf.Options.AllowLocalLogin = true
-	a.conf.Options.Hostname = "https://pilot.example.test"
+	a, router, shared := newCloudTestApp(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	go func() { _ = a.bus.Run(ctx) }()
 
-	router := chi.NewRouter()
-	a.mountRoutes(router, errchain.New(mid.Errors(zerolog.Nop())), a.repos)
 	f := &cloudIsolationFixture{t: t, app: a, router: router, shared: shared.Raw, filesToken: shared.AttachmentToken}
 
-	var invitation string
-	a.deliverOwnerInvitation = func(_, token string) error {
-		invitation = token
-		return nil
-	}
-	prepare := func(operation, name, email string) uuid.UUID {
-		t.Helper()
-		body := fmt.Sprintf(`{"operationId":%q,"name":%q,"ownerEmail":%q}`, operation, name, email)
-		var prepared struct{ CollectionID uuid.UUID }
-		response := f.request("POST", "/api/service/v1/collections", a.conf.Cloud.ServiceToken, uuid.Nil, body, http.StatusOK)
-		require.NoError(t, json.Unmarshal(response.Body.Bytes(), &prepared))
-		require.NotEqual(t, uuid.Nil, prepared.CollectionID)
-		require.NotEmpty(t, invitation)
-		return prepared.CollectionID
-	}
+	profile, err := a.services.User.GetSelf(context.Background(), shared.Raw)
+	require.NoError(t, err)
+	subject := hostedIdentityFor(t, a, profile.ID)
+	grantCommercialRight(t, a, subject, 1, 100, true)
+	f.first = createHostedCollectionHTTP(t, router, f.shared, "First household", http.StatusCreated)
 
-	f.first = prepare("first-isolation-test", "First household", "auth-test@example.com")
-	f.request("POST", "/api/v1/groups/owner-invitations/accept", f.shared, uuid.Nil,
-		fmt.Sprintf(`{"token":%q}`, invitation), http.StatusOK)
-	f.activity(f.first, 1, true)
-
-	const otherEmail, password = "other-owner@example.test", "a-good-password"
-	f.second = prepare("second-isolation-test", "Second household", otherEmail)
-	f.request("POST", "/api/v1/users/register", "", uuid.Nil,
-		fmt.Sprintf(`{"name":"Other owner","email":%q,"password":%q,"token":%q}`, otherEmail, password, invitation), http.StatusNoContent)
-	login := f.request("POST", "/api/v1/users/login", "", uuid.Nil,
-		fmt.Sprintf(`{"username":%q,"password":%q}`, otherEmail, password), http.StatusOK)
-	f.otherOwner = readSessionToken(t, login)
-	f.activity(f.second, 1, true)
+	otherUser, otherSubject := newHostedProfile(t, a)
+	grantCommercialRight(t, a, otherSubject, 1, 100, true)
+	f.otherOwner = loginHosted(t, a, otherUser)
+	f.second = createHostedCollectionHTTP(t, router, f.otherOwner, "Second household", http.StatusCreated)
 
 	memberInvite := f.request("POST", "/api/v1/groups/invitations", f.otherOwner, f.second, `{"uses":1}`, http.StatusCreated)
 	var member struct{ Token string }
 	require.NoError(t, json.Unmarshal(memberInvite.Body.Bytes(), &member))
 	require.NotEmpty(t, member.Token)
 	f.request("POST", "/api/v1/groups/invitations/"+member.Token, f.shared, uuid.Nil, "", http.StatusOK)
-	profile := f.request("GET", "/api/v1/users/self", f.shared, uuid.Nil, "", http.StatusOK)
-	var user struct{ Item struct{ ID uuid.UUID } }
-	require.NoError(t, json.Unmarshal(profile.Body.Bytes(), &user))
-	require.NotEqual(t, uuid.Nil, user.Item.ID)
-	f.sharedID = user.Item.ID
+	user := f.request("GET", "/api/v1/users/self", f.shared, uuid.Nil, "", http.StatusOK)
+	var self struct {
+		Item struct{ ID uuid.UUID }
+	}
+	require.NoError(t, json.Unmarshal(user.Body.Bytes(), &self))
+	require.NotEqual(t, uuid.Nil, self.Item.ID)
+	f.sharedID = self.Item.ID
 	return f
 }
 
@@ -123,8 +97,7 @@ func (f *cloudIsolationFixture) request(method, path, token string, collection u
 
 func (f *cloudIsolationFixture) activity(collection uuid.UUID, revision int, active bool) {
 	f.t.Helper()
-	f.request("PUT", "/api/service/v1/collections/"+collection.String()+"/activity", f.app.conf.Cloud.ServiceToken,
-		uuid.Nil, fmt.Sprintf(`{"revision":%d,"active":%t}`, revision, active), http.StatusOK)
+	setOwnerRights(f.t, f.app, collection, int64(revision), active)
 }
 
 func (f *cloudIsolationFixture) create(path, token string, collection uuid.UUID, body string) uuid.UUID {

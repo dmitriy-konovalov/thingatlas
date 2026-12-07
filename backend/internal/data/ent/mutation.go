@@ -16,6 +16,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/attachment"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/authroles"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/authtokens"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/commercialsnapshot"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entity"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entityfield"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entitytemplate"
@@ -46,6 +47,7 @@ const (
 	TypeAttachment           = "Attachment"
 	TypeAuthRoles            = "AuthRoles"
 	TypeAuthTokens           = "AuthTokens"
+	TypeCommercialSnapshot   = "CommercialSnapshot"
 	TypeEntity               = "Entity"
 	TypeEntityField          = "EntityField"
 	TypeEntityTemplate       = "EntityTemplate"
@@ -2696,6 +2698,1409 @@ func (m *AuthTokensMutation) ResetEdge(name string) error {
 		return nil
 	}
 	return fmt.Errorf("unknown AuthTokens edge %s", name)
+}
+
+// CommercialSnapshotMutation represents an operation that mutates the CommercialSnapshot nodes in the graph.
+type CommercialSnapshotMutation struct {
+	config
+	op                        Op
+	typ                       string
+	id                        *uuid.UUID
+	created_at                *time.Time
+	updated_at                *time.Time
+	instance_id               *string
+	issuer                    *string
+	subject                   *string
+	version                   *int64
+	addversion                *int64
+	revision                  *int64
+	addrevision               *int64
+	issued_at                 *time.Time
+	expires_at                *time.Time
+	received_at               *time.Time
+	canonical_content         *string
+	owned_status              *string
+	personal_status           *string
+	personal_features         *[]string
+	appendpersonal_features   []string
+	collection_slots          *int64
+	addcollection_slots       *int64
+	items_limit               *int64
+	additems_limit            *int64
+	attachment_bytes_limit    *int64
+	addattachment_bytes_limit *int64
+	clearedFields             map[string]struct{}
+	done                      bool
+	oldValue                  func(context.Context) (*CommercialSnapshot, error)
+	predicates                []predicate.CommercialSnapshot
+}
+
+var _ ent.Mutation = (*CommercialSnapshotMutation)(nil)
+
+// commercialsnapshotOption allows management of the mutation configuration using functional options.
+type commercialsnapshotOption func(*CommercialSnapshotMutation)
+
+// newCommercialSnapshotMutation creates new mutation for the CommercialSnapshot entity.
+func newCommercialSnapshotMutation(c config, op Op, opts ...commercialsnapshotOption) *CommercialSnapshotMutation {
+	m := &CommercialSnapshotMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeCommercialSnapshot,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withCommercialSnapshotID sets the ID field of the mutation.
+func withCommercialSnapshotID(id uuid.UUID) commercialsnapshotOption {
+	return func(m *CommercialSnapshotMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *CommercialSnapshot
+		)
+		m.oldValue = func(ctx context.Context) (*CommercialSnapshot, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().CommercialSnapshot.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withCommercialSnapshot sets the old CommercialSnapshot of the mutation.
+func withCommercialSnapshot(node *CommercialSnapshot) commercialsnapshotOption {
+	return func(m *CommercialSnapshotMutation) {
+		m.oldValue = func(context.Context) (*CommercialSnapshot, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m CommercialSnapshotMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m CommercialSnapshotMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of CommercialSnapshot entities.
+func (m *CommercialSnapshotMutation) SetID(id uuid.UUID) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *CommercialSnapshotMutation) ID() (id uuid.UUID, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *CommercialSnapshotMutation) IDs(ctx context.Context) ([]uuid.UUID, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []uuid.UUID{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().CommercialSnapshot.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *CommercialSnapshotMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *CommercialSnapshotMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the CommercialSnapshot entity.
+// If the CommercialSnapshot object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *CommercialSnapshotMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *CommercialSnapshotMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (m *CommercialSnapshotMutation) SetUpdatedAt(t time.Time) {
+	m.updated_at = &t
+}
+
+// UpdatedAt returns the value of the "updated_at" field in the mutation.
+func (m *CommercialSnapshotMutation) UpdatedAt() (r time.Time, exists bool) {
+	v := m.updated_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedAt returns the old "updated_at" field's value of the CommercialSnapshot entity.
+// If the CommercialSnapshot object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *CommercialSnapshotMutation) OldUpdatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedAt: %w", err)
+	}
+	return oldValue.UpdatedAt, nil
+}
+
+// ResetUpdatedAt resets all changes to the "updated_at" field.
+func (m *CommercialSnapshotMutation) ResetUpdatedAt() {
+	m.updated_at = nil
+}
+
+// SetInstanceID sets the "instance_id" field.
+func (m *CommercialSnapshotMutation) SetInstanceID(s string) {
+	m.instance_id = &s
+}
+
+// InstanceID returns the value of the "instance_id" field in the mutation.
+func (m *CommercialSnapshotMutation) InstanceID() (r string, exists bool) {
+	v := m.instance_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldInstanceID returns the old "instance_id" field's value of the CommercialSnapshot entity.
+// If the CommercialSnapshot object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *CommercialSnapshotMutation) OldInstanceID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldInstanceID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldInstanceID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldInstanceID: %w", err)
+	}
+	return oldValue.InstanceID, nil
+}
+
+// ResetInstanceID resets all changes to the "instance_id" field.
+func (m *CommercialSnapshotMutation) ResetInstanceID() {
+	m.instance_id = nil
+}
+
+// SetIssuer sets the "issuer" field.
+func (m *CommercialSnapshotMutation) SetIssuer(s string) {
+	m.issuer = &s
+}
+
+// Issuer returns the value of the "issuer" field in the mutation.
+func (m *CommercialSnapshotMutation) Issuer() (r string, exists bool) {
+	v := m.issuer
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldIssuer returns the old "issuer" field's value of the CommercialSnapshot entity.
+// If the CommercialSnapshot object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *CommercialSnapshotMutation) OldIssuer(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldIssuer is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldIssuer requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldIssuer: %w", err)
+	}
+	return oldValue.Issuer, nil
+}
+
+// ResetIssuer resets all changes to the "issuer" field.
+func (m *CommercialSnapshotMutation) ResetIssuer() {
+	m.issuer = nil
+}
+
+// SetSubject sets the "subject" field.
+func (m *CommercialSnapshotMutation) SetSubject(s string) {
+	m.subject = &s
+}
+
+// Subject returns the value of the "subject" field in the mutation.
+func (m *CommercialSnapshotMutation) Subject() (r string, exists bool) {
+	v := m.subject
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSubject returns the old "subject" field's value of the CommercialSnapshot entity.
+// If the CommercialSnapshot object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *CommercialSnapshotMutation) OldSubject(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSubject is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSubject requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSubject: %w", err)
+	}
+	return oldValue.Subject, nil
+}
+
+// ResetSubject resets all changes to the "subject" field.
+func (m *CommercialSnapshotMutation) ResetSubject() {
+	m.subject = nil
+}
+
+// SetVersion sets the "version" field.
+func (m *CommercialSnapshotMutation) SetVersion(i int64) {
+	m.version = &i
+	m.addversion = nil
+}
+
+// Version returns the value of the "version" field in the mutation.
+func (m *CommercialSnapshotMutation) Version() (r int64, exists bool) {
+	v := m.version
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldVersion returns the old "version" field's value of the CommercialSnapshot entity.
+// If the CommercialSnapshot object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *CommercialSnapshotMutation) OldVersion(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldVersion is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldVersion requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldVersion: %w", err)
+	}
+	return oldValue.Version, nil
+}
+
+// AddVersion adds i to the "version" field.
+func (m *CommercialSnapshotMutation) AddVersion(i int64) {
+	if m.addversion != nil {
+		*m.addversion += i
+	} else {
+		m.addversion = &i
+	}
+}
+
+// AddedVersion returns the value that was added to the "version" field in this mutation.
+func (m *CommercialSnapshotMutation) AddedVersion() (r int64, exists bool) {
+	v := m.addversion
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetVersion resets all changes to the "version" field.
+func (m *CommercialSnapshotMutation) ResetVersion() {
+	m.version = nil
+	m.addversion = nil
+}
+
+// SetRevision sets the "revision" field.
+func (m *CommercialSnapshotMutation) SetRevision(i int64) {
+	m.revision = &i
+	m.addrevision = nil
+}
+
+// Revision returns the value of the "revision" field in the mutation.
+func (m *CommercialSnapshotMutation) Revision() (r int64, exists bool) {
+	v := m.revision
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRevision returns the old "revision" field's value of the CommercialSnapshot entity.
+// If the CommercialSnapshot object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *CommercialSnapshotMutation) OldRevision(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRevision is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRevision requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRevision: %w", err)
+	}
+	return oldValue.Revision, nil
+}
+
+// AddRevision adds i to the "revision" field.
+func (m *CommercialSnapshotMutation) AddRevision(i int64) {
+	if m.addrevision != nil {
+		*m.addrevision += i
+	} else {
+		m.addrevision = &i
+	}
+}
+
+// AddedRevision returns the value that was added to the "revision" field in this mutation.
+func (m *CommercialSnapshotMutation) AddedRevision() (r int64, exists bool) {
+	v := m.addrevision
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetRevision resets all changes to the "revision" field.
+func (m *CommercialSnapshotMutation) ResetRevision() {
+	m.revision = nil
+	m.addrevision = nil
+}
+
+// SetIssuedAt sets the "issued_at" field.
+func (m *CommercialSnapshotMutation) SetIssuedAt(t time.Time) {
+	m.issued_at = &t
+}
+
+// IssuedAt returns the value of the "issued_at" field in the mutation.
+func (m *CommercialSnapshotMutation) IssuedAt() (r time.Time, exists bool) {
+	v := m.issued_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldIssuedAt returns the old "issued_at" field's value of the CommercialSnapshot entity.
+// If the CommercialSnapshot object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *CommercialSnapshotMutation) OldIssuedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldIssuedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldIssuedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldIssuedAt: %w", err)
+	}
+	return oldValue.IssuedAt, nil
+}
+
+// ResetIssuedAt resets all changes to the "issued_at" field.
+func (m *CommercialSnapshotMutation) ResetIssuedAt() {
+	m.issued_at = nil
+}
+
+// SetExpiresAt sets the "expires_at" field.
+func (m *CommercialSnapshotMutation) SetExpiresAt(t time.Time) {
+	m.expires_at = &t
+}
+
+// ExpiresAt returns the value of the "expires_at" field in the mutation.
+func (m *CommercialSnapshotMutation) ExpiresAt() (r time.Time, exists bool) {
+	v := m.expires_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldExpiresAt returns the old "expires_at" field's value of the CommercialSnapshot entity.
+// If the CommercialSnapshot object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *CommercialSnapshotMutation) OldExpiresAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldExpiresAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldExpiresAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldExpiresAt: %w", err)
+	}
+	return oldValue.ExpiresAt, nil
+}
+
+// ResetExpiresAt resets all changes to the "expires_at" field.
+func (m *CommercialSnapshotMutation) ResetExpiresAt() {
+	m.expires_at = nil
+}
+
+// SetReceivedAt sets the "received_at" field.
+func (m *CommercialSnapshotMutation) SetReceivedAt(t time.Time) {
+	m.received_at = &t
+}
+
+// ReceivedAt returns the value of the "received_at" field in the mutation.
+func (m *CommercialSnapshotMutation) ReceivedAt() (r time.Time, exists bool) {
+	v := m.received_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldReceivedAt returns the old "received_at" field's value of the CommercialSnapshot entity.
+// If the CommercialSnapshot object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *CommercialSnapshotMutation) OldReceivedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldReceivedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldReceivedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldReceivedAt: %w", err)
+	}
+	return oldValue.ReceivedAt, nil
+}
+
+// ResetReceivedAt resets all changes to the "received_at" field.
+func (m *CommercialSnapshotMutation) ResetReceivedAt() {
+	m.received_at = nil
+}
+
+// SetCanonicalContent sets the "canonical_content" field.
+func (m *CommercialSnapshotMutation) SetCanonicalContent(s string) {
+	m.canonical_content = &s
+}
+
+// CanonicalContent returns the value of the "canonical_content" field in the mutation.
+func (m *CommercialSnapshotMutation) CanonicalContent() (r string, exists bool) {
+	v := m.canonical_content
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCanonicalContent returns the old "canonical_content" field's value of the CommercialSnapshot entity.
+// If the CommercialSnapshot object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *CommercialSnapshotMutation) OldCanonicalContent(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCanonicalContent is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCanonicalContent requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCanonicalContent: %w", err)
+	}
+	return oldValue.CanonicalContent, nil
+}
+
+// ResetCanonicalContent resets all changes to the "canonical_content" field.
+func (m *CommercialSnapshotMutation) ResetCanonicalContent() {
+	m.canonical_content = nil
+}
+
+// SetOwnedStatus sets the "owned_status" field.
+func (m *CommercialSnapshotMutation) SetOwnedStatus(s string) {
+	m.owned_status = &s
+}
+
+// OwnedStatus returns the value of the "owned_status" field in the mutation.
+func (m *CommercialSnapshotMutation) OwnedStatus() (r string, exists bool) {
+	v := m.owned_status
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldOwnedStatus returns the old "owned_status" field's value of the CommercialSnapshot entity.
+// If the CommercialSnapshot object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *CommercialSnapshotMutation) OldOwnedStatus(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldOwnedStatus is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldOwnedStatus requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldOwnedStatus: %w", err)
+	}
+	return oldValue.OwnedStatus, nil
+}
+
+// ResetOwnedStatus resets all changes to the "owned_status" field.
+func (m *CommercialSnapshotMutation) ResetOwnedStatus() {
+	m.owned_status = nil
+}
+
+// SetPersonalStatus sets the "personal_status" field.
+func (m *CommercialSnapshotMutation) SetPersonalStatus(s string) {
+	m.personal_status = &s
+}
+
+// PersonalStatus returns the value of the "personal_status" field in the mutation.
+func (m *CommercialSnapshotMutation) PersonalStatus() (r string, exists bool) {
+	v := m.personal_status
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPersonalStatus returns the old "personal_status" field's value of the CommercialSnapshot entity.
+// If the CommercialSnapshot object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *CommercialSnapshotMutation) OldPersonalStatus(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPersonalStatus is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPersonalStatus requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPersonalStatus: %w", err)
+	}
+	return oldValue.PersonalStatus, nil
+}
+
+// ResetPersonalStatus resets all changes to the "personal_status" field.
+func (m *CommercialSnapshotMutation) ResetPersonalStatus() {
+	m.personal_status = nil
+}
+
+// SetPersonalFeatures sets the "personal_features" field.
+func (m *CommercialSnapshotMutation) SetPersonalFeatures(s []string) {
+	m.personal_features = &s
+	m.appendpersonal_features = nil
+}
+
+// PersonalFeatures returns the value of the "personal_features" field in the mutation.
+func (m *CommercialSnapshotMutation) PersonalFeatures() (r []string, exists bool) {
+	v := m.personal_features
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPersonalFeatures returns the old "personal_features" field's value of the CommercialSnapshot entity.
+// If the CommercialSnapshot object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *CommercialSnapshotMutation) OldPersonalFeatures(ctx context.Context) (v []string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPersonalFeatures is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPersonalFeatures requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPersonalFeatures: %w", err)
+	}
+	return oldValue.PersonalFeatures, nil
+}
+
+// AppendPersonalFeatures adds s to the "personal_features" field.
+func (m *CommercialSnapshotMutation) AppendPersonalFeatures(s []string) {
+	m.appendpersonal_features = append(m.appendpersonal_features, s...)
+}
+
+// AppendedPersonalFeatures returns the list of values that were appended to the "personal_features" field in this mutation.
+func (m *CommercialSnapshotMutation) AppendedPersonalFeatures() ([]string, bool) {
+	if len(m.appendpersonal_features) == 0 {
+		return nil, false
+	}
+	return m.appendpersonal_features, true
+}
+
+// ClearPersonalFeatures clears the value of the "personal_features" field.
+func (m *CommercialSnapshotMutation) ClearPersonalFeatures() {
+	m.personal_features = nil
+	m.appendpersonal_features = nil
+	m.clearedFields[commercialsnapshot.FieldPersonalFeatures] = struct{}{}
+}
+
+// PersonalFeaturesCleared returns if the "personal_features" field was cleared in this mutation.
+func (m *CommercialSnapshotMutation) PersonalFeaturesCleared() bool {
+	_, ok := m.clearedFields[commercialsnapshot.FieldPersonalFeatures]
+	return ok
+}
+
+// ResetPersonalFeatures resets all changes to the "personal_features" field.
+func (m *CommercialSnapshotMutation) ResetPersonalFeatures() {
+	m.personal_features = nil
+	m.appendpersonal_features = nil
+	delete(m.clearedFields, commercialsnapshot.FieldPersonalFeatures)
+}
+
+// SetCollectionSlots sets the "collection_slots" field.
+func (m *CommercialSnapshotMutation) SetCollectionSlots(i int64) {
+	m.collection_slots = &i
+	m.addcollection_slots = nil
+}
+
+// CollectionSlots returns the value of the "collection_slots" field in the mutation.
+func (m *CommercialSnapshotMutation) CollectionSlots() (r int64, exists bool) {
+	v := m.collection_slots
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCollectionSlots returns the old "collection_slots" field's value of the CommercialSnapshot entity.
+// If the CommercialSnapshot object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *CommercialSnapshotMutation) OldCollectionSlots(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCollectionSlots is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCollectionSlots requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCollectionSlots: %w", err)
+	}
+	return oldValue.CollectionSlots, nil
+}
+
+// AddCollectionSlots adds i to the "collection_slots" field.
+func (m *CommercialSnapshotMutation) AddCollectionSlots(i int64) {
+	if m.addcollection_slots != nil {
+		*m.addcollection_slots += i
+	} else {
+		m.addcollection_slots = &i
+	}
+}
+
+// AddedCollectionSlots returns the value that was added to the "collection_slots" field in this mutation.
+func (m *CommercialSnapshotMutation) AddedCollectionSlots() (r int64, exists bool) {
+	v := m.addcollection_slots
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetCollectionSlots resets all changes to the "collection_slots" field.
+func (m *CommercialSnapshotMutation) ResetCollectionSlots() {
+	m.collection_slots = nil
+	m.addcollection_slots = nil
+}
+
+// SetItemsLimit sets the "items_limit" field.
+func (m *CommercialSnapshotMutation) SetItemsLimit(i int64) {
+	m.items_limit = &i
+	m.additems_limit = nil
+}
+
+// ItemsLimit returns the value of the "items_limit" field in the mutation.
+func (m *CommercialSnapshotMutation) ItemsLimit() (r int64, exists bool) {
+	v := m.items_limit
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldItemsLimit returns the old "items_limit" field's value of the CommercialSnapshot entity.
+// If the CommercialSnapshot object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *CommercialSnapshotMutation) OldItemsLimit(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldItemsLimit is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldItemsLimit requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldItemsLimit: %w", err)
+	}
+	return oldValue.ItemsLimit, nil
+}
+
+// AddItemsLimit adds i to the "items_limit" field.
+func (m *CommercialSnapshotMutation) AddItemsLimit(i int64) {
+	if m.additems_limit != nil {
+		*m.additems_limit += i
+	} else {
+		m.additems_limit = &i
+	}
+}
+
+// AddedItemsLimit returns the value that was added to the "items_limit" field in this mutation.
+func (m *CommercialSnapshotMutation) AddedItemsLimit() (r int64, exists bool) {
+	v := m.additems_limit
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetItemsLimit resets all changes to the "items_limit" field.
+func (m *CommercialSnapshotMutation) ResetItemsLimit() {
+	m.items_limit = nil
+	m.additems_limit = nil
+}
+
+// SetAttachmentBytesLimit sets the "attachment_bytes_limit" field.
+func (m *CommercialSnapshotMutation) SetAttachmentBytesLimit(i int64) {
+	m.attachment_bytes_limit = &i
+	m.addattachment_bytes_limit = nil
+}
+
+// AttachmentBytesLimit returns the value of the "attachment_bytes_limit" field in the mutation.
+func (m *CommercialSnapshotMutation) AttachmentBytesLimit() (r int64, exists bool) {
+	v := m.attachment_bytes_limit
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAttachmentBytesLimit returns the old "attachment_bytes_limit" field's value of the CommercialSnapshot entity.
+// If the CommercialSnapshot object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *CommercialSnapshotMutation) OldAttachmentBytesLimit(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAttachmentBytesLimit is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAttachmentBytesLimit requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAttachmentBytesLimit: %w", err)
+	}
+	return oldValue.AttachmentBytesLimit, nil
+}
+
+// AddAttachmentBytesLimit adds i to the "attachment_bytes_limit" field.
+func (m *CommercialSnapshotMutation) AddAttachmentBytesLimit(i int64) {
+	if m.addattachment_bytes_limit != nil {
+		*m.addattachment_bytes_limit += i
+	} else {
+		m.addattachment_bytes_limit = &i
+	}
+}
+
+// AddedAttachmentBytesLimit returns the value that was added to the "attachment_bytes_limit" field in this mutation.
+func (m *CommercialSnapshotMutation) AddedAttachmentBytesLimit() (r int64, exists bool) {
+	v := m.addattachment_bytes_limit
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetAttachmentBytesLimit resets all changes to the "attachment_bytes_limit" field.
+func (m *CommercialSnapshotMutation) ResetAttachmentBytesLimit() {
+	m.attachment_bytes_limit = nil
+	m.addattachment_bytes_limit = nil
+}
+
+// Where appends a list predicates to the CommercialSnapshotMutation builder.
+func (m *CommercialSnapshotMutation) Where(ps ...predicate.CommercialSnapshot) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the CommercialSnapshotMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *CommercialSnapshotMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.CommercialSnapshot, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *CommercialSnapshotMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *CommercialSnapshotMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (CommercialSnapshot).
+func (m *CommercialSnapshotMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *CommercialSnapshotMutation) Fields() []string {
+	fields := make([]string, 0, 17)
+	if m.created_at != nil {
+		fields = append(fields, commercialsnapshot.FieldCreatedAt)
+	}
+	if m.updated_at != nil {
+		fields = append(fields, commercialsnapshot.FieldUpdatedAt)
+	}
+	if m.instance_id != nil {
+		fields = append(fields, commercialsnapshot.FieldInstanceID)
+	}
+	if m.issuer != nil {
+		fields = append(fields, commercialsnapshot.FieldIssuer)
+	}
+	if m.subject != nil {
+		fields = append(fields, commercialsnapshot.FieldSubject)
+	}
+	if m.version != nil {
+		fields = append(fields, commercialsnapshot.FieldVersion)
+	}
+	if m.revision != nil {
+		fields = append(fields, commercialsnapshot.FieldRevision)
+	}
+	if m.issued_at != nil {
+		fields = append(fields, commercialsnapshot.FieldIssuedAt)
+	}
+	if m.expires_at != nil {
+		fields = append(fields, commercialsnapshot.FieldExpiresAt)
+	}
+	if m.received_at != nil {
+		fields = append(fields, commercialsnapshot.FieldReceivedAt)
+	}
+	if m.canonical_content != nil {
+		fields = append(fields, commercialsnapshot.FieldCanonicalContent)
+	}
+	if m.owned_status != nil {
+		fields = append(fields, commercialsnapshot.FieldOwnedStatus)
+	}
+	if m.personal_status != nil {
+		fields = append(fields, commercialsnapshot.FieldPersonalStatus)
+	}
+	if m.personal_features != nil {
+		fields = append(fields, commercialsnapshot.FieldPersonalFeatures)
+	}
+	if m.collection_slots != nil {
+		fields = append(fields, commercialsnapshot.FieldCollectionSlots)
+	}
+	if m.items_limit != nil {
+		fields = append(fields, commercialsnapshot.FieldItemsLimit)
+	}
+	if m.attachment_bytes_limit != nil {
+		fields = append(fields, commercialsnapshot.FieldAttachmentBytesLimit)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *CommercialSnapshotMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case commercialsnapshot.FieldCreatedAt:
+		return m.CreatedAt()
+	case commercialsnapshot.FieldUpdatedAt:
+		return m.UpdatedAt()
+	case commercialsnapshot.FieldInstanceID:
+		return m.InstanceID()
+	case commercialsnapshot.FieldIssuer:
+		return m.Issuer()
+	case commercialsnapshot.FieldSubject:
+		return m.Subject()
+	case commercialsnapshot.FieldVersion:
+		return m.Version()
+	case commercialsnapshot.FieldRevision:
+		return m.Revision()
+	case commercialsnapshot.FieldIssuedAt:
+		return m.IssuedAt()
+	case commercialsnapshot.FieldExpiresAt:
+		return m.ExpiresAt()
+	case commercialsnapshot.FieldReceivedAt:
+		return m.ReceivedAt()
+	case commercialsnapshot.FieldCanonicalContent:
+		return m.CanonicalContent()
+	case commercialsnapshot.FieldOwnedStatus:
+		return m.OwnedStatus()
+	case commercialsnapshot.FieldPersonalStatus:
+		return m.PersonalStatus()
+	case commercialsnapshot.FieldPersonalFeatures:
+		return m.PersonalFeatures()
+	case commercialsnapshot.FieldCollectionSlots:
+		return m.CollectionSlots()
+	case commercialsnapshot.FieldItemsLimit:
+		return m.ItemsLimit()
+	case commercialsnapshot.FieldAttachmentBytesLimit:
+		return m.AttachmentBytesLimit()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *CommercialSnapshotMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case commercialsnapshot.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	case commercialsnapshot.FieldUpdatedAt:
+		return m.OldUpdatedAt(ctx)
+	case commercialsnapshot.FieldInstanceID:
+		return m.OldInstanceID(ctx)
+	case commercialsnapshot.FieldIssuer:
+		return m.OldIssuer(ctx)
+	case commercialsnapshot.FieldSubject:
+		return m.OldSubject(ctx)
+	case commercialsnapshot.FieldVersion:
+		return m.OldVersion(ctx)
+	case commercialsnapshot.FieldRevision:
+		return m.OldRevision(ctx)
+	case commercialsnapshot.FieldIssuedAt:
+		return m.OldIssuedAt(ctx)
+	case commercialsnapshot.FieldExpiresAt:
+		return m.OldExpiresAt(ctx)
+	case commercialsnapshot.FieldReceivedAt:
+		return m.OldReceivedAt(ctx)
+	case commercialsnapshot.FieldCanonicalContent:
+		return m.OldCanonicalContent(ctx)
+	case commercialsnapshot.FieldOwnedStatus:
+		return m.OldOwnedStatus(ctx)
+	case commercialsnapshot.FieldPersonalStatus:
+		return m.OldPersonalStatus(ctx)
+	case commercialsnapshot.FieldPersonalFeatures:
+		return m.OldPersonalFeatures(ctx)
+	case commercialsnapshot.FieldCollectionSlots:
+		return m.OldCollectionSlots(ctx)
+	case commercialsnapshot.FieldItemsLimit:
+		return m.OldItemsLimit(ctx)
+	case commercialsnapshot.FieldAttachmentBytesLimit:
+		return m.OldAttachmentBytesLimit(ctx)
+	}
+	return nil, fmt.Errorf("unknown CommercialSnapshot field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *CommercialSnapshotMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case commercialsnapshot.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	case commercialsnapshot.FieldUpdatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedAt(v)
+		return nil
+	case commercialsnapshot.FieldInstanceID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetInstanceID(v)
+		return nil
+	case commercialsnapshot.FieldIssuer:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetIssuer(v)
+		return nil
+	case commercialsnapshot.FieldSubject:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSubject(v)
+		return nil
+	case commercialsnapshot.FieldVersion:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetVersion(v)
+		return nil
+	case commercialsnapshot.FieldRevision:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRevision(v)
+		return nil
+	case commercialsnapshot.FieldIssuedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetIssuedAt(v)
+		return nil
+	case commercialsnapshot.FieldExpiresAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetExpiresAt(v)
+		return nil
+	case commercialsnapshot.FieldReceivedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetReceivedAt(v)
+		return nil
+	case commercialsnapshot.FieldCanonicalContent:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCanonicalContent(v)
+		return nil
+	case commercialsnapshot.FieldOwnedStatus:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetOwnedStatus(v)
+		return nil
+	case commercialsnapshot.FieldPersonalStatus:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPersonalStatus(v)
+		return nil
+	case commercialsnapshot.FieldPersonalFeatures:
+		v, ok := value.([]string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPersonalFeatures(v)
+		return nil
+	case commercialsnapshot.FieldCollectionSlots:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCollectionSlots(v)
+		return nil
+	case commercialsnapshot.FieldItemsLimit:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetItemsLimit(v)
+		return nil
+	case commercialsnapshot.FieldAttachmentBytesLimit:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAttachmentBytesLimit(v)
+		return nil
+	}
+	return fmt.Errorf("unknown CommercialSnapshot field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *CommercialSnapshotMutation) AddedFields() []string {
+	var fields []string
+	if m.addversion != nil {
+		fields = append(fields, commercialsnapshot.FieldVersion)
+	}
+	if m.addrevision != nil {
+		fields = append(fields, commercialsnapshot.FieldRevision)
+	}
+	if m.addcollection_slots != nil {
+		fields = append(fields, commercialsnapshot.FieldCollectionSlots)
+	}
+	if m.additems_limit != nil {
+		fields = append(fields, commercialsnapshot.FieldItemsLimit)
+	}
+	if m.addattachment_bytes_limit != nil {
+		fields = append(fields, commercialsnapshot.FieldAttachmentBytesLimit)
+	}
+	return fields
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *CommercialSnapshotMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case commercialsnapshot.FieldVersion:
+		return m.AddedVersion()
+	case commercialsnapshot.FieldRevision:
+		return m.AddedRevision()
+	case commercialsnapshot.FieldCollectionSlots:
+		return m.AddedCollectionSlots()
+	case commercialsnapshot.FieldItemsLimit:
+		return m.AddedItemsLimit()
+	case commercialsnapshot.FieldAttachmentBytesLimit:
+		return m.AddedAttachmentBytesLimit()
+	}
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *CommercialSnapshotMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	case commercialsnapshot.FieldVersion:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddVersion(v)
+		return nil
+	case commercialsnapshot.FieldRevision:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddRevision(v)
+		return nil
+	case commercialsnapshot.FieldCollectionSlots:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddCollectionSlots(v)
+		return nil
+	case commercialsnapshot.FieldItemsLimit:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddItemsLimit(v)
+		return nil
+	case commercialsnapshot.FieldAttachmentBytesLimit:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddAttachmentBytesLimit(v)
+		return nil
+	}
+	return fmt.Errorf("unknown CommercialSnapshot numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *CommercialSnapshotMutation) ClearedFields() []string {
+	var fields []string
+	if m.FieldCleared(commercialsnapshot.FieldPersonalFeatures) {
+		fields = append(fields, commercialsnapshot.FieldPersonalFeatures)
+	}
+	return fields
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *CommercialSnapshotMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *CommercialSnapshotMutation) ClearField(name string) error {
+	switch name {
+	case commercialsnapshot.FieldPersonalFeatures:
+		m.ClearPersonalFeatures()
+		return nil
+	}
+	return fmt.Errorf("unknown CommercialSnapshot nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *CommercialSnapshotMutation) ResetField(name string) error {
+	switch name {
+	case commercialsnapshot.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	case commercialsnapshot.FieldUpdatedAt:
+		m.ResetUpdatedAt()
+		return nil
+	case commercialsnapshot.FieldInstanceID:
+		m.ResetInstanceID()
+		return nil
+	case commercialsnapshot.FieldIssuer:
+		m.ResetIssuer()
+		return nil
+	case commercialsnapshot.FieldSubject:
+		m.ResetSubject()
+		return nil
+	case commercialsnapshot.FieldVersion:
+		m.ResetVersion()
+		return nil
+	case commercialsnapshot.FieldRevision:
+		m.ResetRevision()
+		return nil
+	case commercialsnapshot.FieldIssuedAt:
+		m.ResetIssuedAt()
+		return nil
+	case commercialsnapshot.FieldExpiresAt:
+		m.ResetExpiresAt()
+		return nil
+	case commercialsnapshot.FieldReceivedAt:
+		m.ResetReceivedAt()
+		return nil
+	case commercialsnapshot.FieldCanonicalContent:
+		m.ResetCanonicalContent()
+		return nil
+	case commercialsnapshot.FieldOwnedStatus:
+		m.ResetOwnedStatus()
+		return nil
+	case commercialsnapshot.FieldPersonalStatus:
+		m.ResetPersonalStatus()
+		return nil
+	case commercialsnapshot.FieldPersonalFeatures:
+		m.ResetPersonalFeatures()
+		return nil
+	case commercialsnapshot.FieldCollectionSlots:
+		m.ResetCollectionSlots()
+		return nil
+	case commercialsnapshot.FieldItemsLimit:
+		m.ResetItemsLimit()
+		return nil
+	case commercialsnapshot.FieldAttachmentBytesLimit:
+		m.ResetAttachmentBytesLimit()
+		return nil
+	}
+	return fmt.Errorf("unknown CommercialSnapshot field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *CommercialSnapshotMutation) AddedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *CommercialSnapshotMutation) AddedIDs(name string) []ent.Value {
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *CommercialSnapshotMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *CommercialSnapshotMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *CommercialSnapshotMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *CommercialSnapshotMutation) EdgeCleared(name string) bool {
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *CommercialSnapshotMutation) ClearEdge(name string) error {
+	return fmt.Errorf("unknown CommercialSnapshot unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *CommercialSnapshotMutation) ResetEdge(name string) error {
+	return fmt.Errorf("unknown CommercialSnapshot edge %s", name)
 }
 
 // EntityMutation represents an operation that mutates the Entity nodes in the graph.
@@ -9729,59 +11134,50 @@ func (m *ExportMutation) ResetEdge(name string) error {
 // GroupMutation represents an operation that mutates the Group nodes in the graph.
 type GroupMutation struct {
 	config
-	op                          Op
-	typ                         string
-	id                          *uuid.UUID
-	created_at                  *time.Time
-	updated_at                  *time.Time
-	name                        *string
-	currency                    *string
-	provision_operation         *string
-	provision_fingerprint       *string
-	owner_invitation_email      *string
-	owner_invitation_token      *string
-	owner_invitation_hash       *string
-	owner_invitation_expires_at *time.Time
-	owner_confirmed_at          *time.Time
-	subscription_revision       *int64
-	addsubscription_revision    *int64
-	subscription_active         *bool
-	attachment_bytes            *int64
-	addattachment_bytes         *int64
-	closure_requested_at        *time.Time
-	closure_notified_at         *time.Time
-	closure_deadline_at         *time.Time
-	closure_cancelled_at        *time.Time
-	closure_revision            *int64
-	addclosure_revision         *int64
-	clearedFields               map[string]struct{}
-	users                       map[uuid.UUID]struct{}
-	removedusers                map[uuid.UUID]struct{}
-	clearedusers                bool
-	entity_types                map[uuid.UUID]struct{}
-	removedentity_types         map[uuid.UUID]struct{}
-	clearedentity_types         bool
-	entities                    map[uuid.UUID]struct{}
-	removedentities             map[uuid.UUID]struct{}
-	clearedentities             bool
-	tags                        map[uuid.UUID]struct{}
-	removedtags                 map[uuid.UUID]struct{}
-	clearedtags                 bool
-	invitation_tokens           map[uuid.UUID]struct{}
-	removedinvitation_tokens    map[uuid.UUID]struct{}
-	clearedinvitation_tokens    bool
-	notifiers                   map[uuid.UUID]struct{}
-	removednotifiers            map[uuid.UUID]struct{}
-	clearednotifiers            bool
-	entity_templates            map[uuid.UUID]struct{}
-	removedentity_templates     map[uuid.UUID]struct{}
-	clearedentity_templates     bool
-	exports                     map[uuid.UUID]struct{}
-	removedexports              map[uuid.UUID]struct{}
-	clearedexports              bool
-	done                        bool
-	oldValue                    func(context.Context) (*Group, error)
-	predicates                  []predicate.Group
+	op                       Op
+	typ                      string
+	id                       *uuid.UUID
+	created_at               *time.Time
+	updated_at               *time.Time
+	name                     *string
+	currency                 *string
+	hosted                   *bool
+	attachment_bytes         *int64
+	addattachment_bytes      *int64
+	closure_requested_at     *time.Time
+	closure_notified_at      *time.Time
+	closure_deadline_at      *time.Time
+	closure_cancelled_at     *time.Time
+	closure_revision         *int64
+	addclosure_revision      *int64
+	clearedFields            map[string]struct{}
+	users                    map[uuid.UUID]struct{}
+	removedusers             map[uuid.UUID]struct{}
+	clearedusers             bool
+	entity_types             map[uuid.UUID]struct{}
+	removedentity_types      map[uuid.UUID]struct{}
+	clearedentity_types      bool
+	entities                 map[uuid.UUID]struct{}
+	removedentities          map[uuid.UUID]struct{}
+	clearedentities          bool
+	tags                     map[uuid.UUID]struct{}
+	removedtags              map[uuid.UUID]struct{}
+	clearedtags              bool
+	invitation_tokens        map[uuid.UUID]struct{}
+	removedinvitation_tokens map[uuid.UUID]struct{}
+	clearedinvitation_tokens bool
+	notifiers                map[uuid.UUID]struct{}
+	removednotifiers         map[uuid.UUID]struct{}
+	clearednotifiers         bool
+	entity_templates         map[uuid.UUID]struct{}
+	removedentity_templates  map[uuid.UUID]struct{}
+	clearedentity_templates  bool
+	exports                  map[uuid.UUID]struct{}
+	removedexports           map[uuid.UUID]struct{}
+	clearedexports           bool
+	done                     bool
+	oldValue                 func(context.Context) (*Group, error)
+	predicates               []predicate.Group
 }
 
 var _ ent.Mutation = (*GroupMutation)(nil)
@@ -10032,439 +11428,40 @@ func (m *GroupMutation) ResetCurrency() {
 	m.currency = nil
 }
 
-// SetProvisionOperation sets the "provision_operation" field.
-func (m *GroupMutation) SetProvisionOperation(s string) {
-	m.provision_operation = &s
+// SetHosted sets the "hosted" field.
+func (m *GroupMutation) SetHosted(b bool) {
+	m.hosted = &b
 }
 
-// ProvisionOperation returns the value of the "provision_operation" field in the mutation.
-func (m *GroupMutation) ProvisionOperation() (r string, exists bool) {
-	v := m.provision_operation
+// Hosted returns the value of the "hosted" field in the mutation.
+func (m *GroupMutation) Hosted() (r bool, exists bool) {
+	v := m.hosted
 	if v == nil {
 		return
 	}
 	return *v, true
 }
 
-// OldProvisionOperation returns the old "provision_operation" field's value of the Group entity.
+// OldHosted returns the old "hosted" field's value of the Group entity.
 // If the Group object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *GroupMutation) OldProvisionOperation(ctx context.Context) (v *string, err error) {
+func (m *GroupMutation) OldHosted(ctx context.Context) (v bool, err error) {
 	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldProvisionOperation is only allowed on UpdateOne operations")
+		return v, errors.New("OldHosted is only allowed on UpdateOne operations")
 	}
 	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldProvisionOperation requires an ID field in the mutation")
+		return v, errors.New("OldHosted requires an ID field in the mutation")
 	}
 	oldValue, err := m.oldValue(ctx)
 	if err != nil {
-		return v, fmt.Errorf("querying old value for OldProvisionOperation: %w", err)
+		return v, fmt.Errorf("querying old value for OldHosted: %w", err)
 	}
-	return oldValue.ProvisionOperation, nil
+	return oldValue.Hosted, nil
 }
 
-// ClearProvisionOperation clears the value of the "provision_operation" field.
-func (m *GroupMutation) ClearProvisionOperation() {
-	m.provision_operation = nil
-	m.clearedFields[group.FieldProvisionOperation] = struct{}{}
-}
-
-// ProvisionOperationCleared returns if the "provision_operation" field was cleared in this mutation.
-func (m *GroupMutation) ProvisionOperationCleared() bool {
-	_, ok := m.clearedFields[group.FieldProvisionOperation]
-	return ok
-}
-
-// ResetProvisionOperation resets all changes to the "provision_operation" field.
-func (m *GroupMutation) ResetProvisionOperation() {
-	m.provision_operation = nil
-	delete(m.clearedFields, group.FieldProvisionOperation)
-}
-
-// SetProvisionFingerprint sets the "provision_fingerprint" field.
-func (m *GroupMutation) SetProvisionFingerprint(s string) {
-	m.provision_fingerprint = &s
-}
-
-// ProvisionFingerprint returns the value of the "provision_fingerprint" field in the mutation.
-func (m *GroupMutation) ProvisionFingerprint() (r string, exists bool) {
-	v := m.provision_fingerprint
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldProvisionFingerprint returns the old "provision_fingerprint" field's value of the Group entity.
-// If the Group object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *GroupMutation) OldProvisionFingerprint(ctx context.Context) (v string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldProvisionFingerprint is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldProvisionFingerprint requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldProvisionFingerprint: %w", err)
-	}
-	return oldValue.ProvisionFingerprint, nil
-}
-
-// ClearProvisionFingerprint clears the value of the "provision_fingerprint" field.
-func (m *GroupMutation) ClearProvisionFingerprint() {
-	m.provision_fingerprint = nil
-	m.clearedFields[group.FieldProvisionFingerprint] = struct{}{}
-}
-
-// ProvisionFingerprintCleared returns if the "provision_fingerprint" field was cleared in this mutation.
-func (m *GroupMutation) ProvisionFingerprintCleared() bool {
-	_, ok := m.clearedFields[group.FieldProvisionFingerprint]
-	return ok
-}
-
-// ResetProvisionFingerprint resets all changes to the "provision_fingerprint" field.
-func (m *GroupMutation) ResetProvisionFingerprint() {
-	m.provision_fingerprint = nil
-	delete(m.clearedFields, group.FieldProvisionFingerprint)
-}
-
-// SetOwnerInvitationEmail sets the "owner_invitation_email" field.
-func (m *GroupMutation) SetOwnerInvitationEmail(s string) {
-	m.owner_invitation_email = &s
-}
-
-// OwnerInvitationEmail returns the value of the "owner_invitation_email" field in the mutation.
-func (m *GroupMutation) OwnerInvitationEmail() (r string, exists bool) {
-	v := m.owner_invitation_email
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldOwnerInvitationEmail returns the old "owner_invitation_email" field's value of the Group entity.
-// If the Group object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *GroupMutation) OldOwnerInvitationEmail(ctx context.Context) (v string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldOwnerInvitationEmail is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldOwnerInvitationEmail requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldOwnerInvitationEmail: %w", err)
-	}
-	return oldValue.OwnerInvitationEmail, nil
-}
-
-// ClearOwnerInvitationEmail clears the value of the "owner_invitation_email" field.
-func (m *GroupMutation) ClearOwnerInvitationEmail() {
-	m.owner_invitation_email = nil
-	m.clearedFields[group.FieldOwnerInvitationEmail] = struct{}{}
-}
-
-// OwnerInvitationEmailCleared returns if the "owner_invitation_email" field was cleared in this mutation.
-func (m *GroupMutation) OwnerInvitationEmailCleared() bool {
-	_, ok := m.clearedFields[group.FieldOwnerInvitationEmail]
-	return ok
-}
-
-// ResetOwnerInvitationEmail resets all changes to the "owner_invitation_email" field.
-func (m *GroupMutation) ResetOwnerInvitationEmail() {
-	m.owner_invitation_email = nil
-	delete(m.clearedFields, group.FieldOwnerInvitationEmail)
-}
-
-// SetOwnerInvitationToken sets the "owner_invitation_token" field.
-func (m *GroupMutation) SetOwnerInvitationToken(s string) {
-	m.owner_invitation_token = &s
-}
-
-// OwnerInvitationToken returns the value of the "owner_invitation_token" field in the mutation.
-func (m *GroupMutation) OwnerInvitationToken() (r string, exists bool) {
-	v := m.owner_invitation_token
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldOwnerInvitationToken returns the old "owner_invitation_token" field's value of the Group entity.
-// If the Group object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *GroupMutation) OldOwnerInvitationToken(ctx context.Context) (v string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldOwnerInvitationToken is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldOwnerInvitationToken requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldOwnerInvitationToken: %w", err)
-	}
-	return oldValue.OwnerInvitationToken, nil
-}
-
-// ClearOwnerInvitationToken clears the value of the "owner_invitation_token" field.
-func (m *GroupMutation) ClearOwnerInvitationToken() {
-	m.owner_invitation_token = nil
-	m.clearedFields[group.FieldOwnerInvitationToken] = struct{}{}
-}
-
-// OwnerInvitationTokenCleared returns if the "owner_invitation_token" field was cleared in this mutation.
-func (m *GroupMutation) OwnerInvitationTokenCleared() bool {
-	_, ok := m.clearedFields[group.FieldOwnerInvitationToken]
-	return ok
-}
-
-// ResetOwnerInvitationToken resets all changes to the "owner_invitation_token" field.
-func (m *GroupMutation) ResetOwnerInvitationToken() {
-	m.owner_invitation_token = nil
-	delete(m.clearedFields, group.FieldOwnerInvitationToken)
-}
-
-// SetOwnerInvitationHash sets the "owner_invitation_hash" field.
-func (m *GroupMutation) SetOwnerInvitationHash(s string) {
-	m.owner_invitation_hash = &s
-}
-
-// OwnerInvitationHash returns the value of the "owner_invitation_hash" field in the mutation.
-func (m *GroupMutation) OwnerInvitationHash() (r string, exists bool) {
-	v := m.owner_invitation_hash
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldOwnerInvitationHash returns the old "owner_invitation_hash" field's value of the Group entity.
-// If the Group object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *GroupMutation) OldOwnerInvitationHash(ctx context.Context) (v string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldOwnerInvitationHash is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldOwnerInvitationHash requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldOwnerInvitationHash: %w", err)
-	}
-	return oldValue.OwnerInvitationHash, nil
-}
-
-// ClearOwnerInvitationHash clears the value of the "owner_invitation_hash" field.
-func (m *GroupMutation) ClearOwnerInvitationHash() {
-	m.owner_invitation_hash = nil
-	m.clearedFields[group.FieldOwnerInvitationHash] = struct{}{}
-}
-
-// OwnerInvitationHashCleared returns if the "owner_invitation_hash" field was cleared in this mutation.
-func (m *GroupMutation) OwnerInvitationHashCleared() bool {
-	_, ok := m.clearedFields[group.FieldOwnerInvitationHash]
-	return ok
-}
-
-// ResetOwnerInvitationHash resets all changes to the "owner_invitation_hash" field.
-func (m *GroupMutation) ResetOwnerInvitationHash() {
-	m.owner_invitation_hash = nil
-	delete(m.clearedFields, group.FieldOwnerInvitationHash)
-}
-
-// SetOwnerInvitationExpiresAt sets the "owner_invitation_expires_at" field.
-func (m *GroupMutation) SetOwnerInvitationExpiresAt(t time.Time) {
-	m.owner_invitation_expires_at = &t
-}
-
-// OwnerInvitationExpiresAt returns the value of the "owner_invitation_expires_at" field in the mutation.
-func (m *GroupMutation) OwnerInvitationExpiresAt() (r time.Time, exists bool) {
-	v := m.owner_invitation_expires_at
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldOwnerInvitationExpiresAt returns the old "owner_invitation_expires_at" field's value of the Group entity.
-// If the Group object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *GroupMutation) OldOwnerInvitationExpiresAt(ctx context.Context) (v *time.Time, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldOwnerInvitationExpiresAt is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldOwnerInvitationExpiresAt requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldOwnerInvitationExpiresAt: %w", err)
-	}
-	return oldValue.OwnerInvitationExpiresAt, nil
-}
-
-// ClearOwnerInvitationExpiresAt clears the value of the "owner_invitation_expires_at" field.
-func (m *GroupMutation) ClearOwnerInvitationExpiresAt() {
-	m.owner_invitation_expires_at = nil
-	m.clearedFields[group.FieldOwnerInvitationExpiresAt] = struct{}{}
-}
-
-// OwnerInvitationExpiresAtCleared returns if the "owner_invitation_expires_at" field was cleared in this mutation.
-func (m *GroupMutation) OwnerInvitationExpiresAtCleared() bool {
-	_, ok := m.clearedFields[group.FieldOwnerInvitationExpiresAt]
-	return ok
-}
-
-// ResetOwnerInvitationExpiresAt resets all changes to the "owner_invitation_expires_at" field.
-func (m *GroupMutation) ResetOwnerInvitationExpiresAt() {
-	m.owner_invitation_expires_at = nil
-	delete(m.clearedFields, group.FieldOwnerInvitationExpiresAt)
-}
-
-// SetOwnerConfirmedAt sets the "owner_confirmed_at" field.
-func (m *GroupMutation) SetOwnerConfirmedAt(t time.Time) {
-	m.owner_confirmed_at = &t
-}
-
-// OwnerConfirmedAt returns the value of the "owner_confirmed_at" field in the mutation.
-func (m *GroupMutation) OwnerConfirmedAt() (r time.Time, exists bool) {
-	v := m.owner_confirmed_at
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldOwnerConfirmedAt returns the old "owner_confirmed_at" field's value of the Group entity.
-// If the Group object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *GroupMutation) OldOwnerConfirmedAt(ctx context.Context) (v *time.Time, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldOwnerConfirmedAt is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldOwnerConfirmedAt requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldOwnerConfirmedAt: %w", err)
-	}
-	return oldValue.OwnerConfirmedAt, nil
-}
-
-// ClearOwnerConfirmedAt clears the value of the "owner_confirmed_at" field.
-func (m *GroupMutation) ClearOwnerConfirmedAt() {
-	m.owner_confirmed_at = nil
-	m.clearedFields[group.FieldOwnerConfirmedAt] = struct{}{}
-}
-
-// OwnerConfirmedAtCleared returns if the "owner_confirmed_at" field was cleared in this mutation.
-func (m *GroupMutation) OwnerConfirmedAtCleared() bool {
-	_, ok := m.clearedFields[group.FieldOwnerConfirmedAt]
-	return ok
-}
-
-// ResetOwnerConfirmedAt resets all changes to the "owner_confirmed_at" field.
-func (m *GroupMutation) ResetOwnerConfirmedAt() {
-	m.owner_confirmed_at = nil
-	delete(m.clearedFields, group.FieldOwnerConfirmedAt)
-}
-
-// SetSubscriptionRevision sets the "subscription_revision" field.
-func (m *GroupMutation) SetSubscriptionRevision(i int64) {
-	m.subscription_revision = &i
-	m.addsubscription_revision = nil
-}
-
-// SubscriptionRevision returns the value of the "subscription_revision" field in the mutation.
-func (m *GroupMutation) SubscriptionRevision() (r int64, exists bool) {
-	v := m.subscription_revision
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldSubscriptionRevision returns the old "subscription_revision" field's value of the Group entity.
-// If the Group object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *GroupMutation) OldSubscriptionRevision(ctx context.Context) (v int64, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldSubscriptionRevision is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldSubscriptionRevision requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldSubscriptionRevision: %w", err)
-	}
-	return oldValue.SubscriptionRevision, nil
-}
-
-// AddSubscriptionRevision adds i to the "subscription_revision" field.
-func (m *GroupMutation) AddSubscriptionRevision(i int64) {
-	if m.addsubscription_revision != nil {
-		*m.addsubscription_revision += i
-	} else {
-		m.addsubscription_revision = &i
-	}
-}
-
-// AddedSubscriptionRevision returns the value that was added to the "subscription_revision" field in this mutation.
-func (m *GroupMutation) AddedSubscriptionRevision() (r int64, exists bool) {
-	v := m.addsubscription_revision
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// ResetSubscriptionRevision resets all changes to the "subscription_revision" field.
-func (m *GroupMutation) ResetSubscriptionRevision() {
-	m.subscription_revision = nil
-	m.addsubscription_revision = nil
-}
-
-// SetSubscriptionActive sets the "subscription_active" field.
-func (m *GroupMutation) SetSubscriptionActive(b bool) {
-	m.subscription_active = &b
-}
-
-// SubscriptionActive returns the value of the "subscription_active" field in the mutation.
-func (m *GroupMutation) SubscriptionActive() (r bool, exists bool) {
-	v := m.subscription_active
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldSubscriptionActive returns the old "subscription_active" field's value of the Group entity.
-// If the Group object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *GroupMutation) OldSubscriptionActive(ctx context.Context) (v bool, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldSubscriptionActive is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldSubscriptionActive requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldSubscriptionActive: %w", err)
-	}
-	return oldValue.SubscriptionActive, nil
-}
-
-// ResetSubscriptionActive resets all changes to the "subscription_active" field.
-func (m *GroupMutation) ResetSubscriptionActive() {
-	m.subscription_active = nil
+// ResetHosted resets all changes to the "hosted" field.
+func (m *GroupMutation) ResetHosted() {
+	m.hosted = nil
 }
 
 // SetAttachmentBytes sets the "attachment_bytes" field.
@@ -11241,7 +12238,7 @@ func (m *GroupMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *GroupMutation) Fields() []string {
-	fields := make([]string, 0, 19)
+	fields := make([]string, 0, 11)
 	if m.created_at != nil {
 		fields = append(fields, group.FieldCreatedAt)
 	}
@@ -11254,32 +12251,8 @@ func (m *GroupMutation) Fields() []string {
 	if m.currency != nil {
 		fields = append(fields, group.FieldCurrency)
 	}
-	if m.provision_operation != nil {
-		fields = append(fields, group.FieldProvisionOperation)
-	}
-	if m.provision_fingerprint != nil {
-		fields = append(fields, group.FieldProvisionFingerprint)
-	}
-	if m.owner_invitation_email != nil {
-		fields = append(fields, group.FieldOwnerInvitationEmail)
-	}
-	if m.owner_invitation_token != nil {
-		fields = append(fields, group.FieldOwnerInvitationToken)
-	}
-	if m.owner_invitation_hash != nil {
-		fields = append(fields, group.FieldOwnerInvitationHash)
-	}
-	if m.owner_invitation_expires_at != nil {
-		fields = append(fields, group.FieldOwnerInvitationExpiresAt)
-	}
-	if m.owner_confirmed_at != nil {
-		fields = append(fields, group.FieldOwnerConfirmedAt)
-	}
-	if m.subscription_revision != nil {
-		fields = append(fields, group.FieldSubscriptionRevision)
-	}
-	if m.subscription_active != nil {
-		fields = append(fields, group.FieldSubscriptionActive)
+	if m.hosted != nil {
+		fields = append(fields, group.FieldHosted)
 	}
 	if m.attachment_bytes != nil {
 		fields = append(fields, group.FieldAttachmentBytes)
@@ -11315,24 +12288,8 @@ func (m *GroupMutation) Field(name string) (ent.Value, bool) {
 		return m.Name()
 	case group.FieldCurrency:
 		return m.Currency()
-	case group.FieldProvisionOperation:
-		return m.ProvisionOperation()
-	case group.FieldProvisionFingerprint:
-		return m.ProvisionFingerprint()
-	case group.FieldOwnerInvitationEmail:
-		return m.OwnerInvitationEmail()
-	case group.FieldOwnerInvitationToken:
-		return m.OwnerInvitationToken()
-	case group.FieldOwnerInvitationHash:
-		return m.OwnerInvitationHash()
-	case group.FieldOwnerInvitationExpiresAt:
-		return m.OwnerInvitationExpiresAt()
-	case group.FieldOwnerConfirmedAt:
-		return m.OwnerConfirmedAt()
-	case group.FieldSubscriptionRevision:
-		return m.SubscriptionRevision()
-	case group.FieldSubscriptionActive:
-		return m.SubscriptionActive()
+	case group.FieldHosted:
+		return m.Hosted()
 	case group.FieldAttachmentBytes:
 		return m.AttachmentBytes()
 	case group.FieldClosureRequestedAt:
@@ -11362,24 +12319,8 @@ func (m *GroupMutation) OldField(ctx context.Context, name string) (ent.Value, e
 		return m.OldName(ctx)
 	case group.FieldCurrency:
 		return m.OldCurrency(ctx)
-	case group.FieldProvisionOperation:
-		return m.OldProvisionOperation(ctx)
-	case group.FieldProvisionFingerprint:
-		return m.OldProvisionFingerprint(ctx)
-	case group.FieldOwnerInvitationEmail:
-		return m.OldOwnerInvitationEmail(ctx)
-	case group.FieldOwnerInvitationToken:
-		return m.OldOwnerInvitationToken(ctx)
-	case group.FieldOwnerInvitationHash:
-		return m.OldOwnerInvitationHash(ctx)
-	case group.FieldOwnerInvitationExpiresAt:
-		return m.OldOwnerInvitationExpiresAt(ctx)
-	case group.FieldOwnerConfirmedAt:
-		return m.OldOwnerConfirmedAt(ctx)
-	case group.FieldSubscriptionRevision:
-		return m.OldSubscriptionRevision(ctx)
-	case group.FieldSubscriptionActive:
-		return m.OldSubscriptionActive(ctx)
+	case group.FieldHosted:
+		return m.OldHosted(ctx)
 	case group.FieldAttachmentBytes:
 		return m.OldAttachmentBytes(ctx)
 	case group.FieldClosureRequestedAt:
@@ -11429,68 +12370,12 @@ func (m *GroupMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetCurrency(v)
 		return nil
-	case group.FieldProvisionOperation:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetProvisionOperation(v)
-		return nil
-	case group.FieldProvisionFingerprint:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetProvisionFingerprint(v)
-		return nil
-	case group.FieldOwnerInvitationEmail:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetOwnerInvitationEmail(v)
-		return nil
-	case group.FieldOwnerInvitationToken:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetOwnerInvitationToken(v)
-		return nil
-	case group.FieldOwnerInvitationHash:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetOwnerInvitationHash(v)
-		return nil
-	case group.FieldOwnerInvitationExpiresAt:
-		v, ok := value.(time.Time)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetOwnerInvitationExpiresAt(v)
-		return nil
-	case group.FieldOwnerConfirmedAt:
-		v, ok := value.(time.Time)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetOwnerConfirmedAt(v)
-		return nil
-	case group.FieldSubscriptionRevision:
-		v, ok := value.(int64)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetSubscriptionRevision(v)
-		return nil
-	case group.FieldSubscriptionActive:
+	case group.FieldHosted:
 		v, ok := value.(bool)
 		if !ok {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
-		m.SetSubscriptionActive(v)
+		m.SetHosted(v)
 		return nil
 	case group.FieldAttachmentBytes:
 		v, ok := value.(int64)
@@ -11542,9 +12427,6 @@ func (m *GroupMutation) SetField(name string, value ent.Value) error {
 // this mutation.
 func (m *GroupMutation) AddedFields() []string {
 	var fields []string
-	if m.addsubscription_revision != nil {
-		fields = append(fields, group.FieldSubscriptionRevision)
-	}
 	if m.addattachment_bytes != nil {
 		fields = append(fields, group.FieldAttachmentBytes)
 	}
@@ -11559,8 +12441,6 @@ func (m *GroupMutation) AddedFields() []string {
 // was not set, or was not defined in the schema.
 func (m *GroupMutation) AddedField(name string) (ent.Value, bool) {
 	switch name {
-	case group.FieldSubscriptionRevision:
-		return m.AddedSubscriptionRevision()
 	case group.FieldAttachmentBytes:
 		return m.AddedAttachmentBytes()
 	case group.FieldClosureRevision:
@@ -11574,13 +12454,6 @@ func (m *GroupMutation) AddedField(name string) (ent.Value, bool) {
 // type.
 func (m *GroupMutation) AddField(name string, value ent.Value) error {
 	switch name {
-	case group.FieldSubscriptionRevision:
-		v, ok := value.(int64)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.AddSubscriptionRevision(v)
-		return nil
 	case group.FieldAttachmentBytes:
 		v, ok := value.(int64)
 		if !ok {
@@ -11603,27 +12476,6 @@ func (m *GroupMutation) AddField(name string, value ent.Value) error {
 // mutation.
 func (m *GroupMutation) ClearedFields() []string {
 	var fields []string
-	if m.FieldCleared(group.FieldProvisionOperation) {
-		fields = append(fields, group.FieldProvisionOperation)
-	}
-	if m.FieldCleared(group.FieldProvisionFingerprint) {
-		fields = append(fields, group.FieldProvisionFingerprint)
-	}
-	if m.FieldCleared(group.FieldOwnerInvitationEmail) {
-		fields = append(fields, group.FieldOwnerInvitationEmail)
-	}
-	if m.FieldCleared(group.FieldOwnerInvitationToken) {
-		fields = append(fields, group.FieldOwnerInvitationToken)
-	}
-	if m.FieldCleared(group.FieldOwnerInvitationHash) {
-		fields = append(fields, group.FieldOwnerInvitationHash)
-	}
-	if m.FieldCleared(group.FieldOwnerInvitationExpiresAt) {
-		fields = append(fields, group.FieldOwnerInvitationExpiresAt)
-	}
-	if m.FieldCleared(group.FieldOwnerConfirmedAt) {
-		fields = append(fields, group.FieldOwnerConfirmedAt)
-	}
 	if m.FieldCleared(group.FieldClosureRequestedAt) {
 		fields = append(fields, group.FieldClosureRequestedAt)
 	}
@@ -11650,27 +12502,6 @@ func (m *GroupMutation) FieldCleared(name string) bool {
 // error if the field is not defined in the schema.
 func (m *GroupMutation) ClearField(name string) error {
 	switch name {
-	case group.FieldProvisionOperation:
-		m.ClearProvisionOperation()
-		return nil
-	case group.FieldProvisionFingerprint:
-		m.ClearProvisionFingerprint()
-		return nil
-	case group.FieldOwnerInvitationEmail:
-		m.ClearOwnerInvitationEmail()
-		return nil
-	case group.FieldOwnerInvitationToken:
-		m.ClearOwnerInvitationToken()
-		return nil
-	case group.FieldOwnerInvitationHash:
-		m.ClearOwnerInvitationHash()
-		return nil
-	case group.FieldOwnerInvitationExpiresAt:
-		m.ClearOwnerInvitationExpiresAt()
-		return nil
-	case group.FieldOwnerConfirmedAt:
-		m.ClearOwnerConfirmedAt()
-		return nil
 	case group.FieldClosureRequestedAt:
 		m.ClearClosureRequestedAt()
 		return nil
@@ -11703,32 +12534,8 @@ func (m *GroupMutation) ResetField(name string) error {
 	case group.FieldCurrency:
 		m.ResetCurrency()
 		return nil
-	case group.FieldProvisionOperation:
-		m.ResetProvisionOperation()
-		return nil
-	case group.FieldProvisionFingerprint:
-		m.ResetProvisionFingerprint()
-		return nil
-	case group.FieldOwnerInvitationEmail:
-		m.ResetOwnerInvitationEmail()
-		return nil
-	case group.FieldOwnerInvitationToken:
-		m.ResetOwnerInvitationToken()
-		return nil
-	case group.FieldOwnerInvitationHash:
-		m.ResetOwnerInvitationHash()
-		return nil
-	case group.FieldOwnerInvitationExpiresAt:
-		m.ResetOwnerInvitationExpiresAt()
-		return nil
-	case group.FieldOwnerConfirmedAt:
-		m.ResetOwnerConfirmedAt()
-		return nil
-	case group.FieldSubscriptionRevision:
-		m.ResetSubscriptionRevision()
-		return nil
-	case group.FieldSubscriptionActive:
-		m.ResetSubscriptionActive()
+	case group.FieldHosted:
+		m.ResetHosted()
 		return nil
 	case group.FieldAttachmentBytes:
 		m.ResetAttachmentBytes()

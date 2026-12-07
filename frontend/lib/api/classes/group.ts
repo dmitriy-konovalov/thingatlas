@@ -37,17 +37,6 @@ export class GroupApi extends BaseAPI {
   }
 
   /**
-   * Confirm a one-time owner invitation for an already signed-in account.
-   * The token goes in the JSON body, never in the URL.
-   */
-  acceptOwnerInvitation(token: string) {
-    return this.http.post<{ token: string }, GroupAcceptInvitationResponse>({
-      url: route("/groups/owner-invitations/accept"),
-      body: { token },
-    });
-  }
-
-  /**
    * Get all invitations for the current group.
    */
   getInvitations() {

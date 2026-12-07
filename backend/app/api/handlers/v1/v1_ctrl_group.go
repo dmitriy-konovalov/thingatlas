@@ -135,17 +135,30 @@ func (ctrl *V1Controller) HandleGroupsGetAll() errchain.HandlerFunc {
 
 // HandleGroupCreate godoc
 //
-//	@Summary	Create Group
-//	@Tags		Group
-//	@Produce	json
-//	@Param		payload	body		CreateRequest	true	"Create group request"
-//	@Success	201		{object}	repo.Group
-//	@Router		/v1/groups [Post]
-//	@Security	Bearer
+//	@Summary		Create Group
+//	@Description	Self-hosted instances create autonomously. A hosted owner must have a fresh commercial owned-collections scope and a free collection place.
+//	@Tags			Group
+//	@Produce		json
+//	@Param			payload	body		CreateRequest	true	"Create group request"
+//	@Success		201		{object}	repo.Group
+//	@Failure		403		{object}	map[string]string
+//	@Router			/v1/groups [Post]
+//	@Security		Bearer
 func (ctrl *V1Controller) HandleGroupCreate() errchain.HandlerFunc {
 	fn := func(r *http.Request, body CreateRequest) (repo.Group, error) {
 		auth := services.NewContext(r.Context())
-		return ctrl.svc.Group.CreateGroup(auth, body.Name)
+		if !ctrl.config.Cloud.Enabled {
+			return ctrl.svc.Group.CreateGroup(auth, body.Name)
+		}
+		group, err := ctrl.svc.Group.CreateHostedCollection(auth, body.Name)
+		switch {
+		case errors.Is(err, repo.ErrCollectionSlotUnavailable), errors.Is(err, repo.ErrHostedIdentityRequired):
+			return repo.Group{}, validate.NewRequestError(err, http.StatusForbidden)
+		case errors.Is(err, services.ErrHostedRegistrationName):
+			return repo.Group{}, validate.NewRequestError(err, http.StatusBadRequest)
+		default:
+			return group, err
+		}
 	}
 
 	return adapters.Action(fn, http.StatusCreated)

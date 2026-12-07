@@ -19,6 +19,7 @@ Hosted-pilot stand is up.
   Mailpit UI:           $HOSTED_PILOT_MAILPIT_URL
   PostgreSQL:           localhost:15433 (thingatlas/thingatlas)
 
-Owner: $HOSTED_PILOT_OWNER_EMAIL
-Run the acceptance scenario with: stand/hosted-pilot/run-acceptance.sh
+Deliver a commercial snapshot to:
+  PUT $E2E_BASE_URL/api/service/v1/commercial-snapshots
+  Authorization: Bearer $HBOX_CLOUD_COMMERCIAL_TOKEN
 EOF

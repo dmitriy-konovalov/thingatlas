@@ -23,7 +23,7 @@
               }}
             </span>
             <CollectionStatusBadge
-              :status="selectedCollection?.subscriptionActivity"
+              :status="selectedCollection?.commercialStatus"
               :closure="selectedCollection?.closure?.state"
               compact
             />
@@ -88,7 +88,7 @@
               <div class="flex w-full items-center justify-between gap-2">
                 <span class="truncate">{{ collection.name }}</span>
                 <CollectionStatusBadge
-                  :status="collection.subscriptionActivity"
+                  :status="collection.commercialStatus"
                   :closure="collection.closure?.state"
                   compact
                 />

@@ -10,7 +10,4 @@ source "$STAND_DIR/app.sh"
 compose down "$@"
 if [[ " $* " == *" --volumes "* || " $* " == *" -v "* ]]; then
   rm -rf "$STAND_DIR/.runtime"
-else
-  # The stored collection ID is per run; the writer generation must outlive it.
-  rm -f "$STAND_DIR/.runtime/collection-id"
 fi

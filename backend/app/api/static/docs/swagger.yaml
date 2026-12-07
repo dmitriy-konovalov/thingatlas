@@ -1101,6 +1101,16 @@ definitions:
     - ClosureOpen
     - ClosureExpired
     - ClosureCancelled
+  repo.CommercialStatus:
+    enum:
+    - unconfirmed
+    - active
+    - inactive
+    type: string
+    x-enum-varnames:
+    - CommercialStatusUnconfirmed
+    - CommercialStatusActive
+    - CommercialStatusInactive
   repo.DuplicateOptions:
     properties:
       copyAttachments:
@@ -1760,6 +1770,13 @@ definitions:
     properties:
       closure:
         $ref: '#/definitions/repo.GroupClosure'
+      commercialStatus:
+        allOf:
+        - $ref: '#/definitions/repo.CommercialStatus'
+        enum:
+        - unconfirmed
+        - active
+        - inactive
       createdAt:
         type: string
       currency:
@@ -1767,12 +1784,6 @@ definitions:
       id:
         type: string
       name:
-        type: string
-      subscriptionActivity:
-        enum:
-        - unconfirmed
-        - active
-        - inactive
         type: string
       updatedAt:
         type: string
@@ -2374,14 +2385,6 @@ definitions:
         type: integer
     required:
     - uses
-    type: object
-  v1.HostedOwnerInvitationRequest:
-    properties:
-      token:
-        maxLength: 64
-        type: string
-    required:
-    - token
     type: object
   v1.LoginForm:
     properties:
@@ -3378,6 +3381,8 @@ paths:
       tags:
       - Group
     post:
+      description: Self-hosted instances create autonomously. A hosted owner must
+        have a fresh commercial owned-collections scope and a free collection place.
       parameters:
       - description: Create group request
         in: body
@@ -3392,6 +3397,12 @@ paths:
           description: Created
           schema:
             $ref: '#/definitions/repo.Group'
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties:
+              type: string
+            type: object
       security:
       - Bearer: []
       summary: Create Group
@@ -3576,35 +3587,6 @@ paths:
       security:
       - Bearer: []
       summary: Remove User from Group
-      tags:
-      - Group
-  /v1/groups/owner-invitations/accept:
-    post:
-      consumes:
-      - application/json
-      parameters:
-      - description: Owner invitation
-        in: body
-        name: payload
-        required: true
-        schema:
-          $ref: '#/definitions/v1.HostedOwnerInvitationRequest'
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/v1.GroupAcceptInvitationResponse'
-        "403":
-          description: Forbidden
-          schema:
-            additionalProperties:
-              type: string
-            type: object
-      security:
-      - Bearer: []
-      summary: Confirm a hosted collection owner invitation
       tags:
       - Group
   /v1/groups/statistics:

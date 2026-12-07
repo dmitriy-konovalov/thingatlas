@@ -1,4 +1,4 @@
-# ThingAtlas hosted pilot
+# ThingAtlas hosted deployment
 
 Hosted mode is opt-in (`HBOX_CLOUD_ENABLED=true`). Run one ThingAtlas process
 against a PostgreSQL database and private persistent storage, behind an HTTPS
@@ -7,8 +7,10 @@ reverse proxy. Self-hosted installations keep their existing configuration.
 For the hosted identity integration profile, see the
 [Hosted identity contract v1](hosted-identity-v1.md). Hosted identity sign-in
 runs through the same OIDC login endpoints as self-hosted OIDC; the core applies
-the hosted admission rules when cloud mode is enabled. The invitation flow is
-unchanged, and a hosted profile starts without a collection.
+the hosted admission rules when cloud mode is enabled. A hosted profile starts
+without a collection and may create its own once the instance has recorded a
+fresh commercial snapshot for that identity. Member invitations flow is
+unchanged.
 
 ## Deployment
 
@@ -17,14 +19,16 @@ deployment's secret manager and replace the example hosts and addresses.
 
 ```dotenv
 HBOX_CLOUD_ENABLED=true
-HBOX_CLOUD_SERVICE_TOKEN=<unique random token for this instance>
+HBOX_CLOUD_INSTANCE_ID=<stable lowercase UUID for this logical instance>
+HBOX_CLOUD_SERVICE_TOKEN=<unique random lifecycle token for this instance>
+HBOX_CLOUD_COMMERCIAL_TOKEN=<unique random commercial delivery token>
 HBOX_CLOUD_CORRESPONDING_SOURCE_URL=https://github.com/dmitriy-konovalov/thingatlas/tree/{commit}
 HBOX_CLOUD_REVOCATION_JOURNAL_URL=postgresql://revocation:<journal password>@revocation-postgres:5432/thingatlas_revocation?sslmode=require
 HBOX_CLOUD_REVOCATION_WRITER_GENERATION=1
 HBOX_OPTIONS_HOSTNAME=https://inventory.example.com
 HBOX_OPTIONS_TRUST_PROXY=true
 # Set false for hosted identity-only sign-in. Local login can stay enabled
-# while existing pilot accounts are migrated.
+# while existing local accounts remain usable.
 HBOX_OPTIONS_ALLOW_LOCAL_LOGIN=true
 HBOX_OIDC_ENABLED=true
 HBOX_OIDC_ISSUER_URL=https://identity.example.com
@@ -59,23 +63,26 @@ HBOX_MAILER_FROM=invites@example.com
   headers with proxy-generated values. Set `X-Forwarded-Proto: https` on HTTPS
   requests and forward WebSocket upgrades. Terminate or redirect plaintext
   requests at the edge.
-- Use an authenticated SMTP relay with STARTTLS. Verify by receiving an owner
+- Use an authenticated SMTP relay with STARTTLS. Verify by receiving a member
   invitation and a password-reset email on the deployed instance. The startup
   check validates SMTP settings; successful delivery is verified by the relay.
-- Generate a different operator token per instance with
-  `openssl rand -base64 48`. Keep it on the operator side and in the matching
-  ThingAtlas deployment. Replacing the configured token and restarting
-  invalidates the previous token. The service token grants only the two
-  operations below.
+- Generate different credentials per instance with `openssl rand -base64 48`.
+  Keep them on the operator side and in the matching ThingAtlas deployment.
+  Replacing a configured token and restarting invalidates the previous one. The
+  service token authorizes collection closure only; the commercial token
+  authorizes snapshot delivery only. Neither can act as a user.
+- Keep `HBOX_CLOUD_INSTANCE_ID` unchanged across restarts and restores of the
+  same logical instance. Use a different lowercase UUID only for an independent
+  instance; snapshots delivered for another instance are rejected.
 
-Cloud mode disables self-service collection creation, unaided registration,
-bulk import, external search (including barcode lookup), user API keys, and
-third-party user notifications. User sign-in uses the hosted identity admission
-rules below; optional local login remains available for migrating pilot
-accounts. Existing user API keys are not accepted in this mode. Self-service collection deletion is disabled. Members who do not
-own collections can delete their accounts from their profile. Owners must have
-their collections closed first (`DELETE /api/v1/users/self` returns `409` while
-they still own a collection).
+Cloud mode disables unaided registration, bulk import, external search
+(including barcode lookup), user API keys, and third-party user notifications.
+User sign-in uses the hosted identity admission rules below; optional local
+login remains available for migrating existing accounts. Existing user API keys
+are not accepted in this mode. Self-service collection deletion is disabled.
+Members who do not own collections can delete their accounts from their profile.
+Owners must have their collections closed first (`DELETE /api/v1/users/self`
+returns `409` while they still own a collection).
 
 ## Hosted identity sign-in
 
@@ -96,8 +103,8 @@ opens the normal no-collections state until the owner creates or joins a
 collection.
 
 Set `HBOX_OPTIONS_ALLOW_LOCAL_LOGIN=false` for hosted identity-only sign-in.
-Leaving it enabled keeps local accounts usable while an existing pilot is
-migrated, but it is not the hosted identity path.
+Leaving it enabled keeps local accounts usable during a migration, but it is
+not the hosted identity path.
 
 ## Corresponding Source offer
 
@@ -118,9 +125,8 @@ HBOX_CLOUD_CORRESPONDING_SOURCE_URL=https://github.com/dmitriy-konovalov/thingat
 The expanded link is part of the public `GET /api/v1/status` response as
 `correspondingSource`, together with the version and commit it was expanded
 from. The web client shows the offer on the sign-in and account-recovery
-screens and in the application footer. It is not gated by a collection's
-subscription activity, so it remains available while ordinary access is
-blocked.
+screens and in the application footer. It is not gated by commercial rights,
+so it remains available while ordinary access is blocked.
 
 ### Publish the source for a release
 
@@ -192,74 +198,50 @@ that collection, so recovery does not require a restart. See
 
 ## Service API
 
-All service operations require HTTPS, `Authorization: Bearer <instance token>` and a
-JSON request. Use the service token only in the Authorization header. User
-sessions, attachment tokens and user API keys do not authorize any operation.
-Missing or incorrect credentials return `401`; requests without HTTPS return
-`403`; invalid request data returns `400`.
+All service operations require HTTPS, a JSON request and the `Authorization:
+Bearer` header with the credential that covers that operation. Snapshot
+delivery uses the commercial token; closure uses the lifecycle service token.
+User sessions, attachment tokens, user API keys and the other service
+credential do not authorize an operation. Missing or incorrect credentials
+return `401`; requests without HTTPS return `403`; invalid request data returns
+`400`. Commercial validation and acknowledgement codes are defined in the
+snapshot contract.
 
-### Prepare a collection
+### Record a commercial snapshot
 
-`POST /api/service/v1/collections`
+The commercial service delivers the owner's statement of rights with
+`PUT /api/service/v1/commercial-snapshots`, authenticated by the separate
+commercial credential for this instance. The complete wire contract, validation
+and acknowledgement rules are in
+[Hosted commercial snapshot contract v1](hosted-commercial-snapshot-v1.md).
+ThingAtlas stores the revision and both scope outcomes atomically, acknowledges
+a new revision only after it is durable, and returns the recorded result for an
+exact replay, a stale revision or a conflicting same-revision delivery.
 
-```json
-{"operationId":"household-001","name":"First household","ownerEmail":"owner@example.com"}
+A delivery can arrive before the owner's first sign-in. It is matched to the
+hosted identity key `(iss, sub)` and creates no profile, collection or
+membership. Without a committed, fresh snapshot the owner's collections and
+collection creation are closed.
+
+### Create a collection
+
+A signed-in hosted owner creates their own collection with the ordinary user
+endpoint:
+
+```http
+POST /api/v1/groups
+Authorization: Bearer <session token>
+
+{"name":"First household"}
 ```
 
-Successful response (`200 OK`):
-
-```json
-{"collectionId":"e6d69985-23a9-4779-a00a-e239cb77f6a1"}
-```
-
-Choose a stable operation ID (1–128 bytes). A retry with the same ID and
-details returns the same collection UUID. The email address is trimmed and
-case-folded; the collection name and operation ID are trimmed. The same ID
-with different details returns `409 Conflict`. There is one ID namespace
-per instance.
-
-ThingAtlas emails the recipient a one-time confirmation link. They can register
-or sign in with the addressed email and confirm in ThingAtlas. Confirmation
-does not require activity, but ordinary use requires both a confirmed owner
-and a confirmed active state. Sign-in and collection status remain available
-when inactive. A collection starts with the standard Item and Location types.
-
-The collection is saved before email delivery. On `503`, retry with the same
-operation ID and details. Acknowledged delivery is not normally repeated;
-simultaneous requests or an interrupted acknowledgement may resend the same
-link. The link expires after seven days. Repeating the operation after expiry
-replaces an unconfirmed invitation without creating a collection. Until SMTP
-accepts the message, the pending delivery token is stored in the private
-database; successful delivery clears the raw token.
-
-### Set activity
-
-This endpoint documents the legacy pilot. Hosted SaaS uses the
-[commercial snapshot contract](hosted-commercial-snapshot-v1.md) instead;
-the legacy route, credentials and stored activity cannot grant SaaS rights.
-
-`PUT /api/service/v1/collections/{collectionId}/activity`
-
-```json
-{"revision":1,"active":true}
-```
-
-Revisions are positive signed 64-bit integers, increasing per collection.
-Both `active: true` and `active: false` must be sent explicitly. A successful
-request returns `200 OK` and the acknowledged `{ "revision": 1, "active": true }`.
-
-- A higher revision is acknowledged after it commits.
-- An exact repeat is acknowledged without rewriting the state. A lower
-  revision is ignored and returns the current confirmed revision and activity.
-- The same revision with the opposite activity returns `409 Conflict`;
-  an unknown or unmanaged collection UUID returns `404 Not Found`.
-
-If an acknowledgement is lost, retry the latest desired revision and compare
-the response before marking it confirmed. During a delivery outage ThingAtlas
-keeps the last confirmed state indefinitely. Without a first confirmation it
-denies ordinary access. Keep pending deliveries and alerting in the external
-operator system. ThingAtlas logs collection IDs, revisions, accepted activity
-and errors; the interface does not carry billing data.
+ThingAtlas checks the owner's fresh enabled `ownedCollections` scope and
+reserves one collection place in the same transaction as the insert. The
+response is the usual collection object (`201 Created`). At the slot limit, or
+without a fresh snapshot, creation returns `403 Forbidden` and leaves no
+partial collection. Every owner collection occupies a place, including paused,
+closing and over-limit collections; only deletion frees one. A self-hosted
+instance keeps autonomous collection creation without snapshots.
 
 ### Close a collection
 
@@ -289,10 +271,10 @@ notification, then returns `200 OK`:
 }
 ```
 
-Closure is separate from activity. Ordinary use stops immediately, including
-inventory, search, attachments, live events, invitation creation, and invitation
-acceptance. The owner keeps sign-in, collection management and export. A later
-subscription renewal does not cancel the closure. The owner may create and
+Closure is separate from commercial rights. Ordinary use stops immediately,
+including inventory, search, attachments, live events, invitation creation, and
+invitation acceptance. The owner keeps sign-in, collection management and
+export. A later fresh snapshot does not cancel the closure. The owner may create and
 download exports until the deadline; an archive also keeps the ordinary
 seven-day retention and is refused after the deadline.
 
@@ -316,8 +298,7 @@ is then the only remaining outcome. An unknown or unmanaged collection returns
 
 Cancellation returns `200 OK` with the same response shape and
 `"state":"cancelled"`. It clears the closure only; ordinary use returns when the
-owner is confirmed, the current membership is valid, and subscription activity
-is confirmed active. A repeated cancellation at the same revision is safe, and
+current membership is valid and the owner's fresh enabled scope allows it. A repeated cancellation at the same revision is safe, and
 a lower revision is stale and returns the current state. Cancelling an active
 closure after its export deadline returns `409 Conflict`; deletion is then the
 only remaining outcome. Cancelling a collection that has no closure records the
@@ -325,30 +306,27 @@ revision and returns `200 OK` with `"closure": null`.
 
 ## Additional collections and membership
 
-Every prepare operation creates one independent collection. An existing account
-can own more than one: the operator prepares the next collection for the same
-`ownerEmail`, the recipient confirms that one-time owner invitation, and the
-account gets an additional owner membership. Repeating the prepare operation
-returns the same UUID; activity revisions and invitations belong to a single
-collection UUID, so paying for one collection never activates another. A
-repeated or already confirmed owner invitation is rejected.
+Every owner creation adds one independent collection. The owner's allowance
+`collectionSlots` is the number of places across all their collections, and one
+fresh snapshot applies to every collection they own. Invitations belong to a
+single collection.
 
 The collection owner invites members from the collection's Invites screen and
 shares the invitation link. A new recipient registers through that link and an
 existing account signs in and accepts the same link; either way the account
 joins the existing collection, receives no separate collection, and needs no
-personal subscription. Only the owner can create or revoke invitations and
+commercial rights of their own. Only the owner can create or revoke invitations and
 remove members. Members may share an active collection's inventory but cannot
 administer it.
 
-While a hosted collection is inactive, has no confirmed active activity yet,
-or has an active operator-confirmed closure, it cannot create new invitations
-and previously issued invitations cannot be accepted, including by
+While a hosted owner has no fresh enabled scope, or a collection has an active
+operator-confirmed closure, ordinary use stops and the collection cannot create
+new invitations; previously issued invitations cannot be accepted, including by
 registration. The owner keeps access to collection management, invitation and
-membership revocation, and export while a closure window is open. Reactivating
-the collection restores ordinary access for current memberships only when no
-active closure remains; a removed membership is not restored, a second active
-collection is unaffected, and non-revoked invitations keep their original
+membership revocation, and export while a closure window is open. A fresh
+snapshot restores ordinary access for current memberships only when no active
+closure remains; a removed membership is not restored, another owner's
+collections are unaffected, and non-revoked invitations keep their original
 expiry.
 
 ### Remove a member
@@ -387,20 +365,26 @@ removing a different membership or reporting a misleading error.
 
 ## Verification
 
-`cd backend && go test ./app/api -run TestCloudProvisioningThroughHTTP -count=1`
-runs the operator simulator against the real router and checks owner
-confirmation, replay, stale and conflicting revisions, and ordinary access.
+`cd backend && go test ./app/api -run TestCloudCommercialSnapshotDelivery -count=1`
+checks the dedicated credential, HTTPS, instance scope, validation, replay,
+stale and conflicting revisions, partial application and error bodies through
+the real router.
+
+`cd backend && go test ./app/api -run TestCloudCollectionCreationFollowsSnapshot -count=1`
+checks closed creation before confirmation, atomic slot reservation, expiry,
+recovery by a fresh revision, and that another owner's snapshot does not change
+this owner's rights.
 
 `cd backend && go test ./app/api -run TestCloudAdditionalCollectionsAndMemberInvitations -count=1`
-checks an existing account owning a second collection, independent activity,
-member invitations for new and existing accounts, owner-only management,
-blocked invitation creation and acceptance while inactive, allowed revocation,
-and membership and invitation state after reactivation.
+checks a hosted owner with several collections, member invitations for new and
+existing accounts, owner-only management, blocked invitation creation and
+acceptance while the scope is closed, allowed revocation, and membership and
+invitation state after a fresh revision.
 
 `cd backend && go test ./app/api -run TestCloudCollectionClosureThroughServiceAPI -count=1`
 checks the operator closure procedure, idempotent close and cancel requests,
-blocked ordinary and attachment access while the subscription stays active,
-the owner's bounded export window, and refusal after the deadline.
+blocked ordinary and attachment access, the owner's bounded export window, and
+refusal after the deadline.
 
 Set `TEST_POSTGRES_URL` to a disposable PostgreSQL instance with permission to
 create test databases, then run
@@ -408,12 +392,11 @@ create test databases, then run
 This checks retries, restart after interrupted apply, writer fencing, file and
 event access, and scoped and journal-wide failure.
 
-For a deployment smoke test, use the same operations through its public HTTPS
-endpoint, read the actual SMTP invitation, confirm through the app, and verify
-that inventory reads and writes track the last acknowledged state.
+For a deployment smoke test, deliver a snapshot through the public HTTPS
+endpoint, sign the owner in through the hosted identity provider, create a
+collection, and verify that inventory reads and writes follow the recorded
+scope and its expiry.
 
-The hosted-pilot browser scenario also checks that the public status exposes a
-`correspondingSource` whose version and full commit match the running build,
-and that the offer is visible on the sign-in screen and while a collection is
-awaiting activation or inactive. Run it with `stand/hosted-pilot/up.sh` and
-`stand/hosted-pilot/run-acceptance.sh`.
+The hosted stand's browser check keeps the public `correspondingSource` offer
+verified over the TLS boundary. Run `stand/hosted-pilot/up.sh`, then
+`stand/hosted-pilot/run-browser-check.sh`.

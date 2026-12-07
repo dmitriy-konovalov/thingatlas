@@ -13,6 +13,7 @@ import (
 type AllServices struct {
 	User              *UserService
 	Group             *GroupService
+	Commercial        *CommercialService
 	Entities          *EntityService
 	BackgroundService *BackgroundService
 	Exports           *ExportService
@@ -122,8 +123,9 @@ func New(repos *repo.AllRepos, opts ...OptionsFunc) *AllServices {
 	}
 
 	return &AllServices{
-		User:  &UserService{repos: repos, mailer: options.mailer},
-		Group: &GroupService{repos: repos},
+		User:       &UserService{repos: repos, mailer: options.mailer},
+		Group:      &GroupService{repos: repos},
+		Commercial: &CommercialService{repos: repos},
 		Entities: &EntityService{
 			repo:                 repos,
 			autoIncrementAssetID: options.autoIncrementAssetID,

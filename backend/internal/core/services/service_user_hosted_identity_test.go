@@ -12,7 +12,7 @@ import (
 
 func TestLoginHostedIdentityCreatesOneEmptyProfile(t *testing.T) {
 	ctx := context.Background()
-	issuer := "https://identity.example.test"
+	issuer := hostedTestIssuer
 	subject := "hosted-user-" + uuid.NewString()
 	email := "hosted-" + uuid.NewString() + "@example.test"
 
@@ -37,7 +37,7 @@ func TestLoginHostedIdentityCreatesOneEmptyProfile(t *testing.T) {
 
 func TestLoginHostedIdentityKeepsUUIDAfterVerifiedEmailChange(t *testing.T) {
 	ctx := context.Background()
-	issuer := "https://identity.example.test"
+	issuer := hostedTestIssuer
 	subject := "hosted-email-change-" + uuid.NewString()
 	originalEmail := "before-" + uuid.NewString() + "@example.test"
 	newEmail := "after-" + uuid.NewString() + "@example.test"
@@ -64,7 +64,7 @@ func TestLoginHostedIdentityKeepsUUIDAfterVerifiedEmailChange(t *testing.T) {
 
 func TestLoginHostedIdentityDoesNotLinkProfilesByEmail(t *testing.T) {
 	ctx := context.Background()
-	issuer := "https://identity.example.test"
+	issuer := hostedTestIssuer
 	firstSubject := "hosted-first-" + uuid.NewString()
 	secondSubject := "hosted-second-" + uuid.NewString()
 	email := "shared-" + uuid.NewString() + "@example.test"
@@ -87,7 +87,7 @@ func TestLoginHostedIdentityDoesNotLinkProfilesByEmail(t *testing.T) {
 
 func TestLoginHostedIdentityRejectsEmailChangeConflict(t *testing.T) {
 	ctx := context.Background()
-	issuer := "https://identity.example.test"
+	issuer := hostedTestIssuer
 	firstSubject := "hosted-email-first-" + uuid.NewString()
 	secondSubject := "hosted-email-second-" + uuid.NewString()
 	firstEmail := "first-" + uuid.NewString() + "@example.test"
@@ -111,7 +111,7 @@ func TestLoginHostedIdentityRejectsEmailChangeConflict(t *testing.T) {
 
 func TestLoginHostedIdentityConcurrentFirstSignInCreatesOneProfile(t *testing.T) {
 	ctx := context.Background()
-	issuer := "https://identity.example.test"
+	issuer := hostedTestIssuer
 	subject := "hosted-concurrent-" + uuid.NewString()
 	email := "concurrent-" + uuid.NewString() + "@example.test"
 

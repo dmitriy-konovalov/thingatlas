@@ -10,6 +10,24 @@ acknowledges the revision and evaluates it locally, separately for the customer'
 owned collections and personal capabilities. Plan names, prices and billing
 rules belong to the commercial service.
 
+## Implementation
+
+`PUT /api/service/v1/commercial-snapshots` accepts a v1 delivery with the
+deployment's dedicated commercial credential. The handler checks HTTPS,
+credential, instance ID and version before schema validation, then compares the
+revision and stores the full record atomically. The acknowledgement reports the
+recorded revision and per-scope outcome for a new delivery, an exact replay or a
+stale request, and rejects a same-revision difference.
+
+A signed-in hosted owner creates collections through `POST /api/v1/groups`.
+The repository locks the owner row, rechecks a fresh enabled `ownedCollections`
+scope and the occupied collection places, then inserts the collection, owner
+membership and default entity types in one transaction. Ordinary access checks
+the collection owner's fresh scope together with membership, role, isolation and
+lifecycle. The legacy `activity` route, stored activity fields and owner
+invitation preparation path are removed; self-hosted collection creation keeps
+its previous autonomous behavior.
+
 ## Rationale and consequences
 
 Collection membership, roles, isolation and lifecycle remain ThingAtlas
