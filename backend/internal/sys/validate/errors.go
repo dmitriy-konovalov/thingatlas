@@ -42,6 +42,7 @@ func IsInvalidRouteKeyError(err error) bool {
 // ErrorResponse is the form used for API responses from failures in the API.
 type ErrorResponse struct {
 	Error  string `json:"error"`
+	Code   string `json:"code,omitempty"`
 	Fields string `json:"fields,omitempty"`
 }
 
@@ -51,12 +52,22 @@ type RequestError struct {
 	Err    error
 	Status int
 	Fields error
+	// Code is a stable machine-readable reason for clients to act on. It is
+	// optional and never replaces the human-readable Error field.
+	Code string
 }
 
 // NewRequestError wraps a provided error with an HTTP status code. This
 // function should be used when handlers encounter expected errors.
 func NewRequestError(err error, status int) error {
-	return &RequestError{err, status, nil}
+	return &RequestError{Err: err, Status: status}
+}
+
+// NewRequestErrorCode wraps a provided error with an HTTP status code and a
+// stable machine-readable code. Clients fall back to generic handling when a
+// response has no code.
+func NewRequestErrorCode(err error, status int, code string) error {
+	return &RequestError{Err: err, Status: status, Code: code}
 }
 
 func (err *RequestError) Error() string {

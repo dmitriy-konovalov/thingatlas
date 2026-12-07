@@ -33,8 +33,10 @@
   import { Button, ButtonGroup } from "~/components/ui/button";
   import { useUserApi } from "~/composables/use-api";
   import { useCollections } from "~/composables/use-collections";
+  import { useCommercialErrorToast } from "~/composables/use-commercial-error";
 
   const { t } = useI18n();
+  const showCommercialError = useCommercialErrorToast();
 
   const { activeDialog, closeDialog, registerOpenDialogCallback } = useDialog();
 
@@ -83,11 +85,11 @@
 
     if (shift?.value) close = false;
 
-    const { data, error } = await api.group.create(form.name.trim());
+    const { data, error, status } = await api.group.create(form.name.trim());
 
     if (error) {
       loading.value = false;
-      toast.error(t("components.collection.create_modal.toast.create_failed"));
+      showCommercialError(status, data, "components.collection.create_modal.toast.create_failed");
       return;
     }
 

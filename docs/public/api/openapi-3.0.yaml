@@ -1055,13 +1055,11 @@ paths:
               schema:
                 $ref: "#/components/schemas/repo.Group"
         "403":
-          description: Forbidden
+          description: A collection place or commercial scope is unavailable
           content:
             application/json:
               schema:
-                type: object
-                additionalProperties:
-                  type: string
+                $ref: "#/components/schemas/validate.ErrorResponse"
     delete:
       security:
         - Bearer: []
@@ -4986,6 +4984,8 @@ components:
     validate.ErrorResponse:
       type: object
       properties:
+        code:
+          type: string
         error:
           type: string
         fields:

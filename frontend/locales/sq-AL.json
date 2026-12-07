@@ -122,5 +122,15 @@
         "recently_added": "U shtua së fundmi",
         "storage_locations": "Vendndodhjet e magazinimit",
         "total_items": "Totali i Artikujve"
+    },
+    "api": {
+        "errors": {
+            "commercial": {
+                "itemLimitReached": "Është arritur kufiri i përbashkët i artikujve. Fshini artikujt që nuk ju nevojiten më ose kërkoni nga pronari i koleksionit të lirojë hapësirë.",
+                "attachmentLimitReached": "Është arritur kufiri i përbashkët i bashkëngjitjeve. Fshini bashkëngjitjet që nuk ju nevojiten më ose kërkoni nga pronari i koleksionit të lirojë hapësirë.",
+                "collectionSlotLimitReached": "Është arritur kufiri i koleksioneve. Fshini një koleksion ekzistues përpara se të krijoni një të ri.",
+                "collectionUnavailable": "Përdorimi normal nuk është i disponueshëm për momentin. Rifreskoni faqen ose kërkoni nga pronari i koleksionit të kontrollojë statusin tregtar."
+            }
+        }
     }
 }

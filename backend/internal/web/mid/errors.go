@@ -14,6 +14,7 @@ import (
 
 type ErrorResponse struct {
 	Error  string            `json:"error"`
+	Code   string            `json:"code,omitempty"`
 	Fields map[string]string `json:"fields,omitempty"`
 }
 
@@ -58,6 +59,7 @@ func Errors(log zerolog.Logger) errchain.ErrorHandler {
 					var requestError *validate.RequestError
 					errors.As(err, &requestError) // nolint
 					resp.Error = requestError.Error()
+					resp.Code = requestError.Code
 
 					if requestError.Status == 0 {
 						code = http.StatusBadRequest

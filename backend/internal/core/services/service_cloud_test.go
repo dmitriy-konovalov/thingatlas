@@ -56,7 +56,7 @@ func TestHostedCollectionCreationRequiresFreshSnapshotAndSlot(t *testing.T) {
 	now := time.Now()
 
 	_, err := tSvc.Group.CreateHostedCollection(ownerCtx, "Hosted household")
-	require.ErrorIs(t, err, repo.ErrCollectionSlotUnavailable, "no snapshot must close hosted creation")
+	require.ErrorIs(t, err, repo.ErrCollectionUnavailable, "no snapshot must close hosted creation")
 
 	recordSnapshot(t, owner, 1, 1, now.Add(-time.Minute), now.Add(time.Hour), repo.CommercialEnabled)
 	created, err := tSvc.Group.CreateHostedCollection(ownerCtx, "Hosted household")
@@ -71,12 +71,12 @@ func TestHostedCollectionCreationRequiresFreshSnapshotAndSlot(t *testing.T) {
 	// collection place.
 	recordSnapshot(t, owner, 2, 2, now.Add(-2*time.Hour), now.Add(-time.Hour), repo.CommercialEnabled)
 	_, err = tSvc.Group.CreateHostedCollection(ownerCtx, "Second household")
-	require.ErrorIs(t, err, repo.ErrCollectionSlotUnavailable)
+	require.ErrorIs(t, err, repo.ErrCollectionUnavailable)
 
 	// A disabled owned scope grants nothing even while fresh.
 	recordSnapshot(t, owner, 3, 2, now.Add(-time.Minute), now.Add(time.Hour), repo.CommercialDisabled)
 	_, err = tSvc.Group.CreateHostedCollection(ownerCtx, "Second household")
-	require.ErrorIs(t, err, repo.ErrCollectionSlotUnavailable)
+	require.ErrorIs(t, err, repo.ErrCollectionUnavailable)
 
 	status, err := tRepos.Groups.GroupByID(context.Background(), created.ID)
 	require.NoError(t, err)

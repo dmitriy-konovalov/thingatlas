@@ -1,11 +1,15 @@
 package v1
 
 import (
+	"errors"
 	"net/http/httptest"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/config"
+	"github.com/sysadminsmedia/homebox/backend/internal/sys/validate"
 )
 
 // fixtureAppURL is the canonical URL used across SecureBaseURL test cases.
@@ -214,6 +218,72 @@ func TestFirstHeaderValue(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.in, func(t *testing.T) {
 			assert.Equal(t, c.want, firstHeaderValue(c.in))
+		})
+	}
+}
+
+func TestMapGrowthErrorCodes(t *testing.T) {
+	cases := []struct {
+		name        string
+		err         error
+		wantCode    string
+		wantMessage string
+		passthrough bool
+	}{
+		{
+			name:        "item limit",
+			err:         &repo.CommercialLimitError{Resource: repo.CommercialLimitItems},
+			wantCode:    "itemLimitReached",
+			wantMessage: "commercial usage limit reached",
+		},
+		{
+			name:        "attachment limit",
+			err:         &repo.CommercialLimitError{Resource: repo.CommercialLimitAttachments},
+			wantCode:    "attachmentLimitReached",
+			wantMessage: "commercial usage limit reached",
+		},
+		{
+			name:        "unknown commercial resource keeps the generic error",
+			err:         &repo.CommercialLimitError{Resource: "future"},
+			wantMessage: "commercial usage limit reached",
+		},
+		{
+			name:        "generic commercial limit",
+			err:         repo.ErrCommercialLimitExceeded,
+			wantMessage: "commercial usage limit reached",
+		},
+		{
+			name:        "collection slot limit",
+			err:         repo.ErrCollectionSlotUnavailable,
+			wantCode:    "collectionSlotLimitReached",
+			wantMessage: "no collection place is available for this owner",
+		},
+		{
+			name:        "collection unavailable",
+			err:         repo.ErrCollectionUnavailable,
+			wantCode:    "collectionUnavailable",
+			wantMessage: "collection is not available for ordinary use",
+		},
+		{
+			name:        "unrelated error",
+			err:         errors.New("boom"),
+			passthrough: true,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			mapped := mapGrowthError(tc.err)
+			if tc.passthrough {
+				require.ErrorIs(t, mapped, tc.err)
+				return
+			}
+
+			var requestError *validate.RequestError
+			require.ErrorAs(t, mapped, &requestError)
+			require.Equal(t, 403, requestError.Status)
+			require.Equal(t, tc.wantCode, requestError.Code)
+			require.Equal(t, tc.wantMessage, requestError.Error())
 		})
 	}
 }

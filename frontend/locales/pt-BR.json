@@ -967,5 +967,15 @@
             "failed_zero_datetimes": "Falha ao reiniciar os valores de data e hora.",
             "wipe_inventory_success": "Inventário limpo com sucesso. { results } itens deletados."
         }
+    },
+    "api": {
+        "errors": {
+            "commercial": {
+                "itemLimitReached": "O limite compartilhado de itens foi atingido. Exclua os itens que não precisa mais ou peça ao proprietário da coleção para liberar espaço.",
+                "attachmentLimitReached": "O limite compartilhado de anexos foi atingido. Exclua os anexos que não precisa mais ou peça ao proprietário da coleção para liberar espaço.",
+                "collectionSlotLimitReached": "O limite de coleções foi atingido. Exclua uma coleção existente antes de criar uma nova.",
+                "collectionUnavailable": "O uso normal não está disponível no momento. Recarregue a página ou peça ao proprietário da coleção para verificar o status comercial."
+            }
+        }
     }
 }

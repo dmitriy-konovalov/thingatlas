@@ -266,8 +266,11 @@
   } from "~/components/Form/photo-uploader";
   import { useEntityTypeStore } from "~~/stores/entityTypes";
   import EntitySelector from "~/components/Entity/Selector.vue";
+  import { uploadPhotosUntilCommercialLimit } from "~/lib/api/growth-errors";
+  import { useCommercialErrorToast } from "~/composables/use-commercial-error";
 
   const { t } = useI18n();
+  const showCommercialError = useCommercialErrorToast();
   const { openDialog, closeDialog, registerOpenDialogCallback } = useDialog();
 
   useDialogHotkey(DialogID.CreateEntity, { code: "Digit1", shift: true }, () => ({
@@ -381,6 +384,11 @@
     tags: [] as string[],
     photos: [] as PhotoPreview[],
   });
+
+  // When a photo upload hits the owner's commercial limit after the item was
+  // already created, the dialog stays open with the unsent photos and this id
+  // so a retry uploads only the remaining files to the same item.
+  const pendingPhotoItemId = ref<string | null>(null);
 
   async function handleTemplateSelected(template: EntityTemplateSummary | null) {
     if (!template) {
@@ -553,6 +561,7 @@
   onMounted(() => {
     const cleanup = registerOpenDialogCallback(DialogID.CreateEntity, async params => {
       subItemCreate.value = false;
+      pendingPhotoItemId.value = null;
       let parentItemLocationId = null;
       parent.value = {};
       resolvedParent.value = null;
@@ -654,7 +663,20 @@
 
     if (shift?.value) close = false;
 
-    let error, data;
+    // A previous attempt created the item but stopped at the owner's photo
+    // limit. Retry only the photos that were not uploaded.
+    if (pendingPhotoItemId.value) {
+      const createdId = pendingPhotoItemId.value;
+      const messageKey = await uploadPendingPhotos(createdId);
+      if (messageKey) {
+        loading.value = false;
+        return;
+      }
+      await finishCreate(createdId, !!selectedEntityType.value?.isLocation, close);
+      return;
+    }
+
+    let error, data, status;
 
     // If the selected entity type is a location, use the location creation endpoint
     if (selectedEntityType.value?.isLocation) {
@@ -668,6 +690,7 @@
       });
       error = result.error;
       data = result.data;
+      status = result.status;
     } else if (templateData.value) {
       // If a template is selected, use the template creation endpoint
       const templateRequest = {
@@ -682,6 +705,7 @@
       const result = await api.templates.createItem(templateData.value.id, templateRequest);
       error = result.error;
       data = result.data;
+      status = result.status;
     } else {
       // Normal item creation without template
       // Only pin a location when it differs from what the item would inherit,
@@ -703,15 +727,14 @@
       const result = await api.items.create(out);
       error = result.error;
       data = result.data;
+      status = result.status;
     }
 
     if (error) {
       loading.value = false;
-      toast.error(
-        t("components.entity.create_modal.toast.create_failed", {
-          type: t(selectedEntityType.value ? selectedEntityType.value.name : "global.entity"),
-        })
-      );
+      showCommercialError(status, data, "components.entity.create_modal.toast.create_failed", {
+        type: t(selectedEntityType.value ? selectedEntityType.value.name : "global.entity"),
+      });
       return;
     }
 
@@ -722,34 +745,85 @@
     );
 
     if (form.photos.length > 0) {
-      toast.info(t("components.entity.create_modal.toast.uploading_photos", { count: form.photos.length }));
-      let uploadError = false;
-      for (const photo of form.photos) {
-        const { error: attachError, status: attachStatus } = await api.items.attachments.add(
-          data.id,
+      const messageKey = await uploadPendingPhotos(data.id);
+      if (messageKey) {
+        // Keep the dialog and the unsent photos; the next submit retries them.
+        loading.value = false;
+        return;
+      }
+    }
+
+    await finishCreate(data.id, !!selectedEntityType.value?.isLocation, close);
+  }
+
+  // Uploads the photos still in the form to an already created item. Returns
+  // the translation key when the owner's commercial limit stopped the uploads,
+  // so the caller can keep the form open for a retry.
+  async function uploadPendingPhotos(itemId: string): Promise<string | null> {
+    const total = form.photos.length;
+    if (total === 0) {
+      return null;
+    }
+
+    toast.info(t("components.entity.create_modal.toast.uploading_photos", { count: total }));
+
+    const { remaining, failures, limitMessageKey } = await uploadPhotosUntilCommercialLimit(
+      form.photos,
+      async photo => {
+        const { error, status, data } = await api.items.attachments.add(
+          itemId,
           photo.file,
           photo.photoName,
           AttachmentTypes.Photo,
           photo.primary
         );
+        return { error, status, data };
+      }
+    );
 
-        if (attachError) {
-          uploadError = true;
-          toast.error(
-            attachStatus === 507
-              ? t("items.toast.attachment_storage_full")
-              : t("components.entity.create_modal.toast.upload_failed", { photoName: photo.photoName })
-          );
-          console.error(attachError);
-        }
-      }
-      if (uploadError) {
-        toast.warning(t("components.entity.create_modal.toast.some_photos_failed", { count: form.photos.length }));
-      } else {
-        toast.success(t("components.entity.create_modal.toast.upload_success", { count: form.photos.length }));
-      }
+    // Already uploaded photos are gone; a limit keeps the rest for the retry.
+    form.photos = remaining;
+
+    for (const failure of failures) {
+      toast.error(
+        failure.status === 507
+          ? t("items.toast.attachment_storage_full")
+          : t("components.entity.create_modal.toast.upload_failed", { photoName: failure.photo.photoName })
+      );
+      console.error(failure.data);
     }
 
+    if (limitMessageKey) {
+      pendingPhotoItemId.value = itemId;
+      toast.error(t(limitMessageKey));
+      return limitMessageKey;
+    }
+
+    if (failures.length > 0) {
+      toast.warning(t("components.entity.create_modal.toast.some_photos_failed", { count: total }));
+    } else {
+      toast.success(t("components.entity.create_modal.toast.upload_success", { count: total }));
+    }
+
+    return null;
+  }
+
+  async function finishCreate(itemId: string, isLocation: boolean, close: boolean) {
+    resetForm();
+    loading.value = false;
+
+    if (close) {
+      closeDialog(DialogID.CreateEntity);
+      navigateTo(isLocation ? `/location/${itemId}` : `/item/${itemId}`);
+    } else if (!isLocation) {
+      // "Create and Add Another" keeps the dialog open, so the open-dialog
+      // callback (which normally restores the persisted template) never
+      // fires — re-apply it here so the selection isn't cleared (#1489).
+      await restoreLastTemplate();
+    }
+  }
+
+  function resetForm() {
     form.name = "";
     form.quantity = 1;
     form.description = "";
@@ -763,21 +837,7 @@
     templateUserSelected.value = false;
     showTemplateDetails.value = false;
     focused.value = false;
-    loading.value = false;
-
-    if (close) {
-      closeDialog(DialogID.CreateEntity);
-      if (selectedEntityType.value?.isLocation) {
-        navigateTo(`/location/${data.id}`);
-      } else {
-        navigateTo(`/item/${data.id}`);
-      }
-    } else if (!selectedEntityType.value?.isLocation) {
-      // "Create and Add Another" keeps the dialog open, so the open-dialog
-      // callback (which normally restores the persisted template) never
-      // fires — re-apply it here so the selection isn't cleared (#1489).
-      await restoreLastTemplate();
-    }
+    pendingPhotoItemId.value = null;
   }
 
   function openQrScannerPage() {

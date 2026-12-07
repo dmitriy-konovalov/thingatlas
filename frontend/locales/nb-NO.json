@@ -547,5 +547,15 @@
             "failed_set_primary_photos": "Kunne ikke angi primære bilder.",
             "failed_zero_datetimes": "Kunne ikke tilbakestille dato- og tidsverdier."
         }
+    },
+    "api": {
+        "errors": {
+            "commercial": {
+                "itemLimitReached": "Den felles grensen for elementer er nådd. Slett elementer du ikke lenger trenger, eller be eieren av samlingen om å frigjøre plass.",
+                "attachmentLimitReached": "Den felles grensen for vedlegg er nådd. Slett vedlegg du ikke lenger trenger, eller be eieren av samlingen om å frigjøre plass.",
+                "collectionSlotLimitReached": "Grensen for samlinger er nådd. Slett en eksisterende samling før du oppretter en ny.",
+                "collectionUnavailable": "Vanlig bruk er ikke tilgjengelig akkurat nå. Last inn siden på nytt, eller be eieren av samlingen om å kontrollere den kommersielle statusen."
+            }
+        }
     }
 }

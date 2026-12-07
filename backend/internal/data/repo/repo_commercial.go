@@ -45,17 +45,42 @@ var (
 	// ErrCommercialRevisionConflict is returned when the same revision is
 	// delivered with different content.
 	ErrCommercialRevisionConflict = errors.New("commercial snapshot revision was already recorded with different content")
-	// ErrCollectionSlotUnavailable is returned when the owner has no fresh
-	// enabled owned-collections scope or no free collection place.
+	// ErrCollectionSlotUnavailable is returned when the owner's fresh enabled
+	// owned-collections scope has no free collection place left.
 	ErrCollectionSlotUnavailable = errors.New("no collection place is available for this owner")
 	// ErrCommercialLimitExceeded is returned when a write would push one of the
 	// owner's aggregate counters above its current commercial limit. Reads,
 	// decreases and writes that leave the counter unchanged remain allowed.
+	// Callers that need the exhausted resource should inspect the error for a
+	// *CommercialLimitError.
 	ErrCommercialLimitExceeded = errors.New("commercial usage limit reached")
 	// ErrHostedIdentityRequired is returned when a signed-in profile has no
 	// hosted identity key to match a commercial snapshot.
 	ErrHostedIdentityRequired = errors.New("a hosted identity is required to create a hosted collection")
 )
+
+// CommercialLimitResource names the owner allowance a growth check exhausted.
+type CommercialLimitResource string
+
+const (
+	CommercialLimitItems       CommercialLimitResource = "items"
+	CommercialLimitAttachments CommercialLimitResource = "attachments"
+)
+
+// CommercialLimitError reports which owner allowance a write would exhaust. It
+// unwraps to ErrCommercialLimitExceeded so generic callers keep working and the
+// public error text stays unchanged.
+type CommercialLimitError struct {
+	Resource CommercialLimitResource
+}
+
+func (e *CommercialLimitError) Error() string {
+	return ErrCommercialLimitExceeded.Error()
+}
+
+func (e *CommercialLimitError) Unwrap() error {
+	return ErrCommercialLimitExceeded
+}
 
 // CommercialSnapshot is one recorded statement of commercial rights for a
 // hosted identity on this instance.
@@ -339,7 +364,7 @@ func (r *GroupRepository) CreateHostedCollection(ctx context.Context, userID uui
 	}
 	now := time.Now()
 	if !snapshotUsable(snapshot, now) {
-		return Group{}, ErrCollectionSlotUnavailable
+		return Group{}, ErrCollectionUnavailable
 	}
 
 	occupied, err := tx.UserGroup.Query().
@@ -444,7 +469,7 @@ func ensureCommercialItemGrowth(ctx context.Context, tx *ent.Tx, gid uuid.UUID) 
 		return err
 	}
 	if used >= snapshot.ItemsLimit {
-		return ErrCommercialLimitExceeded
+		return &CommercialLimitError{Resource: CommercialLimitItems}
 	}
 	return nil
 }
@@ -522,7 +547,7 @@ func ensureCommercialAttachmentGrowth(ctx context.Context, tx *ent.Tx, gid uuid.
 		return err
 	}
 	if size > snapshot.AttachmentBytesLimit-used {
-		return ErrCommercialLimitExceeded
+		return &CommercialLimitError{Resource: CommercialLimitAttachments}
 	}
 	return nil
 }

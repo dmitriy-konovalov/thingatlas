@@ -452,5 +452,15 @@
             "failed_set_primary_photos": "Gagal menetapkan foto utama.",
             "restore_failed": "Gagal memulihkan."
         }
+    },
+    "api": {
+        "errors": {
+            "commercial": {
+                "itemLimitReached": "Batas bersama item telah tercapai. Hapus item yang tidak lagi Anda butuhkan, atau minta pemilik koleksi mengosongkan ruang.",
+                "attachmentLimitReached": "Batas bersama lampiran telah tercapai. Hapus lampiran yang tidak lagi Anda butuhkan, atau minta pemilik koleksi mengosongkan ruang.",
+                "collectionSlotLimitReached": "Batas koleksi telah tercapai. Hapus koleksi yang ada sebelum membuat koleksi baru.",
+                "collectionUnavailable": "Penggunaan normal saat ini tidak tersedia. Muat ulang halaman atau minta pemilik koleksi memeriksa status komersial."
+            }
+        }
     }
 }

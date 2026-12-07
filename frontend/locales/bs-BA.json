@@ -164,5 +164,15 @@
             "bill_of_materials": "Popis materijala",
             "bill_of_materials_button": "Generiši popis materijala"
         }
+    },
+    "api": {
+        "errors": {
+            "commercial": {
+                "itemLimitReached": "Dostignut je zajednički limit predmeta. Izbrišite predmete koji vam više nisu potrebni ili zamolite vlasnika kolekcije da oslobodi prostor.",
+                "attachmentLimitReached": "Dostignut je zajednički limit priloga. Izbrišite priloge koji vam više nisu potrebni ili zamolite vlasnika kolekcije da oslobodi prostor.",
+                "collectionSlotLimitReached": "Dostignut je limit kolekcija. Izbrišite postojeću kolekciju prije nego što kreirate novu.",
+                "collectionUnavailable": "Uobičajeno korištenje trenutno nije dostupno. Osvježite stranicu ili zamolite vlasnika kolekcije da provjeri komercijalni status."
+            }
+        }
     }
 }

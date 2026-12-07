@@ -1031,5 +1031,15 @@
             "restore_started": "Återställning startad — uppdatera sidan för att se importerade objekt.",
             "wipe_inventory_success": "Lagret har raderats. { results } objekt togs bort."
         }
+    },
+    "api": {
+        "errors": {
+            "commercial": {
+                "itemLimitReached": "Den delade gränsen för objekt har nåtts. Ta bort objekt som du inte längre behöver eller be samlingens ägare att frigöra plats.",
+                "attachmentLimitReached": "Den delade gränsen för bilagor har nåtts. Ta bort bilagor som du inte längre behöver eller be samlingens ägare att frigöra plats.",
+                "collectionSlotLimitReached": "Gränsen för samlingar har nåtts. Ta bort en befintlig samling innan du skapar en ny.",
+                "collectionUnavailable": "Normal användning är inte tillgänglig just nu. Läs om sidan eller be samlingens ägare att kontrollera den kommersiella statusen."
+            }
+        }
     }
 }

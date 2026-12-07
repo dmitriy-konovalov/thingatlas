@@ -721,5 +721,15 @@
             "bill_of_materials_sub": "Bir elektronik tablo programına içe aktarılabilen bir CSV (Virgülle Ayrılmış Değerler) dosyası oluşturur. Bu, envanterinizin temel öğe ve fiyat bilgileriyle birlikte bir özetidir."
         },
         "reports_sub": "Envanteriniz için farklı raporlar oluşturun."
+    },
+    "api": {
+        "errors": {
+            "commercial": {
+                "itemLimitReached": "Ortak öğe sınırına ulaşıldı. Artık ihtiyacınız olmayan öğeleri silin veya koleksiyon sahibinden yer açmasını isteyin.",
+                "attachmentLimitReached": "Ortak ek sınırına ulaşıldı. Artık ihtiyacınız olmayan ekleri silin veya koleksiyon sahibinden yer açmasını isteyin.",
+                "collectionSlotLimitReached": "Koleksiyon sınırına ulaşıldı. Yeni bir koleksiyon oluşturmadan önce mevcut bir koleksiyonu silin.",
+                "collectionUnavailable": "Normal kullanım şu anda kullanılamıyor. Sayfayı yenileyin veya koleksiyon sahibinden ticari durumu kontrol etmesini isteyin."
+            }
+        }
     }
 }

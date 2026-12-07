@@ -1036,5 +1036,15 @@
             "restore_started": "Herstel gestart — vernieuw de pagina binnenkort om de geïmporteerde items te bekijken.",
             "wipe_inventory_success": "Inventaris succesvol gewist. { results } items verwijderd."
         }
+    },
+    "api": {
+        "errors": {
+            "commercial": {
+                "itemLimitReached": "De gedeelde limiet voor items is bereikt. Verwijder items die je niet meer nodig hebt, of vraag de eigenaar van de verzameling om ruimte vrij te maken.",
+                "attachmentLimitReached": "De gedeelde limiet voor bijlagen is bereikt. Verwijder bijlagen die je niet meer nodig hebt, of vraag de eigenaar van de verzameling om ruimte vrij te maken.",
+                "collectionSlotLimitReached": "De limiet voor verzamelingen is bereikt. Verwijder een bestaande verzameling voordat je een nieuwe maakt.",
+                "collectionUnavailable": "Normaal gebruik is momenteel niet beschikbaar. Herlaad de pagina of vraag de eigenaar van de verzameling om de commerciële status te controleren."
+            }
+        }
     }
 }

@@ -547,5 +547,15 @@
             "failed_set_primary_photos": "Nastavljanje primarnih fotografij ni uspelo.",
             "failed_zero_datetimes": "Ponastavitev vnosov datuma in časa ni uspelo."
         }
+    },
+    "api": {
+        "errors": {
+            "commercial": {
+                "itemLimitReached": "Dosežena je skupna omejitev predmetov. Izbrišite predmete, ki jih ne potrebujete več, ali prosite lastnika zbirke, da sprosti prostor.",
+                "attachmentLimitReached": "Dosežena je skupna omejitev prilog. Izbrišite priloge, ki jih ne potrebujete več, ali prosite lastnika zbirke, da sprosti prostor.",
+                "collectionSlotLimitReached": "Dosežena je omejitev zbirk. Preden ustvarite novo, izbrišite obstoječo zbirko.",
+                "collectionUnavailable": "Običajna uporaba trenutno ni na voljo. Znova naložite stran ali prosite lastnika zbirke, da preveri komercialni status."
+            }
+        }
     }
 }

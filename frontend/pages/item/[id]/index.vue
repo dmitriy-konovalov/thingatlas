@@ -46,8 +46,10 @@
   import DetailsSection from "~/components/global/DetailsSection/DetailsSection.vue";
   import ItemAttachmentsList from "~/components/Item/AttachmentsList.vue";
   import ItemViewSelectable from "~/components/Item/View/Selectable.vue";
+  import { useCommercialErrorToast } from "~/composables/use-commercial-error";
 
   const { t } = useI18n();
+  const showCommercialError = useCommercialErrorToast();
 
   const { openDialog, closeDialog } = useDialog();
 
@@ -535,10 +537,10 @@
           copyPrefix: preferences.value.duplicateSettings.copyPrefixOverride ?? t("items.duplicate.prefix"),
         };
 
-    const { error, data } = await api.items.duplicate(itemId.value, duplicateSettings);
+    const { error, data, status } = await api.items.duplicate(itemId.value, duplicateSettings);
 
     if (error) {
-      toast.error(t("items.toast.failed_duplicate_item"));
+      showCommercialError(status, data, "items.toast.failed_duplicate_item");
       return;
     }
 

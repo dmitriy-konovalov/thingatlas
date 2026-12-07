@@ -16,6 +16,7 @@
   import { useDialog } from "@/components/ui/dialog-provider";
   import { DialogID } from "~/components/ui/dialog-provider/utils";
   import { formatValueAsCsvField } from "~/lib/utils";
+  import { commercialErrorMessageKey } from "~/lib/api/growth-errors";
 
   const { t } = useI18n();
   const api = useUserApi();
@@ -138,12 +139,20 @@
     // when multiple transactions try to write simultaneously
     for (const id of ids) {
       try {
-        await api.items.duplicate(id, {
+        const { error, status, data } = await api.items.duplicate(id, {
           copyMaintenance: preferences.value.duplicateSettings.copyMaintenance,
           copyAttachments: preferences.value.duplicateSettings.copyAttachments,
           copyCustomFields: preferences.value.duplicateSettings.copyCustomFields,
           copyPrefix: preferences.value.duplicateSettings.copyPrefixOverride ?? t("items.duplicate.prefix"),
         });
+        if (error) {
+          const messageKey = commercialErrorMessageKey(status, data);
+          if (messageKey) {
+            // The rest of the selection would hit the same limit.
+            toast.error(t(messageKey));
+            break;
+          }
+        }
       } catch (err) {
         toast.error(t("components.item.view.table.dropdown.error_duplicating"));
         console.error(err);

@@ -1036,5 +1036,15 @@
             "restore_started": "Gendannelse startet — opdater om lidt for at se importerede elementer.",
             "wipe_inventory_success": "Lageret er blevet ryddet. { results } genstande er blevet slettet."
         }
+    },
+    "api": {
+        "errors": {
+            "commercial": {
+                "itemLimitReached": "Den fælles grænse for genstande er nået. Slet genstande, du ikke længere har brug for, eller bed samlingens ejer om at frigøre plads.",
+                "attachmentLimitReached": "Den fælles grænse for vedhæftede filer er nået. Slet vedhæftede filer, du ikke længere har brug for, eller bed samlingens ejer om at frigøre plads.",
+                "collectionSlotLimitReached": "Grænsen for samlinger er nået. Slet en eksisterende samling, før du opretter en ny.",
+                "collectionUnavailable": "Almindelig brug er ikke tilgængelig lige nu. Genindlæs siden, eller bed samlingens ejer om at kontrollere den kommercielle status."
+            }
+        }
     }
 }

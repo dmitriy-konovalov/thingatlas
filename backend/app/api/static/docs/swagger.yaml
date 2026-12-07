@@ -2576,6 +2576,8 @@ definitions:
     type: object
   validate.ErrorResponse:
     properties:
+      code:
+        type: string
       error:
         type: string
       fields:
@@ -3531,11 +3533,9 @@ paths:
           schema:
             $ref: '#/definitions/repo.Group'
         "403":
-          description: Forbidden
+          description: A collection place or commercial scope is unavailable
           schema:
-            additionalProperties:
-              type: string
-            type: object
+            $ref: '#/definitions/validate.ErrorResponse'
       security:
       - Bearer: []
       summary: Create Group

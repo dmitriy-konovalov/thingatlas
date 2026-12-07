@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
@@ -220,4 +221,55 @@ func TestCloudOwnerAttachmentLimitAppliesAcrossCollectionsAndSurvivesDowngrade(t
 		session.Raw, second, "", http.StatusNoContent)
 
 	uploadUsageAttachment(t, router, session.Raw, second, secondItem, "freed.txt", "z", http.StatusCreated)
+}
+
+func growthErrorBody(t *testing.T, response *httptest.ResponseRecorder) (string, string) {
+	t.Helper()
+	var body struct {
+		Error string `json:"error"`
+		Code  string `json:"code"`
+	}
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &body))
+	return body.Error, body.Code
+}
+
+// TestCloudGrowthErrorsCarryStableCodes verifies the public contract the
+// frontend maps to localized messages. The legacy error text must not change,
+// and a missing place must stay distinguishable from an unusable scope.
+func TestCloudGrowthErrorsCarryStableCodes(t *testing.T) {
+	a, router, session := newCloudTestApp(t)
+	profile, err := a.services.User.GetSelf(context.Background(), session.Raw)
+	require.NoError(t, err)
+	subject := hostedIdentityFor(t, a, profile.ID)
+
+	grantCommercialRightWithLimits(t, a, subject, 1, 1, 1, 6, true)
+	first := createHostedCollectionHTTP(t, router, session.Raw, "Only household", http.StatusCreated)
+
+	overflowCollection := createHostedCollectionResponse(t, router, session.Raw, "Overflow household", http.StatusForbidden)
+	message, code := growthErrorBody(t, overflowCollection)
+	require.Equal(t, "no collection place is available for this owner", message)
+	require.Equal(t, "collectionSlotLimitReached", code)
+
+	item := createUsageEntityHTTP(t, router, session.Raw, first, "only item", http.StatusCreated)
+
+	overflowItem := commercialUsageRequest(t, router, http.MethodPost, "/api/v1/entities", session.Raw, first,
+		`{"name":"overflow item"}`, http.StatusForbidden)
+	message, code = growthErrorBody(t, overflowItem)
+	require.Equal(t, "commercial usage limit reached", message)
+	require.Equal(t, "itemLimitReached", code)
+
+	uploadUsageAttachment(t, router, session.Raw, first, item, "fits.txt", "123456", http.StatusCreated)
+	overflowAttachment := uploadUsageAttachment(t, router, session.Raw, first, item, "overflow.txt", "x", http.StatusForbidden)
+	message, code = growthErrorBody(t, overflowAttachment)
+	require.Equal(t, "commercial usage limit reached", message)
+	require.Equal(t, "attachmentLimitReached", code)
+
+	// An expired scope is unavailable for ordinary work rather than exhausted.
+	// Ordinary entity routes are blocked by their collection guard before the
+	// growth check, so the code below covers hosted collection creation.
+	grantCommercialRightWithLimitsAt(t, a, subject, 2, 1, 1, 6, true, time.Now().Add(-2*time.Hour))
+	unavailableCollection := createHostedCollectionResponse(t, router, session.Raw, "After expiry", http.StatusForbidden)
+	message, code = growthErrorBody(t, unavailableCollection)
+	require.Equal(t, "collection is not available for ordinary use", message)
+	require.Equal(t, "collectionUnavailable", code)
 }
