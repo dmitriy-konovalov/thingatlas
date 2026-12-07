@@ -19,7 +19,7 @@ func TestHostedExportStopsPublishingAfterRevocation(t *testing.T) {
 
 	session, err := tRepos.HostedSessions.Create(ctx, repo.HostedSessionCreate{
 		UserID:          tUser.ID,
-		Issuer:          "https://identity.example.test",
+		Issuer:          hostedTestIssuer,
 		Subject:         "background-export-user",
 		SID:             "background-browser-a",
 		AccessToken:     "server-held-access-token",

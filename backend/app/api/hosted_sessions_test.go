@@ -89,15 +89,15 @@ func (h *hostedOIDCTestApp) waitForEndSession(t *testing.T, endSessionURL string
 	}}
 	response, err := client.Get(endSessionURL)
 	require.NoError(t, err)
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	require.Equal(t, http.StatusFound, response.StatusCode)
 }
 
 func TestHostedLogoutEndsOnlyBrowserA(t *testing.T) {
 	h := newHostedOIDCTestApp(t)
 
-	tokenA := h.loginBrowser(t, "browser-a")
-	tokenB := h.loginBrowser(t, "browser-b")
+	tokenA := h.loginBrowser(t, browserA)
+	tokenB := h.loginBrowser(t, browserB)
 
 	h.self(t, tokenA)
 	h.self(t, tokenB)
@@ -127,8 +127,8 @@ func TestHostedLogoutEndsOnlyBrowserA(t *testing.T) {
 func TestHostedLogoutUsesOnlyCurrentSID(t *testing.T) {
 	h := newHostedOIDCTestApp(t)
 
-	tokenA := h.loginBrowser(t, "browser-a")
-	tokenB := h.loginBrowser(t, "browser-b")
+	tokenA := h.loginBrowser(t, browserA)
+	tokenB := h.loginBrowser(t, browserB)
 
 	sidA := h.sessionsFor(t, "hosted-user-1")
 	require.Len(t, sidA, 2)
@@ -137,7 +137,7 @@ func TestHostedLogoutUsesOnlyCurrentSID(t *testing.T) {
 	// both sessions belong to the same subject.
 	raw := h.provider.logoutToken(map[string]interface{}{
 		"sub": "hosted-user-1",
-		"sid": "browser-a",
+		"sid": browserA,
 	})
 	response := h.postBackchannel(t, raw)
 	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
@@ -156,20 +156,20 @@ func TestHostedLogoutUsesOnlyCurrentSID(t *testing.T) {
 
 func TestHostedBackchannelRejectsInvalidTokens(t *testing.T) {
 	h := newHostedOIDCTestApp(t)
-	token := h.loginBrowser(t, "browser-a")
+	token := h.loginBrowser(t, browserA)
 	require.Equal(t, http.StatusOK, h.authorized(http.MethodGet, "/api/v1/users/self", token).Code)
 
 	cases := map[string]string{
 		"missing event": h.provider.logoutToken(map[string]interface{}{
-			"sid":    "browser-a",
+			"sid":    browserA,
 			"events": nil,
 		}),
 		"missing jti": h.provider.logoutToken(map[string]interface{}{
-			"sid": "browser-a",
+			"sid": browserA,
 			"jti": nil,
 		}),
 		"nonce": h.provider.logoutToken(map[string]interface{}{
-			"sid":   "browser-a",
+			"sid":   browserA,
 			"nonce": "unexpected",
 		}),
 		"no sid or sub": h.provider.logoutToken(map[string]interface{}{
@@ -177,7 +177,7 @@ func TestHostedBackchannelRejectsInvalidTokens(t *testing.T) {
 			"sub": nil,
 		}),
 	}
-	badSignature := h.provider.logoutToken(map[string]interface{}{"sid": "browser-a"}) + "x"
+	badSignature := h.provider.logoutToken(map[string]interface{}{"sid": browserA}) + "x"
 	cases["bad signature"] = badSignature
 
 	for name, raw := range cases {
@@ -195,7 +195,7 @@ func TestHostedBackchannelRejectsInvalidTokens(t *testing.T) {
 		"iat":    time.Now().Unix(),
 		"exp":    time.Now().Add(time.Minute).Unix(),
 		"jti":    uuid.NewString(),
-		"sid":    "browser-a",
+		"sid":    browserA,
 		"events": map[string]interface{}{"http://schemas.openid.net/event/backchannel-logout": map[string]interface{}{}},
 	})
 	response := h.postBackchannel(t, wrongAudience)
@@ -206,7 +206,7 @@ func TestHostedBackchannelRejectsInvalidTokens(t *testing.T) {
 func TestHostedSubjectLogoutDoesNotEndNewerSession(t *testing.T) {
 	h := newHostedOIDCTestApp(t)
 
-	oldToken := h.loginBrowser(t, "browser-a")
+	oldToken := h.loginBrowser(t, browserA)
 	oldSessions := h.sessionsFor(t, "hosted-user-1")
 	require.Len(t, oldSessions, 1)
 	oldCreated := oldSessions[0].CreatedAt
@@ -247,7 +247,7 @@ func TestHostedLeaseHonorsThreeHundredSecondBoundary(t *testing.T) {
 	clock := h.useClock(t)
 	h.services.HostedSessions.SetLease(300 * time.Second)
 
-	token := h.loginBrowser(t, "browser-a")
+	token := h.loginBrowser(t, browserA)
 	require.Equal(t, http.StatusOK, h.authorized(http.MethodGet, "/api/v1/users/self", token).Code)
 	introspections, _, _ := h.provider.stats()
 	require.Equal(t, 1, introspections, "the first protected request must establish an authoritative lease")
@@ -280,7 +280,7 @@ func TestHostedLeaseDeniesDuringIntrospectionOutage(t *testing.T) {
 	clock := h.useClock(t)
 	h.services.HostedSessions.SetLease(10 * time.Second)
 
-	token := h.loginBrowser(t, "browser-a")
+	token := h.loginBrowser(t, browserA)
 	require.Equal(t, http.StatusOK, h.authorized(http.MethodGet, "/api/v1/users/self", token).Code)
 
 	h.provider.setIntrospectionDown(true)
@@ -305,7 +305,7 @@ func TestHostedGlobalRevokeAndBlockAreDistinct(t *testing.T) {
 		clock := h.useClock(t)
 		h.services.HostedSessions.SetLease(10 * time.Second)
 
-		token := h.loginBrowser(t, "browser-a")
+		token := h.loginBrowser(t, browserA)
 		require.Equal(t, http.StatusOK, h.authorized(http.MethodGet, "/api/v1/users/self", token).Code)
 
 		h.provider.revokeSubject("hosted-user-1")
@@ -323,7 +323,7 @@ func TestHostedGlobalRevokeAndBlockAreDistinct(t *testing.T) {
 		clock := h.useClock(t)
 		h.services.HostedSessions.SetLease(10 * time.Second)
 
-		token := h.loginBrowser(t, "browser-a")
+		token := h.loginBrowser(t, browserA)
 		require.Equal(t, http.StatusOK, h.authorized(http.MethodGet, "/api/v1/users/self", token).Code)
 
 		h.provider.setBlocked("hosted-user-1", true)
@@ -355,7 +355,7 @@ func TestHostedRevocationCoversRefreshAndAttachments(t *testing.T) {
 	clock := h.useClock(t)
 	h.services.HostedSessions.SetLease(10 * time.Second)
 
-	token := h.loginBrowser(t, "browser-a")
+	token := h.loginBrowser(t, browserA)
 	refreshed, attachmentToken := h.refreshWithAttachment(t, token)
 	require.Equal(t, http.StatusOK, h.authorized(http.MethodGet, "/api/v1/users/self", refreshed).Code)
 
@@ -393,16 +393,16 @@ func TestHostedRevocationCoversOpenStream(t *testing.T) {
 	v1.HostedStreamInterval = 50 * time.Millisecond
 
 	h := newHostedOIDCTestApp(t)
-	token := h.loginBrowser(t, "browser-a")
+	token := h.loginBrowser(t, browserA)
 	users := h.profilesForSubject(t, "hosted-user-1")
 	require.Len(t, users, 1)
-	provisionHostedCollection(t, h, users[0].ID, users[0].Email)
+	provisionStreamCollection(t, h, users[0].ID)
 
 	sessions := h.sessionsFor(t, "hosted-user-1")
 	require.Len(t, sessions, 1)
 	sessionID := sessions[0].ID
 
-	server := httptest.NewServer(h.router)
+	server := httptest.NewServer(h.streamRouter(t))
 	t.Cleanup(server.Close)
 
 	wsURL := "ws" + strings.TrimPrefix(server.URL, "http") + "/api/v1/ws/events?access_token=" + url.QueryEscape(token)
@@ -424,24 +424,15 @@ func TestHostedRevocationCoversOpenStream(t *testing.T) {
 	}
 }
 
-func provisionHostedCollection(t *testing.T, h *hostedOIDCTestApp, userID uuid.UUID, email string) {
+func provisionStreamCollection(t *testing.T, h *hostedOIDCTestApp, userID uuid.UUID) {
 	t.Helper()
 	ctx := context.Background()
-	invitation := "owner-invitation-" + uuid.NewString()
-	prepared, err := h.repos.Groups.CreateHostedCollection(ctx, repo.HostedCollectionCreate{
-		Operation:   "test-operation-" + uuid.NewString(),
-		Name:        "Hosted test collection",
-		Email:       email,
-		Fingerprint: "test-fingerprint",
-		Token:       invitation,
-		ExpiresAt:   time.Now().Add(time.Hour),
-	})
+	// The stream test needs an ordinary collection for tenant selection only.
+	// It deliberately avoids the hosted-collection and commercial-snapshot
+	// paths: this test exercises session revocation on an open stream.
+	group, err := h.repos.Groups.GroupCreate(ctx, "Stream test collection", userID)
 	require.NoError(t, err)
-	_, err = h.repos.Groups.ConfirmHostedOwner(ctx, invitation, email, userID, nil)
-	require.NoError(t, err)
-	_, err = h.repos.Groups.SetHostedActivity(ctx, prepared.ID, repo.ConfirmedActivity{Revision: 1, Active: true})
-	require.NoError(t, err)
-	require.NoError(t, h.repos.Users.UpdateDefaultGroup(ctx, userID, prepared.ID))
+	require.NoError(t, h.repos.Users.UpdateDefaultGroup(ctx, userID, group.ID))
 }
 
 func dialTestWebSocket(t *testing.T, rawURL string) *websocket.Conn {
@@ -452,6 +443,7 @@ func dialTestWebSocket(t *testing.T, rawURL string) *websocket.Conn {
 		status := 0
 		if response != nil {
 			status = response.StatusCode
+			_ = response.Body.Close()
 		}
 		t.Fatalf("websocket dial failed (status %d): %v", status, err)
 	}

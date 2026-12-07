@@ -27,7 +27,7 @@ func TestSQLiteHostedSessionMigration(t *testing.T) {
 	goose.SetBaseFS(files)
 	require.NoError(t, goose.SetDialect("sqlite3"))
 
-	const beforeHostedSessions = 20261207000000
+	const beforeHostedSessions = 20261208000000
 	require.NoError(t, goose.UpTo(db, "sqlite3", beforeHostedSessions))
 	require.NoError(t, goose.Up(db, "sqlite3"))
 

@@ -22,7 +22,7 @@ func TestPostgresHostedSessionMigration(t *testing.T) {
 	goose.SetBaseFS(files)
 	require.NoError(t, goose.SetDialect("postgres"))
 
-	const beforeHostedSessions = 20261207000001
+	const beforeHostedSessions = 20261208000001
 	require.NoError(t, goose.UpTo(db, "postgres", beforeHostedSessions))
 	require.NoError(t, goose.Up(db, "postgres"))
 

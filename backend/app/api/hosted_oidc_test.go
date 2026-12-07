@@ -33,6 +33,8 @@ const (
 	hostedTestClientID = "thingatlas-hosted-test"
 	hostedTestKeyID    = "hosted-test-key"
 	hostedEmailClaim   = "email"
+	browserA           = "browser-a"
+	browserB           = "browser-b"
 )
 
 type standInOIDCProvider struct {
@@ -139,12 +141,6 @@ func (p *standInOIDCProvider) setBackchannel(fn func(string)) {
 	p.backchannel = fn
 }
 
-func (p *standInOIDCProvider) now() time.Time {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return p.nowFunc()
-}
-
 func (p *standInOIDCProvider) stats() (introspection, delivered, dropped int) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -158,7 +154,7 @@ func (p *standInOIDCProvider) defaultClaims() map[string]interface{} {
 		"aud":            p.clientID,
 		"iat":            time.Now().Unix(),
 		"exp":            time.Now().Add(24 * time.Hour).Unix(),
-		"email":          "hosted@example.test",
+		hostedEmailClaim: "hosted@example.test",
 		"email_verified": true,
 		"realm_roles":    []string{"registration_complete"},
 		"name":           "Hosted Test User",
@@ -465,6 +461,18 @@ func newHostedOIDCTestApp(t *testing.T) *hostedOIDCTestApp {
 		require.Equal(t, http.StatusOK, response.Code, response.Body.String())
 	})
 	return h
+}
+
+// streamRouter mounts a non-cloud router for the stream-revocation test. The
+// hosted session gate is independent of cloud collection authorization; using
+// a non-cloud router keeps the stream test free of collection-commercial
+// dependencies.
+func (h *hostedOIDCTestApp) streamRouter(t *testing.T) *chi.Mux {
+	t.Helper()
+	h.conf.Cloud.Enabled = false
+	router := chi.NewRouter()
+	h.mountRoutes(router, errchain.New(mid.Errors(zerolog.New(zerolog.NewTestWriter(t)))), h.repos)
+	return router
 }
 
 func (h *hostedOIDCTestApp) serve(r *http.Request) *httptest.ResponseRecorder {

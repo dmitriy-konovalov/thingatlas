@@ -229,11 +229,11 @@ type OIDCConf struct {
 	// SessionLease bounds how long a hosted session may keep granting access
 	// after its last authoritative status check. The hosted identity contract
 	// caps it at 300 seconds; the service clamps larger values.
-	SessionLease   time.Duration `yaml:"session_lease"        conf:"default:300s"`
-	RequestTimeout time.Duration `yaml:"request_timeout"      conf:"default:30s"`
-	Enabled        bool          `yaml:"enabled"              conf:"default:false"`
-	AutoRedirect   bool          `yaml:"auto_redirect"        conf:"default:false"`
-	VerifyEmail    bool          `yaml:"verify_email"         conf:"default:false"`
+	SessionLease   time.Duration `yaml:"session_lease"   conf:"default:300s"`
+	RequestTimeout time.Duration `yaml:"request_timeout" conf:"default:30s"`
+	Enabled        bool          `yaml:"enabled"         conf:"default:false"`
+	AutoRedirect   bool          `yaml:"auto_redirect"   conf:"default:false"`
+	VerifyEmail    bool          `yaml:"verify_email"    conf:"default:false"`
 }
 
 func (c OIDCConf) MarshalJSON() ([]byte, error) {

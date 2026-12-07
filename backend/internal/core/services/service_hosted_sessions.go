@@ -167,7 +167,7 @@ func (svc *HostedSessionService) Authorize(ctx context.Context, sessionID uuid.U
 		return nil
 	}
 	if !now.Before(session.AccessExpiresAt) {
-		svc.revokeSession(ctx, session.ID, "credential_expired")
+		_ = svc.revokeSession(ctx, session.ID, "credential_expired")
 		return ErrHostedSessionRevoked
 	}
 
@@ -199,13 +199,13 @@ func (svc *HostedSessionService) Authorize(ctx context.Context, sessionID uuid.U
 	// session or block) revokes immediately; an outage stays indeterminate.
 	if !now.Before(session.AccessExpiresAt) {
 		if svc.refresher == nil || session.RefreshToken == "" {
-			svc.revokeSession(context.WithoutCancel(ctx), session.ID, "credential_expired")
+			_ = svc.revokeSession(context.WithoutCancel(ctx), session.ID, "credential_expired")
 			return ErrHostedSessionRevoked
 		}
 		access, idToken, refresh, expiresAt, refreshErr := svc.refresher.RefreshHostedToken(ctx, session.RefreshToken)
 		if refreshErr != nil {
 			if errors.Is(refreshErr, ErrHostedRefreshRejected) {
-				svc.revokeSession(context.WithoutCancel(ctx), session.ID, "refresh_rejected")
+				_ = svc.revokeSession(context.WithoutCancel(ctx), session.ID, "refresh_rejected")
 				return ErrHostedSessionRevoked
 			}
 			log.Warn().Err(refreshErr).Str("session.id", sessionID.String()).Msg("hosted session refresh unavailable")
@@ -240,7 +240,7 @@ func (svc *HostedSessionService) Authorize(ctx context.Context, sessionID uuid.U
 		return ErrHostedSessionUnverified
 	}
 	if !active {
-		svc.revokeSession(context.WithoutCancel(ctx), session.ID, "introspection_inactive")
+		_ = svc.revokeSession(context.WithoutCancel(ctx), session.ID, "introspection_inactive")
 		return ErrHostedSessionRevoked
 	}
 
