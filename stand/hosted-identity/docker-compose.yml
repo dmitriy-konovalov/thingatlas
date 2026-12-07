@@ -123,6 +123,7 @@ services:
       CLIENT_ID: ${THINGATLAS_TEST_CLIENT_ID}
       CLIENT_SECRET: ${THINGATLAS_TEST_CLIENT_SECRET}
       COOKIE_NAME: thingatlas_test_session
+      RESUME_URL: ${E2E_BASE_URL}/api/v1/groups/invitations/resume
       SSL_CERT_FILE: /certs/root.crt
     volumes:
       - ./.data/certs/root.crt:/certs/root.crt:ro
@@ -181,6 +182,8 @@ services:
       HBOX_OIDC_CLIENT_SECRET: ${THINGATLAS_CORE_CLIENT_SECRET}
       HBOX_OIDC_SCOPE: openid email
       HBOX_OIDC_SESSION_LEASE: ${THINGATLAS_SESSION_LEASE}
+      HBOX_OIDC_CABINET_REGISTRATION_URL: ${THINGATLAS_TEST_CLIENT_URL}/register
+      HBOX_OIDC_INVITATION_RESUME_URL: ${E2E_BASE_URL}/api/v1/groups/invitations/resume
       HBOX_MAILER_HOST: mailpit
       HBOX_MAILER_PORT: "1025"
       HBOX_MAILER_USERNAME: stand

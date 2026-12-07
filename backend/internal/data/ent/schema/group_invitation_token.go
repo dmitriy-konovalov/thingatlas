@@ -29,6 +29,31 @@ func (GroupInvitationToken) Fields() []ent.Field {
 			Default(func() time.Time { return time.Now().Add(time.Hour * 24 * 7) }),
 		field.Int("uses").
 			Default(0),
+		// Addressed invitations bind the offer to one recipient. The hosted
+		// identity key is authoritative when known; an email address is used
+		// only as the fallback and must be confirmed by a fresh ID token at
+		// acceptance. Legacy and self-hosted invitations leave both empty.
+		field.String("recipient_issuer").
+			MaxLen(512).
+			Optional().
+			StructTag(`json:"recipientIssuer,omitempty"`),
+		field.String("recipient_subject").
+			MaxLen(255).
+			Optional().
+			StructTag(`json:"recipientSubject,omitempty"`),
+		field.String("recipient_email").
+			MaxLen(320).
+			Optional().
+			StructTag(`json:"recipientEmail,omitempty"`),
+		field.String("role").
+			MaxLen(32).
+			Default("user"),
+		// revoked_at keeps a reissued or deliberately revoked link from ever
+		// matching again while preserving the row for diagnostics.
+		field.Time("revoked_at").
+			Optional().
+			Nillable().
+			StructTag(`json:"revokedAt,omitempty"`),
 	}
 }
 

@@ -1,7 +1,15 @@
 <template>
   <BaseModal :dialog-id="DialogID.CreateGroupInvite" :title="$t('collection.create_invite')" :hide-footer="true">
     <form class="flex min-w-0 flex-col gap-4" @submit.prevent="create">
-      <FormTextField v-model="form.uses" :label="$t('collection.uses')" type="number" :required="true" />
+      <FormTextField
+        v-if="isCloud"
+        v-model="form.recipientEmail"
+        :label="$t('collection.invite_recipient_email')"
+        type="email"
+        autocomplete="email"
+        :required="true"
+      />
+      <FormTextField v-else v-model="form.uses" :label="$t('collection.uses')" type="number" :required="true" />
 
       <div class="flex w-full flex-col gap-1.5">
         <Label class="cursor-pointer">{{ $t("collection.expires_at") }}</Label>
@@ -38,14 +46,17 @@
   import { toast } from "@/components/ui/sonner";
   import { useUserApi } from "~/composables/use-api";
   import { darkThemes } from "~/lib/data/themes";
+  import { useAppStatus } from "~/composables/use-app-status";
 
   const { t } = useI18n();
+  const { isCloud } = useAppStatus();
   const { activeDialog, closeDialog } = useDialog();
   const api = useUserApi();
 
   const loading = ref(false);
-  const form = reactive<{ uses: number; expiresAt: Date | null }>({
+  const form = reactive<{ uses: number; recipientEmail: string; expiresAt: Date | null }>({
     uses: 1,
+    recipientEmail: "",
     expiresAt: defaultExpiry(),
   });
 
@@ -62,6 +73,7 @@
     active => {
       if (active && active === DialogID.CreateGroupInvite) {
         form.uses = 1;
+        form.recipientEmail = "";
         form.expiresAt = defaultExpiry();
         loading.value = false;
       }
@@ -78,7 +90,12 @@
       toast.error(t("components.collection.invite_create_modal.toast.invalid_uses"));
       return;
     }
-    const uses = parsedUses;
+    const uses = isCloud.value ? 1 : parsedUses;
+
+    if (isCloud.value && !form.recipientEmail.trim()) {
+      toast.error(t("components.collection.invite_create_modal.toast.recipient_required"));
+      return;
+    }
 
     if (!form.expiresAt) {
       toast.error(t("components.collection.invite_create_modal.toast.invalid_expiry_missing"));
@@ -100,6 +117,10 @@
       const res = await api.group.createInvitation({
         expiresAt: expiresAtToSend,
         uses,
+        recipientEmail: isCloud.value ? form.recipientEmail.trim() : "",
+        recipientIssuer: "",
+        recipientSubject: "",
+        role: "user",
       });
 
       if (res.error) {

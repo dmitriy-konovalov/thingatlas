@@ -29,6 +29,16 @@ type GroupInvitationToken struct {
 	ExpiresAt time.Time `json:"expires_at,omitempty"`
 	// Uses holds the value of the "uses" field.
 	Uses int `json:"uses,omitempty"`
+	// RecipientIssuer holds the value of the "recipient_issuer" field.
+	RecipientIssuer string `json:"recipientIssuer,omitempty"`
+	// RecipientSubject holds the value of the "recipient_subject" field.
+	RecipientSubject string `json:"recipientSubject,omitempty"`
+	// RecipientEmail holds the value of the "recipient_email" field.
+	RecipientEmail string `json:"recipientEmail,omitempty"`
+	// Role holds the value of the "role" field.
+	Role string `json:"role,omitempty"`
+	// RevokedAt holds the value of the "revoked_at" field.
+	RevokedAt *time.Time `json:"revokedAt,omitempty"`
 	// Edges holds the relations/edges for other nodes in the graph.
 	// The values are being populated by the GroupInvitationTokenQuery when eager-loading is set.
 	Edges                   GroupInvitationTokenEdges `json:"edges"`
@@ -65,7 +75,9 @@ func (*GroupInvitationToken) scanValues(columns []string) ([]any, error) {
 			values[i] = new([]byte)
 		case groupinvitationtoken.FieldUses:
 			values[i] = new(sql.NullInt64)
-		case groupinvitationtoken.FieldCreatedAt, groupinvitationtoken.FieldUpdatedAt, groupinvitationtoken.FieldExpiresAt:
+		case groupinvitationtoken.FieldRecipientIssuer, groupinvitationtoken.FieldRecipientSubject, groupinvitationtoken.FieldRecipientEmail, groupinvitationtoken.FieldRole:
+			values[i] = new(sql.NullString)
+		case groupinvitationtoken.FieldCreatedAt, groupinvitationtoken.FieldUpdatedAt, groupinvitationtoken.FieldExpiresAt, groupinvitationtoken.FieldRevokedAt:
 			values[i] = new(sql.NullTime)
 		case groupinvitationtoken.FieldID:
 			values[i] = new(uuid.UUID)
@@ -121,6 +133,37 @@ func (_m *GroupInvitationToken) assignValues(columns []string, values []any) err
 				return fmt.Errorf("unexpected type %T for field uses", values[i])
 			} else if value.Valid {
 				_m.Uses = int(value.Int64)
+			}
+		case groupinvitationtoken.FieldRecipientIssuer:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field recipient_issuer", values[i])
+			} else if value.Valid {
+				_m.RecipientIssuer = value.String
+			}
+		case groupinvitationtoken.FieldRecipientSubject:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field recipient_subject", values[i])
+			} else if value.Valid {
+				_m.RecipientSubject = value.String
+			}
+		case groupinvitationtoken.FieldRecipientEmail:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field recipient_email", values[i])
+			} else if value.Valid {
+				_m.RecipientEmail = value.String
+			}
+		case groupinvitationtoken.FieldRole:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field role", values[i])
+			} else if value.Valid {
+				_m.Role = value.String
+			}
+		case groupinvitationtoken.FieldRevokedAt:
+			if value, ok := values[i].(*sql.NullTime); !ok {
+				return fmt.Errorf("unexpected type %T for field revoked_at", values[i])
+			} else if value.Valid {
+				_m.RevokedAt = new(time.Time)
+				*_m.RevokedAt = value.Time
 			}
 		case groupinvitationtoken.ForeignKeys[0]:
 			if value, ok := values[i].(*sql.NullScanner); !ok {
@@ -184,6 +227,23 @@ func (_m *GroupInvitationToken) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("uses=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Uses))
+	builder.WriteString(", ")
+	builder.WriteString("recipient_issuer=")
+	builder.WriteString(_m.RecipientIssuer)
+	builder.WriteString(", ")
+	builder.WriteString("recipient_subject=")
+	builder.WriteString(_m.RecipientSubject)
+	builder.WriteString(", ")
+	builder.WriteString("recipient_email=")
+	builder.WriteString(_m.RecipientEmail)
+	builder.WriteString(", ")
+	builder.WriteString("role=")
+	builder.WriteString(_m.Role)
+	builder.WriteString(", ")
+	if v := _m.RevokedAt; v != nil {
+		builder.WriteString("revoked_at=")
+		builder.WriteString(v.Format(time.ANSIC))
+	}
 	builder.WriteByte(')')
 	return builder.String()
 }

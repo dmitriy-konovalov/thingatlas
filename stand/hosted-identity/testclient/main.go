@@ -33,6 +33,7 @@ type config struct {
 	clientSecret string
 	publicURL    string
 	redirectURI  string
+	resumeURL    string
 	cookieName   string
 	port         string
 }
@@ -46,9 +47,10 @@ type discovery struct {
 }
 
 type pendingAuth struct {
-	nonce    string
-	verifier string
-	expires  time.Time
+	nonce        string
+	verifier     string
+	continuation string
+	expires      time.Time
 }
 
 type session struct {
@@ -98,6 +100,7 @@ func main() {
 		port:         env("PORT", "8080"),
 	}
 	cfg.redirectURI = env("REDIRECT_URI", cfg.publicURL+"/callback")
+	cfg.resumeURL = mustEnv("RESUME_URL")
 
 	a := &app{
 		cfg:      cfg,
@@ -129,6 +132,7 @@ func main() {
 	})
 	mux.HandleFunc("/", a.handlePage)
 	mux.HandleFunc("/login", a.handleLogin)
+	mux.HandleFunc("/register", a.handleRegister)
 	mux.HandleFunc("/callback", a.handleCallback)
 	mux.HandleFunc("/logout", a.handleLogout)
 	mux.HandleFunc("/backchannel-logout", a.handleBackchannel)
@@ -199,11 +203,49 @@ func (a *app) loadKeys() error {
 }
 
 func (a *app) handleLogin(w http.ResponseWriter, r *http.Request) {
+	a.startLogin(w, r, "")
+}
+
+// handleRegister models the hosted cabinet registration entry point. It never
+// resolves the continuation or accepts a return URL from the browser: it binds
+// the handle to this registration flow and, after the cabinet's own OIDC
+// sign-in, sends it back to the configured ThingAtlas resume URL.
+func (a *app) handleRegister(w http.ResponseWriter, r *http.Request) {
+	continuation := r.URL.Query().Get("continuation")
+	if continuation == "" {
+		http.Error(w, "missing continuation", http.StatusBadRequest)
+		return
+	}
+	if a.currentSession(r) != nil {
+		a.redirectToResume(w, r, continuation)
+		return
+	}
+	a.startLogin(w, r, continuation)
+}
+
+func (a *app) redirectToResume(w http.ResponseWriter, r *http.Request, continuation string) {
+	target, err := url.Parse(a.cfg.resumeURL)
+	if err != nil {
+		http.Error(w, "invalid resume URL", http.StatusInternalServerError)
+		return
+	}
+	query := target.Query()
+	query.Set("continuation", continuation)
+	target.RawQuery = query.Encode()
+	http.Redirect(w, r, target.String(), http.StatusFound)
+}
+
+func (a *app) startLogin(w http.ResponseWriter, r *http.Request, continuation string) {
 	stateValue := randomID(24)
 	nonce := randomID(24)
 	verifier := randomID(48)
 	a.mu.Lock()
-	a.pending[stateValue] = pendingAuth{nonce: nonce, verifier: verifier, expires: time.Now().Add(10 * time.Minute)}
+	a.pending[stateValue] = pendingAuth{
+		nonce:        nonce,
+		verifier:     verifier,
+		continuation: continuation,
+		expires:      time.Now().Add(10 * time.Minute),
+	}
 	a.mu.Unlock()
 
 	params := url.Values{
@@ -282,6 +324,10 @@ func (a *app) handleCallback(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, &http.Cookie{
 		Name: a.cfg.cookieName, Value: id, Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode,
 	})
+	if pending.continuation != "" {
+		a.redirectToResume(w, r, pending.continuation)
+		return
+	}
 	http.Redirect(w, r, "/", http.StatusFound)
 }
 

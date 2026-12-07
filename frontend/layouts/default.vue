@@ -590,27 +590,66 @@
   const entityTypeStore = useEntityTypeStore();
   entityTypeStore.ensureFetched();
 
-  onMounted(() => {
+  const api = useUserApi();
+
+  onMounted(async () => {
     locationStore.refreshParents();
     locationStore.refreshTree();
 
     startStatusPolling();
 
-    // Auto-open JoinModal when invitation token is in URL
+    // A hosted invitation must go through the browser-bound continuation and
+    // the cabinet registration entry point, even when the recipient is
+    // already signed in.
     const token = route.query.token;
     if (typeof token === "string" && token.length > 0) {
-      // Remove token from browser URL
       const url = new URL(window.location.href);
       url.searchParams.delete("token");
       window.history.replaceState(history.state, "", url.toString());
 
-      // Sync router's state to clear route.query.token
       const { token: _, ...cleanQuery } = route.query;
       router.replace({ query: cleanQuery });
+
+      if (isCloud.value) {
+        window.location.assign(`/api/v1/groups/invitations/continue?token=${encodeURIComponent(token)}`);
+        return;
+      }
 
       openDialog(DialogID.JoinCollection, {
         params: { inviteCode: token },
       });
+    }
+
+    // The OIDC callback for an addressed invitation leaves it here for the
+    // one-time acceptance. Doing it from the authenticated page means a
+    // session revoked between the cabinet return and this call is denied by
+    // the ordinary session checks.
+    const invitationID = route.query.invitation;
+    if (typeof invitationID === "string" && invitationID.length > 0) {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("invitation");
+      window.history.replaceState(history.state, "", url.toString());
+      const { invitation: _, ...cleanQuery } = route.query;
+      router.replace({ query: cleanQuery });
+
+      const { error } = await api.group.acceptInvitationById(invitationID);
+      if (error) {
+        toast.error(t("components.collection.join_modal.toast.join_failed"));
+        return;
+      }
+      window.location.assign("/home");
+    }
+
+    // The callback could not bind the original invitation to this session.
+    // Sign-in succeeded, but acceptance must be retried from the link.
+    const invitationError = route.query.invitation_error;
+    if (typeof invitationError === "string" && invitationError.length > 0) {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("invitation_error");
+      window.history.replaceState(history.state, "", url.toString());
+      const { invitation_error: _, ...cleanQuery } = route.query;
+      router.replace({ query: cleanQuery });
+      toast.error(t("components.collection.join_modal.toast.join_failed"));
     }
   });
 
@@ -625,7 +664,6 @@
   });
 
   const authCtx = useAuthContext();
-  const api = useUserApi();
 
   const STATUS_POLL_INTERVAL_MS = 10_000;
   let statusPollTimer: ReturnType<typeof setInterval> | undefined;

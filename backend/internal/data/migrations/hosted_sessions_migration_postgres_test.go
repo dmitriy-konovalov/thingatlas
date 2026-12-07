@@ -66,7 +66,7 @@ func TestPostgresHostedSessionMigration(t *testing.T) {
 		uuid.NewString(), groupID, sessionID)
 	require.NoError(t, err)
 
-	require.NoError(t, goose.Down(db, "postgres"))
+	require.NoError(t, goose.DownTo(db, "postgres", beforeHostedSessions))
 	for _, table := range []string{"hosted_sessions", "hosted_logout_receipts"} {
 		var tables int
 		require.NoError(t, db.QueryRowContext(ctx, `

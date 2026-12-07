@@ -1,6 +1,7 @@
 # Hosted identity stand
 
-A reproducible local and CI stand for the session-termination part of
+A reproducible local and CI stand for the session-termination and addressed
+invitation parts of
 [`docs/hosted-identity-v1.md`](../../docs/hosted-identity-v1.md). It runs the
 real ThingAtlas core from the checked-out commit, a pinned Keycloak, and a
 second independent OIDC client that stands in for the hosted cabinet. It needs
@@ -10,7 +11,7 @@ no private checkout, external identity provider or production secret.
 | --- | --- |
 | Core | Production image built from this commit, hosted mode |
 | Identity provider | `quay.io/keycloak/keycloak:26.8.2` (digest pinned), imported test realm |
-| Second client | `stand/hosted-identity/testclient`, own client registration, local session and back-channel endpoint |
+| Second client | `stand/hosted-identity/testclient`, own client registration, local session, back-channel endpoint and registration return |
 | Back-channel delivery control | `stand/hosted-identity/gateway`, a reverse proxy that can drop deliveries |
 | HTTPS | Run-local CA and a certificate for `localhost`, `client.localhost` and `keycloak.localhost` |
 | Data | Disposable PostgreSQL, revocation journal, Keycloak database and app volumes |
@@ -70,6 +71,15 @@ volumes before changing generated credentials.
    and all sessions are logged out. The protected route stops, a fresh sign-in
    is refused while blocked, and after unblocking an old cookie stays `401`
    while a fresh sign-in works.
+4. **Addressed invitations.** The owner creates a hosted collection under a
+   delivered owner snapshot and sends a one-use invitation to a second
+   Keycloak identity. The recipient starts at the invitation link, passes
+   through the cabinet's registration entry point, returns to the configured
+   resume URL, completes SSO, and accepts the original invitation from the
+   authenticated page. The scenario repeats with that now-existing local
+   profile, proves a wrong addressed email is refused, proves a session revoked
+   between the OIDC return and the acceptance cannot join, and proves the
+   joined member cannot read another collection.
 
 The stand uses `THINGATLAS_SESSION_LEASE=45s` so CI does not wait five minutes.
 The scenario asserts the observed interval is below 300 seconds, and the Go

@@ -27,6 +27,7 @@
 
   useHead({
     title: "HomeBox | " + t("index.title"),
+    meta: [{ name: "referrer", content: "no-referrer" }],
   });
 
   definePageMeta({
@@ -67,6 +68,14 @@
       password.value = "demodemo";
       email.value = "demo@example.com";
       loginPassword.value = "demodemo";
+    }
+
+    // Hosted addressed invitations go through the browser-bound continuation
+    // and the cabinet registration entry point. Self-hosted links keep the
+    // existing local registration and join-dialog flow.
+    if (status?.cloud && groupToken.value !== "") {
+      window.location.href = `/api/v1/groups/invitations/continue?token=${encodeURIComponent(groupToken.value)}`;
+      return;
     }
 
     // Auto-redirect to OIDC if autoRedirect is enabled, but not if there's an OIDC initialization error

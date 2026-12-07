@@ -17,8 +17,9 @@ import (
 var ErrNotGroupOwner = errors.New("only the owner of this collection can perform this action")
 
 type GroupService struct {
-	repos       *repo.AllRepos
-	revocations *membershipRevocations
+	repos          *repo.AllRepos
+	revocations    *membershipRevocations
+	hostedSessions *HostedSessionService
 }
 
 // requireOwner asserts the acting user owns the collection identified by
@@ -175,5 +176,15 @@ func (svc *GroupService) DeleteInvitation(ctx Context, id uuid.UUID) error {
 
 func (svc *GroupService) AcceptInvitation(ctx Context, token string, hosted bool) (repo.Group, error) {
 	hashedToken := hasher.HashToken(token)
-	return svc.repos.Groups.InvitationAccept(ctx.Context, hashedToken, ctx.UID, hosted)
+	var issuer, subject, email string
+	if ctx.User != nil {
+		if ctx.User.OidcIssuer != nil {
+			issuer = *ctx.User.OidcIssuer
+		}
+		if ctx.User.OidcSubject != nil {
+			subject = *ctx.User.OidcSubject
+		}
+		email = ctx.User.Email
+	}
+	return svc.repos.Groups.InvitationAccept(ctx.Context, hashedToken, ctx.UID, issuer, subject, email, false, hosted)
 }

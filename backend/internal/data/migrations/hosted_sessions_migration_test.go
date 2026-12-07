@@ -72,7 +72,7 @@ func TestSQLiteHostedSessionMigration(t *testing.T) {
 		uuid.NewString(), groupID, sessionID)
 	require.NoError(t, err)
 
-	require.NoError(t, goose.Down(db, "sqlite3"))
+	require.NoError(t, goose.DownTo(db, "sqlite3", beforeHostedSessions))
 	for table, column := range map[string]string{
 		"hosted_sessions":        "",
 		"hosted_logout_receipts": "",

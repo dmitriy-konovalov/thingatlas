@@ -213,6 +213,33 @@ func validateCloudOIDC(oidc OIDCConf) error {
 	if !containsString(scopes, "openid") || !containsString(scopes, "email") {
 		return errors.New("cloud mode: oidc.scope must include openid and email")
 	}
+	if (oidc.CabinetRegistrationURL == "") != (oidc.InvitationResumeURL == "") {
+		return errors.New("cloud mode: oidc.cabinet_registration_url and oidc.invitation_resume_url must be set together")
+	}
+	if oidc.CabinetRegistrationURL != "" {
+		if err := validateHTTPSConfigURL("oidc.cabinet_registration_url", oidc.CabinetRegistrationURL); err != nil {
+			return err
+		}
+	}
+	if oidc.InvitationResumeURL != "" {
+		if err := validateHTTPSConfigURL("oidc.invitation_resume_url", oidc.InvitationResumeURL); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// validateHTTPSConfigURL accepts only an absolute HTTPS address with a host and
+// no embedded credentials or fragment. Invitation continuations cross these
+// boundaries, so plaintext or ambiguous URLs are refused.
+func validateHTTPSConfigURL(name, raw string) error {
+	if strings.ContainsAny(raw, " \t\r\n") {
+		return fmt.Errorf("cloud mode: %s must not contain whitespace", name)
+	}
+	u, err := url.Parse(raw)
+	if err != nil || !strings.EqualFold(u.Scheme, "https") || u.Hostname() == "" || u.User != nil || u.Fragment != "" {
+		return fmt.Errorf("cloud mode: %s must be an https URL without credentials or a fragment", name)
+	}
 	return nil
 }
 

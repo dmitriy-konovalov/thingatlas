@@ -479,6 +479,16 @@ export interface EntGroupInvitationToken {
   expires_at: string;
   /** ID of the ent. */
   id: string;
+  /** RecipientEmail holds the value of the "recipient_email" field. */
+  recipientEmail: string;
+  /** RecipientIssuer holds the value of the "recipient_issuer" field. */
+  recipientIssuer: string;
+  /** RecipientSubject holds the value of the "recipient_subject" field. */
+  recipientSubject: string;
+  /** RevokedAt holds the value of the "revoked_at" field. */
+  revokedAt: string;
+  /** Role holds the value of the "role" field. */
+  role: string;
   /** Token holds the value of the "token" field. */
   token: number[];
   /** UpdatedAt holds the value of the "updated_at" field. */
@@ -1164,6 +1174,11 @@ export interface GroupInvitation {
   expiresAt: Date | string;
   group: Group;
   id: string;
+  recipientEmail: string;
+  recipientIssuer: string;
+  recipientSubject: string;
+  revokedAt: string;
+  role: string;
   uses: number;
 }
 
@@ -1484,12 +1499,20 @@ export interface GroupAcceptInvitationResponse {
 export interface GroupInvitation {
   expiresAt: Date | string;
   id: string;
+  recipientEmail: string;
+  recipientIssuer: string;
+  recipientSubject: string;
+  role: string;
   token: string;
   uses: number;
 }
 
 export interface GroupInvitationCreate {
   expiresAt: Date | string;
+  recipientEmail: string;
+  recipientIssuer: string;
+  recipientSubject: string;
+  role: string;
   /**
    * @min 1
    * @max 100

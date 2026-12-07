@@ -37,6 +37,17 @@ export class GroupApi extends BaseAPI {
   }
 
   /**
+   * Accept an addressed invitation bound to the current hosted session.
+   * The OIDC callback for the original invitation must have supplied fresh
+   * claims before this call.
+   */
+  acceptInvitationById(id: string) {
+    return this.http.post<null, GroupAcceptInvitationResponse>({
+      url: route(`/groups/invitations/${id}/accept`),
+    });
+  }
+
+  /**
    * Get all invitations for the current group.
    */
   getInvitations() {

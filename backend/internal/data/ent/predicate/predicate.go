@@ -42,6 +42,12 @@ type Group func(*sql.Selector)
 // GroupInvitationToken is the predicate function for groupinvitationtoken builders.
 type GroupInvitationToken func(*sql.Selector)
 
+// HostedInvitationBinding is the predicate function for hostedinvitationbinding builders.
+type HostedInvitationBinding func(*sql.Selector)
+
+// HostedInvitationContinuation is the predicate function for hostedinvitationcontinuation builders.
+type HostedInvitationContinuation func(*sql.Selector)
+
 // HostedLogoutReceipt is the predicate function for hostedlogoutreceipt builders.
 type HostedLogoutReceipt func(*sql.Selector)
 

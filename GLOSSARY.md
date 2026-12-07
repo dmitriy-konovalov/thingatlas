@@ -37,6 +37,12 @@ ThingAtlas's record of a user on one instance. Its UUID identifies that record, 
 **Addressed invitation**:
 A one-time offer to join a specific collection in a specific role, addressed to a hosted identity or to the current verified email of the recipient.
 
+**Invitation continuation**:
+A short-lived, browser-bound opaque handle that carries an addressed invitation through hosted cabinet registration and email verification without exposing the invitation credential.
+
+**Invitation binding**:
+The record of a fresh OIDC transaction, started for one addressed invitation, that binds the invitation to one hosted session and its verified email until the recipient accepts.
+
 **Global session revocation**:
 The withdrawal of all existing hosted user sessions for one hosted identity, across browsers and devices.
 
