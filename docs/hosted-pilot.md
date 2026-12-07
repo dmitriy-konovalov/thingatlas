@@ -5,8 +5,10 @@ against a PostgreSQL database and private persistent storage, behind an HTTPS
 reverse proxy. Self-hosted installations keep their existing configuration.
 
 For the hosted identity integration profile, see the
-[Hosted identity contract v1](hosted-identity-v1.md). The deployment described
-here uses the pilot's local sign-in and invitation flow.
+[Hosted identity contract v1](hosted-identity-v1.md). Hosted identity sign-in
+runs through the same OIDC login endpoints as self-hosted OIDC; the core applies
+the hosted admission rules when cloud mode is enabled. The invitation flow is
+unchanged, and a hosted profile starts without a collection.
 
 ## Deployment
 
@@ -21,7 +23,14 @@ HBOX_CLOUD_REVOCATION_JOURNAL_URL=postgresql://revocation:<journal password>@rev
 HBOX_CLOUD_REVOCATION_WRITER_GENERATION=1
 HBOX_OPTIONS_HOSTNAME=https://inventory.example.com
 HBOX_OPTIONS_TRUST_PROXY=true
+# Set false for hosted identity-only sign-in. Local login can stay enabled
+# while existing pilot accounts are migrated.
 HBOX_OPTIONS_ALLOW_LOCAL_LOGIN=true
+HBOX_OIDC_ENABLED=true
+HBOX_OIDC_ISSUER_URL=https://identity.example.com
+HBOX_OIDC_CLIENT_ID=thingatlas
+HBOX_OIDC_CLIENT_SECRET=<OIDC client secret>
+HBOX_OIDC_SCOPE="openid email"
 HBOX_DATABASE_DRIVER=postgres
 HBOX_DATABASE_HOST=postgres
 HBOX_DATABASE_PORT=5432
@@ -32,7 +41,6 @@ HBOX_DATABASE_SSL_MODE=require
 HBOX_DATABASE_PUBSUB_CONN_STRING="mem://{{ .Topic }}"
 HBOX_STORAGE_CONN_STRING=file:///var/lib/thingatlas
 HBOX_SEARCH_DRIVER=database
-HBOX_OIDC_ENABLED=false
 HBOX_MAILER_HOST=smtp.example.com
 HBOX_MAILER_PORT=587
 HBOX_MAILER_USERNAME=<SMTP user>
@@ -61,12 +69,35 @@ HBOX_MAILER_FROM=invites@example.com
   operations below.
 
 Cloud mode disables self-service collection creation, unaided registration,
-bulk import, external search (including barcode lookup), OIDC, user API keys,
-and third-party user notifications. Existing user API keys are not accepted
-in this mode. Self-service collection deletion is disabled. Members who do not
+bulk import, external search (including barcode lookup), user API keys, and
+third-party user notifications. User sign-in uses the hosted identity admission
+rules below; optional local login remains available for migrating pilot
+accounts. Existing user API keys are not accepted in this mode. Self-service collection deletion is disabled. Members who do not
 own collections can delete their accounts from their profile. Owners must have
 their collections closed first (`DELETE /api/v1/users/self` returns `409` while
 they still own a collection).
+
+## Hosted identity sign-in
+
+Cloud mode accepts the hosted user client from
+[Hosted identity contract v1](hosted-identity-v1.md). The regular
+`GET /api/v1/users/login/oidc` and callback endpoints start an authorization
+code flow with `state`, `nonce`, and PKCE. An ID token is admitted only when it
+passes issuer, audience and authorized-party validation, contains a nonempty
+`email`, `email_verified` equal to JSON `true`, `registration_complete` in
+`realm_roles`, and a `sid` for the provider browser session.
+
+On the first eligible sign-in the core creates one local profile with a UUID and
+no collection. Repeat sign-in, a verified email change, and credential recovery
+for the same `(iss, sub)` keep that UUID. The core never looks up or links a
+profile by email, so two identities that share an address stay separate; an
+email uniqueness conflict denies the new profile and session. The empty profile
+opens the normal no-collections state until the owner creates or joins a
+collection.
+
+Set `HBOX_OPTIONS_ALLOW_LOCAL_LOGIN=false` for hosted identity-only sign-in.
+Leaving it enabled keeps local accounts usable while an existing pilot is
+migrated, but it is not the hosted identity path.
 
 ## Corresponding Source offer
 

@@ -285,6 +285,40 @@ func (r *UserRepository) Create(ctx context.Context, usr UserCreate) (UserOut, e
 	return out, err
 }
 
+// CreateHostedProfile inserts a profile for a validated hosted identity without
+// creating a collection or membership. The hosted identity key (issuer,
+// subject) is unique, so concurrent first sign-ins still resolve to one row.
+// A profile may have no default group until the owner creates or joins a
+// collection.
+func (r *UserRepository) CreateHostedProfile(ctx context.Context, usr UserCreate, issuer, subject string) (UserOut, error) {
+	ctx, span := entityTracer().Start(ctx, "repo.UserRepository.CreateHostedProfile",
+		trace.WithAttributes(
+			attribute.Bool("user.has_password", usr.Password != nil),
+			attribute.String("oidc.issuer", issuer),
+			attribute.Int("oidc.subject.length", len(subject)),
+		))
+	defer span.End()
+
+	entUser, err := r.db.User.Create().
+		SetName(usr.Name).
+		SetEmail(normalizeEmail(usr.Email)).
+		SetIsSuperuser(false).
+		SetOidcIssuer(issuer).
+		SetOidcSubject(subject).
+		Save(ctx)
+	if err != nil {
+		recordSpanError(span, err)
+		return UserOut{}, err
+	}
+	span.SetAttributes(attribute.String("user.id", entUser.ID.String()))
+
+	out, err := r.GetOneID(ctx, entUser.ID)
+	if err != nil {
+		recordSpanError(span, err)
+	}
+	return out, err
+}
+
 func (r *UserRepository) CreateWithOIDC(ctx context.Context, usr UserCreate, issuer, subject string) (UserOut, error) {
 	ctx, span := entityTracer().Start(ctx, "repo.UserRepository.CreateWithOIDC",
 		trace.WithAttributes(

@@ -119,6 +119,27 @@ func TestValidateCloudRequiresSourceOffer(t *testing.T) {
 	assert.Contains(t, err.Error(), "corresponding_source_url")
 }
 
+func TestValidateCloudAllowsHostedOIDCLoginAlongsideOptionalLocalLogin(t *testing.T) {
+	c := cloudConfigForValidation()
+	c.OIDC.Enabled = true
+	c.OIDC.IssuerURL = "https://identity.example.test"
+	c.OIDC.ClientID = "thingatlas"
+	c.OIDC.ClientSecret = "secret"
+	require.NoError(t, c.ValidateCloud())
+
+	c.Options.AllowLocalLogin = false
+	require.NoError(t, c.ValidateCloud(), "hosted identity sign-in may replace local login")
+}
+
+func TestValidateCloudRequiresAtLeastOneLoginMethod(t *testing.T) {
+	c := cloudConfigForValidation()
+	c.Options.AllowLocalLogin = false
+	c.OIDC.Enabled = false
+	err := c.ValidateCloud()
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "OIDC or local login")
+}
+
 func TestValidateCloudRequiresIndependentRevocationJournal(t *testing.T) {
 	c := cloudConfigForValidation()
 	require.NoError(t, c.ValidateCloud())

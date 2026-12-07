@@ -174,14 +174,21 @@ func NewControllerV1(svc *services.AllServices, repos *repo.AllRepos, bus *event
 }
 
 func (ctrl *V1Controller) initOIDCProvider() {
-	if ctrl.config.OIDC.Enabled && !ctrl.config.Cloud.Enabled {
-		oidcProvider, err := providers.NewOIDCProvider(ctrl.svc.User, &ctrl.config.OIDC, &ctrl.config.Options, ctrl.cookieSecure)
-		if err != nil {
-			log.Err(err).Msg("failed to initialize OIDC provider at startup")
-		} else {
-			ctrl.oidcProvider = oidcProvider
-			log.Info().Msg("OIDC provider initialized successfully at startup")
-		}
+	if !ctrl.config.OIDC.Enabled {
+		return
+	}
+	oidcProvider, err := providers.NewOIDCProvider(
+		ctrl.svc.User,
+		&ctrl.config.OIDC,
+		&ctrl.config.Options,
+		ctrl.cookieSecure,
+		ctrl.config.Cloud.Enabled,
+	)
+	if err != nil {
+		log.Err(err).Msg("failed to initialize OIDC provider at startup")
+	} else {
+		ctrl.oidcProvider = oidcProvider
+		log.Info().Bool("hosted", ctrl.config.Cloud.Enabled).Msg("OIDC provider initialized successfully at startup")
 	}
 }
 
@@ -205,7 +212,7 @@ func (ctrl *V1Controller) HandleBase(ready ReadyFunc, build Build) errchain.Hand
 			Cloud:             ctrl.config.Cloud.Enabled,
 			LabelPrinting:     ctrl.config.LabelMaker.PrintCommand != nil,
 			OIDC: OIDCStatus{
-				Enabled:      ctrl.config.OIDC.Enabled && !ctrl.config.Cloud.Enabled,
+				Enabled:      ctrl.config.OIDC.Enabled,
 				ButtonText:   ctrl.config.OIDC.ButtonText,
 				AutoRedirect: ctrl.config.OIDC.AutoRedirect,
 				AllowLocal:   ctrl.config.Options.AllowLocalLogin,

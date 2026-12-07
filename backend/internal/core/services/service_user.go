@@ -544,6 +544,92 @@ func (svc *UserService) LoginOIDC(ctx context.Context, issuer, subject, email, n
 	return out, err
 }
 
+// LoginHostedIdentity resolves a validated hosted identity to its local
+// profile and starts a session. The (issuer, subject) pair is the only lookup
+// key: a matching email must never select or claim another profile. A first
+// sign-in creates one profile without a collection, and later sign-ins keep the
+// same local UUID even after the verified email changes.
+func (svc *UserService) LoginHostedIdentity(ctx context.Context, issuer, subject, email, name string) (UserAuthTokenDetail, error) {
+	ctx, span := entityServiceTracer().Start(ctx, "service.UserService.LoginHostedIdentity",
+		trace.WithAttributes(
+			attribute.String("oidc.issuer", issuer),
+			attribute.Int("oidc.subject.length", len(subject)),
+			attribute.Int("oidc.email.length", len(email)),
+		))
+	defer span.End()
+
+	email = strings.ToLower(strings.TrimSpace(email))
+	name = strings.TrimSpace(name)
+	if issuer == "" || subject == "" || email == "" {
+		span.SetAttributes(attribute.String("hosted.outcome", "missing_identity_claim"))
+		return UserAuthTokenDetail{}, ErrorInvalidLogin
+	}
+
+	usr, err := svc.repos.Users.GetOneOIDC(ctx, issuer, subject)
+	if err != nil {
+		if !ent.IsNotFound(err) {
+			recordServiceSpanError(span, err)
+			return UserAuthTokenDetail{}, err
+		}
+
+		if name == "" {
+			name = email
+		}
+		span.SetAttributes(attribute.String("hosted.outcome", "creating_profile"))
+		usr, err = svc.repos.Users.CreateHostedProfile(ctx, repo.UserCreate{
+			Name:  name,
+			Email: email,
+		}, issuer, subject)
+		if err != nil {
+			// The unique (issuer, subject) index makes concurrent first
+			// sign-ins converge on the profile the winner created. A unique
+			// email conflict with an unrelated profile is not recoverable:
+			// it must deny this sign-in rather than link the two identities.
+			if ent.IsConstraintError(err) {
+				if existing, getErr := svc.repos.Users.GetOneOIDC(ctx, issuer, subject); getErr == nil {
+					usr = existing
+					span.SetAttributes(attribute.String("hosted.outcome", "concurrent_profile_resolved"))
+				} else {
+					recordServiceSpanError(span, getErr)
+					span.SetAttributes(attribute.String("hosted.outcome", "email_conflict"))
+					return UserAuthTokenDetail{}, ErrorInvalidLogin
+				}
+			} else {
+				recordServiceSpanError(span, err)
+				return UserAuthTokenDetail{}, err
+			}
+		}
+	} else {
+		span.SetAttributes(attribute.String("hosted.outcome", "existing_profile"))
+	}
+
+	// The verified email is an attribute, not the identity key. Refresh it for
+	// the same profile when the provider reports a new address, but never
+	// reassign a profile that another local email already belongs to.
+	if name == "" {
+		name = usr.Name
+	}
+	if !strings.EqualFold(usr.Email, email) || name != usr.Name {
+		if updateErr := svc.repos.Users.Update(ctx, usr.ID, repo.UserUpdate{Name: name, Email: email}); updateErr != nil {
+			if ent.IsConstraintError(updateErr) {
+				span.SetAttributes(attribute.String("hosted.email_update", "conflict_kept_previous"))
+			} else {
+				recordServiceSpanError(span, updateErr)
+				span.SetAttributes(attribute.String("hosted.email_update", "failed"))
+			}
+		} else {
+			span.SetAttributes(attribute.String("hosted.email_update", "updated"))
+		}
+	}
+
+	span.SetAttributes(attribute.String("user.id", usr.ID.String()))
+	out, err := svc.createSessionToken(ctx, usr.ID, true)
+	if err != nil {
+		recordServiceSpanError(span, err)
+	}
+	return out, err
+}
+
 // registerOIDCUser creates a new user for OIDC authentication with issuer+subject identity.
 func (svc *UserService) registerOIDCUser(ctx context.Context, issuer, subject, email, name string) (repo.UserOut, error) {
 	ctx, span := entityServiceTracer().Start(ctx, "service.UserService.registerOIDCUser",

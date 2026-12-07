@@ -25,21 +25,27 @@ type OIDCProvider struct {
 	config       *config.OIDCConf
 	options      *config.Options
 	cookieSecure bool
+	hosted       bool
 	provider     *oidc.Provider
 	verifier     *oidc.IDTokenVerifier
 	endpoint     oauth2.Endpoint
 }
 
+const hostedRegistrationRole = "registration_complete"
+
 type OIDCClaims struct {
-	Email         string
-	Groups        []string
-	Name          string
-	Subject       string
-	Issuer        string
-	EmailVerified *bool
+	Email           string
+	Groups          []string
+	Name            string
+	Subject         string
+	Issuer          string
+	EmailVerified   *bool
+	RealmRoles      []string
+	AuthorizedParty string
+	SessionID       string
 }
 
-func NewOIDCProvider(service *services.UserService, config *config.OIDCConf, options *config.Options, cookieSecure bool) (*OIDCProvider, error) {
+func NewOIDCProvider(service *services.UserService, config *config.OIDCConf, options *config.Options, cookieSecure bool, hosted bool) (*OIDCProvider, error) {
 	if !config.Enabled {
 		return nil, fmt.Errorf("OIDC is not enabled")
 	}
@@ -107,6 +113,7 @@ func NewOIDCProvider(service *services.UserService, config *config.OIDCConf, opt
 		config:       config,
 		options:      options,
 		cookieSecure: cookieSecure,
+		hosted:       hosted,
 		provider:     provider,
 		verifier:     verifier,
 		endpoint:     provider.Endpoint(),
@@ -169,6 +176,26 @@ func (p *OIDCProvider) AuthenticateWithBaseURL(baseURL, expectedNonce, pkceVerif
 		return services.UserAuthTokenDetail{}, fmt.Errorf("failed to extract claims from ID token")
 	}
 
+	// The nonce is only meaningful when it comes from the ID token itself.
+	if err := verifyOIDCNonce(rawClaims, expectedNonce); err != nil {
+		return services.UserAuthTokenDetail{}, err
+	}
+
+	if p.hosted {
+		claims, err := p.parseHostedClaims(rawClaims, idTokenStruct)
+		if err != nil {
+			log.Err(err).Msg("hosted OIDC claims rejected")
+			return services.UserAuthTokenDetail{}, err
+		}
+
+		sessionToken, err := p.service.LoginHostedIdentity(r.Context(), claims.Issuer, claims.Subject, claims.Email, claims.Name)
+		if err != nil {
+			log.Err(err).Str("issuer", claims.Issuer).Msg("hosted OIDC login failed")
+			return services.UserAuthTokenDetail{}, fmt.Errorf("hosted OIDC login failed: %w", err)
+		}
+		return sessionToken, nil
+	}
+
 	// Attempt to retrieve UserInfo claims; use them as primary, fallback to ID token claims.
 	finalClaims := rawClaims
 	userInfoCtx, uiCancel := context.WithTimeout(r.Context(), p.config.RequestTimeout)
@@ -192,24 +219,6 @@ func (p *OIDCProvider) AuthenticateWithBaseURL(baseURL, expectedNonce, pkceVerif
 	if err != nil {
 		log.Err(err).Msg("failed to parse OIDC claims")
 		return services.UserAuthTokenDetail{}, fmt.Errorf("failed to parse OIDC claims: %w", err)
-	}
-
-	// Verify nonce claim matches expected value (nonce only from ID token; ensure preserved in merged map)
-	tokenNonce, exists := finalClaims["nonce"]
-	if !exists {
-		log.Warn().Msg("nonce claim missing from ID token - possible replay attack")
-		return services.UserAuthTokenDetail{}, fmt.Errorf("nonce claim missing from token")
-	}
-
-	tokenNonceStr, ok := tokenNonce.(string)
-	if !ok {
-		log.Warn().Msg("nonce claim is not a string in ID token")
-		return services.UserAuthTokenDetail{}, fmt.Errorf("invalid nonce claim format")
-	}
-
-	if tokenNonceStr != expectedNonce {
-		log.Warn().Str("received", tokenNonceStr).Str("expected", expectedNonce).Msg("OIDC nonce mismatch - possible replay attack")
-		return services.UserAuthTokenDetail{}, fmt.Errorf("nonce parameter mismatch")
 	}
 
 	// Check if email is verified
@@ -335,6 +344,104 @@ func (p *OIDCProvider) parseOIDCClaims(rawClaims map[string]interface{}) (OIDCCl
 	}
 
 	return claims, nil
+}
+
+// parseHostedClaims enforces the hosted identity contract v1 on the ID token
+// itself. UserInfo is deliberately not consulted: the registration marker,
+// verified email, audience and session binding must come from the validated
+// ID token that established this application session.
+func (p *OIDCProvider) parseHostedClaims(rawClaims map[string]interface{}, token *oidc.IDToken) (OIDCClaims, error) {
+	claims := OIDCClaims{
+		Issuer:  token.Issuer,
+		Subject: token.Subject,
+	}
+
+	if token.Issuer != p.config.IssuerURL {
+		return OIDCClaims{}, fmt.Errorf("unexpected issuer")
+	}
+	if token.Subject == "" {
+		return OIDCClaims{}, fmt.Errorf("missing subject")
+	}
+	if !lo.Contains(token.Audience, p.config.ClientID) {
+		return OIDCClaims{}, fmt.Errorf("unexpected audience")
+	}
+
+	authorizedParty, _ := rawClaims["azp"].(string)
+	if authorizedParty != "" && authorizedParty != p.config.ClientID {
+		return OIDCClaims{}, fmt.Errorf("unexpected authorized party")
+	}
+	if len(token.Audience) > 1 && authorizedParty != p.config.ClientID {
+		return OIDCClaims{}, fmt.Errorf("multiple audiences require this client as authorized party")
+	}
+
+	email, ok := rawClaims["email"].(string)
+	if !ok || strings.TrimSpace(email) == "" {
+		return OIDCClaims{}, fmt.Errorf("missing email claim")
+	}
+	emailVerified, ok := rawClaims["email_verified"].(bool)
+	if !ok || !emailVerified {
+		return OIDCClaims{}, fmt.Errorf("email is not verified")
+	}
+
+	roles, ok := stringSliceClaim(rawClaims["realm_roles"])
+	if !ok {
+		return OIDCClaims{}, fmt.Errorf("missing or malformed realm_roles claim")
+	}
+	if !lo.Contains(roles, hostedRegistrationRole) {
+		return OIDCClaims{}, fmt.Errorf("registration is not complete")
+	}
+
+	sessionID, ok := rawClaims["sid"].(string)
+	if !ok || strings.TrimSpace(sessionID) == "" {
+		return OIDCClaims{}, fmt.Errorf("missing session identifier")
+	}
+
+	name, _ := rawClaims["name"].(string)
+	claims.Email = strings.TrimSpace(email)
+	claims.Name = strings.TrimSpace(name)
+	claims.RealmRoles = roles
+	claims.AuthorizedParty = authorizedParty
+	claims.SessionID = sessionID
+	return claims, nil
+}
+
+func stringSliceClaim(value interface{}) ([]string, bool) {
+	switch typed := value.(type) {
+	case []string:
+		return typed, true
+	case []interface{}:
+		out := make([]string, 0, len(typed))
+		for _, item := range typed {
+			s, ok := item.(string)
+			if !ok {
+				return nil, false
+			}
+			out = append(out, s)
+		}
+		return out, true
+	default:
+		return nil, false
+	}
+}
+
+func verifyOIDCNonce(rawClaims map[string]interface{}, expectedNonce string) error {
+	tokenNonce, exists := rawClaims["nonce"]
+	if !exists {
+		log.Warn().Msg("nonce claim missing from ID token - possible replay attack")
+		return fmt.Errorf("nonce claim missing from token")
+	}
+
+	tokenNonceStr, ok := tokenNonce.(string)
+	if !ok {
+		log.Warn().Msg("nonce claim is not a string in ID token")
+		return fmt.Errorf("invalid nonce claim format")
+	}
+
+	if tokenNonceStr != expectedNonce {
+		log.Warn().Str("received", tokenNonceStr).Str("expected", expectedNonce).Msg("OIDC nonce mismatch - possible replay attack")
+		return fmt.Errorf("nonce parameter mismatch")
+	}
+	return nil
 }
 
 func (p *OIDCProvider) hasAllowedGroup(userGroups, allowedGroups []string) bool {
@@ -592,8 +699,15 @@ func (p *OIDCProvider) getBaseURL(r *http.Request) string {
 	}
 
 	host := r.Host
-	if p.options.Hostname != "" {
-		host = p.options.Hostname
+	if configured := strings.TrimSpace(p.options.Hostname); configured != "" {
+		// Cloud deployments configure a full HTTPS origin; self-hosted
+		// installations historically used a bare host here. Accept both.
+		if parsed, err := url.Parse(configured); err == nil && parsed.Scheme != "" && parsed.Host != "" {
+			scheme = parsed.Scheme
+			host = parsed.Host
+		} else {
+			host = configured
+		}
 	} else if p.options.TrustProxy {
 		if xfHost := r.Header.Get("X-Forwarded-Host"); xfHost != "" {
 			host = xfHost

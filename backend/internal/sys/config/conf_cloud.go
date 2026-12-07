@@ -101,8 +101,8 @@ func (c *Config) ValidateCloud() error {
 	if c.Debug.Enabled {
 		return errors.New("cloud mode: debug mode must be disabled")
 	}
-	if c.OIDC.Enabled {
-		return errors.New("cloud mode: OIDC must be disabled")
+	if !c.OIDC.Enabled && !c.Options.AllowLocalLogin {
+		return errors.New("cloud mode: OIDC or local login must be enabled")
 	}
 
 	searchDriver := strings.ToLower(strings.TrimSpace(c.Search.Driver))
@@ -126,9 +126,6 @@ func (c *Config) ValidateCloud() error {
 	}
 	if !c.Mailer.Ready() {
 		return errors.New("cloud mode: mailer must be configured for invitations and account recovery")
-	}
-	if !c.Options.AllowLocalLogin {
-		return errors.New("cloud mode: local login must be enabled because OIDC is disabled")
 	}
 
 	if err := validateCloudServiceToken(c); err != nil {
