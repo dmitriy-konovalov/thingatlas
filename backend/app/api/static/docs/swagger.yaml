@@ -2824,6 +2824,10 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/repo.EntityOut'
+        "403":
+          description: Owner usage limit reached or collection unavailable
+          schema:
+            $ref: '#/definitions/validate.ErrorResponse'
       security:
       - Bearer: []
       summary: Patch Entity
@@ -2849,6 +2853,10 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/repo.EntityOut'
+        "403":
+          description: Owner usage limit reached or collection unavailable
+          schema:
+            $ref: '#/definitions/validate.ErrorResponse'
       security:
       - Bearer: []
       summary: Update Entity

@@ -579,6 +579,12 @@
                         "schema": {
                             "$ref": "#/definitions/repo.EntityOut"
                         }
+                    },
+                    "403": {
+                        "description": "Owner usage limit reached or collection unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/validate.ErrorResponse"
+                        }
                     }
                 }
             },
@@ -646,6 +652,12 @@
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/repo.EntityOut"
+                        }
+                    },
+                    "403": {
+                        "description": "Owner usage limit reached or collection unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/validate.ErrorResponse"
                         }
                     }
                 }

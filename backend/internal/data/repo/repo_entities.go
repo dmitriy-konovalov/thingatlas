@@ -1332,9 +1332,11 @@ func (r *EntityRepository) Create(ctx context.Context, gid uuid.UUID, data Entit
 		}
 	}
 
-	q := r.db.Entity.Create()
+	var q *ent.EntityCreate
 	if tx != nil {
 		q = tx.Entity.Create()
+	} else {
+		q = r.db.Entity.Create()
 	}
 	q = q.
 		SetImportRef(data.ImportRef).

@@ -126,6 +126,33 @@ func TestCloudOwnerItemLimitAppliesAcrossCollectionsAndSurvivesDowngrade(t *test
 	guestToken := loginHosted(t, a, guest)
 	createUsageEntityHTTP(t, router, guestToken, first, "guest item", http.StatusForbidden)
 
+	// Converting a location into an item is growth and is refused as well.
+	typesResponse := commercialUsageRequest(t, router, http.MethodGet, "/api/v1/entity-types", session.Raw, first, "", http.StatusOK)
+	var types []struct {
+		ID         uuid.UUID `json:"id"`
+		IsLocation bool      `json:"isLocation"`
+	}
+	require.NoError(t, json.Unmarshal(typesResponse.Body.Bytes(), &types))
+	var itemType, locationType uuid.UUID
+	for _, candidate := range types {
+		if candidate.IsLocation {
+			locationType = candidate.ID
+		} else if itemType == uuid.Nil {
+			itemType = candidate.ID
+		}
+	}
+	require.NotEqual(t, uuid.Nil, itemType)
+	require.NotEqual(t, uuid.Nil, locationType)
+	location := commercialUsageRequest(t, router, http.MethodPost, "/api/v1/entities", session.Raw, first,
+		fmt.Sprintf(`{"name":"Shelf","entityTypeId":%q}`, locationType), http.StatusCreated)
+	var locationBody struct{ ID uuid.UUID }
+	require.NoError(t, json.Unmarshal(location.Body.Bytes(), &locationBody))
+	converted := fmt.Sprintf(`{"name":"Shelf","entityTypeId":%q}`, itemType)
+	commercialUsageRequest(t, router, http.MethodPut, "/api/v1/entities/"+locationBody.ID.String(),
+		session.Raw, first, converted, http.StatusForbidden)
+	commercialUsageRequest(t, router, http.MethodPatch, "/api/v1/entities/"+locationBody.ID.String(),
+		session.Raw, first, fmt.Sprintf(`{"entityTypeId":%q}`, itemType), http.StatusForbidden)
+
 	// A downgrade keeps the data and the collection while blocking growth.
 	grantCommercialRightWithLimits(t, a, subject, 2, 2, 1, 1<<30, true)
 	commercialUsageRequest(t, router, http.MethodGet, "/api/v1/entities/"+source.String(), session.Raw, first, "", http.StatusOK)

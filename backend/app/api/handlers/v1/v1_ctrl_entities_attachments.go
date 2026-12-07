@@ -331,6 +331,10 @@ func (ctrl *V1Controller) handleEntityAttachmentsHandler(w http.ResponseWriter, 
 		return server.JSON(w, http.StatusNoContent, nil)
 
 	case http.MethodPut:
+		if doc.Type == attachment.TypeThumbnail {
+			return server.JSON(w, http.StatusUnprocessableEntity,
+				validate.NewFieldErrors().Append("type", "derived previews cannot be updated"))
+		}
 		var update repo.ItemAttachmentUpdate
 		err = server.Decode(r, &update)
 		if err != nil {
