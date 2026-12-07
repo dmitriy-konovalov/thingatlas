@@ -333,9 +333,15 @@ func (r *GroupRepository) RegisterHostedMember(ctx context.Context, token []byte
 		groupinvitationtoken.Token(token),
 		groupinvitationtoken.ExpiresAtGT(time.Now()),
 		groupinvitationtoken.UsesGT(0),
+		groupinvitationtoken.RevokedAtIsNil(),
 	).WithGroup().Only(ctx)
 	if err != nil {
 		return err
+	}
+	if invitation.RecipientIssuer != "" || invitation.RecipientSubject != "" || invitation.RecipientEmail != "" {
+		// Addressed invitations are accepted only through the hosted OIDC
+		// transaction, where the recipient's key or verified email is current.
+		return ErrInvitationRecipientMismatch
 	}
 	registration.DefaultGroupID = invitation.Edges.Group.ID
 	if err := lockUsableHostedCollection(ctx, tx, registration.DefaultGroupID); err != nil {

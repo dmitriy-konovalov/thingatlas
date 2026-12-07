@@ -25,6 +25,16 @@ const (
 	FieldExpiresAt = "expires_at"
 	// FieldUses holds the string denoting the uses field in the database.
 	FieldUses = "uses"
+	// FieldRecipientIssuer holds the string denoting the recipient_issuer field in the database.
+	FieldRecipientIssuer = "recipient_issuer"
+	// FieldRecipientSubject holds the string denoting the recipient_subject field in the database.
+	FieldRecipientSubject = "recipient_subject"
+	// FieldRecipientEmail holds the string denoting the recipient_email field in the database.
+	FieldRecipientEmail = "recipient_email"
+	// FieldRole holds the string denoting the role field in the database.
+	FieldRole = "role"
+	// FieldRevokedAt holds the string denoting the revoked_at field in the database.
+	FieldRevokedAt = "revoked_at"
 	// EdgeGroup holds the string denoting the group edge name in mutations.
 	EdgeGroup = "group"
 	// Table holds the table name of the groupinvitationtoken in the database.
@@ -46,6 +56,11 @@ var Columns = []string{
 	FieldToken,
 	FieldExpiresAt,
 	FieldUses,
+	FieldRecipientIssuer,
+	FieldRecipientSubject,
+	FieldRecipientEmail,
+	FieldRole,
+	FieldRevokedAt,
 }
 
 // ForeignKeys holds the SQL foreign-keys that are owned by the "group_invitation_tokens"
@@ -80,6 +95,16 @@ var (
 	DefaultExpiresAt func() time.Time
 	// DefaultUses holds the default value on creation for the "uses" field.
 	DefaultUses int
+	// RecipientIssuerValidator is a validator for the "recipient_issuer" field. It is called by the builders before save.
+	RecipientIssuerValidator func(string) error
+	// RecipientSubjectValidator is a validator for the "recipient_subject" field. It is called by the builders before save.
+	RecipientSubjectValidator func(string) error
+	// RecipientEmailValidator is a validator for the "recipient_email" field. It is called by the builders before save.
+	RecipientEmailValidator func(string) error
+	// DefaultRole holds the default value on creation for the "role" field.
+	DefaultRole string
+	// RoleValidator is a validator for the "role" field. It is called by the builders before save.
+	RoleValidator func(string) error
 	// DefaultID holds the default value on creation for the "id" field.
 	DefaultID func() uuid.UUID
 )
@@ -110,6 +135,31 @@ func ByExpiresAt(opts ...sql.OrderTermOption) OrderOption {
 // ByUses orders the results by the uses field.
 func ByUses(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldUses, opts...).ToFunc()
+}
+
+// ByRecipientIssuer orders the results by the recipient_issuer field.
+func ByRecipientIssuer(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldRecipientIssuer, opts...).ToFunc()
+}
+
+// ByRecipientSubject orders the results by the recipient_subject field.
+func ByRecipientSubject(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldRecipientSubject, opts...).ToFunc()
+}
+
+// ByRecipientEmail orders the results by the recipient_email field.
+func ByRecipientEmail(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldRecipientEmail, opts...).ToFunc()
+}
+
+// ByRole orders the results by the role field.
+func ByRole(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldRole, opts...).ToFunc()
+}
+
+// ByRevokedAt orders the results by the revoked_at field.
+func ByRevokedAt(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldRevokedAt, opts...).ToFunc()
 }
 
 // ByGroupField orders the results by group field.

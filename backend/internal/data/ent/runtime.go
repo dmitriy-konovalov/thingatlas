@@ -17,6 +17,8 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/export"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/group"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/groupinvitationtoken"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/hostedinvitationbinding"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/hostedinvitationcontinuation"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/hostedlogoutreceipt"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/hostedsession"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/maintenanceentry"
@@ -604,10 +606,88 @@ func init() {
 	groupinvitationtokenDescUses := groupinvitationtokenFields[2].Descriptor()
 	// groupinvitationtoken.DefaultUses holds the default value on creation for the uses field.
 	groupinvitationtoken.DefaultUses = groupinvitationtokenDescUses.Default.(int)
+	// groupinvitationtokenDescRecipientIssuer is the schema descriptor for recipient_issuer field.
+	groupinvitationtokenDescRecipientIssuer := groupinvitationtokenFields[3].Descriptor()
+	// groupinvitationtoken.RecipientIssuerValidator is a validator for the "recipient_issuer" field. It is called by the builders before save.
+	groupinvitationtoken.RecipientIssuerValidator = groupinvitationtokenDescRecipientIssuer.Validators[0].(func(string) error)
+	// groupinvitationtokenDescRecipientSubject is the schema descriptor for recipient_subject field.
+	groupinvitationtokenDescRecipientSubject := groupinvitationtokenFields[4].Descriptor()
+	// groupinvitationtoken.RecipientSubjectValidator is a validator for the "recipient_subject" field. It is called by the builders before save.
+	groupinvitationtoken.RecipientSubjectValidator = groupinvitationtokenDescRecipientSubject.Validators[0].(func(string) error)
+	// groupinvitationtokenDescRecipientEmail is the schema descriptor for recipient_email field.
+	groupinvitationtokenDescRecipientEmail := groupinvitationtokenFields[5].Descriptor()
+	// groupinvitationtoken.RecipientEmailValidator is a validator for the "recipient_email" field. It is called by the builders before save.
+	groupinvitationtoken.RecipientEmailValidator = groupinvitationtokenDescRecipientEmail.Validators[0].(func(string) error)
+	// groupinvitationtokenDescRole is the schema descriptor for role field.
+	groupinvitationtokenDescRole := groupinvitationtokenFields[6].Descriptor()
+	// groupinvitationtoken.DefaultRole holds the default value on creation for the role field.
+	groupinvitationtoken.DefaultRole = groupinvitationtokenDescRole.Default.(string)
+	// groupinvitationtoken.RoleValidator is a validator for the "role" field. It is called by the builders before save.
+	groupinvitationtoken.RoleValidator = groupinvitationtokenDescRole.Validators[0].(func(string) error)
 	// groupinvitationtokenDescID is the schema descriptor for id field.
 	groupinvitationtokenDescID := groupinvitationtokenMixinFields0[0].Descriptor()
 	// groupinvitationtoken.DefaultID holds the default value on creation for the id field.
 	groupinvitationtoken.DefaultID = groupinvitationtokenDescID.Default.(func() uuid.UUID)
+	hostedinvitationbindingMixin := schema.HostedInvitationBinding{}.Mixin()
+	hostedinvitationbindingMixinFields0 := hostedinvitationbindingMixin[0].Fields()
+	_ = hostedinvitationbindingMixinFields0
+	hostedinvitationbindingFields := schema.HostedInvitationBinding{}.Fields()
+	_ = hostedinvitationbindingFields
+	// hostedinvitationbindingDescCreatedAt is the schema descriptor for created_at field.
+	hostedinvitationbindingDescCreatedAt := hostedinvitationbindingMixinFields0[1].Descriptor()
+	// hostedinvitationbinding.DefaultCreatedAt holds the default value on creation for the created_at field.
+	hostedinvitationbinding.DefaultCreatedAt = hostedinvitationbindingDescCreatedAt.Default.(func() time.Time)
+	// hostedinvitationbindingDescUpdatedAt is the schema descriptor for updated_at field.
+	hostedinvitationbindingDescUpdatedAt := hostedinvitationbindingMixinFields0[2].Descriptor()
+	// hostedinvitationbinding.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	hostedinvitationbinding.DefaultUpdatedAt = hostedinvitationbindingDescUpdatedAt.Default.(func() time.Time)
+	// hostedinvitationbinding.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	hostedinvitationbinding.UpdateDefaultUpdatedAt = hostedinvitationbindingDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// hostedinvitationbindingDescEmail is the schema descriptor for email field.
+	hostedinvitationbindingDescEmail := hostedinvitationbindingFields[2].Descriptor()
+	// hostedinvitationbinding.EmailValidator is a validator for the "email" field. It is called by the builders before save.
+	hostedinvitationbinding.EmailValidator = func() func(string) error {
+		validators := hostedinvitationbindingDescEmail.Validators
+		fns := [...]func(string) error{
+			validators[0].(func(string) error),
+			validators[1].(func(string) error),
+		}
+		return func(email string) error {
+			for _, fn := range fns {
+				if err := fn(email); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+	}()
+	// hostedinvitationbindingDescEmailVerified is the schema descriptor for email_verified field.
+	hostedinvitationbindingDescEmailVerified := hostedinvitationbindingFields[3].Descriptor()
+	// hostedinvitationbinding.DefaultEmailVerified holds the default value on creation for the email_verified field.
+	hostedinvitationbinding.DefaultEmailVerified = hostedinvitationbindingDescEmailVerified.Default.(bool)
+	// hostedinvitationbindingDescID is the schema descriptor for id field.
+	hostedinvitationbindingDescID := hostedinvitationbindingMixinFields0[0].Descriptor()
+	// hostedinvitationbinding.DefaultID holds the default value on creation for the id field.
+	hostedinvitationbinding.DefaultID = hostedinvitationbindingDescID.Default.(func() uuid.UUID)
+	hostedinvitationcontinuationMixin := schema.HostedInvitationContinuation{}.Mixin()
+	hostedinvitationcontinuationMixinFields0 := hostedinvitationcontinuationMixin[0].Fields()
+	_ = hostedinvitationcontinuationMixinFields0
+	hostedinvitationcontinuationFields := schema.HostedInvitationContinuation{}.Fields()
+	_ = hostedinvitationcontinuationFields
+	// hostedinvitationcontinuationDescCreatedAt is the schema descriptor for created_at field.
+	hostedinvitationcontinuationDescCreatedAt := hostedinvitationcontinuationMixinFields0[1].Descriptor()
+	// hostedinvitationcontinuation.DefaultCreatedAt holds the default value on creation for the created_at field.
+	hostedinvitationcontinuation.DefaultCreatedAt = hostedinvitationcontinuationDescCreatedAt.Default.(func() time.Time)
+	// hostedinvitationcontinuationDescUpdatedAt is the schema descriptor for updated_at field.
+	hostedinvitationcontinuationDescUpdatedAt := hostedinvitationcontinuationMixinFields0[2].Descriptor()
+	// hostedinvitationcontinuation.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	hostedinvitationcontinuation.DefaultUpdatedAt = hostedinvitationcontinuationDescUpdatedAt.Default.(func() time.Time)
+	// hostedinvitationcontinuation.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	hostedinvitationcontinuation.UpdateDefaultUpdatedAt = hostedinvitationcontinuationDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// hostedinvitationcontinuationDescID is the schema descriptor for id field.
+	hostedinvitationcontinuationDescID := hostedinvitationcontinuationMixinFields0[0].Descriptor()
+	// hostedinvitationcontinuation.DefaultID holds the default value on creation for the id field.
+	hostedinvitationcontinuation.DefaultID = hostedinvitationcontinuationDescID.Default.(func() uuid.UUID)
 	hostedlogoutreceiptMixin := schema.HostedLogoutReceipt{}.Mixin()
 	hostedlogoutreceiptMixinFields0 := hostedlogoutreceiptMixin[0].Fields()
 	_ = hostedlogoutreceiptMixinFields0

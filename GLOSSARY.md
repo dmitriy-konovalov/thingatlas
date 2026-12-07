@@ -37,6 +37,12 @@ ThingAtlas's record of a user on one instance. Its UUID identifies that record, 
 **Addressed invitation**:
 A one-time offer to join a specific collection in a specific role, addressed to a hosted identity or to the current verified email of the recipient.
 
+**Invitation continuation**:
+A short-lived, browser-bound opaque handle that carries an addressed invitation through hosted cabinet registration and email verification without exposing the invitation credential.
+
+**Invitation binding**:
+The record of a fresh OIDC transaction, started for one addressed invitation, that binds the invitation to one hosted session and its verified email until the recipient accepts.
+
 **Global session revocation**:
 The withdrawal of all existing hosted user sessions for one hosted identity, across browsers and devices.
 
@@ -111,6 +117,12 @@ The latest commercial snapshot recorded by ThingAtlas, with the result of applyi
 
 **Collection place**:
 One unit of an owner's allowance for a prepared or retained collection. Pausing or closing a collection without deleting it does not free the place.
+
+**Item allowance**:
+The owner-wide commercial limit on saved non-location item records across all their collections. Archived records count and locations do not. A reduced limit keeps existing records but blocks creation until usage falls below it.
+
+**Attachment allowance**:
+The owner-wide commercial limit on original attachment bytes across all their collections. Each distinct blob counts once per collection; derived previews are excluded and use only the collection's technical ceiling.
 
 **Ordinary access**:
 Use of a hosted collection for work such as inventory, search and invitations. It is distinct from the owner's basic export and revocation rights.

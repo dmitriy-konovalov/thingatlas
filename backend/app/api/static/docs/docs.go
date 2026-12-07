@@ -351,6 +351,12 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/repo.EntityOut"
                         }
+                    },
+                    "403": {
+                        "description": "Owner usage limit reached or collection unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/validate.ErrorResponse"
+                        }
                     }
                 }
             }
@@ -576,6 +582,12 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/repo.EntityOut"
                         }
+                    },
+                    "403": {
+                        "description": "Owner usage limit reached or collection unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/validate.ErrorResponse"
+                        }
                     }
                 }
             },
@@ -644,6 +656,12 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/repo.EntityOut"
                         }
+                    },
+                    "403": {
+                        "description": "Owner usage limit reached or collection unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/validate.ErrorResponse"
+                        }
                     }
                 }
             }
@@ -705,6 +723,12 @@ const docTemplate = `{
                         "description": "Created",
                         "schema": {
                             "$ref": "#/definitions/repo.EntityOut"
+                        }
+                    },
+                    "403": {
+                        "description": "Owner usage limit reached or collection unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/validate.ErrorResponse"
                         }
                     },
                     "422": {
@@ -866,6 +890,12 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/validate.ErrorResponse"
                         }
+                    },
+                    "422": {
+                        "description": "Thumbnail is reserved for derived previews",
+                        "schema": {
+                            "$ref": "#/definitions/validate.ErrorResponse"
+                        }
                     }
                 }
             },
@@ -945,6 +975,12 @@ const docTemplate = `{
                         "description": "Created",
                         "schema": {
                             "$ref": "#/definitions/repo.EntityOut"
+                        }
+                    },
+                    "403": {
+                        "description": "Owner usage limit reached or collection unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/validate.ErrorResponse"
                         }
                     }
                 }
@@ -1622,6 +1658,72 @@ const docTemplate = `{
                 }
             }
         },
+        "/v1/groups/invitations/continue": {
+            "get": {
+                "description": "Creates a short-lived browser-bound continuation and sends\nthe recipient to the hosted cabinet registration entry point\nor straight to the configured OIDC provider.",
+                "tags": [
+                    "Group"
+                ],
+                "summary": "Open an addressed invitation",
+                "operationId": "groupInvitationContinue",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Invitation Token",
+                        "name": "token",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "302": {
+                        "description": "Found"
+                    },
+                    "403": {
+                        "description": "invitation is not available",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/groups/invitations/resume": {
+            "get": {
+                "description": "Consumes the browser-bound continuation and starts the OIDC\ntransaction for the original invitation.",
+                "tags": [
+                    "Group"
+                ],
+                "summary": "Resume an addressed invitation after cabinet registration",
+                "operationId": "groupInvitationResume",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Continuation handle",
+                        "name": "continuation",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "302": {
+                        "description": "Found"
+                    },
+                    "403": {
+                        "description": "continuation is not valid",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/v1/groups/invitations/{id}": {
             "post": {
                 "security": [
@@ -1680,6 +1782,65 @@ const docTemplate = `{
                 "responses": {
                     "204": {
                         "description": "No Content"
+                    }
+                }
+            }
+        },
+        "/v1/groups/invitations/{id}/accept": {
+            "post": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "description": "Consumes the invitation whose fresh OIDC claims are bound to\nthe current hosted session.",
+                "tags": [
+                    "Group"
+                ],
+                "summary": "Accept a bound addressed invitation",
+                "operationId": "groupInvitationAcceptBound",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Invitation ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/v1.GroupAcceptInvitationResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "invalid invitation ID",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "hosted session is no longer authorized",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "invitation is not available",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
                     }
                 }
             }
@@ -2762,6 +2923,12 @@ const docTemplate = `{
                         "description": "Created",
                         "schema": {
                             "$ref": "#/definitions/repo.EntityOut"
+                        }
+                    },
+                    "403": {
+                        "description": "Owner usage limit reached or collection unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/validate.ErrorResponse"
                         }
                     }
                 }
@@ -4312,6 +4479,26 @@ const docTemplate = `{
                 },
                 "id": {
                     "description": "ID of the ent.",
+                    "type": "string"
+                },
+                "recipientEmail": {
+                    "description": "RecipientEmail holds the value of the \"recipient_email\" field.",
+                    "type": "string"
+                },
+                "recipientIssuer": {
+                    "description": "RecipientIssuer holds the value of the \"recipient_issuer\" field.",
+                    "type": "string"
+                },
+                "recipientSubject": {
+                    "description": "RecipientSubject holds the value of the \"recipient_subject\" field.",
+                    "type": "string"
+                },
+                "revokedAt": {
+                    "description": "RevokedAt holds the value of the \"revoked_at\" field.",
+                    "type": "string"
+                },
+                "role": {
+                    "description": "Role holds the value of the \"role\" field.",
                     "type": "string"
                 },
                 "token": {
@@ -6084,6 +6271,21 @@ const docTemplate = `{
                 "id": {
                     "type": "string"
                 },
+                "recipientEmail": {
+                    "type": "string"
+                },
+                "recipientIssuer": {
+                    "type": "string"
+                },
+                "recipientSubject": {
+                    "type": "string"
+                },
+                "revokedAt": {
+                    "type": "string"
+                },
+                "role": {
+                    "type": "string"
+                },
                 "uses": {
                     "type": "integer"
                 }
@@ -6911,6 +7113,18 @@ const docTemplate = `{
                 "id": {
                     "type": "string"
                 },
+                "recipientEmail": {
+                    "type": "string"
+                },
+                "recipientIssuer": {
+                    "type": "string"
+                },
+                "recipientSubject": {
+                    "type": "string"
+                },
+                "role": {
+                    "type": "string"
+                },
                 "token": {
                     "type": "string"
                 },
@@ -6921,11 +7135,20 @@ const docTemplate = `{
         },
         "v1.GroupInvitationCreate": {
             "type": "object",
-            "required": [
-                "uses"
-            ],
             "properties": {
                 "expiresAt": {
+                    "type": "string"
+                },
+                "recipientEmail": {
+                    "type": "string"
+                },
+                "recipientIssuer": {
+                    "type": "string"
+                },
+                "recipientSubject": {
+                    "type": "string"
+                },
+                "role": {
                     "type": "string"
                 },
                 "uses": {

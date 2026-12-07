@@ -52,6 +52,14 @@ func (_m *GroupInvitationToken) GetID() uuid.UUID {
 	return _m.ID
 }
 
+func (_m *HostedInvitationBinding) GetID() uuid.UUID {
+	return _m.ID
+}
+
+func (_m *HostedInvitationContinuation) GetID() uuid.UUID {
+	return _m.ID
+}
+
 func (_m *HostedLogoutReceipt) GetID() uuid.UUID {
 	return _m.ID
 }

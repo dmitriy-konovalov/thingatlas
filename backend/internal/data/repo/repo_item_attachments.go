@@ -587,6 +587,16 @@ func (r *AttachmentRepo) Create(ctx context.Context, itemID uuid.UUID, doc ItemC
 	}
 	uploadResult, contentMD5 := r.describeUpload(itemGroup.ID, content)
 
+	// The owner's commercial allowance is checked against all of their
+	// collections before the collection's technical ceiling. Both run in this
+	// transaction, so a rejected upload reserves nothing.
+	if err := ensureCommercialAttachmentGrowth(ctx, tx, itemGroup.ID, uploadResult.Path, uploadResult.Size); err != nil {
+		if rollbackErr := tx.Rollback(); rollbackErr != nil {
+			return nil, rollbackErr
+		}
+		return nil, err
+	}
+
 	// Account the bytes before writing the blob. A rejected or interrupted
 	// upload leaves the transaction without a committed reservation.
 	rowBytes, reusesBlob, err := r.reserveBytes(ctx, tx, itemGroup.ID, uploadResult.Path, uploadResult.Size)

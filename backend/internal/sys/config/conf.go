@@ -226,6 +226,15 @@ type OIDCConf struct {
 	EmailVerifiedClaim string        `yaml:"email_verified_claim" conf:"default:email_verified"`
 	ButtonText         string        `yaml:"button_text"          conf:"default:Sign in with OIDC"`
 	StateExpiry        time.Duration `yaml:"state_expiry"         conf:"default:10m"`
+	// CabinetRegistrationURL is the hosted cabinet's HTTPS registration entry
+	// point. An addressed invitation sends its opaque continuation handle here
+	// so the cabinet can preserve it through registration and email
+	// verification. The raw invitation credential is never sent.
+	CabinetRegistrationURL string `yaml:"cabinet_registration_url"`
+	// InvitationResumeURL is ThingAtlas's own HTTPS resume endpoint. The
+	// cabinet returns the same continuation handle to this address by a
+	// top-level navigation.
+	InvitationResumeURL string `yaml:"invitation_resume_url"`
 	// SessionLease bounds how long a hosted session may keep granting access
 	// after its last authoritative status check. The hosted identity contract
 	// caps it at 300 seconds; the service clamps larger values.

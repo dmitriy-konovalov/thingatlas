@@ -29,9 +29,9 @@ type cloudIsolationFixture struct {
 	app           *app
 	router        *chi.Mux
 	shared        string
-	sharedSubject string
 	filesToken    string
 	sharedID      uuid.UUID
+	sharedSubject string
 	otherOwner    string
 	first         uuid.UUID
 	second        uuid.UUID
@@ -58,7 +58,7 @@ func newCloudIsolationFixture(t *testing.T) *cloudIsolationFixture {
 	f.otherOwner = loginHosted(t, a, otherUser)
 	f.second = createHostedCollectionHTTP(t, router, f.otherOwner, "Second household", http.StatusCreated)
 
-	memberInvite := f.request("POST", "/api/v1/groups/invitations", f.otherOwner, f.second, `{"uses":1}`, http.StatusCreated)
+	memberInvite := f.request("POST", "/api/v1/groups/invitations", f.otherOwner, f.second, f.invitationForShared(), http.StatusCreated)
 	var member struct{ Token string }
 	require.NoError(t, json.Unmarshal(memberInvite.Body.Bytes(), &member))
 	require.NotEmpty(t, member.Token)
@@ -98,6 +98,14 @@ func (f *cloudIsolationFixture) request(method, path, token string, collection u
 	return w
 }
 
+// invitationForShared addresses a one-use invitation to the fixture's existing
+// hosted identity so ordinary token acceptance can exercise the membership
+// path without a cabinet round trip.
+func (f *cloudIsolationFixture) invitationForShared() string {
+	return fmt.Sprintf(`{"uses":1,"expiresAt":%q,"recipientIssuer":%q,"recipientSubject":%q}`,
+		time.Now().Add(time.Hour).UTC().Format(time.RFC3339), testCloudIssuer, f.sharedSubject)
+}
+
 func (f *cloudIsolationFixture) activity(collection uuid.UUID, revision int, active bool) {
 	f.t.Helper()
 	setOwnerRights(f.t, f.app, collection, int64(revision), active)
@@ -118,9 +126,9 @@ func TestCloudInventoryFollowsSelectedCollection(t *testing.T) {
 	const entityTypes = "/api/v1/entity-types"
 	const tags = "/api/v1/tags"
 	const invitations = "/api/v1/groups/invitations"
-	f.request("POST", invitations, f.shared, f.first, `{"uses":1}`, http.StatusCreated)
-	f.request("POST", invitations, f.shared, f.second, `{"uses":1}`, http.StatusForbidden)
-	ownerInvitation := f.create(invitations, f.otherOwner, f.second, `{"uses":1}`)
+	f.request("POST", invitations, f.shared, f.first, f.invitationForShared(), http.StatusCreated)
+	f.request("POST", invitations, f.shared, f.second, f.invitationForShared(), http.StatusForbidden)
+	ownerInvitation := f.create(invitations, f.otherOwner, f.second, f.invitationForShared())
 	f.request("DELETE", invitations+"/"+ownerInvitation.String(), f.shared, f.second, "", http.StatusForbidden)
 	f.request("PUT", "/api/v1/groups", f.shared, f.second, `{"name":"Unauthorized rename"}`, http.StatusForbidden)
 	f.request("DELETE", "/api/v1/groups/members/"+f.sharedID.String(), f.shared, f.second, "", http.StatusForbidden)
@@ -432,12 +440,12 @@ func TestCloudCollectionEventsFollowCurrentAccess(t *testing.T) {
 	expectEvent(second, "entity.mutation")
 
 	const invitations = "/api/v1/groups/invitations"
-	invitation := f.create(invitations, f.shared, f.first, `{"uses":1}`)
+	invitation := f.create(invitations, f.shared, f.first, f.invitationForShared())
 	f.activity(f.first, 2, false)
 	f.request("GET", entities, f.shared, f.first, "", http.StatusForbidden)
 	f.request("GET", entities+"?q=tag", f.shared, f.first, "", http.StatusForbidden)
 	f.request("GET", entities+"/fields/values?field=Model", f.shared, f.first, "", http.StatusForbidden)
-	f.request("POST", invitations, f.shared, f.first, `{"uses":1}`, http.StatusForbidden)
+	f.request("POST", invitations, f.shared, f.first, f.invitationForShared(), http.StatusForbidden)
 	f.request("DELETE", invitations+"/"+invitation.String(), f.shared, f.first, "", http.StatusNoContent)
 	f.request("GET", entities, f.shared, f.second, "", http.StatusOK)
 	f.request("GET", profile, f.shared, uuid.Nil, "", http.StatusOK)

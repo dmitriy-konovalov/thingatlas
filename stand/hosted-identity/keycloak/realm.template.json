@@ -219,6 +219,24 @@
       "realmRoles": [
         "registration_complete"
       ]
+    },
+    {
+      "username": "__INVITEE_EMAIL__",
+      "enabled": true,
+      "email": "__INVITEE_EMAIL__",
+      "emailVerified": true,
+      "firstName": "Invited",
+      "lastName": "Recipient",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "__USER_PASSWORD__",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "registration_complete"
+      ]
     }
   ]
 }

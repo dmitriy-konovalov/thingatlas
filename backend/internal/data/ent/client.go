@@ -28,6 +28,8 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/export"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/group"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/groupinvitationtoken"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/hostedinvitationbinding"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/hostedinvitationcontinuation"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/hostedlogoutreceipt"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/hostedsession"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/maintenanceentry"
@@ -68,6 +70,10 @@ type Client struct {
 	Group *GroupClient
 	// GroupInvitationToken is the client for interacting with the GroupInvitationToken builders.
 	GroupInvitationToken *GroupInvitationTokenClient
+	// HostedInvitationBinding is the client for interacting with the HostedInvitationBinding builders.
+	HostedInvitationBinding *HostedInvitationBindingClient
+	// HostedInvitationContinuation is the client for interacting with the HostedInvitationContinuation builders.
+	HostedInvitationContinuation *HostedInvitationContinuationClient
 	// HostedLogoutReceipt is the client for interacting with the HostedLogoutReceipt builders.
 	HostedLogoutReceipt *HostedLogoutReceiptClient
 	// HostedSession is the client for interacting with the HostedSession builders.
@@ -109,6 +115,8 @@ func (c *Client) init() {
 	c.Export = NewExportClient(c.config)
 	c.Group = NewGroupClient(c.config)
 	c.GroupInvitationToken = NewGroupInvitationTokenClient(c.config)
+	c.HostedInvitationBinding = NewHostedInvitationBindingClient(c.config)
+	c.HostedInvitationContinuation = NewHostedInvitationContinuationClient(c.config)
 	c.HostedLogoutReceipt = NewHostedLogoutReceiptClient(c.config)
 	c.HostedSession = NewHostedSessionClient(c.config)
 	c.MaintenanceEntry = NewMaintenanceEntryClient(c.config)
@@ -208,29 +216,31 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 	cfg := c.config
 	cfg.driver = tx
 	return &Tx{
-		ctx:                  ctx,
-		config:               cfg,
-		APIKey:               NewAPIKeyClient(cfg),
-		Attachment:           NewAttachmentClient(cfg),
-		AuthRoles:            NewAuthRolesClient(cfg),
-		AuthTokens:           NewAuthTokensClient(cfg),
-		CommercialSnapshot:   NewCommercialSnapshotClient(cfg),
-		Entity:               NewEntityClient(cfg),
-		EntityField:          NewEntityFieldClient(cfg),
-		EntityTemplate:       NewEntityTemplateClient(cfg),
-		EntityType:           NewEntityTypeClient(cfg),
-		Export:               NewExportClient(cfg),
-		Group:                NewGroupClient(cfg),
-		GroupInvitationToken: NewGroupInvitationTokenClient(cfg),
-		HostedLogoutReceipt:  NewHostedLogoutReceiptClient(cfg),
-		HostedSession:        NewHostedSessionClient(cfg),
-		MaintenanceEntry:     NewMaintenanceEntryClient(cfg),
-		Notifier:             NewNotifierClient(cfg),
-		PasswordResetTokens:  NewPasswordResetTokensClient(cfg),
-		Tag:                  NewTagClient(cfg),
-		TemplateField:        NewTemplateFieldClient(cfg),
-		User:                 NewUserClient(cfg),
-		UserGroup:            NewUserGroupClient(cfg),
+		ctx:                          ctx,
+		config:                       cfg,
+		APIKey:                       NewAPIKeyClient(cfg),
+		Attachment:                   NewAttachmentClient(cfg),
+		AuthRoles:                    NewAuthRolesClient(cfg),
+		AuthTokens:                   NewAuthTokensClient(cfg),
+		CommercialSnapshot:           NewCommercialSnapshotClient(cfg),
+		Entity:                       NewEntityClient(cfg),
+		EntityField:                  NewEntityFieldClient(cfg),
+		EntityTemplate:               NewEntityTemplateClient(cfg),
+		EntityType:                   NewEntityTypeClient(cfg),
+		Export:                       NewExportClient(cfg),
+		Group:                        NewGroupClient(cfg),
+		GroupInvitationToken:         NewGroupInvitationTokenClient(cfg),
+		HostedInvitationBinding:      NewHostedInvitationBindingClient(cfg),
+		HostedInvitationContinuation: NewHostedInvitationContinuationClient(cfg),
+		HostedLogoutReceipt:          NewHostedLogoutReceiptClient(cfg),
+		HostedSession:                NewHostedSessionClient(cfg),
+		MaintenanceEntry:             NewMaintenanceEntryClient(cfg),
+		Notifier:                     NewNotifierClient(cfg),
+		PasswordResetTokens:          NewPasswordResetTokensClient(cfg),
+		Tag:                          NewTagClient(cfg),
+		TemplateField:                NewTemplateFieldClient(cfg),
+		User:                         NewUserClient(cfg),
+		UserGroup:                    NewUserGroupClient(cfg),
 	}, nil
 }
 
@@ -248,29 +258,31 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 	cfg := c.config
 	cfg.driver = &txDriver{tx: tx, drv: c.driver}
 	return &Tx{
-		ctx:                  ctx,
-		config:               cfg,
-		APIKey:               NewAPIKeyClient(cfg),
-		Attachment:           NewAttachmentClient(cfg),
-		AuthRoles:            NewAuthRolesClient(cfg),
-		AuthTokens:           NewAuthTokensClient(cfg),
-		CommercialSnapshot:   NewCommercialSnapshotClient(cfg),
-		Entity:               NewEntityClient(cfg),
-		EntityField:          NewEntityFieldClient(cfg),
-		EntityTemplate:       NewEntityTemplateClient(cfg),
-		EntityType:           NewEntityTypeClient(cfg),
-		Export:               NewExportClient(cfg),
-		Group:                NewGroupClient(cfg),
-		GroupInvitationToken: NewGroupInvitationTokenClient(cfg),
-		HostedLogoutReceipt:  NewHostedLogoutReceiptClient(cfg),
-		HostedSession:        NewHostedSessionClient(cfg),
-		MaintenanceEntry:     NewMaintenanceEntryClient(cfg),
-		Notifier:             NewNotifierClient(cfg),
-		PasswordResetTokens:  NewPasswordResetTokensClient(cfg),
-		Tag:                  NewTagClient(cfg),
-		TemplateField:        NewTemplateFieldClient(cfg),
-		User:                 NewUserClient(cfg),
-		UserGroup:            NewUserGroupClient(cfg),
+		ctx:                          ctx,
+		config:                       cfg,
+		APIKey:                       NewAPIKeyClient(cfg),
+		Attachment:                   NewAttachmentClient(cfg),
+		AuthRoles:                    NewAuthRolesClient(cfg),
+		AuthTokens:                   NewAuthTokensClient(cfg),
+		CommercialSnapshot:           NewCommercialSnapshotClient(cfg),
+		Entity:                       NewEntityClient(cfg),
+		EntityField:                  NewEntityFieldClient(cfg),
+		EntityTemplate:               NewEntityTemplateClient(cfg),
+		EntityType:                   NewEntityTypeClient(cfg),
+		Export:                       NewExportClient(cfg),
+		Group:                        NewGroupClient(cfg),
+		GroupInvitationToken:         NewGroupInvitationTokenClient(cfg),
+		HostedInvitationBinding:      NewHostedInvitationBindingClient(cfg),
+		HostedInvitationContinuation: NewHostedInvitationContinuationClient(cfg),
+		HostedLogoutReceipt:          NewHostedLogoutReceiptClient(cfg),
+		HostedSession:                NewHostedSessionClient(cfg),
+		MaintenanceEntry:             NewMaintenanceEntryClient(cfg),
+		Notifier:                     NewNotifierClient(cfg),
+		PasswordResetTokens:          NewPasswordResetTokensClient(cfg),
+		Tag:                          NewTagClient(cfg),
+		TemplateField:                NewTemplateFieldClient(cfg),
+		User:                         NewUserClient(cfg),
+		UserGroup:                    NewUserGroupClient(cfg),
 	}, nil
 }
 
@@ -302,7 +314,8 @@ func (c *Client) Use(hooks ...Hook) {
 	for _, n := range []interface{ Use(...Hook) }{
 		c.APIKey, c.Attachment, c.AuthRoles, c.AuthTokens, c.CommercialSnapshot,
 		c.Entity, c.EntityField, c.EntityTemplate, c.EntityType, c.Export, c.Group,
-		c.GroupInvitationToken, c.HostedLogoutReceipt, c.HostedSession,
+		c.GroupInvitationToken, c.HostedInvitationBinding,
+		c.HostedInvitationContinuation, c.HostedLogoutReceipt, c.HostedSession,
 		c.MaintenanceEntry, c.Notifier, c.PasswordResetTokens, c.Tag, c.TemplateField,
 		c.User, c.UserGroup,
 	} {
@@ -316,7 +329,8 @@ func (c *Client) Intercept(interceptors ...Interceptor) {
 	for _, n := range []interface{ Intercept(...Interceptor) }{
 		c.APIKey, c.Attachment, c.AuthRoles, c.AuthTokens, c.CommercialSnapshot,
 		c.Entity, c.EntityField, c.EntityTemplate, c.EntityType, c.Export, c.Group,
-		c.GroupInvitationToken, c.HostedLogoutReceipt, c.HostedSession,
+		c.GroupInvitationToken, c.HostedInvitationBinding,
+		c.HostedInvitationContinuation, c.HostedLogoutReceipt, c.HostedSession,
 		c.MaintenanceEntry, c.Notifier, c.PasswordResetTokens, c.Tag, c.TemplateField,
 		c.User, c.UserGroup,
 	} {
@@ -351,6 +365,10 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.Group.mutate(ctx, m)
 	case *GroupInvitationTokenMutation:
 		return c.GroupInvitationToken.mutate(ctx, m)
+	case *HostedInvitationBindingMutation:
+		return c.HostedInvitationBinding.mutate(ctx, m)
+	case *HostedInvitationContinuationMutation:
+		return c.HostedInvitationContinuation.mutate(ctx, m)
 	case *HostedLogoutReceiptMutation:
 		return c.HostedLogoutReceipt.mutate(ctx, m)
 	case *HostedSessionMutation:
@@ -2514,6 +2532,320 @@ func (c *GroupInvitationTokenClient) mutate(ctx context.Context, m *GroupInvitat
 	}
 }
 
+// HostedInvitationBindingClient is a client for the HostedInvitationBinding schema.
+type HostedInvitationBindingClient struct {
+	config
+}
+
+// NewHostedInvitationBindingClient returns a client for the HostedInvitationBinding from the given config.
+func NewHostedInvitationBindingClient(c config) *HostedInvitationBindingClient {
+	return &HostedInvitationBindingClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `hostedinvitationbinding.Hooks(f(g(h())))`.
+func (c *HostedInvitationBindingClient) Use(hooks ...Hook) {
+	c.hooks.HostedInvitationBinding = append(c.hooks.HostedInvitationBinding, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `hostedinvitationbinding.Intercept(f(g(h())))`.
+func (c *HostedInvitationBindingClient) Intercept(interceptors ...Interceptor) {
+	c.inters.HostedInvitationBinding = append(c.inters.HostedInvitationBinding, interceptors...)
+}
+
+// Create returns a builder for creating a HostedInvitationBinding entity.
+func (c *HostedInvitationBindingClient) Create() *HostedInvitationBindingCreate {
+	mutation := newHostedInvitationBindingMutation(c.config, OpCreate)
+	return &HostedInvitationBindingCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of HostedInvitationBinding entities.
+func (c *HostedInvitationBindingClient) CreateBulk(builders ...*HostedInvitationBindingCreate) *HostedInvitationBindingCreateBulk {
+	return &HostedInvitationBindingCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *HostedInvitationBindingClient) MapCreateBulk(slice any, setFunc func(*HostedInvitationBindingCreate, int)) *HostedInvitationBindingCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &HostedInvitationBindingCreateBulk{err: fmt.Errorf("calling to HostedInvitationBindingClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*HostedInvitationBindingCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &HostedInvitationBindingCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for HostedInvitationBinding.
+func (c *HostedInvitationBindingClient) Update() *HostedInvitationBindingUpdate {
+	mutation := newHostedInvitationBindingMutation(c.config, OpUpdate)
+	return &HostedInvitationBindingUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *HostedInvitationBindingClient) UpdateOne(_m *HostedInvitationBinding) *HostedInvitationBindingUpdateOne {
+	mutation := newHostedInvitationBindingMutation(c.config, OpUpdateOne, withHostedInvitationBinding(_m))
+	return &HostedInvitationBindingUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *HostedInvitationBindingClient) UpdateOneID(id uuid.UUID) *HostedInvitationBindingUpdateOne {
+	mutation := newHostedInvitationBindingMutation(c.config, OpUpdateOne, withHostedInvitationBindingID(id))
+	return &HostedInvitationBindingUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for HostedInvitationBinding.
+func (c *HostedInvitationBindingClient) Delete() *HostedInvitationBindingDelete {
+	mutation := newHostedInvitationBindingMutation(c.config, OpDelete)
+	return &HostedInvitationBindingDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *HostedInvitationBindingClient) DeleteOne(_m *HostedInvitationBinding) *HostedInvitationBindingDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *HostedInvitationBindingClient) DeleteOneID(id uuid.UUID) *HostedInvitationBindingDeleteOne {
+	builder := c.Delete().Where(hostedinvitationbinding.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &HostedInvitationBindingDeleteOne{builder}
+}
+
+// Query returns a query builder for HostedInvitationBinding.
+func (c *HostedInvitationBindingClient) Query() *HostedInvitationBindingQuery {
+	return &HostedInvitationBindingQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeHostedInvitationBinding},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a HostedInvitationBinding entity by its id.
+func (c *HostedInvitationBindingClient) Get(ctx context.Context, id uuid.UUID) (*HostedInvitationBinding, error) {
+	return c.Query().Where(hostedinvitationbinding.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *HostedInvitationBindingClient) GetX(ctx context.Context, id uuid.UUID) *HostedInvitationBinding {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// QuerySession queries the session edge of a HostedInvitationBinding.
+func (c *HostedInvitationBindingClient) QuerySession(_m *HostedInvitationBinding) *HostedSessionQuery {
+	query := (&HostedSessionClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(hostedinvitationbinding.Table, hostedinvitationbinding.FieldID, id),
+			sqlgraph.To(hostedsession.Table, hostedsession.FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, false, hostedinvitationbinding.SessionTable, hostedinvitationbinding.SessionColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// QueryInvitation queries the invitation edge of a HostedInvitationBinding.
+func (c *HostedInvitationBindingClient) QueryInvitation(_m *HostedInvitationBinding) *GroupInvitationTokenQuery {
+	query := (&GroupInvitationTokenClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(hostedinvitationbinding.Table, hostedinvitationbinding.FieldID, id),
+			sqlgraph.To(groupinvitationtoken.Table, groupinvitationtoken.FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, false, hostedinvitationbinding.InvitationTable, hostedinvitationbinding.InvitationColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// Hooks returns the client hooks.
+func (c *HostedInvitationBindingClient) Hooks() []Hook {
+	return c.hooks.HostedInvitationBinding
+}
+
+// Interceptors returns the client interceptors.
+func (c *HostedInvitationBindingClient) Interceptors() []Interceptor {
+	return c.inters.HostedInvitationBinding
+}
+
+func (c *HostedInvitationBindingClient) mutate(ctx context.Context, m *HostedInvitationBindingMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&HostedInvitationBindingCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&HostedInvitationBindingUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&HostedInvitationBindingUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&HostedInvitationBindingDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown HostedInvitationBinding mutation op: %q", m.Op())
+	}
+}
+
+// HostedInvitationContinuationClient is a client for the HostedInvitationContinuation schema.
+type HostedInvitationContinuationClient struct {
+	config
+}
+
+// NewHostedInvitationContinuationClient returns a client for the HostedInvitationContinuation from the given config.
+func NewHostedInvitationContinuationClient(c config) *HostedInvitationContinuationClient {
+	return &HostedInvitationContinuationClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `hostedinvitationcontinuation.Hooks(f(g(h())))`.
+func (c *HostedInvitationContinuationClient) Use(hooks ...Hook) {
+	c.hooks.HostedInvitationContinuation = append(c.hooks.HostedInvitationContinuation, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `hostedinvitationcontinuation.Intercept(f(g(h())))`.
+func (c *HostedInvitationContinuationClient) Intercept(interceptors ...Interceptor) {
+	c.inters.HostedInvitationContinuation = append(c.inters.HostedInvitationContinuation, interceptors...)
+}
+
+// Create returns a builder for creating a HostedInvitationContinuation entity.
+func (c *HostedInvitationContinuationClient) Create() *HostedInvitationContinuationCreate {
+	mutation := newHostedInvitationContinuationMutation(c.config, OpCreate)
+	return &HostedInvitationContinuationCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of HostedInvitationContinuation entities.
+func (c *HostedInvitationContinuationClient) CreateBulk(builders ...*HostedInvitationContinuationCreate) *HostedInvitationContinuationCreateBulk {
+	return &HostedInvitationContinuationCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *HostedInvitationContinuationClient) MapCreateBulk(slice any, setFunc func(*HostedInvitationContinuationCreate, int)) *HostedInvitationContinuationCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &HostedInvitationContinuationCreateBulk{err: fmt.Errorf("calling to HostedInvitationContinuationClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*HostedInvitationContinuationCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &HostedInvitationContinuationCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for HostedInvitationContinuation.
+func (c *HostedInvitationContinuationClient) Update() *HostedInvitationContinuationUpdate {
+	mutation := newHostedInvitationContinuationMutation(c.config, OpUpdate)
+	return &HostedInvitationContinuationUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *HostedInvitationContinuationClient) UpdateOne(_m *HostedInvitationContinuation) *HostedInvitationContinuationUpdateOne {
+	mutation := newHostedInvitationContinuationMutation(c.config, OpUpdateOne, withHostedInvitationContinuation(_m))
+	return &HostedInvitationContinuationUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *HostedInvitationContinuationClient) UpdateOneID(id uuid.UUID) *HostedInvitationContinuationUpdateOne {
+	mutation := newHostedInvitationContinuationMutation(c.config, OpUpdateOne, withHostedInvitationContinuationID(id))
+	return &HostedInvitationContinuationUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for HostedInvitationContinuation.
+func (c *HostedInvitationContinuationClient) Delete() *HostedInvitationContinuationDelete {
+	mutation := newHostedInvitationContinuationMutation(c.config, OpDelete)
+	return &HostedInvitationContinuationDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *HostedInvitationContinuationClient) DeleteOne(_m *HostedInvitationContinuation) *HostedInvitationContinuationDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *HostedInvitationContinuationClient) DeleteOneID(id uuid.UUID) *HostedInvitationContinuationDeleteOne {
+	builder := c.Delete().Where(hostedinvitationcontinuation.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &HostedInvitationContinuationDeleteOne{builder}
+}
+
+// Query returns a query builder for HostedInvitationContinuation.
+func (c *HostedInvitationContinuationClient) Query() *HostedInvitationContinuationQuery {
+	return &HostedInvitationContinuationQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeHostedInvitationContinuation},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a HostedInvitationContinuation entity by its id.
+func (c *HostedInvitationContinuationClient) Get(ctx context.Context, id uuid.UUID) (*HostedInvitationContinuation, error) {
+	return c.Query().Where(hostedinvitationcontinuation.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *HostedInvitationContinuationClient) GetX(ctx context.Context, id uuid.UUID) *HostedInvitationContinuation {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// QueryInvitation queries the invitation edge of a HostedInvitationContinuation.
+func (c *HostedInvitationContinuationClient) QueryInvitation(_m *HostedInvitationContinuation) *GroupInvitationTokenQuery {
+	query := (&GroupInvitationTokenClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(hostedinvitationcontinuation.Table, hostedinvitationcontinuation.FieldID, id),
+			sqlgraph.To(groupinvitationtoken.Table, groupinvitationtoken.FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, false, hostedinvitationcontinuation.InvitationTable, hostedinvitationcontinuation.InvitationColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// Hooks returns the client hooks.
+func (c *HostedInvitationContinuationClient) Hooks() []Hook {
+	return c.hooks.HostedInvitationContinuation
+}
+
+// Interceptors returns the client interceptors.
+func (c *HostedInvitationContinuationClient) Interceptors() []Interceptor {
+	return c.inters.HostedInvitationContinuation
+}
+
+func (c *HostedInvitationContinuationClient) mutate(ctx context.Context, m *HostedInvitationContinuationMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&HostedInvitationContinuationCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&HostedInvitationContinuationUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&HostedInvitationContinuationUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&HostedInvitationContinuationDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown HostedInvitationContinuation mutation op: %q", m.Op())
+	}
+}
+
 // HostedLogoutReceiptClient is a client for the HostedLogoutReceipt schema.
 type HostedLogoutReceiptClient struct {
 	config
@@ -3971,13 +4303,15 @@ type (
 	hooks struct {
 		APIKey, Attachment, AuthRoles, AuthTokens, CommercialSnapshot, Entity,
 		EntityField, EntityTemplate, EntityType, Export, Group, GroupInvitationToken,
-		HostedLogoutReceipt, HostedSession, MaintenanceEntry, Notifier,
-		PasswordResetTokens, Tag, TemplateField, User, UserGroup []ent.Hook
+		HostedInvitationBinding, HostedInvitationContinuation, HostedLogoutReceipt,
+		HostedSession, MaintenanceEntry, Notifier, PasswordResetTokens, Tag,
+		TemplateField, User, UserGroup []ent.Hook
 	}
 	inters struct {
 		APIKey, Attachment, AuthRoles, AuthTokens, CommercialSnapshot, Entity,
 		EntityField, EntityTemplate, EntityType, Export, Group, GroupInvitationToken,
-		HostedLogoutReceipt, HostedSession, MaintenanceEntry, Notifier,
-		PasswordResetTokens, Tag, TemplateField, User, UserGroup []ent.Interceptor
+		HostedInvitationBinding, HostedInvitationContinuation, HostedLogoutReceipt,
+		HostedSession, MaintenanceEntry, Notifier, PasswordResetTokens, Tag,
+		TemplateField, User, UserGroup []ent.Interceptor
 	}
 )

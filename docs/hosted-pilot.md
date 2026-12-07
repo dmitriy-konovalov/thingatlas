@@ -35,6 +35,11 @@ HBOX_OIDC_ISSUER_URL=https://identity.example.com
 HBOX_OIDC_CLIENT_ID=thingatlas
 HBOX_OIDC_CLIENT_SECRET=<OIDC client secret>
 HBOX_OIDC_SCOPE="openid email"
+# Optional addressed-invitation round trip. Set both or neither. The cabinet
+# entry point receives only an opaque continuation handle; the resume URL is
+# this instance's own HTTPS endpoint.
+HBOX_OIDC_CABINET_REGISTRATION_URL=https://cabinet.example.com/register
+HBOX_OIDC_INVITATION_RESUME_URL=https://inventory.example.com/api/v1/groups/invitations/resume
 HBOX_DATABASE_DRIVER=postgres
 HBOX_DATABASE_HOST=postgres
 HBOX_DATABASE_PORT=5432
@@ -243,6 +248,26 @@ partial collection. Every owner collection occupies a place, including paused,
 closing and over-limit collections; only deletion frees one. A self-hosted
 instance keeps autonomous collection creation without snapshots.
 
+### Grow item and attachment usage
+
+The owner's `limits.items` and `limits.attachmentBytes` apply to the combined
+usage of all their retained collections, including collections past their
+place allowance. Every saved non-location entity counts as one item, archived
+records included; locations do not count. Original attachment bytes count once
+per distinct blob in one collection, and the same blob stored in another
+collection counts again. Derived previews count only against the collection's
+technical [attachment ceiling](adr/0005-per-collection-attachment-ceiling.md).
+
+Creating, copying or instantiating a template item, converting a location into
+an item, and uploading a new original reserve growth against the owner's
+current snapshot in the same transaction as the write. The owner row serializes
+concurrent growth in different collections, including requests from invited
+members. A downgrade keeps existing collections
+and data on the new terms: a write that would raise usage above a reduced
+limit returns `403 Forbidden`, while reads, exports, deletes and writes that
+reuse an already-counted blob continue. Self-hosted collections never consult
+commercial limits.
+
 ### Close a collection
 
 `PUT /api/service/v1/collections/{collectionId}/closure`
@@ -318,6 +343,12 @@ joins the existing collection, receives no separate collection, and needs no
 commercial rights of their own. Only the owner can create or revoke invitations and
 remove members. Members may share an active collection's inventory but cannot
 administer it.
+
+For the hosted identity profile, invitations are addressed to one stable key or
+verified email and follow the [browser-bound continuation and OIDC
+acceptance](hosted-identity-v1.md#addressed-invitations) instead. The local
+registration path above remains only for links issued before that profile was
+enabled.
 
 While a hosted owner has no fresh enabled scope, or a collection has an active
 operator-confirmed closure, ordinary use stops and the collection cannot create

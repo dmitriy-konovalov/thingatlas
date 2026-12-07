@@ -81,6 +81,31 @@ func Uses(v int) predicate.GroupInvitationToken {
 	return predicate.GroupInvitationToken(sql.FieldEQ(FieldUses, v))
 }
 
+// RecipientIssuer applies equality check predicate on the "recipient_issuer" field. It's identical to RecipientIssuerEQ.
+func RecipientIssuer(v string) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldEQ(FieldRecipientIssuer, v))
+}
+
+// RecipientSubject applies equality check predicate on the "recipient_subject" field. It's identical to RecipientSubjectEQ.
+func RecipientSubject(v string) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldEQ(FieldRecipientSubject, v))
+}
+
+// RecipientEmail applies equality check predicate on the "recipient_email" field. It's identical to RecipientEmailEQ.
+func RecipientEmail(v string) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldEQ(FieldRecipientEmail, v))
+}
+
+// Role applies equality check predicate on the "role" field. It's identical to RoleEQ.
+func Role(v string) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldEQ(FieldRole, v))
+}
+
+// RevokedAt applies equality check predicate on the "revoked_at" field. It's identical to RevokedAtEQ.
+func RevokedAt(v time.Time) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldEQ(FieldRevokedAt, v))
+}
+
 // CreatedAtEQ applies the EQ predicate on the "created_at" field.
 func CreatedAtEQ(v time.Time) predicate.GroupInvitationToken {
 	return predicate.GroupInvitationToken(sql.FieldEQ(FieldCreatedAt, v))
@@ -279,6 +304,346 @@ func UsesLT(v int) predicate.GroupInvitationToken {
 // UsesLTE applies the LTE predicate on the "uses" field.
 func UsesLTE(v int) predicate.GroupInvitationToken {
 	return predicate.GroupInvitationToken(sql.FieldLTE(FieldUses, v))
+}
+
+// RecipientIssuerEQ applies the EQ predicate on the "recipient_issuer" field.
+func RecipientIssuerEQ(v string) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldEQ(FieldRecipientIssuer, v))
+}
+
+// RecipientIssuerNEQ applies the NEQ predicate on the "recipient_issuer" field.
+func RecipientIssuerNEQ(v string) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldNEQ(FieldRecipientIssuer, v))
+}
+
+// RecipientIssuerIn applies the In predicate on the "recipient_issuer" field.
+func RecipientIssuerIn(vs ...string) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldIn(FieldRecipientIssuer, vs...))
+}
+
+// RecipientIssuerNotIn applies the NotIn predicate on the "recipient_issuer" field.
+func RecipientIssuerNotIn(vs ...string) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldNotIn(FieldRecipientIssuer, vs...))
+}
+
+// RecipientIssuerGT applies the GT predicate on the "recipient_issuer" field.
+func RecipientIssuerGT(v string) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldGT(FieldRecipientIssuer, v))
+}
+
+// RecipientIssuerGTE applies the GTE predicate on the "recipient_issuer" field.
+func RecipientIssuerGTE(v string) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldGTE(FieldRecipientIssuer, v))
+}
+
+// RecipientIssuerLT applies the LT predicate on the "recipient_issuer" field.
+func RecipientIssuerLT(v string) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldLT(FieldRecipientIssuer, v))
+}
+
+// RecipientIssuerLTE applies the LTE predicate on the "recipient_issuer" field.
+func RecipientIssuerLTE(v string) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldLTE(FieldRecipientIssuer, v))
+}
+
+// RecipientIssuerContains applies the Contains predicate on the "recipient_issuer" field.
+func RecipientIssuerContains(v string) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldContains(FieldRecipientIssuer, v))
+}
+
+// RecipientIssuerHasPrefix applies the HasPrefix predicate on the "recipient_issuer" field.
+func RecipientIssuerHasPrefix(v string) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldHasPrefix(FieldRecipientIssuer, v))
+}
+
+// RecipientIssuerHasSuffix applies the HasSuffix predicate on the "recipient_issuer" field.
+func RecipientIssuerHasSuffix(v string) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldHasSuffix(FieldRecipientIssuer, v))
+}
+
+// RecipientIssuerIsNil applies the IsNil predicate on the "recipient_issuer" field.
+func RecipientIssuerIsNil() predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldIsNull(FieldRecipientIssuer))
+}
+
+// RecipientIssuerNotNil applies the NotNil predicate on the "recipient_issuer" field.
+func RecipientIssuerNotNil() predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldNotNull(FieldRecipientIssuer))
+}
+
+// RecipientIssuerEqualFold applies the EqualFold predicate on the "recipient_issuer" field.
+func RecipientIssuerEqualFold(v string) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldEqualFold(FieldRecipientIssuer, v))
+}
+
+// RecipientIssuerContainsFold applies the ContainsFold predicate on the "recipient_issuer" field.
+func RecipientIssuerContainsFold(v string) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldContainsFold(FieldRecipientIssuer, v))
+}
+
+// RecipientSubjectEQ applies the EQ predicate on the "recipient_subject" field.
+func RecipientSubjectEQ(v string) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldEQ(FieldRecipientSubject, v))
+}
+
+// RecipientSubjectNEQ applies the NEQ predicate on the "recipient_subject" field.
+func RecipientSubjectNEQ(v string) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldNEQ(FieldRecipientSubject, v))
+}
+
+// RecipientSubjectIn applies the In predicate on the "recipient_subject" field.
+func RecipientSubjectIn(vs ...string) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldIn(FieldRecipientSubject, vs...))
+}
+
+// RecipientSubjectNotIn applies the NotIn predicate on the "recipient_subject" field.
+func RecipientSubjectNotIn(vs ...string) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldNotIn(FieldRecipientSubject, vs...))
+}
+
+// RecipientSubjectGT applies the GT predicate on the "recipient_subject" field.
+func RecipientSubjectGT(v string) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldGT(FieldRecipientSubject, v))
+}
+
+// RecipientSubjectGTE applies the GTE predicate on the "recipient_subject" field.
+func RecipientSubjectGTE(v string) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldGTE(FieldRecipientSubject, v))
+}
+
+// RecipientSubjectLT applies the LT predicate on the "recipient_subject" field.
+func RecipientSubjectLT(v string) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldLT(FieldRecipientSubject, v))
+}
+
+// RecipientSubjectLTE applies the LTE predicate on the "recipient_subject" field.
+func RecipientSubjectLTE(v string) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldLTE(FieldRecipientSubject, v))
+}
+
+// RecipientSubjectContains applies the Contains predicate on the "recipient_subject" field.
+func RecipientSubjectContains(v string) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldContains(FieldRecipientSubject, v))
+}
+
+// RecipientSubjectHasPrefix applies the HasPrefix predicate on the "recipient_subject" field.
+func RecipientSubjectHasPrefix(v string) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldHasPrefix(FieldRecipientSubject, v))
+}
+
+// RecipientSubjectHasSuffix applies the HasSuffix predicate on the "recipient_subject" field.
+func RecipientSubjectHasSuffix(v string) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldHasSuffix(FieldRecipientSubject, v))
+}
+
+// RecipientSubjectIsNil applies the IsNil predicate on the "recipient_subject" field.
+func RecipientSubjectIsNil() predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldIsNull(FieldRecipientSubject))
+}
+
+// RecipientSubjectNotNil applies the NotNil predicate on the "recipient_subject" field.
+func RecipientSubjectNotNil() predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldNotNull(FieldRecipientSubject))
+}
+
+// RecipientSubjectEqualFold applies the EqualFold predicate on the "recipient_subject" field.
+func RecipientSubjectEqualFold(v string) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldEqualFold(FieldRecipientSubject, v))
+}
+
+// RecipientSubjectContainsFold applies the ContainsFold predicate on the "recipient_subject" field.
+func RecipientSubjectContainsFold(v string) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldContainsFold(FieldRecipientSubject, v))
+}
+
+// RecipientEmailEQ applies the EQ predicate on the "recipient_email" field.
+func RecipientEmailEQ(v string) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldEQ(FieldRecipientEmail, v))
+}
+
+// RecipientEmailNEQ applies the NEQ predicate on the "recipient_email" field.
+func RecipientEmailNEQ(v string) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldNEQ(FieldRecipientEmail, v))
+}
+
+// RecipientEmailIn applies the In predicate on the "recipient_email" field.
+func RecipientEmailIn(vs ...string) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldIn(FieldRecipientEmail, vs...))
+}
+
+// RecipientEmailNotIn applies the NotIn predicate on the "recipient_email" field.
+func RecipientEmailNotIn(vs ...string) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldNotIn(FieldRecipientEmail, vs...))
+}
+
+// RecipientEmailGT applies the GT predicate on the "recipient_email" field.
+func RecipientEmailGT(v string) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldGT(FieldRecipientEmail, v))
+}
+
+// RecipientEmailGTE applies the GTE predicate on the "recipient_email" field.
+func RecipientEmailGTE(v string) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldGTE(FieldRecipientEmail, v))
+}
+
+// RecipientEmailLT applies the LT predicate on the "recipient_email" field.
+func RecipientEmailLT(v string) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldLT(FieldRecipientEmail, v))
+}
+
+// RecipientEmailLTE applies the LTE predicate on the "recipient_email" field.
+func RecipientEmailLTE(v string) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldLTE(FieldRecipientEmail, v))
+}
+
+// RecipientEmailContains applies the Contains predicate on the "recipient_email" field.
+func RecipientEmailContains(v string) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldContains(FieldRecipientEmail, v))
+}
+
+// RecipientEmailHasPrefix applies the HasPrefix predicate on the "recipient_email" field.
+func RecipientEmailHasPrefix(v string) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldHasPrefix(FieldRecipientEmail, v))
+}
+
+// RecipientEmailHasSuffix applies the HasSuffix predicate on the "recipient_email" field.
+func RecipientEmailHasSuffix(v string) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldHasSuffix(FieldRecipientEmail, v))
+}
+
+// RecipientEmailIsNil applies the IsNil predicate on the "recipient_email" field.
+func RecipientEmailIsNil() predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldIsNull(FieldRecipientEmail))
+}
+
+// RecipientEmailNotNil applies the NotNil predicate on the "recipient_email" field.
+func RecipientEmailNotNil() predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldNotNull(FieldRecipientEmail))
+}
+
+// RecipientEmailEqualFold applies the EqualFold predicate on the "recipient_email" field.
+func RecipientEmailEqualFold(v string) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldEqualFold(FieldRecipientEmail, v))
+}
+
+// RecipientEmailContainsFold applies the ContainsFold predicate on the "recipient_email" field.
+func RecipientEmailContainsFold(v string) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldContainsFold(FieldRecipientEmail, v))
+}
+
+// RoleEQ applies the EQ predicate on the "role" field.
+func RoleEQ(v string) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldEQ(FieldRole, v))
+}
+
+// RoleNEQ applies the NEQ predicate on the "role" field.
+func RoleNEQ(v string) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldNEQ(FieldRole, v))
+}
+
+// RoleIn applies the In predicate on the "role" field.
+func RoleIn(vs ...string) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldIn(FieldRole, vs...))
+}
+
+// RoleNotIn applies the NotIn predicate on the "role" field.
+func RoleNotIn(vs ...string) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldNotIn(FieldRole, vs...))
+}
+
+// RoleGT applies the GT predicate on the "role" field.
+func RoleGT(v string) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldGT(FieldRole, v))
+}
+
+// RoleGTE applies the GTE predicate on the "role" field.
+func RoleGTE(v string) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldGTE(FieldRole, v))
+}
+
+// RoleLT applies the LT predicate on the "role" field.
+func RoleLT(v string) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldLT(FieldRole, v))
+}
+
+// RoleLTE applies the LTE predicate on the "role" field.
+func RoleLTE(v string) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldLTE(FieldRole, v))
+}
+
+// RoleContains applies the Contains predicate on the "role" field.
+func RoleContains(v string) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldContains(FieldRole, v))
+}
+
+// RoleHasPrefix applies the HasPrefix predicate on the "role" field.
+func RoleHasPrefix(v string) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldHasPrefix(FieldRole, v))
+}
+
+// RoleHasSuffix applies the HasSuffix predicate on the "role" field.
+func RoleHasSuffix(v string) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldHasSuffix(FieldRole, v))
+}
+
+// RoleEqualFold applies the EqualFold predicate on the "role" field.
+func RoleEqualFold(v string) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldEqualFold(FieldRole, v))
+}
+
+// RoleContainsFold applies the ContainsFold predicate on the "role" field.
+func RoleContainsFold(v string) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldContainsFold(FieldRole, v))
+}
+
+// RevokedAtEQ applies the EQ predicate on the "revoked_at" field.
+func RevokedAtEQ(v time.Time) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldEQ(FieldRevokedAt, v))
+}
+
+// RevokedAtNEQ applies the NEQ predicate on the "revoked_at" field.
+func RevokedAtNEQ(v time.Time) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldNEQ(FieldRevokedAt, v))
+}
+
+// RevokedAtIn applies the In predicate on the "revoked_at" field.
+func RevokedAtIn(vs ...time.Time) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldIn(FieldRevokedAt, vs...))
+}
+
+// RevokedAtNotIn applies the NotIn predicate on the "revoked_at" field.
+func RevokedAtNotIn(vs ...time.Time) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldNotIn(FieldRevokedAt, vs...))
+}
+
+// RevokedAtGT applies the GT predicate on the "revoked_at" field.
+func RevokedAtGT(v time.Time) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldGT(FieldRevokedAt, v))
+}
+
+// RevokedAtGTE applies the GTE predicate on the "revoked_at" field.
+func RevokedAtGTE(v time.Time) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldGTE(FieldRevokedAt, v))
+}
+
+// RevokedAtLT applies the LT predicate on the "revoked_at" field.
+func RevokedAtLT(v time.Time) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldLT(FieldRevokedAt, v))
+}
+
+// RevokedAtLTE applies the LTE predicate on the "revoked_at" field.
+func RevokedAtLTE(v time.Time) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldLTE(FieldRevokedAt, v))
+}
+
+// RevokedAtIsNil applies the IsNil predicate on the "revoked_at" field.
+func RevokedAtIsNil() predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldIsNull(FieldRevokedAt))
+}
+
+// RevokedAtNotNil applies the NotNil predicate on the "revoked_at" field.
+func RevokedAtNotNil() predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldNotNull(FieldRevokedAt))
 }
 
 // HasGroup applies the HasEdge predicate on the "group" edge.

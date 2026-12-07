@@ -13,6 +13,8 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
+	"github.com/sysadminsmedia/homebox/backend/pkgs/hasher"
 )
 
 // cloudMembershipFixture exercises the hosted service contract and ordinary
@@ -91,15 +93,21 @@ type membershipInvitation struct {
 	ExpiresAt time.Time `json:"expiresAt"`
 }
 
-func (f *cloudMembershipFixture) invite(collection uuid.UUID, token string, expiresAt time.Time) membershipInvitation {
+// invite issues a pre-addressing-era invitation directly through the
+// repository. New hosted invitations require a recipient (covered by the
+// addressed invitation tests); this fixture keeps exercising the still valid
+// acceptance behavior of links issued before that rule.
+func (f *cloudMembershipFixture) invite(collection uuid.UUID, expiresAt time.Time) membershipInvitation {
 	f.t.Helper()
-	body := fmt.Sprintf(`{"uses":1,"expiresAt":%q}`, expiresAt.UTC().Format(time.RFC3339))
-	response := f.request("POST", "/api/v1/groups/invitations", token, collection, body, http.StatusCreated)
-	var invitation membershipInvitation
-	require.NoError(f.t, json.Unmarshal(response.Body.Bytes(), &invitation))
-	require.NotEqual(f.t, uuid.Nil, invitation.ID)
-	require.NotEmpty(f.t, invitation.Token)
-	return invitation
+	raw := hasher.GenerateToken()
+	created, err := f.app.repos.Groups.InvitationCreate(context.Background(), collection, repo.GroupInvitationCreate{
+		Token:     raw.Hash,
+		ExpiresAt: expiresAt,
+		Uses:      1,
+	})
+	require.NoError(f.t, err)
+	require.NotEqual(f.t, uuid.Nil, created.ID)
+	return membershipInvitation{ID: created.ID, Token: raw.Raw, ExpiresAt: created.ExpiresAt}
 }
 
 func (f *cloudMembershipFixture) invitations(collection uuid.UUID, token string) []membershipInvitation {
@@ -143,7 +151,7 @@ func TestCloudAdditionalCollectionsAndMemberInvitations(t *testing.T) {
 	f.request("GET", "/api/v1/entities", f.existing, second, "", http.StatusOK)
 
 	// Member invitations work for new and existing accounts.
-	existingInvite := f.invite(second, f.existing, time.Now().Add(48*time.Hour))
+	existingInvite := f.invite(second, time.Now().Add(48*time.Hour))
 	f.register("Existing", existingEmail, password, existingInvite.Token, http.StatusConflict)
 	f.register("New member", "new-member@example.test", password, existingInvite.Token, http.StatusNoContent)
 	newMember := f.login("new-member@example.test", password)
@@ -151,28 +159,28 @@ func TestCloudAdditionalCollectionsAndMemberInvitations(t *testing.T) {
 	require.Len(t, joined, 1, "joining by invitation must not create a collection")
 	require.Equal(t, "active", joined[second])
 
-	pending := f.invite(second, f.existing, time.Now().Add(72*time.Hour))
+	pending := f.invite(second, time.Now().Add(72*time.Hour))
 	f.register("Member", "member@example.test", password, pending.Token, http.StatusNoContent)
 	member := f.login("member@example.test", password)
 	f.request("GET", "/api/v1/entities", member, second, "", http.StatusOK)
 
 	// Invitation and membership management remain with the owner.
 	f.request("POST", "/api/v1/groups/invitations", member, second, `{"uses":1}`, http.StatusForbidden)
-	ownerInvite := f.invite(second, f.existing, time.Now().Add(48*time.Hour))
+	ownerInvite := f.invite(second, time.Now().Add(48*time.Hour))
 	f.request("DELETE", "/api/v1/groups/invitations/"+ownerInvite.ID.String(), member, second, "", http.StatusForbidden)
 	f.request("DELETE", "/api/v1/groups/members/"+f.userID(f.existing).String(), member, second, "", http.StatusForbidden)
 
 	// A signed-in non-member can still use the collection they joined, but not
 	// the other collection.
-	outsiderInvite := f.invite(first, f.existing, time.Now().Add(24*time.Hour))
+	outsiderInvite := f.invite(first, time.Now().Add(24*time.Hour))
 	f.register("Outsider", "outsider@example.test", password, outsiderInvite.Token, http.StatusNoContent)
 	outsider := f.login("outsider@example.test", password)
 	f.request("GET", "/api/v1/entities", outsider, first, "", http.StatusOK)
 
 	// Disabling the owner's scope closes ordinary access for every owned
 	// collection and for guests, but not management or revocation.
-	pending = f.invite(second, f.existing, time.Now().Add(96*time.Hour))
-	unusable := f.invite(second, f.existing, time.Now().Add(96*time.Hour))
+	pending = f.invite(second, time.Now().Add(96*time.Hour))
+	unusable := f.invite(second, time.Now().Add(96*time.Hour))
 	f.activity(second, 2, false)
 
 	f.request("POST", "/api/v1/groups/invitations", f.existing, second, `{"uses":1}`, http.StatusForbidden)
@@ -209,7 +217,7 @@ func TestCloudAdditionalCollectionsAndMemberInvitations(t *testing.T) {
 	f.request("POST", "/api/v1/groups/invitations/"+pending.Token, outsider, uuid.Nil, "", http.StatusOK)
 	f.request("GET", "/api/v1/entities", outsider, second, "", http.StatusOK)
 
-	rejoined := f.invite(second, f.existing, time.Now().Add(24*time.Hour))
+	rejoined := f.invite(second, time.Now().Add(24*time.Hour))
 	f.request("POST", "/api/v1/groups/invitations/"+rejoined.Token, member, uuid.Nil, "", http.StatusOK)
 	f.request("GET", "/api/v1/entities", member, second, "", http.StatusOK)
 }

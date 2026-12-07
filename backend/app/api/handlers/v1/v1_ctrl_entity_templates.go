@@ -123,6 +123,7 @@ type EntityTemplateCreateItemRequest struct {
 //	@Param		id		path		string							true	"Template ID"
 //	@Param		payload	body		EntityTemplateCreateItemRequest	true	"Entity Data"
 //	@Success	201		{object}	repo.EntityOut
+//	@Failure	403		{object}	validate.ErrorResponse	"Owner usage limit reached or collection unavailable"
 //	@Router		/v1/templates/{id}/create-item [POST]
 //	@Security	Bearer
 func (ctrl *V1Controller) HandleEntityTemplatesCreateItem() errchain.HandlerFunc {
@@ -151,7 +152,7 @@ func (ctrl *V1Controller) HandleEntityTemplatesCreateItem() errchain.HandlerFunc
 		})
 
 		// Create entity with all template data in a single transaction
-		return ctrl.repo.Entities.CreateFromTemplate(r.Context(), auth.GID, repo.EntityCreateFromTemplate{
+		out, err := ctrl.repo.Entities.CreateFromTemplate(r.Context(), auth.GID, repo.EntityCreateFromTemplate{
 			Name:             body.Name,
 			Description:      body.Description,
 			Quantity:         quantity,
@@ -166,6 +167,7 @@ func (ctrl *V1Controller) HandleEntityTemplatesCreateItem() errchain.HandlerFunc
 			WarrantyDetails:  template.DefaultWarrantyDetails,
 			Fields:           fields,
 		})
+		return out, mapGrowthError(err)
 	}
 
 	return adapters.ActionID("id", fn, http.StatusCreated)

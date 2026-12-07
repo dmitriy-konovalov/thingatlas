@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"strings"
 
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/rs/zerolog"
@@ -53,12 +54,33 @@ func Logger(l zerolog.Logger) func(http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			reqID, _ := r.Context().Value(middleware.RequestIDKey).(string)
 
-			l.Info().Ctx(r.Context()).Str("method", r.Method).Str("path", r.URL.Path).Str("rid", reqID).Msg("request received")
+			path := redactInvitationPath(r.URL.Path)
+			l.Info().Ctx(r.Context()).Str("method", r.Method).Str("path", path).Str("rid", reqID).Msg("request received")
 
 			s := &spy{ResponseWriter: w}
 			h.ServeHTTP(s, r)
 
-			l.Info().Ctx(r.Context()).Str("method", r.Method).Str("path", r.URL.Path).Int("status", s.status).Str("rid", reqID).Msg("request finished")
+			l.Info().Ctx(r.Context()).Str("method", r.Method).Str("path", path).Int("status", s.status).Str("rid", reqID).Msg("request finished")
 		})
 	}
+}
+
+// redactInvitationPath removes a raw member-invitation credential from the
+// logged path. Invitation tokens are 26-character base32 strings; collection
+// and invitation IDs in the same routes are UUIDs. The credential must not be
+// recoverable from request logs.
+func redactInvitationPath(path string) string {
+	const prefix = "/api/v1/groups/invitations/"
+	if !strings.HasPrefix(path, prefix) {
+		return path
+	}
+	rest := strings.TrimPrefix(path, prefix)
+	segment, tail, _ := strings.Cut(rest, "/")
+	if len(segment) != 26 || segment == "continue" || segment == "resume" {
+		return path
+	}
+	if tail == "" {
+		return prefix + "[invitation-redacted]"
+	}
+	return prefix + "[invitation-redacted]/" + tail
 }

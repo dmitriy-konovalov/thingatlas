@@ -12,12 +12,13 @@ const keycloakURL = process.env.THINGATLAS_KEYCLOAK_URL ?? "https://keycloak.loc
 const gatewayURL = process.env.THINGATLAS_GATEWAY_URL ?? "http://127.0.0.1:18081";
 const realm = process.env.THINGATLAS_IDENTITY_REALM ?? "thingatlas-identity-test";
 const user = process.env.THINGATLAS_IDENTITY_USER ?? "identity@example.test";
+const invitee = process.env.THINGATLAS_INVITEE_USER ?? "invitee@example.test";
+const issuer = required("THINGATLAS_ISSUER");
+const cloudInstanceID = required("THINGATLAS_CLOUD_INSTANCE_ID");
+const commercialToken = required("THINGATLAS_CLOUD_COMMERCIAL_TOKEN");
 const password = required("THINGATLAS_IDENTITY_PASSWORD");
 const adminPassword = required("THINGATLAS_KEYCLOAK_ADMIN_PASSWORD");
 const leaseSeconds = Number.parseInt(process.env.THINGATLAS_SESSION_LEASE ?? "45s", 10);
-const instanceID = required("THINGATLAS_INSTANCE_ID");
-const commercialToken = required("THINGATLAS_COMMERCIAL_TOKEN");
-const issuer = required("THINGATLAS_ISSUER");
 
 const CONTRACT_LIMIT_MS = 300_000;
 
@@ -231,7 +232,7 @@ async function deliverSnapshot(
     },
     data: {
       version: 1,
-      instanceId: instanceID,
+      instanceId: cloudInstanceID,
       customerKey: { iss: issuer, sub: userID },
       revision,
       issuedAt: timestamp(new Date(Date.now() - 60_000)),
@@ -253,11 +254,86 @@ async function deliverSnapshot(
   expect(response.ok(), await response.text()).toBeTruthy();
 }
 
+test("addressed invitations return the intended recipient after cabinet registration and SSO", async ({ browser }) => {
+  const owner = await newContext(browser);
+  await loginCore(owner);
+  await loginTestClient(owner);
+  const ownerIdentity = await clientIdentity(owner);
+  const ownerSubject = ownerIdentity.sub as string;
+  expect(ownerSubject, "the cabinet and core must share the hosted identity key").toBeTruthy();
+
+  await deliverOwnedSnapshot(ownerSubject);
+
+  const joined = await createCollection(owner, "Addressed invitation household");
+  const other = await createCollection(owner, "Other household");
+  const existing = await createCollection(owner, "Existing member household");
+  const revoked = await createCollection(owner, "Revoked session household");
+
+  const joinedInvite = await createInvitation(owner, joined, invitee);
+  const existingInvite = await createInvitation(owner, existing, invitee);
+  const wrongInvite = await createInvitation(owner, other, "someone-else@example.test");
+  const revokedInvite = await createInvitation(owner, revoked, invitee);
+
+  // New local profile: cabinet registration, core SSO, then the original
+  // invitation is accepted from the authenticated page.
+  const recipient = await openInvitation(browser, joinedInvite.token, invitee);
+  await waitForMembership(recipient, joined, true);
+  expect((await groupIDs(recipient)).sort(), "no personal collection appears for a user who only joins").toEqual(
+    [joined].sort()
+  );
+
+  // Existing local profile and an already signed-in browser: a fresh cabinet
+  // round trip returns to the new invitation, not a previously consumed one.
+  await openInvitationInContext(recipient, existingInvite.token);
+  await waitForMembership(recipient, existing, true);
+  expect((await groupIDs(recipient)).sort(), "the existing profile gains only this membership").toEqual(
+    [joined, existing].sort()
+  );
+
+  // An invitation for another verified address is not substituted.
+  const rejected = await openInvitation(browser, wrongInvite.token, invitee);
+  await new Promise(resolve => setTimeout(resolve, 3_000));
+  await waitForMembership(rejected, other, false);
+
+  // Membership in one collection never reaches another collection's data.
+  const denied = await recipient.request.get(`${base}/api/v1/entities`, {
+    headers: { "X-Tenant": other },
+    failOnStatusCode: false,
+  });
+  expect(denied.status()).toBe(403);
+
+  // Revoke the local hosted session while the accepted page is between the
+  // OIDC return and the acceptance request. The held request must be denied,
+  // and the invitation must not create a membership.
+  const holdPage = await recipient.newPage();
+  let heldRoute: import("@playwright/test").Route | undefined;
+  const held = new Promise<void>(resolve => {
+    void holdPage.route("**/api/v1/groups/invitations/*/accept", route => {
+      heldRoute = route;
+      resolve();
+    });
+  });
+  await startInvitation(recipient, revokedInvite.token, invitee, holdPage);
+  await held;
+  const logoutResponse = await recipient.request.post(`${base}/api/v1/users/logout`, { failOnStatusCode: false });
+  expect(logoutResponse.status()).toBe(200);
+  await heldRoute!.continue();
+  await new Promise(resolve => setTimeout(resolve, 3_000));
+  expect(
+    await memberEmails(owner, revoked),
+    "a session revoked before acceptance must not grant membership"
+  ).not.toContain(invitee);
+
+  await rejected.close();
+  await recipient.close();
+  await owner.close();
+});
+
 async function newContext(browser: import("@playwright/test").Browser): Promise<BrowserContext> {
   return browser.newContext({ ignoreHTTPSErrors: true, baseURL: base });
 }
 
-async function loginCore(context: BrowserContext): Promise<void> {
+async function loginCore(context: BrowserContext, email: string = user): Promise<void> {
   const page = await context.newPage();
   await page.goto(`${base}/api/v1/users/login/oidc`);
   if (
@@ -266,7 +342,7 @@ async function loginCore(context: BrowserContext): Promise<void> {
       .isVisible()
       .catch(() => false)
   ) {
-    await page.fill("#username", user);
+    await page.fill("#username", email);
     await page.fill("#password", password);
     await Promise.all([
       page.waitForURL(new RegExp(`^${escapeRegExp(base)}/home`), {
@@ -425,6 +501,127 @@ async function fetchUserID(): Promise<string> {
   const users = (await response.json()) as Array<{ id: string }>;
   expect(users[0]?.id, "the imported test identity must exist").toBeTruthy();
   return users[0]!.id;
+}
+
+async function clientIdentity(context: BrowserContext): Promise<Record<string, unknown>> {
+  const response = await context.request.get(`${clientURL}/api/me`);
+  expect(response.ok(), await response.text()).toBeTruthy();
+  return (await response.json()) as Record<string, unknown>;
+}
+
+async function deliverOwnedSnapshot(subject: string): Promise<void> {
+  const issuedAt = new Date(Date.now() - 60_000).toISOString().replace(/\.\d{3}Z$/, "Z");
+  const expiresAt = new Date(Date.now() + 55 * 60_000).toISOString().replace(/\.\d{3}Z$/, "Z");
+  const response = await admin.put(`${base}/api/service/v1/commercial-snapshots`, {
+    headers: { authorization: `Bearer ${commercialToken}` },
+    data: {
+      version: 1,
+      instanceId: cloudInstanceID,
+      customerKey: { iss: issuer, sub: subject },
+      revision: 1,
+      issuedAt,
+      expiresAt,
+      ownedCollections: {
+        status: "enabled",
+        features: [],
+        requiredRestrictions: {},
+        collectionSlots: 10,
+        limits: { items: 5000, attachmentBytes: 3_221_225_472 },
+      },
+      personalCapabilities: {
+        status: "enabled",
+        features: [],
+        requiredRestrictions: {},
+      },
+    },
+  });
+  expect(response.ok(), await response.text()).toBeTruthy();
+}
+
+async function createCollection(context: BrowserContext, name: string): Promise<string> {
+  const response = await context.request.post(`${base}/api/v1/groups`, { data: { name } });
+  expect(response.status(), await response.text()).toBe(201);
+  const body = (await response.json()) as { id: string };
+  expect(body.id).toBeTruthy();
+  return body.id;
+}
+
+async function createInvitation(
+  context: BrowserContext,
+  collection: string,
+  recipientEmail: string
+): Promise<{ id: string; token: string }> {
+  const response = await context.request.post(`${base}/api/v1/groups/invitations`, {
+    headers: { "X-Tenant": collection },
+    data: {
+      uses: 1,
+      expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
+      recipientEmail,
+    },
+  });
+  expect(response.status(), await response.text()).toBe(201);
+  const body = (await response.json()) as { id: string; token: string };
+  expect(body.id).toBeTruthy();
+  expect(body.token).toBeTruthy();
+  return body;
+}
+
+async function openInvitation(
+  browser: import("@playwright/test").Browser,
+  token: string,
+  email: string
+): Promise<BrowserContext> {
+  const context = await newContext(browser);
+  await startInvitation(context, token, email);
+  return context;
+}
+
+async function openInvitationInContext(context: BrowserContext, token: string): Promise<void> {
+  await startInvitation(context, token, invitee);
+}
+
+async function startInvitation(
+  context: BrowserContext,
+  token: string,
+  email: string,
+  existingPage?: import("@playwright/test").Page
+): Promise<import("@playwright/test").Page> {
+  const page = existingPage ?? (await context.newPage());
+  await page.goto(`${base}/api/v1/groups/invitations/continue?token=${encodeURIComponent(token)}`);
+  if (
+    await page
+      .locator("#username")
+      .isVisible()
+      .catch(() => false)
+  ) {
+    await page.fill("#username", email);
+    await page.fill("#password", password);
+    await page.click("#kc-login");
+  }
+  await page.waitForURL(new RegExp(`^${escapeRegExp(base)}/home`), { timeout: 60_000 });
+  // Leave the page open: it performs the one-time acceptance after the OIDC
+  // callback, and closing it would abort that request.
+  return page;
+}
+
+async function memberEmails(context: BrowserContext, collection: string): Promise<string[]> {
+  const response = await context.request.get(`${base}/api/v1/groups/members`, {
+    headers: { "X-Tenant": collection },
+  });
+  expect(response.ok(), await response.text()).toBeTruthy();
+  const body = (await response.json()) as Array<{ email: string }>;
+  return body.map(member => member.email);
+}
+
+async function groupIDs(context: BrowserContext): Promise<string[]> {
+  const response = await context.request.get(`${base}/api/v1/groups/all`);
+  expect(response.ok(), await response.text()).toBeTruthy();
+  const body = (await response.json()) as Array<{ id: string }>;
+  return body.map(group => group.id);
+}
+
+async function waitForMembership(context: BrowserContext, collection: string, present: boolean): Promise<void> {
+  await expect.poll(async () => (await groupIDs(context)).includes(collection), { timeout: 30_000 }).toBe(present);
 }
 
 function escapeRegExp(value: string): string {

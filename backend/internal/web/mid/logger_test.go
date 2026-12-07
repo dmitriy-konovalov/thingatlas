@@ -90,3 +90,18 @@ func TestWriteTimeoutTruncatesWithoutClearing(t *testing.T) {
 		t.Fatal("expected the response to be truncated by WriteTimeout, but it completed")
 	}
 }
+
+func TestRedactInvitationPath(t *testing.T) {
+	token := "AYQ4W4K5MT4CZOPB2PZRCZ4PTY"
+	assert.Equal(t, "/api/v1/groups/invitations/[invitation-redacted]",
+		redactInvitationPath("/api/v1/groups/invitations/"+token))
+	assert.Equal(t, "/api/v1/groups/invitations/[invitation-redacted]/accept",
+		redactInvitationPath("/api/v1/groups/invitations/"+token+"/accept"))
+	assert.Equal(t, "/api/v1/groups/invitations/resume",
+		redactInvitationPath("/api/v1/groups/invitations/resume"))
+	assert.Equal(t, "/api/v1/groups/invitations/continue",
+		redactInvitationPath("/api/v1/groups/invitations/continue"))
+	assert.Equal(t, "/api/v1/groups/invitations/7a1d5f8e-0000-4000-8000-000000000000",
+		redactInvitationPath("/api/v1/groups/invitations/7a1d5f8e-0000-4000-8000-000000000000"))
+	assert.Equal(t, "/api/v1/entities", redactInvitationPath("/api/v1/entities"))
+}

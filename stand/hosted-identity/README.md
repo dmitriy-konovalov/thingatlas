@@ -1,6 +1,7 @@
 # Hosted identity stand
 
-A reproducible local and CI stand for the session-termination part of
+A reproducible local and CI stand for the session-termination and addressed
+invitation parts of
 [`docs/hosted-identity-v1.md`](../../docs/hosted-identity-v1.md). It runs the
 real ThingAtlas core from the checked-out commit, a pinned Keycloak, and a
 second independent OIDC client that stands in for the hosted cabinet. It needs
@@ -10,7 +11,7 @@ no private checkout, external identity provider or production secret.
 | --- | --- |
 | Core | Production image built from this commit, hosted mode |
 | Identity provider | `quay.io/keycloak/keycloak:26.8.2` (digest pinned), imported test realm |
-| Second client | `stand/hosted-identity/testclient`, own client registration, local session and back-channel endpoint |
+| Second client | `stand/hosted-identity/testclient`, own client registration, local session, back-channel endpoint and registration return |
 | Back-channel delivery control | `stand/hosted-identity/gateway`, a reverse proxy that can drop deliveries |
 | HTTPS | Run-local CA and a certificate for `localhost`, `client.localhost` and `keycloak.localhost` |
 | Data | Disposable PostgreSQL, revocation journal, Keycloak database and app volumes |
@@ -77,6 +78,15 @@ volumes before changing generated credentials.
    reload or a new sign-in. A short-lived revision that expires with no newer
    delivery must do the same. A fresh enabled revision restores the same tab.
    The hosted session stays active throughout.
+5. **Addressed invitations.** The owner creates a hosted collection under a
+   delivered owner snapshot and sends a one-use invitation to a second
+   Keycloak identity. The recipient starts at the invitation link, passes
+   through the cabinet's registration entry point, returns to the configured
+   resume URL, completes SSO, and accepts the original invitation from the
+   authenticated page. The scenario repeats with that now-existing local
+   profile, proves a wrong addressed email is refused, proves a session revoked
+   between the OIDC return and the acceptance cannot join, and proves the
+   joined member cannot read another collection.
 
 The stand uses `THINGATLAS_SESSION_LEASE=45s` so CI does not wait five minutes.
 The scenario asserts the observed interval is below 300 seconds, and the Go
@@ -94,12 +104,12 @@ This is a local approximation, not a deployment. Caddy terminates HTTPS with a
 CA generated for the run; the Go services trust it through `SSL_CERT_FILE`, and
 the Playwright browser context trusts the run through `ignoreHTTPSErrors`.
 Keycloak, PostgreSQL and the test client use disposable test credentials. The
-second client implements only the session and logout behavior of the cabinet;
-it is not the cabinet and does not implement addressed invitations. The
-commercial pause scenario delivers a test-only snapshot directly to the core's
-service route; it does not run the commercial service or compute a plan.
+second client implements the session, logout and invitation-continuation
+behaviour the scenarios need; it is not the cabinet and does not compute a
+commercial plan. The commercial pause scenario delivers a test-only snapshot
+directly to the core's service route.
 
 The core runs the standard hosted session and ordinary-access protection
 routes. The stand supplies test-only `cloud.instance_id` and
-`cloud.commercial_token` values so the core can start and accept the pause
-scenario's delivery. The imported identity is test-only.
+`cloud.commercial_token` values so the core can start and accept the
+commercial scenarios' deliveries. The imported identities are test-only.

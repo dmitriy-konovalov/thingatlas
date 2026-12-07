@@ -30,12 +30,12 @@ func TestCloudCommercialRightChangesReachEveryOwnerCollection(t *testing.T) {
 	first := createHostedCollectionHTTP(t, f.router, f.existing, "First household", http.StatusCreated)
 	second := createHostedCollectionHTTP(t, f.router, f.existing, "Second household", http.StatusCreated)
 
-	firstInvite := f.invite(first, f.existing, time.Now().Add(24*time.Hour))
+	firstInvite := f.invite(first, time.Now().Add(24*time.Hour))
 	f.register("Member", "member@example.test", password, firstInvite.Token, http.StatusNoContent)
 	member := f.login("member@example.test", password)
-	secondInvite := f.invite(second, f.existing, time.Now().Add(24*time.Hour))
+	secondInvite := f.invite(second, time.Now().Add(24*time.Hour))
 	f.request("POST", "/api/v1/groups/invitations/"+secondInvite.Token, member, uuid.Nil, "", http.StatusOK)
-	pending := f.invite(second, f.existing, time.Now().Add(24*time.Hour))
+	pending := f.invite(second, time.Now().Add(24*time.Hour))
 
 	otherUser, otherSubject := newHostedProfile(t, f.app)
 	grantCommercialRight(t, f.app, otherSubject, 1, 10, true)

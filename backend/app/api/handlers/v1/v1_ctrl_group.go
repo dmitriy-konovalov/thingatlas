@@ -1,8 +1,10 @@
 package v1
 
 import (
+	"crypto/subtle"
 	"errors"
 	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -19,15 +21,23 @@ import (
 
 type (
 	GroupInvitationCreate struct {
-		Uses      int       `json:"uses"      validate:"required,min=1,max=100"`
-		ExpiresAt time.Time `json:"expiresAt"`
+		Uses             *int      `json:"uses,omitempty"             validate:"omitempty,min=1,max=100"`
+		ExpiresAt        time.Time `json:"expiresAt"`
+		RecipientEmail   string    `json:"recipientEmail,omitempty"`
+		RecipientIssuer  string    `json:"recipientIssuer,omitempty"`
+		RecipientSubject string    `json:"recipientSubject,omitempty"`
+		Role             string    `json:"role,omitempty"`
 	}
 
 	GroupInvitation struct {
-		ID        uuid.UUID `json:"id"`
-		Token     string    `json:"token"`
-		ExpiresAt time.Time `json:"expiresAt"`
-		Uses      int       `json:"uses"`
+		ID               uuid.UUID `json:"id"`
+		Token            string    `json:"token"`
+		ExpiresAt        time.Time `json:"expiresAt"`
+		Uses             int       `json:"uses"`
+		RecipientEmail   string    `json:"recipientEmail,omitempty"`
+		RecipientIssuer  string    `json:"recipientIssuer,omitempty"`
+		RecipientSubject string    `json:"recipientSubject,omitempty"`
+		Role             string    `json:"role"`
 	}
 
 	GroupAcceptInvitationResponse struct {
@@ -95,22 +105,56 @@ func (ctrl *V1Controller) HandleGroupUpdate() errchain.HandlerFunc {
 //	@Security	Bearer
 func (ctrl *V1Controller) HandleGroupInvitationsCreate() errchain.HandlerFunc {
 	fn := func(r *http.Request, body GroupInvitationCreate) (GroupInvitation, error) {
-		if body.ExpiresAt.IsZero() {
-			body.ExpiresAt = time.Now().Add(time.Hour * 24)
-		}
-
 		auth := services.NewContext(r.Context())
-
-		invitation, token, err := ctrl.svc.Group.NewInvitation(auth, body.Uses, body.ExpiresAt)
+		uses := 1
+		if body.Uses != nil {
+			uses = *body.Uses
+			if uses < 1 || uses > 100 {
+				return GroupInvitation{}, validate.NewRequestError(errors.New("uses must be between 1 and 100"), http.StatusBadRequest)
+			}
+		}
+		addressed := body.RecipientEmail != "" || body.RecipientIssuer != "" || body.RecipientSubject != ""
+		var (
+			invitation repo.GroupInvitation
+			token      string
+			err        error
+		)
+		if ctrl.config.Cloud.Enabled && !addressed {
+			// New hosted invitations must name a recipient. Invitations issued
+			// before this rule remain usable through their original links.
+			return GroupInvitation{}, hostedInvitationError(services.ErrInvitationRecipientRequired)
+		}
+		if ctrl.config.Cloud.Enabled {
+			invitation, token, err = ctrl.svc.Group.NewAddressedInvitation(
+				auth,
+				body.ExpiresAt,
+				body.RecipientEmail,
+				body.RecipientIssuer,
+				body.RecipientSubject,
+				body.Role,
+			)
+		} else {
+			if body.ExpiresAt.IsZero() {
+				body.ExpiresAt = time.Now().Add(time.Hour * 24)
+			}
+			invitation, token, err = ctrl.svc.Group.NewInvitation(auth, uses, body.ExpiresAt)
+		}
 		if err != nil {
+			if ctrl.config.Cloud.Enabled {
+				return GroupInvitation{}, hostedInvitationError(err)
+			}
 			return GroupInvitation{}, err
 		}
 
 		return GroupInvitation{
-			ID:        invitation.ID,
-			Token:     token,
-			ExpiresAt: invitation.ExpiresAt,
-			Uses:      invitation.Uses,
+			ID:               invitation.ID,
+			Token:            token,
+			ExpiresAt:        invitation.ExpiresAt,
+			Uses:             invitation.Uses,
+			RecipientEmail:   invitation.RecipientEmail,
+			RecipientIssuer:  invitation.RecipientIssuer,
+			RecipientSubject: invitation.RecipientSubject,
+			Role:             invitation.Role,
 		}, nil
 	}
 
@@ -354,4 +398,144 @@ func (ctrl *V1Controller) HandleGroupInvitationsAccept() errchain.HandlerFunc {
 			return mid.FlushCollectionResponse(w, handler(w, r))
 		})
 	}
+}
+
+const cookieNameInvitationContinuation = "hb.invite.continuation"
+
+// HandleGroupInvitationContinue godoc
+//
+//	@Summary		Open an addressed invitation
+//	@Description	Creates a short-lived browser-bound continuation and sends
+//	@Description	the recipient to the hosted cabinet registration entry point
+//	@Description	or straight to the configured OIDC provider.
+//	@Tags			Group
+//	@ID				groupInvitationContinue
+//	@Param			token	query	string	true	"Invitation Token"
+//	@Success		302
+//	@Failure		403	{object}	map[string]string	"invitation is not available"
+//	@Router			/v1/groups/invitations/continue [Get]
+func (ctrl *V1Controller) HandleGroupInvitationContinue() errchain.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) error {
+		// The incoming URL carries the raw invitation credential. Never let a
+		// redirect put it in a Referer header sent to the cabinet or provider.
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		token := r.URL.Query().Get("token")
+		if token == "" {
+			return validate.NewRequestError(errors.New("invitation is not available"), http.StatusForbidden)
+		}
+		invitation, handle, expiresAt, err := ctrl.svc.Group.OpenInvitation(services.NewContext(r.Context()), token)
+		if err != nil {
+			return validate.NewRequestError(errors.New("invitation is not available"), http.StatusForbidden)
+		}
+		ctrl.setInvitationContinuationCookie(w, r, handle, expiresAt)
+
+		if ctrl.oidcProvider == nil {
+			// Self-hosted installations keep their local invitation page.
+			http.Redirect(w, r, "/?token="+url.QueryEscape(token), http.StatusFound)
+			return nil
+		}
+		if registrationURL := ctrl.oidcProvider.CabinetRegistrationURL(); registrationURL != "" {
+			target, parseErr := url.Parse(registrationURL)
+			if parseErr != nil {
+				return parseErr
+			}
+			query := target.Query()
+			query.Set("continuation", handle)
+			target.RawQuery = query.Encode()
+			http.Redirect(w, r, target.String(), http.StatusFound)
+			return nil
+		}
+		_, err = ctrl.oidcProvider.InitiateOIDCFlowForInvitation(w, r, invitation.ID)
+		return err
+	}
+}
+
+// HandleGroupInvitationResume godoc
+//
+//	@Summary		Resume an addressed invitation after cabinet registration
+//	@Description	Consumes the browser-bound continuation and starts the OIDC
+//	@Description	transaction for the original invitation.
+//	@Tags			Group
+//	@ID				groupInvitationResume
+//	@Param			continuation	query	string	true	"Continuation handle"
+//	@Success		302
+//	@Failure		403	{object}	map[string]string	"continuation is not valid"
+//	@Router			/v1/groups/invitations/resume [Get]
+func (ctrl *V1Controller) HandleGroupInvitationResume() errchain.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) error {
+		// The continuation handle must not reach the provider in a Referer.
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		if ctrl.oidcProvider == nil || !ctrl.oidcProvider.ResumeURLMatches(r) {
+			return validate.NewRequestError(errors.New("invitation continuation is not valid"), http.StatusForbidden)
+		}
+		handle := r.URL.Query().Get("continuation")
+		cookie, err := r.Cookie(cookieNameInvitationContinuation)
+		if err != nil || handle == "" || subtle.ConstantTimeCompare([]byte(cookie.Value), []byte(handle)) != 1 {
+			return validate.NewRequestError(errors.New("invitation continuation is not valid"), http.StatusForbidden)
+		}
+		invitationID, err := ctrl.svc.Group.ConsumeInvitationContinuation(services.NewContext(r.Context()), handle)
+		if err != nil {
+			return validate.NewRequestError(errors.New("invitation continuation is not valid"), http.StatusForbidden)
+		}
+		ctrl.clearInvitationContinuationCookie(w, r)
+		_, err = ctrl.oidcProvider.InitiateOIDCFlowForInvitation(w, r, invitationID)
+		return err
+	}
+}
+
+// HandleGroupInvitationAcceptBound godoc
+//
+//	@Summary		Accept a bound addressed invitation
+//	@Description	Consumes the invitation whose fresh OIDC claims are bound to
+//	@Description	the current hosted session.
+//	@Tags			Group
+//	@ID				groupInvitationAcceptBound
+//	@Param			id	path		string	true	"Invitation ID"
+//	@Success		200	{object}	GroupAcceptInvitationResponse
+//	@Failure		400	{object}	map[string]string	"invalid invitation ID"
+//	@Failure		401	{object}	map[string]string	"hosted session is no longer authorized"
+//	@Failure		403	{object}	map[string]string	"invitation is not available"
+//	@Router			/v1/groups/invitations/{id}/accept [Post]
+//	@Security		Bearer
+func (ctrl *V1Controller) HandleGroupInvitationAcceptBound() errchain.HandlerFunc {
+	fn := func(r *http.Request) (GroupAcceptInvitationResponse, error) {
+		id, err := uuid.Parse(chi.URLParam(r, "id"))
+		if err != nil || id == uuid.Nil {
+			return GroupAcceptInvitationResponse{}, validate.NewRequestError(errors.New("valid invitation ID required"), http.StatusBadRequest)
+		}
+		auth := services.NewContext(r.Context())
+		group, err := ctrl.svc.Group.AcceptBoundInvitation(auth, id)
+		if err != nil {
+			return GroupAcceptInvitationResponse{}, hostedInvitationError(err)
+		}
+		return GroupAcceptInvitationResponse{ID: group.ID, Name: group.Name}, nil
+	}
+	return adapters.Command(fn, http.StatusOK)
+}
+
+func (ctrl *V1Controller) setInvitationContinuationCookie(w http.ResponseWriter, r *http.Request, handle string, expires time.Time) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     cookieNameInvitationContinuation,
+		Value:    handle,
+		Expires:  expires,
+		Domain:   noPort(r.Host),
+		Secure:   ctrl.cookieSecure,
+		HttpOnly: true,
+		Path:     "/",
+		SameSite: http.SameSiteLaxMode,
+	})
+}
+
+func (ctrl *V1Controller) clearInvitationContinuationCookie(w http.ResponseWriter, r *http.Request) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     cookieNameInvitationContinuation,
+		Value:    "",
+		Expires:  time.Unix(0, 0),
+		Domain:   noPort(r.Host),
+		MaxAge:   -1,
+		Secure:   ctrl.cookieSecure,
+		HttpOnly: true,
+		Path:     "/",
+		SameSite: http.SameSiteLaxMode,
+	})
 }

@@ -231,6 +231,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/repo.EntityOut"
+        "403":
+          description: Owner usage limit reached or collection unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/validate.ErrorResponse"
   /v1/entities/export:
     get:
       security:
@@ -377,6 +383,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/repo.EntityOut"
+        "403":
+          description: Owner usage limit reached or collection unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/validate.ErrorResponse"
     delete:
       security:
         - Bearer: []
@@ -420,6 +432,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/repo.EntityOut"
+        "403":
+          description: Owner usage limit reached or collection unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/validate.ErrorResponse"
   "/v1/entities/{id}/attachments":
     post:
       security:
@@ -464,6 +482,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/repo.EntityOut"
+        "403":
+          description: Owner usage limit reached or collection unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/validate.ErrorResponse"
         "422":
           description: Unprocessable Entity
           content:
@@ -585,6 +609,12 @@ paths:
             "*/*":
               schema:
                 $ref: "#/components/schemas/validate.ErrorResponse"
+        "422":
+          description: Thumbnail is reserved for derived previews
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/validate.ErrorResponse"
     delete:
       security:
         - Bearer: []
@@ -641,6 +671,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/repo.EntityOut"
+        "403":
+          description: Owner usage limit reached or collection unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/validate.ErrorResponse"
   "/v1/entities/{id}/maintenance":
     get:
       security:
@@ -1088,6 +1124,61 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/v1.GroupInvitation"
+  /v1/groups/invitations/continue:
+    get:
+      description: |-
+        Creates a short-lived browser-bound continuation and sends
+        the recipient to the hosted cabinet registration entry point
+        or straight to the configured OIDC provider.
+      tags:
+        - Group
+      summary: Open an addressed invitation
+      operationId: groupInvitationContinue
+      parameters:
+        - description: Invitation Token
+          name: token
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "302":
+          description: Found
+        "403":
+          description: invitation is not available
+          content:
+            "*/*":
+              schema:
+                type: object
+                additionalProperties:
+                  type: string
+  /v1/groups/invitations/resume:
+    get:
+      description: |-
+        Consumes the browser-bound continuation and starts the OIDC
+        transaction for the original invitation.
+      tags:
+        - Group
+      summary: Resume an addressed invitation after cabinet registration
+      operationId: groupInvitationResume
+      parameters:
+        - description: Continuation handle
+          name: continuation
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "302":
+          description: Found
+        "403":
+          description: continuation is not valid
+          content:
+            "*/*":
+              schema:
+                type: object
+                additionalProperties:
+                  type: string
   "/v1/groups/invitations/{id}":
     post:
       security:
@@ -1126,6 +1217,55 @@ paths:
       responses:
         "204":
           description: No Content
+  "/v1/groups/invitations/{id}/accept":
+    post:
+      security:
+        - Bearer: []
+      description: |-
+        Consumes the invitation whose fresh OIDC claims are bound to
+        the current hosted session.
+      tags:
+        - Group
+      summary: Accept a bound addressed invitation
+      operationId: groupInvitationAcceptBound
+      parameters:
+        - description: Invitation ID
+          name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/v1.GroupAcceptInvitationResponse"
+        "400":
+          description: invalid invitation ID
+          content:
+            "*/*":
+              schema:
+                type: object
+                additionalProperties:
+                  type: string
+        "401":
+          description: hosted session is no longer authorized
+          content:
+            "*/*":
+              schema:
+                type: object
+                additionalProperties:
+                  type: string
+        "403":
+          description: invitation is not available
+          content:
+            "*/*":
+              schema:
+                type: object
+                additionalProperties:
+                  type: string
   /v1/groups/members:
     get:
       security:
@@ -1820,6 +1960,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/repo.EntityOut"
+        "403":
+          description: Owner usage limit reached or collection unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/validate.ErrorResponse"
   /v1/users/change-password:
     put:
       security:
@@ -2890,6 +3036,21 @@ components:
           type: string
         id:
           description: ID of the ent.
+          type: string
+        recipientEmail:
+          description: RecipientEmail holds the value of the "recipient_email" field.
+          type: string
+        recipientIssuer:
+          description: RecipientIssuer holds the value of the "recipient_issuer" field.
+          type: string
+        recipientSubject:
+          description: RecipientSubject holds the value of the "recipient_subject" field.
+          type: string
+        revokedAt:
+          description: RevokedAt holds the value of the "revoked_at" field.
+          type: string
+        role:
+          description: Role holds the value of the "role" field.
           type: string
         token:
           description: Token holds the value of the "token" field.
@@ -4143,6 +4304,16 @@ components:
           $ref: "#/components/schemas/repo.Group"
         id:
           type: string
+        recipientEmail:
+          type: string
+        recipientIssuer:
+          type: string
+        recipientSubject:
+          type: string
+        revokedAt:
+          type: string
+        role:
+          type: string
         uses:
           type: integer
     repo.GroupStatistics:
@@ -4699,16 +4870,30 @@ components:
           type: string
         id:
           type: string
+        recipientEmail:
+          type: string
+        recipientIssuer:
+          type: string
+        recipientSubject:
+          type: string
+        role:
+          type: string
         token:
           type: string
         uses:
           type: integer
     v1.GroupInvitationCreate:
       type: object
-      required:
-        - uses
       properties:
         expiresAt:
+          type: string
+        recipientEmail:
+          type: string
+        recipientIssuer:
+          type: string
+        recipientSubject:
+          type: string
+        role:
           type: string
         uses:
           type: integer

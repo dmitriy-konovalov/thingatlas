@@ -216,6 +216,7 @@ func (ctrl *V1Controller) HandleEntityFullPath() errchain.HandlerFunc {
 //	@Produce	json
 //	@Param		payload	body		repo.EntityCreate	true	"Entity Data"
 //	@Success	201		{object}	repo.EntityOut
+//	@Failure	403		{object}	validate.ErrorResponse	"Owner usage limit reached or collection unavailable"
 //	@Router		/v1/entities [POST]
 //	@Security	Bearer
 func (ctrl *V1Controller) HandleEntitiesCreate() errchain.HandlerFunc {
@@ -234,7 +235,7 @@ func (ctrl *V1Controller) HandleEntitiesCreate() errchain.HandlerFunc {
 		out, err := ctrl.svc.Entities.Create(ctx, body)
 		if err != nil {
 			recordCtrlSpanError(span, err)
-			return out, err
+			return out, mapGrowthError(err)
 		}
 		span.SetAttributes(attribute.String("entity.id", out.ID.String()))
 		return out, nil
@@ -305,6 +306,7 @@ func (ctrl *V1Controller) HandleEntityDelete() errchain.HandlerFunc {
 //	@Param		id		path		string				true	"Entity ID"
 //	@Param		payload	body		repo.EntityUpdate	true	"Entity Data"
 //	@Success	200		{object}	repo.EntityOut
+//	@Failure	403		{object}	validate.ErrorResponse	"Owner usage limit reached or collection unavailable"
 //	@Router		/v1/entities/{id} [PUT]
 //	@Security	Bearer
 func (ctrl *V1Controller) HandleEntityUpdate() errchain.HandlerFunc {
@@ -328,8 +330,9 @@ func (ctrl *V1Controller) HandleEntityUpdate() errchain.HandlerFunc {
 		out, err := ctrl.repo.Entities.UpdateByGroup(auth, auth.GID, body)
 		if err != nil {
 			recordCtrlSpanError(span, err)
+			return out, mapGrowthError(err)
 		}
-		return out, err
+		return out, nil
 	}
 
 	return adapters.ActionID("id", fn, http.StatusOK)
@@ -343,6 +346,7 @@ func (ctrl *V1Controller) HandleEntityUpdate() errchain.HandlerFunc {
 //	@Param		id		path		string				true	"Entity ID"
 //	@Param		payload	body		repo.EntityPatch	true	"Entity Data"
 //	@Success	200		{object}	repo.EntityOut
+//	@Failure	403		{object}	validate.ErrorResponse	"Owner usage limit reached or collection unavailable"
 //	@Router		/v1/entities/{id} [Patch]
 //	@Security	Bearer
 func (ctrl *V1Controller) HandleEntityPatch() errchain.HandlerFunc {
@@ -364,7 +368,7 @@ func (ctrl *V1Controller) HandleEntityPatch() errchain.HandlerFunc {
 		err := ctrl.repo.Entities.Patch(auth, auth.GID, ID, body)
 		if err != nil {
 			recordCtrlSpanError(span, err)
-			return repo.EntityOut{}, err
+			return repo.EntityOut{}, mapGrowthError(err)
 		}
 
 		out, err := ctrl.repo.Entities.GetOneByGroup(auth, auth.GID, ID)
@@ -385,6 +389,7 @@ func (ctrl *V1Controller) HandleEntityPatch() errchain.HandlerFunc {
 //	@Param		id		path		string					true	"Entity ID"
 //	@Param		payload	body		repo.DuplicateOptions	true	"Duplicate Options"
 //	@Success	201		{object}	repo.EntityOut
+//	@Failure	403		{object}	validate.ErrorResponse	"Owner usage limit reached or collection unavailable"
 //	@Router		/v1/entities/{id}/duplicate [POST]
 //	@Security	Bearer
 func (ctrl *V1Controller) HandleEntityDuplicate() errchain.HandlerFunc {
@@ -402,7 +407,7 @@ func (ctrl *V1Controller) HandleEntityDuplicate() errchain.HandlerFunc {
 		out, err := ctrl.svc.Entities.Duplicate(ctx, ctx.GID, ID, options)
 		if err != nil {
 			recordCtrlSpanError(span, err)
-			return out, err
+			return out, mapGrowthError(err)
 		}
 		span.SetAttributes(attribute.String("entity.id", out.ID.String()))
 		return out, nil
@@ -514,6 +519,9 @@ func (ctrl *V1Controller) HandleEntitiesImport() errchain.HandlerFunc {
 		if err != nil {
 			recordCtrlSpanError(span, err)
 			log.Err(err).Msg("failed to import entities")
+			if isGrowthError(err) {
+				return mapGrowthError(err)
+			}
 			return validate.NewRequestError(err, http.StatusInternalServerError)
 		}
 		span.SetAttributes(attribute.Int("rows.imported.count", count))
