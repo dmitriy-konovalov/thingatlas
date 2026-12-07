@@ -3,6 +3,7 @@ package services
 import (
 	"errors"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -16,7 +17,8 @@ import (
 var ErrNotGroupOwner = errors.New("only the owner of this collection can perform this action")
 
 type GroupService struct {
-	repos *repo.AllRepos
+	repos       *repo.AllRepos
+	revocations *membershipRevocations
 }
 
 // requireOwner asserts the acting user owns the collection identified by
@@ -34,6 +36,20 @@ func (svc *GroupService) requireOwner(ctx Context) error {
 	}
 
 	return nil
+}
+
+// GetAllGroups returns the collections the user may currently access. When a
+// revocation journal is active, the repository's direct membership read is
+// trimmed to the verified snapshot the middleware placed in the context, so a
+// stale session cannot list a collection whose membership was revoked.
+func (svc *GroupService) GetAllGroups(ctx Context) ([]repo.Group, error) {
+	groups, err := svc.repos.Groups.GetAllGroups(ctx, ctx.UID)
+	if err != nil || !svc.HasMembershipJournal() {
+		return groups, err
+	}
+	return slices.DeleteFunc(groups, func(group repo.Group) bool {
+		return !slices.Contains(ctx.User.GroupIDs, group.ID)
+	}), nil
 }
 
 func (svc *GroupService) UpdateGroup(ctx Context, data repo.GroupUpdate) (repo.Group, error) {

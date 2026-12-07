@@ -24,8 +24,11 @@ wait_for_https
 echo "== Phase 1: first provisioning, owner confirmation, activity and replay =="
 playwright "@before-restart"
 
-echo "== Restarting the application =="
-compose restart app
+echo "== Restarting the application with the next journal generation =="
+# A plain restart would keep the fenced generation and fail at startup, so
+# recreate the container with a strictly greater writer generation.
+next_writer_generation
+compose up -d --wait --wait-timeout 240 app
 wait_for_https
 
 echo "== Phase 2: confirmed state after restart =="

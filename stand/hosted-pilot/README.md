@@ -7,6 +7,7 @@ exercised outside Go unit tests.
 | Piece | Replacement |
 | --- | --- |
 | PostgreSQL | `postgres:16-alpine` on `localhost:15433` |
+| Revocation journal | A second `postgres:16-alpine` container on `localhost:15434`, with its own volume |
 | HTTPS boundary | Caddy with its internal CA on `https://localhost:8543` |
 | Mail relay | Mailpit SMTP with STARTTLS on `localhost:1125`, UI and API on `localhost:8125` |
 | Application | Production image built from this repository, cloud mode |
@@ -38,6 +39,48 @@ The owner account is local: `owner@example.test` is only an identifier, and the
 invitation is read from Mailpit rather than a real mailbox. The default owner
 password in `env.sh` passes the registration form's strength check. For a clean
 database and fresh Mailpit messages, run `down.sh --volumes` before `up.sh`.
+
+## Revocation journal
+
+The application stores hosted membership revocations in `revocation-postgres`,
+a separate container and `revocation-data` volume from the working database.
+The stand keeps `HBOX_CLOUD_REVOCATION_WRITER_GENERATION` under
+`.runtime/revocation-generation`. `up.sh` and the restart inside
+`run-acceptance.sh` call `next_writer_generation`, which increments the stored
+value and recreates the application with it. Generation `1` is used only when
+that file is absent and the journal is fresh.
+
+Use the helper for any manual restart:
+
+```bash
+source stand/hosted-pilot/env.sh
+source stand/hosted-pilot/app.sh
+next_writer_generation
+compose up -d --wait --wait-timeout 240 app
+```
+
+Do not use `docker compose restart app`: it keeps the old environment, and the
+journal fences the old generation at startup. `down.sh` keeps the generation
+file when volumes survive so the next `up.sh` can increment it. `down.sh
+--volumes` removes the journal volume and resets the counter along with it. If
+`.runtime` is lost while the journal volume survives, set
+`HBOX_CLOUD_REVOCATION_WRITER_GENERATION` above the value recorded in
+`membership_revocation_writer` before `up.sh`; the application refuses to start
+with a fenced generation.
+
+Inspect the journal without touching working data:
+
+```bash
+docker compose -f stand/hosted-pilot/docker-compose.yml \
+  exec revocation-postgres psql -U revocation -d revocation \
+  -c 'SELECT singleton, generation FROM membership_revocation_writer;'
+```
+
+The stand's journal container is local and unencrypted like the working
+PostgreSQL, but the data, volume and process are independent. In a pilot
+deployment give the journal its own credentials, backups and failure domain,
+and never restore an older journal over newer working storage. See the restart
+and restore rules in `docs/hosted-pilot.md`.
 
 ## Image
 
@@ -71,16 +114,22 @@ If the image is absent, `docker compose up` builds it from the Dockerfile.
    inactive state before the operator retries.
 7. The exact retry is safe, a stale revision changes nothing, and reactivation
    restores access.
-8. After a process restart the same preparation returns the same UUID and the
-   confirmed active state still allows access.
+8. After a process restart with a higher revocation-journal generation the same
+   preparation returns the same UUID and the confirmed active state still
+   allows access.
 
 ## Reset
 
-`down.sh --volumes` removes the PostgreSQL, application and Caddy volumes.
+`down.sh --volumes` removes the PostgreSQL, revocation-journal, application and
+Caddy volumes, and resets the stored writer generation so the next start may use
+generation `1` again. Without `--volumes` the journal survives and the next
+start receives a higher generation.
 
 ## Limitations
 
 This is a local approximation, not the pilot environment: Caddy's internal CA,
 a local SMTP CA and Mailpit with accept-any credentials instead of an
-authenticated relay, plaintext PostgreSQL on loopback. The browser scenario runs
-in Chromium only.
+authenticated relay, plaintext PostgreSQL on loopback. The journal uses a
+separate container and volume but still shares the host, unlike a pilot
+deployment's independent failure domain. The browser scenario runs in Chromium
+only.

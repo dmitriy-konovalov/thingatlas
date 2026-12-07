@@ -126,6 +126,7 @@
   const handleLeaveCollection = async () => {
     if (!selectedCollection.value) return;
 
+    const collectionId = selectedCollection.value.id;
     const result = await confirm.open(t("collection.leave_confirm"));
     if (result.isCanceled) {
       return;
@@ -146,7 +147,7 @@
         return;
       }
 
-      const res = await api.group.removeMember(userId);
+      const res = await api.group.removeMember(userId, collectionId);
       if (res.error) {
         const msg = t("errors.api_failure") + String(res.error);
         toast.error(msg);

@@ -3532,11 +3532,47 @@ paths:
         name: user_id
         required: true
         type: string
+      - description: Revocation operation UUID (required in hosted mode; reuse on
+          retry)
+        in: header
+        name: Idempotency-Key
+        type: string
       produces:
       - application/json
       responses:
         "204":
           description: No Content
+        "400":
+          description: Invalid request or operation ID
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Collection owner required
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Membership not found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "409":
+          description: Operation ID reused for different content, or a newer membership
+            was granted
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "503":
+          description: Revocation unconfirmed; retry with the same operation ID
+          schema:
+            additionalProperties:
+              type: string
+            type: object
       security:
       - Bearer: []
       summary: Remove User from Group

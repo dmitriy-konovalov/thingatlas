@@ -248,8 +248,8 @@ func (ctrl *V1Controller) HandleCurrency() errchain.HandlerFunc {
 }
 
 func (ctrl *V1Controller) HandleCacheWS() errchain.HandlerFunc {
-	type eventMsg struct {
-		Event string `json:"event"`
+	if ctrl.svc.Group.HasMembershipJournal() {
+		return ctrl.handleJournaledCacheWS()
 	}
 
 	m := melody.New()
@@ -271,10 +271,37 @@ func (ctrl *V1Controller) HandleCacheWS() errchain.HandlerFunc {
 		return ctrl.svc.Group.CanReceiveHostedCollectionEvents(auth)
 	}
 
+	ctrl.subscribeCacheEvents(func(gid uuid.UUID, message []byte) {
+		_ = m.BroadcastFilter(message, func(s *melody.Session) bool {
+			sessionGroup, ok := s.Get("gid")
+			return ok && sessionGroup == gid && canReceive(s)
+		})
+	})
+
+	go func() {
+		ping := time.NewTicker(10 * time.Second)
+		defer ping.Stop()
+		for range ping.C {
+			_ = m.BroadcastFilter(cachePing, canReceive)
+		}
+	}()
+
+	return func(w http.ResponseWriter, r *http.Request) error {
+		return m.HandleRequest(w, r)
+	}
+}
+
+type cacheEvent struct {
+	Event string `json:"event"`
+}
+
+var cachePing = []byte(`{"event":"ping"}`)
+
+func (ctrl *V1Controller) subscribeCacheEvents(send func(uuid.UUID, []byte)) {
 	factory := func(e string) func(data any) {
 		// The payload depends only on the event name, so marshal it once at
 		// subscription time instead of on every dispatch.
-		jsonBytes, err := json.Marshal(&eventMsg{Event: e})
+		jsonBytes, err := json.Marshal(cacheEvent{Event: e})
 		if err != nil {
 			log.Log().Msgf("error marshaling event %q: %v", e, err)
 			return func(any) {}
@@ -287,15 +314,7 @@ func (ctrl *V1Controller) HandleCacheWS() errchain.HandlerFunc {
 				return
 			}
 
-			_ = m.BroadcastFilter(jsonBytes, func(s *melody.Session) bool {
-				groupIDStr, ok := s.Get("gid")
-				if !ok {
-					return false
-				}
-
-				GID := groupIDStr.(uuid.UUID)
-				return GID == eventData.GID && canReceive(s)
-			})
+			send(eventData.GID, jsonBytes)
 		}
 	}
 
@@ -304,27 +323,4 @@ func (ctrl *V1Controller) HandleCacheWS() errchain.HandlerFunc {
 	ctrl.bus.Subscribe(eventbus.EventUserMutation, factory("user.mutation"))
 	ctrl.bus.Subscribe(eventbus.EventExportMutation, factory("export.mutation"))
 	ctrl.bus.Subscribe(eventbus.EventImportMutation, factory("import.mutation"))
-
-	// Persistent asynchronous ticker that keeps all websocket connections alive with periodic pings.
-	go func() {
-		const interval = 10 * time.Second
-
-		// The ping frame never changes, so build it once rather than on every tick.
-		pingBytes, err := json.Marshal(&eventMsg{Event: "ping"})
-		if err != nil {
-			log.Log().Msgf("error marshaling ping: %v", err)
-			return
-		}
-
-		ping := time.NewTicker(interval)
-		defer ping.Stop()
-
-		for range ping.C {
-			_ = m.BroadcastFilter(pingBytes, canReceive)
-		}
-	}()
-
-	return func(w http.ResponseWriter, r *http.Request) error {
-		return m.HandleRequest(w, r)
-	}
 }

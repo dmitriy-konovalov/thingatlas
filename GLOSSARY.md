@@ -14,6 +14,9 @@ A person with a ThingAtlas login who can belong to multiple collections.
 **Collection membership**:
 A user's relationship to one collection. A membership identifies the user as the owner or as a regular member of that collection.
 
+**Membership incarnation**:
+One occurrence of a collection membership. Removing a member and inviting them again creates a new incarnation, so a retried removal can never delete the later membership.
+
 **Collection owner**:
 The member responsible for a collection who can invite people and revoke their membership.
 
@@ -67,6 +70,15 @@ A portable copy of one collection's inventory and attachments. It is distinct fr
 The technical limit on stored attachment bytes for one hosted collection. Reaching it stops new uploads for that collection; it does not affect reads, deletes, exports, or other collections, and it is not a plan or payment quota.
 
 _See also_: [ADR 0005](docs/adr/0005-per-collection-attachment-ceiling.md).
+
+**Membership revocation**:
+Removing one membership incarnation from a hosted collection. It is confirmed only after the removal is durably recorded in the revocation journal and applied to the working database.
+
+**Revocation journal**:
+The independent PostgreSQL record of hosted membership revocations. It survives a restore of the working database, so startup can re-apply removals that the older working copy is missing.
+
+**Writer generation**:
+A strictly increasing number that identifies the one application process allowed to write the revocation journal. Claiming a higher generation fences the previous process.
 
 **Corresponding Source offer**:
 The free, public link from a hosted deployment to the source of the exact build it is running, including hosted integration code and build and installation material. Its availability does not depend on commercial rights.

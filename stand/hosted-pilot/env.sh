@@ -10,6 +10,12 @@ export STAND_DIR REPO_ROOT
 export HBOX_CLOUD_SERVICE_TOKEN="${HBOX_CLOUD_SERVICE_TOKEN:-local-pilot-service-token-0123456789abcdef0123456789}"
 export HOSTED_PILOT_SERVICE_TOKEN="$HBOX_CLOUD_SERVICE_TOKEN"
 
+# Every application start must claim a strictly greater writer generation in
+# the revocation journal. The stand records the last issued value under
+# .runtime and starts this process at the default only when no value exists.
+export HBOX_CLOUD_REVOCATION_WRITER_GENERATION="${HBOX_CLOUD_REVOCATION_WRITER_GENERATION:-1}"
+export HBOX_CLOUD_REVOCATION_GENERATION_FILE="${HBOX_CLOUD_REVOCATION_GENERATION_FILE:-$STAND_DIR/.runtime/revocation-generation}"
+
 export E2E_BASE_URL="${E2E_BASE_URL:-https://localhost:8543}"
 export HOSTED_PILOT_MAILPIT_URL="${HOSTED_PILOT_MAILPIT_URL:-http://localhost:8125}"
 

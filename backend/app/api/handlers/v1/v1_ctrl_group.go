@@ -13,6 +13,8 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/validate"
 	"github.com/sysadminsmedia/homebox/backend/internal/web/adapters"
+	"github.com/sysadminsmedia/homebox/backend/internal/web/mid"
+	"github.com/sysadminsmedia/homebox/backend/pkgs/hasher"
 )
 
 type (
@@ -125,8 +127,7 @@ func (ctrl *V1Controller) HandleGroupInvitationsCreate() errchain.HandlerFunc {
 //	@Security	Bearer
 func (ctrl *V1Controller) HandleGroupsGetAll() errchain.HandlerFunc {
 	fn := func(r *http.Request) ([]repo.Group, error) {
-		auth := services.NewContext(r.Context())
-		return ctrl.repo.Groups.GetAllGroups(auth, auth.UID)
+		return ctrl.svc.Group.GetAllGroups(services.NewContext(r.Context()))
 	}
 
 	return adapters.Command(fn, http.StatusOK)
@@ -232,8 +233,14 @@ func (ctrl *V1Controller) HandleGroupMembersGetAll() errchain.HandlerFunc {
 //	@Summary	Remove User from Group
 //	@Tags		Group
 //	@Produce	json
-//	@Param		user_id	path	string	true	"User ID"
+//	@Param		user_id			path	string	true	"User ID"
+//	@Param		Idempotency-Key	header	string	false	"Revocation operation UUID (required in hosted mode; reuse on retry)"
 //	@Success	204
+//	@Failure	400	{object}	map[string]string	"Invalid request or operation ID"
+//	@Failure	403	{object}	map[string]string	"Collection owner required"
+//	@Failure	404	{object}	map[string]string	"Membership not found"
+//	@Failure	409	{object}	map[string]string	"Operation ID reused for different content, or a newer membership was granted"
+//	@Failure	503	{object}	map[string]string	"Revocation unconfirmed; retry with the same operation ID"
 //	@Router		/v1/groups/members/{user_id} [Delete]
 //	@Security	Bearer
 func (ctrl *V1Controller) HandleGroupMemberRemove() errchain.HandlerFunc {
@@ -243,6 +250,18 @@ func (ctrl *V1Controller) HandleGroupMemberRemove() errchain.HandlerFunc {
 		// Safeguard: prevent user from removing themselves
 		if userID == auth.UID {
 			return nil, validate.NewRequestError(errors.New("cannot remove yourself from the group"), http.StatusBadRequest)
+		}
+
+		if ctrl.svc.Group.HasMembershipJournal() {
+			keys := r.Header.Values("Idempotency-Key")
+			if len(keys) != 1 {
+				return nil, validate.NewRequestError(errors.New("one Idempotency-Key UUID is required"), http.StatusBadRequest)
+			}
+			key, err := uuid.Parse(keys[0])
+			if err != nil || key == uuid.Nil {
+				return nil, validate.NewRequestError(errors.New("Idempotency-Key must be a UUID"), http.StatusBadRequest)
+			}
+			return nil, ctrl.svc.Group.RevokeMembership(auth, userID, key)
 		}
 
 		// Safeguard: prevent removing the last member
@@ -312,5 +331,14 @@ func (ctrl *V1Controller) HandleGroupInvitationsAccept() errchain.HandlerFunc {
 		return GroupAcceptInvitationResponse{ID: group.ID, Name: group.Name}, nil
 	}
 
-	return adapters.Command(fn, http.StatusOK)
+	handler := adapters.Command(fn, http.StatusOK)
+	return func(w http.ResponseWriter, r *http.Request) error {
+		invitation, err := ctrl.repo.Groups.InvitationGet(r.Context(), hasher.HashToken(chi.URLParam(r, "id")))
+		if err != nil {
+			return hostedInvitationError(err)
+		}
+		return ctrl.svc.Group.ReadVerifiedCollection(r.Context(), invitation.Group.ID, func() error {
+			return mid.FlushCollectionResponse(w, handler(w, r))
+		})
+	}
 }

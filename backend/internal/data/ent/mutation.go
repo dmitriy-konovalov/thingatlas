@@ -18321,6 +18321,7 @@ type UserGroupMutation struct {
 	op            Op
 	typ           string
 	role          *usergroup.Role
+	membership_id *uuid.UUID
 	clearedFields map[string]struct{}
 	user          *uuid.UUID
 	cleareduser   bool
@@ -18426,6 +18427,38 @@ func (m *UserGroupMutation) ResetRole() {
 	m.role = nil
 }
 
+// SetMembershipID sets the "membership_id" field.
+func (m *UserGroupMutation) SetMembershipID(u uuid.UUID) {
+	m.membership_id = &u
+}
+
+// MembershipID returns the value of the "membership_id" field in the mutation.
+func (m *UserGroupMutation) MembershipID() (r uuid.UUID, exists bool) {
+	v := m.membership_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ClearMembershipID clears the value of the "membership_id" field.
+func (m *UserGroupMutation) ClearMembershipID() {
+	m.membership_id = nil
+	m.clearedFields[usergroup.FieldMembershipID] = struct{}{}
+}
+
+// MembershipIDCleared returns if the "membership_id" field was cleared in this mutation.
+func (m *UserGroupMutation) MembershipIDCleared() bool {
+	_, ok := m.clearedFields[usergroup.FieldMembershipID]
+	return ok
+}
+
+// ResetMembershipID resets all changes to the "membership_id" field.
+func (m *UserGroupMutation) ResetMembershipID() {
+	m.membership_id = nil
+	delete(m.clearedFields, usergroup.FieldMembershipID)
+}
+
 // ClearUser clears the "user" edge to the User entity.
 func (m *UserGroupMutation) ClearUser() {
 	m.cleareduser = true
@@ -18514,7 +18547,7 @@ func (m *UserGroupMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *UserGroupMutation) Fields() []string {
-	fields := make([]string, 0, 3)
+	fields := make([]string, 0, 4)
 	if m.user != nil {
 		fields = append(fields, usergroup.FieldUserID)
 	}
@@ -18523,6 +18556,9 @@ func (m *UserGroupMutation) Fields() []string {
 	}
 	if m.role != nil {
 		fields = append(fields, usergroup.FieldRole)
+	}
+	if m.membership_id != nil {
+		fields = append(fields, usergroup.FieldMembershipID)
 	}
 	return fields
 }
@@ -18538,6 +18574,8 @@ func (m *UserGroupMutation) Field(name string) (ent.Value, bool) {
 		return m.GroupID()
 	case usergroup.FieldRole:
 		return m.Role()
+	case usergroup.FieldMembershipID:
+		return m.MembershipID()
 	}
 	return nil, false
 }
@@ -18575,6 +18613,13 @@ func (m *UserGroupMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetRole(v)
 		return nil
+	case usergroup.FieldMembershipID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetMembershipID(v)
+		return nil
 	}
 	return fmt.Errorf("unknown UserGroup field %s", name)
 }
@@ -18604,7 +18649,11 @@ func (m *UserGroupMutation) AddField(name string, value ent.Value) error {
 // ClearedFields returns all nullable fields that were cleared during this
 // mutation.
 func (m *UserGroupMutation) ClearedFields() []string {
-	return nil
+	var fields []string
+	if m.FieldCleared(usergroup.FieldMembershipID) {
+		fields = append(fields, usergroup.FieldMembershipID)
+	}
+	return fields
 }
 
 // FieldCleared returns a boolean indicating if a field with the given name was
@@ -18617,6 +18666,11 @@ func (m *UserGroupMutation) FieldCleared(name string) bool {
 // ClearField clears the value of the field with the given name. It returns an
 // error if the field is not defined in the schema.
 func (m *UserGroupMutation) ClearField(name string) error {
+	switch name {
+	case usergroup.FieldMembershipID:
+		m.ClearMembershipID()
+		return nil
+	}
 	return fmt.Errorf("unknown UserGroup nullable field %s", name)
 }
 
@@ -18632,6 +18686,9 @@ func (m *UserGroupMutation) ResetField(name string) error {
 		return nil
 	case usergroup.FieldRole:
 		m.ResetRole()
+		return nil
+	case usergroup.FieldMembershipID:
+		m.ResetMembershipID()
 		return nil
 	}
 	return fmt.Errorf("unknown UserGroup field %s", name)

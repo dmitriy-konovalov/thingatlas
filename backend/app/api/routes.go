@@ -133,7 +133,8 @@ func (a *app) mountRoutes(r *chi.Mux, chain *errchain.ErrChain, repos *repo.AllR
 			a.mwAuthToken,
 			a.mwRoles(RoleModeOr, authroles.RoleUser.String()),
 		}
-		tenantMW := []errchain.Middleware{a.mwAuthToken, a.mwTenant, a.mwRoles(RoleModeOr, authroles.RoleUser.String())}
+		selectedTenantMW := []errchain.Middleware{a.mwAuthToken, a.mwTenant, a.mwRoles(RoleModeOr, authroles.RoleUser.String())}
+		tenantMW := slices.Concat(selectedTenantMW, []errchain.Middleware{a.mwVerifiedCollection})
 		userMW := slices.Concat(tenantMW, []errchain.Middleware{a.mwActiveCollection})
 
 		// ownerMW additionally requires role=owner on the tenant collection.
@@ -148,10 +149,14 @@ func (a *app) mountRoutes(r *chi.Mux, chain *errchain.ErrChain, repos *repo.AllR
 			accountMW = tenantMW
 		}
 
-		r.Get("/ws/events", chain.ToHandlerFunc(v1Ctrl.HandleCacheWS(), append([]errchain.Middleware{a.mwAllowQuerySessionToken}, userMW...)...))
+		// WebSockets fence each actual frame write rather than locking the
+		// collection for the lifetime of the connection.
+		wsMW := slices.Concat([]errchain.Middleware{a.mwAllowQuerySessionToken}, selectedTenantMW, []errchain.Middleware{a.mwActiveCollection})
+		r.Get("/ws/events", chain.ToHandlerFunc(v1Ctrl.HandleCacheWS(), wsMW...))
 
 		// User management endpoints
-		r.Get("/users/self", chain.ToHandlerFunc(v1Ctrl.HandleUserSelf(), accountMW...))
+		verifiedAccountMW := slices.Concat(accountMW, []errchain.Middleware{a.mwVerifiedAccountCollections})
+		r.Get("/users/self", chain.ToHandlerFunc(v1Ctrl.HandleUserSelf(), verifiedAccountMW...))
 		r.Put("/users/self", chain.ToHandlerFunc(v1Ctrl.HandleUserSelfUpdate(), accountMW...))
 		r.Delete("/users/self", chain.ToHandlerFunc(v1Ctrl.HandleUserSelfDelete(), accountMW...))
 		r.Get("/users/self/settings", chain.ToHandlerFunc(v1Ctrl.HandleUserSelfSettingsGet(), accountMW...))
@@ -169,7 +174,7 @@ func (a *app) mountRoutes(r *chi.Mux, chain *errchain.ErrChain, repos *repo.AllR
 		}
 
 		// Group management endpoints
-		r.Get("/groups/all", chain.ToHandlerFunc(v1Ctrl.HandleGroupsGetAll(), accountMW...))
+		r.Get("/groups/all", chain.ToHandlerFunc(v1Ctrl.HandleGroupsGetAll(), verifiedAccountMW...))
 		r.Get("/groups", chain.ToHandlerFunc(v1Ctrl.HandleGroupGet(), tenantMW...))
 		r.Put("/groups", chain.ToHandlerFunc(v1Ctrl.HandleGroupUpdate(), activeOwnerMW...))
 		if cloud {
@@ -184,7 +189,9 @@ func (a *app) mountRoutes(r *chi.Mux, chain *errchain.ErrChain, repos *repo.AllR
 			activeOrOwnerMW = slices.Concat(tenantMW, []errchain.Middleware{a.mwActiveCollectionOrOwner})
 		}
 		r.Get("/groups/members", chain.ToHandlerFunc(v1Ctrl.HandleGroupMembersGetAll(), activeOrOwnerMW...))
-		r.Delete("/groups/members/{user_id}", chain.ToHandlerFunc(v1Ctrl.HandleGroupMemberRemove(), ownerMW...))
+		// Owners must be able to retry a revocation while the scope is closed.
+		revokeMW := slices.Concat(selectedTenantMW, []errchain.Middleware{a.mwGroupOwner})
+		r.Delete("/groups/members/{user_id}", chain.ToHandlerFunc(v1Ctrl.HandleGroupMemberRemove(), revokeMW...))
 
 		r.Get("/groups/invitations", chain.ToHandlerFunc(v1Ctrl.HandleGroupInvitationsGetAll(), activeOrOwnerMW...))
 		r.Post("/groups/invitations", chain.ToHandlerFunc(v1Ctrl.HandleGroupInvitationsCreate(), activeOwnerMW...))
@@ -285,6 +292,7 @@ func (a *app) mountRoutes(r *chi.Mux, chain *errchain.ErrChain, repos *repo.AllR
 			a.mwAuthToken,
 			a.mwTenant,
 			a.mwRoles(RoleModeOr, authroles.RoleUser.String(), authroles.RoleAttachments.String()),
+			a.mwVerifiedCollection,
 			a.mwActiveCollection,
 		}
 

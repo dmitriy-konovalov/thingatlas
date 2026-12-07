@@ -216,6 +216,13 @@ func run(cfg *config.Config) error {
 		services.WithExportQueue(cfg.Exports),
 		services.WithMailer(&app.mailer),
 	)
+	if cfg.Cloud.Enabled {
+		closeJournal, err := setupMembershipRevocations(cfg.Cloud, app.services.Group)
+		if err != nil {
+			return err
+		}
+		defer closeJournal()
+	}
 
 	ensureAssetIDs(app)
 

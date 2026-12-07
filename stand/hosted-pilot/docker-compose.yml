@@ -18,6 +18,26 @@ services:
     volumes:
       - postgres-data:/var/lib/postgresql/data
 
+  # Membership revocations live in a separate PostgreSQL database and volume so
+  # the stand keeps the independent rollback and failure domain the hosted
+  # configuration requires. Never point the application at this database for
+  # working data.
+  revocation-postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: revocation
+      POSTGRES_USER: revocation
+      POSTGRES_PASSWORD: revocation
+    ports:
+      - "127.0.0.1:15434:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U revocation -d revocation"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    volumes:
+      - revocation-data:/var/lib/postgresql/data
+
   # Stands in for the operator's SMTP relay. Accepts any credentials so the
   # application's mandatory mailer configuration is exercised unchanged. The
   # application's mailer refuses plaintext authentication to a non-localhost
@@ -55,6 +75,8 @@ services:
       HBOX_CLOUD_ENABLED: "true"
       HBOX_CLOUD_SERVICE_TOKEN: ${HBOX_CLOUD_SERVICE_TOKEN}
       HBOX_CLOUD_CORRESPONDING_SOURCE_URL: "https://source.example.test/thingatlas/tree/{commit}"
+      HBOX_CLOUD_REVOCATION_JOURNAL_URL: "postgresql://revocation:revocation@revocation-postgres:5432/revocation?sslmode=disable"
+      HBOX_CLOUD_REVOCATION_WRITER_GENERATION: ${HBOX_CLOUD_REVOCATION_WRITER_GENERATION:-1}
       HBOX_OPTIONS_HOSTNAME: https://localhost:8543
       HBOX_OPTIONS_TRUST_PROXY: "true"
       HBOX_OPTIONS_ALLOW_LOCAL_LOGIN: "true"
@@ -84,6 +106,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      revocation-postgres:
+        condition: service_healthy
       mailpit:
         condition: service_healthy
     healthcheck:
@@ -111,5 +135,6 @@ services:
 
 volumes:
   postgres-data:
+  revocation-data:
   caddy-data:
   app-data:

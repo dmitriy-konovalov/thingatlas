@@ -19,6 +19,11 @@ func GroupID(v uuid.UUID) predicate.UserGroup {
 	return predicate.UserGroup(sql.FieldEQ(FieldGroupID, v))
 }
 
+// MembershipID applies equality check predicate on the "membership_id" field. It's identical to MembershipIDEQ.
+func MembershipID(v uuid.UUID) predicate.UserGroup {
+	return predicate.UserGroup(sql.FieldEQ(FieldMembershipID, v))
+}
+
 // UserIDEQ applies the EQ predicate on the "user_id" field.
 func UserIDEQ(v uuid.UUID) predicate.UserGroup {
 	return predicate.UserGroup(sql.FieldEQ(FieldUserID, v))
@@ -77,6 +82,56 @@ func RoleIn(vs ...Role) predicate.UserGroup {
 // RoleNotIn applies the NotIn predicate on the "role" field.
 func RoleNotIn(vs ...Role) predicate.UserGroup {
 	return predicate.UserGroup(sql.FieldNotIn(FieldRole, vs...))
+}
+
+// MembershipIDEQ applies the EQ predicate on the "membership_id" field.
+func MembershipIDEQ(v uuid.UUID) predicate.UserGroup {
+	return predicate.UserGroup(sql.FieldEQ(FieldMembershipID, v))
+}
+
+// MembershipIDNEQ applies the NEQ predicate on the "membership_id" field.
+func MembershipIDNEQ(v uuid.UUID) predicate.UserGroup {
+	return predicate.UserGroup(sql.FieldNEQ(FieldMembershipID, v))
+}
+
+// MembershipIDIn applies the In predicate on the "membership_id" field.
+func MembershipIDIn(vs ...uuid.UUID) predicate.UserGroup {
+	return predicate.UserGroup(sql.FieldIn(FieldMembershipID, vs...))
+}
+
+// MembershipIDNotIn applies the NotIn predicate on the "membership_id" field.
+func MembershipIDNotIn(vs ...uuid.UUID) predicate.UserGroup {
+	return predicate.UserGroup(sql.FieldNotIn(FieldMembershipID, vs...))
+}
+
+// MembershipIDGT applies the GT predicate on the "membership_id" field.
+func MembershipIDGT(v uuid.UUID) predicate.UserGroup {
+	return predicate.UserGroup(sql.FieldGT(FieldMembershipID, v))
+}
+
+// MembershipIDGTE applies the GTE predicate on the "membership_id" field.
+func MembershipIDGTE(v uuid.UUID) predicate.UserGroup {
+	return predicate.UserGroup(sql.FieldGTE(FieldMembershipID, v))
+}
+
+// MembershipIDLT applies the LT predicate on the "membership_id" field.
+func MembershipIDLT(v uuid.UUID) predicate.UserGroup {
+	return predicate.UserGroup(sql.FieldLT(FieldMembershipID, v))
+}
+
+// MembershipIDLTE applies the LTE predicate on the "membership_id" field.
+func MembershipIDLTE(v uuid.UUID) predicate.UserGroup {
+	return predicate.UserGroup(sql.FieldLTE(FieldMembershipID, v))
+}
+
+// MembershipIDIsNil applies the IsNil predicate on the "membership_id" field.
+func MembershipIDIsNil() predicate.UserGroup {
+	return predicate.UserGroup(sql.FieldIsNull(FieldMembershipID))
+}
+
+// MembershipIDNotNil applies the NotNil predicate on the "membership_id" field.
+func MembershipIDNotNil() predicate.UserGroup {
+	return predicate.UserGroup(sql.FieldNotNull(FieldMembershipID))
 }
 
 // HasUser applies the HasEdge predicate on the "user" edge.
