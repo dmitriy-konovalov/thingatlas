@@ -189,16 +189,9 @@ func TestCloudCommercialSnapshotDelivery(t *testing.T) {
 	require.Equal(t, "unsupported", ack.Scopes.OwnedCollections)
 	require.Equal(t, "enabled", ack.Scopes.PersonalCapabilities)
 
-	unknownStatus := strings.Replace(
+	unknownStatus := ownedStatusBody(
 		snapshotBody(testCloudInstanceID, restrictedSubject, 2, 1, now.Add(-time.Minute), now.Add(30*time.Minute)),
-		`"status": "enabled",
-			"features": [],
-			"requiredRestrictions": {},
-			"collectionSlots"`,
-		`"status": "paused",
-			"features": [],
-			"requiredRestrictions": {},
-			"collectionSlots"`, 1)
+		"paused")
 	response = deliverCommercial(t, router, testCloudCommercialToken, unknownStatus, http.StatusOK)
 	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &ack))
 	require.Equal(t, "recorded", ack.Delivery)
@@ -280,16 +273,9 @@ func TestCloudSnapshotDeliveredBeforeFirstSignIn(t *testing.T) {
 
 	// A delivery for another identity does not change this owner's rights.
 	otherSubject := uuid.NewString()
-	disabled := strings.Replace(
+	disabled := ownedStatusBody(
 		snapshotBody(testCloudInstanceID, otherSubject, 1, 1, now.Add(-time.Minute), now.Add(30*time.Minute)),
-		`"status": "enabled",
-			"features": [],
-			"requiredRestrictions": {},
-			"collectionSlots"`,
-		`"status": "disabled",
-			"features": [],
-			"requiredRestrictions": {},
-			"collectionSlots"`, 1)
+		"disabled")
 	deliverCommercial(t, router, testCloudCommercialToken, disabled, http.StatusOK)
 	createHostedCollectionHTTP(t, router, token, "Second household", http.StatusCreated)
 }

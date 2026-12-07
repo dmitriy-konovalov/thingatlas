@@ -375,6 +375,21 @@ checks closed creation before confirmation, atomic slot reservation, expiry,
 recovery by a fresh revision, and that another owner's snapshot does not change
 this owner's rights.
 
+`cd backend && go test ./app/api -run 'TestCloudCommercialRightChanges|TestCloudCommercialSnapshotExpiryAndReplay|TestCloudCommercialPartialApplication' -count=1`
+checks one HTTP revision transition across every collection of one owner and
+its members, an unaffected second owner, an active session during a pause, the
+exclusive `expiresAt` boundary, expiry without a newer delivery, replay and
+stale revisions that grant nothing, and partial application with an independent
+scope result.
+
+`cd backend && go test ./app/api -run TestCloudAttachmentTransferStopsWhenRightChanges -count=1`
+checks that an attachment transfer already under way stops delivering when the
+owner's ordinary access closes.
+
+`cd backend && go test ./internal/core/services -run TestHostedExportBackgroundAccessFollowsCommercialScope -count=1`
+checks that a member's queued export stops before publishing when ordinary
+access closes, while the owner's basic export remains the documented exception.
+
 `cd backend && go test ./app/api -run TestCloudAdditionalCollectionsAndMemberInvitations -count=1`
 checks a hosted owner with several collections, member invitations for new and
 existing accounts, owner-only management, blocked invitation creation and

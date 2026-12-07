@@ -70,6 +70,13 @@ volumes before changing generated credentials.
    and all sessions are logged out. The protected route stops, a fresh sign-in
    is refused while blocked, and after unblocking an old cookie stays `401`
    while a fresh sign-in works.
+4. **Commercial pause in an open tab.** The scenario delivers an enabled
+   commercial snapshot for the test identity, creates a collection, and opens
+   the collection in a browser tab. A disabled revision must make the open tab
+   explain the denial and stop showing inaccessible content without a manual
+   reload or a new sign-in. A short-lived revision that expires with no newer
+   delivery must do the same. A fresh enabled revision restores the same tab.
+   The hosted session stays active throughout.
 
 The stand uses `THINGATLAS_SESSION_LEASE=45s` so CI does not wait five minutes.
 The scenario asserts the observed interval is below 300 seconds, and the Go
@@ -88,11 +95,11 @@ CA generated for the run; the Go services trust it through `SSL_CERT_FILE`, and
 the Playwright browser context trusts the run through `ignoreHTTPSErrors`.
 Keycloak, PostgreSQL and the test client use disposable test credentials. The
 second client implements only the session and logout behavior of the cabinet;
-it is not the cabinet, does not call the commercial service, and does not
-implement addressed invitations or the commercial snapshot (#36).
+it is not the cabinet and does not implement addressed invitations. The
+commercial pause scenario delivers a test-only snapshot directly to the core's
+service route; it does not run the commercial service or compute a plan.
 
-The core runs the standard hosted session protection routes. Current cloud-mode
-validation also requires `cloud.instance_id` and a distinct
-`cloud.commercial_token`; the stand supplies test-only values so the core can
-start. It never calls the commercial snapshot route, and no scenario depends on
-commercial rights. The imported identity is test-only.
+The core runs the standard hosted session and ordinary-access protection
+routes. The stand supplies test-only `cloud.instance_id` and
+`cloud.commercial_token` values so the core can start and accept the pause
+scenario's delivery. The imported identity is test-only.

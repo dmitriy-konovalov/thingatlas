@@ -424,6 +424,14 @@ type parsedPersonalScope struct {
 	features []string
 }
 
+// commercialPersonalFeatures is the set of personal capabilities this core
+// understands in v1. An unknown feature name grants nothing, so it is dropped
+// from the recorded grant instead of being retained as if it were usable by a
+// later release. Optional, non-granting data belongs in metadata.
+var commercialPersonalFeatures = map[string]struct{}{
+	"mcp": {},
+}
+
 func parsePersonalScope(request *commercialPersonalRequest) (parsedPersonalScope, error) {
 	status, features, unsupported, err := parseScope(&request.commercialScopeRequest)
 	if err != nil {
@@ -432,7 +440,13 @@ func parsePersonalScope(request *commercialPersonalRequest) (parsedPersonalScope
 	if unsupported {
 		status = repo.CommercialUnsupported
 	}
-	return parsedPersonalScope{status: status, features: features}, nil
+	recorded := make([]string, 0, len(features))
+	for _, feature := range features {
+		if _, known := commercialPersonalFeatures[feature]; known {
+			recorded = append(recorded, feature)
+		}
+	}
+	return parsedPersonalScope{status: status, features: recorded}, nil
 }
 
 func parseScope(request *commercialScopeRequest) (repo.CommercialScopeOutcome, []string, bool, error) {

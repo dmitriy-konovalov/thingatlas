@@ -34,6 +34,11 @@ export THINGATLAS_IDENTITY_USER="identity@example.test"
 export THINGATLAS_CORE_CLIENT_ID="thingatlas-core"
 export THINGATLAS_TEST_CLIENT_ID="thingatlas-test-client"
 
+# Stable hosted deployment identity and the dedicated commercial delivery
+# credential. Test-only values, shared with the commercial snapshot scenario.
+export THINGATLAS_INSTANCE_ID="11111111-1111-4111-8111-111111111111"
+export THINGATLAS_COMMERCIAL_TOKEN="stand-commercial-token-0123456789abcdef0123456789abcdef"
+
 # One Caddy origin for browser-facing HTTPS. The whole stand uses port 9443 so
 # *.localhost resolves without changing system DNS.
 export THINGATLAS_IDENTITY_PORT="${THINGATLAS_IDENTITY_PORT:-9443}"

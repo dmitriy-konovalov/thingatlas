@@ -186,3 +186,14 @@ func deliverCommercial(t *testing.T, router http.Handler, credential, body strin
 	require.Equal(t, status, w.Code, w.Body.String())
 	return w
 }
+
+// ownedStatusBody changes the ownedCollections status of a valid v1 delivery.
+func ownedStatusBody(body, status string) string {
+	return strings.Replace(body, `"status": "enabled",
+			"features": [],
+			"requiredRestrictions": {},
+			"collectionSlots"`, `"status": "`+status+`",
+			"features": [],
+			"requiredRestrictions": {},
+			"collectionSlots"`, 1)
+}

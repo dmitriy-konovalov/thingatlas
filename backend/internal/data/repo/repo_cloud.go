@@ -369,3 +369,20 @@ func (r *GroupRepository) HostedMemberCanUseCollection(ctx context.Context, user
 	}
 	return r.IsMember(ctx, groupID, userID)
 }
+
+// HostedOwnerOrUsable reports whether an actor may use an owner-exempt hosted
+// operation: the owner always keeps collection management and export, while a
+// member needs current ordinary access. It is the shared rule for the
+// owner-or-active middleware and background work started by a member.
+// Self-hosted collections never reach this check.
+func (r *GroupRepository) HostedOwnerOrUsable(ctx context.Context, userID, groupID uuid.UUID) (bool, error) {
+	owner, err := r.IsOwnerOf(ctx, userID, groupID)
+	if err != nil || owner {
+		return owner, err
+	}
+	hosted, err := r.db.Group.Query().Where(group.ID(groupID), group.HostedEQ(true)).Exist(ctx)
+	if err != nil || !hosted {
+		return false, err
+	}
+	return r.HostedMemberCanUseCollection(ctx, userID, groupID)
+}

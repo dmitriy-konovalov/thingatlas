@@ -19,6 +19,11 @@ revision and stores the full record atomically. The acknowledgement reports the
 recorded revision and per-scope outcome for a new delivery, an exact replay or a
 stale request, and rejects a same-revision difference.
 
+An unsupported mandatory restriction, limit or status closes only that scope and
+makes the acknowledgement partial. An unknown optional feature grants nothing
+and is not recorded as a grant; recognized feature names are the v1 personal
+capabilities this core can actually use.
+
 A signed-in hosted owner creates collections through `POST /api/v1/groups`.
 The repository locks the owner row, rechecks a fresh enabled `ownedCollections`
 scope and the occupied collection places, then inserts the collection, owner
@@ -36,6 +41,16 @@ membership; a personal capability cannot increase their collection privileges.
 Collection places and aggregate usage limits apply per owner and are checked
 atomically. Independent technical ceilings still protect the shared instance.
 Expiry, pause and downgrade do not start collection closure or delete data.
+
+The same decision is rechecked after a protected operation starts, not only when
+its request is admitted. An attachment transfer rechecks the actor's membership
+and the collection at least once per second while it streams and stops on loss
+of ordinary access. An open event stream rechecks on every delivered frame and
+closes itself. A queued export that a member started rechecks the session and
+ordinary access before it publishes its artifact. The owner's basic export is
+the exception: while the lifecycle permits it, it needs the owner's session and
+the open export window but not ordinary access. Ending commercial rights never
+signs the user out.
 
 Local enforcement keeps the commercial service out of ordinary requests. A
 bounded lease (at most 60 minutes and no later than a known cutoff) replaces the

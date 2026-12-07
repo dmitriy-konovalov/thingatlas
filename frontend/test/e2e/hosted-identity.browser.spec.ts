@@ -15,6 +15,9 @@ const user = process.env.THINGATLAS_IDENTITY_USER ?? "identity@example.test";
 const password = required("THINGATLAS_IDENTITY_PASSWORD");
 const adminPassword = required("THINGATLAS_KEYCLOAK_ADMIN_PASSWORD");
 const leaseSeconds = Number.parseInt(process.env.THINGATLAS_SESSION_LEASE ?? "45s", 10);
+const instanceID = required("THINGATLAS_INSTANCE_ID");
+const commercialToken = required("THINGATLAS_COMMERCIAL_TOKEN");
+const issuer = required("THINGATLAS_ISSUER");
 
 const CONTRACT_LIMIT_MS = 300_000;
 
@@ -170,6 +173,85 @@ test("block denies sign-in until unblock and never revives an old session", asyn
   await browserA.close();
   await browserB.close();
 });
+
+test("a commercial pause is explained in an already open tab without a reload", async ({ browser }) => {
+  const context = await newContext(browser);
+  await loginCore(context);
+
+  const revision = Date.now();
+  await deliverSnapshot("enabled", revision);
+  const created = await context.request.post(`${base}/api/v1/groups`, {
+    data: { name: `Browser household ${revision}` },
+  });
+  expect(created.status(), await created.text()).toBe(201);
+
+  const page = await context.newPage();
+  await page.goto(`${base}/home`);
+  const content = page.getByText("Quick Statistics", { exact: true });
+  await expect(content).toBeVisible({ timeout: 20_000 });
+
+  // Pause the owner's commercial scope through the service route. The open
+  // tab's status poll must explain the denial and unmount unavailable content
+  // without a reload or a new sign-in.
+  await deliverSnapshot("disabled", revision + 1);
+  const banner = page.getByRole("status").filter({ hasText: /inactive/i });
+  await expect(banner).toBeVisible({ timeout: 25_000 });
+  await expect(content).toBeHidden({ timeout: 5_000 });
+  expect(statusOf(await coreSelf(context)), "the hosted session stays active while commercial access is closed").toBe(
+    200
+  );
+
+  // A fresh revision reopens ordinary access in the same open tab.
+  await deliverSnapshot("enabled", revision + 2);
+  await expect(banner).toBeHidden({ timeout: 25_000 });
+  await expect(content).toBeVisible({ timeout: 5_000 });
+
+  // After a short-lived revision expires with no further delivery, the open
+  // tab must explain the denial again on its own.
+  await deliverSnapshot("enabled", revision + 3, 15_000);
+  await expect(content).toBeVisible({ timeout: 5_000 });
+  await expect(banner).toBeVisible({ timeout: 35_000 });
+  await expect(content).toBeHidden({ timeout: 5_000 });
+  await deliverSnapshot("enabled", revision + 4);
+  await expect(banner).toBeHidden({ timeout: 25_000 });
+
+  await context.close();
+});
+
+async function deliverSnapshot(
+  status: "enabled" | "disabled",
+  revision: number,
+  expiresInMs = 10 * 60_000
+): Promise<void> {
+  const timestamp = (date: Date) => date.toISOString().replace(/\.\d{3}Z$/, "Z");
+  const response = await admin.put(`${base}/api/service/v1/commercial-snapshots`, {
+    headers: {
+      authorization: `Bearer ${commercialToken}`,
+      "content-type": "application/json",
+    },
+    data: {
+      version: 1,
+      instanceId: instanceID,
+      customerKey: { iss: issuer, sub: userID },
+      revision,
+      issuedAt: timestamp(new Date(Date.now() - 60_000)),
+      expiresAt: timestamp(new Date(Date.now() + expiresInMs)),
+      ownedCollections: {
+        status,
+        features: [],
+        requiredRestrictions: {},
+        collectionSlots: 5,
+        limits: { items: 5000, attachmentBytes: 3221225472 },
+      },
+      personalCapabilities: {
+        status: "enabled",
+        features: ["mcp"],
+        requiredRestrictions: {},
+      },
+    },
+  });
+  expect(response.ok(), await response.text()).toBeTruthy();
+}
 
 async function newContext(browser: import("@playwright/test").Browser): Promise<BrowserContext> {
   return browser.newContext({ ignoreHTTPSErrors: true, baseURL: base });
