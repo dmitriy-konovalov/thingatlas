@@ -91,6 +91,8 @@ second client implements only the session and logout behavior of the cabinet;
 it is not the cabinet, does not call the commercial service, and does not
 implement addressed invitations or the commercial snapshot (#36).
 
-The core runs the standard hosted session protection routes. The stand does
-not use, require or emulate a commercial snapshot; the imported identity is
-test-only.
+The core runs the standard hosted session protection routes. Current cloud-mode
+validation also requires `cloud.instance_id` and a distinct
+`cloud.commercial_token`; the stand supplies test-only values so the core can
+start. It never calls the commercial snapshot route, and no scenario depends on
+commercial rights. The imported identity is test-only.
