@@ -7,7 +7,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -34,7 +33,7 @@ func TestPostgresCommercialUsageConcurrency(t *testing.T) {
 		testCloudIssuerForRepo, uuid.NewString(),
 	)
 	require.NoError(t, err)
-	recordPostgresUsageSnapshot(t, repos, owner, 1, 5, 10, 2)
+	recordUsageSnapshot(t, repos, owner, 1, 5, 10, 2)
 
 	first, err := repos.Groups.CreateHostedCollection(ctx, owner.ID, "First")
 	require.NoError(t, err)
@@ -125,27 +124,4 @@ func TestPostgresCommercialUsageConcurrency(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, uploadOK.Load()*uploadSize, stored.AttachmentBytes)
 	assert.LessOrEqual(t, stored.AttachmentBytes, int64(attachmentLimit))
-}
-
-func recordPostgresUsageSnapshot(t *testing.T, repos *AllRepos, owner UserOut, revision, items, attachmentBytes, slots int64) {
-	t.Helper()
-	require.NotNil(t, owner.OidcSubject)
-	now := time.Now().UTC().Truncate(time.Second)
-	_, _, err := repos.Commercial.RecordCommercialSnapshot(context.Background(), CommercialSnapshot{
-		InstanceID:           "c303d421-421b-4c4a-964a-586ffb0ddb9a",
-		Issuer:               testCloudIssuerForRepo,
-		Subject:              *owner.OidcSubject,
-		Version:              1,
-		Revision:             revision,
-		IssuedAt:             now.Add(-time.Minute),
-		ExpiresAt:            now.Add(time.Hour),
-		ReceivedAt:           now,
-		OwnedStatus:          CommercialEnabled,
-		PersonalStatus:       CommercialEnabled,
-		CollectionSlots:      slots,
-		ItemsLimit:           items,
-		AttachmentBytesLimit: attachmentBytes,
-		CanonicalContent:     uuid.NewString(),
-	})
-	require.NoError(t, err)
 }

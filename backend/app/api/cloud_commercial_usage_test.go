@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/usergroup"
 )
 
 func commercialUsageRequest(
@@ -52,6 +53,18 @@ func createUsageEntityHTTP(t *testing.T, router http.Handler, token string, coll
 
 func uploadUsageAttachment(t *testing.T, router http.Handler, token string, collection, item uuid.UUID, name, content string, status int) *httptest.ResponseRecorder {
 	t.Helper()
+	return uploadUsageAttachmentTyped(t, router, token, collection, item, name, content, "", status)
+}
+
+func uploadUsageAttachmentTyped(
+	t *testing.T,
+	router http.Handler,
+	token string,
+	collection, item uuid.UUID,
+	name, content, attachmentType string,
+	status int,
+) *httptest.ResponseRecorder {
+	t.Helper()
 	var body bytes.Buffer
 	form := multipart.NewWriter(&body)
 	part, err := form.CreateFormFile("file", name)
@@ -59,6 +72,9 @@ func uploadUsageAttachment(t *testing.T, router http.Handler, token string, coll
 	_, err = part.Write([]byte(content))
 	require.NoError(t, err)
 	require.NoError(t, form.WriteField("name", name))
+	if attachmentType != "" {
+		require.NoError(t, form.WriteField("type", attachmentType))
+	}
 	require.NoError(t, form.Close())
 
 	r := httptest.NewRequest(http.MethodPost, "https://pilot.example.test/api/v1/entities/"+item.String()+"/attachments", &body)
@@ -101,6 +117,15 @@ func TestCloudOwnerItemLimitAppliesAcrossCollectionsAndSurvivesDowngrade(t *test
 		"/api/v1/entities/"+source.String()+"/duplicate", session.Raw, first,
 		`{"copyAttachments":false}`, http.StatusForbidden)
 
+	// A guest writes against the collection owner's allowance.
+	guest, err := a.repos.Users.CreateHostedProfile(context.Background(), "Guest",
+		uuid.NewString()+"@example.test", testCloudIssuer, uuid.NewString())
+	require.NoError(t, err)
+	_, err = a.db.UserGroup.Create().SetUserID(guest.ID).SetGroupID(first).SetRole(usergroup.RoleUser).Save(context.Background())
+	require.NoError(t, err)
+	guestToken := loginHosted(t, a, guest)
+	createUsageEntityHTTP(t, router, guestToken, first, "guest item", http.StatusForbidden)
+
 	// A downgrade keeps the data and the collection while blocking growth.
 	grantCommercialRightWithLimits(t, a, subject, 2, 2, 1, 1<<30, true)
 	commercialUsageRequest(t, router, http.MethodGet, "/api/v1/entities/"+source.String(), session.Raw, first, "", http.StatusOK)
@@ -132,7 +157,22 @@ func TestCloudOwnerAttachmentLimitAppliesAcrossCollectionsAndSurvivesDowngrade(t
 	firstItem := createUsageEntityHTTP(t, router, session.Raw, first, "first item", http.StatusCreated)
 	secondItem := createUsageEntityHTTP(t, router, session.Raw, second, "second item", http.StatusCreated)
 
-	uploadUsageAttachment(t, router, session.Raw, first, firstItem, "first.txt", "123456", http.StatusCreated)
+	// A preview row is server-derived; a client cannot label an original as one
+	// to keep it out of the commercial counter.
+	uploadUsageAttachmentTyped(t, router, session.Raw, first, firstItem, "fake-thumb.webp", "thumb", "thumbnail", http.StatusUnprocessableEntity)
+	firstState := commercialUsageRequest(t, router, http.MethodGet, "/api/v1/entities/"+firstItem.String(), session.Raw, first, "", http.StatusOK)
+	var firstItemBody struct {
+		Attachments []struct{ ID uuid.UUID }
+	}
+	require.NoError(t, json.Unmarshal(firstState.Body.Bytes(), &firstItemBody))
+	require.Empty(t, firstItemBody.Attachments)
+
+	firstUpload := uploadUsageAttachment(t, router, session.Raw, first, firstItem, "first.txt", "123456", http.StatusCreated)
+	firstAttachment := attachmentIDFromResponse(t, firstUpload)
+	commercialUsageRequest(t, router, http.MethodPut,
+		"/api/v1/entities/"+firstItem.String()+"/attachments/"+firstAttachment.String(),
+		session.Raw, first, `{"type":"thumbnail","title":"first.txt"}`, http.StatusUnprocessableEntity)
+
 	// The same content in another collection counts again, exactly reaching
 	// the combined twelve-byte allowance.
 	secondUpload := uploadUsageAttachment(t, router, session.Raw, second, secondItem, "second.txt", "123456", http.StatusCreated)

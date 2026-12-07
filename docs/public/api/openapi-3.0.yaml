@@ -231,6 +231,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/repo.EntityOut"
+        "403":
+          description: Owner usage limit reached or collection unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/validate.ErrorResponse"
   /v1/entities/export:
     get:
       security:
@@ -464,6 +470,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/repo.EntityOut"
+        "403":
+          description: Owner usage limit reached or collection unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/validate.ErrorResponse"
         "422":
           description: Unprocessable Entity
           content:
@@ -585,6 +597,12 @@ paths:
             "*/*":
               schema:
                 $ref: "#/components/schemas/validate.ErrorResponse"
+        "422":
+          description: Thumbnail is reserved for derived previews
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/validate.ErrorResponse"
     delete:
       security:
         - Bearer: []
@@ -641,6 +659,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/repo.EntityOut"
+        "403":
+          description: Owner usage limit reached or collection unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/validate.ErrorResponse"
   "/v1/entities/{id}/maintenance":
     get:
       security:
@@ -1820,6 +1844,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/repo.EntityOut"
+        "403":
+          description: Owner usage limit reached or collection unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/validate.ErrorResponse"
   /v1/users/change-password:
     put:
       security:

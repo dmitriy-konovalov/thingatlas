@@ -373,6 +373,16 @@
                                 }
                             }
                         }
+                    },
+                    "403": {
+                        "description": "Owner usage limit reached or collection unavailable",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/validate.ErrorResponse"
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -764,6 +774,16 @@
                             }
                         }
                     },
+                    "403": {
+                        "description": "Owner usage limit reached or collection unavailable",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/validate.ErrorResponse"
+                                }
+                            }
+                        }
+                    },
                     "422": {
                         "description": "Unprocessable Entity",
                         "content": {
@@ -961,6 +981,16 @@
                                 }
                             }
                         }
+                    },
+                    "422": {
+                        "description": "Thumbnail is reserved for derived previews",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/validate.ErrorResponse"
+                                }
+                            }
+                        }
                     }
                 }
             },
@@ -1051,6 +1081,16 @@
                             "application/json": {
                                 "schema": {
                                     "$ref": "#/components/schemas/repo.EntityOut"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Owner usage limit reached or collection unavailable",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/validate.ErrorResponse"
                                 }
                             }
                         }
@@ -3038,6 +3078,16 @@
                             "application/json": {
                                 "schema": {
                                     "$ref": "#/components/schemas/repo.EntityOut"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Owner usage limit reached or collection unavailable",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/validate.ErrorResponse"
                                 }
                             }
                         }

@@ -1878,15 +1878,41 @@ func (r *EntityRepository) UpdateByGroup(ctx context.Context, gid uuid.UUID, dat
 		return EntityOut{}, err
 	}
 
+	// A hosted type change may turn a location into an item, so the check and
+	// the update share one transaction. Other updates keep the single-statement
+	// path.
+	db := r.db
+	var tx *ent.Tx
+	if data.EntityTypeID != uuid.Nil {
+		hosted, err := r.groupIsHosted(ctx, gid)
+		if err != nil {
+			recordSpanError(span, err)
+			return EntityOut{}, err
+		}
+		if hosted {
+			tx, err = r.db.Tx(ctx)
+			if err != nil {
+				recordSpanError(span, err)
+				return EntityOut{}, err
+			}
+			defer func() { _ = tx.Rollback() }()
+			db = tx.Client()
+			if err := ensureItemTypeChangeGrowth(ctx, tx, gid, data.ID, data.EntityTypeID); err != nil {
+				recordSpanError(span, err)
+				return EntityOut{}, err
+			}
+		}
+	}
+
 	// parentID may come back rewritten; see repo_entity_location.go.
-	parentID, locationOverride, err := resolveLocationOverride(ctx, r.db.Entity, gid, data.ID, data.ParentID, data.LocationID)
+	parentID, locationOverride, err := resolveLocationOverride(ctx, db.Entity, gid, data.ID, data.ParentID, data.LocationID)
 	if err != nil {
 		recordSpanError(span, err)
 		return EntityOut{}, err
 	}
 	span.SetAttributes(attribute.Bool("entity.location_override.set", locationOverride != uuid.Nil))
 
-	q := r.db.Entity.Update().Where(entity.ID(data.ID), entity.HasGroupWith(group.ID(gid))).
+	q := db.Entity.Update().Where(entity.ID(data.ID), entity.HasGroupWith(group.ID(gid))).
 		SetName(data.Name).
 		SetDescription(data.Description).
 		SetSerialNumber(data.SerialNumber).
@@ -1930,7 +1956,7 @@ func (r *EntityRepository) UpdateByGroup(ctx context.Context, gid uuid.UUID, dat
 	}
 
 	tagsCtx, tagsSpan := entityTracer().Start(ctx, "repo.EntityRepository.UpdateByGroup.tags")
-	currentTags, err := r.db.Entity.Query().
+	currentTags, err := db.Entity.Query().
 		Where(entity.ID(data.ID), entity.HasGroupWith(group.ID(gid))).
 		QueryTag().All(tagsCtx)
 	if err != nil {
@@ -1989,7 +2015,7 @@ func (r *EntityRepository) UpdateByGroup(ctx context.Context, gid uuid.UUID, dat
 	// hierarchy on every save before #1591.
 	if data.SyncChildEntityLocations {
 		syncCtx, syncSpan := entityTracer().Start(ctx, "repo.EntityRepository.UpdateByGroup.syncChildLocations")
-		cleared, err := clearChildLocationOverrides(syncCtx, r.db.Entity, gid, data.ID)
+		cleared, err := clearChildLocationOverrides(syncCtx, db.Entity, gid, data.ID)
 		if err != nil {
 			recordSpanError(syncSpan, err)
 			syncSpan.End()
@@ -2002,7 +2028,7 @@ func (r *EntityRepository) UpdateByGroup(ctx context.Context, gid uuid.UUID, dat
 
 	fieldsCtx, fieldsSpan := entityTracer().Start(ctx, "repo.EntityRepository.UpdateByGroup.fields",
 		trace.WithAttributes(attribute.Int("fields.input.count", len(data.Fields))))
-	fields, err := r.db.EntityField.Query().
+	fields, err := db.EntityField.Query().
 		Where(entityfield.HasEntityWith(entity.ID(data.ID), entity.HasGroupWith(group.ID(gid)))).
 		All(fieldsCtx)
 	if err != nil {
@@ -2020,7 +2046,7 @@ func (r *EntityRepository) UpdateByGroup(ctx context.Context, gid uuid.UUID, dat
 	// Update Existing Fields
 	for _, f := range data.Fields {
 		if f.ID == uuid.Nil {
-			_, err = r.db.EntityField.Create().
+			_, err = db.EntityField.Create().
 				SetEntityID(data.ID).
 				SetType(entityfield.Type(f.Type)).
 				SetName(f.Name).
@@ -2037,7 +2063,7 @@ func (r *EntityRepository) UpdateByGroup(ctx context.Context, gid uuid.UUID, dat
 			createdFields++
 		}
 
-		opt := r.db.EntityField.Update().
+		opt := db.EntityField.Update().
 			Where(
 				entityfield.ID(f.ID),
 				entityfield.HasEntityWith(entity.ID(data.ID), entity.HasGroupWith(group.ID(gid))),
@@ -2063,7 +2089,7 @@ func (r *EntityRepository) UpdateByGroup(ctx context.Context, gid uuid.UUID, dat
 
 	deletedFields := 0
 	if fieldIds.Len() > 0 {
-		deletedFields, err = r.db.EntityField.Delete().
+		deletedFields, err = db.EntityField.Delete().
 			Where(
 				entityfield.IDIn(fieldIds.Slice()...),
 				entityfield.HasEntityWith(entity.ID(data.ID), entity.HasGroupWith(group.ID(gid))),
@@ -2081,6 +2107,13 @@ func (r *EntityRepository) UpdateByGroup(ctx context.Context, gid uuid.UUID, dat
 		attribute.Int("fields.deleted.count", deletedFields),
 	)
 	fieldsSpan.End()
+
+	if tx != nil {
+		if err := tx.Commit(); err != nil {
+			recordSpanError(span, err)
+			return EntityOut{}, err
+		}
+	}
 
 	r.publishMutationEvent(gid)
 	// Fetch the returned record scoped to the caller's group. The update above is
@@ -2213,6 +2246,13 @@ func (r *EntityRepository) Patch(ctx context.Context, gid, id uuid.UUID, data En
 			}
 		}
 	}()
+
+	if data.EntityTypeID != uuid.Nil {
+		if err := ensureItemTypeChangeGrowth(ctx, tx, gid, id, data.EntityTypeID); err != nil {
+			recordSpanError(span, err)
+			return err
+		}
+	}
 
 	q := tx.Entity.Update().
 		Where(

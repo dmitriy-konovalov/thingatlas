@@ -9,6 +9,7 @@ import (
 	"image/color"
 	"image/png"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -35,15 +36,15 @@ func hostedUsageOwner(t *testing.T, items, attachmentBytes, slots int64) UserOut
 		testCloudIssuerForRepo, uuid.NewString(),
 	)
 	require.NoError(t, err)
-	recordUsageSnapshot(t, owner, 1, items, attachmentBytes, slots)
+	recordUsageSnapshot(t, tRepos, owner, 1, items, attachmentBytes, slots)
 	return owner
 }
 
-func recordUsageSnapshot(t *testing.T, owner UserOut, revision, items, attachmentBytes, slots int64) {
+func recordUsageSnapshot(t *testing.T, repos *AllRepos, owner UserOut, revision, items, attachmentBytes, slots int64) {
 	t.Helper()
 	require.NotNil(t, owner.OidcSubject)
 	now := time.Now().UTC().Truncate(time.Second)
-	_, _, err := tRepos.Commercial.RecordCommercialSnapshot(context.Background(), CommercialSnapshot{
+	_, _, err := repos.Commercial.RecordCommercialSnapshot(context.Background(), CommercialSnapshot{
 		InstanceID:           "c303d421-421b-4c4a-964a-586ffb0ddb9a",
 		Issuer:               testCloudIssuerForRepo,
 		Subject:              *owner.OidcSubject,
@@ -151,6 +152,82 @@ func TestCommercialItemLimitCoversDuplicateAndTemplateCreation(t *testing.T) {
 	require.ErrorIs(t, err, ErrCommercialLimitExceeded)
 }
 
+func TestCommercialItemLimitBlocksLocationToItemConversion(t *testing.T) {
+	ctx := context.Background()
+	owner := hostedUsageOwner(t, 1, 1<<30, 1)
+	collection := hostedUsageGroup(t, owner, "Conversions")
+	item, err := createUsageItem(t, collection.ID, "existing item")
+	require.NoError(t, err)
+	shelf, err := tRepos.Entities.CreateContainer(ctx, collection.ID, EntityCreate{Name: "Shelf"})
+	require.NoError(t, err)
+	drawer, err := tRepos.Entities.CreateContainer(ctx, collection.ID, EntityCreate{Name: "Drawer"})
+	require.NoError(t, err)
+	itemType := hostedItemType(t, collection.ID)
+
+	_, err = tRepos.Entities.UpdateByGroup(ctx, collection.ID, EntityUpdate{
+		ID: shelf.ID, Name: "Converted shelf", EntityTypeID: itemType,
+	})
+	require.ErrorIs(t, err, ErrCommercialLimitExceeded)
+
+	require.ErrorIs(t, tRepos.Entities.Patch(ctx, collection.ID, drawer.ID, EntityPatch{
+		ID: drawer.ID, EntityTypeID: itemType,
+	}), ErrCommercialLimitExceeded)
+
+	// Deleting the one saved item frees a place for the conversion.
+	require.NoError(t, tRepos.Entities.Delete(ctx, item.ID))
+	_, err = tRepos.Entities.UpdateByGroup(ctx, collection.ID, EntityUpdate{
+		ID: shelf.ID, Name: "Converted shelf", EntityTypeID: itemType,
+	})
+	require.NoError(t, err)
+}
+
+func TestCommercialLimitsIsolateOwnersAndRepeatDelete(t *testing.T) {
+	ctx := context.Background()
+	full := hostedUsageOwner(t, 1, 6, 1)
+	other := hostedUsageOwner(t, 2, 6, 1)
+	fullCollection := hostedUsageGroup(t, full, "Full")
+	otherCollection := hostedUsageGroup(t, other, "Other")
+	fullItem, err := createUsageItem(t, fullCollection.ID, "full item")
+	require.NoError(t, err)
+	_, err = createUsageItem(t, otherCollection.ID, "other item")
+	require.NoError(t, err)
+
+	_, err = createUsageItem(t, fullCollection.ID, "blocked")
+	require.ErrorIs(t, err, ErrCommercialLimitExceeded)
+	_, err = createUsageItem(t, otherCollection.ID, "independent")
+	require.NoError(t, err, "another owner keeps an independent allowance")
+
+	require.NoError(t, uploadText(t, tRepos.Attachments, fullItem.ID, "only.txt", "123456"))
+	require.ErrorIs(t, uploadText(t, tRepos.Attachments, fullItem.ID, "overflow.txt", "x"), ErrCommercialLimitExceeded)
+	row := attachmentByTitle(t, fullItem.ID, "only.txt")
+	require.NoError(t, tRepos.Attachments.Delete(ctx, fullCollection.ID, row.ID))
+	require.Error(t, tRepos.Attachments.Delete(ctx, fullCollection.ID, row.ID), "a repeated delete cannot release usage twice")
+	require.NoError(t, uploadText(t, tRepos.Attachments, fullItem.ID, "fresh.txt", "654321"))
+}
+
+func TestCommercialAttachmentLimitNormalizesLegacyPathSpellings(t *testing.T) {
+	ctx := context.Background()
+	owner := hostedUsageOwner(t, 100, 13, 1)
+	collection := hostedUsageGroup(t, owner, "Legacy paths")
+	item, err := createUsageItem(t, collection.ID, "item")
+	require.NoError(t, err)
+	require.NoError(t, uploadText(t, tRepos.Attachments, item.ID, "first.txt", "123456"))
+
+	original := attachmentByTitle(t, item.ID, "first.txt")
+	_, err = tClient.Attachment.Create().
+		SetEntityID(item.ID).
+		SetType(original.Type).
+		SetTitle("legacy copy").
+		SetPath(strings.ReplaceAll(original.Path, "/", "\\")).
+		SetMimeType(original.MimeType).
+		SetSizeBytes(original.SizeBytes).
+		Save(ctx)
+	require.NoError(t, err)
+
+	// Both spellings are one blob, so the seven-byte upload fits exactly.
+	require.NoError(t, uploadText(t, tRepos.Attachments, item.ID, "second.txt", "1234567"))
+}
+
 func TestCommercialAttachmentLimitCountsEachCollectionOnce(t *testing.T) {
 	ctx := context.Background()
 	owner := hostedUsageOwner(t, 100, 12, 2)
@@ -216,7 +293,7 @@ func TestCommercialDowngradeRetainsDataAndBlocksGrowth(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, uploadText(t, tRepos.Attachments, third.ID, "kept.txt", "12345678"))
 
-	recordUsageSnapshot(t, owner, 2, 2, 5, 2)
+	recordUsageSnapshot(t, tRepos, owner, 2, 2, 5, 2)
 
 	// Existing data and the collection are retained; reads work.
 	groups, err := tRepos.Groups.GetAllGroups(ctx, owner.ID)

@@ -39,17 +39,6 @@ func recordCtrlSpanError(span trace.Span, err error) {
 	span.SetStatus(codes.Error, err.Error())
 }
 
-// mapGrowthError turns an exhausted owner commercial allowance, or a closed
-// hosted collection, into a forbidden response. Other errors pass through.
-func mapGrowthError(err error) error {
-	switch {
-	case errors.Is(err, repo.ErrCommercialLimitExceeded), errors.Is(err, repo.ErrCollectionUnavailable):
-		return validate.NewRequestError(err, http.StatusForbidden)
-	default:
-		return err
-	}
-}
-
 func startEntityCtrlSpan(ctx context.Context, name string, attrs ...attribute.KeyValue) (context.Context, trace.Span) {
 	return entityCtrlTracer().Start(ctx, name, trace.WithAttributes(attrs...))
 }
@@ -227,6 +216,7 @@ func (ctrl *V1Controller) HandleEntityFullPath() errchain.HandlerFunc {
 //	@Produce	json
 //	@Param		payload	body		repo.EntityCreate	true	"Entity Data"
 //	@Success	201		{object}	repo.EntityOut
+//	@Failure	403		{object}	validate.ErrorResponse	"Owner usage limit reached or collection unavailable"
 //	@Router		/v1/entities [POST]
 //	@Security	Bearer
 func (ctrl *V1Controller) HandleEntitiesCreate() errchain.HandlerFunc {
@@ -396,6 +386,7 @@ func (ctrl *V1Controller) HandleEntityPatch() errchain.HandlerFunc {
 //	@Param		id		path		string					true	"Entity ID"
 //	@Param		payload	body		repo.DuplicateOptions	true	"Duplicate Options"
 //	@Success	201		{object}	repo.EntityOut
+//	@Failure	403		{object}	validate.ErrorResponse	"Owner usage limit reached or collection unavailable"
 //	@Router		/v1/entities/{id}/duplicate [POST]
 //	@Security	Bearer
 func (ctrl *V1Controller) HandleEntityDuplicate() errchain.HandlerFunc {

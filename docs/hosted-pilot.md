@@ -253,10 +253,11 @@ per distinct blob in one collection, and the same blob stored in another
 collection counts again. Derived previews count only against the collection's
 technical [attachment ceiling](adr/0005-per-collection-attachment-ceiling.md).
 
-Creating, copying or instantiating a template item and uploading a new original
-reserve growth against the owner's current snapshot in the same transaction as
-the write. The owner row serializes concurrent growth in different collections,
-including requests from invited members. A downgrade keeps existing collections
+Creating, copying or instantiating a template item, converting a location into
+an item, and uploading a new original reserve growth against the owner's
+current snapshot in the same transaction as the write. The owner row serializes
+concurrent growth in different collections, including requests from invited
+members. A downgrade keeps existing collections
 and data on the new terms: a write that would raise usage above a reduced
 limit returns `403 Forbidden`, while reads, exports, deletes and writes that
 reuse an already-counted blob continue. Self-hosted collections never consult

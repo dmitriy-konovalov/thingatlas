@@ -123,6 +123,7 @@ type EntityTemplateCreateItemRequest struct {
 //	@Param		id		path		string							true	"Template ID"
 //	@Param		payload	body		EntityTemplateCreateItemRequest	true	"Entity Data"
 //	@Success	201		{object}	repo.EntityOut
+//	@Failure	403		{object}	validate.ErrorResponse	"Owner usage limit reached or collection unavailable"
 //	@Router		/v1/templates/{id}/create-item [POST]
 //	@Security	Bearer
 func (ctrl *V1Controller) HandleEntityTemplatesCreateItem() errchain.HandlerFunc {

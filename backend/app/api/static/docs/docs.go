@@ -351,6 +351,12 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/repo.EntityOut"
                         }
+                    },
+                    "403": {
+                        "description": "Owner usage limit reached or collection unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/validate.ErrorResponse"
+                        }
                     }
                 }
             }
@@ -707,6 +713,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/repo.EntityOut"
                         }
                     },
+                    "403": {
+                        "description": "Owner usage limit reached or collection unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/validate.ErrorResponse"
+                        }
+                    },
                     "422": {
                         "description": "Unprocessable Entity",
                         "schema": {
@@ -866,6 +878,12 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/validate.ErrorResponse"
                         }
+                    },
+                    "422": {
+                        "description": "Thumbnail is reserved for derived previews",
+                        "schema": {
+                            "$ref": "#/definitions/validate.ErrorResponse"
+                        }
                     }
                 }
             },
@@ -945,6 +963,12 @@ const docTemplate = `{
                         "description": "Created",
                         "schema": {
                             "$ref": "#/definitions/repo.EntityOut"
+                        }
+                    },
+                    "403": {
+                        "description": "Owner usage limit reached or collection unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/validate.ErrorResponse"
                         }
                     }
                 }
@@ -2762,6 +2786,12 @@ const docTemplate = `{
                         "description": "Created",
                         "schema": {
                             "$ref": "#/definitions/repo.EntityOut"
+                        }
+                    },
+                    "403": {
+                        "description": "Owner usage limit reached or collection unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/validate.ErrorResponse"
                         }
                     }
                 }
