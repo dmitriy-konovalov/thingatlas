@@ -607,21 +607,20 @@ func (svc *UserService) LoginHostedIdentity(ctx context.Context, issuer, subject
 		name = usr.Name
 	}
 	if !strings.EqualFold(usr.Email, email) || name != usr.Name {
-		if updateErr := svc.repos.Users.Update(ctx, usr.ID, repo.UserUpdate{Name: name, Email: email}); updateErr != nil {
+		updateErr := svc.repos.Users.Update(ctx, usr.ID, repo.UserUpdate{Name: name, Email: email})
+		if updateErr != nil {
 			if ent.IsConstraintError(updateErr) {
-				span.SetAttributes(attribute.String("hosted.email_update", "conflict_kept_previous"))
-			} else {
-				// Email is an attribute, not the identity key. Keep the
-				// previous address and still issue the session so a transient
-				// profile-refresh failure cannot lock an already admitted
-				// identity out until the next sign-in.
-				recordServiceSpanError(span, updateErr)
-				log.Warn().Err(updateErr).Str("user.id", usr.ID.String()).Msg("failed to refresh hosted profile email; keeping the previous address")
-				span.SetAttributes(attribute.String("hosted.email_update", "failed"))
+				// Another profile already owns the newly verified address.
+				// Do not sign in with an address the local profile cannot
+				// represent, and never move either profile's email.
+				span.SetAttributes(attribute.String("hosted.email_update", "conflict"))
+				return UserAuthTokenDetail{}, ErrorInvalidLogin
 			}
-		} else {
-			span.SetAttributes(attribute.String("hosted.email_update", "updated"))
+			recordServiceSpanError(span, updateErr)
+			span.SetAttributes(attribute.String("hosted.email_update", "failed"))
+			return UserAuthTokenDetail{}, updateErr
 		}
+		span.SetAttributes(attribute.String("hosted.email_update", "updated"))
 	}
 
 	span.SetAttributes(attribute.String("user.id", usr.ID.String()))

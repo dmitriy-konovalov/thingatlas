@@ -85,6 +85,30 @@ func TestLoginHostedIdentityDoesNotLinkProfilesByEmail(t *testing.T) {
 	assert.Equal(t, first.ID, unchanged.ID)
 }
 
+func TestLoginHostedIdentityRejectsEmailChangeConflict(t *testing.T) {
+	ctx := context.Background()
+	issuer := "https://identity.example.test"
+	firstSubject := "hosted-email-first-" + uuid.NewString()
+	secondSubject := "hosted-email-second-" + uuid.NewString()
+	firstEmail := "first-" + uuid.NewString() + "@example.test"
+	secondEmail := "second-" + uuid.NewString() + "@example.test"
+
+	_, err := tSvc.User.LoginHostedIdentity(ctx, issuer, firstSubject, firstEmail, "First Hosted User")
+	require.NoError(t, err)
+	_, err = tSvc.User.LoginHostedIdentity(ctx, issuer, secondSubject, secondEmail, "Second Hosted User")
+	require.NoError(t, err)
+
+	_, err = tSvc.User.LoginHostedIdentity(ctx, issuer, secondSubject, firstEmail, "Second Hosted User")
+	require.ErrorIs(t, err, ErrorInvalidLogin, "a conflicting verified email must not start a session")
+
+	first, err := tRepos.Users.GetOneOIDC(ctx, issuer, firstSubject)
+	require.NoError(t, err)
+	assert.Equal(t, firstEmail, first.Email, "the first profile keeps its address")
+	second, err := tRepos.Users.GetOneOIDC(ctx, issuer, secondSubject)
+	require.NoError(t, err)
+	assert.Equal(t, secondEmail, second.Email, "the second profile keeps its previous address")
+}
+
 func TestLoginHostedIdentityConcurrentFirstSignInCreatesOneProfile(t *testing.T) {
 	ctx := context.Background()
 	issuer := "https://identity.example.test"
