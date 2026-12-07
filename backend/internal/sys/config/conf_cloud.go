@@ -104,6 +104,11 @@ func (c *Config) ValidateCloud() error {
 	if !c.OIDC.Enabled && !c.Options.AllowLocalLogin {
 		return errors.New("cloud mode: OIDC or local login must be enabled")
 	}
+	if c.OIDC.Enabled {
+		if err := validateCloudOIDC(c.OIDC); err != nil {
+			return err
+		}
+	}
 
 	searchDriver := strings.ToLower(strings.TrimSpace(c.Search.Driver))
 	if searchDriver != "" && searchDriver != "database" {
@@ -164,6 +169,43 @@ func (c *Config) ValidateCloudBuild(commit string) error {
 		return fmt.Errorf("cloud mode: build commit %q is not a Git commit SHA", trimmed)
 	}
 	return nil
+}
+
+// validateCloudOIDC rejects a hosted deployment that enables OIDC but cannot
+// complete an authorization code flow. Discovery and key retrieval still
+// happen at provider startup; this check only removes the most common
+// misconfiguration where the process would start with a non-working sign-in
+// button.
+func validateCloudOIDC(oidc OIDCConf) error {
+	issuer := strings.TrimSpace(oidc.IssuerURL)
+	if issuer == "" {
+		return errors.New("cloud mode: oidc.issuer_url must be set when OIDC is enabled")
+	}
+	u, err := url.Parse(issuer)
+	if err != nil || !strings.EqualFold(u.Scheme, "https") || u.Hostname() == "" || u.User != nil || u.Fragment != "" {
+		return errors.New("cloud mode: oidc.issuer_url must be an https URL without credentials or a fragment")
+	}
+	if strings.TrimSpace(oidc.ClientID) == "" {
+		return errors.New("cloud mode: oidc.client_id must be set when OIDC is enabled")
+	}
+	if strings.TrimSpace(oidc.ClientSecret) == "" {
+		return errors.New("cloud mode: oidc.client_secret must be set when OIDC is enabled")
+	}
+
+	scopes := strings.Fields(oidc.Scope)
+	if !containsString(scopes, "openid") || !containsString(scopes, "email") {
+		return errors.New("cloud mode: oidc.scope must include openid and email")
+	}
+	return nil
+}
+
+func containsString(values []string, target string) bool {
+	for _, value := range values {
+		if value == target {
+			return true
+		}
+	}
+	return false
 }
 
 func validateCloudCorrespondingSource(raw string) error {

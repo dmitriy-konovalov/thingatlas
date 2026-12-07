@@ -576,10 +576,7 @@ func (svc *UserService) LoginHostedIdentity(ctx context.Context, issuer, subject
 			name = email
 		}
 		span.SetAttributes(attribute.String("hosted.outcome", "creating_profile"))
-		usr, err = svc.repos.Users.CreateHostedProfile(ctx, repo.UserCreate{
-			Name:  name,
-			Email: email,
-		}, issuer, subject)
+		usr, err = svc.repos.Users.CreateHostedProfile(ctx, name, email, issuer, subject)
 		if err != nil {
 			// The unique (issuer, subject) index makes concurrent first
 			// sign-ins converge on the profile the winner created. A unique
@@ -614,7 +611,12 @@ func (svc *UserService) LoginHostedIdentity(ctx context.Context, issuer, subject
 			if ent.IsConstraintError(updateErr) {
 				span.SetAttributes(attribute.String("hosted.email_update", "conflict_kept_previous"))
 			} else {
+				// Email is an attribute, not the identity key. Keep the
+				// previous address and still issue the session so a transient
+				// profile-refresh failure cannot lock an already admitted
+				// identity out until the next sign-in.
 				recordServiceSpanError(span, updateErr)
+				log.Warn().Err(updateErr).Str("user.id", usr.ID.String()).Msg("failed to refresh hosted profile email; keeping the previous address")
 				span.SetAttributes(attribute.String("hosted.email_update", "failed"))
 			}
 		} else {

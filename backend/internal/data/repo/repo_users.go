@@ -290,18 +290,17 @@ func (r *UserRepository) Create(ctx context.Context, usr UserCreate) (UserOut, e
 // subject) is unique, so concurrent first sign-ins still resolve to one row.
 // A profile may have no default group until the owner creates or joins a
 // collection.
-func (r *UserRepository) CreateHostedProfile(ctx context.Context, usr UserCreate, issuer, subject string) (UserOut, error) {
+func (r *UserRepository) CreateHostedProfile(ctx context.Context, name, email, issuer, subject string) (UserOut, error) {
 	ctx, span := entityTracer().Start(ctx, "repo.UserRepository.CreateHostedProfile",
 		trace.WithAttributes(
-			attribute.Bool("user.has_password", usr.Password != nil),
 			attribute.String("oidc.issuer", issuer),
 			attribute.Int("oidc.subject.length", len(subject)),
 		))
 	defer span.End()
 
 	entUser, err := r.db.User.Create().
-		SetName(usr.Name).
-		SetEmail(normalizeEmail(usr.Email)).
+		SetName(name).
+		SetEmail(normalizeEmail(email)).
 		SetIsSuperuser(false).
 		SetOidcIssuer(issuer).
 		SetOidcSubject(subject).

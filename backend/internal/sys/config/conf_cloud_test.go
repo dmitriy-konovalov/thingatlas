@@ -125,10 +125,30 @@ func TestValidateCloudAllowsHostedOIDCLoginAlongsideOptionalLocalLogin(t *testin
 	c.OIDC.IssuerURL = "https://identity.example.test"
 	c.OIDC.ClientID = "thingatlas"
 	c.OIDC.ClientSecret = "secret"
+	c.OIDC.Scope = "openid email"
 	require.NoError(t, c.ValidateCloud())
 
 	c.Options.AllowLocalLogin = false
 	require.NoError(t, c.ValidateCloud(), "hosted identity sign-in may replace local login")
+}
+
+func TestValidateCloudRejectsIncompleteHostedOIDC(t *testing.T) {
+	c := cloudConfigForValidation()
+	c.Options.AllowLocalLogin = false
+	c.OIDC.Enabled = true
+	c.OIDC.IssuerURL = "http://identity.example.test"
+	c.OIDC.ClientID = "thingatlas"
+	c.OIDC.ClientSecret = "secret"
+	c.OIDC.Scope = "openid email"
+	require.ErrorContains(t, c.ValidateCloud(), "https URL")
+
+	c.OIDC.IssuerURL = "https://identity.example.test"
+	c.OIDC.Scope = "openid"
+	require.ErrorContains(t, c.ValidateCloud(), "openid and email")
+
+	c.OIDC.Scope = "openid email"
+	c.OIDC.ClientSecret = ""
+	require.ErrorContains(t, c.ValidateCloud(), "client_secret")
 }
 
 func TestValidateCloudRequiresAtLeastOneLoginMethod(t *testing.T) {

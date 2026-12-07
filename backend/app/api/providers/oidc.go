@@ -21,31 +21,28 @@ import (
 )
 
 type OIDCProvider struct {
-	service      *services.UserService
-	config       *config.OIDCConf
-	options      *config.Options
-	cookieSecure bool
-	hosted       bool
-	provider     *oidc.Provider
-	verifier     *oidc.IDTokenVerifier
-	endpoint     oauth2.Endpoint
+	service        *services.UserService
+	config         *config.OIDCConf
+	options        *config.Options
+	cookieSecure   bool
+	hostedIdentity bool
+	provider       *oidc.Provider
+	verifier       *oidc.IDTokenVerifier
+	endpoint       oauth2.Endpoint
 }
 
 const hostedRegistrationRole = "registration_complete"
 
 type OIDCClaims struct {
-	Email           string
-	Groups          []string
-	Name            string
-	Subject         string
-	Issuer          string
-	EmailVerified   *bool
-	RealmRoles      []string
-	AuthorizedParty string
-	SessionID       string
+	Email         string
+	Groups        []string
+	Name          string
+	Subject       string
+	Issuer        string
+	EmailVerified *bool
 }
 
-func NewOIDCProvider(service *services.UserService, config *config.OIDCConf, options *config.Options, cookieSecure bool, hosted bool) (*OIDCProvider, error) {
+func NewOIDCProvider(service *services.UserService, config *config.OIDCConf, options *config.Options, cookieSecure bool, hostedIdentity bool) (*OIDCProvider, error) {
 	if !config.Enabled {
 		return nil, fmt.Errorf("OIDC is not enabled")
 	}
@@ -109,14 +106,14 @@ func NewOIDCProvider(service *services.UserService, config *config.OIDCConf, opt
 		Msg("OIDC provider initialized successfully with discovery")
 
 	return &OIDCProvider{
-		service:      service,
-		config:       config,
-		options:      options,
-		cookieSecure: cookieSecure,
-		hosted:       hosted,
-		provider:     provider,
-		verifier:     verifier,
-		endpoint:     provider.Endpoint(),
+		service:        service,
+		config:         config,
+		options:        options,
+		cookieSecure:   cookieSecure,
+		hostedIdentity: hostedIdentity,
+		provider:       provider,
+		verifier:       verifier,
+		endpoint:       provider.Endpoint(),
 	}, nil
 }
 
@@ -181,7 +178,7 @@ func (p *OIDCProvider) AuthenticateWithBaseURL(baseURL, expectedNonce, pkceVerif
 		return services.UserAuthTokenDetail{}, err
 	}
 
-	if p.hosted {
+	if p.hostedIdentity {
 		claims, err := p.parseHostedClaims(rawClaims, idTokenStruct)
 		if err != nil {
 			log.Err(err).Msg("hosted OIDC claims rejected")
@@ -399,9 +396,6 @@ func (p *OIDCProvider) parseHostedClaims(rawClaims map[string]interface{}, token
 	name, _ := rawClaims["name"].(string)
 	claims.Email = strings.TrimSpace(email)
 	claims.Name = strings.TrimSpace(name)
-	claims.RealmRoles = roles
-	claims.AuthorizedParty = authorizedParty
-	claims.SessionID = sessionID
 	return claims, nil
 }
 
