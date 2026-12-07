@@ -3,9 +3,9 @@ import { fileURLToPath } from "node:url";
 
 export default defineConfig({
   testDir: "./e2e",
-  // The hosted-pilot scenario needs the PostgreSQL/HTTPS stand in
-  // stand/hosted-pilot. run-acceptance.sh loads its dedicated config instead.
-  testIgnore: ["**/hosted-pilot.browser.spec.ts"],
+  // The hosted offer check needs the PostgreSQL/HTTPS stand in
+  // stand/hosted-pilot. run-browser-check.sh loads its dedicated config.
+  testIgnore: ["**/hosted-offer.browser.spec.ts"],
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 1,

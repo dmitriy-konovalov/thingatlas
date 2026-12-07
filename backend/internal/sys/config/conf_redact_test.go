@@ -124,6 +124,10 @@ func Test_Config_FullMarshalRedactsAllSecrets(t *testing.T) {
 		},
 		Barcode: BarcodeAPIConf{TokenBarcodespider: "bs-secret"},
 		Otel:    OTelConfig{Headers: "Authorization=Bearer otel-secret"},
+		Cloud: CloudConfig{
+			ServiceToken:    "cloud-service-secret",
+			CommercialToken: "cloud-commercial-secret",
+		},
 	}
 
 	out, err := json.MarshalIndent(c, "", "  ")
@@ -138,6 +142,8 @@ func Test_Config_FullMarshalRedactsAllSecrets(t *testing.T) {
 		"pubsecret",
 		"bs-secret",
 		"otel-secret",
+		"cloud-service-secret",
+		"cloud-commercial-secret",
 	} {
 		assert.NotContainsf(t, string(out), secret, "expected %q to be redacted in output", secret)
 	}

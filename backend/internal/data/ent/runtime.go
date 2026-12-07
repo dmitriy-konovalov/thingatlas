@@ -9,6 +9,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/apikey"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/attachment"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/authtokens"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/commercialsnapshot"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entity"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entityfield"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entitytemplate"
@@ -131,6 +132,69 @@ func init() {
 	authtokensDescID := authtokensMixinFields0[0].Descriptor()
 	// authtokens.DefaultID holds the default value on creation for the id field.
 	authtokens.DefaultID = authtokensDescID.Default.(func() uuid.UUID)
+	commercialsnapshotMixin := schema.CommercialSnapshot{}.Mixin()
+	commercialsnapshotMixinFields0 := commercialsnapshotMixin[0].Fields()
+	_ = commercialsnapshotMixinFields0
+	commercialsnapshotFields := schema.CommercialSnapshot{}.Fields()
+	_ = commercialsnapshotFields
+	// commercialsnapshotDescCreatedAt is the schema descriptor for created_at field.
+	commercialsnapshotDescCreatedAt := commercialsnapshotMixinFields0[1].Descriptor()
+	// commercialsnapshot.DefaultCreatedAt holds the default value on creation for the created_at field.
+	commercialsnapshot.DefaultCreatedAt = commercialsnapshotDescCreatedAt.Default.(func() time.Time)
+	// commercialsnapshotDescUpdatedAt is the schema descriptor for updated_at field.
+	commercialsnapshotDescUpdatedAt := commercialsnapshotMixinFields0[2].Descriptor()
+	// commercialsnapshot.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	commercialsnapshot.DefaultUpdatedAt = commercialsnapshotDescUpdatedAt.Default.(func() time.Time)
+	// commercialsnapshot.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	commercialsnapshot.UpdateDefaultUpdatedAt = commercialsnapshotDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// commercialsnapshotDescInstanceID is the schema descriptor for instance_id field.
+	commercialsnapshotDescInstanceID := commercialsnapshotFields[0].Descriptor()
+	// commercialsnapshot.InstanceIDValidator is a validator for the "instance_id" field. It is called by the builders before save.
+	commercialsnapshot.InstanceIDValidator = commercialsnapshotDescInstanceID.Validators[0].(func(string) error)
+	// commercialsnapshotDescIssuer is the schema descriptor for issuer field.
+	commercialsnapshotDescIssuer := commercialsnapshotFields[1].Descriptor()
+	// commercialsnapshot.IssuerValidator is a validator for the "issuer" field. It is called by the builders before save.
+	commercialsnapshot.IssuerValidator = commercialsnapshotDescIssuer.Validators[0].(func(string) error)
+	// commercialsnapshotDescSubject is the schema descriptor for subject field.
+	commercialsnapshotDescSubject := commercialsnapshotFields[2].Descriptor()
+	// commercialsnapshot.SubjectValidator is a validator for the "subject" field. It is called by the builders before save.
+	commercialsnapshot.SubjectValidator = commercialsnapshotDescSubject.Validators[0].(func(string) error)
+	// commercialsnapshotDescVersion is the schema descriptor for version field.
+	commercialsnapshotDescVersion := commercialsnapshotFields[3].Descriptor()
+	// commercialsnapshot.VersionValidator is a validator for the "version" field. It is called by the builders before save.
+	commercialsnapshot.VersionValidator = commercialsnapshotDescVersion.Validators[0].(func(int64) error)
+	// commercialsnapshotDescRevision is the schema descriptor for revision field.
+	commercialsnapshotDescRevision := commercialsnapshotFields[4].Descriptor()
+	// commercialsnapshot.RevisionValidator is a validator for the "revision" field. It is called by the builders before save.
+	commercialsnapshot.RevisionValidator = commercialsnapshotDescRevision.Validators[0].(func(int64) error)
+	// commercialsnapshotDescCanonicalContent is the schema descriptor for canonical_content field.
+	commercialsnapshotDescCanonicalContent := commercialsnapshotFields[8].Descriptor()
+	// commercialsnapshot.CanonicalContentValidator is a validator for the "canonical_content" field. It is called by the builders before save.
+	commercialsnapshot.CanonicalContentValidator = commercialsnapshotDescCanonicalContent.Validators[0].(func(string) error)
+	// commercialsnapshotDescOwnedStatus is the schema descriptor for owned_status field.
+	commercialsnapshotDescOwnedStatus := commercialsnapshotFields[9].Descriptor()
+	// commercialsnapshot.OwnedStatusValidator is a validator for the "owned_status" field. It is called by the builders before save.
+	commercialsnapshot.OwnedStatusValidator = commercialsnapshotDescOwnedStatus.Validators[0].(func(string) error)
+	// commercialsnapshotDescPersonalStatus is the schema descriptor for personal_status field.
+	commercialsnapshotDescPersonalStatus := commercialsnapshotFields[10].Descriptor()
+	// commercialsnapshot.PersonalStatusValidator is a validator for the "personal_status" field. It is called by the builders before save.
+	commercialsnapshot.PersonalStatusValidator = commercialsnapshotDescPersonalStatus.Validators[0].(func(string) error)
+	// commercialsnapshotDescCollectionSlots is the schema descriptor for collection_slots field.
+	commercialsnapshotDescCollectionSlots := commercialsnapshotFields[12].Descriptor()
+	// commercialsnapshot.CollectionSlotsValidator is a validator for the "collection_slots" field. It is called by the builders before save.
+	commercialsnapshot.CollectionSlotsValidator = commercialsnapshotDescCollectionSlots.Validators[0].(func(int64) error)
+	// commercialsnapshotDescItemsLimit is the schema descriptor for items_limit field.
+	commercialsnapshotDescItemsLimit := commercialsnapshotFields[13].Descriptor()
+	// commercialsnapshot.ItemsLimitValidator is a validator for the "items_limit" field. It is called by the builders before save.
+	commercialsnapshot.ItemsLimitValidator = commercialsnapshotDescItemsLimit.Validators[0].(func(int64) error)
+	// commercialsnapshotDescAttachmentBytesLimit is the schema descriptor for attachment_bytes_limit field.
+	commercialsnapshotDescAttachmentBytesLimit := commercialsnapshotFields[14].Descriptor()
+	// commercialsnapshot.AttachmentBytesLimitValidator is a validator for the "attachment_bytes_limit" field. It is called by the builders before save.
+	commercialsnapshot.AttachmentBytesLimitValidator = commercialsnapshotDescAttachmentBytesLimit.Validators[0].(func(int64) error)
+	// commercialsnapshotDescID is the schema descriptor for id field.
+	commercialsnapshotDescID := commercialsnapshotMixinFields0[0].Descriptor()
+	// commercialsnapshot.DefaultID holds the default value on creation for the id field.
+	commercialsnapshot.DefaultID = commercialsnapshotDescID.Default.(func() uuid.UUID)
 	entityMixin := schema.Entity{}.Mixin()
 	entityMixinFields0 := entityMixin[0].Fields()
 	_ = entityMixinFields0
@@ -499,20 +563,16 @@ func init() {
 	groupDescCurrency := groupFields[1].Descriptor()
 	// group.DefaultCurrency holds the default value on creation for the currency field.
 	group.DefaultCurrency = groupDescCurrency.Default.(string)
-	// groupDescSubscriptionRevision is the schema descriptor for subscription_revision field.
-	groupDescSubscriptionRevision := groupFields[9].Descriptor()
-	// group.DefaultSubscriptionRevision holds the default value on creation for the subscription_revision field.
-	group.DefaultSubscriptionRevision = groupDescSubscriptionRevision.Default.(int64)
-	// groupDescSubscriptionActive is the schema descriptor for subscription_active field.
-	groupDescSubscriptionActive := groupFields[10].Descriptor()
-	// group.DefaultSubscriptionActive holds the default value on creation for the subscription_active field.
-	group.DefaultSubscriptionActive = groupDescSubscriptionActive.Default.(bool)
+	// groupDescHosted is the schema descriptor for hosted field.
+	groupDescHosted := groupFields[2].Descriptor()
+	// group.DefaultHosted holds the default value on creation for the hosted field.
+	group.DefaultHosted = groupDescHosted.Default.(bool)
 	// groupDescAttachmentBytes is the schema descriptor for attachment_bytes field.
-	groupDescAttachmentBytes := groupFields[11].Descriptor()
+	groupDescAttachmentBytes := groupFields[3].Descriptor()
 	// group.DefaultAttachmentBytes holds the default value on creation for the attachment_bytes field.
 	group.DefaultAttachmentBytes = groupDescAttachmentBytes.Default.(int64)
 	// groupDescClosureRevision is the schema descriptor for closure_revision field.
-	groupDescClosureRevision := groupFields[16].Descriptor()
+	groupDescClosureRevision := groupFields[8].Descriptor()
 	// group.DefaultClosureRevision holds the default value on creation for the closure_revision field.
 	group.DefaultClosureRevision = groupDescClosureRevision.Default.(int64)
 	// groupDescID is the schema descriptor for id field.

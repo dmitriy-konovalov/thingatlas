@@ -9,20 +9,20 @@ for a change. Ordinary access does not call the commercial service, and
 self-hosted ThingAtlas does not depend on this integration.
 
 This document specifies the hosted SaaS contract for implementers and
-simulators. It does not describe a route available in the current
-[hosted pilot](hosted-pilot.md#set-activity).
+simulators. The delivery route is implemented at
+`PUT /api/service/v1/commercial-snapshots`; the deployment configuration and
+ordinary access behavior are described in [the hosted service deployment](hosted-pilot.md).
 
 ## Delivery
 
 Send `PUT /api/service/v1/commercial-snapshots` over HTTPS with
 `Content-Type: application/json` and `Authorization: Bearer <instance credential>`.
 The credential authorizes commercial delivery only for the target instance.
-It cannot prepare, close or delete collections or act as a user. User, IdP,
-operator UI and legacy pilot `activity` credentials cannot deliver snapshots.
+It cannot close or delete collections or act as a user. User, IdP, operator UI
+and lifecycle service credentials cannot deliver snapshots.
 The receiver checks the credential and target instance before looking up or
-recording any snapshot. In hosted SaaS, legacy `activity` writes and
-previously stored activity cannot grant rights, including after a deployment
-rollback. There are no pilot rights to import.
+recording any snapshot. In hosted SaaS, no other stored state can grant
+commercial rights; only the latest recorded snapshot does.
 
 Each accepted new revision replaces both scopes for the
 `(instanceId, customerKey)` pair.

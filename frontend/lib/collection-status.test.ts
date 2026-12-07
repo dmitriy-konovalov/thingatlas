@@ -7,17 +7,17 @@ import {
   isCollectionBlocked,
   isCollectionClosureBlocked,
   isCollectionExportAvailable,
-  isSubscriptionActivityBlocked,
+  isCommercialStatusBlocked,
 } from "./collection-status";
 
 describe("collection closure access", () => {
-  test("an open or ended closure blocks ordinary access independently of activity", () => {
-    expect(isCollectionBlocked({ subscriptionActivity: "active", closure: { state: "open" } })).toBe(true);
-    expect(isCollectionBlocked({ subscriptionActivity: "active", closure: { state: "expired" } })).toBe(true);
-    expect(isCollectionBlocked({ subscriptionActivity: "inactive", closure: { state: "cancelled" } })).toBe(true);
-    expect(isCollectionBlocked({ subscriptionActivity: "active", closure: { state: "cancelled" } })).toBe(false);
-    expect(isCollectionBlocked({ subscriptionActivity: "active" })).toBe(false);
-    expect(isCollectionBlocked({ subscriptionActivity: "unconfirmed" })).toBe(true);
+  test("an open or ended closure blocks ordinary access independently of commercial status", () => {
+    expect(isCollectionBlocked({ commercialStatus: "active", closure: { state: "open" } })).toBe(true);
+    expect(isCollectionBlocked({ commercialStatus: "active", closure: { state: "expired" } })).toBe(true);
+    expect(isCollectionBlocked({ commercialStatus: "inactive", closure: { state: "cancelled" } })).toBe(true);
+    expect(isCollectionBlocked({ commercialStatus: "active", closure: { state: "cancelled" } })).toBe(false);
+    expect(isCollectionBlocked({ commercialStatus: "active" })).toBe(false);
+    expect(isCollectionBlocked({ commercialStatus: "unconfirmed" })).toBe(true);
     expect(isCollectionBlocked({})).toBe(false);
   });
 
@@ -30,17 +30,17 @@ describe("collection closure access", () => {
     expect(blockedClosureState("open")).toBe("open");
   });
 
-  test("subscription activity keeps its existing meaning", () => {
-    expect(isSubscriptionActivityBlocked("inactive")).toBe(true);
-    expect(isSubscriptionActivityBlocked("unconfirmed")).toBe(true);
-    expect(isSubscriptionActivityBlocked("active")).toBe(false);
-    expect(isSubscriptionActivityBlocked(undefined)).toBe(false);
+  test("commercial status blocks until it is active", () => {
+    expect(isCommercialStatusBlocked("inactive")).toBe(true);
+    expect(isCommercialStatusBlocked("unconfirmed")).toBe(true);
+    expect(isCommercialStatusBlocked("active")).toBe(false);
+    expect(isCommercialStatusBlocked(undefined)).toBe(false);
   });
 
   test("exports stay available until the closure window ends", () => {
     expect(isCollectionExportAvailable({ closure: { state: "open" } })).toBe(true);
     expect(isCollectionExportAvailable({ closure: { state: "cancelled" } })).toBe(true);
-    expect(isCollectionExportAvailable({ subscriptionActivity: "inactive" })).toBe(true);
+    expect(isCollectionExportAvailable({ commercialStatus: "inactive" })).toBe(true);
     expect(isCollectionExportAvailable({ closure: { state: "expired" } })).toBe(false);
   });
 

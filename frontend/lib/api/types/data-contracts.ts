@@ -35,6 +35,12 @@ export enum EntityPathType {
   EntityPathTypeItem = "item",
 }
 
+export enum CommercialStatus {
+  CommercialStatusUnconfirmed = "unconfirmed",
+  CommercialStatusActive = "active",
+  CommercialStatusInactive = "inactive",
+}
+
 export enum ClosureState {
   ClosureOpen = "open",
   ClosureExpired = "expired",
@@ -1093,11 +1099,11 @@ export interface ExportOut {
 
 export interface Group {
   closure?: GroupClosure;
+  commercialStatus?: "unconfirmed" | "active" | "inactive";
   createdAt: Date | string;
   currency: string;
   id: string;
   name: string;
-  subscriptionActivity?: "unconfirmed" | "active" | "inactive";
   updatedAt: Date | string;
 }
 
@@ -1445,11 +1451,6 @@ export interface GroupInvitationCreate {
    * @max 100
    */
   uses: number;
-}
-
-export interface HostedOwnerInvitationRequest {
-  /** @maxLength 64 */
-  token: string;
 }
 
 export interface LoginForm {

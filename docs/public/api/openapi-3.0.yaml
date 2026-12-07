@@ -999,6 +999,8 @@ paths:
     post:
       security:
         - Bearer: []
+      description: Self-hosted instances create autonomously. A hosted owner must have
+        a fresh commercial owned-collections scope and a free collection place.
       tags:
         - Group
       summary: Create Group
@@ -1016,6 +1018,14 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/repo.Group"
+        "403":
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties:
+                  type: string
     delete:
       security:
         - Bearer: []
@@ -1189,35 +1199,6 @@ paths:
                   type: string
         "503":
           description: Revocation unconfirmed; retry with the same operation ID
-          content:
-            application/json:
-              schema:
-                type: object
-                additionalProperties:
-                  type: string
-  /v1/groups/owner-invitations/accept:
-    post:
-      security:
-        - Bearer: []
-      tags:
-        - Group
-      summary: Confirm a hosted collection owner invitation
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/v1.HostedOwnerInvitationRequest"
-        description: Owner invitation
-        required: true
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/v1.GroupAcceptInvitationResponse"
-        "403":
-          description: Forbidden
           content:
             application/json:
               schema:
@@ -3336,6 +3317,16 @@ components:
         - ClosureOpen
         - ClosureExpired
         - ClosureCancelled
+    repo.CommercialStatus:
+      type: string
+      enum:
+        - unconfirmed
+        - active
+        - inactive
+      x-enum-varnames:
+        - CommercialStatusUnconfirmed
+        - CommercialStatusActive
+        - CommercialStatusInactive
     repo.DuplicateOptions:
       type: object
       properties:
@@ -4001,6 +3992,13 @@ components:
       properties:
         closure:
           $ref: "#/components/schemas/repo.GroupClosure"
+        commercialStatus:
+          enum:
+            - unconfirmed
+            - active
+            - inactive
+          allOf:
+            - $ref: "#/components/schemas/repo.CommercialStatus"
         createdAt:
           type: string
         currency:
@@ -4009,12 +4007,6 @@ components:
           type: string
         name:
           type: string
-        subscriptionActivity:
-          type: string
-          enum:
-            - unconfirmed
-            - active
-            - inactive
         updatedAt:
           type: string
     repo.GroupClosure:
@@ -4617,14 +4609,6 @@ components:
           type: integer
           maximum: 100
           minimum: 1
-    v1.HostedOwnerInvitationRequest:
-      type: object
-      required:
-        - token
-      properties:
-        token:
-          type: string
-          maxLength: 64
     v1.LoginForm:
       type: object
       properties:

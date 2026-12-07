@@ -216,7 +216,7 @@
           >
             <div class="min-w-0 grow">
               <div class="flex flex-wrap items-center gap-2 font-medium">
-                <CollectionStatusBadge :status="blockedActivity" :closure="blockedClosure" />
+                <CollectionStatusBadge :status="blockedStatus" :closure="blockedClosure" />
                 <span>{{ $t(blockedTitleKey) }}</span>
               </div>
               <p class="mt-1 text-muted-foreground">
@@ -336,13 +336,6 @@
     isCollectionBlocked as collectionAccessBlocked,
     isCollectionExportAvailable,
   } from "~/lib/collection-status";
-  import {
-    clearOwnerInvitationHash,
-    clearStoredOwnerInvitationToken,
-    getStoredOwnerInvitationToken,
-    readOwnerInvitationTokenFromHash,
-    storeOwnerInvitationToken,
-  } from "~/lib/owner-invitation";
 
   const { t, locale } = useI18n();
   const username = computed(() => authCtx.user?.name || "User");
@@ -360,23 +353,21 @@
 
   const { status, isCloud } = useAppStatus();
 
-  const { selectedCollection, load: loadCollections, set: setSelectedCollection, refreshStatuses } = useCollections();
+  const { selectedCollection, refreshStatuses } = useCollections();
 
-  const blockedActivity = computed(() => selectedCollection.value?.subscriptionActivity ?? null);
+  const blockedStatus = computed(() => selectedCollection.value?.commercialStatus ?? null);
   const blockedClosure = computed(() => selectedCollection.value?.closure?.state ?? null);
   const isCollectionBlocked = computed(() => collectionAccessBlocked(selectedCollection.value));
   const exportAvailable = computed(() => isCollectionExportAvailable(selectedCollection.value));
   const blockedTitleKey = computed(
     () =>
       collectionClosureTitleKey(blockedClosure.value) ??
-      (blockedActivity.value === "inactive"
-        ? "collection.status.inactive_title"
-        : "collection.status.unconfirmed_title")
+      (blockedStatus.value === "inactive" ? "collection.status.inactive_title" : "collection.status.unconfirmed_title")
   );
   const blockedBodyKey = computed(
     () =>
       collectionClosureBodyKey(blockedClosure.value) ??
-      (blockedActivity.value === "inactive" ? "collection.status.inactive_body" : "collection.status.unconfirmed_body")
+      (blockedStatus.value === "inactive" ? "collection.status.inactive_body" : "collection.status.unconfirmed_body")
   );
 
   // Only account, collection management, and export screens stay usable while
@@ -603,9 +594,6 @@
     locationStore.refreshParents();
     locationStore.refreshTree();
 
-    // Owner invitations arrive in the fragment. Consume them before the member
-    // invitation flow so an owner token is never treated as a normal invite.
-    void handleOwnerInvitationFromHash();
     startStatusPolling();
 
     // Auto-open JoinModal when invitation token is in URL
@@ -638,62 +626,6 @@
 
   const authCtx = useAuthContext();
   const api = useUserApi();
-
-  const ownerInvitationHandling = ref(false);
-
-  async function handleOwnerInvitationFromHash() {
-    if (ownerInvitationHandling.value) return;
-
-    const rawHash = typeof window === "undefined" ? "" : window.location.hash;
-    const hashToken = readOwnerInvitationTokenFromHash(rawHash);
-    if (!hashToken && rawHash.startsWith("#owner-invitation=")) {
-      clearOwnerInvitationHash();
-      toast.error(t("collection.owner_invitation.invalid"));
-      return;
-    }
-
-    const token = hashToken || getStoredOwnerInvitationToken();
-    if (!token) return;
-
-    ownerInvitationHandling.value = true;
-    // Keep the token retryable across a 401/session expiry, but remove it from
-    // the address bar immediately so it cannot reach logs or telemetry.
-    storeOwnerInvitationToken(token);
-    clearOwnerInvitationHash();
-
-    try {
-      const { data, error, status: httpStatus } = await api.group.acceptOwnerInvitation(token);
-
-      if (error || !data) {
-        if (httpStatus === 401) {
-          // The API interceptor sends the user back to the login page. Leave the
-          // stored token so it survives re-authentication.
-          return;
-        }
-        if (httpStatus === 403 || httpStatus === 400) {
-          clearStoredOwnerInvitationToken();
-          toast.error(t("collection.owner_invitation.invalid"));
-        } else if (httpStatus === 409) {
-          toast.error(t("collection.owner_invitation.conflict"));
-        } else {
-          toast.error(t("collection.owner_invitation.failed"));
-        }
-        return;
-      }
-
-      clearStoredOwnerInvitationToken();
-      toast.success(t("collection.owner_invitation.accepted"));
-      await loadCollections();
-      setSelectedCollection(data.id);
-      await nextTick();
-      await refreshNuxtData();
-      if (route.path !== "/home") {
-        await navigateTo("/home");
-      }
-    } finally {
-      ownerInvitationHandling.value = false;
-    }
-  }
 
   const STATUS_POLL_INTERVAL_MS = 10_000;
   let statusPollTimer: ReturnType<typeof setInterval> | undefined;
@@ -735,7 +667,7 @@
   });
 
   watch(
-    () => selectedCollection.value?.subscriptionActivity,
+    () => selectedCollection.value?.commercialStatus,
     async (next, previous) => {
       if (!previous || !next || next === previous) return;
 
@@ -758,10 +690,10 @@
     () => selectedCollection.value?.closure?.state,
     async (next, previous) => {
       if (!previous || !next || next === previous || next !== "cancelled") return;
-      if (selectedCollection.value?.subscriptionActivity !== "active") return;
+      if (selectedCollection.value?.commercialStatus !== "active") return;
 
       // Cancelling a closure remounts ordinary collection content while the
-      // subscription activity itself did not change.
+      // commercial rights themselves did not change.
       await Promise.allSettled([
         tagStore.refresh(),
         locationStore.refreshChildren(),

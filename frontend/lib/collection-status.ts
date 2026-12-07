@@ -1,7 +1,7 @@
-import type { CollectionClosureState, SubscriptionActivity } from "~/lib/api/types/non-generated";
+import type { CollectionClosureState, CommercialStatus } from "~/lib/api/types/non-generated";
 
 export type CollectionStatusSource = {
-  subscriptionActivity?: SubscriptionActivity | null;
+  commercialStatus?: CommercialStatus | null;
   closure?: { state?: CollectionClosureState | null } | null;
 };
 
@@ -21,17 +21,17 @@ export const closureStatusKeys = {
 } as const satisfies Record<BlockedClosureState, { label: string; title: string; body: string }>;
 
 /**
- * A hosted collection blocks ordinary access until its first activity is
- * confirmed, and again while the subscription is inactive. Self-hosted
- * collections report no activity and are never blocked.
+ * A hosted collection blocks ordinary access until the owner has a fresh
+ * commercial scope and again while that scope is not active. Self-hosted
+ * collections report no commercial status and are never blocked.
  */
-export function isSubscriptionActivityBlocked(activity?: SubscriptionActivity | null): boolean {
-  return activity === "inactive" || activity === "unconfirmed";
+export function isCommercialStatusBlocked(status?: CommercialStatus | null): boolean {
+  return status === "inactive" || status === "unconfirmed";
 }
 
 /**
- * An operator-confirmed closure stops ordinary access independently of the
- * subscription. It stays blocking after the export window ends; only an
+ * An operator-confirmed closure stops ordinary access independently of
+ * commercial rights. It stays blocking after the export window ends; only an
  * explicit cancellation clears it.
  */
 export function blockedClosureState(closure?: CollectionClosureState | null): BlockedClosureState | null {
@@ -43,14 +43,14 @@ export function isCollectionClosureBlocked(closure?: CollectionClosureState | nu
 }
 
 export function isCollectionAccessBlocked(
-  activity?: SubscriptionActivity | null,
+  status?: CommercialStatus | null,
   closure?: CollectionClosureState | null
 ): boolean {
-  return isSubscriptionActivityBlocked(activity) || isCollectionClosureBlocked(closure);
+  return isCommercialStatusBlocked(status) || isCollectionClosureBlocked(closure);
 }
 
 export function isCollectionBlocked(collection?: CollectionStatusSource | null): boolean {
-  return isCollectionAccessBlocked(collection?.subscriptionActivity, collection?.closure?.state);
+  return isCollectionAccessBlocked(collection?.commercialStatus, collection?.closure?.state);
 }
 
 /**

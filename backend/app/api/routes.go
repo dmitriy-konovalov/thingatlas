@@ -178,7 +178,7 @@ func (a *app) mountRoutes(r *chi.Mux, chain *errchain.ErrChain, repos *repo.AllR
 		r.Get("/groups", chain.ToHandlerFunc(v1Ctrl.HandleGroupGet(), tenantMW...))
 		r.Put("/groups", chain.ToHandlerFunc(v1Ctrl.HandleGroupUpdate(), activeOwnerMW...))
 		if cloud {
-			r.Post("/groups/owner-invitations/accept", chain.ToHandlerFunc(v1Ctrl.HandleHostedOwnerInvitation(), append(accountMW, a.mwAuthRateLimit)...))
+			r.Post("/groups", chain.ToHandlerFunc(v1Ctrl.HandleGroupCreate(), accountMW...))
 		} else {
 			r.Post("/groups", chain.ToHandlerFunc(v1Ctrl.HandleGroupCreate(), userMW...))
 			r.Delete("/groups", chain.ToHandlerFunc(v1Ctrl.HandleGroupDelete(), ownerMW...))

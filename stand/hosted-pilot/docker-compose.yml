@@ -73,7 +73,9 @@ services:
     environment:
       HBOX_MODE: production
       HBOX_CLOUD_ENABLED: "true"
+      HBOX_CLOUD_INSTANCE_ID: ${HBOX_CLOUD_INSTANCE_ID}
       HBOX_CLOUD_SERVICE_TOKEN: ${HBOX_CLOUD_SERVICE_TOKEN}
+      HBOX_CLOUD_COMMERCIAL_TOKEN: ${HBOX_CLOUD_COMMERCIAL_TOKEN}
       HBOX_CLOUD_CORRESPONDING_SOURCE_URL: "https://source.example.test/thingatlas/tree/{commit}"
       HBOX_CLOUD_REVOCATION_JOURNAL_URL: "postgresql://revocation:revocation@revocation-postgres:5432/revocation?sslmode=disable"
       HBOX_CLOUD_REVOCATION_WRITER_GENERATION: ${HBOX_CLOUD_REVOCATION_WRITER_GENERATION:-1}

@@ -53,7 +53,7 @@ func TestPostgresMembershipRevocationMigration(t *testing.T) {
 	require.True(t, incarnation.Valid)
 	require.Equal(t, want.String(), incarnation.String)
 
-	require.NoError(t, goose.Down(db, "postgres"))
+	require.NoError(t, goose.DownTo(db, "postgres", beforeMembershipRevocation))
 	var columns int
 	require.NoError(t, db.QueryRowContext(ctx, `
 		SELECT count(*) FROM information_schema.columns

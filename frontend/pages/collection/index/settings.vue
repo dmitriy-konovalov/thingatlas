@@ -36,9 +36,9 @@
   const statusBodyKey = computed(() => {
     const closureBody = collectionClosureBodyKey(selectedCollection.value?.closure?.state);
     if (closureBody) return closureBody;
-    const activity = selectedCollection.value?.subscriptionActivity;
-    if (activity === "active") return "collection.status.active_body";
-    if (activity === "inactive") return "collection.status.inactive_body";
+    const status = selectedCollection.value?.commercialStatus;
+    if (status === "active") return "collection.status.active_body";
+    if (status === "inactive") return "collection.status.inactive_body";
     return "collection.status.unconfirmed_body";
   });
 
@@ -154,12 +154,12 @@
         <FormTextField v-model="name" :label="$t('global.name')" />
 
         <div
-          v-if="selectedCollection.subscriptionActivity || selectedCollection.closure"
+          v-if="selectedCollection.commercialStatus || selectedCollection.closure"
           class="flex flex-wrap items-center gap-2 text-sm"
         >
           <span class="text-muted-foreground">{{ $t("collection.status.label") }}</span>
           <CollectionStatusBadge
-            :status="selectedCollection.subscriptionActivity"
+            :status="selectedCollection.commercialStatus"
             :closure="selectedCollection.closure?.state"
           />
           <span class="text-muted-foreground">

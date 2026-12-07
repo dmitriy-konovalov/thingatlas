@@ -54,5 +54,5 @@ func TestPostgresAttachmentQuotaMigration(t *testing.T) {
 	_, err = db.ExecContext(ctx, `UPDATE attachments SET size_bytes = 123 WHERE id = $1`, aid)
 	require.NoError(t, err)
 
-	require.NoError(t, goose.Down(db, "postgres"))
+	require.NoError(t, goose.DownTo(db, "postgres", beforeAttachmentQuota))
 }

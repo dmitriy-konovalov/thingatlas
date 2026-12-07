@@ -1,195 +1,302 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
-	"github.com/go-chi/chi/v5"
-	"github.com/hay-kot/httpkit/errchain"
-	"github.com/rs/zerolog"
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
-	"github.com/sysadminsmedia/homebox/backend/internal/core/services/reporting/eventbus"
-	"github.com/sysadminsmedia/homebox/backend/internal/web/mid"
-	"github.com/sysadminsmedia/homebox/backend/pkgs/hasher"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent"
 )
 
-func TestCloudProvisioningThroughHTTP(t *testing.T) {
-	a, user := newAuthTestApp(t)
-	a.bus = eventbus.New()
-	router := chi.NewRouter()
-	a.mountRoutes(router, errchain.New(mid.Errors(zerolog.Nop())), a.repos)
+const commercialCodeInvalidSnapshot = "invalidSnapshot"
 
-	request := func(method, path, token, body string, status int) *httptest.ResponseRecorder {
-		t.Helper()
-		r := httptest.NewRequest(method, "https://pilot.example.test"+path, strings.NewReader(body))
-		r.Header.Set("Content-Type", "application/json")
-		if token != "" {
-			r.Header.Set("Authorization", "Bearer "+token)
-		}
-		w := httptest.NewRecorder()
-		router.ServeHTTP(w, r)
-		require.Equal(t, status, w.Code, "%s %s: %s", method, path, w.Body.String())
-		return w
-	}
+type commercialAck struct {
+	Version     int64  `json:"version"`
+	InstanceID  string `json:"instanceId"`
+	Revision    int64  `json:"revision"`
+	ExpiresAt   string `json:"expiresAt"`
+	Delivery    string `json:"delivery"`
+	Application string `json:"application"`
+	Scopes      struct {
+		OwnedCollections     string `json:"ownedCollections"`
+		PersonalCapabilities string `json:"personalCapabilities"`
+	} `json:"scopes"`
+}
 
-	const prepare = "/api/service/v1/collections"
-	const payload = `{"operationId":"test-household","name":"First household","ownerEmail":"owner@example.test"}`
-	request("POST", prepare, user.Raw, payload, http.StatusNotFound)
-	hasher.SetAPIKeyPepper([]byte("thingatlas_test_api_key_pepper_32bytes"))
-	keyResponse := request("POST", "/api/v1/users/self/api-keys", user.Raw, `{"name":"Self-hosted key"}`, http.StatusCreated)
-	var apiKey struct{ Token string }
-	require.NoError(t, json.Unmarshal(keyResponse.Body.Bytes(), &apiKey))
-	require.NotEmpty(t, apiKey.Token)
-	request("GET", "/api/v1/users/self", apiKey.Token, "", http.StatusOK)
+func TestCloudCommercialSnapshotDelivery(t *testing.T) {
+	a, router, session := newCloudTestApp(t)
+	profile, err := a.services.User.GetSelf(context.Background(), session.Raw)
+	require.NoError(t, err)
+	subject := hostedIdentityFor(t, a, profile.ID)
 
-	const serviceToken = "thingatlas_test_operator_secret_32bytes"
-	a.conf.Cloud.Enabled = true
-	a.conf.Cloud.ServiceToken = serviceToken
-	a.conf.Options.AllowLocalLogin = true
-	a.conf.Options.Hostname = "https://pilot.example.test"
-	router = chi.NewRouter()
-	a.mountRoutes(router, errchain.New(mid.Errors(zerolog.Nop())), a.repos)
+	now := time.Now().UTC().Truncate(time.Second)
+	valid := snapshotBody(testCloudInstanceID, subject, 1, 1, now.Add(-time.Minute), now.Add(30*time.Minute))
 
-	plain := httptest.NewRequest("POST", "http://pilot.example.test"+prepare, strings.NewReader(payload))
-	plain.Header.Set("Authorization", "Bearer "+serviceToken)
-	plain.Header.Set("X-Forwarded-Proto", "https")
+	plain := httptest.NewRequest(http.MethodPut, "http://pilot.example.test/api/service/v1/commercial-snapshots", strings.NewReader(valid))
+	plain.Header.Set("Authorization", "Bearer "+testCloudCommercialToken)
 	plainResponse := httptest.NewRecorder()
 	router.ServeHTTP(plainResponse, plain)
 	require.Equal(t, http.StatusForbidden, plainResponse.Code)
+	require.JSONEq(t, `{"code":"forbidden"}`, plainResponse.Body.String())
 
-	request("POST", prepare, "", payload, http.StatusUnauthorized)
-	request("POST", prepare, user.Raw, payload, http.StatusUnauthorized)
-	request("POST", prepare, apiKey.Token, payload, http.StatusUnauthorized)
-	request("GET", "/api/v1/users/self", apiKey.Token, "", http.StatusUnauthorized)
-	request("GET", "/api/v1/users/self", serviceToken, "", http.StatusUnauthorized)
-	request("POST", prepare, serviceToken, `{"operationId":"missing-owner"}`, http.StatusBadRequest)
-	request("POST", "/api/v1/groups", user.Raw, `{"name":"Unmanaged"}`, http.StatusMethodNotAllowed)
-	request("POST", "/api/v1/users/register", "", `{"name":"Uninvited","email":"uninvited@example.test","password":"long-password"}`, http.StatusForbidden)
-	var inviteToken string
-	deliveries := 0
-	a.deliverOwnerInvitation = func(email, token string) error {
-		require.Equal(t, "owner@example.test", email)
-		deliveries++
-		if deliveries == 1 {
-			inviteToken = token
-			return errors.New("SMTP unavailable")
-		}
-		require.Equal(t, inviteToken, token, "an interrupted delivery should resend the same invitation")
-		return nil
+	for _, credential := range []string{"", session.Raw, testCloudServiceToken} {
+		response := deliverCommercial(t, router, credential, valid, http.StatusUnauthorized)
+		require.JSONEq(t, `{"code":"invalidCredential"}`, response.Body.String())
 	}
-	request("POST", prepare, serviceToken, payload, http.StatusServiceUnavailable)
-	firstAcknowledgement := request("POST", prepare, serviceToken, payload, http.StatusOK)
-	// The operator retries without using the first response.
-	prepared := request("POST", prepare, serviceToken, payload, http.StatusOK)
-	require.Equal(t, 2, deliveries, "an acknowledged prepare retry must not resend the invitation")
-	require.JSONEq(t, firstAcknowledgement.Body.String(), prepared.Body.String())
-	var result struct {
-		CollectionID string `json:"collectionId"`
-	}
-	require.NoError(t, json.Unmarshal(prepared.Body.Bytes(), &result))
-	require.NotEmpty(t, result.CollectionID)
-	require.NotEmpty(t, inviteToken)
-	request("POST", prepare, serviceToken, strings.Replace(payload, "First household", "Other household", 1), http.StatusConflict)
 
-	const password = "a-good-password"
-	register := func(email string, status int) {
-		body, err := json.Marshal(map[string]string{
-			"name": "Owner", "email": email, "password": password, "token": inviteToken,
+	for name, test := range map[string]struct {
+		body   string
+		status int
+		code   string
+	}{
+		"malformed JSON":  {`{`, http.StatusBadRequest, commercialCodeInvalidSnapshot},
+		"missing version": {strings.Replace(valid, `"version": 1,`, "", 1), http.StatusBadRequest, commercialCodeInvalidSnapshot},
+		"future issuedAt": {
+			snapshotBody(testCloudInstanceID, subject, 1, 1, now.Add(30*time.Minute), now.Add(2*time.Hour)),
+			http.StatusBadRequest, commercialCodeInvalidSnapshot,
+		},
+		"zero-length interval": {
+			snapshotBody(testCloudInstanceID, subject, 1, 1, now, now),
+			http.StatusBadRequest, commercialCodeInvalidSnapshot,
+		},
+		"interval too long": {
+			snapshotBody(testCloudInstanceID, subject, 1, 1, now, now.Add(2*time.Hour)),
+			http.StatusBadRequest, commercialCodeInvalidSnapshot,
+		},
+		"uppercase instance": {
+			snapshotBody(strings.ToUpper(testCloudInstanceID), subject, 1, 1, now.Add(-time.Minute), now.Add(30*time.Minute)),
+			http.StatusBadRequest, commercialCodeInvalidSnapshot,
+		},
+		"issuer query": {
+			strings.Replace(valid, testCloudIssuer, testCloudIssuer+"?x=1", 1),
+			http.StatusBadRequest, commercialCodeInvalidSnapshot,
+		},
+		"duplicate feature": {
+			strings.Replace(valid, `"features": ["mcp", "example-optional-channel"]`, `"features": ["mcp", "mcp"]`, 1),
+			http.StatusBadRequest, commercialCodeInvalidSnapshot,
+		},
+		"duplicate member": {
+			strings.Replace(valid, `"revision": 1,`, `"revision": 1, "revision": 1,`, 1),
+			http.StatusBadRequest, commercialCodeInvalidSnapshot,
+		},
+		"metadata must be object": {
+			strings.Replace(valid, `"revision": 1,`, `"revision": 1, "metadata": null,`, 1),
+			http.StatusBadRequest, commercialCodeInvalidSnapshot,
+		},
+		"unknown member": {
+			strings.Replace(valid, `"personalCapabilities": {`, `"unknown": true, "personalCapabilities": {`, 1),
+			http.StatusBadRequest, commercialCodeInvalidSnapshot,
+		},
+		"case-sensitive member": {
+			strings.Replace(valid, `"status": "enabled",
+			"features": [],
+			"requiredRestrictions": {},
+			"collectionSlots"`, `"Status": "enabled",
+			"features": [],
+			"requiredRestrictions": {},
+			"collectionSlots"`, 1),
+			http.StatusBadRequest, commercialCodeInvalidSnapshot,
+		},
+		"missing scope": {
+			strings.Replace(valid, `"personalCapabilities": {`, `"personalCapabilitiesX": {`, 1),
+			http.StatusBadRequest, commercialCodeInvalidSnapshot,
+		},
+		"unsupported version": {
+			strings.Replace(valid, `"version": 1`, `"version": 2`, 1),
+			http.StatusUnprocessableEntity, "unsupportedVersion",
+		},
+		"other instance": {
+			snapshotBody(uuid.NewString(), subject, 1, 1, now.Add(-time.Minute), now.Add(30*time.Minute)),
+			http.StatusForbidden, "forbidden",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			response := deliverCommercial(t, router, testCloudCommercialToken, test.body, test.status)
+			var body struct {
+				Code string `json:"code"`
+			}
+			require.NoError(t, json.Unmarshal(response.Body.Bytes(), &body))
+			require.Equal(t, test.code, body.Code)
 		})
-		require.NoError(t, err)
-		request("POST", "/api/v1/users/register", "", string(body), status)
 	}
-	register("someone-else@example.test", http.StatusForbidden)
-	register("owner@example.test", http.StatusNoContent)
-	register("owner@example.test", http.StatusForbidden)
-	login := request("POST", "/api/v1/users/login", "", `{"username":"owner@example.test","password":"`+password+`"}`, http.StatusOK)
-	var session struct{ Token, AttachmentToken string }
-	require.NoError(t, json.Unmarshal(login.Body.Bytes(), &session))
-	token := strings.TrimPrefix(session.Token, "Bearer ")
-	require.NotEmpty(t, token)
-	groups := request("GET", "/api/v1/groups/all", token, "", http.StatusOK)
-	require.Contains(t, groups.Body.String(), `"subscriptionActivity":"unconfirmed"`)
-	request("GET", "/api/v1/entities", token, "", http.StatusForbidden)
 
-	activity := prepare + "/" + result.CollectionID + "/activity"
-	request("PUT", prepare+"/00000000-0000-0000-0000-000000000001/activity", serviceToken, `{"revision":1,"active":true}`, http.StatusNotFound)
-	request("PUT", activity, serviceToken, `{"revision":1}`, http.StatusBadRequest)
-	request("PUT", activity, token, `{"revision":1,"active":true}`, http.StatusUnauthorized)
-	accepted := request("PUT", activity, serviceToken, `{"revision":2,"active":true}`, http.StatusOK)
-	require.JSONEq(t, `{"revision":2,"active":true}`, accepted.Body.String())
-	request("GET", "/api/v1/entities", token, "", http.StatusOK)
-	request("PUT", activity, serviceToken, `{"revision":2,"active":true}`, http.StatusOK)
-	request("PUT", activity, serviceToken, `{"revision":2,"active":false}`, http.StatusConflict)
-	stale := request("PUT", activity, serviceToken, `{"revision":1,"active":false}`, http.StatusOK)
-	require.JSONEq(t, `{"revision":2,"active":true}`, stale.Body.String())
-	request("GET", "/api/v1/entities", token, "", http.StatusOK)
+	recorded := deliverCommercial(t, router, testCloudCommercialToken, valid, http.StatusOK)
+	var ack commercialAck
+	require.NoError(t, json.Unmarshal(recorded.Body.Bytes(), &ack))
+	require.Equal(t, "recorded", ack.Delivery)
+	require.Equal(t, "applied", ack.Application)
+	require.Equal(t, int64(1), ack.Revision)
+	require.Equal(t, "enabled", ack.Scopes.OwnedCollections)
 
-	memberInvite := request("POST", "/api/v1/groups/invitations", token, `{"uses":2}`, http.StatusCreated)
-	var member struct{ Token string }
-	require.NoError(t, json.Unmarshal(memberInvite.Body.Bytes(), &member))
-	require.NotEmpty(t, member.Token)
-	memberPath := "/api/v1/groups/invitations/" + member.Token
-	memberRegistration := `{"name":"Member","email":"member@example.test","password":"long-password","token":"` + member.Token + `"}`
+	replayed := deliverCommercial(t, router, testCloudCommercialToken, valid, http.StatusOK)
+	require.NoError(t, json.Unmarshal(replayed.Body.Bytes(), &ack))
+	require.Equal(t, "replay", ack.Delivery)
+	require.Equal(t, int64(1), ack.Revision)
 
-	request("PUT", activity, serviceToken, `{"revision":3,"active":false}`, http.StatusOK) // Response lost.
-	request("GET", "/api/v1/entities", token, "", http.StatusForbidden)
-	request("POST", memberPath, user.Raw, "", http.StatusForbidden)
-	request("POST", "/api/v1/users/register", "", memberRegistration, http.StatusForbidden)
-	request("GET", "/api/v1/group/exports", token, "", http.StatusOK)
-	request("GET", "/api/v1/entities/00000000-0000-0000-0000-000000000001/attachments/00000000-0000-0000-0000-000000000002?access_token="+session.AttachmentToken, "", "", http.StatusForbidden)
-	request("PUT", activity, serviceToken, `{"revision":3,"active":false}`, http.StatusOK)
-	groups = request("GET", "/api/v1/groups/all", token, "", http.StatusOK)
-	require.Contains(t, groups.Body.String(), `"subscriptionActivity":"inactive"`)
-	request("GET", "/api/v1/users/self", token, "", http.StatusOK)
-	request("PUT", activity, serviceToken, `{"revision":4,"active":true}`, http.StatusOK)
-	request("GET", "/api/v1/entities", token, "", http.StatusOK)
-	request("POST", memberPath, user.Raw, "", http.StatusOK)
-	request("POST", "/api/v1/users/register", "", memberRegistration, http.StatusNoContent)
-	request("DELETE", "/api/v1/users/self", token, "", http.StatusConflict)
-	memberLogin := request("POST", "/api/v1/users/login", "", `{"username":"member@example.test","password":"long-password"}`, http.StatusOK)
-	var memberAuth struct{ Token string }
-	require.NoError(t, json.Unmarshal(memberLogin.Body.Bytes(), &memberAuth))
-	memberSession := strings.TrimPrefix(memberAuth.Token, "Bearer ")
-	require.NotEmpty(t, memberSession)
-	request("GET", "/api/v1/entities", memberSession, "", http.StatusOK)
+	// A higher revision replaces both scopes; an unknown mandatory owned limit
+	// closes only the owned scope and reports partial application.
+	partial := strings.Replace(
+		snapshotBody(testCloudInstanceID, subject, 2, 3, now.Add(-time.Minute), now.Add(30*time.Minute)),
+		`"attachmentBytes": 3221225472`, `"attachmentBytes": 3221225472, "exampleLabels": 20`, 1)
+	response := deliverCommercial(t, router, testCloudCommercialToken, partial, http.StatusOK)
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &ack))
+	require.Equal(t, "recorded", ack.Delivery)
+	require.Equal(t, "partiallyApplied", ack.Application)
+	require.Equal(t, "unsupported", ack.Scopes.OwnedCollections)
+	require.Equal(t, "enabled", ack.Scopes.PersonalCapabilities)
+	require.Equal(t, int64(2), ack.Revision)
 
-	// Inactivity leaves export access to the owner only. A regular member
-	// must not list, start, or download an export, while the owner can.
-	request("PUT", activity, serviceToken, `{"revision":5,"active":false}`, http.StatusOK)
-	request("GET", "/api/v1/group/exports", token, "", http.StatusOK)
-	request("GET", "/api/v1/group/exports", memberSession, "", http.StatusForbidden)
-	request("POST", "/api/v1/group/exports", memberSession, "", http.StatusForbidden)
-	started := request("POST", "/api/v1/group/exports", token, "", http.StatusAccepted)
-	var exportRow struct {
-		ID string `json:"id"`
+	// Same revision with different content conflicts and leaves revision 2.
+	conflict := strings.Replace(partial, `"collectionSlots": 3`, `"collectionSlots": 4`, 1)
+	conflictResponse := deliverCommercial(t, router, testCloudCommercialToken, conflict, http.StatusConflict)
+	var errorBody struct {
+		Code string `json:"code"`
 	}
-	require.NoError(t, json.Unmarshal(started.Body.Bytes(), &exportRow))
-	require.NotEmpty(t, exportRow.ID)
-	request("GET", "/api/v1/group/exports/"+exportRow.ID+"/download", memberSession, "", http.StatusForbidden)
-	request("GET", "/api/v1/group/exports/"+exportRow.ID+"/download", token, "", http.StatusConflict)
-	request("DELETE", "/api/v1/group/exports/"+exportRow.ID, token, "", http.StatusNoContent)
+	require.NoError(t, json.Unmarshal(conflictResponse.Body.Bytes(), &errorBody))
+	require.Equal(t, "revisionConflict", errorBody.Code)
 
-	request("PUT", activity, serviceToken, `{"revision":6,"active":true}`, http.StatusOK)
-	request("GET", "/api/v1/group/exports", memberSession, "", http.StatusOK)
-	request("POST", "/api/v1/group/exports", memberSession, "", http.StatusAccepted)
-	request("POST", "/api/v1/group/exports", memberSession, "", http.StatusConflict)
-	request("DELETE", "/api/v1/users/self", memberSession, "", http.StatusNoContent)
-	request("GET", "/api/v1/users/self", memberSession, "", http.StatusUnauthorized)
-	request("GET", "/api/v1/entities", token, "", http.StatusOK)
+	stale := deliverCommercial(t, router, testCloudCommercialToken, valid, http.StatusOK)
+	require.NoError(t, json.Unmarshal(stale.Body.Bytes(), &ack))
+	require.Equal(t, "stale", ack.Delivery)
+	require.Equal(t, int64(2), ack.Revision, "a stale response reports the recorded revision")
+	require.Equal(t, "unsupported", ack.Scopes.OwnedCollections)
 
-	a.deliverOwnerInvitation = func(_, newToken string) error {
-		inviteToken = newToken
-		return nil
-	}
-	request("POST", prepare, serviceToken, strings.Replace(payload, "test-household", "another-household", 1), http.StatusOK)
-	register("owner@example.test", http.StatusConflict)
-	acceptBody, err := json.Marshal(map[string]string{"token": inviteToken})
+	// The exact retry of the recorded revision still replays after a newer
+	// delivery was rejected, and the record is unchanged.
+	retried := deliverCommercial(t, router, testCloudCommercialToken, partial, http.StatusOK)
+	require.NoError(t, json.Unmarshal(retried.Body.Bytes(), &ack))
+	require.Equal(t, "replay", ack.Delivery)
+	require.Equal(t, int64(2), ack.Revision)
+
+	// Unknown mandatory restrictions and unknown statuses close only the
+	// affected scope; the other scope is still applied.
+	restrictedSubject := uuid.NewString()
+	restricted := strings.Replace(
+		snapshotBody(testCloudInstanceID, restrictedSubject, 1, 1, now.Add(-time.Minute), now.Add(30*time.Minute)),
+		`"requiredRestrictions": {},
+			"collectionSlots"`,
+		`"requiredRestrictions": {"exampleMandatory": true},
+			"collectionSlots"`, 1)
+	response = deliverCommercial(t, router, testCloudCommercialToken, restricted, http.StatusOK)
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &ack))
+	require.Equal(t, "partiallyApplied", ack.Application)
+	require.Equal(t, "unsupported", ack.Scopes.OwnedCollections)
+	require.Equal(t, "enabled", ack.Scopes.PersonalCapabilities)
+
+	unknownStatus := strings.Replace(
+		snapshotBody(testCloudInstanceID, restrictedSubject, 2, 1, now.Add(-time.Minute), now.Add(30*time.Minute)),
+		`"status": "enabled",
+			"features": [],
+			"requiredRestrictions": {},
+			"collectionSlots"`,
+		`"status": "paused",
+			"features": [],
+			"requiredRestrictions": {},
+			"collectionSlots"`, 1)
+	response = deliverCommercial(t, router, testCloudCommercialToken, unknownStatus, http.StatusOK)
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &ack))
+	require.Equal(t, "recorded", ack.Delivery)
+	require.Equal(t, int64(2), ack.Revision)
+	require.Equal(t, "partiallyApplied", ack.Application)
+	require.Equal(t, "unsupported", ack.Scopes.OwnedCollections)
+}
+
+func TestCloudCollectionCreationFollowsSnapshot(t *testing.T) {
+	a, router, session := newCloudTestApp(t)
+	profile, err := a.services.User.GetSelf(context.Background(), session.Raw)
 	require.NoError(t, err)
-	request("POST", "/api/v1/groups/owner-invitations/accept", user.Raw, string(acceptBody), http.StatusForbidden)
-	request("POST", "/api/v1/groups/owner-invitations/accept", token, string(acceptBody), http.StatusOK)
-	request("POST", "/api/v1/groups/owner-invitations/accept", token, string(acceptBody), http.StatusForbidden)
+	subject := hostedIdentityFor(t, a, profile.ID)
+	now := time.Now().UTC().Truncate(time.Second)
+
+	createHostedCollectionHTTP(t, router, session.Raw, "Before snapshot", http.StatusForbidden)
+
+	valid := snapshotBody(testCloudInstanceID, subject, 1, 1, now.Add(-time.Minute), now.Add(30*time.Minute))
+	deliverCommercial(t, router, testCloudCommercialToken, valid, http.StatusOK)
+
+	collection := createHostedCollectionHTTP(t, router, session.Raw, "First household", http.StatusCreated)
+	createHostedCollectionHTTP(t, router, session.Raw, "Beyond slots", http.StatusForbidden)
+
+	// Ordinary access is open while the owner's scope is fresh.
+	entityRequest := func(token string, collectionID uuid.UUID, status int) {
+		t.Helper()
+		r := httptest.NewRequest(http.MethodGet, "https://pilot.example.test/api/v1/entities", nil)
+		r.Header.Set("Authorization", "Bearer "+token)
+		r.Header.Set("X-Tenant", collectionID.String())
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, r)
+		require.Equal(t, status, w.Code, w.Body.String())
+	}
+	entityRequest(session.Raw, collection, http.StatusOK)
+
+	// A signed-in owner with no snapshot cannot create a collection.
+	other, otherSubject := newHostedProfile(t, a)
+	otherToken := loginHosted(t, a, other)
+	createHostedCollectionHTTP(t, router, otherToken, "No snapshot", http.StatusForbidden)
+	grantCommercialRight(t, a, otherSubject, 1, 1, true)
+	otherCollection := createHostedCollectionHTTP(t, router, otherToken, "Other household", http.StatusCreated)
+	entityRequest(otherToken, otherCollection, http.StatusOK)
+
+	// Expiry closes ordinary access and creation for this owner only. A
+	// snapshot delivered after its expiry is still recorded but grants nothing.
+	expired := snapshotBody(testCloudInstanceID, subject, 2, 2, now.Add(-2*time.Hour), now.Add(-time.Hour))
+	deliverCommercial(t, router, testCloudCommercialToken, expired, http.StatusOK)
+	entityRequest(session.Raw, collection, http.StatusForbidden)
+	createHostedCollectionHTTP(t, router, session.Raw, "After expiry", http.StatusForbidden)
+	entityRequest(otherToken, otherCollection, http.StatusOK)
+
+	// Retrying the same expired revision does not extend the interval.
+	deliverCommercial(t, router, testCloudCommercialToken, expired, http.StatusOK)
+	entityRequest(session.Raw, collection, http.StatusForbidden)
+
+	// A fresh higher revision reopens ordinary access, and the existing
+	// collection occupies a place again.
+	fresh := snapshotBody(testCloudInstanceID, subject, 3, 1, now.Add(-time.Minute), now.Add(30*time.Minute))
+	deliverCommercial(t, router, testCloudCommercialToken, fresh, http.StatusOK)
+	entityRequest(session.Raw, collection, http.StatusOK)
+	createHostedCollectionHTTP(t, router, session.Raw, "No place", http.StatusForbidden)
+}
+
+func TestCloudSnapshotDeliveredBeforeFirstSignIn(t *testing.T) {
+	a, router, _ := newCloudTestApp(t)
+	subject := uuid.NewString()
+	now := time.Now().UTC().Truncate(time.Second)
+	deliverCommercial(t, router, testCloudCommercialToken,
+		snapshotBody(testCloudInstanceID, subject, 1, 2, now.Add(-time.Minute), now.Add(30*time.Minute)), http.StatusOK)
+
+	_, err := a.repos.Users.GetOneOIDC(context.Background(), testCloudIssuer, subject)
+	require.True(t, ent.IsNotFound(err), "delivery before first sign-in must not create a profile")
+
+	user, err := a.repos.Users.CreateHostedProfile(context.Background(), "Early Owner", uuid.NewString()+"@example.test", testCloudIssuer, subject)
+	require.NoError(t, err)
+	token := loginHosted(t, a, user)
+	collection := createHostedCollectionHTTP(t, router, token, "First sign-in", http.StatusCreated)
+	require.NotEqual(t, uuid.Nil, collection)
+
+	// A delivery for another identity does not change this owner's rights.
+	otherSubject := uuid.NewString()
+	disabled := strings.Replace(
+		snapshotBody(testCloudInstanceID, otherSubject, 1, 1, now.Add(-time.Minute), now.Add(30*time.Minute)),
+		`"status": "enabled",
+			"features": [],
+			"requiredRestrictions": {},
+			"collectionSlots"`,
+		`"status": "disabled",
+			"features": [],
+			"requiredRestrictions": {},
+			"collectionSlots"`, 1)
+	deliverCommercial(t, router, testCloudCommercialToken, disabled, http.StatusOK)
+	createHostedCollectionHTTP(t, router, token, "Second household", http.StatusCreated)
+}
+
+func TestSelfHostedCollectionCreationRemainsAutonomous(t *testing.T) {
+	a, _, session := newCloudTestApp(t)
+	a.conf.Cloud.Enabled = false
+	router := newRouterForTest(a)
+	createHostedCollectionHTTP(t, router, session.Raw, "Self-hosted", http.StatusCreated)
 }

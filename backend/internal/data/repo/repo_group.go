@@ -37,13 +37,13 @@ type GroupRepository struct {
 func NewGroupRepository(db *ent.Client, attachments *AttachmentRepo) *GroupRepository {
 	gmap := func(g *ent.Group) Group {
 		return Group{
-			ID:                   g.ID,
-			Name:                 g.Name,
-			CreatedAt:            g.CreatedAt,
-			UpdatedAt:            g.UpdatedAt,
-			Currency:             strings.ToUpper(g.Currency),
-			SubscriptionActivity: subscriptionActivity(g),
-			Closure:              closureFromGroup(g, time.Now()),
+			ID:        g.ID,
+			Name:      g.Name,
+			CreatedAt: g.CreatedAt,
+			UpdatedAt: g.UpdatedAt,
+			Currency:  strings.ToUpper(g.Currency),
+			Hosted:    g.Hosted,
+			Closure:   closureFromGroup(g, time.Now()),
 		}
 	}
 
@@ -66,13 +66,14 @@ func NewGroupRepository(db *ent.Client, attachments *AttachmentRepo) *GroupRepos
 
 type (
 	Group struct {
-		ID                   uuid.UUID     `json:"id,omitempty"`
-		Name                 string        `json:"name,omitempty"`
-		CreatedAt            time.Time     `json:"createdAt,omitempty"`
-		UpdatedAt            time.Time     `json:"updatedAt,omitempty"`
-		Currency             string        `json:"currency,omitempty"`
-		SubscriptionActivity string        `json:"subscriptionActivity,omitempty" enums:"unconfirmed,active,inactive"`
-		Closure              *GroupClosure `json:"closure,omitempty"`
+		ID               uuid.UUID        `json:"id,omitempty"`
+		Name             string           `json:"name,omitempty"`
+		CreatedAt        time.Time        `json:"createdAt,omitempty"`
+		UpdatedAt        time.Time        `json:"updatedAt,omitempty"`
+		Currency         string           `json:"currency,omitempty"`
+		CommercialStatus CommercialStatus `json:"commercialStatus,omitempty" enums:"unconfirmed,active,inactive"`
+		Hosted           bool             `json:"-"`
+		Closure          *GroupClosure    `json:"closure,omitempty"`
 	}
 
 	GroupUpdate struct {
@@ -128,7 +129,22 @@ func (r *GroupRepository) GetAllGroups(ctx context.Context, userID uuid.UUID) ([
 	if userID != uuid.Nil {
 		q.Where(group.HasUsersWith(user.ID(userID)))
 	}
-	return r.groupMapper.MapEachErr(q.All(ctx))
+	entGroups, err := q.All(ctx)
+	if err != nil {
+		return nil, err
+	}
+	groups := make([]Group, 0, len(entGroups))
+	for _, entGroup := range entGroups {
+		mapped := r.groupMapper.Map(entGroup)
+		if entGroup.Hosted {
+			mapped.CommercialStatus, err = r.commercialStatusForGroup(ctx, entGroup)
+			if err != nil {
+				return nil, err
+			}
+		}
+		groups = append(groups, mapped)
+	}
+	return groups, nil
 }
 
 func (r *GroupRepository) StatsLocationsByPurchasePrice(ctx context.Context, gid uuid.UUID) ([]TotalsByOrganizer, error) {
@@ -335,7 +351,18 @@ func (r *GroupRepository) GroupUpdate(ctx context.Context, id uuid.UUID, data Gr
 }
 
 func (r *GroupRepository) GroupByID(ctx context.Context, id uuid.UUID) (Group, error) {
-	return r.groupMapper.MapErr(r.db.Group.Get(ctx, id))
+	entGroup, err := r.db.Group.Get(ctx, id)
+	if err != nil {
+		return Group{}, err
+	}
+	group := r.groupMapper.Map(entGroup)
+	if entGroup.Hosted {
+		group.CommercialStatus, err = r.commercialStatusForGroup(ctx, entGroup)
+		if err != nil {
+			return Group{}, err
+		}
+	}
+	return group, nil
 }
 
 func (r *GroupRepository) GroupDelete(ctx context.Context, id uuid.UUID) error {
@@ -568,7 +595,14 @@ func (r *GroupRepository) InvitationAccept(ctx context.Context, token []byte, us
 	if err := tx.Commit(); err != nil {
 		return Group{}, err
 	}
-	return r.groupMapper.Map(invitation.Edges.Group), nil
+	group := r.groupMapper.Map(invitation.Edges.Group)
+	if invitation.Edges.Group.Hosted {
+		group.CommercialStatus, err = r.commercialStatusForGroup(ctx, invitation.Edges.Group)
+		if err != nil {
+			return Group{}, err
+		}
+	}
+	return group, nil
 }
 
 func consumeMemberInvitation(ctx context.Context, tx *ent.Tx, id uuid.UUID) error {

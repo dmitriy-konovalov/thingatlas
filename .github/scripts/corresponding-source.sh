@@ -123,7 +123,9 @@ verify_archive() {
     backend/app/api/cloud.go
     backend/internal/sys/config/conf_cloud.go
     backend/internal/core/services/service_cloud.go
+    backend/internal/core/services/service_commercial.go
     backend/internal/data/repo/repo_cloud.go
+    backend/internal/data/repo/repo_commercial.go
     frontend/package.json
     frontend/pnpm-lock.yaml
     frontend/components/App/CorrespondingSourceOffer.vue
@@ -210,7 +212,7 @@ build_archive() {
 
 This archive contains the complete source for the ThingAtlas build identified
 below. It is the source from the Git commit that the deployed release used,
-including the hosted-pilot integration code.
+including the hosted integration code.
 
 - Version: \`${VERSION}\`
 - Commit: \`${resolved}\`

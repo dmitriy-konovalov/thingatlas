@@ -77,128 +77,16 @@ func (_c *GroupCreate) SetNillableCurrency(v *string) *GroupCreate {
 	return _c
 }
 
-// SetProvisionOperation sets the "provision_operation" field.
-func (_c *GroupCreate) SetProvisionOperation(v string) *GroupCreate {
-	_c.mutation.SetProvisionOperation(v)
+// SetHosted sets the "hosted" field.
+func (_c *GroupCreate) SetHosted(v bool) *GroupCreate {
+	_c.mutation.SetHosted(v)
 	return _c
 }
 
-// SetNillableProvisionOperation sets the "provision_operation" field if the given value is not nil.
-func (_c *GroupCreate) SetNillableProvisionOperation(v *string) *GroupCreate {
+// SetNillableHosted sets the "hosted" field if the given value is not nil.
+func (_c *GroupCreate) SetNillableHosted(v *bool) *GroupCreate {
 	if v != nil {
-		_c.SetProvisionOperation(*v)
-	}
-	return _c
-}
-
-// SetProvisionFingerprint sets the "provision_fingerprint" field.
-func (_c *GroupCreate) SetProvisionFingerprint(v string) *GroupCreate {
-	_c.mutation.SetProvisionFingerprint(v)
-	return _c
-}
-
-// SetNillableProvisionFingerprint sets the "provision_fingerprint" field if the given value is not nil.
-func (_c *GroupCreate) SetNillableProvisionFingerprint(v *string) *GroupCreate {
-	if v != nil {
-		_c.SetProvisionFingerprint(*v)
-	}
-	return _c
-}
-
-// SetOwnerInvitationEmail sets the "owner_invitation_email" field.
-func (_c *GroupCreate) SetOwnerInvitationEmail(v string) *GroupCreate {
-	_c.mutation.SetOwnerInvitationEmail(v)
-	return _c
-}
-
-// SetNillableOwnerInvitationEmail sets the "owner_invitation_email" field if the given value is not nil.
-func (_c *GroupCreate) SetNillableOwnerInvitationEmail(v *string) *GroupCreate {
-	if v != nil {
-		_c.SetOwnerInvitationEmail(*v)
-	}
-	return _c
-}
-
-// SetOwnerInvitationToken sets the "owner_invitation_token" field.
-func (_c *GroupCreate) SetOwnerInvitationToken(v string) *GroupCreate {
-	_c.mutation.SetOwnerInvitationToken(v)
-	return _c
-}
-
-// SetNillableOwnerInvitationToken sets the "owner_invitation_token" field if the given value is not nil.
-func (_c *GroupCreate) SetNillableOwnerInvitationToken(v *string) *GroupCreate {
-	if v != nil {
-		_c.SetOwnerInvitationToken(*v)
-	}
-	return _c
-}
-
-// SetOwnerInvitationHash sets the "owner_invitation_hash" field.
-func (_c *GroupCreate) SetOwnerInvitationHash(v string) *GroupCreate {
-	_c.mutation.SetOwnerInvitationHash(v)
-	return _c
-}
-
-// SetNillableOwnerInvitationHash sets the "owner_invitation_hash" field if the given value is not nil.
-func (_c *GroupCreate) SetNillableOwnerInvitationHash(v *string) *GroupCreate {
-	if v != nil {
-		_c.SetOwnerInvitationHash(*v)
-	}
-	return _c
-}
-
-// SetOwnerInvitationExpiresAt sets the "owner_invitation_expires_at" field.
-func (_c *GroupCreate) SetOwnerInvitationExpiresAt(v time.Time) *GroupCreate {
-	_c.mutation.SetOwnerInvitationExpiresAt(v)
-	return _c
-}
-
-// SetNillableOwnerInvitationExpiresAt sets the "owner_invitation_expires_at" field if the given value is not nil.
-func (_c *GroupCreate) SetNillableOwnerInvitationExpiresAt(v *time.Time) *GroupCreate {
-	if v != nil {
-		_c.SetOwnerInvitationExpiresAt(*v)
-	}
-	return _c
-}
-
-// SetOwnerConfirmedAt sets the "owner_confirmed_at" field.
-func (_c *GroupCreate) SetOwnerConfirmedAt(v time.Time) *GroupCreate {
-	_c.mutation.SetOwnerConfirmedAt(v)
-	return _c
-}
-
-// SetNillableOwnerConfirmedAt sets the "owner_confirmed_at" field if the given value is not nil.
-func (_c *GroupCreate) SetNillableOwnerConfirmedAt(v *time.Time) *GroupCreate {
-	if v != nil {
-		_c.SetOwnerConfirmedAt(*v)
-	}
-	return _c
-}
-
-// SetSubscriptionRevision sets the "subscription_revision" field.
-func (_c *GroupCreate) SetSubscriptionRevision(v int64) *GroupCreate {
-	_c.mutation.SetSubscriptionRevision(v)
-	return _c
-}
-
-// SetNillableSubscriptionRevision sets the "subscription_revision" field if the given value is not nil.
-func (_c *GroupCreate) SetNillableSubscriptionRevision(v *int64) *GroupCreate {
-	if v != nil {
-		_c.SetSubscriptionRevision(*v)
-	}
-	return _c
-}
-
-// SetSubscriptionActive sets the "subscription_active" field.
-func (_c *GroupCreate) SetSubscriptionActive(v bool) *GroupCreate {
-	_c.mutation.SetSubscriptionActive(v)
-	return _c
-}
-
-// SetNillableSubscriptionActive sets the "subscription_active" field if the given value is not nil.
-func (_c *GroupCreate) SetNillableSubscriptionActive(v *bool) *GroupCreate {
-	if v != nil {
-		_c.SetSubscriptionActive(*v)
+		_c.SetHosted(*v)
 	}
 	return _c
 }
@@ -468,13 +356,9 @@ func (_c *GroupCreate) defaults() {
 		v := group.DefaultCurrency
 		_c.mutation.SetCurrency(v)
 	}
-	if _, ok := _c.mutation.SubscriptionRevision(); !ok {
-		v := group.DefaultSubscriptionRevision
-		_c.mutation.SetSubscriptionRevision(v)
-	}
-	if _, ok := _c.mutation.SubscriptionActive(); !ok {
-		v := group.DefaultSubscriptionActive
-		_c.mutation.SetSubscriptionActive(v)
+	if _, ok := _c.mutation.Hosted(); !ok {
+		v := group.DefaultHosted
+		_c.mutation.SetHosted(v)
 	}
 	if _, ok := _c.mutation.AttachmentBytes(); !ok {
 		v := group.DefaultAttachmentBytes
@@ -509,11 +393,8 @@ func (_c *GroupCreate) check() error {
 	if _, ok := _c.mutation.Currency(); !ok {
 		return &ValidationError{Name: "currency", err: errors.New(`ent: missing required field "Group.currency"`)}
 	}
-	if _, ok := _c.mutation.SubscriptionRevision(); !ok {
-		return &ValidationError{Name: "subscription_revision", err: errors.New(`ent: missing required field "Group.subscription_revision"`)}
-	}
-	if _, ok := _c.mutation.SubscriptionActive(); !ok {
-		return &ValidationError{Name: "subscription_active", err: errors.New(`ent: missing required field "Group.subscription_active"`)}
+	if _, ok := _c.mutation.Hosted(); !ok {
+		return &ValidationError{Name: "hosted", err: errors.New(`ent: missing required field "Group.hosted"`)}
 	}
 	if _, ok := _c.mutation.AttachmentBytes(); !ok {
 		return &ValidationError{Name: "attachment_bytes", err: errors.New(`ent: missing required field "Group.attachment_bytes"`)}
@@ -572,41 +453,9 @@ func (_c *GroupCreate) createSpec() (*Group, *sqlgraph.CreateSpec) {
 		_spec.SetField(group.FieldCurrency, field.TypeString, value)
 		_node.Currency = value
 	}
-	if value, ok := _c.mutation.ProvisionOperation(); ok {
-		_spec.SetField(group.FieldProvisionOperation, field.TypeString, value)
-		_node.ProvisionOperation = &value
-	}
-	if value, ok := _c.mutation.ProvisionFingerprint(); ok {
-		_spec.SetField(group.FieldProvisionFingerprint, field.TypeString, value)
-		_node.ProvisionFingerprint = value
-	}
-	if value, ok := _c.mutation.OwnerInvitationEmail(); ok {
-		_spec.SetField(group.FieldOwnerInvitationEmail, field.TypeString, value)
-		_node.OwnerInvitationEmail = value
-	}
-	if value, ok := _c.mutation.OwnerInvitationToken(); ok {
-		_spec.SetField(group.FieldOwnerInvitationToken, field.TypeString, value)
-		_node.OwnerInvitationToken = value
-	}
-	if value, ok := _c.mutation.OwnerInvitationHash(); ok {
-		_spec.SetField(group.FieldOwnerInvitationHash, field.TypeString, value)
-		_node.OwnerInvitationHash = value
-	}
-	if value, ok := _c.mutation.OwnerInvitationExpiresAt(); ok {
-		_spec.SetField(group.FieldOwnerInvitationExpiresAt, field.TypeTime, value)
-		_node.OwnerInvitationExpiresAt = &value
-	}
-	if value, ok := _c.mutation.OwnerConfirmedAt(); ok {
-		_spec.SetField(group.FieldOwnerConfirmedAt, field.TypeTime, value)
-		_node.OwnerConfirmedAt = &value
-	}
-	if value, ok := _c.mutation.SubscriptionRevision(); ok {
-		_spec.SetField(group.FieldSubscriptionRevision, field.TypeInt64, value)
-		_node.SubscriptionRevision = value
-	}
-	if value, ok := _c.mutation.SubscriptionActive(); ok {
-		_spec.SetField(group.FieldSubscriptionActive, field.TypeBool, value)
-		_node.SubscriptionActive = value
+	if value, ok := _c.mutation.Hosted(); ok {
+		_spec.SetField(group.FieldHosted, field.TypeBool, value)
+		_node.Hosted = value
 	}
 	if value, ok := _c.mutation.AttachmentBytes(); ok {
 		_spec.SetField(group.FieldAttachmentBytes, field.TypeInt64, value)
