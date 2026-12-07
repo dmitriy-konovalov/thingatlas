@@ -1389,6 +1389,37 @@ func (r *EntityRepository) groupIsHosted(ctx context.Context, gid uuid.UUID) (bo
 	return r.db.Group.Query().Where(group.ID(gid), group.HostedEQ(true)).Exist(ctx)
 }
 
+// hostedTypeChangeTx starts the transaction that keeps a hosted location-to-item
+// growth check with the update it guards. It returns a nil transaction when the
+// update cannot change item usage or the collection is self-hosted.
+func (r *EntityRepository) hostedTypeChangeTx(ctx context.Context, gid, id, nextTypeID uuid.UUID) (*ent.Tx, error) {
+	if nextTypeID == uuid.Nil {
+		return nil, nil
+	}
+	hosted, err := r.groupIsHosted(ctx, gid)
+	if err != nil || !hosted {
+		return nil, err
+	}
+	tx, err := r.db.Tx(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := ensureItemTypeChangeGrowth(ctx, tx, gid, id, nextTypeID); err != nil {
+		_ = tx.Rollback()
+		return nil, err
+	}
+	return tx, nil
+}
+
+// ensureCopiedItemGrowth allows duplicating a saved item when the owner has a
+// free place. Copying a location does not increase the item counter.
+func ensureCopiedItemGrowth(ctx context.Context, tx *ent.Tx, gid uuid.UUID, source *EntityTypeSummary) error {
+	if source != nil && source.IsLocation {
+		return nil
+	}
+	return ensureCommercialItemGrowth(ctx, tx, gid)
+}
+
 // entityTypeIsLocation reports whether a group-scoped entity type is a
 // location. Locations do not count against the owner's item allowance.
 func (r *EntityRepository) entityTypeIsLocation(ctx context.Context, gid, id uuid.UUID) (bool, error) {
@@ -1826,6 +1857,27 @@ func (r *EntityRepository) WipeInventory(ctx context.Context, gid uuid.UUID, wip
 	return deleted, nil
 }
 
+// applyNullableDates clears absent date columns instead of writing the
+// 0001-01-01 sentinel that ZeroOutTimeFields then has to chase, so absent dates
+// round-trip as NULL.
+func applyNullableDates(q *ent.EntityUpdate, data EntityUpdate) {
+	if t := data.PurchaseDate.Time(); t.IsZero() {
+		q.ClearPurchaseDate()
+	} else {
+		q.SetPurchaseDate(t)
+	}
+	if t := data.SoldDate.Time(); t.IsZero() {
+		q.ClearSoldDate()
+	} else {
+		q.SetSoldDate(t)
+	}
+	if t := data.WarrantyExpires.Time(); t.IsZero() {
+		q.ClearWarrantyExpires()
+	} else {
+		q.SetWarrantyExpires(t)
+	}
+}
+
 func (r *EntityRepository) UpdateByGroup(ctx context.Context, gid uuid.UUID, data EntityUpdate) (EntityOut, error) {
 	ctx, span := entityTracer().Start(ctx, "repo.EntityRepository.UpdateByGroup",
 		trace.WithAttributes(
@@ -1884,26 +1936,14 @@ func (r *EntityRepository) UpdateByGroup(ctx context.Context, gid uuid.UUID, dat
 	// the update share one transaction. Other updates keep the single-statement
 	// path.
 	db := r.db
-	var tx *ent.Tx
-	if data.EntityTypeID != uuid.Nil {
-		hosted, err := r.groupIsHosted(ctx, gid)
-		if err != nil {
-			recordSpanError(span, err)
-			return EntityOut{}, err
-		}
-		if hosted {
-			tx, err = r.db.Tx(ctx)
-			if err != nil {
-				recordSpanError(span, err)
-				return EntityOut{}, err
-			}
-			defer func() { _ = tx.Rollback() }()
-			db = tx.Client()
-			if err := ensureItemTypeChangeGrowth(ctx, tx, gid, data.ID, data.EntityTypeID); err != nil {
-				recordSpanError(span, err)
-				return EntityOut{}, err
-			}
-		}
+	tx, err := r.hostedTypeChangeTx(ctx, gid, data.ID, data.EntityTypeID)
+	if err != nil {
+		recordSpanError(span, err)
+		return EntityOut{}, err
+	}
+	if tx != nil {
+		defer func() { _ = tx.Rollback() }()
+		db = tx.Client()
 	}
 
 	// parentID may come back rewritten; see repo_entity_location.go.
@@ -1934,24 +1974,7 @@ func (r *EntityRepository) UpdateByGroup(ctx context.Context, gid uuid.UUID, dat
 		SetAssetID(int64(data.AssetID)).
 		SetSyncChildEntityLocations(data.SyncChildEntityLocations)
 
-	// Date fields are nullable. Writing types.Date{}.Time() would persist
-	// the 0001-01-01 sentinel that ZeroOutTimeFields then has to chase —
-	// clear the column instead so absent dates round-trip as NULL/"".
-	if t := data.PurchaseDate.Time(); t.IsZero() {
-		q.ClearPurchaseDate()
-	} else {
-		q.SetPurchaseDate(t)
-	}
-	if t := data.SoldDate.Time(); t.IsZero() {
-		q.ClearSoldDate()
-	} else {
-		q.SetSoldDate(t)
-	}
-	if t := data.WarrantyExpires.Time(); t.IsZero() {
-		q.ClearWarrantyExpires()
-	} else {
-		q.SetWarrantyExpires(t)
-	}
+	applyNullableDates(q, data)
 
 	if data.EntityTypeID != uuid.Nil {
 		q.SetEntityTypeID(data.EntityTypeID)
@@ -2635,11 +2658,9 @@ func (r *EntityRepository) Duplicate(ctx context.Context, gid, id uuid.UUID, opt
 		recordSpanError(span, err)
 		return EntityOut{}, err
 	}
-	if originalEntity.EntityType == nil || !originalEntity.EntityType.IsLocation {
-		if err := ensureCommercialItemGrowth(ctx, tx, gid); err != nil {
-			recordSpanError(span, err)
-			return EntityOut{}, err
-		}
+	if err := ensureCopiedItemGrowth(ctx, tx, gid, originalEntity.EntityType); err != nil {
+		recordSpanError(span, err)
+		return EntityOut{}, err
 	}
 
 	nextAssetID, err := r.GetHighestAssetIDTx(ctx, tx, gid)
