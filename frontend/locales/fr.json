@@ -1036,5 +1036,15 @@
             "restore_started": "Restauration commencée - actualisez la page dans quelques instants pour voir les articles importés.",
             "wipe_inventory_success": "Inventaire effacé avec succès. {results} articles ont été effacés."
         }
+    },
+    "api": {
+        "errors": {
+            "commercial": {
+                "itemLimitReached": "La limite partagée d'articles de cette collection est atteinte. Supprimez les articles dont vous n'avez plus besoin ou demandez au propriétaire de la collection de libérer de l'espace.",
+                "attachmentLimitReached": "La limite partagée de pièces jointes de cette collection est atteinte. Supprimez les pièces jointes dont vous n'avez plus besoin ou demandez au propriétaire de la collection de libérer de l'espace.",
+                "collectionSlotLimitReached": "La limite de collections est atteinte. Supprimez une collection existante avant d'en créer une nouvelle.",
+                "collectionUnavailable": "Cette collection n'est pas disponible pour un usage normal. Rechargez la page ou demandez au propriétaire de la collection de vérifier le statut commercial."
+            }
+        }
     }
 }

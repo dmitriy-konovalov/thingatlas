@@ -46,6 +46,7 @@
   import DetailsSection from "~/components/global/DetailsSection/DetailsSection.vue";
   import ItemAttachmentsList from "~/components/Item/AttachmentsList.vue";
   import ItemViewSelectable from "~/components/Item/View/Selectable.vue";
+  import { commercialErrorMessageKey } from "~/lib/api/growth-errors";
 
   const { t } = useI18n();
 
@@ -535,10 +536,11 @@
           copyPrefix: preferences.value.duplicateSettings.copyPrefixOverride ?? t("items.duplicate.prefix"),
         };
 
-    const { error, data } = await api.items.duplicate(itemId.value, duplicateSettings);
+    const { error, data, status } = await api.items.duplicate(itemId.value, duplicateSettings);
 
     if (error) {
-      toast.error(t("items.toast.failed_duplicate_item"));
+      const messageKey = commercialErrorMessageKey(status, data);
+      toast.error(messageKey ? t(messageKey) : t("items.toast.failed_duplicate_item"));
       return;
     }
 

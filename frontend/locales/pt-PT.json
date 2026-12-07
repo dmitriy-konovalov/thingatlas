@@ -722,5 +722,15 @@
             "failed_set_primary_photos": "Falha ao definir fotos principais.",
             "failed_zero_datetimes": "Falha ao repor datas e horas."
         }
+    },
+    "api": {
+        "errors": {
+            "commercial": {
+                "itemLimitReached": "O limite partilhado de itens desta coleção foi atingido. Elimine os itens de que já não precisa ou peça ao proprietário da coleção para libertar espaço.",
+                "attachmentLimitReached": "O limite partilhado de anexos desta coleção foi atingido. Elimine os anexos de que já não precisa ou peça ao proprietário da coleção para libertar espaço.",
+                "collectionSlotLimitReached": "O limite de coleções foi atingido. Elimine uma coleção existente antes de criar uma nova.",
+                "collectionUnavailable": "Esta coleção não está disponível para utilização normal. Recarregue a página ou peça ao proprietário da coleção para verificar o estado comercial."
+            }
+        }
     }
 }

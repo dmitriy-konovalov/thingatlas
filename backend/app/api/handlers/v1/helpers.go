@@ -15,16 +15,45 @@ import (
 
 func isGrowthError(err error) bool {
 	return errors.Is(err, repo.ErrCommercialLimitExceeded) ||
+		errors.Is(err, repo.ErrCollectionSlotUnavailable) ||
 		errors.Is(err, repo.ErrCollectionUnavailable)
 }
 
-// mapGrowthError turns an exhausted owner commercial allowance, or a closed
-// hosted collection, into a forbidden response. Other errors pass through.
+// Growth error codes are part of the public API contract. Frontends map them to
+// localized messages, so keep the strings stable.
+const (
+	growthCodeItemLimitReached       = "itemLimitReached"
+	growthCodeAttachmentLimitReached = "attachmentLimitReached"
+	growthCodeCollectionSlotReached  = "collectionSlotLimitReached"
+	growthCodeCollectionUnavailable  = "collectionUnavailable"
+)
+
+// mapGrowthError turns an exhausted owner commercial allowance, a closed hosted
+// collection, or a missing collection place into a forbidden response with a
+// stable code. Other errors pass through. The error text never changes, so
+// clients that predate the code keep showing their generic message.
 func mapGrowthError(err error) error {
-	if isGrowthError(err) {
-		return validate.NewRequestError(err, http.StatusForbidden)
+	switch {
+	case errors.Is(err, repo.ErrCollectionSlotUnavailable):
+		return validate.NewRequestErrorCode(err, http.StatusForbidden, growthCodeCollectionSlotReached)
+	case errors.Is(err, repo.ErrCollectionUnavailable):
+		return validate.NewRequestErrorCode(err, http.StatusForbidden, growthCodeCollectionUnavailable)
+	case errors.Is(err, repo.ErrCommercialLimitExceeded):
+		var limitErr *repo.CommercialLimitError
+		if !errors.As(err, &limitErr) {
+			return validate.NewRequestError(err, http.StatusForbidden)
+		}
+		switch limitErr.Resource {
+		case repo.CommercialLimitItems:
+			return validate.NewRequestErrorCode(err, http.StatusForbidden, growthCodeItemLimitReached)
+		case repo.CommercialLimitAttachments:
+			return validate.NewRequestErrorCode(err, http.StatusForbidden, growthCodeAttachmentLimitReached)
+		default:
+			return validate.NewRequestError(err, http.StatusForbidden)
+		}
+	default:
+		return err
 	}
-	return err
 }
 
 // allowSlowResponse clears the server's write deadline for the current

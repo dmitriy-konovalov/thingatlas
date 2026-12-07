@@ -293,5 +293,15 @@
                 }
             }
         }
+    },
+    "api": {
+        "errors": {
+            "commercial": {
+                "itemLimitReached": "Dosegnuto je zajedničko ograničenje predmeta u ovoj zbirci. Izbrišite predmete koji vam više nisu potrebni ili zamolite vlasnika zbirke da oslobodi prostor.",
+                "attachmentLimitReached": "Dosegnuto je zajedničko ograničenje privitaka u ovoj zbirci. Izbrišite privitke koji vam više nisu potrebni ili zamolite vlasnika zbirke da oslobodi prostor.",
+                "collectionSlotLimitReached": "Dosegnuto je ograničenje zbirki. Izbrišite postojeću zbirku prije stvaranja nove.",
+                "collectionUnavailable": "Ova zbirka nije dostupna za uobičajenu upotrebu. Osvježite stranicu ili zamolite vlasnika zbirke da provjeri komercijalni status."
+            }
+        }
     }
 }

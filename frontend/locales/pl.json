@@ -1036,5 +1036,15 @@
             "restore_started": "Rozpoczęto przywracanie — odśwież wkrótce, by zobaczyć zaimportowane przedmioty.",
             "wipe_inventory_success": "Pomyślnie wyczyszczono inwentarz. Usunięto przedmioty: { results }."
         }
+    },
+    "api": {
+        "errors": {
+            "commercial": {
+                "itemLimitReached": "Osiągnięto wspólny limit przedmiotów w tej kolekcji. Usuń niepotrzebne przedmioty lub poproś właściciela kolekcji o zwolnienie miejsca.",
+                "attachmentLimitReached": "Osiągnięto wspólny limit załączników w tej kolekcji. Usuń niepotrzebne załączniki lub poproś właściciela kolekcji o zwolnienie miejsca.",
+                "collectionSlotLimitReached": "Osiągnięto limit kolekcji. Usuń istniejącą kolekcję przed utworzeniem nowej.",
+                "collectionUnavailable": "Ta kolekcja nie jest dostępna do normalnego użytku. Odśwież stronę lub poproś właściciela kolekcji o sprawdzenie statusu komercyjnego."
+            }
+        }
     }
 }

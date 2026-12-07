@@ -713,5 +713,15 @@
             "bill_of_materials_button": "Genera llista de materials"
         },
         "reports_sub": "Genera informes per a l'inventari."
+    },
+    "api": {
+        "errors": {
+            "commercial": {
+                "itemLimitReached": "S'ha assolit el límit compartit d'elements d'aquesta col·lecció. Suprimiu els elements que ja no necessiteu o demaneu al propietari de la col·lecció que alliberi espai.",
+                "attachmentLimitReached": "S'ha assolit el límit compartit d'adjunts d'aquesta col·lecció. Suprimiu els adjunts que ja no necessiteu o demaneu al propietari de la col·lecció que alliberi espai.",
+                "collectionSlotLimitReached": "S'ha assolit el límit de col·leccions. Suprimiu una col·lecció existent abans de crear-ne una de nova.",
+                "collectionUnavailable": "Aquesta col·lecció no està disponible per a l'ús habitual. Recarregueu la pàgina o demaneu al propietari de la col·lecció que comprovi l'estat comercial."
+            }
+        }
     }
 }

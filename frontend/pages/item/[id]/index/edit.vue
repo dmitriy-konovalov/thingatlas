@@ -33,6 +33,7 @@
   import DropZone from "~/components/global/DropZone.vue";
   import EntitySelector from "~/components/Entity/Selector.vue";
   import { useEntityTypeStore } from "~/stores/entityTypes";
+  import { commercialErrorMessageKey } from "~/lib/api/growth-errors";
 
   const { t } = useI18n();
 
@@ -149,12 +150,13 @@
       entityTypeId: item.value.entityType.id,
     };
 
-    const { error } = await api.items.update(itemId.value, payload);
+    const { error, data, status } = await api.items.update(itemId.value, payload);
 
     saving.value = false;
 
     if (error) {
-      toast.error(t("items.toast.failed_save"));
+      const messageKey = commercialErrorMessageKey(status, data);
+      toast.error(messageKey ? t(messageKey) : t("items.toast.failed_save"));
       return;
     }
 
@@ -430,7 +432,10 @@
     const { data, error, status } = await api.items.attachments.add(itemId.value, files[0], files[0].name, type);
 
     if (error) {
-      if (status === 507) {
+      const messageKey = commercialErrorMessageKey(status, data);
+      if (messageKey) {
+        toast.error(t(messageKey));
+      } else if (status === 507) {
         toast.error(t("items.toast.attachment_storage_full"));
       } else {
         toast.error(status === 413 ? t("items.toast.attachment_too_large") : t("items.toast.failed_upload_attachment"));
@@ -600,10 +605,11 @@
       entityTypeId: item.value.entityType.id,
     };
 
-    const { error } = await api.items.update(itemId.value, payload);
+    const { error, data, status } = await api.items.update(itemId.value, payload);
 
     if (error) {
-      toast.error(t("items.toast.failed_save"));
+      const messageKey = commercialErrorMessageKey(status, data);
+      toast.error(messageKey ? t(messageKey) : t("items.toast.failed_save"));
       return;
     }
 

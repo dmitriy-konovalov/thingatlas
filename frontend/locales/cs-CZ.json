@@ -1036,5 +1036,15 @@
             "restore_started": "Obnovení bylo zahájeno — za chvíli stránku aktualizujte, abyste viděli importované položky.",
             "wipe_inventory_success": "Sklad byl úspěšně vymazán. { results } položek bylo odstraněno."
         }
+    },
+    "api": {
+        "errors": {
+            "commercial": {
+                "itemLimitReached": "Byl dosažen společný limit položek v této sbírce. Smažte položky, které už nepotřebujete, nebo požádejte vlastníka sbírky o uvolnění místa.",
+                "attachmentLimitReached": "Byl dosažen společný limit příloh v této sbírce. Smažte přílohy, které už nepotřebujete, nebo požádejte vlastníka sbírky o uvolnění místa.",
+                "collectionSlotLimitReached": "Byl dosažen limit sbírek. Před vytvořením nové sbírky smažte některou existující.",
+                "collectionUnavailable": "Tato sbírka není dostupná pro běžné používání. Obnovte stránku nebo požádejte vlastníka sbírky, aby zkontroloval obchodní stav."
+            }
+        }
     }
 }

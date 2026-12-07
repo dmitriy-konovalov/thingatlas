@@ -862,5 +862,15 @@
             "failed_zero_datetimes": "Päivämäärä- ja aika-arvojen palautus oletusasetuksiin epäonnistui.",
             "wipe_inventory_success": "Varaston tyhjennys onnistui. {results} esinettä poistettu."
         }
+    },
+    "api": {
+        "errors": {
+            "commercial": {
+                "itemLimitReached": "Tämän kokoelman jaettu nimikkeiden enimmäismäärä on saavutettu. Poista tarpeettomat nimikkeet tai pyydä kokoelman omistajaa vapauttamaan tilaa.",
+                "attachmentLimitReached": "Tämän kokoelman jaettu liitteiden enimmäismäärä on saavutettu. Poista tarpeettomat liitteet tai pyydä kokoelman omistajaa vapauttamaan tilaa.",
+                "collectionSlotLimitReached": "Kokoelmien enimmäismäärä on saavutettu. Poista olemassa oleva kokoelma ennen uuden luomista.",
+                "collectionUnavailable": "Tämä kokoelma ei ole käytettävissä tavalliseen käyttöön. Päivitä sivu tai pyydä kokoelman omistajaa tarkistamaan kaupallinen tila."
+            }
+        }
     }
 }

@@ -142,12 +142,7 @@ func setOwnerRights(t *testing.T, a *app, collectionID uuid.UUID, revision int64
 
 func createHostedCollectionHTTP(t *testing.T, router http.Handler, token, name string, status int) uuid.UUID {
 	t.Helper()
-	r := httptest.NewRequest(http.MethodPost, "https://pilot.example.test/api/v1/groups", strings.NewReader(fmt.Sprintf(`{"name":%q}`, name)))
-	r.Header.Set("Content-Type", "application/json")
-	r.Header.Set("Authorization", "Bearer "+token)
-	w := httptest.NewRecorder()
-	router.ServeHTTP(w, r)
-	require.Equal(t, status, w.Code, w.Body.String())
+	w := createHostedCollectionResponse(t, router, token, name, status)
 	if status != http.StatusCreated {
 		return uuid.Nil
 	}
@@ -157,6 +152,17 @@ func createHostedCollectionHTTP(t *testing.T, router http.Handler, token, name s
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &created))
 	require.NotEqual(t, uuid.Nil, created.ID)
 	return created.ID
+}
+
+func createHostedCollectionResponse(t *testing.T, router http.Handler, token, name string, status int) *httptest.ResponseRecorder {
+	t.Helper()
+	r := httptest.NewRequest(http.MethodPost, "https://pilot.example.test/api/v1/groups", strings.NewReader(fmt.Sprintf(`{"name":%q}`, name)))
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Authorization", "Bearer "+token)
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, r)
+	require.Equal(t, status, w.Code, w.Body.String())
+	return w
 }
 
 // snapshotBody is one valid v1 delivery. Tests change single properties to

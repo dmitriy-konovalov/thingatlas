@@ -117,5 +117,15 @@
                 }
             }
         }
+    },
+    "api": {
+        "errors": {
+            "commercial": {
+                "itemLimitReached": "Đã đạt giới hạn dùng chung về vật phẩm của bộ sưu tập này. Hãy xóa những vật phẩm không còn cần thiết hoặc đề nghị chủ sở hữu bộ sưu tập giải phóng dung lượng.",
+                "attachmentLimitReached": "Đã đạt giới hạn dùng chung về tệp đính kèm của bộ sưu tập này. Hãy xóa những tệp đính kèm không còn cần thiết hoặc đề nghị chủ sở hữu bộ sưu tập giải phóng dung lượng.",
+                "collectionSlotLimitReached": "Đã đạt giới hạn bộ sưu tập. Hãy xóa một bộ sưu tập hiện có trước khi tạo bộ sưu tập mới.",
+                "collectionUnavailable": "Bộ sưu tập này không khả dụng để sử dụng thông thường. Hãy tải lại trang hoặc đề nghị chủ sở hữu bộ sưu tập kiểm tra trạng thái thương mại."
+            }
+        }
     }
 }

@@ -43,7 +43,7 @@ func (a *app) mwActiveCollection(next errchain.Handler) errchain.Handler {
 			return err
 		}
 		if !ok {
-			return validate.NewRequestError(repo.ErrCollectionUnavailable, http.StatusForbidden)
+			return validate.NewRequestErrorCode(repo.ErrCollectionUnavailable, http.StatusForbidden, "collectionUnavailable")
 		}
 		return next.ServeHTTP(w, r)
 	})

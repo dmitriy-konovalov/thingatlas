@@ -44,5 +44,15 @@
     "languages": {
         "en": "English"
     },
-    "languages.en@pirate": "English (Pirate)"
+    "languages.en@pirate": "English (Pirate)",
+    "api": {
+        "errors": {
+            "commercial": {
+                "itemLimitReached": "The shared item limit fer this collection be reached, matey. Delete items ye no longer be needin', or ask the collection owner to free up space.",
+                "attachmentLimitReached": "The shared attachment limit fer this collection be reached, matey. Delete attachments ye no longer be needin', or ask the collection owner to free up space.",
+                "collectionSlotLimitReached": "The collection limit be reached. Delete an existing collection afore creatin' a new one.",
+                "collectionUnavailable": "This collection not be available fer normal use. Reload the page or ask the collection owner to check the commercial status."
+            }
+        }
+    }
 }

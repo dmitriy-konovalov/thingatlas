@@ -1540,12 +1540,9 @@ const docTemplate = `{
                         }
                     },
                     "403": {
-                        "description": "Forbidden",
+                        "description": "A collection place or commercial scope is unavailable",
                         "schema": {
-                            "type": "object",
-                            "additionalProperties": {
-                                "type": "string"
-                            }
+                            "$ref": "#/definitions/validate.ErrorResponse"
                         }
                     }
                 }
@@ -7108,6 +7105,9 @@ const docTemplate = `{
         "validate.ErrorResponse": {
             "type": "object",
             "properties": {
+                "code": {
+                    "type": "string"
+                },
                 "error": {
                     "type": "string"
                 },

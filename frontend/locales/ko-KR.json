@@ -913,5 +913,15 @@
             "failed_zero_datetimes": "날짜 및 시간 설정 초기화에 실패했습니다.",
             "wipe_inventory_success": "재고 데이터를 성공적으로 초기화했습니다. 총 { results }개의 항목이 삭제되었습니다."
         }
+    },
+    "api": {
+        "errors": {
+            "commercial": {
+                "itemLimitReached": "이 컬렉션의 공유 항목 한도에 도달했습니다. 더 이상 필요하지 않은 항목을 삭제하거나 컬렉션 소유자에게 공간 확보를 요청하세요.",
+                "attachmentLimitReached": "이 컬렉션의 공유 첨부 파일 한도에 도달했습니다. 더 이상 필요하지 않은 첨부 파일을 삭제하거나 컬렉션 소유자에게 공간 확보를 요청하세요.",
+                "collectionSlotLimitReached": "컬렉션 한도에 도달했습니다. 새 컬렉션을 만들기 전에 기존 컬렉션을 삭제하세요.",
+                "collectionUnavailable": "이 컬렉션은 일반적인 사용이 불가능합니다. 페이지를 새로 고치거나 컬렉션 소유자에게 상업 상태 확인을 요청하세요."
+            }
+        }
     }
 }

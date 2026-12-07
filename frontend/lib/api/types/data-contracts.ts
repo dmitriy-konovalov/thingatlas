@@ -1555,6 +1555,7 @@ export interface ExternalAttachmentRequest {
 }
 
 export interface ValidateErrorResponse {
+  code: string;
   error: string;
   fields: string;
 }

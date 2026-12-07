@@ -106,5 +106,15 @@
         "url": "網址",
         "user_profile": "使用者資料",
         "user_profile_sub": "邀請使用者並管理您的帳戶。"
+    },
+    "api": {
+        "errors": {
+            "commercial": {
+                "itemLimitReached": "此集合的共用物品數量已達上限。請刪除不再需要的物品，或請集合擁有者釋放空間。",
+                "attachmentLimitReached": "此集合的共用附件數量已達上限。請刪除不再需要的附件，或請集合擁有者釋放空間。",
+                "collectionSlotLimitReached": "集合數量已達上限。請先刪除一個現有集合，再建立新集合。",
+                "collectionUnavailable": "此集合目前無法正常使用。請重新載入頁面，或請集合擁有者檢查商業狀態。"
+            }
+        }
     }
 }

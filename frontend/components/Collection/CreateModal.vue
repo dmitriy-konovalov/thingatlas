@@ -33,6 +33,7 @@
   import { Button, ButtonGroup } from "~/components/ui/button";
   import { useUserApi } from "~/composables/use-api";
   import { useCollections } from "~/composables/use-collections";
+  import { commercialErrorMessageKey } from "~/lib/api/growth-errors";
 
   const { t } = useI18n();
 
@@ -83,11 +84,12 @@
 
     if (shift?.value) close = false;
 
-    const { data, error } = await api.group.create(form.name.trim());
+    const { data, error, status } = await api.group.create(form.name.trim());
 
     if (error) {
       loading.value = false;
-      toast.error(t("components.collection.create_modal.toast.create_failed"));
+      const messageKey = commercialErrorMessageKey(status, data);
+      toast.error(messageKey ? t(messageKey) : t("components.collection.create_modal.toast.create_failed"));
       return;
     }
 

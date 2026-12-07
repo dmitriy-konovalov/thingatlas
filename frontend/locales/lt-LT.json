@@ -717,5 +717,15 @@
     "languages.sr-RS": "Serbų (Serbija)",
     "locations": {
         "child_locations": "Antrinės vietos"
+    },
+    "api": {
+        "errors": {
+            "commercial": {
+                "itemLimitReached": "Pasiektas bendras šios kolekcijos elementų limitas. Ištrinkite nebereikalingus elementus arba paprašykite kolekcijos savininko atlaisvinti vietos.",
+                "attachmentLimitReached": "Pasiektas bendras šios kolekcijos priedų limitas. Ištrinkite nebereikalingus priedus arba paprašykite kolekcijos savininko atlaisvinti vietos.",
+                "collectionSlotLimitReached": "Pasiektas kolekcijų limitas. Prieš kurdami naują kolekciją, ištrinkite esamą.",
+                "collectionUnavailable": "Ši kolekcija nepasiekiama įprastam naudojimui. Įkelkite puslapį iš naujo arba paprašykite kolekcijos savininko patikrinti komercinį statusą."
+            }
+        }
     }
 }
