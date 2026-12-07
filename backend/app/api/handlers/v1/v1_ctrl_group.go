@@ -396,9 +396,14 @@ func (ctrl *V1Controller) HandleGroupInvitationsAccept() errchain.HandlerFunc {
 		if err != nil {
 			return hostedInvitationError(err)
 		}
-		return ctrl.svc.Group.ReadVerifiedCollection(r.Context(), invitation.Group.ID, func() error {
-			return mid.FlushCollectionResponse(w, handler(w, r))
-		})
+		// Verify the collection against the journal before acceptance, but
+		// release the issuance fence before the acceptance writes its own
+		// journaled use; acceptance rechecks the collection under its own
+		// transaction and a fresh membership is a new grant.
+		if err := ctrl.svc.Group.CheckVerifiedCollection(r.Context(), invitation.Group.ID); err != nil {
+			return err
+		}
+		return mid.FlushCollectionResponse(w, handler(w, r))
 	}
 }
 
@@ -483,6 +488,37 @@ func (ctrl *V1Controller) HandleGroupInvitationResume() errchain.HandlerFunc {
 		_, err = ctrl.oidcProvider.InitiateOIDCFlowForInvitation(w, r, invitationID)
 		return err
 	}
+}
+
+// HandleGroupInvitationConfirmPreparation godoc
+//
+//	@Summary		Confirm an owner preparation
+//	@Description	Explicitly claims a collection an operator prepared for the
+//	@Description	authenticated session's hosted identity. Opening the link or
+//	@Description	signing in does not call this endpoint.
+//	@Tags			Group
+//	@ID				groupInvitationConfirmPreparation
+//	@Param			id	path		string	true	"Invitation ID"
+//	@Success		200	{object}	GroupAcceptInvitationResponse
+//	@Failure		400	{object}	map[string]string	"invalid invitation ID"
+//	@Failure		401	{object}	map[string]string	"authentication required or session revoked"
+//	@Failure		403	{object}	map[string]string	"preparation is not available"
+//	@Router			/v1/groups/invitations/{id}/confirm [Post]
+//	@Security		Bearer
+func (ctrl *V1Controller) HandleGroupInvitationConfirmPreparation() errchain.HandlerFunc {
+	fn := func(r *http.Request) (GroupAcceptInvitationResponse, error) {
+		id, err := uuid.Parse(chi.URLParam(r, "id"))
+		if err != nil || id == uuid.Nil {
+			return GroupAcceptInvitationResponse{}, validate.NewRequestError(errors.New("valid invitation ID required"), http.StatusBadRequest)
+		}
+		auth := services.NewContext(r.Context())
+		group, err := ctrl.svc.Group.ConfirmPreparation(auth, id)
+		if err != nil {
+			return GroupAcceptInvitationResponse{}, hostedInvitationError(err)
+		}
+		return GroupAcceptInvitationResponse{ID: group.ID, Name: group.Name}, nil
+	}
+	return adapters.Command(fn, http.StatusOK)
 }
 
 // HandleGroupInvitationAcceptBound godoc

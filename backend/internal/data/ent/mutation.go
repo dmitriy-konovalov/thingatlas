@@ -11291,50 +11291,55 @@ func (m *ExportMutation) ResetEdge(name string) error {
 // GroupMutation represents an operation that mutates the Group nodes in the graph.
 type GroupMutation struct {
 	config
-	op                       Op
-	typ                      string
-	id                       *uuid.UUID
-	created_at               *time.Time
-	updated_at               *time.Time
-	name                     *string
-	currency                 *string
-	hosted                   *bool
-	attachment_bytes         *int64
-	addattachment_bytes      *int64
-	closure_requested_at     *time.Time
-	closure_notified_at      *time.Time
-	closure_deadline_at      *time.Time
-	closure_cancelled_at     *time.Time
-	closure_revision         *int64
-	addclosure_revision      *int64
-	clearedFields            map[string]struct{}
-	users                    map[uuid.UUID]struct{}
-	removedusers             map[uuid.UUID]struct{}
-	clearedusers             bool
-	entity_types             map[uuid.UUID]struct{}
-	removedentity_types      map[uuid.UUID]struct{}
-	clearedentity_types      bool
-	entities                 map[uuid.UUID]struct{}
-	removedentities          map[uuid.UUID]struct{}
-	clearedentities          bool
-	tags                     map[uuid.UUID]struct{}
-	removedtags              map[uuid.UUID]struct{}
-	clearedtags              bool
-	invitation_tokens        map[uuid.UUID]struct{}
-	removedinvitation_tokens map[uuid.UUID]struct{}
-	clearedinvitation_tokens bool
-	notifiers                map[uuid.UUID]struct{}
-	removednotifiers         map[uuid.UUID]struct{}
-	clearednotifiers         bool
-	entity_templates         map[uuid.UUID]struct{}
-	removedentity_templates  map[uuid.UUID]struct{}
-	clearedentity_templates  bool
-	exports                  map[uuid.UUID]struct{}
-	removedexports           map[uuid.UUID]struct{}
-	clearedexports           bool
-	done                     bool
-	oldValue                 func(context.Context) (*Group, error)
-	predicates               []predicate.Group
+	op                        Op
+	typ                       string
+	id                        *uuid.UUID
+	created_at                *time.Time
+	updated_at                *time.Time
+	name                      *string
+	currency                  *string
+	hosted                    *bool
+	attachment_bytes          *int64
+	addattachment_bytes       *int64
+	closure_requested_at      *time.Time
+	closure_notified_at       *time.Time
+	closure_deadline_at       *time.Time
+	closure_cancelled_at      *time.Time
+	closure_revision          *int64
+	addclosure_revision       *int64
+	provisioning_operation_id *uuid.UUID
+	provisioning_issuer       *string
+	provisioning_subject      *string
+	provisioning_prepared_at  *time.Time
+	preparation_confirmed_at  *time.Time
+	clearedFields             map[string]struct{}
+	users                     map[uuid.UUID]struct{}
+	removedusers              map[uuid.UUID]struct{}
+	clearedusers              bool
+	entity_types              map[uuid.UUID]struct{}
+	removedentity_types       map[uuid.UUID]struct{}
+	clearedentity_types       bool
+	entities                  map[uuid.UUID]struct{}
+	removedentities           map[uuid.UUID]struct{}
+	clearedentities           bool
+	tags                      map[uuid.UUID]struct{}
+	removedtags               map[uuid.UUID]struct{}
+	clearedtags               bool
+	invitation_tokens         map[uuid.UUID]struct{}
+	removedinvitation_tokens  map[uuid.UUID]struct{}
+	clearedinvitation_tokens  bool
+	notifiers                 map[uuid.UUID]struct{}
+	removednotifiers          map[uuid.UUID]struct{}
+	clearednotifiers          bool
+	entity_templates          map[uuid.UUID]struct{}
+	removedentity_templates   map[uuid.UUID]struct{}
+	clearedentity_templates   bool
+	exports                   map[uuid.UUID]struct{}
+	removedexports            map[uuid.UUID]struct{}
+	clearedexports            bool
+	done                      bool
+	oldValue                  func(context.Context) (*Group, error)
+	predicates                []predicate.Group
 }
 
 var _ ent.Mutation = (*GroupMutation)(nil)
@@ -11929,6 +11934,251 @@ func (m *GroupMutation) ResetClosureRevision() {
 	m.addclosure_revision = nil
 }
 
+// SetProvisioningOperationID sets the "provisioning_operation_id" field.
+func (m *GroupMutation) SetProvisioningOperationID(u uuid.UUID) {
+	m.provisioning_operation_id = &u
+}
+
+// ProvisioningOperationID returns the value of the "provisioning_operation_id" field in the mutation.
+func (m *GroupMutation) ProvisioningOperationID() (r uuid.UUID, exists bool) {
+	v := m.provisioning_operation_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldProvisioningOperationID returns the old "provisioning_operation_id" field's value of the Group entity.
+// If the Group object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupMutation) OldProvisioningOperationID(ctx context.Context) (v *uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldProvisioningOperationID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldProvisioningOperationID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldProvisioningOperationID: %w", err)
+	}
+	return oldValue.ProvisioningOperationID, nil
+}
+
+// ClearProvisioningOperationID clears the value of the "provisioning_operation_id" field.
+func (m *GroupMutation) ClearProvisioningOperationID() {
+	m.provisioning_operation_id = nil
+	m.clearedFields[group.FieldProvisioningOperationID] = struct{}{}
+}
+
+// ProvisioningOperationIDCleared returns if the "provisioning_operation_id" field was cleared in this mutation.
+func (m *GroupMutation) ProvisioningOperationIDCleared() bool {
+	_, ok := m.clearedFields[group.FieldProvisioningOperationID]
+	return ok
+}
+
+// ResetProvisioningOperationID resets all changes to the "provisioning_operation_id" field.
+func (m *GroupMutation) ResetProvisioningOperationID() {
+	m.provisioning_operation_id = nil
+	delete(m.clearedFields, group.FieldProvisioningOperationID)
+}
+
+// SetProvisioningIssuer sets the "provisioning_issuer" field.
+func (m *GroupMutation) SetProvisioningIssuer(s string) {
+	m.provisioning_issuer = &s
+}
+
+// ProvisioningIssuer returns the value of the "provisioning_issuer" field in the mutation.
+func (m *GroupMutation) ProvisioningIssuer() (r string, exists bool) {
+	v := m.provisioning_issuer
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldProvisioningIssuer returns the old "provisioning_issuer" field's value of the Group entity.
+// If the Group object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupMutation) OldProvisioningIssuer(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldProvisioningIssuer is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldProvisioningIssuer requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldProvisioningIssuer: %w", err)
+	}
+	return oldValue.ProvisioningIssuer, nil
+}
+
+// ClearProvisioningIssuer clears the value of the "provisioning_issuer" field.
+func (m *GroupMutation) ClearProvisioningIssuer() {
+	m.provisioning_issuer = nil
+	m.clearedFields[group.FieldProvisioningIssuer] = struct{}{}
+}
+
+// ProvisioningIssuerCleared returns if the "provisioning_issuer" field was cleared in this mutation.
+func (m *GroupMutation) ProvisioningIssuerCleared() bool {
+	_, ok := m.clearedFields[group.FieldProvisioningIssuer]
+	return ok
+}
+
+// ResetProvisioningIssuer resets all changes to the "provisioning_issuer" field.
+func (m *GroupMutation) ResetProvisioningIssuer() {
+	m.provisioning_issuer = nil
+	delete(m.clearedFields, group.FieldProvisioningIssuer)
+}
+
+// SetProvisioningSubject sets the "provisioning_subject" field.
+func (m *GroupMutation) SetProvisioningSubject(s string) {
+	m.provisioning_subject = &s
+}
+
+// ProvisioningSubject returns the value of the "provisioning_subject" field in the mutation.
+func (m *GroupMutation) ProvisioningSubject() (r string, exists bool) {
+	v := m.provisioning_subject
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldProvisioningSubject returns the old "provisioning_subject" field's value of the Group entity.
+// If the Group object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupMutation) OldProvisioningSubject(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldProvisioningSubject is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldProvisioningSubject requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldProvisioningSubject: %w", err)
+	}
+	return oldValue.ProvisioningSubject, nil
+}
+
+// ClearProvisioningSubject clears the value of the "provisioning_subject" field.
+func (m *GroupMutation) ClearProvisioningSubject() {
+	m.provisioning_subject = nil
+	m.clearedFields[group.FieldProvisioningSubject] = struct{}{}
+}
+
+// ProvisioningSubjectCleared returns if the "provisioning_subject" field was cleared in this mutation.
+func (m *GroupMutation) ProvisioningSubjectCleared() bool {
+	_, ok := m.clearedFields[group.FieldProvisioningSubject]
+	return ok
+}
+
+// ResetProvisioningSubject resets all changes to the "provisioning_subject" field.
+func (m *GroupMutation) ResetProvisioningSubject() {
+	m.provisioning_subject = nil
+	delete(m.clearedFields, group.FieldProvisioningSubject)
+}
+
+// SetProvisioningPreparedAt sets the "provisioning_prepared_at" field.
+func (m *GroupMutation) SetProvisioningPreparedAt(t time.Time) {
+	m.provisioning_prepared_at = &t
+}
+
+// ProvisioningPreparedAt returns the value of the "provisioning_prepared_at" field in the mutation.
+func (m *GroupMutation) ProvisioningPreparedAt() (r time.Time, exists bool) {
+	v := m.provisioning_prepared_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldProvisioningPreparedAt returns the old "provisioning_prepared_at" field's value of the Group entity.
+// If the Group object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupMutation) OldProvisioningPreparedAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldProvisioningPreparedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldProvisioningPreparedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldProvisioningPreparedAt: %w", err)
+	}
+	return oldValue.ProvisioningPreparedAt, nil
+}
+
+// ClearProvisioningPreparedAt clears the value of the "provisioning_prepared_at" field.
+func (m *GroupMutation) ClearProvisioningPreparedAt() {
+	m.provisioning_prepared_at = nil
+	m.clearedFields[group.FieldProvisioningPreparedAt] = struct{}{}
+}
+
+// ProvisioningPreparedAtCleared returns if the "provisioning_prepared_at" field was cleared in this mutation.
+func (m *GroupMutation) ProvisioningPreparedAtCleared() bool {
+	_, ok := m.clearedFields[group.FieldProvisioningPreparedAt]
+	return ok
+}
+
+// ResetProvisioningPreparedAt resets all changes to the "provisioning_prepared_at" field.
+func (m *GroupMutation) ResetProvisioningPreparedAt() {
+	m.provisioning_prepared_at = nil
+	delete(m.clearedFields, group.FieldProvisioningPreparedAt)
+}
+
+// SetPreparationConfirmedAt sets the "preparation_confirmed_at" field.
+func (m *GroupMutation) SetPreparationConfirmedAt(t time.Time) {
+	m.preparation_confirmed_at = &t
+}
+
+// PreparationConfirmedAt returns the value of the "preparation_confirmed_at" field in the mutation.
+func (m *GroupMutation) PreparationConfirmedAt() (r time.Time, exists bool) {
+	v := m.preparation_confirmed_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPreparationConfirmedAt returns the old "preparation_confirmed_at" field's value of the Group entity.
+// If the Group object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupMutation) OldPreparationConfirmedAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPreparationConfirmedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPreparationConfirmedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPreparationConfirmedAt: %w", err)
+	}
+	return oldValue.PreparationConfirmedAt, nil
+}
+
+// ClearPreparationConfirmedAt clears the value of the "preparation_confirmed_at" field.
+func (m *GroupMutation) ClearPreparationConfirmedAt() {
+	m.preparation_confirmed_at = nil
+	m.clearedFields[group.FieldPreparationConfirmedAt] = struct{}{}
+}
+
+// PreparationConfirmedAtCleared returns if the "preparation_confirmed_at" field was cleared in this mutation.
+func (m *GroupMutation) PreparationConfirmedAtCleared() bool {
+	_, ok := m.clearedFields[group.FieldPreparationConfirmedAt]
+	return ok
+}
+
+// ResetPreparationConfirmedAt resets all changes to the "preparation_confirmed_at" field.
+func (m *GroupMutation) ResetPreparationConfirmedAt() {
+	m.preparation_confirmed_at = nil
+	delete(m.clearedFields, group.FieldPreparationConfirmedAt)
+}
+
 // AddUserIDs adds the "users" edge to the User entity by ids.
 func (m *GroupMutation) AddUserIDs(ids ...uuid.UUID) {
 	if m.users == nil {
@@ -12395,7 +12645,7 @@ func (m *GroupMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *GroupMutation) Fields() []string {
-	fields := make([]string, 0, 11)
+	fields := make([]string, 0, 16)
 	if m.created_at != nil {
 		fields = append(fields, group.FieldCreatedAt)
 	}
@@ -12429,6 +12679,21 @@ func (m *GroupMutation) Fields() []string {
 	if m.closure_revision != nil {
 		fields = append(fields, group.FieldClosureRevision)
 	}
+	if m.provisioning_operation_id != nil {
+		fields = append(fields, group.FieldProvisioningOperationID)
+	}
+	if m.provisioning_issuer != nil {
+		fields = append(fields, group.FieldProvisioningIssuer)
+	}
+	if m.provisioning_subject != nil {
+		fields = append(fields, group.FieldProvisioningSubject)
+	}
+	if m.provisioning_prepared_at != nil {
+		fields = append(fields, group.FieldProvisioningPreparedAt)
+	}
+	if m.preparation_confirmed_at != nil {
+		fields = append(fields, group.FieldPreparationConfirmedAt)
+	}
 	return fields
 }
 
@@ -12459,6 +12724,16 @@ func (m *GroupMutation) Field(name string) (ent.Value, bool) {
 		return m.ClosureCancelledAt()
 	case group.FieldClosureRevision:
 		return m.ClosureRevision()
+	case group.FieldProvisioningOperationID:
+		return m.ProvisioningOperationID()
+	case group.FieldProvisioningIssuer:
+		return m.ProvisioningIssuer()
+	case group.FieldProvisioningSubject:
+		return m.ProvisioningSubject()
+	case group.FieldProvisioningPreparedAt:
+		return m.ProvisioningPreparedAt()
+	case group.FieldPreparationConfirmedAt:
+		return m.PreparationConfirmedAt()
 	}
 	return nil, false
 }
@@ -12490,6 +12765,16 @@ func (m *GroupMutation) OldField(ctx context.Context, name string) (ent.Value, e
 		return m.OldClosureCancelledAt(ctx)
 	case group.FieldClosureRevision:
 		return m.OldClosureRevision(ctx)
+	case group.FieldProvisioningOperationID:
+		return m.OldProvisioningOperationID(ctx)
+	case group.FieldProvisioningIssuer:
+		return m.OldProvisioningIssuer(ctx)
+	case group.FieldProvisioningSubject:
+		return m.OldProvisioningSubject(ctx)
+	case group.FieldProvisioningPreparedAt:
+		return m.OldProvisioningPreparedAt(ctx)
+	case group.FieldPreparationConfirmedAt:
+		return m.OldPreparationConfirmedAt(ctx)
 	}
 	return nil, fmt.Errorf("unknown Group field %s", name)
 }
@@ -12576,6 +12861,41 @@ func (m *GroupMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetClosureRevision(v)
 		return nil
+	case group.FieldProvisioningOperationID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetProvisioningOperationID(v)
+		return nil
+	case group.FieldProvisioningIssuer:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetProvisioningIssuer(v)
+		return nil
+	case group.FieldProvisioningSubject:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetProvisioningSubject(v)
+		return nil
+	case group.FieldProvisioningPreparedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetProvisioningPreparedAt(v)
+		return nil
+	case group.FieldPreparationConfirmedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPreparationConfirmedAt(v)
+		return nil
 	}
 	return fmt.Errorf("unknown Group field %s", name)
 }
@@ -12645,6 +12965,21 @@ func (m *GroupMutation) ClearedFields() []string {
 	if m.FieldCleared(group.FieldClosureCancelledAt) {
 		fields = append(fields, group.FieldClosureCancelledAt)
 	}
+	if m.FieldCleared(group.FieldProvisioningOperationID) {
+		fields = append(fields, group.FieldProvisioningOperationID)
+	}
+	if m.FieldCleared(group.FieldProvisioningIssuer) {
+		fields = append(fields, group.FieldProvisioningIssuer)
+	}
+	if m.FieldCleared(group.FieldProvisioningSubject) {
+		fields = append(fields, group.FieldProvisioningSubject)
+	}
+	if m.FieldCleared(group.FieldProvisioningPreparedAt) {
+		fields = append(fields, group.FieldProvisioningPreparedAt)
+	}
+	if m.FieldCleared(group.FieldPreparationConfirmedAt) {
+		fields = append(fields, group.FieldPreparationConfirmedAt)
+	}
 	return fields
 }
 
@@ -12670,6 +13005,21 @@ func (m *GroupMutation) ClearField(name string) error {
 		return nil
 	case group.FieldClosureCancelledAt:
 		m.ClearClosureCancelledAt()
+		return nil
+	case group.FieldProvisioningOperationID:
+		m.ClearProvisioningOperationID()
+		return nil
+	case group.FieldProvisioningIssuer:
+		m.ClearProvisioningIssuer()
+		return nil
+	case group.FieldProvisioningSubject:
+		m.ClearProvisioningSubject()
+		return nil
+	case group.FieldProvisioningPreparedAt:
+		m.ClearProvisioningPreparedAt()
+		return nil
+	case group.FieldPreparationConfirmedAt:
+		m.ClearPreparationConfirmedAt()
 		return nil
 	}
 	return fmt.Errorf("unknown Group nullable field %s", name)
@@ -12711,6 +13061,21 @@ func (m *GroupMutation) ResetField(name string) error {
 		return nil
 	case group.FieldClosureRevision:
 		m.ResetClosureRevision()
+		return nil
+	case group.FieldProvisioningOperationID:
+		m.ResetProvisioningOperationID()
+		return nil
+	case group.FieldProvisioningIssuer:
+		m.ResetProvisioningIssuer()
+		return nil
+	case group.FieldProvisioningSubject:
+		m.ResetProvisioningSubject()
+		return nil
+	case group.FieldProvisioningPreparedAt:
+		m.ResetProvisioningPreparedAt()
+		return nil
+	case group.FieldPreparationConfirmedAt:
+		m.ResetPreparationConfirmedAt()
 		return nil
 	}
 	return fmt.Errorf("unknown Group field %s", name)
@@ -12998,6 +13363,7 @@ type GroupInvitationTokenMutation struct {
 	recipient_subject *string
 	recipient_email   *string
 	role              *string
+	purpose           *string
 	revoked_at        *time.Time
 	clearedFields     map[string]struct{}
 	group             *uuid.UUID
@@ -13494,6 +13860,42 @@ func (m *GroupInvitationTokenMutation) ResetRole() {
 	m.role = nil
 }
 
+// SetPurpose sets the "purpose" field.
+func (m *GroupInvitationTokenMutation) SetPurpose(s string) {
+	m.purpose = &s
+}
+
+// Purpose returns the value of the "purpose" field in the mutation.
+func (m *GroupInvitationTokenMutation) Purpose() (r string, exists bool) {
+	v := m.purpose
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPurpose returns the old "purpose" field's value of the GroupInvitationToken entity.
+// If the GroupInvitationToken object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupInvitationTokenMutation) OldPurpose(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPurpose is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPurpose requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPurpose: %w", err)
+	}
+	return oldValue.Purpose, nil
+}
+
+// ResetPurpose resets all changes to the "purpose" field.
+func (m *GroupInvitationTokenMutation) ResetPurpose() {
+	m.purpose = nil
+}
+
 // SetRevokedAt sets the "revoked_at" field.
 func (m *GroupInvitationTokenMutation) SetRevokedAt(t time.Time) {
 	m.revoked_at = &t
@@ -13616,7 +14018,7 @@ func (m *GroupInvitationTokenMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *GroupInvitationTokenMutation) Fields() []string {
-	fields := make([]string, 0, 10)
+	fields := make([]string, 0, 11)
 	if m.created_at != nil {
 		fields = append(fields, groupinvitationtoken.FieldCreatedAt)
 	}
@@ -13643,6 +14045,9 @@ func (m *GroupInvitationTokenMutation) Fields() []string {
 	}
 	if m.role != nil {
 		fields = append(fields, groupinvitationtoken.FieldRole)
+	}
+	if m.purpose != nil {
+		fields = append(fields, groupinvitationtoken.FieldPurpose)
 	}
 	if m.revoked_at != nil {
 		fields = append(fields, groupinvitationtoken.FieldRevokedAt)
@@ -13673,6 +14078,8 @@ func (m *GroupInvitationTokenMutation) Field(name string) (ent.Value, bool) {
 		return m.RecipientEmail()
 	case groupinvitationtoken.FieldRole:
 		return m.Role()
+	case groupinvitationtoken.FieldPurpose:
+		return m.Purpose()
 	case groupinvitationtoken.FieldRevokedAt:
 		return m.RevokedAt()
 	}
@@ -13702,6 +14109,8 @@ func (m *GroupInvitationTokenMutation) OldField(ctx context.Context, name string
 		return m.OldRecipientEmail(ctx)
 	case groupinvitationtoken.FieldRole:
 		return m.OldRole(ctx)
+	case groupinvitationtoken.FieldPurpose:
+		return m.OldPurpose(ctx)
 	case groupinvitationtoken.FieldRevokedAt:
 		return m.OldRevokedAt(ctx)
 	}
@@ -13775,6 +14184,13 @@ func (m *GroupInvitationTokenMutation) SetField(name string, value ent.Value) er
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetRole(v)
+		return nil
+	case groupinvitationtoken.FieldPurpose:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPurpose(v)
 		return nil
 	case groupinvitationtoken.FieldRevokedAt:
 		v, ok := value.(time.Time)
@@ -13900,6 +14316,9 @@ func (m *GroupInvitationTokenMutation) ResetField(name string) error {
 		return nil
 	case groupinvitationtoken.FieldRole:
 		m.ResetRole()
+		return nil
+	case groupinvitationtoken.FieldPurpose:
+		m.ResetPurpose()
 		return nil
 	case groupinvitationtoken.FieldRevokedAt:
 		m.ResetRevokedAt()

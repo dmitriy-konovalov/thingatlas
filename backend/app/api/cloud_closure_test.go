@@ -21,6 +21,52 @@ import (
 // subscription stays active, the owner keeps the bounded export window, a
 // renewal does not cancel closure, and an explicit cancellation restores
 // access only under confirmed active membership.
+// TestCloudCollectionExportWindowMatrix checks that the owner keeps the export
+// path inside the window while a member, another owner and an unauthenticated
+// caller are refused, and that an expired archive or a new commercial snapshot
+// cannot move the deadline.
+func TestCloudCollectionExportWindowMatrix(t *testing.T) {
+	f := newCloudIsolationFixture(t)
+	serviceToken := f.app.conf.Cloud.ServiceToken
+	notified := time.Now().UTC().Truncate(time.Second)
+	path := "/api/service/v1/collections/" + f.first.String() + "/closure"
+	body := fmt.Sprintf(`{"revision":1,"notifiedAt":%q}`, notified.Format(time.RFC3339))
+
+	// Add a member before closure so closure is the only reason to refuse.
+	member, memberSubject := newHostedProfile(t, f.app)
+	memberToken := loginHosted(t, f.app, member)
+	invitationBody := fmt.Sprintf(`{"uses":1,"expiresAt":%q,"recipientIssuer":%q,"recipientSubject":%q}`,
+		time.Now().Add(time.Hour).UTC().Format(time.RFC3339), testCloudIssuer, memberSubject)
+	invitation := f.request("POST", "/api/v1/groups/invitations", f.shared, f.first, invitationBody, http.StatusCreated)
+	var invite struct{ Token string }
+	require.NoError(t, json.Unmarshal(invitation.Body.Bytes(), &invite))
+	f.request("POST", "/api/v1/groups/invitations/"+invite.Token, memberToken, uuid.Nil, "", http.StatusOK)
+
+	f.request("PUT", path, serviceToken, uuid.Nil, body, http.StatusOK)
+	f.request("POST", "/api/v1/group/exports", memberToken, f.first, "", http.StatusForbidden)
+	f.request("POST", "/api/v1/group/exports", f.otherOwner, f.first, "", http.StatusForbidden)
+	f.request("POST", "/api/v1/group/exports", "", f.first, "", http.StatusUnauthorized)
+
+	started := f.request("POST", "/api/v1/group/exports", f.shared, f.first, "", http.StatusAccepted)
+	var exportRow struct{ ID uuid.UUID }
+	require.NoError(t, json.Unmarshal(started.Body.Bytes(), &exportRow))
+	ctx := context.Background()
+	require.NoError(t, f.app.repos.Exports.SetCompleted(ctx, f.first, exportRow.ID,
+		f.first.String()+"/exports/"+exportRow.ID.String()+".zip", 128))
+	_, err := f.app.db.Sql().Exec(`UPDATE exports SET created_at = ? WHERE id = ?`,
+		time.Now().Add(-8*24*time.Hour).UTC().Format(time.RFC3339), exportRow.ID.String())
+	require.NoError(t, err)
+	f.request("GET", "/api/v1/group/exports/"+exportRow.ID.String()+"/download", f.shared, f.first, "", http.StatusGone)
+
+	// A new commercial snapshot does not cancel closure or shift the deadline.
+	before := closureFromCollections(t, f.request("GET", "/api/v1/groups/all", f.shared, uuid.Nil, "", http.StatusOK))
+	require.NotNil(t, before)
+	grantCommercialRight(t, f.app, f.sharedSubject, 2, 100, true)
+	after := closureFromCollections(t, f.request("GET", "/api/v1/groups/all", f.shared, uuid.Nil, "", http.StatusOK))
+	require.NotNil(t, after)
+	require.Equal(t, before.DeadlineAt, after.DeadlineAt)
+}
+
 func TestCloudCollectionClosureThroughServiceAPI(t *testing.T) {
 	f := newCloudIsolationFixture(t)
 	serviceToken := f.app.conf.Cloud.ServiceToken
@@ -44,6 +90,7 @@ func TestCloudCollectionClosureThroughServiceAPI(t *testing.T) {
 		return f.request(method, path, token, uuid.Nil, body, status)
 	}
 	request("PUT", path, f.shared, body(1, now), http.StatusUnauthorized)
+	request("PUT", path, testCloudCommercialToken, body(1, now), http.StatusUnauthorized)
 	request("PUT", path, serviceToken, `{"revision":1,"notifiedAt":"not-a-time"}`, http.StatusBadRequest)
 	request("PUT", path, serviceToken, `{}`, http.StatusBadRequest)
 	request("PUT", path, serviceToken, body(1, time.Now().Add(2*time.Hour)), http.StatusBadRequest)

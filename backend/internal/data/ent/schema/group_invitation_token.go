@@ -48,6 +48,12 @@ func (GroupInvitationToken) Fields() []ent.Field {
 		field.String("role").
 			MaxLen(32).
 			Default("user"),
+		// purpose distinguishes an ordinary member invitation from the
+		// one-time owner preparation link. Only the preparation link can grant
+		// ownership, and only for the prepared hosted identity key.
+		field.String("purpose").
+			MaxLen(32).
+			Default("member"),
 		// revoked_at keeps a reissued or deliberately revoked link from ever
 		// matching again while preserving the row for diagnostics.
 		field.Time("revoked_at").

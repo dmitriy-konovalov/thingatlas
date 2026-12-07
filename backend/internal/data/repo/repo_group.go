@@ -31,6 +31,7 @@ var (
 	ErrInvitationContinuation       = errors.New("invitation continuation is not valid")
 	ErrInvitationBinding            = errors.New("invitation binding is not available")
 	ErrInvitationBindingConsumed    = errors.New("invitation binding was already used")
+	ErrPreparationConfirmation      = errors.New("a prepared collection requires explicit owner confirmation")
 )
 
 type GroupRepository struct {
@@ -43,13 +44,15 @@ type GroupRepository struct {
 func NewGroupRepository(db *ent.Client, attachments *AttachmentRepo) *GroupRepository {
 	gmap := func(g *ent.Group) Group {
 		return Group{
-			ID:        g.ID,
-			Name:      g.Name,
-			CreatedAt: g.CreatedAt,
-			UpdatedAt: g.UpdatedAt,
-			Currency:  strings.ToUpper(g.Currency),
-			Hosted:    g.Hosted,
-			Closure:   closureFromGroup(g, time.Now()),
+			ID:                  g.ID,
+			Name:                g.Name,
+			CreatedAt:           g.CreatedAt,
+			UpdatedAt:           g.UpdatedAt,
+			Currency:            strings.ToUpper(g.Currency),
+			Hosted:              g.Hosted,
+			ProvisioningIssuer:  g.ProvisioningIssuer,
+			ProvisioningSubject: g.ProvisioningSubject,
+			Closure:             closureFromGroup(g, time.Now()),
 		}
 	}
 
@@ -62,6 +65,7 @@ func NewGroupRepository(db *ent.Client, attachments *AttachmentRepo) *GroupRepos
 			RecipientSubject: i.RecipientSubject,
 			RecipientEmail:   i.RecipientEmail,
 			Role:             i.Role,
+			Purpose:          i.Purpose,
 			RevokedAt:        i.RevokedAt,
 			Group:            gmap(i.Edges.Group),
 		}
@@ -85,6 +89,9 @@ type (
 		CommercialStatus CommercialStatus `json:"commercialStatus,omitempty" enums:"unconfirmed,active,inactive"`
 		Hosted           bool             `json:"-"`
 		Closure          *GroupClosure    `json:"closure,omitempty"`
+		// Preparation identity is internal and never serialized to a client.
+		ProvisioningIssuer  string `json:"-"`
+		ProvisioningSubject string `json:"-"`
 	}
 
 	GroupUpdate struct {
@@ -100,6 +107,7 @@ type (
 		RecipientSubject string    `json:"recipientSubject,omitempty"`
 		RecipientEmail   string    `json:"recipientEmail,omitempty"`
 		Role             string    `json:"role,omitempty"`
+		Purpose          string    `json:"purpose,omitempty"`
 	}
 
 	GroupInvitation struct {
@@ -110,6 +118,7 @@ type (
 		RecipientSubject string     `json:"recipientSubject,omitempty"`
 		RecipientEmail   string     `json:"recipientEmail,omitempty"`
 		Role             string     `json:"role"`
+		Purpose          string     `json:"purpose,omitempty"`
 		RevokedAt        *time.Time `json:"revokedAt,omitempty"`
 		Group            Group      `json:"group"`
 	}

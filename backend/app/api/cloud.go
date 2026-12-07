@@ -16,6 +16,7 @@ import (
 	"github.com/hay-kot/httpkit/server"
 	"github.com/rs/zerolog/log"
 	"github.com/sysadminsmedia/homebox/backend/internal/core/services"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/validate"
 )
@@ -27,6 +28,9 @@ func (a *app) mountCloudRoutes(r chi.Router, chain *errchain.ErrChain) {
 			return
 		}
 		r.Put("/commercial-snapshots", chain.ToHandlerFunc(a.putCommercialSnapshot, a.mwCloudCommercialAuth))
+		r.Post("/collections", chain.ToHandlerFunc(a.prepareHostedCollection, a.mwCloudServiceAuth))
+		r.Post("/collections/{id}/preparation-invitation", chain.ToHandlerFunc(a.reissuePreparationInvitation, a.mwCloudServiceAuth))
+		r.Delete("/collections/{id}/preparation", chain.ToHandlerFunc(a.cancelHostedPreparation, a.mwCloudServiceAuth))
 		r.Put("/collections/{id}/closure", chain.ToHandlerFunc(a.setHostedClosure, a.mwCloudServiceAuth))
 		r.Delete("/collections/{id}/closure", chain.ToHandlerFunc(a.cancelHostedClosure, a.mwCloudServiceAuth))
 	})
@@ -160,6 +164,120 @@ func (a *app) putCommercialSnapshot(w http.ResponseWriter, r *http.Request) erro
 	}
 }
 
+type hostedPreparationIdentity struct {
+	Iss string `json:"iss"`
+	Sub string `json:"sub"`
+}
+
+type hostedPreparationResponse struct {
+	CollectionID     uuid.UUID  `json:"collectionId"`
+	Name             string     `json:"name,omitempty"`
+	InvitationID     uuid.UUID  `json:"invitationId,omitempty"`
+	Token            string     `json:"token,omitempty"`
+	InvitationExpiry *time.Time `json:"invitationExpiresAt,omitempty"`
+	AlreadyPrepared  bool       `json:"alreadyPrepared,omitempty"`
+}
+
+// prepareHostedCollection reserves one collection place for a known hosted
+// identity and issues the one-time confirmation link. The lifecycle service
+// token authorizes the operation; commercial and user credentials do not.
+func (a *app) prepareHostedCollection(w http.ResponseWriter, r *http.Request) error {
+	var body struct {
+		OperationID uuid.UUID                 `json:"operationId"`
+		Name        string                    `json:"name"`
+		Identity    hostedPreparationIdentity `json:"identity"`
+		ExpiresAt   string                    `json:"expiresAt,omitempty"`
+	}
+	if err := decodeCloudRequest(w, r, &body); err != nil {
+		return err
+	}
+	if body.OperationID == uuid.Nil {
+		return validate.NewRequestError(errors.New("operationId is required"), http.StatusBadRequest)
+	}
+	var expiresAt time.Time
+	if strings.TrimSpace(body.ExpiresAt) != "" {
+		parsed, err := time.Parse(time.RFC3339, strings.TrimSpace(body.ExpiresAt))
+		if err != nil {
+			return validate.NewRequestError(errors.New("expiresAt must be an RFC 3339 timestamp"), http.StatusBadRequest)
+		}
+		expiresAt = parsed
+	}
+	result, err := a.services.Group.PrepareHostedCollection(r.Context(), services.HostedPreparationRequest{
+		OperationID: body.OperationID,
+		Name:        body.Name,
+		Issuer:      body.Identity.Iss,
+		Subject:     body.Identity.Sub,
+		ExpiresAt:   expiresAt,
+	})
+	if err != nil {
+		return preparationError(err)
+	}
+	response := hostedPreparationResponse{
+		CollectionID:    result.Group.ID,
+		Name:            result.Group.Name,
+		InvitationID:    result.Invitation.ID,
+		Token:           result.Token,
+		AlreadyPrepared: !result.Created,
+	}
+	if !result.Invitation.ExpiresAt.IsZero() {
+		expiry := result.Invitation.ExpiresAt
+		response.InvitationExpiry = &expiry
+	}
+	status := http.StatusCreated
+	if !result.Created {
+		status = http.StatusOK
+	}
+	return server.JSON(w, status, response)
+}
+
+// reissuePreparationInvitation replaces the confirmation link for an
+// unconfirmed preparation. The previous link is revoked and journaled.
+func (a *app) reissuePreparationInvitation(w http.ResponseWriter, r *http.Request) error {
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil || id == uuid.Nil {
+		return validate.NewRequestError(errors.New("valid collection UUID required"), http.StatusBadRequest)
+	}
+	invitation, token, err := a.services.Group.ReissuePreparationInvitation(r.Context(), id)
+	if err != nil {
+		return preparationError(err)
+	}
+	response := hostedPreparationResponse{
+		CollectionID: id,
+		InvitationID: invitation.ID,
+		Token:        token,
+	}
+	expiry := invitation.ExpiresAt
+	response.InvitationExpiry = &expiry
+	return server.JSON(w, http.StatusOK, response)
+}
+
+// cancelHostedPreparation cancels an unconfirmed preparation and frees its
+// place. This is the only action that releases a preparation's reservation.
+func (a *app) cancelHostedPreparation(w http.ResponseWriter, r *http.Request) error {
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil || id == uuid.Nil {
+		return validate.NewRequestError(errors.New("valid collection UUID required"), http.StatusBadRequest)
+	}
+	if err := a.services.Group.CancelHostedPreparation(r.Context(), id); err != nil {
+		return preparationError(err)
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+func preparationError(err error) error {
+	switch {
+	case errors.Is(err, repo.ErrPreparationIdentity), errors.Is(err, services.ErrInvitationExpiryInvalid):
+		return validate.NewRequestError(err, http.StatusBadRequest)
+	case errors.Is(err, repo.ErrPreparationConflict), errors.Is(err, repo.ErrCollectionSlotUnavailable):
+		return validate.NewRequestError(err, http.StatusConflict)
+	case errors.Is(err, repo.ErrPreparationNotPending), ent.IsNotFound(err):
+		return validate.NewRequestError(err, http.StatusNotFound)
+	default:
+		return err
+	}
+}
+
 type hostedClosureResponse struct {
 	CollectionID uuid.UUID          `json:"collectionId"`
 	Closure      *repo.GroupClosure `json:"closure"`
@@ -204,7 +322,7 @@ func (a *app) setHostedClosure(w http.ResponseWriter, r *http.Request) error {
 			Str("outcome", "future_notified_at").Msg("hosted collection closure rejected")
 		return validate.NewRequestError(errors.New("notifiedAt must not be in the future"), http.StatusBadRequest)
 	}
-	closure, err := a.repos.Groups.SetHostedClosure(r.Context(), id, body.Revision, notifiedAt)
+	closure, err := a.services.Group.SetHostedClosure(r.Context(), id, body.Revision, notifiedAt)
 	if errors.Is(err, repo.ErrClosureWindowEnded) {
 		log.Warn().Str("collection_id", id.String()).Str("action", "close").
 			Int64("revision", body.Revision).Msg("hosted collection closure refused after export window")
@@ -251,7 +369,7 @@ func (a *app) cancelHostedClosure(w http.ResponseWriter, r *http.Request) error 
 			Msg("hosted collection cancellation rejected")
 		return validate.NewRequestError(errors.New("positive revision required"), http.StatusBadRequest)
 	}
-	closure, err := a.repos.Groups.CancelHostedClosure(r.Context(), id, body.Revision)
+	closure, err := a.services.Group.CancelHostedClosure(r.Context(), id, body.Revision)
 	if errors.Is(err, repo.ErrClosureWindowEnded) {
 		log.Warn().Str("collection_id", id.String()).Str("action", "cancel").
 			Int64("revision", body.Revision).Msg("hosted collection cancellation refused after export window")

@@ -101,6 +101,11 @@ func Role(v string) predicate.GroupInvitationToken {
 	return predicate.GroupInvitationToken(sql.FieldEQ(FieldRole, v))
 }
 
+// Purpose applies equality check predicate on the "purpose" field. It's identical to PurposeEQ.
+func Purpose(v string) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldEQ(FieldPurpose, v))
+}
+
 // RevokedAt applies equality check predicate on the "revoked_at" field. It's identical to RevokedAtEQ.
 func RevokedAt(v time.Time) predicate.GroupInvitationToken {
 	return predicate.GroupInvitationToken(sql.FieldEQ(FieldRevokedAt, v))
@@ -594,6 +599,71 @@ func RoleEqualFold(v string) predicate.GroupInvitationToken {
 // RoleContainsFold applies the ContainsFold predicate on the "role" field.
 func RoleContainsFold(v string) predicate.GroupInvitationToken {
 	return predicate.GroupInvitationToken(sql.FieldContainsFold(FieldRole, v))
+}
+
+// PurposeEQ applies the EQ predicate on the "purpose" field.
+func PurposeEQ(v string) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldEQ(FieldPurpose, v))
+}
+
+// PurposeNEQ applies the NEQ predicate on the "purpose" field.
+func PurposeNEQ(v string) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldNEQ(FieldPurpose, v))
+}
+
+// PurposeIn applies the In predicate on the "purpose" field.
+func PurposeIn(vs ...string) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldIn(FieldPurpose, vs...))
+}
+
+// PurposeNotIn applies the NotIn predicate on the "purpose" field.
+func PurposeNotIn(vs ...string) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldNotIn(FieldPurpose, vs...))
+}
+
+// PurposeGT applies the GT predicate on the "purpose" field.
+func PurposeGT(v string) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldGT(FieldPurpose, v))
+}
+
+// PurposeGTE applies the GTE predicate on the "purpose" field.
+func PurposeGTE(v string) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldGTE(FieldPurpose, v))
+}
+
+// PurposeLT applies the LT predicate on the "purpose" field.
+func PurposeLT(v string) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldLT(FieldPurpose, v))
+}
+
+// PurposeLTE applies the LTE predicate on the "purpose" field.
+func PurposeLTE(v string) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldLTE(FieldPurpose, v))
+}
+
+// PurposeContains applies the Contains predicate on the "purpose" field.
+func PurposeContains(v string) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldContains(FieldPurpose, v))
+}
+
+// PurposeHasPrefix applies the HasPrefix predicate on the "purpose" field.
+func PurposeHasPrefix(v string) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldHasPrefix(FieldPurpose, v))
+}
+
+// PurposeHasSuffix applies the HasSuffix predicate on the "purpose" field.
+func PurposeHasSuffix(v string) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldHasSuffix(FieldPurpose, v))
+}
+
+// PurposeEqualFold applies the EqualFold predicate on the "purpose" field.
+func PurposeEqualFold(v string) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldEqualFold(FieldPurpose, v))
+}
+
+// PurposeContainsFold applies the ContainsFold predicate on the "purpose" field.
+func PurposeContainsFold(v string) predicate.GroupInvitationToken {
+	return predicate.GroupInvitationToken(sql.FieldContainsFold(FieldPurpose, v))
 }
 
 // RevokedAtEQ applies the EQ predicate on the "revoked_at" field.

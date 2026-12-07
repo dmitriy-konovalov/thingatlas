@@ -111,6 +111,31 @@ func ClosureRevision(v int64) predicate.Group {
 	return predicate.Group(sql.FieldEQ(FieldClosureRevision, v))
 }
 
+// ProvisioningOperationID applies equality check predicate on the "provisioning_operation_id" field. It's identical to ProvisioningOperationIDEQ.
+func ProvisioningOperationID(v uuid.UUID) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldProvisioningOperationID, v))
+}
+
+// ProvisioningIssuer applies equality check predicate on the "provisioning_issuer" field. It's identical to ProvisioningIssuerEQ.
+func ProvisioningIssuer(v string) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldProvisioningIssuer, v))
+}
+
+// ProvisioningSubject applies equality check predicate on the "provisioning_subject" field. It's identical to ProvisioningSubjectEQ.
+func ProvisioningSubject(v string) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldProvisioningSubject, v))
+}
+
+// ProvisioningPreparedAt applies equality check predicate on the "provisioning_prepared_at" field. It's identical to ProvisioningPreparedAtEQ.
+func ProvisioningPreparedAt(v time.Time) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldProvisioningPreparedAt, v))
+}
+
+// PreparationConfirmedAt applies equality check predicate on the "preparation_confirmed_at" field. It's identical to PreparationConfirmedAtEQ.
+func PreparationConfirmedAt(v time.Time) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldPreparationConfirmedAt, v))
+}
+
 // CreatedAtEQ applies the EQ predicate on the "created_at" field.
 func CreatedAtEQ(v time.Time) predicate.Group {
 	return predicate.Group(sql.FieldEQ(FieldCreatedAt, v))
@@ -609,6 +634,306 @@ func ClosureRevisionLT(v int64) predicate.Group {
 // ClosureRevisionLTE applies the LTE predicate on the "closure_revision" field.
 func ClosureRevisionLTE(v int64) predicate.Group {
 	return predicate.Group(sql.FieldLTE(FieldClosureRevision, v))
+}
+
+// ProvisioningOperationIDEQ applies the EQ predicate on the "provisioning_operation_id" field.
+func ProvisioningOperationIDEQ(v uuid.UUID) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldProvisioningOperationID, v))
+}
+
+// ProvisioningOperationIDNEQ applies the NEQ predicate on the "provisioning_operation_id" field.
+func ProvisioningOperationIDNEQ(v uuid.UUID) predicate.Group {
+	return predicate.Group(sql.FieldNEQ(FieldProvisioningOperationID, v))
+}
+
+// ProvisioningOperationIDIn applies the In predicate on the "provisioning_operation_id" field.
+func ProvisioningOperationIDIn(vs ...uuid.UUID) predicate.Group {
+	return predicate.Group(sql.FieldIn(FieldProvisioningOperationID, vs...))
+}
+
+// ProvisioningOperationIDNotIn applies the NotIn predicate on the "provisioning_operation_id" field.
+func ProvisioningOperationIDNotIn(vs ...uuid.UUID) predicate.Group {
+	return predicate.Group(sql.FieldNotIn(FieldProvisioningOperationID, vs...))
+}
+
+// ProvisioningOperationIDGT applies the GT predicate on the "provisioning_operation_id" field.
+func ProvisioningOperationIDGT(v uuid.UUID) predicate.Group {
+	return predicate.Group(sql.FieldGT(FieldProvisioningOperationID, v))
+}
+
+// ProvisioningOperationIDGTE applies the GTE predicate on the "provisioning_operation_id" field.
+func ProvisioningOperationIDGTE(v uuid.UUID) predicate.Group {
+	return predicate.Group(sql.FieldGTE(FieldProvisioningOperationID, v))
+}
+
+// ProvisioningOperationIDLT applies the LT predicate on the "provisioning_operation_id" field.
+func ProvisioningOperationIDLT(v uuid.UUID) predicate.Group {
+	return predicate.Group(sql.FieldLT(FieldProvisioningOperationID, v))
+}
+
+// ProvisioningOperationIDLTE applies the LTE predicate on the "provisioning_operation_id" field.
+func ProvisioningOperationIDLTE(v uuid.UUID) predicate.Group {
+	return predicate.Group(sql.FieldLTE(FieldProvisioningOperationID, v))
+}
+
+// ProvisioningOperationIDIsNil applies the IsNil predicate on the "provisioning_operation_id" field.
+func ProvisioningOperationIDIsNil() predicate.Group {
+	return predicate.Group(sql.FieldIsNull(FieldProvisioningOperationID))
+}
+
+// ProvisioningOperationIDNotNil applies the NotNil predicate on the "provisioning_operation_id" field.
+func ProvisioningOperationIDNotNil() predicate.Group {
+	return predicate.Group(sql.FieldNotNull(FieldProvisioningOperationID))
+}
+
+// ProvisioningIssuerEQ applies the EQ predicate on the "provisioning_issuer" field.
+func ProvisioningIssuerEQ(v string) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldProvisioningIssuer, v))
+}
+
+// ProvisioningIssuerNEQ applies the NEQ predicate on the "provisioning_issuer" field.
+func ProvisioningIssuerNEQ(v string) predicate.Group {
+	return predicate.Group(sql.FieldNEQ(FieldProvisioningIssuer, v))
+}
+
+// ProvisioningIssuerIn applies the In predicate on the "provisioning_issuer" field.
+func ProvisioningIssuerIn(vs ...string) predicate.Group {
+	return predicate.Group(sql.FieldIn(FieldProvisioningIssuer, vs...))
+}
+
+// ProvisioningIssuerNotIn applies the NotIn predicate on the "provisioning_issuer" field.
+func ProvisioningIssuerNotIn(vs ...string) predicate.Group {
+	return predicate.Group(sql.FieldNotIn(FieldProvisioningIssuer, vs...))
+}
+
+// ProvisioningIssuerGT applies the GT predicate on the "provisioning_issuer" field.
+func ProvisioningIssuerGT(v string) predicate.Group {
+	return predicate.Group(sql.FieldGT(FieldProvisioningIssuer, v))
+}
+
+// ProvisioningIssuerGTE applies the GTE predicate on the "provisioning_issuer" field.
+func ProvisioningIssuerGTE(v string) predicate.Group {
+	return predicate.Group(sql.FieldGTE(FieldProvisioningIssuer, v))
+}
+
+// ProvisioningIssuerLT applies the LT predicate on the "provisioning_issuer" field.
+func ProvisioningIssuerLT(v string) predicate.Group {
+	return predicate.Group(sql.FieldLT(FieldProvisioningIssuer, v))
+}
+
+// ProvisioningIssuerLTE applies the LTE predicate on the "provisioning_issuer" field.
+func ProvisioningIssuerLTE(v string) predicate.Group {
+	return predicate.Group(sql.FieldLTE(FieldProvisioningIssuer, v))
+}
+
+// ProvisioningIssuerContains applies the Contains predicate on the "provisioning_issuer" field.
+func ProvisioningIssuerContains(v string) predicate.Group {
+	return predicate.Group(sql.FieldContains(FieldProvisioningIssuer, v))
+}
+
+// ProvisioningIssuerHasPrefix applies the HasPrefix predicate on the "provisioning_issuer" field.
+func ProvisioningIssuerHasPrefix(v string) predicate.Group {
+	return predicate.Group(sql.FieldHasPrefix(FieldProvisioningIssuer, v))
+}
+
+// ProvisioningIssuerHasSuffix applies the HasSuffix predicate on the "provisioning_issuer" field.
+func ProvisioningIssuerHasSuffix(v string) predicate.Group {
+	return predicate.Group(sql.FieldHasSuffix(FieldProvisioningIssuer, v))
+}
+
+// ProvisioningIssuerIsNil applies the IsNil predicate on the "provisioning_issuer" field.
+func ProvisioningIssuerIsNil() predicate.Group {
+	return predicate.Group(sql.FieldIsNull(FieldProvisioningIssuer))
+}
+
+// ProvisioningIssuerNotNil applies the NotNil predicate on the "provisioning_issuer" field.
+func ProvisioningIssuerNotNil() predicate.Group {
+	return predicate.Group(sql.FieldNotNull(FieldProvisioningIssuer))
+}
+
+// ProvisioningIssuerEqualFold applies the EqualFold predicate on the "provisioning_issuer" field.
+func ProvisioningIssuerEqualFold(v string) predicate.Group {
+	return predicate.Group(sql.FieldEqualFold(FieldProvisioningIssuer, v))
+}
+
+// ProvisioningIssuerContainsFold applies the ContainsFold predicate on the "provisioning_issuer" field.
+func ProvisioningIssuerContainsFold(v string) predicate.Group {
+	return predicate.Group(sql.FieldContainsFold(FieldProvisioningIssuer, v))
+}
+
+// ProvisioningSubjectEQ applies the EQ predicate on the "provisioning_subject" field.
+func ProvisioningSubjectEQ(v string) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldProvisioningSubject, v))
+}
+
+// ProvisioningSubjectNEQ applies the NEQ predicate on the "provisioning_subject" field.
+func ProvisioningSubjectNEQ(v string) predicate.Group {
+	return predicate.Group(sql.FieldNEQ(FieldProvisioningSubject, v))
+}
+
+// ProvisioningSubjectIn applies the In predicate on the "provisioning_subject" field.
+func ProvisioningSubjectIn(vs ...string) predicate.Group {
+	return predicate.Group(sql.FieldIn(FieldProvisioningSubject, vs...))
+}
+
+// ProvisioningSubjectNotIn applies the NotIn predicate on the "provisioning_subject" field.
+func ProvisioningSubjectNotIn(vs ...string) predicate.Group {
+	return predicate.Group(sql.FieldNotIn(FieldProvisioningSubject, vs...))
+}
+
+// ProvisioningSubjectGT applies the GT predicate on the "provisioning_subject" field.
+func ProvisioningSubjectGT(v string) predicate.Group {
+	return predicate.Group(sql.FieldGT(FieldProvisioningSubject, v))
+}
+
+// ProvisioningSubjectGTE applies the GTE predicate on the "provisioning_subject" field.
+func ProvisioningSubjectGTE(v string) predicate.Group {
+	return predicate.Group(sql.FieldGTE(FieldProvisioningSubject, v))
+}
+
+// ProvisioningSubjectLT applies the LT predicate on the "provisioning_subject" field.
+func ProvisioningSubjectLT(v string) predicate.Group {
+	return predicate.Group(sql.FieldLT(FieldProvisioningSubject, v))
+}
+
+// ProvisioningSubjectLTE applies the LTE predicate on the "provisioning_subject" field.
+func ProvisioningSubjectLTE(v string) predicate.Group {
+	return predicate.Group(sql.FieldLTE(FieldProvisioningSubject, v))
+}
+
+// ProvisioningSubjectContains applies the Contains predicate on the "provisioning_subject" field.
+func ProvisioningSubjectContains(v string) predicate.Group {
+	return predicate.Group(sql.FieldContains(FieldProvisioningSubject, v))
+}
+
+// ProvisioningSubjectHasPrefix applies the HasPrefix predicate on the "provisioning_subject" field.
+func ProvisioningSubjectHasPrefix(v string) predicate.Group {
+	return predicate.Group(sql.FieldHasPrefix(FieldProvisioningSubject, v))
+}
+
+// ProvisioningSubjectHasSuffix applies the HasSuffix predicate on the "provisioning_subject" field.
+func ProvisioningSubjectHasSuffix(v string) predicate.Group {
+	return predicate.Group(sql.FieldHasSuffix(FieldProvisioningSubject, v))
+}
+
+// ProvisioningSubjectIsNil applies the IsNil predicate on the "provisioning_subject" field.
+func ProvisioningSubjectIsNil() predicate.Group {
+	return predicate.Group(sql.FieldIsNull(FieldProvisioningSubject))
+}
+
+// ProvisioningSubjectNotNil applies the NotNil predicate on the "provisioning_subject" field.
+func ProvisioningSubjectNotNil() predicate.Group {
+	return predicate.Group(sql.FieldNotNull(FieldProvisioningSubject))
+}
+
+// ProvisioningSubjectEqualFold applies the EqualFold predicate on the "provisioning_subject" field.
+func ProvisioningSubjectEqualFold(v string) predicate.Group {
+	return predicate.Group(sql.FieldEqualFold(FieldProvisioningSubject, v))
+}
+
+// ProvisioningSubjectContainsFold applies the ContainsFold predicate on the "provisioning_subject" field.
+func ProvisioningSubjectContainsFold(v string) predicate.Group {
+	return predicate.Group(sql.FieldContainsFold(FieldProvisioningSubject, v))
+}
+
+// ProvisioningPreparedAtEQ applies the EQ predicate on the "provisioning_prepared_at" field.
+func ProvisioningPreparedAtEQ(v time.Time) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldProvisioningPreparedAt, v))
+}
+
+// ProvisioningPreparedAtNEQ applies the NEQ predicate on the "provisioning_prepared_at" field.
+func ProvisioningPreparedAtNEQ(v time.Time) predicate.Group {
+	return predicate.Group(sql.FieldNEQ(FieldProvisioningPreparedAt, v))
+}
+
+// ProvisioningPreparedAtIn applies the In predicate on the "provisioning_prepared_at" field.
+func ProvisioningPreparedAtIn(vs ...time.Time) predicate.Group {
+	return predicate.Group(sql.FieldIn(FieldProvisioningPreparedAt, vs...))
+}
+
+// ProvisioningPreparedAtNotIn applies the NotIn predicate on the "provisioning_prepared_at" field.
+func ProvisioningPreparedAtNotIn(vs ...time.Time) predicate.Group {
+	return predicate.Group(sql.FieldNotIn(FieldProvisioningPreparedAt, vs...))
+}
+
+// ProvisioningPreparedAtGT applies the GT predicate on the "provisioning_prepared_at" field.
+func ProvisioningPreparedAtGT(v time.Time) predicate.Group {
+	return predicate.Group(sql.FieldGT(FieldProvisioningPreparedAt, v))
+}
+
+// ProvisioningPreparedAtGTE applies the GTE predicate on the "provisioning_prepared_at" field.
+func ProvisioningPreparedAtGTE(v time.Time) predicate.Group {
+	return predicate.Group(sql.FieldGTE(FieldProvisioningPreparedAt, v))
+}
+
+// ProvisioningPreparedAtLT applies the LT predicate on the "provisioning_prepared_at" field.
+func ProvisioningPreparedAtLT(v time.Time) predicate.Group {
+	return predicate.Group(sql.FieldLT(FieldProvisioningPreparedAt, v))
+}
+
+// ProvisioningPreparedAtLTE applies the LTE predicate on the "provisioning_prepared_at" field.
+func ProvisioningPreparedAtLTE(v time.Time) predicate.Group {
+	return predicate.Group(sql.FieldLTE(FieldProvisioningPreparedAt, v))
+}
+
+// ProvisioningPreparedAtIsNil applies the IsNil predicate on the "provisioning_prepared_at" field.
+func ProvisioningPreparedAtIsNil() predicate.Group {
+	return predicate.Group(sql.FieldIsNull(FieldProvisioningPreparedAt))
+}
+
+// ProvisioningPreparedAtNotNil applies the NotNil predicate on the "provisioning_prepared_at" field.
+func ProvisioningPreparedAtNotNil() predicate.Group {
+	return predicate.Group(sql.FieldNotNull(FieldProvisioningPreparedAt))
+}
+
+// PreparationConfirmedAtEQ applies the EQ predicate on the "preparation_confirmed_at" field.
+func PreparationConfirmedAtEQ(v time.Time) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldPreparationConfirmedAt, v))
+}
+
+// PreparationConfirmedAtNEQ applies the NEQ predicate on the "preparation_confirmed_at" field.
+func PreparationConfirmedAtNEQ(v time.Time) predicate.Group {
+	return predicate.Group(sql.FieldNEQ(FieldPreparationConfirmedAt, v))
+}
+
+// PreparationConfirmedAtIn applies the In predicate on the "preparation_confirmed_at" field.
+func PreparationConfirmedAtIn(vs ...time.Time) predicate.Group {
+	return predicate.Group(sql.FieldIn(FieldPreparationConfirmedAt, vs...))
+}
+
+// PreparationConfirmedAtNotIn applies the NotIn predicate on the "preparation_confirmed_at" field.
+func PreparationConfirmedAtNotIn(vs ...time.Time) predicate.Group {
+	return predicate.Group(sql.FieldNotIn(FieldPreparationConfirmedAt, vs...))
+}
+
+// PreparationConfirmedAtGT applies the GT predicate on the "preparation_confirmed_at" field.
+func PreparationConfirmedAtGT(v time.Time) predicate.Group {
+	return predicate.Group(sql.FieldGT(FieldPreparationConfirmedAt, v))
+}
+
+// PreparationConfirmedAtGTE applies the GTE predicate on the "preparation_confirmed_at" field.
+func PreparationConfirmedAtGTE(v time.Time) predicate.Group {
+	return predicate.Group(sql.FieldGTE(FieldPreparationConfirmedAt, v))
+}
+
+// PreparationConfirmedAtLT applies the LT predicate on the "preparation_confirmed_at" field.
+func PreparationConfirmedAtLT(v time.Time) predicate.Group {
+	return predicate.Group(sql.FieldLT(FieldPreparationConfirmedAt, v))
+}
+
+// PreparationConfirmedAtLTE applies the LTE predicate on the "preparation_confirmed_at" field.
+func PreparationConfirmedAtLTE(v time.Time) predicate.Group {
+	return predicate.Group(sql.FieldLTE(FieldPreparationConfirmedAt, v))
+}
+
+// PreparationConfirmedAtIsNil applies the IsNil predicate on the "preparation_confirmed_at" field.
+func PreparationConfirmedAtIsNil() predicate.Group {
+	return predicate.Group(sql.FieldIsNull(FieldPreparationConfirmedAt))
+}
+
+// PreparationConfirmedAtNotNil applies the NotNil predicate on the "preparation_confirmed_at" field.
+func PreparationConfirmedAtNotNil() predicate.Group {
+	return predicate.Group(sql.FieldNotNull(FieldPreparationConfirmedAt))
 }
 
 // HasUsers applies the HasEdge predicate on the "users" edge.

@@ -245,6 +245,69 @@ func cancelledOrConflicted(g *ent.Group, revision int64, now time.Time) (*GroupC
 	return nil, ErrClosureConflict
 }
 
+// ClosureJournalEvent is the exact operator-confirmed closure state recorded
+// in the independent journal. Replaying it on an older working-database copy
+// restores the same notification and deadline instead of computing a new
+// window from the restore time.
+type ClosureJournalEvent struct {
+	Revision    int64
+	RequestedAt time.Time
+	NotifiedAt  time.Time
+	DeadlineAt  time.Time
+	CancelledAt *time.Time
+}
+
+// ApplyHostedClosure applies one journal-confirmed closure or cancellation.
+// Only a higher revision changes the working state, so an exact retry and a
+// late replay are safe and a delayed close cannot reopen a cancellation.
+func (r *GroupRepository) ApplyHostedClosure(ctx context.Context, id uuid.UUID, event ClosureJournalEvent) error {
+	hosted := group.And(group.ID(id), group.HostedEQ(true))
+	g, err := r.db.Group.Query().Where(hosted).Only(ctx)
+	if ent.IsNotFound(err) {
+		// A collection removed after the operation needs no replay.
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if event.Revision <= g.ClosureRevision {
+		return nil
+	}
+	update := r.db.Group.Update().
+		Where(hosted, group.ClosureRevisionLT(event.Revision)).
+		SetClosureRevision(event.Revision)
+	if event.RequestedAt.IsZero() {
+		update = update.ClearClosureRequestedAt()
+	} else {
+		update = update.SetClosureRequestedAt(event.RequestedAt)
+	}
+	if event.NotifiedAt.IsZero() {
+		update = update.ClearClosureNotifiedAt()
+	} else {
+		update = update.SetClosureNotifiedAt(event.NotifiedAt)
+	}
+	if event.DeadlineAt.IsZero() {
+		update = update.ClearClosureDeadlineAt()
+	} else {
+		update = update.SetClosureDeadlineAt(event.DeadlineAt)
+	}
+	if event.CancelledAt != nil {
+		update = update.SetClosureCancelledAt(*event.CancelledAt)
+	} else {
+		update = update.ClearClosureCancelledAt()
+	}
+	n, err := update.Save(ctx)
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		// A concurrent higher revision won; the journal replay must not
+		// overwrite it.
+		return nil
+	}
+	return nil
+}
+
 // ExportWindowOpen reports whether a collection may create or download an
 // export now. Collections without an active closure are always allowed. A
 // cancelled closure no longer restricts exports, while an active closure

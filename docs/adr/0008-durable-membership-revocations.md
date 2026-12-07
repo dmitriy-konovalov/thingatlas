@@ -36,6 +36,15 @@ journal URL whose host and port match the working database. DNS aliases and
 separate clusters on one host remain an operator responsibility, as described
 in [`docs/hosted-pilot.md`](../hosted-pilot.md).
 
+## Collection lifecycle stream
+
+Schema version 2 adds `collection_lifecycle` for confirmed closure and
+cancellation, one-time invitation revocation or replacement, and invitation
+use. It has its own position sequence, so a collection is verified only when
+both its revocation position and its lifecycle position have been applied.
+The lifecycle stream never stores a raw invitation secret. See
+[the preparation and lifecycle decision](0011-preparation-and-lifecycle-journal.md).
+
 ## Journal schema ownership
 
 The journal lives outside the working Goose migration set, so it owns its

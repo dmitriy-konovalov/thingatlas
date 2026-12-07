@@ -175,6 +175,76 @@ func (_c *GroupCreate) SetNillableClosureRevision(v *int64) *GroupCreate {
 	return _c
 }
 
+// SetProvisioningOperationID sets the "provisioning_operation_id" field.
+func (_c *GroupCreate) SetProvisioningOperationID(v uuid.UUID) *GroupCreate {
+	_c.mutation.SetProvisioningOperationID(v)
+	return _c
+}
+
+// SetNillableProvisioningOperationID sets the "provisioning_operation_id" field if the given value is not nil.
+func (_c *GroupCreate) SetNillableProvisioningOperationID(v *uuid.UUID) *GroupCreate {
+	if v != nil {
+		_c.SetProvisioningOperationID(*v)
+	}
+	return _c
+}
+
+// SetProvisioningIssuer sets the "provisioning_issuer" field.
+func (_c *GroupCreate) SetProvisioningIssuer(v string) *GroupCreate {
+	_c.mutation.SetProvisioningIssuer(v)
+	return _c
+}
+
+// SetNillableProvisioningIssuer sets the "provisioning_issuer" field if the given value is not nil.
+func (_c *GroupCreate) SetNillableProvisioningIssuer(v *string) *GroupCreate {
+	if v != nil {
+		_c.SetProvisioningIssuer(*v)
+	}
+	return _c
+}
+
+// SetProvisioningSubject sets the "provisioning_subject" field.
+func (_c *GroupCreate) SetProvisioningSubject(v string) *GroupCreate {
+	_c.mutation.SetProvisioningSubject(v)
+	return _c
+}
+
+// SetNillableProvisioningSubject sets the "provisioning_subject" field if the given value is not nil.
+func (_c *GroupCreate) SetNillableProvisioningSubject(v *string) *GroupCreate {
+	if v != nil {
+		_c.SetProvisioningSubject(*v)
+	}
+	return _c
+}
+
+// SetProvisioningPreparedAt sets the "provisioning_prepared_at" field.
+func (_c *GroupCreate) SetProvisioningPreparedAt(v time.Time) *GroupCreate {
+	_c.mutation.SetProvisioningPreparedAt(v)
+	return _c
+}
+
+// SetNillableProvisioningPreparedAt sets the "provisioning_prepared_at" field if the given value is not nil.
+func (_c *GroupCreate) SetNillableProvisioningPreparedAt(v *time.Time) *GroupCreate {
+	if v != nil {
+		_c.SetProvisioningPreparedAt(*v)
+	}
+	return _c
+}
+
+// SetPreparationConfirmedAt sets the "preparation_confirmed_at" field.
+func (_c *GroupCreate) SetPreparationConfirmedAt(v time.Time) *GroupCreate {
+	_c.mutation.SetPreparationConfirmedAt(v)
+	return _c
+}
+
+// SetNillablePreparationConfirmedAt sets the "preparation_confirmed_at" field if the given value is not nil.
+func (_c *GroupCreate) SetNillablePreparationConfirmedAt(v *time.Time) *GroupCreate {
+	if v != nil {
+		_c.SetPreparationConfirmedAt(*v)
+	}
+	return _c
+}
+
 // SetID sets the "id" field.
 func (_c *GroupCreate) SetID(v uuid.UUID) *GroupCreate {
 	_c.mutation.SetID(v)
@@ -402,6 +472,16 @@ func (_c *GroupCreate) check() error {
 	if _, ok := _c.mutation.ClosureRevision(); !ok {
 		return &ValidationError{Name: "closure_revision", err: errors.New(`ent: missing required field "Group.closure_revision"`)}
 	}
+	if v, ok := _c.mutation.ProvisioningIssuer(); ok {
+		if err := group.ProvisioningIssuerValidator(v); err != nil {
+			return &ValidationError{Name: "provisioning_issuer", err: fmt.Errorf(`ent: validator failed for field "Group.provisioning_issuer": %w`, err)}
+		}
+	}
+	if v, ok := _c.mutation.ProvisioningSubject(); ok {
+		if err := group.ProvisioningSubjectValidator(v); err != nil {
+			return &ValidationError{Name: "provisioning_subject", err: fmt.Errorf(`ent: validator failed for field "Group.provisioning_subject": %w`, err)}
+		}
+	}
 	return nil
 }
 
@@ -480,6 +560,26 @@ func (_c *GroupCreate) createSpec() (*Group, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.ClosureRevision(); ok {
 		_spec.SetField(group.FieldClosureRevision, field.TypeInt64, value)
 		_node.ClosureRevision = value
+	}
+	if value, ok := _c.mutation.ProvisioningOperationID(); ok {
+		_spec.SetField(group.FieldProvisioningOperationID, field.TypeUUID, value)
+		_node.ProvisioningOperationID = &value
+	}
+	if value, ok := _c.mutation.ProvisioningIssuer(); ok {
+		_spec.SetField(group.FieldProvisioningIssuer, field.TypeString, value)
+		_node.ProvisioningIssuer = value
+	}
+	if value, ok := _c.mutation.ProvisioningSubject(); ok {
+		_spec.SetField(group.FieldProvisioningSubject, field.TypeString, value)
+		_node.ProvisioningSubject = value
+	}
+	if value, ok := _c.mutation.ProvisioningPreparedAt(); ok {
+		_spec.SetField(group.FieldProvisioningPreparedAt, field.TypeTime, value)
+		_node.ProvisioningPreparedAt = &value
+	}
+	if value, ok := _c.mutation.PreparationConfirmedAt(); ok {
+		_spec.SetField(group.FieldPreparationConfirmedAt, field.TypeTime, value)
+		_node.PreparationConfirmedAt = &value
 	}
 	if nodes := _c.mutation.UsersIDs(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{

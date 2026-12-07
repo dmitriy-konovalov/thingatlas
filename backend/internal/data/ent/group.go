@@ -40,6 +40,16 @@ type Group struct {
 	ClosureCancelledAt *time.Time `json:"-"`
 	// ClosureRevision holds the value of the "closure_revision" field.
 	ClosureRevision int64 `json:"-"`
+	// ProvisioningOperationID holds the value of the "provisioning_operation_id" field.
+	ProvisioningOperationID *uuid.UUID `json:"-"`
+	// ProvisioningIssuer holds the value of the "provisioning_issuer" field.
+	ProvisioningIssuer string `json:"-"`
+	// ProvisioningSubject holds the value of the "provisioning_subject" field.
+	ProvisioningSubject string `json:"-"`
+	// ProvisioningPreparedAt holds the value of the "provisioning_prepared_at" field.
+	ProvisioningPreparedAt *time.Time `json:"-"`
+	// PreparationConfirmedAt holds the value of the "preparation_confirmed_at" field.
+	PreparationConfirmedAt *time.Time `json:"-"`
 	// Edges holds the relations/edges for other nodes in the graph.
 	// The values are being populated by the GroupQuery when eager-loading is set.
 	Edges        GroupEdges `json:"edges"`
@@ -157,13 +167,15 @@ func (*Group) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
+		case group.FieldProvisioningOperationID:
+			values[i] = &sql.NullScanner{S: new(uuid.UUID)}
 		case group.FieldHosted:
 			values[i] = new(sql.NullBool)
 		case group.FieldAttachmentBytes, group.FieldClosureRevision:
 			values[i] = new(sql.NullInt64)
-		case group.FieldName, group.FieldCurrency:
+		case group.FieldName, group.FieldCurrency, group.FieldProvisioningIssuer, group.FieldProvisioningSubject:
 			values[i] = new(sql.NullString)
-		case group.FieldCreatedAt, group.FieldUpdatedAt, group.FieldClosureRequestedAt, group.FieldClosureNotifiedAt, group.FieldClosureDeadlineAt, group.FieldClosureCancelledAt:
+		case group.FieldCreatedAt, group.FieldUpdatedAt, group.FieldClosureRequestedAt, group.FieldClosureNotifiedAt, group.FieldClosureDeadlineAt, group.FieldClosureCancelledAt, group.FieldProvisioningPreparedAt, group.FieldPreparationConfirmedAt:
 			values[i] = new(sql.NullTime)
 		case group.FieldID:
 			values[i] = new(uuid.UUID)
@@ -257,6 +269,39 @@ func (_m *Group) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field closure_revision", values[i])
 			} else if value.Valid {
 				_m.ClosureRevision = value.Int64
+			}
+		case group.FieldProvisioningOperationID:
+			if value, ok := values[i].(*sql.NullScanner); !ok {
+				return fmt.Errorf("unexpected type %T for field provisioning_operation_id", values[i])
+			} else if value.Valid {
+				_m.ProvisioningOperationID = new(uuid.UUID)
+				*_m.ProvisioningOperationID = *value.S.(*uuid.UUID)
+			}
+		case group.FieldProvisioningIssuer:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field provisioning_issuer", values[i])
+			} else if value.Valid {
+				_m.ProvisioningIssuer = value.String
+			}
+		case group.FieldProvisioningSubject:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field provisioning_subject", values[i])
+			} else if value.Valid {
+				_m.ProvisioningSubject = value.String
+			}
+		case group.FieldProvisioningPreparedAt:
+			if value, ok := values[i].(*sql.NullTime); !ok {
+				return fmt.Errorf("unexpected type %T for field provisioning_prepared_at", values[i])
+			} else if value.Valid {
+				_m.ProvisioningPreparedAt = new(time.Time)
+				*_m.ProvisioningPreparedAt = value.Time
+			}
+		case group.FieldPreparationConfirmedAt:
+			if value, ok := values[i].(*sql.NullTime); !ok {
+				return fmt.Errorf("unexpected type %T for field preparation_confirmed_at", values[i])
+			} else if value.Valid {
+				_m.PreparationConfirmedAt = new(time.Time)
+				*_m.PreparationConfirmedAt = value.Time
 			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
@@ -379,6 +424,27 @@ func (_m *Group) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("closure_revision=")
 	builder.WriteString(fmt.Sprintf("%v", _m.ClosureRevision))
+	builder.WriteString(", ")
+	if v := _m.ProvisioningOperationID; v != nil {
+		builder.WriteString("provisioning_operation_id=")
+		builder.WriteString(fmt.Sprintf("%v", *v))
+	}
+	builder.WriteString(", ")
+	builder.WriteString("provisioning_issuer=")
+	builder.WriteString(_m.ProvisioningIssuer)
+	builder.WriteString(", ")
+	builder.WriteString("provisioning_subject=")
+	builder.WriteString(_m.ProvisioningSubject)
+	builder.WriteString(", ")
+	if v := _m.ProvisioningPreparedAt; v != nil {
+		builder.WriteString("provisioning_prepared_at=")
+		builder.WriteString(v.Format(time.ANSIC))
+	}
+	builder.WriteString(", ")
+	if v := _m.PreparationConfirmedAt; v != nil {
+		builder.WriteString("preparation_confirmed_at=")
+		builder.WriteString(v.Format(time.ANSIC))
+	}
 	builder.WriteByte(')')
 	return builder.String()
 }

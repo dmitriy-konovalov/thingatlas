@@ -448,6 +448,11 @@ var (
 		{Name: "closure_deadline_at", Type: field.TypeTime, Nullable: true},
 		{Name: "closure_cancelled_at", Type: field.TypeTime, Nullable: true},
 		{Name: "closure_revision", Type: field.TypeInt64, Default: 0},
+		{Name: "provisioning_operation_id", Type: field.TypeUUID, Unique: true, Nullable: true},
+		{Name: "provisioning_issuer", Type: field.TypeString, Nullable: true, Size: 512},
+		{Name: "provisioning_subject", Type: field.TypeString, Nullable: true, Size: 255},
+		{Name: "provisioning_prepared_at", Type: field.TypeTime, Nullable: true},
+		{Name: "preparation_confirmed_at", Type: field.TypeTime, Nullable: true},
 	}
 	// GroupsTable holds the schema information for the "groups" table.
 	GroupsTable = &schema.Table{
@@ -467,6 +472,7 @@ var (
 		{Name: "recipient_subject", Type: field.TypeString, Nullable: true, Size: 255},
 		{Name: "recipient_email", Type: field.TypeString, Nullable: true, Size: 320},
 		{Name: "role", Type: field.TypeString, Size: 32, Default: "user"},
+		{Name: "purpose", Type: field.TypeString, Size: 32, Default: "member"},
 		{Name: "revoked_at", Type: field.TypeTime, Nullable: true},
 		{Name: "group_invitation_tokens", Type: field.TypeUUID, Nullable: true},
 	}
@@ -478,7 +484,7 @@ var (
 		ForeignKeys: []*schema.ForeignKey{
 			{
 				Symbol:     "group_invitation_tokens_groups_invitation_tokens",
-				Columns:    []*schema.Column{GroupInvitationTokensColumns[11]},
+				Columns:    []*schema.Column{GroupInvitationTokensColumns[12]},
 				RefColumns: []*schema.Column{GroupsColumns[0]},
 				OnDelete:   schema.Cascade,
 			},

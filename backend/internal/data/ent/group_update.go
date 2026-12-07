@@ -207,6 +207,106 @@ func (_u *GroupUpdate) AddClosureRevision(v int64) *GroupUpdate {
 	return _u
 }
 
+// SetProvisioningOperationID sets the "provisioning_operation_id" field.
+func (_u *GroupUpdate) SetProvisioningOperationID(v uuid.UUID) *GroupUpdate {
+	_u.mutation.SetProvisioningOperationID(v)
+	return _u
+}
+
+// SetNillableProvisioningOperationID sets the "provisioning_operation_id" field if the given value is not nil.
+func (_u *GroupUpdate) SetNillableProvisioningOperationID(v *uuid.UUID) *GroupUpdate {
+	if v != nil {
+		_u.SetProvisioningOperationID(*v)
+	}
+	return _u
+}
+
+// ClearProvisioningOperationID clears the value of the "provisioning_operation_id" field.
+func (_u *GroupUpdate) ClearProvisioningOperationID() *GroupUpdate {
+	_u.mutation.ClearProvisioningOperationID()
+	return _u
+}
+
+// SetProvisioningIssuer sets the "provisioning_issuer" field.
+func (_u *GroupUpdate) SetProvisioningIssuer(v string) *GroupUpdate {
+	_u.mutation.SetProvisioningIssuer(v)
+	return _u
+}
+
+// SetNillableProvisioningIssuer sets the "provisioning_issuer" field if the given value is not nil.
+func (_u *GroupUpdate) SetNillableProvisioningIssuer(v *string) *GroupUpdate {
+	if v != nil {
+		_u.SetProvisioningIssuer(*v)
+	}
+	return _u
+}
+
+// ClearProvisioningIssuer clears the value of the "provisioning_issuer" field.
+func (_u *GroupUpdate) ClearProvisioningIssuer() *GroupUpdate {
+	_u.mutation.ClearProvisioningIssuer()
+	return _u
+}
+
+// SetProvisioningSubject sets the "provisioning_subject" field.
+func (_u *GroupUpdate) SetProvisioningSubject(v string) *GroupUpdate {
+	_u.mutation.SetProvisioningSubject(v)
+	return _u
+}
+
+// SetNillableProvisioningSubject sets the "provisioning_subject" field if the given value is not nil.
+func (_u *GroupUpdate) SetNillableProvisioningSubject(v *string) *GroupUpdate {
+	if v != nil {
+		_u.SetProvisioningSubject(*v)
+	}
+	return _u
+}
+
+// ClearProvisioningSubject clears the value of the "provisioning_subject" field.
+func (_u *GroupUpdate) ClearProvisioningSubject() *GroupUpdate {
+	_u.mutation.ClearProvisioningSubject()
+	return _u
+}
+
+// SetProvisioningPreparedAt sets the "provisioning_prepared_at" field.
+func (_u *GroupUpdate) SetProvisioningPreparedAt(v time.Time) *GroupUpdate {
+	_u.mutation.SetProvisioningPreparedAt(v)
+	return _u
+}
+
+// SetNillableProvisioningPreparedAt sets the "provisioning_prepared_at" field if the given value is not nil.
+func (_u *GroupUpdate) SetNillableProvisioningPreparedAt(v *time.Time) *GroupUpdate {
+	if v != nil {
+		_u.SetProvisioningPreparedAt(*v)
+	}
+	return _u
+}
+
+// ClearProvisioningPreparedAt clears the value of the "provisioning_prepared_at" field.
+func (_u *GroupUpdate) ClearProvisioningPreparedAt() *GroupUpdate {
+	_u.mutation.ClearProvisioningPreparedAt()
+	return _u
+}
+
+// SetPreparationConfirmedAt sets the "preparation_confirmed_at" field.
+func (_u *GroupUpdate) SetPreparationConfirmedAt(v time.Time) *GroupUpdate {
+	_u.mutation.SetPreparationConfirmedAt(v)
+	return _u
+}
+
+// SetNillablePreparationConfirmedAt sets the "preparation_confirmed_at" field if the given value is not nil.
+func (_u *GroupUpdate) SetNillablePreparationConfirmedAt(v *time.Time) *GroupUpdate {
+	if v != nil {
+		_u.SetPreparationConfirmedAt(*v)
+	}
+	return _u
+}
+
+// ClearPreparationConfirmedAt clears the value of the "preparation_confirmed_at" field.
+func (_u *GroupUpdate) ClearPreparationConfirmedAt() *GroupUpdate {
+	_u.mutation.ClearPreparationConfirmedAt()
+	return _u
+}
+
 // AddUserIDs adds the "users" edge to the User entity by IDs.
 func (_u *GroupUpdate) AddUserIDs(ids ...uuid.UUID) *GroupUpdate {
 	_u.mutation.AddUserIDs(ids...)
@@ -543,6 +643,16 @@ func (_u *GroupUpdate) check() error {
 			return &ValidationError{Name: "name", err: fmt.Errorf(`ent: validator failed for field "Group.name": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.ProvisioningIssuer(); ok {
+		if err := group.ProvisioningIssuerValidator(v); err != nil {
+			return &ValidationError{Name: "provisioning_issuer", err: fmt.Errorf(`ent: validator failed for field "Group.provisioning_issuer": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.ProvisioningSubject(); ok {
+		if err := group.ProvisioningSubjectValidator(v); err != nil {
+			return &ValidationError{Name: "provisioning_subject", err: fmt.Errorf(`ent: validator failed for field "Group.provisioning_subject": %w`, err)}
+		}
+	}
 	return nil
 }
 
@@ -605,6 +715,36 @@ func (_u *GroupUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if value, ok := _u.mutation.AddedClosureRevision(); ok {
 		_spec.AddField(group.FieldClosureRevision, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.ProvisioningOperationID(); ok {
+		_spec.SetField(group.FieldProvisioningOperationID, field.TypeUUID, value)
+	}
+	if _u.mutation.ProvisioningOperationIDCleared() {
+		_spec.ClearField(group.FieldProvisioningOperationID, field.TypeUUID)
+	}
+	if value, ok := _u.mutation.ProvisioningIssuer(); ok {
+		_spec.SetField(group.FieldProvisioningIssuer, field.TypeString, value)
+	}
+	if _u.mutation.ProvisioningIssuerCleared() {
+		_spec.ClearField(group.FieldProvisioningIssuer, field.TypeString)
+	}
+	if value, ok := _u.mutation.ProvisioningSubject(); ok {
+		_spec.SetField(group.FieldProvisioningSubject, field.TypeString, value)
+	}
+	if _u.mutation.ProvisioningSubjectCleared() {
+		_spec.ClearField(group.FieldProvisioningSubject, field.TypeString)
+	}
+	if value, ok := _u.mutation.ProvisioningPreparedAt(); ok {
+		_spec.SetField(group.FieldProvisioningPreparedAt, field.TypeTime, value)
+	}
+	if _u.mutation.ProvisioningPreparedAtCleared() {
+		_spec.ClearField(group.FieldProvisioningPreparedAt, field.TypeTime)
+	}
+	if value, ok := _u.mutation.PreparationConfirmedAt(); ok {
+		_spec.SetField(group.FieldPreparationConfirmedAt, field.TypeTime, value)
+	}
+	if _u.mutation.PreparationConfirmedAtCleared() {
+		_spec.ClearField(group.FieldPreparationConfirmedAt, field.TypeTime)
 	}
 	if _u.mutation.UsersCleared() {
 		edge := &sqlgraph.EdgeSpec{
@@ -1168,6 +1308,106 @@ func (_u *GroupUpdateOne) AddClosureRevision(v int64) *GroupUpdateOne {
 	return _u
 }
 
+// SetProvisioningOperationID sets the "provisioning_operation_id" field.
+func (_u *GroupUpdateOne) SetProvisioningOperationID(v uuid.UUID) *GroupUpdateOne {
+	_u.mutation.SetProvisioningOperationID(v)
+	return _u
+}
+
+// SetNillableProvisioningOperationID sets the "provisioning_operation_id" field if the given value is not nil.
+func (_u *GroupUpdateOne) SetNillableProvisioningOperationID(v *uuid.UUID) *GroupUpdateOne {
+	if v != nil {
+		_u.SetProvisioningOperationID(*v)
+	}
+	return _u
+}
+
+// ClearProvisioningOperationID clears the value of the "provisioning_operation_id" field.
+func (_u *GroupUpdateOne) ClearProvisioningOperationID() *GroupUpdateOne {
+	_u.mutation.ClearProvisioningOperationID()
+	return _u
+}
+
+// SetProvisioningIssuer sets the "provisioning_issuer" field.
+func (_u *GroupUpdateOne) SetProvisioningIssuer(v string) *GroupUpdateOne {
+	_u.mutation.SetProvisioningIssuer(v)
+	return _u
+}
+
+// SetNillableProvisioningIssuer sets the "provisioning_issuer" field if the given value is not nil.
+func (_u *GroupUpdateOne) SetNillableProvisioningIssuer(v *string) *GroupUpdateOne {
+	if v != nil {
+		_u.SetProvisioningIssuer(*v)
+	}
+	return _u
+}
+
+// ClearProvisioningIssuer clears the value of the "provisioning_issuer" field.
+func (_u *GroupUpdateOne) ClearProvisioningIssuer() *GroupUpdateOne {
+	_u.mutation.ClearProvisioningIssuer()
+	return _u
+}
+
+// SetProvisioningSubject sets the "provisioning_subject" field.
+func (_u *GroupUpdateOne) SetProvisioningSubject(v string) *GroupUpdateOne {
+	_u.mutation.SetProvisioningSubject(v)
+	return _u
+}
+
+// SetNillableProvisioningSubject sets the "provisioning_subject" field if the given value is not nil.
+func (_u *GroupUpdateOne) SetNillableProvisioningSubject(v *string) *GroupUpdateOne {
+	if v != nil {
+		_u.SetProvisioningSubject(*v)
+	}
+	return _u
+}
+
+// ClearProvisioningSubject clears the value of the "provisioning_subject" field.
+func (_u *GroupUpdateOne) ClearProvisioningSubject() *GroupUpdateOne {
+	_u.mutation.ClearProvisioningSubject()
+	return _u
+}
+
+// SetProvisioningPreparedAt sets the "provisioning_prepared_at" field.
+func (_u *GroupUpdateOne) SetProvisioningPreparedAt(v time.Time) *GroupUpdateOne {
+	_u.mutation.SetProvisioningPreparedAt(v)
+	return _u
+}
+
+// SetNillableProvisioningPreparedAt sets the "provisioning_prepared_at" field if the given value is not nil.
+func (_u *GroupUpdateOne) SetNillableProvisioningPreparedAt(v *time.Time) *GroupUpdateOne {
+	if v != nil {
+		_u.SetProvisioningPreparedAt(*v)
+	}
+	return _u
+}
+
+// ClearProvisioningPreparedAt clears the value of the "provisioning_prepared_at" field.
+func (_u *GroupUpdateOne) ClearProvisioningPreparedAt() *GroupUpdateOne {
+	_u.mutation.ClearProvisioningPreparedAt()
+	return _u
+}
+
+// SetPreparationConfirmedAt sets the "preparation_confirmed_at" field.
+func (_u *GroupUpdateOne) SetPreparationConfirmedAt(v time.Time) *GroupUpdateOne {
+	_u.mutation.SetPreparationConfirmedAt(v)
+	return _u
+}
+
+// SetNillablePreparationConfirmedAt sets the "preparation_confirmed_at" field if the given value is not nil.
+func (_u *GroupUpdateOne) SetNillablePreparationConfirmedAt(v *time.Time) *GroupUpdateOne {
+	if v != nil {
+		_u.SetPreparationConfirmedAt(*v)
+	}
+	return _u
+}
+
+// ClearPreparationConfirmedAt clears the value of the "preparation_confirmed_at" field.
+func (_u *GroupUpdateOne) ClearPreparationConfirmedAt() *GroupUpdateOne {
+	_u.mutation.ClearPreparationConfirmedAt()
+	return _u
+}
+
 // AddUserIDs adds the "users" edge to the User entity by IDs.
 func (_u *GroupUpdateOne) AddUserIDs(ids ...uuid.UUID) *GroupUpdateOne {
 	_u.mutation.AddUserIDs(ids...)
@@ -1517,6 +1757,16 @@ func (_u *GroupUpdateOne) check() error {
 			return &ValidationError{Name: "name", err: fmt.Errorf(`ent: validator failed for field "Group.name": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.ProvisioningIssuer(); ok {
+		if err := group.ProvisioningIssuerValidator(v); err != nil {
+			return &ValidationError{Name: "provisioning_issuer", err: fmt.Errorf(`ent: validator failed for field "Group.provisioning_issuer": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.ProvisioningSubject(); ok {
+		if err := group.ProvisioningSubjectValidator(v); err != nil {
+			return &ValidationError{Name: "provisioning_subject", err: fmt.Errorf(`ent: validator failed for field "Group.provisioning_subject": %w`, err)}
+		}
+	}
 	return nil
 }
 
@@ -1596,6 +1846,36 @@ func (_u *GroupUpdateOne) sqlSave(ctx context.Context) (_node *Group, err error)
 	}
 	if value, ok := _u.mutation.AddedClosureRevision(); ok {
 		_spec.AddField(group.FieldClosureRevision, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.ProvisioningOperationID(); ok {
+		_spec.SetField(group.FieldProvisioningOperationID, field.TypeUUID, value)
+	}
+	if _u.mutation.ProvisioningOperationIDCleared() {
+		_spec.ClearField(group.FieldProvisioningOperationID, field.TypeUUID)
+	}
+	if value, ok := _u.mutation.ProvisioningIssuer(); ok {
+		_spec.SetField(group.FieldProvisioningIssuer, field.TypeString, value)
+	}
+	if _u.mutation.ProvisioningIssuerCleared() {
+		_spec.ClearField(group.FieldProvisioningIssuer, field.TypeString)
+	}
+	if value, ok := _u.mutation.ProvisioningSubject(); ok {
+		_spec.SetField(group.FieldProvisioningSubject, field.TypeString, value)
+	}
+	if _u.mutation.ProvisioningSubjectCleared() {
+		_spec.ClearField(group.FieldProvisioningSubject, field.TypeString)
+	}
+	if value, ok := _u.mutation.ProvisioningPreparedAt(); ok {
+		_spec.SetField(group.FieldProvisioningPreparedAt, field.TypeTime, value)
+	}
+	if _u.mutation.ProvisioningPreparedAtCleared() {
+		_spec.ClearField(group.FieldProvisioningPreparedAt, field.TypeTime)
+	}
+	if value, ok := _u.mutation.PreparationConfirmedAt(); ok {
+		_spec.SetField(group.FieldPreparationConfirmedAt, field.TypeTime, value)
+	}
+	if _u.mutation.PreparationConfirmedAtCleared() {
+		_spec.ClearField(group.FieldPreparationConfirmedAt, field.TypeTime)
 	}
 	if _u.mutation.UsersCleared() {
 		edge := &sqlgraph.EdgeSpec{

@@ -20,7 +20,10 @@ const (
 	// journalSchemaVersion is the only layout this binary understands. A layout
 	// change must add an idempotent upgrade in Claim before the version check
 	// and bump this value; see ADR 0008.
-	journalSchemaVersion = 1
+	//
+	// Version 2 adds the collection lifecycle stream for confirmed closure and
+	// cancellation plus one-time invitation revocation and use.
+	journalSchemaVersion = 2
 	claimLockNamespace   = 784568
 	claimLockKey         = 1
 	sequenceLockKey      = 2
@@ -77,6 +80,20 @@ func Claim(ctx context.Context, db *sql.DB, generation int64) (*Journal, error) 
 	if err := tx.QueryRowContext(ctx, `SELECT version FROM membership_revocation_schema WHERE singleton`).Scan(&version); err != nil {
 		return nil, err
 	}
+	// Version 1 journals predate the lifecycle stream. The upgrade is
+	// idempotent and happens before the version check so an older binary then
+	// refuses the newer layout instead of reading it incorrectly.
+	if version == 1 {
+		for _, statement := range lifecycleSchema {
+			if _, err := tx.ExecContext(ctx, statement); err != nil {
+				return nil, err
+			}
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE membership_revocation_schema SET version = 2 WHERE singleton AND version = 1`); err != nil {
+			return nil, err
+		}
+		version = 2
+	}
 	if version != journalSchemaVersion {
 		return nil, fmt.Errorf("%w: %d", ErrSchemaVersion, version)
 	}
@@ -102,6 +119,11 @@ func Claim(ctx context.Context, db *sql.DB, generation int64) (*Journal, error) 
 			return nil, err
 		}
 	}
+	for _, statement := range lifecycleSchema {
+		if _, err := tx.ExecContext(ctx, statement); err != nil {
+			return nil, err
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
@@ -119,6 +141,32 @@ var operationSchema = []string{
 		membership_id uuid NOT NULL
 	)`,
 	`CREATE INDEX IF NOT EXISTS membership_revocations_collection_position ON membership_revocations (collection_id, position)`,
+}
+
+var lifecycleSchema = []string{
+	`CREATE TABLE IF NOT EXISTS collection_lifecycle (
+		position bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+		generation bigint NOT NULL CHECK (generation > 0),
+		operation_id uuid UNIQUE NOT NULL,
+		collection_id uuid NOT NULL,
+		kind text NOT NULL,
+		revision bigint NOT NULL DEFAULT 0,
+		invitation_id uuid NOT NULL DEFAULT '00000000-0000-0000-0000-000000000000',
+		user_id uuid NOT NULL DEFAULT '00000000-0000-0000-0000-000000000000',
+		membership_id uuid NOT NULL DEFAULT '00000000-0000-0000-0000-000000000000',
+		role text NOT NULL DEFAULT '',
+		requested_at timestamptz NOT NULL DEFAULT 'epoch',
+		notified_at timestamptz NOT NULL DEFAULT 'epoch',
+		deadline_at timestamptz NOT NULL DEFAULT 'epoch',
+		cancelled_at timestamptz NOT NULL DEFAULT 'epoch',
+		recorded_at timestamptz NOT NULL
+	)`,
+	`CREATE INDEX IF NOT EXISTS collection_lifecycle_collection_position ON collection_lifecycle (collection_id, position)`,
+	`CREATE INDEX IF NOT EXISTS collection_lifecycle_invitation ON collection_lifecycle (invitation_id)`,
+	// Closure revisions order close and cancel as one action stream. The same
+	// revision cannot describe two actions or two notifications.
+	`CREATE UNIQUE INDEX IF NOT EXISTS collection_lifecycle_closure_revision
+		ON collection_lifecycle (collection_id, revision) WHERE kind LIKE 'closure.%'`,
 }
 
 // transaction holds the generation fence for the caller's whole operation.
@@ -224,7 +272,8 @@ func (j *Journal) Record(ctx context.Context, request Request, membership func()
 func (j *Journal) Collections(ctx context.Context) ([]uuid.UUID, error) {
 	var collections []uuid.UUID
 	err := j.transaction(ctx, func(tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, `SELECT DISTINCT collection_id FROM membership_revocations`)
+		rows, err := tx.QueryContext(ctx, `SELECT DISTINCT collection_id FROM membership_revocations
+			UNION SELECT DISTINCT collection_id FROM collection_lifecycle`)
 		if err != nil {
 			return err
 		}

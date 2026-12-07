@@ -15,6 +15,7 @@
     <AppScannerModal />
     <CollectionCreateModal />
     <CollectionJoinModal />
+    <CollectionConfirmPreparationModal />
     <CollectionInviteCreateModal />
     <SidebarProvider :default-open="sidebarDefaultOpen">
       <Sidebar collapsible="icon">
@@ -328,6 +329,7 @@
   import CollectionStatusBadge from "~/components/Collection/StatusBadge.vue";
   import CollectionCreateModal from "~/components/Collection/CreateModal.vue";
   import CollectionJoinModal from "~/components/Collection/JoinModal.vue";
+  import CollectionConfirmPreparationModal from "~/components/Collection/ConfirmPreparationModal.vue";
   import CollectionInviteCreateModal from "~/components/Collection/InviteCreateModal.vue";
   import { useAppStatus } from "~/composables/use-app-status";
   import {
@@ -618,6 +620,19 @@
       openDialog(DialogID.JoinCollection, {
         params: { inviteCode: token },
       });
+    }
+
+    // An operator-prepared collection is not confirmed by opening the link or
+    // signing in. Show an explicit confirmation action instead of the
+    // automatic member-invitation acceptance below.
+    const preparationID = route.query.preparation;
+    if (typeof preparationID === "string" && preparationID.length > 0) {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("preparation");
+      window.history.replaceState(history.state, "", url.toString());
+      const { preparation: _, ...cleanQuery } = route.query;
+      router.replace({ query: cleanQuery });
+      openDialog(DialogID.ConfirmPreparation, { params: { invitationId: preparationID } });
     }
 
     // The OIDC callback for an addressed invitation leaves it here for the

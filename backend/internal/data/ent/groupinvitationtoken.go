@@ -37,6 +37,8 @@ type GroupInvitationToken struct {
 	RecipientEmail string `json:"recipientEmail,omitempty"`
 	// Role holds the value of the "role" field.
 	Role string `json:"role,omitempty"`
+	// Purpose holds the value of the "purpose" field.
+	Purpose string `json:"purpose,omitempty"`
 	// RevokedAt holds the value of the "revoked_at" field.
 	RevokedAt *time.Time `json:"revokedAt,omitempty"`
 	// Edges holds the relations/edges for other nodes in the graph.
@@ -75,7 +77,7 @@ func (*GroupInvitationToken) scanValues(columns []string) ([]any, error) {
 			values[i] = new([]byte)
 		case groupinvitationtoken.FieldUses:
 			values[i] = new(sql.NullInt64)
-		case groupinvitationtoken.FieldRecipientIssuer, groupinvitationtoken.FieldRecipientSubject, groupinvitationtoken.FieldRecipientEmail, groupinvitationtoken.FieldRole:
+		case groupinvitationtoken.FieldRecipientIssuer, groupinvitationtoken.FieldRecipientSubject, groupinvitationtoken.FieldRecipientEmail, groupinvitationtoken.FieldRole, groupinvitationtoken.FieldPurpose:
 			values[i] = new(sql.NullString)
 		case groupinvitationtoken.FieldCreatedAt, groupinvitationtoken.FieldUpdatedAt, groupinvitationtoken.FieldExpiresAt, groupinvitationtoken.FieldRevokedAt:
 			values[i] = new(sql.NullTime)
@@ -158,6 +160,12 @@ func (_m *GroupInvitationToken) assignValues(columns []string, values []any) err
 			} else if value.Valid {
 				_m.Role = value.String
 			}
+		case groupinvitationtoken.FieldPurpose:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field purpose", values[i])
+			} else if value.Valid {
+				_m.Purpose = value.String
+			}
 		case groupinvitationtoken.FieldRevokedAt:
 			if value, ok := values[i].(*sql.NullTime); !ok {
 				return fmt.Errorf("unexpected type %T for field revoked_at", values[i])
@@ -239,6 +247,9 @@ func (_m *GroupInvitationToken) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("role=")
 	builder.WriteString(_m.Role)
+	builder.WriteString(", ")
+	builder.WriteString("purpose=")
+	builder.WriteString(_m.Purpose)
 	builder.WriteString(", ")
 	if v := _m.RevokedAt; v != nil {
 		builder.WriteString("revoked_at=")
