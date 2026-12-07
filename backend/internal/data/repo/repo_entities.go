@@ -1292,7 +1292,51 @@ func (r *EntityRepository) Create(ctx context.Context, gid uuid.UUID, data Entit
 		return EntityOut{}, err
 	}
 
-	q := r.db.Entity.Create().
+	entityTypeID := data.EntityTypeID
+	if entityTypeID == uuid.Nil {
+		// Auto-resolve default "Item" entity type for the group
+		etID, err := r.resolveDefaultEntityType(ctx, gid, false)
+		if err != nil {
+			recordSpanError(span, err)
+			return EntityOut{}, err
+		}
+		entityTypeID = etID
+	}
+	isLocation, err := r.entityTypeIsLocation(ctx, gid, entityTypeID)
+	if err != nil {
+		recordSpanError(span, err)
+		return EntityOut{}, err
+	}
+
+	// Self-hosted collections never consult a commercial snapshot, so keep
+	// their create path as a single statement. Hosted growth needs the owner
+	// lock and the insert in one transaction.
+	hosted, err := r.groupIsHosted(ctx, gid)
+	if err != nil {
+		recordSpanError(span, err)
+		return EntityOut{}, err
+	}
+	var tx *ent.Tx
+	if hosted {
+		tx, err = r.db.Tx(ctx)
+		if err != nil {
+			recordSpanError(span, err)
+			return EntityOut{}, err
+		}
+		defer func() { _ = tx.Rollback() }()
+		if !isLocation {
+			if err := ensureCommercialItemGrowth(ctx, tx, gid); err != nil {
+				recordSpanError(span, err)
+				return EntityOut{}, err
+			}
+		}
+	}
+
+	q := r.db.Entity.Create()
+	if tx != nil {
+		q = tx.Entity.Create()
+	}
+	q = q.
 		SetImportRef(data.ImportRef).
 		SetName(data.Name).
 		SetQuantity(data.Quantity).
@@ -1300,7 +1344,8 @@ func (r *EntityRepository) Create(ctx context.Context, gid uuid.UUID, data Entit
 		SetModelNumber(data.ModelNumber).
 		SetManufacturer(data.Manufacturer).
 		SetGroupID(gid).
-		SetAssetID(int64(data.AssetID))
+		SetAssetID(int64(data.AssetID)).
+		SetEntityTypeID(entityTypeID)
 
 	if parentID != uuid.Nil {
 		q.SetParentID(parentID)
@@ -1308,18 +1353,6 @@ func (r *EntityRepository) Create(ctx context.Context, gid uuid.UUID, data Entit
 
 	if locationOverride != uuid.Nil {
 		q.SetLocationID(locationOverride)
-	}
-
-	if data.EntityTypeID != uuid.Nil {
-		q.SetEntityTypeID(data.EntityTypeID)
-	} else {
-		// Auto-resolve default "Item" entity type for the group
-		etID, err := r.resolveDefaultEntityType(ctx, gid, false)
-		if err != nil {
-			recordSpanError(span, err)
-			return EntityOut{}, err
-		}
-		q.SetEntityTypeID(etID)
 	}
 
 	if len(data.TagIDs) > 0 {
@@ -1331,6 +1364,12 @@ func (r *EntityRepository) Create(ctx context.Context, gid uuid.UUID, data Entit
 		recordSpanError(span, err)
 		return EntityOut{}, err
 	}
+	if tx != nil {
+		if err := tx.Commit(); err != nil {
+			recordSpanError(span, err)
+			return EntityOut{}, err
+		}
+	}
 
 	span.SetAttributes(
 		attribute.String("entity.id", result.ID.String()),
@@ -1340,6 +1379,24 @@ func (r *EntityRepository) Create(ctx context.Context, gid uuid.UUID, data Entit
 	out, err := r.GetOne(ctx, result.ID)
 	recordSpanError(span, err)
 	return out, err
+}
+
+// groupIsHosted reports whether the collection belongs to the managed hosted
+// deployment and therefore consults commercial limits.
+func (r *EntityRepository) groupIsHosted(ctx context.Context, gid uuid.UUID) (bool, error) {
+	return r.db.Group.Query().Where(group.ID(gid), group.HostedEQ(true)).Exist(ctx)
+}
+
+// entityTypeIsLocation reports whether a group-scoped entity type is a
+// location. Locations do not count against the owner's item allowance.
+func (r *EntityRepository) entityTypeIsLocation(ctx context.Context, gid, id uuid.UUID) (bool, error) {
+	et, err := r.db.EntityType.Query().
+		Where(entitytype.ID(id), entitytype.HasGroupWith(group.ID(gid))).
+		Only(ctx)
+	if err != nil {
+		return false, err
+	}
+	return et.IsLocation, nil
 }
 
 // EntityCreateFromTemplate contains all data needed to create an entity from a template.
@@ -1404,6 +1461,11 @@ func (r *EntityRepository) CreateFromTemplate(ctx context.Context, gid uuid.UUID
 		}
 		data.EntityTypeID = etID
 	}
+	isLocation, err := r.entityTypeIsLocation(ctx, gid, data.EntityTypeID)
+	if err != nil {
+		recordSpanError(span, err)
+		return EntityOut{}, err
+	}
 
 	templateParentID, templateLocationOverride, err := resolveLocationOverride(ctx, r.db.Entity, gid, uuid.Nil, data.ParentID, data.LocationID)
 	if err != nil {
@@ -1424,6 +1486,13 @@ func (r *EntityRepository) CreateFromTemplate(ctx context.Context, gid uuid.UUID
 			}
 		}
 	}()
+
+	if !isLocation {
+		if err := ensureCommercialItemGrowth(ctx, tx, gid); err != nil {
+			recordSpanError(span, err)
+			return EntityOut{}, err
+		}
+	}
 
 	// Get next asset ID within transaction
 	nextAssetID, err := r.GetHighestAssetIDTx(ctx, tx, gid)
@@ -2523,6 +2592,12 @@ func (r *EntityRepository) Duplicate(ctx context.Context, gid, id uuid.UUID, opt
 	if err != nil {
 		recordSpanError(span, err)
 		return EntityOut{}, err
+	}
+	if originalEntity.EntityType == nil || !originalEntity.EntityType.IsLocation {
+		if err := ensureCommercialItemGrowth(ctx, tx, gid); err != nil {
+			recordSpanError(span, err)
+			return EntityOut{}, err
+		}
 	}
 
 	nextAssetID, err := r.GetHighestAssetIDTx(ctx, tx, gid)

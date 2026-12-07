@@ -1,0 +1,156 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
+)
+
+func commercialUsageRequest(
+	t *testing.T,
+	router http.Handler,
+	method, path, token string,
+	collection uuid.UUID,
+	body string,
+	status int,
+) *httptest.ResponseRecorder {
+	t.Helper()
+	r := httptest.NewRequest(method, "https://pilot.example.test"+path, bytes.NewReader([]byte(body)))
+	r.Header.Set("Content-Type", "application/json")
+	if token != "" {
+		r.Header.Set("Authorization", "Bearer "+token)
+	}
+	if collection != uuid.Nil {
+		r.Header.Set("X-Tenant", collection.String())
+	}
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, r)
+	require.Equal(t, status, w.Code, "%s %s: %s", method, path, w.Body.String())
+	return w
+}
+
+func createUsageEntityHTTP(t *testing.T, router http.Handler, token string, collection uuid.UUID, name string, status int) uuid.UUID {
+	t.Helper()
+	response := commercialUsageRequest(t, router, http.MethodPost, "/api/v1/entities", token, collection,
+		fmt.Sprintf(`{"name":%q}`, name), status)
+	if status != http.StatusCreated {
+		return uuid.Nil
+	}
+	var created struct{ ID uuid.UUID }
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &created))
+	require.NotEqual(t, uuid.Nil, created.ID)
+	return created.ID
+}
+
+func uploadUsageAttachment(t *testing.T, router http.Handler, token string, collection, item uuid.UUID, name, content string, status int) *httptest.ResponseRecorder {
+	t.Helper()
+	var body bytes.Buffer
+	form := multipart.NewWriter(&body)
+	part, err := form.CreateFormFile("file", name)
+	require.NoError(t, err)
+	_, err = part.Write([]byte(content))
+	require.NoError(t, err)
+	require.NoError(t, form.WriteField("name", name))
+	require.NoError(t, form.Close())
+
+	r := httptest.NewRequest(http.MethodPost, "https://pilot.example.test/api/v1/entities/"+item.String()+"/attachments", &body)
+	r.Header.Set("Content-Type", form.FormDataContentType())
+	r.Header.Set("Authorization", "Bearer "+token)
+	r.Header.Set("X-Tenant", collection.String())
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, r)
+	require.Equal(t, status, w.Code, w.Body.String())
+	return w
+}
+
+func attachmentIDFromResponse(t *testing.T, response *httptest.ResponseRecorder) uuid.UUID {
+	t.Helper()
+	var item struct {
+		Attachments []struct{ ID uuid.UUID }
+	}
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &item))
+	require.Len(t, item.Attachments, 1)
+	return item.Attachments[0].ID
+}
+
+func TestCloudOwnerItemLimitAppliesAcrossCollectionsAndSurvivesDowngrade(t *testing.T) {
+	a, router, session := newCloudTestApp(t)
+	profile, err := a.services.User.GetSelf(context.Background(), session.Raw)
+	require.NoError(t, err)
+	subject := hostedIdentityFor(t, a, profile.ID)
+
+	grantCommercialRightWithLimits(t, a, subject, 1, 2, 3, 1<<30, true)
+	first := createHostedCollectionHTTP(t, router, session.Raw, "First household", http.StatusCreated)
+	second := createHostedCollectionHTTP(t, router, session.Raw, "Second household", http.StatusCreated)
+
+	source := createUsageEntityHTTP(t, router, session.Raw, first, "first item", http.StatusCreated)
+	secondItem := createUsageEntityHTTP(t, router, session.Raw, second, "second item", http.StatusCreated)
+	thirdItem := createUsageEntityHTTP(t, router, session.Raw, first, "third item", http.StatusCreated)
+	createUsageEntityHTTP(t, router, session.Raw, second, "overflow item", http.StatusForbidden)
+
+	// Copying a saved item is growth too.
+	commercialUsageRequest(t, router, http.MethodPost,
+		"/api/v1/entities/"+source.String()+"/duplicate", session.Raw, first,
+		`{"copyAttachments":false}`, http.StatusForbidden)
+
+	// A downgrade keeps the data and the collection while blocking growth.
+	grantCommercialRightWithLimits(t, a, subject, 2, 2, 1, 1<<30, true)
+	commercialUsageRequest(t, router, http.MethodGet, "/api/v1/entities/"+source.String(), session.Raw, first, "", http.StatusOK)
+	commercialUsageRequest(t, router, http.MethodGet, "/api/v1/entities", session.Raw, first, "", http.StatusOK)
+	createUsageEntityHTTP(t, router, session.Raw, second, "blocked by downgrade", http.StatusForbidden)
+
+	// Allowed work continues while over the limit.
+	export := commercialUsageRequest(t, router, http.MethodPost, "/api/v1/group/exports", session.Raw, first, "", http.StatusAccepted)
+	require.NotEmpty(t, export.Body.String())
+
+	// Deleting frees item places until usage is below the new limit.
+	commercialUsageRequest(t, router, http.MethodDelete, "/api/v1/entities/"+source.String(), session.Raw, first, "", http.StatusNoContent)
+	createUsageEntityHTTP(t, router, session.Raw, second, "still at limit", http.StatusForbidden)
+	commercialUsageRequest(t, router, http.MethodDelete, "/api/v1/entities/"+secondItem.String(), session.Raw, second, "", http.StatusNoContent)
+	createUsageEntityHTTP(t, router, session.Raw, second, "still at one", http.StatusForbidden)
+	commercialUsageRequest(t, router, http.MethodDelete, "/api/v1/entities/"+thirdItem.String(), session.Raw, first, "", http.StatusNoContent)
+	createUsageEntityHTTP(t, router, session.Raw, second, "after freeing", http.StatusCreated)
+}
+
+func TestCloudOwnerAttachmentLimitAppliesAcrossCollectionsAndSurvivesDowngrade(t *testing.T) {
+	a, router, session := newCloudTestApp(t)
+	profile, err := a.services.User.GetSelf(context.Background(), session.Raw)
+	require.NoError(t, err)
+	subject := hostedIdentityFor(t, a, profile.ID)
+
+	grantCommercialRightWithLimits(t, a, subject, 1, 2, 100, 12, true)
+	first := createHostedCollectionHTTP(t, router, session.Raw, "First household", http.StatusCreated)
+	second := createHostedCollectionHTTP(t, router, session.Raw, "Second household", http.StatusCreated)
+	firstItem := createUsageEntityHTTP(t, router, session.Raw, first, "first item", http.StatusCreated)
+	secondItem := createUsageEntityHTTP(t, router, session.Raw, second, "second item", http.StatusCreated)
+
+	uploadUsageAttachment(t, router, session.Raw, first, firstItem, "first.txt", "123456", http.StatusCreated)
+	// The same content in another collection counts again, exactly reaching
+	// the combined twelve-byte allowance.
+	secondUpload := uploadUsageAttachment(t, router, session.Raw, second, secondItem, "second.txt", "123456", http.StatusCreated)
+	secondAttachment := attachmentIDFromResponse(t, secondUpload)
+	uploadUsageAttachment(t, router, session.Raw, second, secondItem, "third.txt", "x", http.StatusForbidden)
+
+	// A downgrade keeps the stored originals and blocks replacement growth.
+	grantCommercialRightWithLimits(t, a, subject, 2, 2, 100, 7, true)
+	uploadUsageAttachment(t, router, session.Raw, second, secondItem, "overflow.txt", "x", http.StatusForbidden)
+
+	// Reads, exports and deletes continue while over the allowance.
+	commercialUsageRequest(t, router, http.MethodGet,
+		"/api/v1/entities/"+secondItem.String()+"/attachments/"+secondAttachment.String(),
+		session.Raw, second, "", http.StatusOK)
+	commercialUsageRequest(t, router, http.MethodPost, "/api/v1/group/exports", session.Raw, second, "", http.StatusAccepted)
+	commercialUsageRequest(t, router, http.MethodDelete,
+		"/api/v1/entities/"+secondItem.String()+"/attachments/"+secondAttachment.String(),
+		session.Raw, second, "", http.StatusNoContent)
+
+	uploadUsageAttachment(t, router, session.Raw, second, secondItem, "freed.txt", "z", http.StatusCreated)
+}

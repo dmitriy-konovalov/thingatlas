@@ -39,6 +39,17 @@ func recordCtrlSpanError(span trace.Span, err error) {
 	span.SetStatus(codes.Error, err.Error())
 }
 
+// mapGrowthError turns an exhausted owner commercial allowance, or a closed
+// hosted collection, into a forbidden response. Other errors pass through.
+func mapGrowthError(err error) error {
+	switch {
+	case errors.Is(err, repo.ErrCommercialLimitExceeded), errors.Is(err, repo.ErrCollectionUnavailable):
+		return validate.NewRequestError(err, http.StatusForbidden)
+	default:
+		return err
+	}
+}
+
 func startEntityCtrlSpan(ctx context.Context, name string, attrs ...attribute.KeyValue) (context.Context, trace.Span) {
 	return entityCtrlTracer().Start(ctx, name, trace.WithAttributes(attrs...))
 }
@@ -234,7 +245,7 @@ func (ctrl *V1Controller) HandleEntitiesCreate() errchain.HandlerFunc {
 		out, err := ctrl.svc.Entities.Create(ctx, body)
 		if err != nil {
 			recordCtrlSpanError(span, err)
-			return out, err
+			return out, mapGrowthError(err)
 		}
 		span.SetAttributes(attribute.String("entity.id", out.ID.String()))
 		return out, nil
@@ -402,7 +413,7 @@ func (ctrl *V1Controller) HandleEntityDuplicate() errchain.HandlerFunc {
 		out, err := ctrl.svc.Entities.Duplicate(ctx, ctx.GID, ID, options)
 		if err != nil {
 			recordCtrlSpanError(span, err)
-			return out, err
+			return out, mapGrowthError(err)
 		}
 		span.SetAttributes(attribute.String("entity.id", out.ID.String()))
 		return out, nil

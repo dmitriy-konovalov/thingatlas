@@ -86,6 +86,18 @@ func grantCommercialRight(t *testing.T, a *app, subject string, revision, slots 
 
 func grantCommercialRightAt(t *testing.T, a *app, subject string, revision, slots int64, active bool, now time.Time) {
 	t.Helper()
+	grantCommercialRightWithLimitsAt(t, a, subject, revision, slots, 1000, 1<<30, active, now)
+}
+
+// grantCommercialRightWithLimits records a snapshot with explicit usage limits
+// for tests that exercise the owner-wide item and attachment allowances.
+func grantCommercialRightWithLimits(t *testing.T, a *app, subject string, revision, slots, items, attachmentBytes int64, active bool) {
+	t.Helper()
+	grantCommercialRightWithLimitsAt(t, a, subject, revision, slots, items, attachmentBytes, active, time.Now())
+}
+
+func grantCommercialRightWithLimitsAt(t *testing.T, a *app, subject string, revision, slots, items, attachmentBytes int64, active bool, now time.Time) {
+	t.Helper()
 	status := repo.CommercialEnabled
 	if !active {
 		status = repo.CommercialDisabled
@@ -102,9 +114,9 @@ func grantCommercialRightAt(t *testing.T, a *app, subject string, revision, slot
 		OwnedStatus:          status,
 		PersonalStatus:       repo.CommercialEnabled,
 		CollectionSlots:      slots,
-		ItemsLimit:           1000,
-		AttachmentBytesLimit: 1 << 30,
-		CanonicalContent:     fmt.Sprintf("%s|%d|%d|%t", subject, revision, slots, active),
+		ItemsLimit:           items,
+		AttachmentBytesLimit: attachmentBytes,
+		CanonicalContent:     fmt.Sprintf("%s|%d|%d|%d|%d|%t", subject, revision, slots, items, attachmentBytes, active),
 	})
 	require.NoError(t, err)
 }

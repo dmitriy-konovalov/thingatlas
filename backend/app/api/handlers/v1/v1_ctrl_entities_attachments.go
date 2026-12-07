@@ -143,6 +143,9 @@ func (ctrl *V1Controller) HandleEntityAttachmentCreate() errchain.HandlerFunc {
 			if errors.Is(err, repo.ErrAttachmentQuotaExceeded) {
 				return validate.NewRequestError(err, http.StatusInsufficientStorage)
 			}
+			if errors.Is(err, repo.ErrCommercialLimitExceeded) || errors.Is(err, repo.ErrCollectionUnavailable) {
+				return validate.NewRequestError(err, http.StatusForbidden)
+			}
 			return validate.NewRequestError(err, http.StatusInternalServerError)
 		}
 
