@@ -5,14 +5,6 @@ on:
     - cron: '00 0 * * *'
   push:
     branches: [ "main" ]
-    paths:
-      - 'backend/**'
-      - 'frontend/**'
-      - 'Dockerfile'
-      - '.dockerignore'
-      - '.github/workflows/docker-publish.yaml'
-    ignore:
-      - 'docs/**'
     tags: [ 'v*.*.*' ]
   pull_request:
     branches: [ "main" ]
@@ -21,22 +13,26 @@ on:
       - 'frontend/**'
       - 'Dockerfile'
       - '.dockerignore'
+      - '.github/scripts/verify-container-image.sh'
       - '.github/workflows/docker-publish.yaml'
-    ignore:
-      - 'docs/**'
+  workflow_dispatch:
+
+concurrency:
+  group: docker-publish-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  DOCKERHUB_REPO: sysadminsmedia/homebox
-  GHCR_REPO: ghcr.io/${{ github.repository }}
+  IMAGE: ghcr.io/${{ github.repository }}
 
 permissions:
   contents: read        # Access to repository contents
   packages: write       # Write access for pushing to GHCR
-  id-token: write       # Required for OIDC authentication (if used)
-  attestations: write   # Required for signing and attestation (if needed)
+  id-token: write       # Required for provenance attestations
+  attestations: write   # Required for provenance attestations
 
 jobs:
   build:
+    name: Build ${{ matrix.platform }}
     runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
@@ -54,34 +50,31 @@ jobs:
             runner: ubuntu-24.04-arm
 
     steps:
-      - name: Enable Debug Logs
-        run: echo "##[debug]Enabling debug logging"
-        env:
-          ACTIONS_RUNNER_DEBUG: true
-          ACTIONS_STEP_DEBUG: true
-
       - name: Checkout repository
         uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8
 
-      - name: Prepare
+      - name: Prepare build identity
         run: |
-          platform=${{ matrix.platform }}
-          echo "PLATFORM_PAIR=${platform//\//-}" >> $GITHUB_ENV
-          branch=${{ github.event.pull_request.number || github.ref_name }}
-          echo "BRANCH=${branch//\//-}" >> $GITHUB_ENV
-          echo "DOCKERNAMES=${{ env.DOCKERHUB_REPO }},${{ env.GHCR_REPO }}" >> $GITHUB_ENV
-          if [[ "${{ github.event_name }}" != "schedule" ]] && [[ "${{ github.ref }}" != refs/tags/* ]]; then
-            echo "DOCKERNAMES=${{ env.GHCR_REPO }}" >> $GITHUB_ENV
+          set -euo pipefail
+          platform='${{ matrix.platform }}'
+          echo "PLATFORM_PAIR=${platform//\//-}" >> "$GITHUB_ENV"
+          # Tie the embedded build time to the source commit so rebuilding the
+          # same commit produces the same binary identity.
+          echo "BUILD_TIME=$(git show -s --format=%cI HEAD)" >> "$GITHUB_ENV"
+          if [ "$GITHUB_EVENT_NAME" = "schedule" ]; then
+            echo "BUILD_VERSION=nightly-$(git rev-parse --short=12 HEAD)" >> "$GITHUB_ENV"
+          elif [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            echo "BUILD_VERSION=$GITHUB_REF_NAME" >> "$GITHUB_ENV"
+          else
+            echo "BUILD_VERSION=$GITHUB_REF_NAME-$(git rev-parse --short=12 HEAD)" >> "$GITHUB_ENV"
           fi
-              
 
       - name: Docker meta
         id: meta
         uses: docker/metadata-action@c1e51972afc2121e065aed6d45c65596fe445f3f
         with:
-          images: |
-            name=${{ env.DOCKERHUB_REPO }},enable=${{ github.event_name == 'schedule' || startsWith(github.ref, 'refs/tags/') }}
-            name=${{ env.GHCR_REPO }}
+          images: ${{ env.IMAGE }}
+          # Keep these tag rules in sync with the merge job below.
           tags: |
             type=ref,event=branch
             type=ref,event=pr
@@ -89,13 +82,14 @@ jobs:
             type=semver,pattern={{major}}.{{minor}}
             type=semver,pattern={{major}}
             type=schedule,pattern=nightly
-
-      - name: Login to Docker Hub
-        uses: docker/login-action@184bdaa0721073962dff0199f1fb9940f07167d1
-        if: (github.event_name == 'schedule' || startsWith(github.ref, 'refs/tags/'))
-        with:
-          username: ${{ secrets.DOCKER_USERNAME }}
-          password: ${{ secrets.DOCKER_PASSWORD }}
+            type=sha,format=long,prefix=sha-
+          labels: |
+            org.opencontainers.image.title=ThingAtlas
+            org.opencontainers.image.description=ThingAtlas inventory server
+            org.opencontainers.image.licenses=AGPL-3.0-only
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ env.BUILD_VERSION }}
+            org.opencontainers.image.documentation=https://github.com/${{ github.repository }}/blob/main/docs/container-image.md
 
       - name: Login to GHCR
         uses: docker/login-action@184bdaa0721073962dff0199f1fb9940f07167d1
@@ -104,45 +98,39 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@29109295f81e9208d7d86ff1c6c12d2833863392
-        with:
-          image: ghcr.io/sysadminsmedia/binfmt:latest
-
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@e468171a9de216ec08956ac3ada2f0791b6bd435
-        with:
-          driver-opts: |
-            image=ghcr.io/sysadminsmedia/buildkit:master
 
       - name: Build and push by digest
         id: build
         uses: docker/build-push-action@263435318d21b8e681c14492fe198d362a7d2c83
         with:
-          context: . # Explicitly specify the build context
-          file: ./Dockerfile # Explicitly specify the Dockerfile
+          context: .
+          file: ./Dockerfile
           platforms: ${{ matrix.platform }}
           labels: ${{ steps.meta.outputs.labels }}
-          outputs: type=image,"name=${{ env.DOCKERNAMES }}",push-by-digest=true,name-canonical=true,push=${{ github.event_name != 'pull_request' }}
-          cache-from: type=registry,ref=ghcr.io/sysadminsmedia/devcache:${{ env.PLATFORM_PAIR }}-${{ env.BRANCH }}
-          cache-to: type=registry,ref=ghcr.io/sysadminsmedia/devcache:${{ env.PLATFORM_PAIR }}-${{ env.BRANCH }},mode=max,ignore-error=true
+          annotations: ${{ steps.meta.outputs.annotations }}
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=${{ github.event_name != 'pull_request' }}
+          cache-from: type=gha,scope=thingatlas-${{ env.PLATFORM_PAIR }}
+          cache-to: type=gha,scope=thingatlas-${{ env.PLATFORM_PAIR }},mode=max,ignore-error=true
           build-args: |
-            VERSION=${{ github.ref_name }}
+            VERSION=${{ env.BUILD_VERSION }}
             COMMIT=${{ github.sha }}
+            BUILD_TIME=${{ env.BUILD_TIME }}
           provenance: mode=max
           sbom: true
-          annotations: ${{ steps.meta.outputs.annotations }}
 
-      - name: Attest platform-specific images
+      - name: Attest platform-specific image
         uses: actions/attest-build-provenance@00014ed6ed5efc5b1ab7f7f34a39eb55d41aa4f8
         if: github.event_name != 'pull_request'
         with:
-          subject-name: ${{ env.GHCR_REPO }}
+          subject-name: ${{ env.IMAGE }}
           subject-digest: ${{ steps.build.outputs.digest }}
           push-to-registry: true
-                              
+
       - name: Export digest
         run: |
+          set -euo pipefail
           mkdir -p /tmp/digests
           digest="${{ steps.build.outputs.digest }}"
           touch "/tmp/digests/${digest#sha256:}"
@@ -156,16 +144,19 @@ jobs:
           retention-days: 1
 
   merge:
+    name: Publish multi-architecture image
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
+    needs:
+      - build
     permissions:
       contents: read
       packages: write
       id-token: write
       attestations: write
       artifact-metadata: write
-    needs:
-      - build
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
 
     steps:
       - name: Download digests
@@ -174,13 +165,6 @@ jobs:
           path: /tmp/digests
           pattern: digests-*
           merge-multiple: true
-
-      - name: Login to Docker Hub
-        uses: docker/login-action@184bdaa0721073962dff0199f1fb9940f07167d1
-        if: (github.event_name == 'schedule' || startsWith(github.ref, 'refs/tags/'))
-        with:
-          username: ${{ secrets.DOCKER_USERNAME }}
-          password: ${{ secrets.DOCKER_PASSWORD }}
 
       - name: Login to GHCR
         uses: docker/login-action@184bdaa0721073962dff0199f1fb9940f07167d1
@@ -191,17 +175,13 @@ jobs:
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@e468171a9de216ec08956ac3ada2f0791b6bd435
-        with:
-          driver-opts: |
-            image=ghcr.io/sysadminsmedia/buildkit:master
 
       - name: Docker meta
         id: meta
         uses: docker/metadata-action@c1e51972afc2121e065aed6d45c65596fe445f3f
         with:
-          images: |
-            name=${{ env.DOCKERHUB_REPO }},enable=${{ github.event_name == 'schedule' || startsWith(github.ref, 'refs/tags/') }}
-            name=${{ env.GHCR_REPO }}
+          images: ${{ env.IMAGE }}
+          # Keep these tag rules in sync with the build job above.
           tags: |
             type=ref,event=branch
             type=ref,event=pr
@@ -209,19 +189,36 @@ jobs:
             type=semver,pattern={{major}}.{{minor}}
             type=semver,pattern={{major}}
             type=schedule,pattern=nightly
+            type=sha,format=long,prefix=sha-
 
-      - name: Create manifest list and push GHCR
-        id: push-ghcr
+      - name: Create manifest list and push
+        id: push
         working-directory: /tmp/digests
         run: |
           set -euo pipefail
-          docker buildx imagetools create $(jq -cr '.tags | map("-t " + .) | join(" ")' <<< "$DOCKER_METADATA_OUTPUT_JSON") \
-            $(printf '${{ env.GHCR_REPO }}@sha256:%s ' *)
-          tag=$(jq -r --arg repo "${{ env.GHCR_REPO }}" \
+          tag_args=()
+          while IFS= read -r tag; do
+            tag_args+=("-t" "$tag")
+          done < <(jq -r '.tags[]' <<< "$DOCKER_METADATA_OUTPUT_JSON" 2>/dev/null || true)
+          if [ "${#tag_args[@]}" -eq 0 ]; then
+            echo "The metadata action produced no tags:"
+            echo "$DOCKER_METADATA_OUTPUT_JSON"
+            exit 1
+          fi
+          sources=()
+          for digest_file in *; do
+            sources+=("${{ env.IMAGE }}@sha256:${digest_file}")
+          done
+          if [ "${#sources[@]}" -eq 0 ]; then
+            echo "No platform digests were downloaded"
+            exit 1
+          fi
+          docker buildx imagetools create "${tag_args[@]}" "${sources[@]}"
+          tag=$(jq -r --arg repo "${{ env.IMAGE }}" \
             '[.tags[] | select(ascii_downcase | startswith(($repo | ascii_downcase) + ":"))][0] // ""' \
             <<< "$DOCKER_METADATA_OUTPUT_JSON")
           if [ -z "$tag" ]; then
-            echo "No ${{ env.GHCR_REPO }} tag found in DOCKER_METADATA_OUTPUT_JSON:"
+            echo "No ${{ env.IMAGE }} tag found in DOCKER_METADATA_OUTPUT_JSON:"
             echo "$DOCKER_METADATA_OUTPUT_JSON"
             exit 1
           fi
@@ -230,45 +227,266 @@ jobs:
             echo "Could not resolve a manifest digest for $tag"
             exit 1
           fi
-          echo "Attesting $tag@$digest"
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          printf '%s@%s\n' '${{ env.IMAGE }}' "$digest" > /tmp/image-reference.txt
 
-      - name: Attest GHCR images
+      - name: Attest multi-architecture image
         uses: actions/attest-build-provenance@00014ed6ed5efc5b1ab7f7f34a39eb55d41aa4f8
-        if: github.event_name != 'pull_request'
         with:
-          subject-name: ${{ env.GHCR_REPO }}
-          subject-digest: ${{ steps.push-ghcr.outputs.digest }}
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.push.outputs.digest }}
           push-to-registry: true
 
-      - name: Create manifest list and push Dockerhub
-        id: push-dockerhub
-        working-directory: /tmp/digests
-        if: (github.event_name == 'schedule' || startsWith(github.ref, 'refs/tags/'))
+      - name: Record the published image reference
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: container-image-reference
+          path: /tmp/image-reference.txt
+          retention-days: 90
+
+      - name: Summarize the published image
         run: |
           set -euo pipefail
-          docker buildx imagetools create $(jq -cr '.tags | map("-t " + .) | join(" ")' <<< "$DOCKER_METADATA_OUTPUT_JSON") \
-            $(printf '${{ env.DOCKERHUB_REPO }}@sha256:%s ' *)
-          tag=$(jq -r --arg repo "${{ env.DOCKERHUB_REPO }}" \
-            '[.tags[] | select(ascii_downcase | startswith(($repo | ascii_downcase) + ":"))][0] // ""' \
-            <<< "$DOCKER_METADATA_OUTPUT_JSON")
-          if [ -z "$tag" ]; then
-            echo "No ${{ env.DOCKERHUB_REPO }} tag found in DOCKER_METADATA_OUTPUT_JSON:"
-            echo "$DOCKER_METADATA_OUTPUT_JSON"
-            exit 1
-          fi
-          digest=$(docker buildx imagetools inspect "$tag" --format '{{.Manifest.Digest}}')
-          if [ -z "$digest" ]; then
-            echo "Could not resolve a manifest digest for $tag"
-            exit 1
-          fi
-          echo "Attesting $tag@$digest"
-          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          {
+            echo "### ThingAtlas container image published"
+            echo ""
+            echo "| Field | Value |"
+            echo "| --- | --- |"
+            echo "| Reference | \`${{ env.IMAGE }}@${{ steps.push.outputs.digest }}\` |"
+            echo "| Source commit | \`${{ github.sha }}\` |"
+            echo "| Ref | \`${{ github.ref }}\` |"
+            echo "| Platforms | \`linux/amd64\`, \`linux/arm64\` |"
+            echo "| Tags | $(jq -r '.tags | map("`" + . + "`") | join(", ")' <<< "$DOCKER_METADATA_OUTPUT_JSON") |"
+            echo ""
+            echo "Pull by digest and verify with \`.github/scripts/verify-container-image.sh\`."
+          } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Attest Dockerhub images
-        uses: actions/attest-build-provenance@00014ed6ed5efc5b1ab7f7f34a39eb55d41aa4f8
-        if: (github.event_name == 'schedule' || startsWith(github.ref, 'refs/tags/'))
+  verify:
+    name: Verify the published image without a checkout
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    needs:
+      - merge
+    permissions:
+      contents: read
+      packages: read
+      actions: read
+      attestations: read
+    env:
+      DIGEST: ${{ needs.merge.outputs.digest }}
+    # Hosted mode needs a real PostgreSQL database, a separate membership
+    # revocation journal and an SMTP relay. These throwaway services prove that
+    # the published image starts with the documented hosted configuration.
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: thingatlas
+          POSTGRES_PASSWORD: thingatlas
+          POSTGRES_DB: thingatlas
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd "pg_isready -U thingatlas -d thingatlas"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+      revocation-postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: revocation
+          POSTGRES_PASSWORD: revocation
+          POSTGRES_DB: revocation
+        ports:
+          - 55433:5432
+        options: >-
+          --health-cmd "pg_isready -U revocation -d revocation"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+      mailpit:
+        image: axllent/mailpit:v1.27
+        ports:
+          - 11025:1025
+
+    steps:
+      - name: Require a private package
+        run: |
+          set -euo pipefail
+          anonymous_config=$(mktemp -d)
+          set +e
+          output=$(DOCKER_CONFIG="$anonymous_config" docker pull "$IMAGE@$DIGEST" 2>&1)
+          pull_status=$?
+          set -e
+          if [ "$pull_status" -eq 0 ]; then
+            echo "::error::An anonymous pull succeeded. Set the package visibility to private."
+            echo "Package settings: https://github.com/users/${{ github.repository_owner }}/packages/container/${{ github.event.repository.name }}/settings"
+            exit 1
+          fi
+          if ! grep -Eiq 'denied|unauthorized|authentication required' <<< "$output"; then
+            echo "::error::The anonymous pull failed for an unexpected reason; visibility is unproven."
+            echo "$output"
+            exit 1
+          fi
+          echo "Anonymous pull was denied, so the package is not publicly readable."
+
+      - name: Login to GHCR with read-only package access
+        uses: docker/login-action@184bdaa0721073962dff0199f1fb9940f07167d1
         with:
-          subject-name: docker.io/${{ env.DOCKERHUB_REPO }}
-          subject-digest: ${{ steps.push-dockerhub.outputs.digest }}
-          push-to-registry: true
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Check the published platforms
+        run: |
+          set -euo pipefail
+          platforms=$(docker buildx imagetools inspect "$IMAGE@$DIGEST" \
+            --format '{{json .Manifest}}' \
+            | jq -r '[.manifests[].platform | select(.os == "linux") | "\(.os)/\(.architecture)"] | unique | sort | join(",")')
+          echo "Published platforms: $platforms"
+          for required in linux/amd64 linux/arm64; do
+            case ",$platforms," in
+              *",$required,"*) ;;
+              *) echo "::error::Missing required platform $required"; exit 1 ;;
+            esac
+          done
+
+      - name: Pull the image by digest with read-only access
+        run: docker pull "$IMAGE@$DIGEST"
+
+      - name: Check the source commit label
+        run: |
+          set -euo pipefail
+          revision=$(docker image inspect "$IMAGE@$DIGEST" \
+            --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}')
+          version=$(docker image inspect "$IMAGE@$DIGEST" \
+            --format '{{ index .Config.Labels "org.opencontainers.image.version" }}')
+          echo "Label version=$version revision=$revision"
+          test "$revision" = "$GITHUB_SHA"
+
+      - name: Start the image with the hosted configuration
+        run: |
+          set -euo pipefail
+          docker run -d --name thingatlas-hosted-verify \
+            --network host \
+            --tmpfs /data:rw,size=256m \
+            -e HBOX_MODE=production \
+            -e HBOX_CLOUD_ENABLED=true \
+            -e HBOX_CLOUD_INSTANCE_ID=00000000-0000-4000-8000-000000000053 \
+            -e HBOX_CLOUD_SERVICE_TOKEN=ci-service-token-0123456789abcdef0123456789 \
+            -e HBOX_CLOUD_COMMERCIAL_TOKEN=ci-commercial-token-0123456789abcdef0123456789 \
+            -e "HBOX_CLOUD_CORRESPONDING_SOURCE_URL=https://github.com/$GITHUB_REPOSITORY/tree/{commit}" \
+            -e HBOX_CLOUD_REVOCATION_JOURNAL_URL='postgresql://revocation:revocation@127.0.0.1:55433/revocation?sslmode=disable' \
+            -e HBOX_CLOUD_REVOCATION_WRITER_GENERATION=1 \
+            -e HBOX_OPTIONS_HOSTNAME=https://localhost \
+            -e HBOX_OPTIONS_TRUST_PROXY=true \
+            -e HBOX_OPTIONS_ALLOW_LOCAL_LOGIN=true \
+            -e HBOX_OIDC_ENABLED=false \
+            -e HBOX_DATABASE_DRIVER=postgres \
+            -e HBOX_DATABASE_HOST=127.0.0.1 \
+            -e HBOX_DATABASE_PORT=55432 \
+            -e HBOX_DATABASE_DATABASE=thingatlas \
+            -e HBOX_DATABASE_USERNAME=thingatlas \
+            -e HBOX_DATABASE_PASSWORD=thingatlas \
+            -e HBOX_DATABASE_SSL_MODE=disable \
+            -e 'HBOX_DATABASE_PUBSUB_CONN_STRING=mem://{{ .Topic }}' \
+            -e HBOX_SEARCH_DRIVER=database \
+            -e HBOX_STORAGE_CONN_STRING='file:///?no_tmp_dir=true' \
+            -e HBOX_STORAGE_PREFIX_PATH=data \
+            -e HBOX_MAILER_HOST=127.0.0.1 \
+            -e HBOX_MAILER_PORT=11025 \
+            -e HBOX_MAILER_USERNAME=thingatlas \
+            -e HBOX_MAILER_PASSWORD=ci-mailer-password \
+            -e HBOX_MAILER_FROM=invites@example.test \
+            -e HBOX_AUTH_API_KEY_PEPPER=ci-api-key-pepper-0123456789abcdef \
+            -e HBOX_LOG_LEVEL=info \
+            "$IMAGE@$DIGEST"
+
+      - name: Check the hosted status response
+        run: |
+          set -euo pipefail
+          ready=false
+          for _ in $(seq 1 90); do
+            if curl -fsS -H 'X-Forwarded-Proto: https' -H 'Host: localhost' \
+              http://127.0.0.1:7745/api/v1/status -o /tmp/hosted-status.json 2>/dev/null; then
+              ready=true
+              break
+            fi
+            running=$(docker inspect -f '{{.State.Running}}' thingatlas-hosted-verify 2>/dev/null || true)
+            if [ "$running" != true ]; then
+              docker logs thingatlas-hosted-verify
+              exit 1
+            fi
+            sleep 2
+          done
+          if [ "$ready" != true ]; then
+            docker logs thingatlas-hosted-verify
+            echo "::error::The hosted status endpoint did not become ready."
+            exit 1
+          fi
+          jq -e '.health == true' /tmp/hosted-status.json
+          jq -e '.cloud == true' /tmp/hosted-status.json
+          jq -e --arg commit "$GITHUB_SHA" '.build.commit == $commit' /tmp/hosted-status.json
+          jq -e --arg commit "$GITHUB_SHA" '.correspondingSource.commit == $commit' /tmp/hosted-status.json
+          jq -e --arg source "https://github.com/$GITHUB_REPOSITORY/tree/$GITHUB_SHA" \
+            '.correspondingSource.url == $source' /tmp/hosted-status.json
+          source_url=$(jq -r '.correspondingSource.url' /tmp/hosted-status.json)
+          curl -fsSL --max-time 30 -o /dev/null "$source_url"
+          echo "Public Corresponding Source offer resolves: $source_url"
+          jq -r '"version=\(.build.version) commit=\(.build.commit) built=\(.build.buildTime)"' /tmp/hosted-status.json
+
+      - name: Verify the build provenance
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh attestation verify "oci://$IMAGE@$DIGEST" \
+            --repo "$GITHUB_REPOSITORY" \
+            --source-digest "$GITHUB_SHA"
+
+      - name: Record the verification evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          status=null
+          if jq -e . /tmp/hosted-status.json >/dev/null 2>&1; then
+            status=$(jq -c . /tmp/hosted-status.json)
+          fi
+          jq -n \
+            --arg image "$IMAGE" \
+            --arg digest "$DIGEST" \
+            --arg commit "$GITHUB_SHA" \
+            --arg ref "$GITHUB_REF" \
+            --arg checkedAt "$(date -u +%FT%TZ)" \
+            --argjson status "$status" \
+            '{image: $image, digest: $digest, commit: $commit, ref: $ref, checkedAt: $checkedAt, hostedStatus: $status}' \
+            > /tmp/container-image-verification.json
+
+      - name: Upload the verification evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: container-image-verification
+          path: /tmp/container-image-verification.json
+          if-no-files-found: warn
+          retention-days: 90
+
+      - name: Summarize the verification
+        if: always()
+        run: |
+          {
+            echo "### Published image verification"
+            echo ""
+            echo "| Check | Result |"
+            echo "| --- | --- |"
+            echo "| Reference | \`$IMAGE@$DIGEST\` |"
+            echo "| Source commit | \`$GITHUB_SHA\` |"
+            echo "| Platforms | \`linux/amd64\`, \`linux/arm64\` |"
+            echo "| Verification | \`${{ job.status }}\` |"
+            echo "| Evidence | workflow artifact \`container-image-verification\` |"
+            echo ""
+            echo "The checks above required a denied anonymous pull, a read-only pull by digest, and a healthy hosted-mode status response."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Stop the verification container
+        if: always()
+        run: docker rm -f thingatlas-hosted-verify >/dev/null 2>&1 || true

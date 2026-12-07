@@ -14,10 +14,16 @@ unchanged.
 
 ## Deployment
 
+Run the published core image from
+[ThingAtlas container image](container-image.md). Pin it by digest; the same
+image runs self-hosted and hosted mode.
+
 Example environment for the ThingAtlas process. Supply secrets through your
 deployment's secret manager and replace the example hosts and addresses.
 
 ```dotenv
+HBOX_MODE=production
+HBOX_AUTH_API_KEY_PEPPER=<random secret of at least 32 bytes>
 HBOX_CLOUD_ENABLED=true
 HBOX_CLOUD_INSTANCE_ID=<stable lowercase UUID for this logical instance>
 HBOX_CLOUD_SERVICE_TOKEN=<unique random lifecycle token for this instance>
@@ -71,8 +77,10 @@ HBOX_MAILER_FROM=invites@example.com
 - Use an authenticated SMTP relay with STARTTLS. Verify by receiving a member
   invitation and a password-reset email on the deployed instance. The startup
   check validates SMTP settings; successful delivery is verified by the relay.
-- Generate different credentials per instance with `openssl rand -base64 48`.
-  Keep them on the operator side and in the matching ThingAtlas deployment.
+- Generate `HBOX_AUTH_API_KEY_PEPPER` and the other credentials per instance
+  with `openssl rand -base64 48`. Keep the pepper stable across restarts;
+  rotating it invalidates issued API keys. Keep the values on the operator side
+  and in the matching ThingAtlas deployment.
   Replacing a configured token and restarting invalidates the previous one. The
   service token authorizes collection closure only; the commercial token
   authorizes snapshot delivery only. Neither can act as a user.

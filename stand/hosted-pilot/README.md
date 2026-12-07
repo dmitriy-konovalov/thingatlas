@@ -95,7 +95,18 @@ restore rules in `docs/hosted-pilot.md`.
 
 ## Image
 
-The compose file expects `thingatlas-local:e54ea2a4`, built from this commit:
+A published build can replace the local image. Pull it by digest first and
+point the stand at the same reference:
+
+```bash
+echo "$GHCR_READ_TOKEN" | docker login ghcr.io -u <github-user> --password-stdin
+docker pull ghcr.io/dmitriy-konovalov/thingatlas@sha256:<digest>
+THINGATLAS_IMAGE=ghcr.io/dmitriy-konovalov/thingatlas@sha256:<digest> \
+  stand/hosted-pilot/up.sh
+```
+
+Otherwise the compose file expects `thingatlas-local:e54ea2a4`, built from this
+commit:
 
 ```bash
 docker build \
