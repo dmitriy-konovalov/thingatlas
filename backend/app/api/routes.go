@@ -190,6 +190,9 @@ func (a *app) mountRoutes(r *chi.Mux, chain *errchain.ErrChain, repos *repo.AllR
 		r.Put("/groups", chain.ToHandlerFunc(v1Ctrl.HandleGroupUpdate(), activeOwnerMW...))
 		if cloud {
 			r.Post("/groups", chain.ToHandlerFunc(v1Ctrl.HandleGroupCreate(), accountMW...))
+			// Only the owner can give up the rest of an active export window.
+			// The owner keeps this path while the collection is closing.
+			r.Post("/groups/deletion-confirmation", chain.ToHandlerFunc(v1Ctrl.HandleGroupDeletionConfirmation(), ownerMW...))
 		} else {
 			r.Post("/groups", chain.ToHandlerFunc(v1Ctrl.HandleGroupCreate(), userMW...))
 			r.Delete("/groups", chain.ToHandlerFunc(v1Ctrl.HandleGroupDelete(), ownerMW...))

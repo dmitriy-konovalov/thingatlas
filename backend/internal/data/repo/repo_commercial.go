@@ -354,6 +354,9 @@ func (r *GroupRepository) CreateHostedCollection(ctx context.Context, userID uui
 	if owner.OidcIssuer == nil || owner.OidcSubject == nil {
 		return Group{}, ErrHostedIdentityRequired
 	}
+	if err := accountDeletionBlocked(ctx, tx, *owner.OidcIssuer, *owner.OidcSubject); err != nil {
+		return Group{}, err
+	}
 	// A preparation may exist before this profile signed in, so both place
 	// reservations lock the identity's snapshot row rather than only the user.
 	if err := lockHostedIdentity(ctx, tx, *owner.OidcIssuer, *owner.OidcSubject); err != nil {

@@ -296,6 +296,13 @@ func (r *GroupRepository) ValidateInvitationAcceptance(ctx context.Context, in I
 		if group.ProvisioningIssuer != in.Issuer || group.ProvisioningSubject != in.Subject {
 			return GroupInvitation{}, ErrInvitationRecipientMismatch
 		}
+		blocked, err := accountDeletionExists(ctx, r.db.AccountDeletion, in.Issuer, in.Subject)
+		if err != nil {
+			return GroupInvitation{}, err
+		}
+		if blocked {
+			return GroupInvitation{}, ErrAccountDeletionPending
+		}
 		snapshot, err := snapshotForKey(ctx, r.db.CommercialSnapshot.Query(), group.ProvisioningIssuer, group.ProvisioningSubject)
 		if err != nil {
 			return GroupInvitation{}, err
@@ -379,6 +386,13 @@ func (r *GroupRepository) invitationAccept(ctx context.Context, in InvitationAcc
 		return Group{}, err
 	}
 	if preparation {
+		blocked, err := accountDeletionExists(ctx, tx.AccountDeletion, in.Issuer, in.Subject)
+		if err != nil {
+			return Group{}, err
+		}
+		if blocked {
+			return Group{}, ErrAccountDeletionPending
+		}
 		if err := confirmPreparedCollection(ctx, tx, invitation, in); err != nil {
 			return Group{}, err
 		}

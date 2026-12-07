@@ -33,6 +33,8 @@ func (a *app) mountCloudRoutes(r chi.Router, chain *errchain.ErrChain) {
 		r.Delete("/collections/{id}/preparation", chain.ToHandlerFunc(a.cancelHostedPreparation, a.mwCloudServiceAuth))
 		r.Put("/collections/{id}/closure", chain.ToHandlerFunc(a.setHostedClosure, a.mwCloudServiceAuth))
 		r.Delete("/collections/{id}/closure", chain.ToHandlerFunc(a.cancelHostedClosure, a.mwCloudServiceAuth))
+		r.Put("/collections/{id}/deletion", chain.ToHandlerFunc(a.deleteHostedCollection, a.mwCloudServiceAuth))
+		r.Put("/accounts/deletion", chain.ToHandlerFunc(a.deleteHostedAccount, a.mwCloudServiceAuth))
 	})
 }
 
@@ -271,6 +273,8 @@ func preparationError(err error) error {
 		return validate.NewRequestError(err, http.StatusBadRequest)
 	case errors.Is(err, repo.ErrPreparationConflict), errors.Is(err, repo.ErrCollectionSlotUnavailable):
 		return validate.NewRequestError(err, http.StatusConflict)
+	case errors.Is(err, repo.ErrAccountDeletionPending):
+		return validate.NewRequestError(err, http.StatusForbidden)
 	case errors.Is(err, repo.ErrPreparationNotPending), ent.IsNotFound(err):
 		return validate.NewRequestError(err, http.StatusNotFound)
 	default:
@@ -281,6 +285,111 @@ func preparationError(err error) error {
 type hostedClosureResponse struct {
 	CollectionID uuid.UUID          `json:"collectionId"`
 	Closure      *repo.GroupClosure `json:"closure"`
+}
+
+type hostedCollectionDeletionResponse struct {
+	CollectionID uuid.UUID                  `json:"collectionId"`
+	Deletion     repo.CollectionDeletionOut `json:"deletion"`
+}
+
+// deleteHostedCollection confirms the final ban for a collection and runs the
+// cleanup. The ban is durable before any success response; cleanup may still be
+// pending and is visible as a retryable state.
+func (a *app) deleteHostedCollection(w http.ResponseWriter, r *http.Request) error {
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil || id == uuid.Nil {
+		return validate.NewRequestError(errors.New("valid collection UUID required"), http.StatusBadRequest)
+	}
+	var body struct {
+		OperationID uuid.UUID `json:"operationId"`
+	}
+	if err := decodeCloudRequest(w, r, &body); err != nil {
+		return err
+	}
+	if body.OperationID == uuid.Nil {
+		return validate.NewRequestError(errors.New("operationId is required"), http.StatusBadRequest)
+	}
+	record, err := a.services.Group.FinalizeHostedCollection(r.Context(), id, body.OperationID)
+	switch {
+	case err == nil:
+	case errors.Is(err, services.ErrCollectionCleanupPending):
+		log.Warn().Err(err).Str("collection_id", id.String()).
+			Str("operation_id", body.OperationID.String()).Msg("hosted collection deletion cleanup is pending")
+		return server.JSON(w, http.StatusAccepted, hostedCollectionDeletionResponse{CollectionID: id, Deletion: record})
+	case errors.Is(err, services.ErrCollectionDeletionRequest):
+		return server.JSON(w, http.StatusBadRequest, cloudErrorResponse{Code: "invalidRequest"})
+	case errors.Is(err, repo.ErrCollectionDeletionNotEligible):
+		return server.JSON(w, http.StatusConflict, cloudErrorResponse{Code: "notEligible"})
+	case errors.Is(err, repo.ErrCollectionDeletionConflict):
+		return server.JSON(w, http.StatusConflict, cloudErrorResponse{Code: "operationConflict"})
+	case ent.IsNotFound(err):
+		return server.JSON(w, http.StatusNotFound, cloudErrorResponse{Code: "notFound"})
+	default:
+		log.Warn().Err(err).Str("collection_id", id.String()).Msg("hosted collection deletion failed")
+		return server.JSON(w, http.StatusServiceUnavailable, cloudErrorResponse{Code: "unavailable"})
+	}
+	status := http.StatusAccepted
+	if record.Status == repo.CollectionDeletionCompleted {
+		status = http.StatusOK
+	}
+	log.Info().Str("collection_id", id.String()).Str("operation_id", body.OperationID.String()).
+		Str("reason", record.Reason).Str("state", record.Status).
+		Msg("hosted collection deletion acknowledged")
+	return server.JSON(w, status, hostedCollectionDeletionResponse{CollectionID: id, Deletion: record})
+}
+
+type hostedAccountDeletionResponse struct {
+	Identity hostedPreparationIdentity `json:"identity"`
+	Deletion repo.AccountDeletionOut   `json:"deletion"`
+}
+
+// deleteHostedAccount runs the operator account procedure. Without
+// identityDeleted it closes the identity's own collections and cancels
+// unfinished preparations; the operator repeats the same operation ID after
+// removing the external identity to delete the local profile and memberships.
+func (a *app) deleteHostedAccount(w http.ResponseWriter, r *http.Request) error {
+	var body struct {
+		OperationID     uuid.UUID                 `json:"operationId"`
+		Identity        hostedPreparationIdentity `json:"identity"`
+		IdentityDeleted bool                      `json:"identityDeleted,omitempty"`
+	}
+	if err := decodeCloudRequest(w, r, &body); err != nil {
+		return err
+	}
+	if body.OperationID == uuid.Nil {
+		return validate.NewRequestError(errors.New("operationId is required"), http.StatusBadRequest)
+	}
+	record, err := a.services.Group.DeleteHostedIdentityAccount(r.Context(), services.HostedAccountDeletionRequest{
+		OperationID:     body.OperationID,
+		Issuer:          body.Identity.Iss,
+		Subject:         body.Identity.Sub,
+		IdentityDeleted: body.IdentityDeleted,
+	})
+	response := hostedAccountDeletionResponse{
+		Identity: body.Identity,
+		Deletion: record,
+	}
+	switch {
+	case err == nil:
+		log.Info().Str("operation_id", body.OperationID.String()).Str("issuer", body.Identity.Iss).
+			Str("subject", body.Identity.Sub).Str("state", record.Status).
+			Msg("hosted account deletion acknowledged")
+		return server.JSON(w, http.StatusOK, response)
+	case errors.Is(err, repo.ErrPreparationIdentity):
+		return server.JSON(w, http.StatusBadRequest, cloudErrorResponse{Code: "invalidIdentity"})
+	case errors.Is(err, repo.ErrAccountDeletionConflict):
+		return server.JSON(w, http.StatusConflict, cloudErrorResponse{Code: "operationConflict"})
+	case errors.Is(err, repo.ErrAccountDeletionOrder):
+		return server.JSON(w, http.StatusConflict, cloudErrorResponse{Code: "collectionsPending"})
+	default:
+		log.Warn().Err(err).Str("operation_id", body.OperationID.String()).
+			Str("issuer", body.Identity.Iss).Str("subject", body.Identity.Sub).
+			Msg("hosted account deletion failed")
+		return server.JSON(w, http.StatusServiceUnavailable, hostedAccountDeletionResponse{
+			Identity: body.Identity,
+			Deletion: record,
+		})
+	}
 }
 
 // setHostedClosure records an operator-confirmed closure and the notification
@@ -323,6 +432,11 @@ func (a *app) setHostedClosure(w http.ResponseWriter, r *http.Request) error {
 		return validate.NewRequestError(errors.New("notifiedAt must not be in the future"), http.StatusBadRequest)
 	}
 	closure, err := a.services.Group.SetHostedClosure(r.Context(), id, body.Revision, notifiedAt)
+	if errors.Is(err, repo.ErrCollectionDeletionNotEligible) {
+		log.Warn().Str("collection_id", id.String()).Str("action", "close").
+			Int64("revision", body.Revision).Msg("hosted collection closure refused during final deletion")
+		return validate.NewRequestError(err, http.StatusConflict)
+	}
 	if errors.Is(err, repo.ErrClosureWindowEnded) {
 		log.Warn().Str("collection_id", id.String()).Str("action", "close").
 			Int64("revision", body.Revision).Msg("hosted collection closure refused after export window")
@@ -370,6 +484,11 @@ func (a *app) cancelHostedClosure(w http.ResponseWriter, r *http.Request) error 
 		return validate.NewRequestError(errors.New("positive revision required"), http.StatusBadRequest)
 	}
 	closure, err := a.services.Group.CancelHostedClosure(r.Context(), id, body.Revision)
+	if errors.Is(err, repo.ErrCollectionDeletionNotEligible) {
+		log.Warn().Str("collection_id", id.String()).Str("action", "cancel").
+			Int64("revision", body.Revision).Msg("hosted collection cancellation refused during final deletion")
+		return validate.NewRequestError(err, http.StatusConflict)
+	}
 	if errors.Is(err, repo.ErrClosureWindowEnded) {
 		log.Warn().Str("collection_id", id.String()).Str("action", "cancel").
 			Int64("revision", body.Revision).Msg("hosted collection cancellation refused after export window")

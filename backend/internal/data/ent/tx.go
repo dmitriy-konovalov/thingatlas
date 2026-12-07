@@ -14,12 +14,16 @@ type Tx struct {
 	config
 	// APIKey is the client for interacting with the APIKey builders.
 	APIKey *APIKeyClient
+	// AccountDeletion is the client for interacting with the AccountDeletion builders.
+	AccountDeletion *AccountDeletionClient
 	// Attachment is the client for interacting with the Attachment builders.
 	Attachment *AttachmentClient
 	// AuthRoles is the client for interacting with the AuthRoles builders.
 	AuthRoles *AuthRolesClient
 	// AuthTokens is the client for interacting with the AuthTokens builders.
 	AuthTokens *AuthTokensClient
+	// CollectionDeletion is the client for interacting with the CollectionDeletion builders.
+	CollectionDeletion *CollectionDeletionClient
 	// CommercialSnapshot is the client for interacting with the CommercialSnapshot builders.
 	CommercialSnapshot *CommercialSnapshotClient
 	// Entity is the client for interacting with the Entity builders.
@@ -190,9 +194,11 @@ func (tx *Tx) Client() *Client {
 
 func (tx *Tx) init() {
 	tx.APIKey = NewAPIKeyClient(tx.config)
+	tx.AccountDeletion = NewAccountDeletionClient(tx.config)
 	tx.Attachment = NewAttachmentClient(tx.config)
 	tx.AuthRoles = NewAuthRolesClient(tx.config)
 	tx.AuthTokens = NewAuthTokensClient(tx.config)
+	tx.CollectionDeletion = NewCollectionDeletionClient(tx.config)
 	tx.CommercialSnapshot = NewCommercialSnapshotClient(tx.config)
 	tx.Entity = NewEntityClient(tx.config)
 	tx.EntityField = NewEntityFieldClient(tx.config)

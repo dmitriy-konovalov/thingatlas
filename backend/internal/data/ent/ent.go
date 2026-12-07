@@ -12,10 +12,12 @@ import (
 	"entgo.io/ent"
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/accountdeletion"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/apikey"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/attachment"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/authroles"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/authtokens"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/collectiondeletion"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/commercialsnapshot"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entity"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entityfield"
@@ -96,9 +98,11 @@ func checkColumn(t, c string) error {
 	initCheck.Do(func() {
 		columnCheck = sql.NewColumnCheck(map[string]func(string) bool{
 			apikey.Table:                       apikey.ValidColumn,
+			accountdeletion.Table:              accountdeletion.ValidColumn,
 			attachment.Table:                   attachment.ValidColumn,
 			authroles.Table:                    authroles.ValidColumn,
 			authtokens.Table:                   authtokens.ValidColumn,
+			collectiondeletion.Table:           collectiondeletion.ValidColumn,
 			commercialsnapshot.Table:           commercialsnapshot.ValidColumn,
 			entity.Table:                       entity.ValidColumn,
 			entityfield.Table:                  entityfield.ValidColumn,

@@ -198,7 +198,7 @@ func (ctrl *V1Controller) HandleGroupCreate() errchain.HandlerFunc {
 		switch {
 		case isGrowthError(err):
 			return repo.Group{}, mapGrowthError(err)
-		case errors.Is(err, repo.ErrHostedIdentityRequired):
+		case errors.Is(err, repo.ErrHostedIdentityRequired), errors.Is(err, repo.ErrAccountDeletionPending):
 			return repo.Group{}, validate.NewRequestError(err, http.StatusForbidden)
 		case errors.Is(err, services.ErrHostedRegistrationName):
 			return repo.Group{}, validate.NewRequestError(err, http.StatusBadRequest)

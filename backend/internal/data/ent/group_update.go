@@ -307,6 +307,26 @@ func (_u *GroupUpdate) ClearPreparationConfirmedAt() *GroupUpdate {
 	return _u
 }
 
+// SetDeletionConfirmedAt sets the "deletion_confirmed_at" field.
+func (_u *GroupUpdate) SetDeletionConfirmedAt(v time.Time) *GroupUpdate {
+	_u.mutation.SetDeletionConfirmedAt(v)
+	return _u
+}
+
+// SetNillableDeletionConfirmedAt sets the "deletion_confirmed_at" field if the given value is not nil.
+func (_u *GroupUpdate) SetNillableDeletionConfirmedAt(v *time.Time) *GroupUpdate {
+	if v != nil {
+		_u.SetDeletionConfirmedAt(*v)
+	}
+	return _u
+}
+
+// ClearDeletionConfirmedAt clears the value of the "deletion_confirmed_at" field.
+func (_u *GroupUpdate) ClearDeletionConfirmedAt() *GroupUpdate {
+	_u.mutation.ClearDeletionConfirmedAt()
+	return _u
+}
+
 // AddUserIDs adds the "users" edge to the User entity by IDs.
 func (_u *GroupUpdate) AddUserIDs(ids ...uuid.UUID) *GroupUpdate {
 	_u.mutation.AddUserIDs(ids...)
@@ -745,6 +765,12 @@ func (_u *GroupUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if _u.mutation.PreparationConfirmedAtCleared() {
 		_spec.ClearField(group.FieldPreparationConfirmedAt, field.TypeTime)
+	}
+	if value, ok := _u.mutation.DeletionConfirmedAt(); ok {
+		_spec.SetField(group.FieldDeletionConfirmedAt, field.TypeTime, value)
+	}
+	if _u.mutation.DeletionConfirmedAtCleared() {
+		_spec.ClearField(group.FieldDeletionConfirmedAt, field.TypeTime)
 	}
 	if _u.mutation.UsersCleared() {
 		edge := &sqlgraph.EdgeSpec{
@@ -1408,6 +1434,26 @@ func (_u *GroupUpdateOne) ClearPreparationConfirmedAt() *GroupUpdateOne {
 	return _u
 }
 
+// SetDeletionConfirmedAt sets the "deletion_confirmed_at" field.
+func (_u *GroupUpdateOne) SetDeletionConfirmedAt(v time.Time) *GroupUpdateOne {
+	_u.mutation.SetDeletionConfirmedAt(v)
+	return _u
+}
+
+// SetNillableDeletionConfirmedAt sets the "deletion_confirmed_at" field if the given value is not nil.
+func (_u *GroupUpdateOne) SetNillableDeletionConfirmedAt(v *time.Time) *GroupUpdateOne {
+	if v != nil {
+		_u.SetDeletionConfirmedAt(*v)
+	}
+	return _u
+}
+
+// ClearDeletionConfirmedAt clears the value of the "deletion_confirmed_at" field.
+func (_u *GroupUpdateOne) ClearDeletionConfirmedAt() *GroupUpdateOne {
+	_u.mutation.ClearDeletionConfirmedAt()
+	return _u
+}
+
 // AddUserIDs adds the "users" edge to the User entity by IDs.
 func (_u *GroupUpdateOne) AddUserIDs(ids ...uuid.UUID) *GroupUpdateOne {
 	_u.mutation.AddUserIDs(ids...)
@@ -1876,6 +1922,12 @@ func (_u *GroupUpdateOne) sqlSave(ctx context.Context) (_node *Group, err error)
 	}
 	if _u.mutation.PreparationConfirmedAtCleared() {
 		_spec.ClearField(group.FieldPreparationConfirmedAt, field.TypeTime)
+	}
+	if value, ok := _u.mutation.DeletionConfirmedAt(); ok {
+		_spec.SetField(group.FieldDeletionConfirmedAt, field.TypeTime, value)
+	}
+	if _u.mutation.DeletionConfirmedAtCleared() {
+		_spec.ClearField(group.FieldDeletionConfirmedAt, field.TypeTime)
 	}
 	if _u.mutation.UsersCleared() {
 		edge := &sqlgraph.EdgeSpec{

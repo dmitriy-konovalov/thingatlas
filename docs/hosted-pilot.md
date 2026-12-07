@@ -82,9 +82,9 @@ HBOX_MAILER_FROM=invites@example.com
   rotating it invalidates issued API keys. Keep the values on the operator side
   and in the matching ThingAtlas deployment.
   Replacing a configured token and restarting invalidates the previous one. The
-  service token authorizes collection preparation and closure only; the
-  commercial token authorizes snapshot delivery only. Neither can act as a
-  user.
+  service token authorizes collection preparation, closure, final deletion and
+  account deletion only; the commercial token authorizes snapshot delivery
+  only. Neither can act as a user.
 - Keep `HBOX_CLOUD_INSTANCE_ID` unchanged across restarts and restores of the
   same logical instance. Use a different lowercase UUID only for an independent
   instance; snapshots delivered for another instance are rejected.
@@ -181,12 +181,14 @@ whether they are separate works or what their licensing status is.
 
 ## Membership revocation journal
 
-Hosted membership removal, confirmed collection closure or cancellation, and
-one-time invitation revocation, replacement and use are recorded in a separate
-PostgreSQL journal before the working database changes. The journal is the
-durable authority for these effects: after a working-database restore, startup
-replays both journal streams and re-applies every operation the older copy is
-missing. Closure replay restores the original notification and deadline.
+Hosted membership removal, confirmed collection closure or cancellation, final
+collection deletion and the owner's early confirmation, and one-time invitation
+revocation, replacement and use are recorded in a separate PostgreSQL journal
+before the working database changes. The journal is the durable authority for
+these effects: after a working-database restore, startup replays both journal
+streams and re-applies every operation the older copy is missing. Closure replay
+restores the original notification and deadline. A replayed final deletion marks
+the collection closed and the startup cleanup removes the restored rows again.
 Invitation replay keeps a used, revoked or replaced link unacceptable; it never
 stores a raw link secret. While serving collection data the application holds
 the journal fence, so a writer whose generation has been superseded can no
@@ -219,8 +221,9 @@ that collection, so recovery does not require a restart. See
 
 All service operations require HTTPS, a JSON request and the `Authorization:
 Bearer` header with the credential that covers that operation. Snapshot
-delivery uses the commercial token; preparation, preparation cancellation and
-closure use the lifecycle service token.
+delivery uses the commercial token; preparation, preparation cancellation,
+closure, final collection deletion and account deletion use the lifecycle
+service token.
 User sessions, attachment tokens, user API keys and the other service
 credential do not authorize an operation. Missing or incorrect credentials
 return `401`; requests without HTTPS return `403`; invalid request data returns
@@ -386,6 +389,75 @@ closure after its export deadline returns `409 Conflict`; deletion is then the
 only remaining outcome. Cancelling a collection that has no closure records the
 revision and returns `200 OK` with `"closure": null`.
 
+### Confirm early deletion
+
+`POST /api/v1/groups/deletion-confirmation`
+
+The owner explicitly gives up the rest of an active export window. Ordinary
+access, owner management and export creation or download stop immediately,
+including for an archive already built. The owner cannot start the deletion
+itself; this only records the decision and the operator still finalizes the
+collection.
+
+```json
+{"collectionId":"e6d69985-23a9-4779-a00a-e239cb77f6a1","confirmedAt":"2026-12-07T12:00:00Z","status":"pending"}
+```
+
+A collection without an active closure, or one whose deadline already passed,
+returns `409 Conflict`. An exact repeat is safe.
+
+### Finalize collection deletion
+
+`PUT /api/service/v1/collections/{collectionId}/deletion`
+
+```json
+{"operationId":"4b5d2e01-7a0b-4f38-a3a4-8b6cbf2e5e91"}
+```
+
+The operation is allowed after the export deadline or after the owner's early
+confirmation. Before either, it returns `409 Conflict` with
+`{"code":"notEligible"}`. The final ban is durable in the lifecycle journal
+before a successful response. Cleanup then removes working rows, attachments,
+thumbnails, export archives and staging files under the collection prefix. A
+background sweep also finalizes a collection whose window ended or whose owner
+confirmed early, without waiting for the operator call, so the 24-hour cleanup
+bound holds. Cleanup is retried automatically and by a repeat; a failure returns
+`202 Accepted` with `"status":"pending"` or `"status":"retry_required"` and
+`lastError`, while a completed operation returns `200 OK` with
+`"status":"completed"`. The same operation ID returns the same state, and a
+different ID for the same collection resolves to the recorded operation; an ID
+already used for another collection returns `409 Conflict` with
+`{"code":"operationConflict"}`.
+
+### Delete an account
+
+`PUT /api/service/v1/accounts/deletion`
+
+```json
+{
+  "operationId":"b26dbb1a-4cc2-4e0f-bb8c-6b4d1f1a2f4e",
+  "identity":{"iss":"https://identity.example.com","sub":"customer-001"},
+  "identityDeleted": false
+}
+```
+
+Without `identityDeleted`, the request blocks new owned collections,
+preparations and preparation confirmations for the identity, cancels
+unfinished preparations and starts the ordinary thirty-day closure for owned
+collections that are not already closing. It never shortens an existing export
+window. While own collections remain, the response is
+`"status":"collections_pending"`. After they are gone it returns
+`"status":"identity_pending"` and the operator removes the external identity in
+the provider.
+
+Repeat the same operation with `"identityDeleted": true` after the provider
+identity is gone. The core ends every session and credential for the local
+profile, then removes the profile and its memberships; the response is
+`"status":"completed"`. Asking for the identity step while an owned collection
+still exists returns `409 Conflict` with `{"code":"collectionsPending"}`. An
+exact retry is safe, and a different operation ID for the same identity returns
+`409 Conflict`. Other people's collections and their data are untouched.
+
 ## Additional collections and membership
 
 Every owner creation adds one independent collection. The owner's allowance
@@ -493,7 +565,13 @@ refusal after the deadline.
 checks the export permission matrix inside a closure window and the operator
 preparation, confirmation, slot, pause, downgrade, reissue and cancel rules.
 
-`cd backend && go test ./app/api -run 'TestHostedClosureJournal|TestPreparationJournal|TestPreparationCancellationIsJournaled|TestAddressedInvitationJournal|TestInvitationJournalFailureKeepsAcceptanceClosed|TestLifecycleJournalUnavailableClosesAccess' -count=1`
+`cd backend && go test ./app/api -run 'TestCloudCollectionFinalDeletion|TestCloudAccountDeletion|TestCloudCollectionDeletion' -count=1`
+checks the window and owner-confirmed deletion paths, immediate access and
+archive closure, cleanup of rows and blobs, retry after a partial failure, the
+owner/member account order, the creation and confirmation block, and that
+another owner's collection survives.
+
+`cd backend && go test ./app/api -run 'TestHostedClosureJournal|TestPreparationJournal|TestPreparationCancellationIsJournaled|TestAddressedInvitationJournal|TestInvitationJournalFailureKeepsAcceptanceClosed|TestLifecycleJournalUnavailableClosesAccess|TestCollectionDeletionJournalKeepsBanAfterOlderCopy' -count=1`
 uses the independent journal and requires `TEST_POSTGRES_URL`. It checks replay
 of closure and cancellation without a deadline shift, invitation use and
 revocation replay, preparation confirmation replay, local apply failure, and

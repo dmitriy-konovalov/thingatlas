@@ -111,7 +111,7 @@ func (r *GroupRepository) SetHostedClosure(ctx context.Context, id uuid.UUID, re
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	hosted := group.And(group.ID(id), group.HostedEQ(true))
+	hosted := group.And(group.ID(id), group.HostedEQ(true), group.DeletionConfirmedAtIsNil())
 	g, err := tx.Group.Query().Where(hosted).Only(ctx)
 	if err != nil {
 		return nil, err
@@ -138,9 +138,12 @@ func (r *GroupRepository) SetHostedClosure(ctx context.Context, id uuid.UUID, re
 	if n == 0 {
 		// A concurrent request applied a different state between the read and
 		// the conditional update. Resolve it with the same revision rules.
-		g, err = tx.Group.Query().Where(hosted).Only(ctx)
+		g, err = tx.Group.Query().Where(group.ID(id), group.HostedEQ(true)).Only(ctx)
 		if err != nil {
 			return nil, err
+		}
+		if g.DeletionConfirmedAt != nil {
+			return nil, ErrCollectionDeletionNotEligible
 		}
 		return closedOrConflicted(g, revision, notifiedAt, now)
 	}
@@ -185,7 +188,7 @@ func (r *GroupRepository) CancelHostedClosure(ctx context.Context, id uuid.UUID,
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	hosted := group.And(group.ID(id), group.HostedEQ(true))
+	hosted := group.And(group.ID(id), group.HostedEQ(true), group.DeletionConfirmedAtIsNil())
 	g, err := tx.Group.Query().Where(hosted).Only(ctx)
 	if err != nil {
 		return nil, err
@@ -212,9 +215,12 @@ func (r *GroupRepository) CancelHostedClosure(ctx context.Context, id uuid.UUID,
 		return nil, err
 	}
 	if n == 0 {
-		g, err = tx.Group.Query().Where(hosted).Only(ctx)
+		g, err = tx.Group.Query().Where(group.ID(id), group.HostedEQ(true)).Only(ctx)
 		if err != nil {
 			return nil, err
+		}
+		if g.DeletionConfirmedAt != nil {
+			return nil, ErrCollectionDeletionNotEligible
 		}
 		if g.ClosureRequestedAt != nil && g.ClosureCancelledAt == nil &&
 			(g.ClosureDeadlineAt == nil || !now.Before(*g.ClosureDeadlineAt)) {
@@ -339,7 +345,14 @@ func hostedCollectionUsable() predicate.Group {
 		group.HostedEQ(true),
 		group.HasUserGroupsWith(usergroup.RoleEQ(usergroup.RoleOwner)),
 		collectionHasNoActiveClosure(),
+		collectionNotDeleting(),
 	)
+}
+
+// collectionNotDeleting closes every path once the final ban is confirmed,
+// including the owner's management and export exception.
+func collectionNotDeleting() predicate.Group {
+	return group.DeletionConfirmedAtIsNil()
 }
 
 // collectionHasNoActiveClosure keeps ordinary work blocked for as long as a
@@ -350,9 +363,12 @@ func collectionHasNoActiveClosure() predicate.Group {
 }
 
 func collectionExportWindowOpen(now time.Time) predicate.Group {
-	return group.Or(
-		collectionHasNoActiveClosure(),
-		group.ClosureDeadlineAtGT(now),
+	return group.And(
+		collectionNotDeleting(),
+		group.Or(
+			collectionHasNoActiveClosure(),
+			group.ClosureDeadlineAtGT(now),
+		),
 	)
 }
 
@@ -446,12 +462,22 @@ func (r *GroupRepository) HostedMemberCanUseCollection(ctx context.Context, user
 // Self-hosted collections never reach this check.
 func (r *GroupRepository) HostedOwnerOrUsable(ctx context.Context, userID, groupID uuid.UUID) (bool, error) {
 	owner, err := r.IsOwnerOf(ctx, userID, groupID)
-	if err != nil || owner {
-		return owner, err
+	if err != nil {
+		return false, err
 	}
 	hosted, err := r.db.Group.Query().Where(group.ID(groupID), group.HostedEQ(true)).Exist(ctx)
 	if err != nil || !hosted {
+		// Self-hosted collections keep their existing owner behavior.
+		return owner, nil
+	}
+	deleting, err := r.db.Group.Query().
+		Where(group.ID(groupID), group.DeletionConfirmedAtNotNil()).
+		Exist(ctx)
+	if err != nil || deleting {
 		return false, err
+	}
+	if owner {
+		return true, nil
 	}
 	return r.HostedMemberCanUseCollection(ctx, userID, groupID)
 }

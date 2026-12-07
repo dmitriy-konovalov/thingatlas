@@ -85,6 +85,9 @@ func (r *GroupRepository) PrepareHostedCollection(ctx context.Context, in Hosted
 		}
 		return HostedPreparation{}, err
 	}
+	if err := accountDeletionBlocked(ctx, tx, in.Issuer, in.Subject); err != nil {
+		return HostedPreparation{}, err
+	}
 
 	existing, err := tx.Group.Query().
 		Where(group.ProvisioningOperationID(in.OperationID)).

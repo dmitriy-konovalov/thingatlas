@@ -58,6 +58,16 @@ func registerRecurringTasks(app *app, cfg *config.Config, runner *graceful.Runne
 		purgeStaleExports(ctx, app)
 	}))
 
+	// A durable final ban can be followed by a failed cleanup. Retry every
+	// pending collection deletion well inside the 24-hour cleanup deadline.
+	if cfg.Cloud.Enabled {
+		runner.AddPlugin(NewTask("purge-deleted-collections", time.Hour, func(ctx context.Context) {
+			if err := app.services.Group.RunCollectionDeletionSweep(ctx); err != nil {
+				log.Warn().Err(err).Msg("collection deletion cleanup is still pending")
+			}
+		}))
+	}
+
 	// Cloud mode forbids third-party user notifications, so the delivery task
 	// is not registered at all.
 	if !cfg.Cloud.Enabled {

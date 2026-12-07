@@ -46,6 +46,34 @@ var (
 			},
 		},
 	}
+	// AccountDeletionsColumns holds the columns for the "account_deletions" table.
+	AccountDeletionsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeUUID},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "operation_id", Type: field.TypeUUID, Unique: true},
+		{Name: "issuer", Type: field.TypeString, Size: 512},
+		{Name: "subject", Type: field.TypeString, Size: 255},
+		{Name: "requested_at", Type: field.TypeTime},
+		{Name: "status", Type: field.TypeString, Size: 24, Default: "collections_pending"},
+		{Name: "identity_deleted_at", Type: field.TypeTime, Nullable: true},
+		{Name: "local_deleted_at", Type: field.TypeTime, Nullable: true},
+		{Name: "attempts", Type: field.TypeInt, Default: 0},
+		{Name: "last_error", Type: field.TypeString, Size: 1000, Default: ""},
+	}
+	// AccountDeletionsTable holds the schema information for the "account_deletions" table.
+	AccountDeletionsTable = &schema.Table{
+		Name:       "account_deletions",
+		Columns:    AccountDeletionsColumns,
+		PrimaryKey: []*schema.Column{AccountDeletionsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "accountdeletion_issuer_subject",
+				Unique:  true,
+				Columns: []*schema.Column{AccountDeletionsColumns[4], AccountDeletionsColumns[5]},
+			},
+		},
+	}
 	// AttachmentsColumns holds the columns for the "attachments" table.
 	AttachmentsColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeUUID},
@@ -133,6 +161,34 @@ var (
 				Name:    "authtokens_session_id",
 				Unique:  false,
 				Columns: []*schema.Column{AuthTokensColumns[5]},
+			},
+		},
+	}
+	// CollectionDeletionsColumns holds the columns for the "collection_deletions" table.
+	CollectionDeletionsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeUUID},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "operation_id", Type: field.TypeUUID, Unique: true},
+		{Name: "collection_id", Type: field.TypeUUID, Unique: true},
+		{Name: "reason", Type: field.TypeString, Size: 32},
+		{Name: "requested_at", Type: field.TypeTime},
+		{Name: "confirmed_at", Type: field.TypeTime},
+		{Name: "status", Type: field.TypeString, Size: 16, Default: "pending"},
+		{Name: "attempts", Type: field.TypeInt, Default: 0},
+		{Name: "last_error", Type: field.TypeString, Size: 1000, Default: ""},
+		{Name: "completed_at", Type: field.TypeTime, Nullable: true},
+	}
+	// CollectionDeletionsTable holds the schema information for the "collection_deletions" table.
+	CollectionDeletionsTable = &schema.Table{
+		Name:       "collection_deletions",
+		Columns:    CollectionDeletionsColumns,
+		PrimaryKey: []*schema.Column{CollectionDeletionsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "collectiondeletion_status",
+				Unique:  false,
+				Columns: []*schema.Column{CollectionDeletionsColumns[8]},
 			},
 		},
 	}
@@ -453,6 +509,7 @@ var (
 		{Name: "provisioning_subject", Type: field.TypeString, Nullable: true, Size: 255},
 		{Name: "provisioning_prepared_at", Type: field.TypeTime, Nullable: true},
 		{Name: "preparation_confirmed_at", Type: field.TypeTime, Nullable: true},
+		{Name: "deletion_confirmed_at", Type: field.TypeTime, Nullable: true},
 	}
 	// GroupsTable holds the schema information for the "groups" table.
 	GroupsTable = &schema.Table{
@@ -889,9 +946,11 @@ var (
 	// Tables holds all the tables in the schema.
 	Tables = []*schema.Table{
 		APIKeysTable,
+		AccountDeletionsTable,
 		AttachmentsTable,
 		AuthRolesTable,
 		AuthTokensTable,
+		CollectionDeletionsTable,
 		CommercialSnapshotsTable,
 		EntitiesTable,
 		EntityFieldsTable,

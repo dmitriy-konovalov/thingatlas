@@ -1499,6 +1499,12 @@ export interface GroupAcceptInvitationResponse {
   name: string;
 }
 
+export interface GroupDeletionConfirmation {
+  collectionId: string;
+  confirmedAt: string;
+  status: string;
+}
+
 export interface GroupInvitation {
   expiresAt: Date | string;
   id: string;

@@ -78,6 +78,12 @@ The operator-recorded time at which the collection owner is told about a closure
 **Closure export window**:
 The thirty calendar days after closure notification during which the owner may start and download collection exports. When it ends, both actions stop even for an archive that was already built. An operator may cancel the closure before the window ends.
 
+**Final collection deletion**:
+The operator-confirmed end of a closed collection after its export window ends or after the owner explicitly gives up the rest of the window. Ordinary access, owner management and ready archives stop immediately. Working rows, attachments, thumbnails, archives and staging files are removed within 24 hours; the ban is durable in the lifecycle journal, while cleanup is safe to retry.
+
+**Account deletion**:
+An operator procedure for one hosted identity. It first finishes the identity's own collections, then removes the external identity in the provider, and finally removes the local profile and memberships. It never removes another person's collection, and a request for it never shortens an existing export window.
+
 **Collection export**:
 A portable copy of one collection's inventory and attachments. It is distinct from an instance backup, which is used to recover the service and its accounts after a failure.
 
@@ -93,7 +99,7 @@ Removing one membership incarnation from a hosted collection. It is confirmed on
 The independent PostgreSQL record of hosted membership revocations and one-time invitation use. It survives a restore of the working database, so startup can re-apply removals that the older working copy is missing.
 
 **Lifecycle journal**:
-The independent PostgreSQL stream for confirmed collection closure and cancellation, explicit preparation cancellation, and one-time invitation revocation or replacement. It survives a restore of the working database so the original closure deadline, freed preparation place and link replacement survive too.
+The independent PostgreSQL stream for confirmed collection closure and cancellation, final collection deletion and its early owner confirmation, explicit preparation cancellation, and one-time invitation revocation or replacement. It survives a restore of the working database so the original closure deadline, final ban, freed preparation place and link replacement survive too.
 
 **Writer generation**:
 A strictly increasing number that identifies the one application process allowed to write the revocation journal. Claiming a higher generation fences the previous process.
