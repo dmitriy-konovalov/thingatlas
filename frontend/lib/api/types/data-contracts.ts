@@ -1160,6 +1160,11 @@ export interface Group {
   currency: string;
   id: string;
   name: string;
+  /**
+   * Role is the acting user's role in this collection. It is set by list
+   * queries that know the user and omitted elsewhere.
+   */
+  role: string;
   updatedAt: Date | string;
 }
 
@@ -1497,6 +1502,11 @@ export interface ForgotPasswordRequest {
 export interface GroupAcceptInvitationResponse {
   id: string;
   name: string;
+}
+
+export interface GroupClosureResponse {
+  closure?: GroupClosure;
+  collectionId: string;
 }
 
 export interface GroupDeletionConfirmation {

@@ -60,7 +60,7 @@ const (
 	AccountDeletionCompleted = "completed"
 )
 
-// CollectionDeletionOut is the operator-visible state of one final deletion.
+// CollectionDeletionOut is the caller-visible state of one final deletion.
 type CollectionDeletionOut struct {
 	OperationID  uuid.UUID  `json:"operationId"`
 	CollectionID uuid.UUID  `json:"collectionId"`

@@ -5,12 +5,12 @@ Status: Accepted for the hosted SaaS
 A closed collection ends in deletion when its thirty-day export window ends or
 when its owner explicitly confirms early deletion. The owner's confirmation
 closes ordinary access, owner management and ready export archives
-immediately; it is not a self-service deletion request, and only the operator
-service token can finalize the collection. A subscription update never starts,
-cancels or shortens this procedure.
+immediately. It is a self-service decision: the background sweep finalizes the
+collection within the 24-hour cleanup bound, so no operator request is needed.
+A subscription update never starts, cancels or shortens this procedure.
 
 The final ban is written to the independent lifecycle journal before the
-operator receives a successful response. The working copy then records
+caller receives a successful response. The working copy then records
 `deletion_confirmed_at`, which closes every ordinary, owner, export, invitation
 and attachment path. Cleanup removes the collection's working rows,
 attachments, thumbnails, export archives and staging files. A background sweep
@@ -39,16 +39,23 @@ procedure never transfers ownership or deletes another person's collection.
 
 ## Implementation
 
-The operator service API uses `PUT /api/service/v1/collections/{id}/deletion`
-with an operation UUID, and `PUT /api/service/v1/accounts/deletion` with an
-operation UUID, the `(iss, sub)` key and an optional `identityDeleted` flag. The
-owner's early confirmation is
-`POST /api/v1/groups/deletion-confirmation`. The collection deletion response
-reports the durable ban separately from cleanup with `pending`, `retry_required`
-or `completed` and a retryable error; account deletion reports
-`collections_pending`, `identity_pending` or `completed`. The operator has no new UI. Self-hosted
+The owner closes and cancels their own collection through
+`POST` and `DELETE /api/v1/groups/closure`. Only the collection owner may call
+them. The owner's early confirmation is
+`POST /api/v1/groups/deletion-confirmation`; it records the final ban, and the
+background sweep finalizes the collection. The operator service API keeps
+`PUT /api/service/v1/collections/{id}/deletion` for account deletion and
+recovery, and `PUT /api/service/v1/accounts/deletion` for accounts, with an
+operation UUID, the `(iss, sub)` key and an optional `identityDeleted` flag.
+The collection deletion response reports the durable ban separately from
+cleanup with `pending`, `retry_required` or `completed` and a retryable error;
+account deletion reports `collections_pending`, `identity_pending` or
+`completed`. The owner uses the collection settings page in the web client;
+there is no separate admin UI, and the operator has no new UI. Self-hosted
 instances keep autonomous collection deletion and never see these routes.
 
 This implements [#16](https://github.com/dmitriy-konovalov/thingatlas/issues/16)
-and completes the lifecycle begun in
+and the owner self-service path in
+[#59](https://github.com/dmitriy-konovalov/thingatlas/issues/59), and completes
+the lifecycle begun in
 [ADR 0003](0003-separate-collection-closure-from-subscription-activity.md).

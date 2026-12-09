@@ -27,7 +27,7 @@ var (
 	ErrCollectionUnavailable = errors.New("collection is not available for ordinary use")
 )
 
-// ClosureState is the operator-facing state of a collection closure.
+// ClosureState is the owner-visible state of a collection closure.
 type ClosureState string
 
 const (
@@ -36,7 +36,7 @@ const (
 	ClosureCancelled ClosureState = "cancelled"
 )
 
-// GroupClosure is the operator-confirmed closure state exposed on a collection.
+// GroupClosure is the confirmed closure state exposed on a collection.
 // Self-hosted collections never have one.
 type GroupClosure struct {
 	State       ClosureState `json:"state"                 enums:"open,expired,cancelled"`
@@ -92,11 +92,11 @@ func (r *GroupRepository) HostedCollectionUsable(ctx context.Context, id uuid.UU
 	return snapshotUsable(ctx, r.db.RestoreRun, snapshot, time.Now())
 }
 
-// SetHostedClosure records an operator-confirmed closure and the notification
-// that starts the owner's thirty-day export window. Revisions order operator
-// actions: a stale close is ignored, an exact repeat is safe, and the same
-// revision cannot change the notification or action. A later revision may
-// close a cancelled collection again.
+// SetHostedClosure records a confirmed closure and the notification that
+// starts the owner's thirty-day export window. Revisions order actions: a stale
+// close is ignored, an exact repeat is safe, and the same revision cannot
+// change the notification or action. A later revision may close a cancelled
+// collection again.
 func (r *GroupRepository) SetHostedClosure(ctx context.Context, id uuid.UUID, revision int64, notifiedAt time.Time) (*GroupClosure, error) {
 	if revision < 1 {
 		return nil, ErrClosureConflict
@@ -251,10 +251,10 @@ func cancelledOrConflicted(g *ent.Group, revision int64, now time.Time) (*GroupC
 	return nil, ErrClosureConflict
 }
 
-// ClosureJournalEvent is the exact operator-confirmed closure state recorded
-// in the independent journal. Replaying it on an older working-database copy
-// restores the same notification and deadline instead of computing a new
-// window from the restore time.
+// ClosureJournalEvent is the exact confirmed closure state recorded in the
+// independent journal. Replaying it on an older working-database copy restores
+// the same notification and deadline instead of computing a new window from the
+// restore time.
 type ClosureJournalEvent struct {
 	Revision    int64
 	RequestedAt time.Time

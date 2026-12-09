@@ -1868,6 +1868,11 @@ definitions:
         type: string
       name:
         type: string
+      role:
+        description: |-
+          Role is the acting user's role in this collection. It is set by list
+          queries that know the user and omitted elsewhere.
+        type: string
       updatedAt:
         type: string
     type: object
@@ -2457,6 +2462,13 @@ definitions:
       id:
         type: string
       name:
+        type: string
+    type: object
+  v1.GroupClosureResponse:
+    properties:
+      closure:
+        $ref: '#/definitions/repo.GroupClosure'
+      collectionId:
         type: string
     type: object
   v1.GroupDeletionConfirmation:
@@ -3591,10 +3603,67 @@ paths:
       summary: Get All Groups
       tags:
       - Group
+  /v1/groups/closure:
+    delete:
+      description: The owner withdraws their own collection closure while the export
+        window is open and early deletion has not been confirmed. Ordinary access
+        returns when the owner's current rights allow it.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/v1.GroupClosureResponse'
+        "403":
+          description: Only the collection owner can cancel closure
+          schema:
+            $ref: '#/definitions/validate.ErrorResponse'
+        "404":
+          description: The collection is not a hosted collection
+          schema:
+            $ref: '#/definitions/validate.ErrorResponse'
+        "409":
+          description: The export window already ended or final deletion is in progress
+          schema:
+            $ref: '#/definitions/validate.ErrorResponse'
+      security:
+      - Bearer: []
+      summary: Cancel Owned Collection Closure
+      tags:
+      - Group
+    post:
+      description: The owner closes their own hosted collection. Ordinary access stops
+        immediately and the owner may export for thirty calendar days. Repeating the
+        request while the closure is open keeps the original deadline.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/v1.GroupClosureResponse'
+        "403":
+          description: Only the collection owner can close it
+          schema:
+            $ref: '#/definitions/validate.ErrorResponse'
+        "404":
+          description: The collection is not a hosted collection
+          schema:
+            $ref: '#/definitions/validate.ErrorResponse'
+        "409":
+          description: The export window already ended or final deletion is in progress
+          schema:
+            $ref: '#/definitions/validate.ErrorResponse'
+      security:
+      - Bearer: []
+      summary: Close Owned Collection
+      tags:
+      - Group
   /v1/groups/deletion-confirmation:
     post:
       description: The owner gives up the rest of the export window. Access and ready
-        archives close immediately; the operator still finalizes the deletion.
+        archives close immediately; the background cleanup finalizes the deletion.
       produces:
       - application/json
       responses:

@@ -1594,6 +1594,90 @@ const docTemplate = `{
                 }
             }
         },
+        "/v1/groups/closure": {
+            "post": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "description": "The owner closes their own hosted collection. Ordinary access stops immediately and the owner may export for thirty calendar days. Repeating the request while the closure is open keeps the original deadline.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Group"
+                ],
+                "summary": "Close Owned Collection",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/v1.GroupClosureResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Only the collection owner can close it",
+                        "schema": {
+                            "$ref": "#/definitions/validate.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "The collection is not a hosted collection",
+                        "schema": {
+                            "$ref": "#/definitions/validate.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "The export window already ended or final deletion is in progress",
+                        "schema": {
+                            "$ref": "#/definitions/validate.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "description": "The owner withdraws their own collection closure while the export window is open and early deletion has not been confirmed. Ordinary access returns when the owner's current rights allow it.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Group"
+                ],
+                "summary": "Cancel Owned Collection Closure",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/v1.GroupClosureResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Only the collection owner can cancel closure",
+                        "schema": {
+                            "$ref": "#/definitions/validate.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "The collection is not a hosted collection",
+                        "schema": {
+                            "$ref": "#/definitions/validate.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "The export window already ended or final deletion is in progress",
+                        "schema": {
+                            "$ref": "#/definitions/validate.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/v1/groups/deletion-confirmation": {
             "post": {
                 "security": [
@@ -1601,7 +1685,7 @@ const docTemplate = `{
                         "Bearer": []
                     }
                 ],
-                "description": "The owner gives up the rest of the export window. Access and ready archives close immediately; the operator still finalizes the deletion.",
+                "description": "The owner gives up the rest of the export window. Access and ready archives close immediately; the background cleanup finalizes the deletion.",
                 "produces": [
                     "application/json"
                 ],
@@ -6313,6 +6397,10 @@ const docTemplate = `{
                 "name": {
                     "type": "string"
                 },
+                "role": {
+                    "description": "Role is the acting user's role in this collection. It is set by list\nqueries that know the user and omitted elsewhere.",
+                    "type": "string"
+                },
                 "updatedAt": {
                     "type": "string"
                 }
@@ -7194,6 +7282,17 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "name": {
+                    "type": "string"
+                }
+            }
+        },
+        "v1.GroupClosureResponse": {
+            "type": "object",
+            "properties": {
+                "closure": {
+                    "$ref": "#/definitions/repo.GroupClosure"
+                },
+                "collectionId": {
                     "type": "string"
                 }
             }

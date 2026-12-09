@@ -20,10 +20,13 @@
   useHead({ title: `HomeBox | ${t("collection.tabs.settings")}` });
 
   const api = useUserApi();
+  const confirm = useConfirm();
+  const { isCloud } = useAppStatus();
   const { selectedCollection, load: reloadCollections } = useCollections();
 
   const loading = ref(true);
   const saving = ref(false);
+  const lifecycleLoading = ref(false);
   const error = ref<string | null>(null);
 
   const group = ref<Group | null>(null);
@@ -33,6 +36,22 @@
   const currencyExample = ref("$1,000.00");
 
   const ordinaryAccessBlocked = computed(() => isCollectionBlocked(selectedCollection.value));
+  const closure = computed(() => group.value?.closure ?? selectedCollection.value?.closure ?? null);
+  const closureState = computed(() => closure.value?.state ?? null);
+  const isOwner = computed(() => selectedCollection.value?.role === "owner");
+  const showLifecycle = computed(() => isCloud.value && isOwner.value);
+  const canCloseCollection = computed(
+    () => showLifecycle.value && (closureState.value === null || closureState.value === "cancelled")
+  );
+  const canManageOpenClosure = computed(() => showLifecycle.value && closureState.value === "open");
+  const closureDeadline = computed(() =>
+    closure.value?.deadlineAt ? fmtDate(closure.value.deadlineAt, "short", "date") : ""
+  );
+  const lifecycleBodyKey = computed(() => {
+    if (closureState.value === "open") return "collection.lifecycle.open_body";
+    if (closureState.value === "expired") return "collection.lifecycle.expired_body";
+    return "collection.lifecycle.none_body";
+  });
   const statusBodyKey = computed(() => {
     const closureBody = collectionClosureBodyKey(selectedCollection.value?.closure?.state);
     if (closureBody) return closureBody;
@@ -137,6 +156,55 @@
       saving.value = false;
     }
   };
+
+  const reloadAfterLifecycle = async () => {
+    await reloadCollections();
+    await loadSettings();
+  };
+
+  const runLifecycleAction = async (action: () => Promise<{ error?: unknown }>, successKey: string) => {
+    lifecycleLoading.value = true;
+    try {
+      const response = await action();
+      if (response.error) {
+        toast.error(t("errors.api_failure") + String(response.error));
+        return;
+      }
+      toast.success(t(successKey));
+      await reloadAfterLifecycle();
+    } catch (e) {
+      toast.error((e as Error).message ?? String(e));
+    } finally {
+      lifecycleLoading.value = false;
+    }
+  };
+
+  const handleCloseCollection = async () => {
+    if (!selectedCollection.value) return;
+    const result = await confirm.open(t("collection.lifecycle.close_confirm"));
+    if (result.isCanceled) return;
+    await runLifecycleAction(() => api.group.close(selectedCollection.value?.id), "collection.lifecycle.closed");
+  };
+
+  const handleCancelClosure = async () => {
+    if (!selectedCollection.value) return;
+    const result = await confirm.open(t("collection.lifecycle.cancel_confirm"));
+    if (result.isCanceled) return;
+    await runLifecycleAction(
+      () => api.group.cancelClosure(selectedCollection.value?.id),
+      "collection.lifecycle.cancelled"
+    );
+  };
+
+  const handleConfirmDeletion = async () => {
+    if (!selectedCollection.value) return;
+    const result = await confirm.open(t("collection.lifecycle.delete_now_confirm"));
+    if (result.isCanceled) return;
+    await runLifecycleAction(
+      () => api.group.confirmDeletion(selectedCollection.value?.id),
+      "collection.lifecycle.deletion_confirmed"
+    );
+  };
 </script>
 
 <template>
@@ -191,6 +259,38 @@
             <MdiLoading v-if="saving" class="mr-2 inline-block animate-spin" />
             <span>{{ $t("profile.update_group") }}</span>
           </Button>
+        </div>
+      </div>
+
+      <div v-if="showLifecycle" class="mt-4 space-y-3 rounded-md border bg-card p-4">
+        <h2 class="text-lg font-medium">
+          {{ $t("collection.lifecycle.title") }}
+        </h2>
+        <p class="text-sm text-muted-foreground">{{ $t(lifecycleBodyKey) }}</p>
+        <p v-if="closureState === 'open' && closureDeadline" class="text-sm text-muted-foreground">
+          {{ $t("collection.lifecycle.deadline", { date: closureDeadline }) }}
+        </p>
+        <div class="flex flex-wrap gap-2">
+          <Button
+            v-if="canCloseCollection"
+            variant="destructive"
+            size="sm"
+            :disabled="lifecycleLoading"
+            @click="handleCloseCollection"
+          >
+            <MdiLoading v-if="lifecycleLoading" class="mr-2 inline-block animate-spin" />
+            <span>{{ $t("collection.lifecycle.close") }}</span>
+          </Button>
+          <template v-if="canManageOpenClosure">
+            <Button variant="secondary" size="sm" :disabled="lifecycleLoading" @click="handleCancelClosure">
+              <MdiLoading v-if="lifecycleLoading" class="mr-2 inline-block animate-spin" />
+              <span>{{ $t("collection.lifecycle.cancel") }}</span>
+            </Button>
+            <Button variant="destructive" size="sm" :disabled="lifecycleLoading" @click="handleConfirmDeletion">
+              <MdiLoading v-if="lifecycleLoading" class="mr-2 inline-block animate-spin" />
+              <span>{{ $t("collection.lifecycle.delete_now") }}</span>
+            </Button>
+          </template>
         </div>
       </div>
     </div>
