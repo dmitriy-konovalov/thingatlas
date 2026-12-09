@@ -89,7 +89,7 @@ func (r *GroupRepository) HostedCollectionUsable(ctx context.Context, id uuid.UU
 	if err != nil {
 		return false, err
 	}
-	return snapshotUsable(snapshot, time.Now()), nil
+	return snapshotUsable(ctx, r.db.RestoreRun, snapshot, time.Now())
 }
 
 // SetHostedClosure records an operator-confirmed closure and the notification
@@ -395,7 +395,11 @@ func lockUsableHostedCollection(ctx context.Context, tx *ent.Tx, id uuid.UUID) e
 	if err != nil {
 		return err
 	}
-	if !snapshotUsable(snapshot, time.Now()) {
+	usable, err := snapshotUsable(ctx, tx.RestoreRun, snapshot, time.Now())
+	if err != nil {
+		return err
+	}
+	if !usable {
 		return ErrCollectionUnavailable
 	}
 	return nil

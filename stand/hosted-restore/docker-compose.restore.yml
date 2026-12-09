@@ -1,0 +1,44 @@
+# Restore target for the instance-restore rehearsal. Not a deployment.
+#
+# Merge on top of ../../stand/hosted-identity/docker-compose.yml. The source
+# core is stopped before this file is applied; the restored core uses a fresh
+# PostgreSQL database and a fresh file volume, while the journal and Keycloak
+# stay current. The `!reset` tag replaces the source core's volumes; it needs
+# Docker Compose 2.24 or newer.
+name: ${THINGATLAS_IDENTITY_PROJECT:-thingatlas-hosted-identity}
+
+services:
+  postgres-restored:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: thingatlas
+      POSTGRES_USER: thingatlas
+      POSTGRES_PASSWORD: thingatlas-test-only
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U thingatlas -d thingatlas"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    volumes:
+      - postgres-restored-data:/var/lib/postgresql/data
+
+  core:
+    environment:
+      HBOX_DATABASE_HOST: postgres-restored
+      HBOX_CLOUD_RESTORE_BACKUP_ID: ${RESTORE_BACKUP_ID}
+      HBOX_CLOUD_RESTORE_CONSISTENT_POINT: ${RESTORE_CONSISTENT_POINT}
+      HBOX_CLOUD_REVOCATION_WRITER_GENERATION: ${THINGATLAS_REVOCATION_GENERATION}
+    depends_on:
+      postgres-restored:
+        condition: service_healthy
+    volumes: !override
+      - ${STAND_DIR}/.data/certs/root.crt:/certs/root.crt:ro
+      - ${STAND_DIR}/scripts/wait-for-keycloak.sh:/usr/local/bin/wait-for-keycloak.sh:ro
+      - core-restored-files:/data
+
+volumes:
+  postgres-restored-data:
+    name: ${RESTORE_POSTGRES_VOLUME}
+  core-restored-files:
+    name: ${RESTORE_FILES_VOLUME}
+    external: true

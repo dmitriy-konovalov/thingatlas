@@ -18,6 +18,7 @@ type AllServices struct {
 	BackgroundService *BackgroundService
 	Exports           *ExportService
 	HostedSessions    *HostedSessionService
+	Restore           *RestoreService
 	Currencies        *currencies.CurrencyRegistry
 }
 
@@ -124,6 +125,7 @@ func New(repos *repo.AllRepos, opts ...OptionsFunc) *AllServices {
 	}
 
 	hostedSessions := newHostedSessionService(repos)
+	restore := newRestoreService(repos)
 
 	return &AllServices{
 		User:       &UserService{repos: repos, mailer: options.mailer, hostedSessions: hostedSessions},
@@ -139,8 +141,10 @@ func New(repos *repo.AllRepos, opts ...OptionsFunc) *AllServices {
 			notifierConfig: options.notifierConfig,
 		},
 		HostedSessions: hostedSessions,
+		Restore:        restore,
 		Exports: &ExportService{
 			hostedSessions: hostedSessions,
+			restore:        restore,
 			db:             options.db,
 			repos:          repos,
 			bus:            options.bus,

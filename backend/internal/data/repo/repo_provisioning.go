@@ -109,7 +109,11 @@ func (r *GroupRepository) PrepareHostedCollection(ctx context.Context, in Hosted
 	if err != nil {
 		return HostedPreparation{}, err
 	}
-	if !snapshotUsable(snapshot, time.Now()) {
+	usable, err := snapshotUsable(ctx, tx.RestoreRun, snapshot, time.Now())
+	if err != nil {
+		return HostedPreparation{}, err
+	}
+	if !usable {
 		return HostedPreparation{}, ErrCollectionSlotUnavailable
 	}
 

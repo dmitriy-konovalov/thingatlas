@@ -7,6 +7,8 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 )
@@ -32,6 +34,13 @@ type CloudConfig struct {
 	CorrespondingSourceURL     string `yaml:"corresponding_source_url"`
 	RevocationJournalURL       string `yaml:"revocation_journal_url"       conf:"mask"`
 	RevocationWriterGeneration int64  `yaml:"revocation_writer_generation"`
+	// RestoreBackupID and RestoreConsistentPoint are set only on the first
+	// start of a restored working copy. They identify the consistent backup
+	// and start the recovery gate: restored sessions end, queued work is
+	// cancelled, files are verified and writes stay closed until the operator
+	// reconciles the restored instance.
+	RestoreBackupID        string `yaml:"restore_backup_id"`
+	RestoreConsistentPoint string `yaml:"restore_consistent_point"`
 }
 
 const (
@@ -167,8 +176,41 @@ func (c *Config) ValidateCloud() error {
 	if c.Cloud.RevocationWriterGeneration <= 0 {
 		return errors.New("cloud mode: cloud.revocation_writer_generation must be positive")
 	}
+	if err := validateCloudRestore(c.Cloud); err != nil {
+		return err
+	}
 
 	return nil
+}
+
+// validateCloudRestore requires the restore identity to be complete. A partial
+// pair would either skip the recovery gate silently or gate an ordinary start,
+// so it is a configuration error.
+func validateCloudRestore(c CloudConfig) error {
+	backupID := strings.TrimSpace(c.RestoreBackupID)
+	point := strings.TrimSpace(c.RestoreConsistentPoint)
+	if backupID == "" && point == "" {
+		return nil
+	}
+	if backupID == "" || point == "" {
+		return errors.New("cloud mode: cloud.restore_backup_id and cloud.restore_consistent_point must be set together")
+	}
+	if utf8.RuneCountInString(backupID) > 255 || strings.ContainsFunc(backupID, func(r rune) bool { return r < 0x20 }) {
+		return errors.New("cloud mode: cloud.restore_backup_id must be at most 255 printable bytes")
+	}
+	if _, err := time.Parse(time.RFC3339, point); err != nil {
+		return errors.New("cloud mode: cloud.restore_consistent_point must be an RFC 3339 timestamp")
+	}
+	return nil
+}
+
+// RestorePoint parses the configured consistent point. Callers use it only when
+// both restore fields validated successfully.
+func (c CloudConfig) RestorePoint() (time.Time, error) {
+	if strings.TrimSpace(c.RestoreConsistentPoint) == "" {
+		return time.Time{}, nil
+	}
+	return time.Parse(time.RFC3339, strings.TrimSpace(c.RestoreConsistentPoint))
 }
 
 // ValidateCloudBuild makes sure a hosted release can name its exact source.

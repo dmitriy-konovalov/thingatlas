@@ -190,6 +190,33 @@ func (r *ExportRepository) FailPendingBefore(ctx context.Context, cutoff time.Ti
 	return r.failStale(ctx, export.StatusPending, cutoff, reason)
 }
 
+// FailUnfinished cancels every queued or running export. An instance restore
+// cannot trust work started against the lost working copy: its collection may
+// be deleted, its session revoked, or its artifact half-written. Failing all
+// unfinished work before writes reopen means a retry starts a new request
+// instead of reviving a stale result. Completed artifacts are left to the
+// ordinary retention and per-collection access checks.
+func (r *ExportRepository) FailUnfinished(ctx context.Context, reason string) (int, error) {
+	return r.db.Export.Update().
+		Where(
+			export.KindEQ(export.KindExport),
+			export.StatusIn(unfinishedExportStatuses...),
+		).
+		SetStatus(export.StatusFailed).
+		SetError(truncateError(reason)).
+		Save(ctx)
+}
+
+// CountUnfinished returns how many exports are queued or running instance-wide.
+func (r *ExportRepository) CountUnfinished(ctx context.Context) (int, error) {
+	return r.db.Export.Query().
+		Where(
+			export.KindEQ(export.KindExport),
+			export.StatusIn(unfinishedExportStatuses...),
+		).
+		Count(ctx)
+}
+
 func (r *ExportRepository) failStale(ctx context.Context, status export.Status, cutoff time.Time, reason string) ([]uuid.UUID, error) {
 	rows, err := r.db.Export.Query().
 		Where(

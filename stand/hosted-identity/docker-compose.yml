@@ -159,7 +159,7 @@ services:
       HBOX_CLOUD_COMMERCIAL_TOKEN: stand-commercial-token-0123456789abcdef0123456789abcdef
       HBOX_CLOUD_CORRESPONDING_SOURCE_URL: https://source.example.test/thingatlas/tree/{commit}
       HBOX_CLOUD_REVOCATION_JOURNAL_URL: postgresql://revocation:revocation-test-only@revocation-postgres:5432/revocation?sslmode=disable
-      HBOX_CLOUD_REVOCATION_WRITER_GENERATION: "1"
+      HBOX_CLOUD_REVOCATION_WRITER_GENERATION: "${THINGATLAS_REVOCATION_GENERATION:-1}"
       HBOX_OPTIONS_HOSTNAME: ${E2E_BASE_URL}
       HBOX_OPTIONS_TRUST_PROXY: "true"
       HBOX_OPTIONS_ALLOW_LOCAL_LOGIN: "false"

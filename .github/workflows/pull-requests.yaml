@@ -16,11 +16,14 @@ on:
       - 'backend/**'
       - 'frontend/**'
       - 'stand/hosted-identity/**'
+      - 'stand/hosted-restore/**'
       - 'docs/hosted-identity-v1.md'
+      - 'docs/hosted-restore.md'
       - '.github/workflows/partial-backend.yaml'
       - '.github/workflows/partial-frontend.yaml'
       - '.github/workflows/e2e-partial.yaml'
       - '.github/workflows/hosted-identity-stand.yaml'
+      - '.github/workflows/hosted-restore-stand.yaml'
       - '.github/workflows/pull-requests.yaml'
   workflow_dispatch:
 
@@ -44,3 +47,7 @@ jobs:
   hosted-identity-tests:
     name: "Hosted Identity Stand"
     uses: ./.github/workflows/hosted-identity-stand.yaml
+
+  hosted-restore-tests:
+    name: "Instance Restore Rehearsal"
+    uses: ./.github/workflows/hosted-restore-stand.yaml

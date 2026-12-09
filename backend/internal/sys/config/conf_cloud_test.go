@@ -229,3 +229,63 @@ func cloudConfigForValidation() *Config {
 		},
 	}
 }
+
+func TestValidateCloudRestoreRequiresCompleteBackupIdentity(t *testing.T) {
+	cases := []struct {
+		name      string
+		backupID  string
+		point     string
+		wantError string
+	}{
+		{name: "ordinary start"},
+		{
+			name:     "complete pair",
+			backupID: "daily-2026-12-09T02:00:00Z",
+			point:    "2026-12-09T02:00:00Z",
+		},
+		{
+			name:      "backup id without point",
+			backupID:  "daily-2026-12-09",
+			wantError: "must be set together",
+		},
+		{
+			name:      "point without backup id",
+			point:     "2026-12-09T02:00:00Z",
+			wantError: "must be set together",
+		},
+		{
+			name:      "invalid point",
+			backupID:  "daily-2026-12-09",
+			point:     "9 December 2026",
+			wantError: "RFC 3339",
+		},
+		{
+			name:      "control characters",
+			backupID:  "daily\n2026-12-09",
+			point:     "2026-12-09T02:00:00Z",
+			wantError: "printable",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := validateCloudRestore(CloudConfig{RestoreBackupID: tc.backupID, RestoreConsistentPoint: tc.point})
+			if tc.wantError == "" {
+				require.NoError(t, err)
+				return
+			}
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tc.wantError)
+		})
+	}
+}
+
+func TestCloudRestorePoint(t *testing.T) {
+	point, err := CloudConfig{RestoreConsistentPoint: "2026-12-09T02:00:00Z"}.RestorePoint()
+	require.NoError(t, err)
+	assert.Equal(t, 2026, point.Year())
+	assert.Equal(t, 2, point.Hour())
+
+	zero, err := CloudConfig{}.RestorePoint()
+	require.NoError(t, err)
+	assert.True(t, zero.IsZero())
+}

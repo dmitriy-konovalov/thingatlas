@@ -104,6 +104,18 @@ The independent PostgreSQL stream for confirmed collection closure and cancellat
 **Writer generation**:
 A strictly increasing number that identifies the one application process allowed to write the revocation journal. Claiming a higher generation fences the previous process.
 
+**Consistent backup**:
+The coordinated copy of the working PostgreSQL database and private files, identified by the instance and consistent point, with one SHA-256 over the archive. A collection export is not an instance backup.
+
+**Instance restore**:
+An operator procedure that starts a working copy from a consistent backup in isolation, keeps the current journals, and verifies access before reopening it.
+
+**Restore point**:
+The start time of the latest restore. A commercial snapshot received before it belongs to the restored copy and grants nothing until the commercial service delivers the current terms again.
+
+**Recovery gate**:
+The restore phases. Verified collections are readable and their verified files are deliverable before writes open; write access and background tasks wait for the operator's shared accounting and queue reconciliation.
+
 **Corresponding Source offer**:
 The free, public link from a hosted deployment to the source of the exact build it is running, including hosted integration code and build and installation material. Its availability does not depend on commercial rights.
 
