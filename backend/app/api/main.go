@@ -231,19 +231,8 @@ func run(cfg *config.Config) error {
 		}
 		defer closeJournal()
 
-		// A restored working copy starts with its backup identity. Preparation
-		// ends every restored session and closes writes before the server
-		// listens; nothing below starts user traffic before this returns.
-		restorePoint, err := cfg.Cloud.RestorePoint()
-		if err != nil {
-			return fmt.Errorf("parse restore consistent point: %w", err)
-		}
-		if err := app.services.Restore.Start(
-			context.Background(),
-			strings.TrimSpace(cfg.Cloud.RestoreBackupID),
-			restorePoint,
-		); err != nil {
-			return fmt.Errorf("start instance restore: %w", err)
+		if err := startInstanceRestore(cfg, app); err != nil {
+			return err
 		}
 	}
 
@@ -434,6 +423,24 @@ func closeUnusedListener(listener net.Listener) {
 	if err := listener.Close(); err != nil {
 		log.Error().Err(err).Msg("failed to close unused listener")
 	}
+}
+
+// startInstanceRestore prepares a restored working copy before the server
+// listens. Preparation ends every restored session and closes writes, so no
+// user traffic starts before it returns.
+func startInstanceRestore(cfg *config.Config, app *app) error {
+	restorePoint, err := cfg.Cloud.RestorePoint()
+	if err != nil {
+		return fmt.Errorf("parse restore consistent point: %w", err)
+	}
+	if err := app.services.Restore.Start(
+		context.Background(),
+		strings.TrimSpace(cfg.Cloud.RestoreBackupID),
+		restorePoint,
+	); err != nil {
+		return fmt.Errorf("start instance restore: %w", err)
+	}
+	return nil
 }
 
 // ensureAssetIDs assigns asset IDs to any entities that don't have one,

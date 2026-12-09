@@ -312,6 +312,19 @@ func snapshotUsable(ctx context.Context, q restoreRunQuerier, snapshot *ent.Comm
 	return !snapshot.ReceivedAt.Before(floor), nil
 }
 
+// requireSnapshotUsable returns ErrCollectionUnavailable when the recorded
+// snapshot no longer grants ordinary use.
+func requireSnapshotUsable(ctx context.Context, q restoreRunQuerier, snapshot *ent.CommercialSnapshot, now time.Time) error {
+	usable, err := snapshotUsable(ctx, q, snapshot, now)
+	if err != nil {
+		return err
+	}
+	if !usable {
+		return ErrCollectionUnavailable
+	}
+	return nil
+}
+
 // ownerOfGroup returns the single owner profile of a collection.
 func ownerOfGroup(ctx context.Context, q *ent.UserGroupQuery, groupID uuid.UUID) (*ent.User, error) {
 	return q.
