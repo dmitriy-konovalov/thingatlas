@@ -71,6 +71,14 @@ func (Group) Fields() []ent.Field {
 			Optional().
 			Nillable().
 			StructTag(`json:"-"`),
+		// deletion_confirmed_at is the instant the collection's final ban
+		// became durable, either after the export window ended or through the
+		// owner's explicit early confirmation. A set value closes every
+		// ordinary and owner path immediately, including ready export archives.
+		field.Time("deletion_confirmed_at").
+			Optional().
+			Nillable().
+			StructTag(`json:"-"`),
 	}
 }
 

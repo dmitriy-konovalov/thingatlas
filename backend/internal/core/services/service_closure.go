@@ -27,6 +27,9 @@ func (svc *GroupService) SetHostedClosure(ctx context.Context, id uuid.UUID, rev
 	if err != nil {
 		return nil, err
 	}
+	if current.DeletionConfirmedAt != nil {
+		return nil, repo.ErrCollectionDeletionNotEligible
+	}
 	now := time.Now()
 	if closure := current.Closure; closure != nil {
 		if revision < closure.Revision {
@@ -75,6 +78,9 @@ func (svc *GroupService) CancelHostedClosure(ctx context.Context, id uuid.UUID, 
 	current, err := svc.repos.Groups.GroupByID(ctx, id)
 	if err != nil {
 		return nil, err
+	}
+	if current.DeletionConfirmedAt != nil {
+		return nil, repo.ErrCollectionDeletionNotEligible
 	}
 	now := time.Now()
 	if closure := current.Closure; closure != nil {

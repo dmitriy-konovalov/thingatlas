@@ -53,6 +53,7 @@ func NewGroupRepository(db *ent.Client, attachments *AttachmentRepo) *GroupRepos
 			ProvisioningIssuer:  g.ProvisioningIssuer,
 			ProvisioningSubject: g.ProvisioningSubject,
 			Closure:             closureFromGroup(g, time.Now()),
+			DeletionConfirmedAt: g.DeletionConfirmedAt,
 		}
 	}
 
@@ -89,6 +90,9 @@ type (
 		CommercialStatus CommercialStatus `json:"commercialStatus,omitempty" enums:"unconfirmed,active,inactive"`
 		Hosted           bool             `json:"-"`
 		Closure          *GroupClosure    `json:"closure,omitempty"`
+		// DeletionConfirmedAt is internal: a set value closes every path and
+		// means the collection is waiting for its final cleanup.
+		DeletionConfirmedAt *time.Time `json:"-"`
 		// Preparation identity is internal and never serialized to a client.
 		ProvisioningIssuer  string `json:"-"`
 		ProvisioningSubject string `json:"-"`

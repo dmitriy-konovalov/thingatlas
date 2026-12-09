@@ -1594,6 +1594,37 @@ const docTemplate = `{
                 }
             }
         },
+        "/v1/groups/deletion-confirmation": {
+            "post": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "description": "The owner gives up the rest of the export window. Access and ready archives close immediately; the operator still finalizes the deletion.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Group"
+                ],
+                "summary": "Confirm Early Collection Deletion",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/v1.GroupDeletionConfirmation"
+                        }
+                    },
+                    "409": {
+                        "description": "The collection has no active export window or the window already ended",
+                        "schema": {
+                            "$ref": "#/definitions/validate.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/v1/groups/invitations": {
             "get": {
                 "security": [
@@ -7163,6 +7194,20 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "name": {
+                    "type": "string"
+                }
+            }
+        },
+        "v1.GroupDeletionConfirmation": {
+            "type": "object",
+            "properties": {
+                "collectionId": {
+                    "type": "string"
+                },
+                "confirmedAt": {
+                    "type": "string"
+                },
+                "status": {
                     "type": "string"
                 }
             }

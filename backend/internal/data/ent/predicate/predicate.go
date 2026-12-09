@@ -9,6 +9,9 @@ import (
 // APIKey is the predicate function for apikey builders.
 type APIKey func(*sql.Selector)
 
+// AccountDeletion is the predicate function for accountdeletion builders.
+type AccountDeletion func(*sql.Selector)
+
 // Attachment is the predicate function for attachment builders.
 type Attachment func(*sql.Selector)
 
@@ -17,6 +20,9 @@ type AuthRoles func(*sql.Selector)
 
 // AuthTokens is the predicate function for authtokens builders.
 type AuthTokens func(*sql.Selector)
+
+// CollectionDeletion is the predicate function for collectiondeletion builders.
+type CollectionDeletion func(*sql.Selector)
 
 // CommercialSnapshot is the predicate function for commercialsnapshot builders.
 type CommercialSnapshot func(*sql.Selector)

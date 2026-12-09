@@ -341,28 +341,43 @@ func lockCollectionOwner(ctx context.Context, tx *ent.Tx, userID uuid.UUID) erro
 // serialize on one row in both PostgreSQL and SQLite; the count and insert
 // then observe the same committed state.
 func (r *GroupRepository) CreateHostedCollection(ctx context.Context, userID uuid.UUID, name string) (Group, error) {
+	// Read the identity before the transaction so the snapshot row is the
+	// first lock this path takes. Concurrent creations then queue there
+	// instead of holding a users-table read lock while another creation waits
+	// for its snapshot lock.
+	identity, err := r.db.User.Get(ctx, userID)
+	if err != nil {
+		return Group{}, err
+	}
+	if identity.OidcIssuer == nil || identity.OidcSubject == nil {
+		return Group{}, ErrHostedIdentityRequired
+	}
+
 	tx, err := r.db.Tx(ctx)
 	if err != nil {
 		return Group{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	owner, err := tx.User.Get(ctx, userID)
-	if err != nil {
-		return Group{}, err
-	}
-	if owner.OidcIssuer == nil || owner.OidcSubject == nil {
-		return Group{}, ErrHostedIdentityRequired
-	}
 	// A preparation may exist before this profile signed in, so both place
 	// reservations lock the identity's snapshot row rather than only the user.
-	if err := lockHostedIdentity(ctx, tx, *owner.OidcIssuer, *owner.OidcSubject); err != nil {
+	if err := lockHostedIdentity(ctx, tx, *identity.OidcIssuer, *identity.OidcSubject); err != nil {
 		if errors.Is(err, errCommercialIdentityNotFound) {
 			return Group{}, ErrCollectionUnavailable
 		}
 		return Group{}, err
 	}
+	// Account deletion takes the same snapshot lock before recording its
+	// request, so this check and the collection insert cannot race a profile
+	// deletion that started for the identity.
+	if err := accountDeletionBlocked(ctx, tx, *identity.OidcIssuer, *identity.OidcSubject); err != nil {
+		return Group{}, err
+	}
 	if err := lockCollectionOwner(ctx, tx, userID); err != nil {
+		return Group{}, err
+	}
+	owner, err := tx.User.Get(ctx, userID)
+	if err != nil {
 		return Group{}, err
 	}
 	snapshot, err := snapshotForIdentity(ctx, tx.CommercialSnapshot.Query(), owner)

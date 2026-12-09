@@ -6,9 +6,11 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/accountdeletion"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/apikey"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/attachment"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/authtokens"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/collectiondeletion"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/commercialsnapshot"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entity"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entityfield"
@@ -72,6 +74,77 @@ func init() {
 	apikeyDescID := apikeyMixinFields0[0].Descriptor()
 	// apikey.DefaultID holds the default value on creation for the id field.
 	apikey.DefaultID = apikeyDescID.Default.(func() uuid.UUID)
+	accountdeletionMixin := schema.AccountDeletion{}.Mixin()
+	accountdeletionMixinFields0 := accountdeletionMixin[0].Fields()
+	_ = accountdeletionMixinFields0
+	accountdeletionFields := schema.AccountDeletion{}.Fields()
+	_ = accountdeletionFields
+	// accountdeletionDescCreatedAt is the schema descriptor for created_at field.
+	accountdeletionDescCreatedAt := accountdeletionMixinFields0[1].Descriptor()
+	// accountdeletion.DefaultCreatedAt holds the default value on creation for the created_at field.
+	accountdeletion.DefaultCreatedAt = accountdeletionDescCreatedAt.Default.(func() time.Time)
+	// accountdeletionDescUpdatedAt is the schema descriptor for updated_at field.
+	accountdeletionDescUpdatedAt := accountdeletionMixinFields0[2].Descriptor()
+	// accountdeletion.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	accountdeletion.DefaultUpdatedAt = accountdeletionDescUpdatedAt.Default.(func() time.Time)
+	// accountdeletion.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	accountdeletion.UpdateDefaultUpdatedAt = accountdeletionDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// accountdeletionDescIssuer is the schema descriptor for issuer field.
+	accountdeletionDescIssuer := accountdeletionFields[1].Descriptor()
+	// accountdeletion.IssuerValidator is a validator for the "issuer" field. It is called by the builders before save.
+	accountdeletion.IssuerValidator = func() func(string) error {
+		validators := accountdeletionDescIssuer.Validators
+		fns := [...]func(string) error{
+			validators[0].(func(string) error),
+			validators[1].(func(string) error),
+		}
+		return func(issuer string) error {
+			for _, fn := range fns {
+				if err := fn(issuer); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+	}()
+	// accountdeletionDescSubject is the schema descriptor for subject field.
+	accountdeletionDescSubject := accountdeletionFields[2].Descriptor()
+	// accountdeletion.SubjectValidator is a validator for the "subject" field. It is called by the builders before save.
+	accountdeletion.SubjectValidator = func() func(string) error {
+		validators := accountdeletionDescSubject.Validators
+		fns := [...]func(string) error{
+			validators[0].(func(string) error),
+			validators[1].(func(string) error),
+		}
+		return func(subject string) error {
+			for _, fn := range fns {
+				if err := fn(subject); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+	}()
+	// accountdeletionDescStatus is the schema descriptor for status field.
+	accountdeletionDescStatus := accountdeletionFields[4].Descriptor()
+	// accountdeletion.DefaultStatus holds the default value on creation for the status field.
+	accountdeletion.DefaultStatus = accountdeletionDescStatus.Default.(string)
+	// accountdeletion.StatusValidator is a validator for the "status" field. It is called by the builders before save.
+	accountdeletion.StatusValidator = accountdeletionDescStatus.Validators[0].(func(string) error)
+	// accountdeletionDescAttempts is the schema descriptor for attempts field.
+	accountdeletionDescAttempts := accountdeletionFields[7].Descriptor()
+	// accountdeletion.DefaultAttempts holds the default value on creation for the attempts field.
+	accountdeletion.DefaultAttempts = accountdeletionDescAttempts.Default.(int)
+	// accountdeletionDescLastError is the schema descriptor for last_error field.
+	accountdeletionDescLastError := accountdeletionFields[8].Descriptor()
+	// accountdeletion.DefaultLastError holds the default value on creation for the last_error field.
+	accountdeletion.DefaultLastError = accountdeletionDescLastError.Default.(string)
+	// accountdeletion.LastErrorValidator is a validator for the "last_error" field. It is called by the builders before save.
+	accountdeletion.LastErrorValidator = accountdeletionDescLastError.Validators[0].(func(string) error)
+	// accountdeletionDescID is the schema descriptor for id field.
+	accountdeletionDescID := accountdeletionMixinFields0[0].Descriptor()
+	// accountdeletion.DefaultID holds the default value on creation for the id field.
+	accountdeletion.DefaultID = accountdeletionDescID.Default.(func() uuid.UUID)
 	attachmentMixin := schema.Attachment{}.Mixin()
 	attachmentMixinFields0 := attachmentMixin[0].Fields()
 	_ = attachmentMixinFields0
@@ -136,6 +209,59 @@ func init() {
 	authtokensDescID := authtokensMixinFields0[0].Descriptor()
 	// authtokens.DefaultID holds the default value on creation for the id field.
 	authtokens.DefaultID = authtokensDescID.Default.(func() uuid.UUID)
+	collectiondeletionMixin := schema.CollectionDeletion{}.Mixin()
+	collectiondeletionMixinFields0 := collectiondeletionMixin[0].Fields()
+	_ = collectiondeletionMixinFields0
+	collectiondeletionFields := schema.CollectionDeletion{}.Fields()
+	_ = collectiondeletionFields
+	// collectiondeletionDescCreatedAt is the schema descriptor for created_at field.
+	collectiondeletionDescCreatedAt := collectiondeletionMixinFields0[1].Descriptor()
+	// collectiondeletion.DefaultCreatedAt holds the default value on creation for the created_at field.
+	collectiondeletion.DefaultCreatedAt = collectiondeletionDescCreatedAt.Default.(func() time.Time)
+	// collectiondeletionDescUpdatedAt is the schema descriptor for updated_at field.
+	collectiondeletionDescUpdatedAt := collectiondeletionMixinFields0[2].Descriptor()
+	// collectiondeletion.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	collectiondeletion.DefaultUpdatedAt = collectiondeletionDescUpdatedAt.Default.(func() time.Time)
+	// collectiondeletion.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	collectiondeletion.UpdateDefaultUpdatedAt = collectiondeletionDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// collectiondeletionDescReason is the schema descriptor for reason field.
+	collectiondeletionDescReason := collectiondeletionFields[2].Descriptor()
+	// collectiondeletion.ReasonValidator is a validator for the "reason" field. It is called by the builders before save.
+	collectiondeletion.ReasonValidator = func() func(string) error {
+		validators := collectiondeletionDescReason.Validators
+		fns := [...]func(string) error{
+			validators[0].(func(string) error),
+			validators[1].(func(string) error),
+		}
+		return func(reason string) error {
+			for _, fn := range fns {
+				if err := fn(reason); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+	}()
+	// collectiondeletionDescStatus is the schema descriptor for status field.
+	collectiondeletionDescStatus := collectiondeletionFields[5].Descriptor()
+	// collectiondeletion.DefaultStatus holds the default value on creation for the status field.
+	collectiondeletion.DefaultStatus = collectiondeletionDescStatus.Default.(string)
+	// collectiondeletion.StatusValidator is a validator for the "status" field. It is called by the builders before save.
+	collectiondeletion.StatusValidator = collectiondeletionDescStatus.Validators[0].(func(string) error)
+	// collectiondeletionDescAttempts is the schema descriptor for attempts field.
+	collectiondeletionDescAttempts := collectiondeletionFields[6].Descriptor()
+	// collectiondeletion.DefaultAttempts holds the default value on creation for the attempts field.
+	collectiondeletion.DefaultAttempts = collectiondeletionDescAttempts.Default.(int)
+	// collectiondeletionDescLastError is the schema descriptor for last_error field.
+	collectiondeletionDescLastError := collectiondeletionFields[7].Descriptor()
+	// collectiondeletion.DefaultLastError holds the default value on creation for the last_error field.
+	collectiondeletion.DefaultLastError = collectiondeletionDescLastError.Default.(string)
+	// collectiondeletion.LastErrorValidator is a validator for the "last_error" field. It is called by the builders before save.
+	collectiondeletion.LastErrorValidator = collectiondeletionDescLastError.Validators[0].(func(string) error)
+	// collectiondeletionDescID is the schema descriptor for id field.
+	collectiondeletionDescID := collectiondeletionMixinFields0[0].Descriptor()
+	// collectiondeletion.DefaultID holds the default value on creation for the id field.
+	collectiondeletion.DefaultID = collectiondeletionDescID.Default.(func() uuid.UUID)
 	commercialsnapshotMixin := schema.CommercialSnapshot{}.Mixin()
 	commercialsnapshotMixinFields0 := commercialsnapshotMixin[0].Fields()
 	_ = commercialsnapshotMixinFields0

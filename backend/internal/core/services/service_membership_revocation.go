@@ -88,6 +88,11 @@ func (svc *GroupService) StartMembershipRevocations(ctx context.Context, journal
 		}
 	}
 	svc.revocations = r
+	// Finish cleanups that were already durable before the restart. Failure
+	// leaves the collection closed and pending, never serving data.
+	if err := svc.RunCollectionDeletionSweep(ctx); err != nil {
+		log.Warn().Err(err).Msg("collection deletion cleanup is still pending")
+	}
 	return nil
 }
 
@@ -129,6 +134,17 @@ func (svc *GroupService) applyLifecycleOperation(ctx context.Context, op revocat
 			event.CancelledAt = &cancelledAt
 		}
 		return svc.repos.Groups.ApplyHostedClosure(ctx, op.Collection, event)
+	case revocations.LifecycleEarlyDeletionConfirm:
+		return svc.repos.Groups.ConfirmEarlyCollectionDeletion(ctx, op.Collection, op.RecordedAt)
+	case revocations.LifecycleCollectionDelete:
+		reason := op.Reason
+		if reason == "" {
+			reason = repo.CollectionDeletionWindowEnded
+		}
+		_, err := svc.repos.Groups.ConfirmCollectionDeletion(
+			ctx, op.Collection, op.ID, reason, op.RequestedAt, op.RecordedAt,
+		)
+		return err
 	case revocations.LifecycleInvitationRevoke:
 		at := op.RecordedAt
 		if !op.CancelledAt.IsZero() {

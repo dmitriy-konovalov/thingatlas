@@ -26,6 +26,13 @@ const (
 	// LifecyclePreparationCancel removes an unconfirmed operator preparation
 	// and frees its place.
 	LifecyclePreparationCancel LifecycleKind = "preparation.cancel"
+	// LifecycleEarlyDeletionConfirm records an owner's explicit confirmation
+	// that a closed collection may be deleted before its export window ends.
+	LifecycleEarlyDeletionConfirm LifecycleKind = "deletion.confirm"
+	// LifecycleCollectionDelete records the operator's final deletion of a
+	// collection. The journal is the durable authority for the ban, so a
+	// restore of an older working copy cannot reopen the collection.
+	LifecycleCollectionDelete LifecycleKind = "collection.delete"
 )
 
 // LifecycleRequest is one durable lifecycle operation. The operation UUID
@@ -45,6 +52,9 @@ type LifecycleRequest struct {
 	DeadlineAt   time.Time
 	CancelledAt  time.Time
 	RecordedAt   time.Time
+	// Reason records why a final deletion was confirmed. It is empty for
+	// closure, invitation and preparation operations.
+	Reason string
 }
 
 // LifecycleOperation is a committed lifecycle operation with its journal
@@ -69,19 +79,21 @@ func (r LifecycleRequest) matches(other LifecycleRequest) bool {
 		r.MembershipID == other.MembershipID &&
 		r.Role == other.Role &&
 		r.NotifiedAt.Equal(other.NotifiedAt) &&
-		r.DeadlineAt.Equal(other.DeadlineAt)
+		r.DeadlineAt.Equal(other.DeadlineAt) &&
+		r.Reason == other.Reason
 }
 
 const lifecycleColumns = `operation_id, collection_id, kind, revision, invitation_id,
 	user_id, membership_id, role, requested_at, notified_at, deadline_at,
-	cancelled_at, recorded_at, position, generation`
+	cancelled_at, recorded_at, reason, position, generation`
 
 func scanLifecycle(row scanner) (LifecycleOperation, error) {
 	var op LifecycleOperation
 	err := row.Scan(
 		&op.ID, &op.Collection, &op.Kind, &op.Revision, &op.InvitationID,
 		&op.UserID, &op.MembershipID, &op.Role, &op.RequestedAt, &op.NotifiedAt,
-		&op.DeadlineAt, &op.CancelledAt, &op.RecordedAt, &op.Position, &op.Generation,
+		&op.DeadlineAt, &op.CancelledAt, &op.RecordedAt, &op.Reason,
+		&op.Position, &op.Generation,
 	)
 	return op, err
 }
@@ -147,13 +159,13 @@ func (j *Journal) RecordLifecycle(ctx context.Context, request LifecycleRequest)
 			INSERT INTO collection_lifecycle (
 				operation_id, collection_id, kind, revision, invitation_id, user_id,
 				membership_id, role, requested_at, notified_at, deadline_at,
-				cancelled_at, recorded_at, generation
-			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+				cancelled_at, recorded_at, reason, generation
+			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
 			ON CONFLICT (operation_id) DO NOTHING RETURNING `+lifecycleColumns,
 			request.ID, request.Collection, request.Kind, request.Revision,
 			request.InvitationID, request.UserID, request.MembershipID, request.Role,
 			request.RequestedAt, request.NotifiedAt, request.DeadlineAt,
-			request.CancelledAt, request.RecordedAt, j.generation))
+			request.CancelledAt, request.RecordedAt, request.Reason, j.generation))
 		if errors.Is(err, sql.ErrNoRows) {
 			existing, err = lookup()
 			if err == nil {

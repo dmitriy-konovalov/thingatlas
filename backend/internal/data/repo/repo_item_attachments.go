@@ -42,6 +42,7 @@ import (
 	_ "gocloud.dev/blob/gcsblob"
 	_ "gocloud.dev/blob/memblob"
 	_ "gocloud.dev/blob/s3blob"
+	"gocloud.dev/gcerrors"
 
 	"gocloud.dev/pubsub"
 	_ "gocloud.dev/pubsub/awssnssqs"
@@ -184,17 +185,7 @@ func (r *AttachmentRepo) releaseBytes(ctx context.Context, gid uuid.UUID, size i
 
 // deleteBlob removes a blob written by an upload that did not become a row.
 func (r *AttachmentRepo) deleteBlob(ctx context.Context, relativePath string) {
-	bucket, err := blob.OpenBucket(ctx, r.GetConnString())
-	if err != nil {
-		log.Err(err).Str("path", relativePath).Msg("failed to open bucket for orphan cleanup")
-		return
-	}
-	defer func(bucket *blob.Bucket) {
-		if err := bucket.Close(); err != nil {
-			log.Err(err).Msg("failed to close bucket after orphan cleanup")
-		}
-	}(bucket)
-	if err := bucket.Delete(ctx, r.fullPath(relativePath)); err != nil {
+	if err := r.DeleteBlob(ctx, relativePath); err != nil {
 		log.Err(err).Str("path", relativePath).Msg("failed to remove orphaned attachment blob")
 	}
 }
@@ -466,6 +457,25 @@ func (r *AttachmentRepo) fullPath(relativePath string) string {
 
 func (r *AttachmentRepo) GetFullPath(relativePath string) string {
 	return r.fullPath(relativePath)
+}
+
+// DeleteBlob removes one blob under the shared storage prefix. It is used by
+// collection deletion for export archives and staged imports, which are not
+// attachment rows.
+func (r *AttachmentRepo) DeleteBlob(ctx context.Context, relativePath string) error {
+	if relativePath == "" {
+		return nil
+	}
+	bucket, err := blob.OpenBucket(ctx, r.GetConnString())
+	if err != nil {
+		return err
+	}
+	defer func() { _ = bucket.Close() }()
+	err = bucket.Delete(ctx, r.fullPath(relativePath))
+	if gcerrors.Code(err) == gcerrors.NotFound {
+		return nil
+	}
+	return err
 }
 
 func (r *AttachmentRepo) GetConnString() string {
@@ -1517,4 +1527,42 @@ func (r *AttachmentRepo) processThumbnailFromImage(ctx context.Context, groupId 
 	}
 
 	return uploadResult, nil
+}
+
+// PurgeCollectionStorage deletes every blob under the collection's prefix,
+// including attachments, thumbnails, export archives and staged imports.
+// Listing the prefix also removes orphaned files left by a previous partial
+// cleanup or an unfinished background job.
+func (r *AttachmentRepo) PurgeCollectionStorage(ctx context.Context, gid uuid.UUID) error {
+	bucket, err := blob.OpenBucket(ctx, r.GetConnString())
+	if err != nil {
+		return err
+	}
+	defer func() { _ = bucket.Close() }()
+
+	prefix := r.GetFullPath(gid.String() + "/")
+	iter := bucket.List(&blob.ListOptions{Prefix: prefix})
+	var errs []error
+	for {
+		entry, err := iter.Next(ctx)
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			if gcerrors.Code(err) == gcerrors.Unimplemented {
+				// Some remote backends cannot list; the row-based deletes
+				// already removed every referenced file in that case.
+				return nil
+			}
+			errs = append(errs, err)
+			break
+		}
+		if entry.IsDir {
+			continue
+		}
+		if err := bucket.Delete(ctx, entry.Key); err != nil && gcerrors.Code(err) != gcerrors.NotFound {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
 }

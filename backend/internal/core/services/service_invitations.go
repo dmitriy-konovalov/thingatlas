@@ -243,6 +243,13 @@ func (svc *GroupService) ConfirmPreparation(ctx Context, invitationID uuid.UUID)
 	if issuer == "" || subject == "" {
 		return repo.Group{}, ErrHostedInvitationOnly
 	}
+	blocked, err := svc.repos.Commercial.AccountDeletionBlocks(ctx.Context, issuer, subject)
+	if err != nil {
+		return repo.Group{}, err
+	}
+	if blocked {
+		return repo.Group{}, repo.ErrAccountDeletionPending
+	}
 	acceptance := repo.InvitationAcceptance{
 		InvitationID:       invitationID,
 		UserID:             ctx.UID,

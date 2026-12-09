@@ -22,8 +22,9 @@ const (
 	// and bump this value; see ADR 0008.
 	//
 	// Version 2 adds the collection lifecycle stream for confirmed closure and
-	// cancellation plus one-time invitation revocation and use.
-	journalSchemaVersion = 2
+	// cancellation plus one-time invitation revocation and use. Version 3
+	// records why a final collection deletion was confirmed.
+	journalSchemaVersion = 3
 	claimLockNamespace   = 784568
 	claimLockKey         = 1
 	sequenceLockKey      = 2
@@ -94,6 +95,17 @@ func Claim(ctx context.Context, db *sql.DB, generation int64) (*Journal, error) 
 		}
 		version = 2
 	}
+	if version == 2 {
+		for _, statement := range deletionSchema {
+			if _, err := tx.ExecContext(ctx, statement); err != nil {
+				return nil, err
+			}
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE membership_revocation_schema SET version = 3 WHERE singleton AND version = 2`); err != nil {
+			return nil, err
+		}
+		version = 3
+	}
 	if version != journalSchemaVersion {
 		return nil, fmt.Errorf("%w: %d", ErrSchemaVersion, version)
 	}
@@ -159,7 +171,8 @@ var lifecycleSchema = []string{
 		notified_at timestamptz NOT NULL DEFAULT 'epoch',
 		deadline_at timestamptz NOT NULL DEFAULT 'epoch',
 		cancelled_at timestamptz NOT NULL DEFAULT 'epoch',
-		recorded_at timestamptz NOT NULL
+		recorded_at timestamptz NOT NULL,
+		reason text NOT NULL DEFAULT ''
 	)`,
 	`CREATE INDEX IF NOT EXISTS collection_lifecycle_collection_position ON collection_lifecycle (collection_id, position)`,
 	`CREATE INDEX IF NOT EXISTS collection_lifecycle_invitation ON collection_lifecycle (invitation_id)`,
@@ -167,6 +180,13 @@ var lifecycleSchema = []string{
 	// revision cannot describe two actions or two notifications.
 	`CREATE UNIQUE INDEX IF NOT EXISTS collection_lifecycle_closure_revision
 		ON collection_lifecycle (collection_id, revision) WHERE kind LIKE 'closure.%'`,
+}
+
+// deletionSchema upgrades an existing lifecycle stream for final deletion.
+// The reason distinguishes a deletion after the export window from an owner's
+// confirmed early deletion and is replayed with the ban.
+var deletionSchema = []string{
+	`ALTER TABLE collection_lifecycle ADD COLUMN IF NOT EXISTS reason text NOT NULL DEFAULT ''`,
 }
 
 // transaction holds the generation fence for the caller's whole operation.

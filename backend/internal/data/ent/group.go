@@ -50,6 +50,8 @@ type Group struct {
 	ProvisioningPreparedAt *time.Time `json:"-"`
 	// PreparationConfirmedAt holds the value of the "preparation_confirmed_at" field.
 	PreparationConfirmedAt *time.Time `json:"-"`
+	// DeletionConfirmedAt holds the value of the "deletion_confirmed_at" field.
+	DeletionConfirmedAt *time.Time `json:"-"`
 	// Edges holds the relations/edges for other nodes in the graph.
 	// The values are being populated by the GroupQuery when eager-loading is set.
 	Edges        GroupEdges `json:"edges"`
@@ -175,7 +177,7 @@ func (*Group) scanValues(columns []string) ([]any, error) {
 			values[i] = new(sql.NullInt64)
 		case group.FieldName, group.FieldCurrency, group.FieldProvisioningIssuer, group.FieldProvisioningSubject:
 			values[i] = new(sql.NullString)
-		case group.FieldCreatedAt, group.FieldUpdatedAt, group.FieldClosureRequestedAt, group.FieldClosureNotifiedAt, group.FieldClosureDeadlineAt, group.FieldClosureCancelledAt, group.FieldProvisioningPreparedAt, group.FieldPreparationConfirmedAt:
+		case group.FieldCreatedAt, group.FieldUpdatedAt, group.FieldClosureRequestedAt, group.FieldClosureNotifiedAt, group.FieldClosureDeadlineAt, group.FieldClosureCancelledAt, group.FieldProvisioningPreparedAt, group.FieldPreparationConfirmedAt, group.FieldDeletionConfirmedAt:
 			values[i] = new(sql.NullTime)
 		case group.FieldID:
 			values[i] = new(uuid.UUID)
@@ -302,6 +304,13 @@ func (_m *Group) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.PreparationConfirmedAt = new(time.Time)
 				*_m.PreparationConfirmedAt = value.Time
+			}
+		case group.FieldDeletionConfirmedAt:
+			if value, ok := values[i].(*sql.NullTime); !ok {
+				return fmt.Errorf("unexpected type %T for field deletion_confirmed_at", values[i])
+			} else if value.Valid {
+				_m.DeletionConfirmedAt = new(time.Time)
+				*_m.DeletionConfirmedAt = value.Time
 			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
@@ -443,6 +452,11 @@ func (_m *Group) String() string {
 	builder.WriteString(", ")
 	if v := _m.PreparationConfirmedAt; v != nil {
 		builder.WriteString("preparation_confirmed_at=")
+		builder.WriteString(v.Format(time.ANSIC))
+	}
+	builder.WriteString(", ")
+	if v := _m.DeletionConfirmedAt; v != nil {
+		builder.WriteString("deletion_confirmed_at=")
 		builder.WriteString(v.Format(time.ANSIC))
 	}
 	builder.WriteByte(')')

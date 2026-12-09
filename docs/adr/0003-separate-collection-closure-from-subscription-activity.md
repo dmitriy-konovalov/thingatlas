@@ -20,4 +20,4 @@ The protected service API records closure with `PUT /api/service/v1/collections/
 
 The owner keeps collection management and export paths. Export creation and download are refused at the deadline, including for an already built archive; ordinary seven-day archive retention still applies within the window. Subscription renewals do not change closure state. Deletion after the window belongs to the dependent cleanup task.
 
-A confirmed closure and its cancellation are also written to the independent journal before the working database changes, so a restore from an older copy reapplies them with the original notification and deadline. See [the preparation and lifecycle decision](0011-preparation-and-lifecycle-journal.md).
+A confirmed closure and its cancellation are also written to the independent journal before the working database changes, so a restore from an older copy reapplies them with the original notification and deadline. See [the preparation and lifecycle decision](0011-preparation-and-lifecycle-journal.md). Final deletion and account removal are defined in [the final deletion decision](0012-final-collection-and-account-deletion.md).

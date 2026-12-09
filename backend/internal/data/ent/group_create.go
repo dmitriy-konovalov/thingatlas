@@ -245,6 +245,20 @@ func (_c *GroupCreate) SetNillablePreparationConfirmedAt(v *time.Time) *GroupCre
 	return _c
 }
 
+// SetDeletionConfirmedAt sets the "deletion_confirmed_at" field.
+func (_c *GroupCreate) SetDeletionConfirmedAt(v time.Time) *GroupCreate {
+	_c.mutation.SetDeletionConfirmedAt(v)
+	return _c
+}
+
+// SetNillableDeletionConfirmedAt sets the "deletion_confirmed_at" field if the given value is not nil.
+func (_c *GroupCreate) SetNillableDeletionConfirmedAt(v *time.Time) *GroupCreate {
+	if v != nil {
+		_c.SetDeletionConfirmedAt(*v)
+	}
+	return _c
+}
+
 // SetID sets the "id" field.
 func (_c *GroupCreate) SetID(v uuid.UUID) *GroupCreate {
 	_c.mutation.SetID(v)
@@ -580,6 +594,10 @@ func (_c *GroupCreate) createSpec() (*Group, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.PreparationConfirmedAt(); ok {
 		_spec.SetField(group.FieldPreparationConfirmedAt, field.TypeTime, value)
 		_node.PreparationConfirmedAt = &value
+	}
+	if value, ok := _c.mutation.DeletionConfirmedAt(); ok {
+		_spec.SetField(group.FieldDeletionConfirmedAt, field.TypeTime, value)
+		_node.DeletionConfirmedAt = &value
 	}
 	if nodes := _c.mutation.UsersIDs(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{

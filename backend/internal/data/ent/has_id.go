@@ -8,6 +8,10 @@ func (_m *APIKey) GetID() uuid.UUID {
 	return _m.ID
 }
 
+func (_m *AccountDeletion) GetID() uuid.UUID {
+	return _m.ID
+}
+
 func (_m *Attachment) GetID() uuid.UUID {
 	return _m.ID
 }
@@ -17,6 +21,10 @@ func (_m *AuthRoles) GetID() int {
 }
 
 func (_m *AuthTokens) GetID() uuid.UUID {
+	return _m.ID
+}
+
+func (_m *CollectionDeletion) GetID() uuid.UUID {
 	return _m.ID
 }
 

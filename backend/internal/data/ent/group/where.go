@@ -136,6 +136,11 @@ func PreparationConfirmedAt(v time.Time) predicate.Group {
 	return predicate.Group(sql.FieldEQ(FieldPreparationConfirmedAt, v))
 }
 
+// DeletionConfirmedAt applies equality check predicate on the "deletion_confirmed_at" field. It's identical to DeletionConfirmedAtEQ.
+func DeletionConfirmedAt(v time.Time) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldDeletionConfirmedAt, v))
+}
+
 // CreatedAtEQ applies the EQ predicate on the "created_at" field.
 func CreatedAtEQ(v time.Time) predicate.Group {
 	return predicate.Group(sql.FieldEQ(FieldCreatedAt, v))
@@ -934,6 +939,56 @@ func PreparationConfirmedAtIsNil() predicate.Group {
 // PreparationConfirmedAtNotNil applies the NotNil predicate on the "preparation_confirmed_at" field.
 func PreparationConfirmedAtNotNil() predicate.Group {
 	return predicate.Group(sql.FieldNotNull(FieldPreparationConfirmedAt))
+}
+
+// DeletionConfirmedAtEQ applies the EQ predicate on the "deletion_confirmed_at" field.
+func DeletionConfirmedAtEQ(v time.Time) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldDeletionConfirmedAt, v))
+}
+
+// DeletionConfirmedAtNEQ applies the NEQ predicate on the "deletion_confirmed_at" field.
+func DeletionConfirmedAtNEQ(v time.Time) predicate.Group {
+	return predicate.Group(sql.FieldNEQ(FieldDeletionConfirmedAt, v))
+}
+
+// DeletionConfirmedAtIn applies the In predicate on the "deletion_confirmed_at" field.
+func DeletionConfirmedAtIn(vs ...time.Time) predicate.Group {
+	return predicate.Group(sql.FieldIn(FieldDeletionConfirmedAt, vs...))
+}
+
+// DeletionConfirmedAtNotIn applies the NotIn predicate on the "deletion_confirmed_at" field.
+func DeletionConfirmedAtNotIn(vs ...time.Time) predicate.Group {
+	return predicate.Group(sql.FieldNotIn(FieldDeletionConfirmedAt, vs...))
+}
+
+// DeletionConfirmedAtGT applies the GT predicate on the "deletion_confirmed_at" field.
+func DeletionConfirmedAtGT(v time.Time) predicate.Group {
+	return predicate.Group(sql.FieldGT(FieldDeletionConfirmedAt, v))
+}
+
+// DeletionConfirmedAtGTE applies the GTE predicate on the "deletion_confirmed_at" field.
+func DeletionConfirmedAtGTE(v time.Time) predicate.Group {
+	return predicate.Group(sql.FieldGTE(FieldDeletionConfirmedAt, v))
+}
+
+// DeletionConfirmedAtLT applies the LT predicate on the "deletion_confirmed_at" field.
+func DeletionConfirmedAtLT(v time.Time) predicate.Group {
+	return predicate.Group(sql.FieldLT(FieldDeletionConfirmedAt, v))
+}
+
+// DeletionConfirmedAtLTE applies the LTE predicate on the "deletion_confirmed_at" field.
+func DeletionConfirmedAtLTE(v time.Time) predicate.Group {
+	return predicate.Group(sql.FieldLTE(FieldDeletionConfirmedAt, v))
+}
+
+// DeletionConfirmedAtIsNil applies the IsNil predicate on the "deletion_confirmed_at" field.
+func DeletionConfirmedAtIsNil() predicate.Group {
+	return predicate.Group(sql.FieldIsNull(FieldDeletionConfirmedAt))
+}
+
+// DeletionConfirmedAtNotNil applies the NotNil predicate on the "deletion_confirmed_at" field.
+func DeletionConfirmedAtNotNil() predicate.Group {
+	return predicate.Group(sql.FieldNotNull(FieldDeletionConfirmedAt))
 }
 
 // HasUsers applies the HasEdge predicate on the "users" edge.

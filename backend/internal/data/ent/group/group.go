@@ -47,6 +47,8 @@ const (
 	FieldProvisioningPreparedAt = "provisioning_prepared_at"
 	// FieldPreparationConfirmedAt holds the string denoting the preparation_confirmed_at field in the database.
 	FieldPreparationConfirmedAt = "preparation_confirmed_at"
+	// FieldDeletionConfirmedAt holds the string denoting the deletion_confirmed_at field in the database.
+	FieldDeletionConfirmedAt = "deletion_confirmed_at"
 	// EdgeUsers holds the string denoting the users edge name in mutations.
 	EdgeUsers = "users"
 	// EdgeEntityTypes holds the string denoting the entity_types edge name in mutations.
@@ -149,6 +151,7 @@ var Columns = []string{
 	FieldProvisioningSubject,
 	FieldProvisioningPreparedAt,
 	FieldPreparationConfirmedAt,
+	FieldDeletionConfirmedAt,
 }
 
 var (
@@ -278,6 +281,11 @@ func ByProvisioningPreparedAt(opts ...sql.OrderTermOption) OrderOption {
 // ByPreparationConfirmedAt orders the results by the preparation_confirmed_at field.
 func ByPreparationConfirmedAt(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldPreparationConfirmedAt, opts...).ToFunc()
+}
+
+// ByDeletionConfirmedAt orders the results by the deletion_confirmed_at field.
+func ByDeletionConfirmedAt(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldDeletionConfirmedAt, opts...).ToFunc()
 }
 
 // ByUsersCount orders the results by users count.

@@ -16,10 +16,12 @@ import (
 	"entgo.io/ent/dialect"
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/accountdeletion"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/apikey"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/attachment"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/authroles"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/authtokens"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/collectiondeletion"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/commercialsnapshot"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entity"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entityfield"
@@ -48,12 +50,16 @@ type Client struct {
 	Schema *migrate.Schema
 	// APIKey is the client for interacting with the APIKey builders.
 	APIKey *APIKeyClient
+	// AccountDeletion is the client for interacting with the AccountDeletion builders.
+	AccountDeletion *AccountDeletionClient
 	// Attachment is the client for interacting with the Attachment builders.
 	Attachment *AttachmentClient
 	// AuthRoles is the client for interacting with the AuthRoles builders.
 	AuthRoles *AuthRolesClient
 	// AuthTokens is the client for interacting with the AuthTokens builders.
 	AuthTokens *AuthTokensClient
+	// CollectionDeletion is the client for interacting with the CollectionDeletion builders.
+	CollectionDeletion *CollectionDeletionClient
 	// CommercialSnapshot is the client for interacting with the CommercialSnapshot builders.
 	CommercialSnapshot *CommercialSnapshotClient
 	// Entity is the client for interacting with the Entity builders.
@@ -104,9 +110,11 @@ func NewClient(opts ...Option) *Client {
 func (c *Client) init() {
 	c.Schema = migrate.NewSchema(c.driver)
 	c.APIKey = NewAPIKeyClient(c.config)
+	c.AccountDeletion = NewAccountDeletionClient(c.config)
 	c.Attachment = NewAttachmentClient(c.config)
 	c.AuthRoles = NewAuthRolesClient(c.config)
 	c.AuthTokens = NewAuthTokensClient(c.config)
+	c.CollectionDeletion = NewCollectionDeletionClient(c.config)
 	c.CommercialSnapshot = NewCommercialSnapshotClient(c.config)
 	c.Entity = NewEntityClient(c.config)
 	c.EntityField = NewEntityFieldClient(c.config)
@@ -219,9 +227,11 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		ctx:                          ctx,
 		config:                       cfg,
 		APIKey:                       NewAPIKeyClient(cfg),
+		AccountDeletion:              NewAccountDeletionClient(cfg),
 		Attachment:                   NewAttachmentClient(cfg),
 		AuthRoles:                    NewAuthRolesClient(cfg),
 		AuthTokens:                   NewAuthTokensClient(cfg),
+		CollectionDeletion:           NewCollectionDeletionClient(cfg),
 		CommercialSnapshot:           NewCommercialSnapshotClient(cfg),
 		Entity:                       NewEntityClient(cfg),
 		EntityField:                  NewEntityFieldClient(cfg),
@@ -261,9 +271,11 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		ctx:                          ctx,
 		config:                       cfg,
 		APIKey:                       NewAPIKeyClient(cfg),
+		AccountDeletion:              NewAccountDeletionClient(cfg),
 		Attachment:                   NewAttachmentClient(cfg),
 		AuthRoles:                    NewAuthRolesClient(cfg),
 		AuthTokens:                   NewAuthTokensClient(cfg),
+		CollectionDeletion:           NewCollectionDeletionClient(cfg),
 		CommercialSnapshot:           NewCommercialSnapshotClient(cfg),
 		Entity:                       NewEntityClient(cfg),
 		EntityField:                  NewEntityFieldClient(cfg),
@@ -312,12 +324,12 @@ func (c *Client) Close() error {
 // In order to add hooks to a specific client, call: `client.Node.Use(...)`.
 func (c *Client) Use(hooks ...Hook) {
 	for _, n := range []interface{ Use(...Hook) }{
-		c.APIKey, c.Attachment, c.AuthRoles, c.AuthTokens, c.CommercialSnapshot,
-		c.Entity, c.EntityField, c.EntityTemplate, c.EntityType, c.Export, c.Group,
-		c.GroupInvitationToken, c.HostedInvitationBinding,
-		c.HostedInvitationContinuation, c.HostedLogoutReceipt, c.HostedSession,
-		c.MaintenanceEntry, c.Notifier, c.PasswordResetTokens, c.Tag, c.TemplateField,
-		c.User, c.UserGroup,
+		c.APIKey, c.AccountDeletion, c.Attachment, c.AuthRoles, c.AuthTokens,
+		c.CollectionDeletion, c.CommercialSnapshot, c.Entity, c.EntityField,
+		c.EntityTemplate, c.EntityType, c.Export, c.Group, c.GroupInvitationToken,
+		c.HostedInvitationBinding, c.HostedInvitationContinuation,
+		c.HostedLogoutReceipt, c.HostedSession, c.MaintenanceEntry, c.Notifier,
+		c.PasswordResetTokens, c.Tag, c.TemplateField, c.User, c.UserGroup,
 	} {
 		n.Use(hooks...)
 	}
@@ -327,12 +339,12 @@ func (c *Client) Use(hooks ...Hook) {
 // In order to add interceptors to a specific client, call: `client.Node.Intercept(...)`.
 func (c *Client) Intercept(interceptors ...Interceptor) {
 	for _, n := range []interface{ Intercept(...Interceptor) }{
-		c.APIKey, c.Attachment, c.AuthRoles, c.AuthTokens, c.CommercialSnapshot,
-		c.Entity, c.EntityField, c.EntityTemplate, c.EntityType, c.Export, c.Group,
-		c.GroupInvitationToken, c.HostedInvitationBinding,
-		c.HostedInvitationContinuation, c.HostedLogoutReceipt, c.HostedSession,
-		c.MaintenanceEntry, c.Notifier, c.PasswordResetTokens, c.Tag, c.TemplateField,
-		c.User, c.UserGroup,
+		c.APIKey, c.AccountDeletion, c.Attachment, c.AuthRoles, c.AuthTokens,
+		c.CollectionDeletion, c.CommercialSnapshot, c.Entity, c.EntityField,
+		c.EntityTemplate, c.EntityType, c.Export, c.Group, c.GroupInvitationToken,
+		c.HostedInvitationBinding, c.HostedInvitationContinuation,
+		c.HostedLogoutReceipt, c.HostedSession, c.MaintenanceEntry, c.Notifier,
+		c.PasswordResetTokens, c.Tag, c.TemplateField, c.User, c.UserGroup,
 	} {
 		n.Intercept(interceptors...)
 	}
@@ -343,12 +355,16 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 	switch m := m.(type) {
 	case *APIKeyMutation:
 		return c.APIKey.mutate(ctx, m)
+	case *AccountDeletionMutation:
+		return c.AccountDeletion.mutate(ctx, m)
 	case *AttachmentMutation:
 		return c.Attachment.mutate(ctx, m)
 	case *AuthRolesMutation:
 		return c.AuthRoles.mutate(ctx, m)
 	case *AuthTokensMutation:
 		return c.AuthTokens.mutate(ctx, m)
+	case *CollectionDeletionMutation:
+		return c.CollectionDeletion.mutate(ctx, m)
 	case *CommercialSnapshotMutation:
 		return c.CommercialSnapshot.mutate(ctx, m)
 	case *EntityMutation:
@@ -538,6 +554,139 @@ func (c *APIKeyClient) mutate(ctx context.Context, m *APIKeyMutation) (Value, er
 		return (&APIKeyDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
 	default:
 		return nil, fmt.Errorf("ent: unknown APIKey mutation op: %q", m.Op())
+	}
+}
+
+// AccountDeletionClient is a client for the AccountDeletion schema.
+type AccountDeletionClient struct {
+	config
+}
+
+// NewAccountDeletionClient returns a client for the AccountDeletion from the given config.
+func NewAccountDeletionClient(c config) *AccountDeletionClient {
+	return &AccountDeletionClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `accountdeletion.Hooks(f(g(h())))`.
+func (c *AccountDeletionClient) Use(hooks ...Hook) {
+	c.hooks.AccountDeletion = append(c.hooks.AccountDeletion, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `accountdeletion.Intercept(f(g(h())))`.
+func (c *AccountDeletionClient) Intercept(interceptors ...Interceptor) {
+	c.inters.AccountDeletion = append(c.inters.AccountDeletion, interceptors...)
+}
+
+// Create returns a builder for creating a AccountDeletion entity.
+func (c *AccountDeletionClient) Create() *AccountDeletionCreate {
+	mutation := newAccountDeletionMutation(c.config, OpCreate)
+	return &AccountDeletionCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of AccountDeletion entities.
+func (c *AccountDeletionClient) CreateBulk(builders ...*AccountDeletionCreate) *AccountDeletionCreateBulk {
+	return &AccountDeletionCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *AccountDeletionClient) MapCreateBulk(slice any, setFunc func(*AccountDeletionCreate, int)) *AccountDeletionCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &AccountDeletionCreateBulk{err: fmt.Errorf("calling to AccountDeletionClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*AccountDeletionCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &AccountDeletionCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for AccountDeletion.
+func (c *AccountDeletionClient) Update() *AccountDeletionUpdate {
+	mutation := newAccountDeletionMutation(c.config, OpUpdate)
+	return &AccountDeletionUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *AccountDeletionClient) UpdateOne(_m *AccountDeletion) *AccountDeletionUpdateOne {
+	mutation := newAccountDeletionMutation(c.config, OpUpdateOne, withAccountDeletion(_m))
+	return &AccountDeletionUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *AccountDeletionClient) UpdateOneID(id uuid.UUID) *AccountDeletionUpdateOne {
+	mutation := newAccountDeletionMutation(c.config, OpUpdateOne, withAccountDeletionID(id))
+	return &AccountDeletionUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for AccountDeletion.
+func (c *AccountDeletionClient) Delete() *AccountDeletionDelete {
+	mutation := newAccountDeletionMutation(c.config, OpDelete)
+	return &AccountDeletionDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *AccountDeletionClient) DeleteOne(_m *AccountDeletion) *AccountDeletionDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *AccountDeletionClient) DeleteOneID(id uuid.UUID) *AccountDeletionDeleteOne {
+	builder := c.Delete().Where(accountdeletion.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &AccountDeletionDeleteOne{builder}
+}
+
+// Query returns a query builder for AccountDeletion.
+func (c *AccountDeletionClient) Query() *AccountDeletionQuery {
+	return &AccountDeletionQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeAccountDeletion},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a AccountDeletion entity by its id.
+func (c *AccountDeletionClient) Get(ctx context.Context, id uuid.UUID) (*AccountDeletion, error) {
+	return c.Query().Where(accountdeletion.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *AccountDeletionClient) GetX(ctx context.Context, id uuid.UUID) *AccountDeletion {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *AccountDeletionClient) Hooks() []Hook {
+	return c.hooks.AccountDeletion
+}
+
+// Interceptors returns the client interceptors.
+func (c *AccountDeletionClient) Interceptors() []Interceptor {
+	return c.inters.AccountDeletion
+}
+
+func (c *AccountDeletionClient) mutate(ctx context.Context, m *AccountDeletionMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&AccountDeletionCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&AccountDeletionUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&AccountDeletionUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&AccountDeletionDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown AccountDeletion mutation op: %q", m.Op())
 	}
 }
 
@@ -1017,6 +1166,139 @@ func (c *AuthTokensClient) mutate(ctx context.Context, m *AuthTokensMutation) (V
 		return (&AuthTokensDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
 	default:
 		return nil, fmt.Errorf("ent: unknown AuthTokens mutation op: %q", m.Op())
+	}
+}
+
+// CollectionDeletionClient is a client for the CollectionDeletion schema.
+type CollectionDeletionClient struct {
+	config
+}
+
+// NewCollectionDeletionClient returns a client for the CollectionDeletion from the given config.
+func NewCollectionDeletionClient(c config) *CollectionDeletionClient {
+	return &CollectionDeletionClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `collectiondeletion.Hooks(f(g(h())))`.
+func (c *CollectionDeletionClient) Use(hooks ...Hook) {
+	c.hooks.CollectionDeletion = append(c.hooks.CollectionDeletion, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `collectiondeletion.Intercept(f(g(h())))`.
+func (c *CollectionDeletionClient) Intercept(interceptors ...Interceptor) {
+	c.inters.CollectionDeletion = append(c.inters.CollectionDeletion, interceptors...)
+}
+
+// Create returns a builder for creating a CollectionDeletion entity.
+func (c *CollectionDeletionClient) Create() *CollectionDeletionCreate {
+	mutation := newCollectionDeletionMutation(c.config, OpCreate)
+	return &CollectionDeletionCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of CollectionDeletion entities.
+func (c *CollectionDeletionClient) CreateBulk(builders ...*CollectionDeletionCreate) *CollectionDeletionCreateBulk {
+	return &CollectionDeletionCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *CollectionDeletionClient) MapCreateBulk(slice any, setFunc func(*CollectionDeletionCreate, int)) *CollectionDeletionCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &CollectionDeletionCreateBulk{err: fmt.Errorf("calling to CollectionDeletionClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*CollectionDeletionCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &CollectionDeletionCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for CollectionDeletion.
+func (c *CollectionDeletionClient) Update() *CollectionDeletionUpdate {
+	mutation := newCollectionDeletionMutation(c.config, OpUpdate)
+	return &CollectionDeletionUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *CollectionDeletionClient) UpdateOne(_m *CollectionDeletion) *CollectionDeletionUpdateOne {
+	mutation := newCollectionDeletionMutation(c.config, OpUpdateOne, withCollectionDeletion(_m))
+	return &CollectionDeletionUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *CollectionDeletionClient) UpdateOneID(id uuid.UUID) *CollectionDeletionUpdateOne {
+	mutation := newCollectionDeletionMutation(c.config, OpUpdateOne, withCollectionDeletionID(id))
+	return &CollectionDeletionUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for CollectionDeletion.
+func (c *CollectionDeletionClient) Delete() *CollectionDeletionDelete {
+	mutation := newCollectionDeletionMutation(c.config, OpDelete)
+	return &CollectionDeletionDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *CollectionDeletionClient) DeleteOne(_m *CollectionDeletion) *CollectionDeletionDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *CollectionDeletionClient) DeleteOneID(id uuid.UUID) *CollectionDeletionDeleteOne {
+	builder := c.Delete().Where(collectiondeletion.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &CollectionDeletionDeleteOne{builder}
+}
+
+// Query returns a query builder for CollectionDeletion.
+func (c *CollectionDeletionClient) Query() *CollectionDeletionQuery {
+	return &CollectionDeletionQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeCollectionDeletion},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a CollectionDeletion entity by its id.
+func (c *CollectionDeletionClient) Get(ctx context.Context, id uuid.UUID) (*CollectionDeletion, error) {
+	return c.Query().Where(collectiondeletion.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *CollectionDeletionClient) GetX(ctx context.Context, id uuid.UUID) *CollectionDeletion {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *CollectionDeletionClient) Hooks() []Hook {
+	return c.hooks.CollectionDeletion
+}
+
+// Interceptors returns the client interceptors.
+func (c *CollectionDeletionClient) Interceptors() []Interceptor {
+	return c.inters.CollectionDeletion
+}
+
+func (c *CollectionDeletionClient) mutate(ctx context.Context, m *CollectionDeletionMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&CollectionDeletionCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&CollectionDeletionUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&CollectionDeletionUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&CollectionDeletionDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown CollectionDeletion mutation op: %q", m.Op())
 	}
 }
 
@@ -4301,17 +4583,19 @@ func (c *UserGroupClient) mutate(ctx context.Context, m *UserGroupMutation) (Val
 // hooks and interceptors per client, for fast access.
 type (
 	hooks struct {
-		APIKey, Attachment, AuthRoles, AuthTokens, CommercialSnapshot, Entity,
-		EntityField, EntityTemplate, EntityType, Export, Group, GroupInvitationToken,
-		HostedInvitationBinding, HostedInvitationContinuation, HostedLogoutReceipt,
-		HostedSession, MaintenanceEntry, Notifier, PasswordResetTokens, Tag,
-		TemplateField, User, UserGroup []ent.Hook
+		APIKey, AccountDeletion, Attachment, AuthRoles, AuthTokens, CollectionDeletion,
+		CommercialSnapshot, Entity, EntityField, EntityTemplate, EntityType, Export,
+		Group, GroupInvitationToken, HostedInvitationBinding,
+		HostedInvitationContinuation, HostedLogoutReceipt, HostedSession,
+		MaintenanceEntry, Notifier, PasswordResetTokens, Tag, TemplateField, User,
+		UserGroup []ent.Hook
 	}
 	inters struct {
-		APIKey, Attachment, AuthRoles, AuthTokens, CommercialSnapshot, Entity,
-		EntityField, EntityTemplate, EntityType, Export, Group, GroupInvitationToken,
-		HostedInvitationBinding, HostedInvitationContinuation, HostedLogoutReceipt,
-		HostedSession, MaintenanceEntry, Notifier, PasswordResetTokens, Tag,
-		TemplateField, User, UserGroup []ent.Interceptor
+		APIKey, AccountDeletion, Attachment, AuthRoles, AuthTokens, CollectionDeletion,
+		CommercialSnapshot, Entity, EntityField, EntityTemplate, EntityType, Export,
+		Group, GroupInvitationToken, HostedInvitationBinding,
+		HostedInvitationContinuation, HostedLogoutReceipt, HostedSession,
+		MaintenanceEntry, Notifier, PasswordResetTokens, Tag, TemplateField, User,
+		UserGroup []ent.Interceptor
 	}
 )
