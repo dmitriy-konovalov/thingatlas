@@ -24,7 +24,8 @@ journal-wide failure closes all collection access.
 
 This implements membership revocation for [#40](https://github.com/dmitriy-konovalov/thingatlas/issues/40)
 and supports the recovery policy in [ADR 0003](0003-separate-collection-closure-from-subscription-activity.md).
-The rest of the instance restore procedure is tracked in [#17](https://github.com/dmitriy-konovalov/thingatlas/issues/17).
+The rest of the instance restore procedure is tracked in [#17](https://github.com/dmitriy-konovalov/thingatlas/issues/17)
+and implemented by [the instance restore recovery gate](0013-instance-restore-recovery-gate.md).
 
 ## Separate database and host
 

@@ -118,6 +118,12 @@ func (svc *GroupService) ConfirmEarlyCollectionDeletion(ctx Context) (repo.Colle
 	if err := svc.requireOwner(ctx); err != nil {
 		return repo.CollectionDeletionOut{}, err
 	}
+	// The write journals with the exclusive issuance fence. Verify first so an
+	// unverified collection cannot skip the journal check, and so the read
+	// fence is released before recording.
+	if err := svc.CheckVerifiedCollection(ctx.Context, ctx.GID); err != nil {
+		return repo.CollectionDeletionOut{}, err
+	}
 	current, err := svc.repos.Groups.GroupByID(ctx.Context, ctx.GID)
 	if err != nil {
 		return repo.CollectionDeletionOut{}, err

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -35,6 +36,8 @@ func (a *app) mountCloudRoutes(r chi.Router, chain *errchain.ErrChain) {
 		r.Delete("/collections/{id}/closure", chain.ToHandlerFunc(a.cancelHostedClosure, a.mwCloudServiceAuth))
 		r.Put("/collections/{id}/deletion", chain.ToHandlerFunc(a.deleteHostedCollection, a.mwCloudServiceAuth))
 		r.Put("/accounts/deletion", chain.ToHandlerFunc(a.deleteHostedAccount, a.mwCloudServiceAuth))
+		r.Get("/restore", chain.ToHandlerFunc(a.getRestoreState, a.mwCloudServiceAuth))
+		r.Post("/restore/reconcile", chain.ToHandlerFunc(a.reconcileRestore, a.mwCloudServiceAuth))
 	})
 }
 
@@ -67,6 +70,47 @@ func (a *app) mwActiveCollectionOrOwner(next errchain.Handler) errchain.Handler 
 		}
 		if !ok {
 			return validate.NewRequestError(repo.ErrCollectionUnavailable, http.StatusForbidden)
+		}
+		return next.ServeHTTP(w, r)
+	})
+}
+
+// mwRestoreWrites closes ordinary collection writes while a restored working
+// copy waits for its shared reconciliation. Reads keep their verified-collection
+// path; the commercial snapshot floor still closes ordinary access until the
+// producer redelivers it. Authentication, account management and the service
+// API are outside this gate so the operator can finish the recovery.
+func (a *app) mwRestoreWrites(next errchain.Handler) errchain.Handler {
+	if !a.conf.Cloud.Enabled {
+		return next
+	}
+	return errchain.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
+		switch r.Method {
+		case http.MethodGet, http.MethodHead, http.MethodOptions:
+			return next.ServeHTTP(w, r)
+		}
+		if !a.services.Restore.WritesOpen() {
+			return validate.NewRequestError(services.ErrRestoreWritesClosed, http.StatusServiceUnavailable)
+		}
+		return next.ServeHTTP(w, r)
+	})
+}
+
+// mwRestoreFiles closes file delivery for a collection whose restored files
+// could not be verified. Record reads stay available; the reason is logged,
+// not returned, so a client cannot probe storage paths.
+func (a *app) mwRestoreFiles(next errchain.Handler) errchain.Handler {
+	if !a.conf.Cloud.Enabled {
+		return next
+	}
+	return errchain.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
+		auth := services.NewContext(r.Context())
+		allowed, err := a.services.Restore.FilesAllowed(auth, auth.GID)
+		if err != nil {
+			return err
+		}
+		if !allowed {
+			return validate.NewRequestError(services.ErrRestoreFilesUnavailable, http.StatusServiceUnavailable)
 		}
 		return next.ServeHTTP(w, r)
 	})
@@ -128,6 +172,120 @@ func decodeCloudRequest(w http.ResponseWriter, r *http.Request, body any) error 
 
 type cloudErrorResponse struct {
 	Code string `json:"code"`
+}
+
+// restoreCollectionState shows one collection's file-delivery gate. Record
+// reads are governed by the ordinary verified-collection checks and are not
+// reported here.
+type restoreCollectionState struct {
+	CollectionID uuid.UUID `json:"collectionId"`
+	Files        string    `json:"files"`
+	Reason       string    `json:"reason,omitempty"`
+}
+
+type restoreResponse struct {
+	BackupID        string                   `json:"backupId,omitempty"`
+	ConsistentPoint *time.Time               `json:"consistentPoint,omitempty"`
+	StartedAt       *time.Time               `json:"startedAt,omitempty"`
+	PreparedAt      *time.Time               `json:"preparedAt,omitempty"`
+	ReconciledAt    *time.Time               `json:"reconciledAt,omitempty"`
+	Phase           string                   `json:"phase"`
+	QueueFailed     int                      `json:"queueFailed"`
+	Collections     []restoreCollectionState `json:"collections"`
+	Accounting      []map[string]any         `json:"accounting"`
+	BlockingReasons []string                 `json:"blockingReasons"`
+}
+
+type restoreErrorResponse struct {
+	Code    string   `json:"code"`
+	Reasons []string `json:"reasons,omitempty"`
+}
+
+func restoreStateResponse(run repo.RestoreRunOut, found bool) restoreResponse {
+	if !found {
+		return restoreResponse{
+			Phase:       "none",
+			Collections: []restoreCollectionState{},
+			Accounting:  []map[string]any{},
+		}
+	}
+	collections := make([]restoreCollectionState, 0, len(run.AttachmentChecks))
+	for raw, reason := range run.AttachmentChecks {
+		id, err := uuid.Parse(raw)
+		if err != nil {
+			continue
+		}
+		state := restoreCollectionState{CollectionID: id, Files: "verified"}
+		if reason != "" {
+			state.Files = "blocked"
+			state.Reason = reason
+		}
+		collections = append(collections, state)
+	}
+	slices.SortFunc(collections, func(a, b restoreCollectionState) int {
+		return strings.Compare(a.CollectionID.String(), b.CollectionID.String())
+	})
+	consistentPoint := run.ConsistentPoint
+	startedAt := run.StartedAt
+	return restoreResponse{
+		BackupID:        run.BackupID,
+		ConsistentPoint: &consistentPoint,
+		StartedAt:       &startedAt,
+		PreparedAt:      run.PreparedAt,
+		ReconciledAt:    run.ReconciledAt,
+		Phase:           run.Phase(),
+		QueueFailed:     run.QueueFailed,
+		Collections:     collections,
+		Accounting:      run.Accounting,
+		BlockingReasons: run.BlockingReasons,
+	}
+}
+
+// getRestoreState reports the current restore marker, the read/write phase and
+// per-collection file verification. It is the operator's view of what is open.
+func (a *app) getRestoreState(w http.ResponseWriter, r *http.Request) error {
+	run, found, err := a.services.Restore.Status(r.Context())
+	if err != nil {
+		log.Warn().Err(err).Msg("could not read the instance restore state")
+		return server.JSON(w, http.StatusServiceUnavailable, cloudErrorResponse{Code: "unavailable"})
+	}
+	return server.JSON(w, http.StatusOK, restoreStateResponse(run, found))
+}
+
+// reconcileRestore confirms the shared accounting and queue reconciliation and
+// opens collection writes. A blocking discrepancy keeps writes closed and
+// returns the findings. An exact retry after success returns the same state.
+func (a *app) reconcileRestore(w http.ResponseWriter, r *http.Request) error {
+	var body struct {
+		BackupID string `json:"backupId,omitempty"`
+	}
+	if err := decodeCloudRequest(w, r, &body); err != nil {
+		return err
+	}
+	backupID := strings.TrimSpace(body.BackupID)
+	if backupID == "" {
+		return validate.NewRequestError(errors.New("backupId is required"), http.StatusBadRequest)
+	}
+	run, err := a.services.Restore.Reconcile(r.Context(), backupID)
+	switch {
+	case err == nil:
+		log.Info().Str("backup_id", run.BackupID).Msg("instance restore reconciliation confirmed")
+		return server.JSON(w, http.StatusOK, restoreStateResponse(run, true))
+	case errors.Is(err, services.ErrRestoreMissing):
+		return server.JSON(w, http.StatusNotFound, cloudErrorResponse{Code: "notFound"})
+	case errors.Is(err, services.ErrRestoreMismatch):
+		return server.JSON(w, http.StatusConflict, cloudErrorResponse{Code: "backupMismatch"})
+	case errors.Is(err, services.ErrRestoreBlocked):
+		return server.JSON(w, http.StatusConflict, restoreErrorResponse{
+			Code:    "reconciliationBlocked",
+			Reasons: run.BlockingReasons,
+		})
+	case errors.Is(err, repo.ErrRestoreNotPrepared):
+		return server.JSON(w, http.StatusConflict, cloudErrorResponse{Code: "notPrepared"})
+	default:
+		log.Warn().Err(err).Msg("instance restore reconciliation failed")
+		return server.JSON(w, http.StatusServiceUnavailable, cloudErrorResponse{Code: "unavailable"})
+	}
 }
 
 // putCommercialSnapshot records one commercial snapshot for this instance. The

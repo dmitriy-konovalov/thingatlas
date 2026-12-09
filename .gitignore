@@ -80,4 +80,6 @@ frontend/playwright/.cache/
 # Hosted identity stand
 stand/hosted-identity/.runtime/
 stand/hosted-identity/.data/
+stand/hosted-restore/.runtime/
+stand/hosted-restore/.data/
 stand/hosted-identity/**/thingatlas-stand-*

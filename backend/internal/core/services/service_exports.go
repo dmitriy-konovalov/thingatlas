@@ -240,6 +240,7 @@ type Manifest struct {
 // operate on data that does not belong to that group.
 type ExportService struct {
 	hostedSessions *HostedSessionService
+	restore        *RestoreService
 	db             *ent.Client
 	repos          *repo.AllRepos
 	bus            *eventbus.EventBus
@@ -436,15 +437,26 @@ func (s *ExportService) IsGroupReadyForImport(ctx context.Context, gid uuid.UUID
 	return true, nil
 }
 
+// writesAllowed reports whether queued background work may run. A restore
+// keeps it paused until the shared reconciliation is confirmed, so a job for a
+// deleted collection or a revoked session cannot produce a result.
+func (s *ExportService) writesAllowed() bool {
+	return s.restore == nil || s.restore.WritesOpen()
+}
+
 // RunWorker runs the database-backed export queue until ctx is canceled. On
 // startup it fails exports abandoned by a stopped process, then pending rows
 // are claimed oldest-first. Keeping the queue in the database means jobs
 // survive a restart even when pubsub is in-memory.
 func (s *ExportService) RunWorker(ctx context.Context) error {
-	if n, err := s.recoverInterrupted(ctx); err != nil {
-		log.Err(err).Msg("export worker: failed to recover interrupted exports")
-	} else if n > 0 {
-		log.Warn().Int("count", n).Msg("export worker: marked interrupted exports as failed")
+	if s.writesAllowed() {
+		if n, err := s.recoverInterrupted(ctx); err != nil {
+			log.Err(err).Msg("export worker: failed to recover interrupted exports")
+		} else if n > 0 {
+			log.Warn().Int("count", n).Msg("export worker: marked interrupted exports as failed")
+		}
+	} else {
+		log.Warn().Msg("export worker: instance restore is not reconciled; queue stays paused")
 	}
 
 	workers := s.queue.Running
@@ -478,6 +490,9 @@ func (s *ExportService) recoveryLoop(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+			if !s.writesAllowed() {
+				continue
+			}
 			if n, err := s.recoverInterrupted(ctx); err != nil {
 				log.Err(err).Msg("export worker: failed to recover interrupted exports")
 			} else if n > 0 {
@@ -553,6 +568,9 @@ func (s *ExportService) workerLoop(ctx context.Context) {
 // row is claimed atomically, so several worker goroutines can call this
 // concurrently without running the same job twice.
 func (s *ExportService) processPending(ctx context.Context) {
+	if !s.writesAllowed() {
+		return
+	}
 	for {
 		if ctx.Err() != nil {
 			return

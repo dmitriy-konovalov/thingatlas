@@ -230,6 +230,21 @@ func run(cfg *config.Config) error {
 			return err
 		}
 		defer closeJournal()
+
+		// A restored working copy starts with its backup identity. Preparation
+		// ends every restored session and closes writes before the server
+		// listens; nothing below starts user traffic before this returns.
+		restorePoint, err := cfg.Cloud.RestorePoint()
+		if err != nil {
+			return fmt.Errorf("parse restore consistent point: %w", err)
+		}
+		if err := app.services.Restore.Start(
+			context.Background(),
+			strings.TrimSpace(cfg.Cloud.RestoreBackupID),
+			restorePoint,
+		); err != nil {
+			return fmt.Errorf("start instance restore: %w", err)
+		}
 	}
 
 	ensureAssetIDs(app)

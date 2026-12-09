@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/usergroup"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
 )
 
@@ -259,4 +260,65 @@ func TestAddressedInvitationJournalReplaysUseAndRevocation(t *testing.T) {
 	stillRevoked, err := recovered.app.db.GroupInvitationToken.Get(context.Background(), revoked.ID)
 	require.NoError(t, err)
 	require.NotNil(t, stillRevoked.RevokedAt)
+}
+
+// TestHostedEarlyDeletionConfirmationIsJournaledFromTheOwnerRoute covers the
+// owner path, which reads through the verified-collection middleware and then
+// records with the exclusive issuance fence. Holding the read fence across the
+// handler would make the record wait on itself; the journal operation must
+// instead be recorded before the response and survive an older restore.
+func TestHostedEarlyDeletionConfirmationIsJournaledFromTheOwnerRoute(t *testing.T) {
+	db := revocationTestJournal(t)
+	f := newCloudIsolationFixture(t).revocationServer(db, 1)
+	path := "/api/service/v1/collections/" + f.first.String() + "/closure"
+	notified := time.Now().UTC().Truncate(time.Second)
+	f.request("PUT", path, testCloudServiceToken, uuid.Nil,
+		fmt.Sprintf(`{"revision":1,"notifiedAt":%q}`, notified.Format(time.RFC3339)), http.StatusOK)
+
+	// Before the fix this waited for the read fence the same request held.
+	f.request("POST", "/api/v1/groups/deletion-confirmation", f.shared, f.first, "", http.StatusOK)
+
+	// Simulate a working copy taken before the owner's confirmation. The
+	// journal replay must keep the final ban, so the collection stays closed
+	// and the startup cleanup removes its rows.
+	_, err := f.app.db.Sql().Exec(`UPDATE groups SET deletion_confirmed_at = NULL WHERE id = ?`, f.first.String())
+	require.NoError(t, err)
+	recovered := f.revocationServer(db, 2)
+	recovered.request("GET", "/api/v1/entities", f.shared, f.first, "", http.StatusForbidden)
+}
+
+// TestReplayedInvitationUseCannotReviveARemovedMembership covers the restore
+// ordering between the two journal streams. A backup taken before the invitee
+// accepted and before they were removed must end with the removal applied:
+// the lifecycle acceptance replay runs first, then the revocation stream
+// removes that exact membership incarnation.
+func TestReplayedInvitationUseCannotReviveARemovedMembership(t *testing.T) {
+	db := revocationTestJournal(t)
+	f := newCloudIsolationFixture(t).revocationServer(db, 1)
+
+	var membershipID uuid.UUID
+	require.NoError(t, f.app.db.Sql().QueryRow(
+		`SELECT membership_id FROM user_groups WHERE user_id = ? AND group_id = ?`,
+		f.sharedID, f.second,
+	).Scan(&membershipID))
+	require.NotEqual(t, uuid.Nil, membershipID)
+
+	removed := f.revoke(uuid.New(), f.sharedID)
+	require.Equal(t, http.StatusNoContent, removed.Code, removed.Body.String())
+
+	// Simulate the older working copy: the membership row is back, the journal
+	// still has the acceptance and the later removal.
+	_, err := f.app.db.UserGroup.Create().
+		SetUserID(f.sharedID).
+		SetGroupID(f.second).
+		SetRole(usergroup.RoleUser).
+		SetMembershipID(membershipID).
+		Save(f.t.Context())
+	require.NoError(t, err)
+
+	recovered := f.revocationServer(db, 2)
+	collections := recovered.request("GET", "/api/v1/groups/all", f.shared, uuid.Nil, "", http.StatusOK)
+	require.NotContains(t, collections.Body.String(), f.second.String(),
+		"a replayed invitation acceptance must not revive a removed membership")
+	require.Contains(t, collections.Body.String(), f.first.String())
 }

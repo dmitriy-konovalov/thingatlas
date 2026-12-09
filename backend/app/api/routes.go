@@ -144,7 +144,11 @@ func (a *app) mountRoutes(r *chi.Mux, chain *errchain.ErrChain, repos *repo.AllR
 			a.mwAuthToken,
 			a.mwRoles(RoleModeOr, authroles.RoleUser.String()),
 		}
-		selectedTenantMW := []errchain.Middleware{a.mwAuthToken, a.mwTenant, a.mwRoles(RoleModeOr, authroles.RoleUser.String())}
+		// Membership changes and collection creation are writes that must wait
+		// for the same restore reconciliation as collection content, even
+		// though they use the account-scoped middleware.
+		accountWriteMW := slices.Concat(accountMW, []errchain.Middleware{a.mwRestoreWrites})
+		selectedTenantMW := []errchain.Middleware{a.mwAuthToken, a.mwTenant, a.mwRoles(RoleModeOr, authroles.RoleUser.String()), a.mwRestoreWrites}
 		tenantMW := slices.Concat(selectedTenantMW, []errchain.Middleware{a.mwVerifiedCollection})
 		userMW := slices.Concat(tenantMW, []errchain.Middleware{a.mwActiveCollection})
 
@@ -154,6 +158,11 @@ func (a *app) mountRoutes(r *chi.Mux, chain *errchain.ErrChain, repos *repo.AllR
 		// re-share, or delete a collection they were merely given access to.
 		ownerMW := slices.Concat(tenantMW, []errchain.Middleware{a.mwGroupOwner})
 		activeOwnerMW := slices.Concat(ownerMW, []errchain.Middleware{a.mwActiveCollection})
+		// Journaled owner operations record with the exclusive issuance
+		// fence, so they must not already hold the read fence from
+		// mwVerifiedCollection. They recheck the collection through the
+		// service before writing.
+		revokeMW := slices.Concat(selectedTenantMW, []errchain.Middleware{a.mwGroupOwner})
 
 		// Self-host retains its original tenant resolution on account endpoints.
 		if !cloud {
@@ -189,10 +198,10 @@ func (a *app) mountRoutes(r *chi.Mux, chain *errchain.ErrChain, repos *repo.AllR
 		r.Get("/groups", chain.ToHandlerFunc(v1Ctrl.HandleGroupGet(), tenantMW...))
 		r.Put("/groups", chain.ToHandlerFunc(v1Ctrl.HandleGroupUpdate(), activeOwnerMW...))
 		if cloud {
-			r.Post("/groups", chain.ToHandlerFunc(v1Ctrl.HandleGroupCreate(), accountMW...))
+			r.Post("/groups", chain.ToHandlerFunc(v1Ctrl.HandleGroupCreate(), accountWriteMW...))
 			// Only the owner can give up the rest of an active export window.
 			// The owner keeps this path while the collection is closing.
-			r.Post("/groups/deletion-confirmation", chain.ToHandlerFunc(v1Ctrl.HandleGroupDeletionConfirmation(), ownerMW...))
+			r.Post("/groups/deletion-confirmation", chain.ToHandlerFunc(v1Ctrl.HandleGroupDeletionConfirmation(), revokeMW...))
 		} else {
 			r.Post("/groups", chain.ToHandlerFunc(v1Ctrl.HandleGroupCreate(), userMW...))
 			r.Delete("/groups", chain.ToHandlerFunc(v1Ctrl.HandleGroupDelete(), ownerMW...))
@@ -204,7 +213,6 @@ func (a *app) mountRoutes(r *chi.Mux, chain *errchain.ErrChain, repos *repo.AllR
 		}
 		r.Get("/groups/members", chain.ToHandlerFunc(v1Ctrl.HandleGroupMembersGetAll(), activeOrOwnerMW...))
 		// Owners must be able to retry a revocation while the scope is closed.
-		revokeMW := slices.Concat(selectedTenantMW, []errchain.Middleware{a.mwGroupOwner})
 		r.Delete("/groups/members/{user_id}", chain.ToHandlerFunc(v1Ctrl.HandleGroupMemberRemove(), revokeMW...))
 
 		r.Get("/groups/invitations", chain.ToHandlerFunc(v1Ctrl.HandleGroupInvitationsGetAll(), activeOrOwnerMW...))
@@ -214,11 +222,11 @@ func (a *app) mountRoutes(r *chi.Mux, chain *errchain.ErrChain, repos *repo.AllR
 		activeOwnerWriteMW := slices.Concat(selectedTenantMW, []errchain.Middleware{a.mwGroupOwner, a.mwActiveCollection})
 		r.Post("/groups/invitations", chain.ToHandlerFunc(v1Ctrl.HandleGroupInvitationsCreate(), activeOwnerWriteMW...))
 		r.Delete("/groups/invitations/{id}", chain.ToHandlerFunc(v1Ctrl.HandleGroupInvitationsDelete(), revokeMW...))
-		r.Post("/groups/invitations/{id}", chain.ToHandlerFunc(v1Ctrl.HandleGroupInvitationsAccept(), accountMW...))
-		r.Post("/groups/invitations/{id}/accept", chain.ToHandlerFunc(v1Ctrl.HandleGroupInvitationAcceptBound(), accountMW...))
+		r.Post("/groups/invitations/{id}", chain.ToHandlerFunc(v1Ctrl.HandleGroupInvitationsAccept(), accountWriteMW...))
+		r.Post("/groups/invitations/{id}/accept", chain.ToHandlerFunc(v1Ctrl.HandleGroupInvitationAcceptBound(), accountWriteMW...))
 		// An operator-prepared collection is claimed only by this explicit
 		// owner action; the automatic post-sign-in acceptance path never calls it.
-		r.Post("/groups/invitations/{id}/confirm", chain.ToHandlerFunc(v1Ctrl.HandleGroupInvitationConfirmPreparation(), accountMW...))
+		r.Post("/groups/invitations/{id}/confirm", chain.ToHandlerFunc(v1Ctrl.HandleGroupInvitationConfirmPreparation(), accountWriteMW...))
 
 		// Collection export/import (group-scoped)
 		r.Post("/group/exports", chain.ToHandlerFunc(v1Ctrl.HandleExportsCreate(), activeOrOwnerMW...))
@@ -319,9 +327,10 @@ func (a *app) mountRoutes(r *chi.Mux, chain *errchain.ErrChain, repos *repo.AllR
 		}
 
 		r.Get("/qrcode", chain.ToHandlerFunc(v1Ctrl.HandleGenerateQRCode(), assetMW...))
+		attachmentMW := slices.Concat(assetMW, []errchain.Middleware{a.mwRestoreFiles})
 		r.Get(
 			"/entities/{id}/attachments/{attachment_id}",
-			chain.ToHandlerFunc(v1Ctrl.HandleEntityAttachmentGet(), assetMW...),
+			chain.ToHandlerFunc(v1Ctrl.HandleEntityAttachmentGet(), attachmentMW...),
 		)
 
 		// Labelmaker

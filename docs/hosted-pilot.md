@@ -214,8 +214,13 @@ verified. Replaying an older journal cannot recover missing revocations.
 If journal verification is unavailable, the affected collection returns `503`;
 if no collection can be independently verified, all collection access is closed.
 A committed revocation whose local apply failed is retried on the next access to
-that collection, so recovery does not require a restart. See
-[the membership revocation ADR](adr/0008-durable-membership-revocations.md).
+that collection, so recovery does not require a restart. Replay applies the
+lifecycle stream before the revocation stream: a replayed invitation acceptance
+may restore the membership it created, and the later revocation then removes
+that exact membership incarnation, so an older backup cannot revive a removed
+member. See
+[the membership revocation ADR](adr/0008-durable-membership-revocations.md) and
+the complete [instance restore procedure](hosted-restore.md).
 
 ## Service API
 
@@ -457,6 +462,18 @@ profile, then removes the profile and its memberships; the response is
 still exists returns `409 Conflict` with `{"code":"collectionsPending"}`. An
 exact retry is safe, and a different operation ID for the same identity returns
 `409 Conflict`. Other people's collections and their data are untouched.
+
+### Restore an instance
+
+The operator starts a restored working copy with
+`HBOX_CLOUD_RESTORE_BACKUP_ID` and `HBOX_CLOUD_RESTORE_CONSISTENT_POINT` and a
+higher writer generation. Startup ends restored sessions and derived tokens,
+cancels unfinished work, verifies collection files and keeps writes closed.
+`GET /api/service/v1/restore` reports the phase, per-collection file gate and
+recomputed accounting; `POST /api/service/v1/restore/reconcile` opens writes
+after the shared accounting and queue reconciliation. Commercial rights still
+require the producer to redeliver its latest revision. See the
+[instance restore procedure](hosted-restore.md).
 
 ## Additional collections and membership
 

@@ -159,6 +159,14 @@ func registerRecurringTasks(app *app, cfg *config.Config, runner *graceful.Runne
 						log.Warn().Msg("received nil message from pubsub topic")
 						continue
 					}
+					if !app.services.Restore.WritesOpen() {
+						// A restore keeps derived-file work paused until the
+						// shared reconciliation; the message is from the lost
+						// working copy and must not produce a result.
+						msg.Ack()
+						log.Warn().Msg("thumbnail generation is paused until the instance restore is reconciled")
+						continue
+					}
 					handleThumbnailMessage(ctx, msg.Metadata, msg.Ack, app.repos.Attachments.CreateThumbnail)
 				}
 			}

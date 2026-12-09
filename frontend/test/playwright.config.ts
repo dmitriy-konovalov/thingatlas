@@ -6,7 +6,11 @@ export default defineConfig({
   // These checks need their own Compose stands and are run through their
   // dedicated configs: stand/hosted-pilot for the offer and
   // stand/hosted-identity for session revocation.
-  testIgnore: ["**/hosted-offer.browser.spec.ts", "**/hosted-identity.browser.spec.ts"],
+  testIgnore: [
+    "**/hosted-offer.browser.spec.ts",
+    "**/hosted-identity.browser.spec.ts",
+    "**/hosted-restore.browser.spec.ts",
+  ],
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 1,

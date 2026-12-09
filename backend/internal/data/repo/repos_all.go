@@ -25,6 +25,7 @@ type AllRepos struct {
 	Notifiers           *NotifierRepository
 	Exports             *ExportRepository
 	HostedSessions      *HostedSessionRepository
+	Restore             *RestoreRepository
 }
 
 // New constructs the repository container. searchEngine selects the free-text
@@ -55,5 +56,6 @@ func New(db *ent.Client, bus *eventbus.EventBus, storage config.Storage, pubSubC
 		Notifiers:           NewNotifierRepository(db),
 		Exports:             &ExportRepository{db},
 		HostedSessions:      &HostedSessionRepository{db: db},
+		Restore:             &RestoreRepository{db: db},
 	}
 }

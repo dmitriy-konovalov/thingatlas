@@ -186,7 +186,23 @@ func (r *CommercialRepository) recordOnce(ctx context.Context, snapshot Commerci
 	}
 	if snapshot.Revision == existing.Revision {
 		if snapshot.CanonicalContent == existing.CanonicalContent {
-			return commercialSnapshotFromEnt(existing), CommercialDeliveryReplay, nil
+			// An exact replay still proves the producer currently asserts this
+			// revision. Refresh received_at so a post-restore redelivery of the
+			// same revision reconciles rights that the restored row predates.
+			recorded := existing
+			if snapshot.ReceivedAt.After(existing.ReceivedAt) {
+				updated, updateErr := tx.CommercialSnapshot.UpdateOneID(existing.ID).
+					SetReceivedAt(snapshot.ReceivedAt).
+					Save(ctx)
+				if updateErr != nil {
+					return CommercialSnapshot{}, "", updateErr
+				}
+				recorded = updated
+			}
+			if err := tx.Commit(); err != nil {
+				return CommercialSnapshot{}, "", err
+			}
+			return commercialSnapshotFromEnt(recorded), CommercialDeliveryReplay, nil
 		}
 		return CommercialSnapshot{}, "", ErrCommercialRevisionConflict
 	}
@@ -265,14 +281,35 @@ func commercialSnapshotFromEnt(s *ent.CommercialSnapshot) CommercialSnapshot {
 	}
 }
 
-// snapshotUsable reports whether a recorded scope grants ordinary collection
-// use at now. Expiry is exclusive and is evaluated locally.
-func snapshotUsable(snapshot *ent.CommercialSnapshot, now time.Time) bool {
-	if snapshot == nil {
-		return false
+// recoveryFloor returns the start of the latest restore run. A commercial
+// snapshot received before that instant came from the restored copy and cannot
+// grant ordinary access until the commercial service delivers it again. No run
+// means ordinary operation and a zero floor.
+func recoveryFloor(ctx context.Context, q restoreRunQuerier) (time.Time, error) {
+	run, err := latestRestoreRun(ctx, q)
+	if err != nil || run == nil {
+		return time.Time{}, err
 	}
-	return snapshot.OwnedStatus == string(CommercialEnabled) &&
-		!now.Before(snapshot.IssuedAt) && now.Before(snapshot.ExpiresAt)
+	return run.StartedAt, nil
+}
+
+// snapshotUsable reports whether a recorded scope grants ordinary collection
+// use at now. Expiry is exclusive and evaluated locally. A snapshot must also
+// have been received after the current restore point: a restored row alone does
+// not prove the producer still asserts those rights.
+func snapshotUsable(ctx context.Context, q restoreRunQuerier, snapshot *ent.CommercialSnapshot, now time.Time) (bool, error) {
+	if snapshot == nil {
+		return false, nil
+	}
+	if snapshot.OwnedStatus != string(CommercialEnabled) ||
+		now.Before(snapshot.IssuedAt) || !now.Before(snapshot.ExpiresAt) {
+		return false, nil
+	}
+	floor, err := recoveryFloor(ctx, q)
+	if err != nil {
+		return false, err
+	}
+	return !snapshot.ReceivedAt.Before(floor), nil
 }
 
 // ownerOfGroup returns the single owner profile of a collection.
@@ -317,7 +354,11 @@ func (r *GroupRepository) commercialStatusForGroup(ctx context.Context, g *ent.G
 	if snapshot == nil {
 		return CommercialStatusUnconfirmed, nil
 	}
-	if snapshotUsable(snapshot, time.Now()) {
+	usable, err := snapshotUsable(ctx, r.db.RestoreRun, snapshot, time.Now())
+	if err != nil {
+		return "", err
+	}
+	if usable {
 		return CommercialStatusActive, nil
 	}
 	return CommercialStatusInactive, nil
@@ -385,7 +426,11 @@ func (r *GroupRepository) CreateHostedCollection(ctx context.Context, userID uui
 		return Group{}, err
 	}
 	now := time.Now()
-	if !snapshotUsable(snapshot, now) {
+	usable, err := snapshotUsable(ctx, tx.RestoreRun, snapshot, now)
+	if err != nil {
+		return Group{}, err
+	}
+	if !usable {
 		return Group{}, ErrCollectionUnavailable
 	}
 
@@ -465,7 +510,11 @@ func freshOwnedSnapshot(ctx context.Context, tx *ent.Tx, owner *ent.User) (*ent.
 	if err != nil {
 		return nil, err
 	}
-	if !snapshotUsable(snapshot, time.Now()) {
+	usable, err := snapshotUsable(ctx, tx.RestoreRun, snapshot, time.Now())
+	if err != nil {
+		return nil, err
+	}
+	if !usable {
 		return nil, ErrCollectionUnavailable
 	}
 	return snapshot, nil

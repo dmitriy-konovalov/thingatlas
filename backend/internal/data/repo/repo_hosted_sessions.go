@@ -372,3 +372,12 @@ func (r *HostedSessionRepository) GetByRawToken(ctx context.Context, rawToken st
 func (r *HostedSessionRepository) DeleteAll(ctx context.Context) (int, error) {
 	return r.db.HostedSession.Delete().Exec(ctx)
 }
+
+// DeleteAllLogoutReceipts forgets delivered back-channel logout identifiers. A
+// restore keeps the journal and the working copy independent, so a receipt
+// recorded before the backup must not suppress a later delivery of the same
+// logout token: the provider may resend it, and the restored copy has not
+// applied it.
+func (r *HostedSessionRepository) DeleteAllLogoutReceipts(ctx context.Context) (int, error) {
+	return r.db.HostedLogoutReceipt.Delete().Exec(ctx)
+}
