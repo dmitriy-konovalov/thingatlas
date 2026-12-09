@@ -82,4 +82,9 @@ stand/hosted-identity/.runtime/
 stand/hosted-identity/.data/
 stand/hosted-restore/.runtime/
 stand/hosted-restore/.data/
+stand/hosted-readiness/.runtime/
+stand/hosted-readiness/.data/
 stand/hosted-identity/**/thingatlas-stand-*
+
+# Readiness load generator binary
+stand/hosted-readiness/loadgen/thingatlas-stand-pilotload

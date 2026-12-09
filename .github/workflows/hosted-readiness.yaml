@@ -1,0 +1,79 @@
+name: Hosted readiness
+
+permissions:
+  contents: read
+  actions: read
+  checks: write
+
+on:
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: "Load profile"
+        type: choice
+        options: [full, smoke]
+        default: full
+      restore:
+        description: "Run the instance restore rehearsal too"
+        type: boolean
+        default: true
+      source_archive:
+        description: "Release archive path to verify, if any"
+        type: string
+        required: false
+
+jobs:
+  readiness:
+    name: Hosted readiness (pilot profile)
+    runs-on: [self-hosted, Linux, X64]
+    # Signing in 50 identities, seeding 20 000 items and 20 GiB of originals,
+    # measuring the profile and optionally running the restore rehearsal.
+    timeout-minutes: 240
+    env:
+      PLAYWRIGHT_SKIP_INSTALL_DEPS: "1"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@4dc6199c7b1a012772edbd06daecab0f50c9053c
+        with:
+          go-version: "1.27"
+          cache: false
+
+      - uses: actions/setup-node@395ad3262231945c25e8478fd5baf05154b1d79f
+        with:
+          node-version: "24"
+
+      - uses: pnpm/action-setup@41ff72655975bd51cab0327fa583b6e92b6d3061
+        with:
+          version: 10
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile --store-dir "$HOME/.pnpm-store"
+        working-directory: frontend
+
+      - name: Install Chromium
+        run: pnpm exec playwright install chromium
+        working-directory: frontend
+
+      - name: Run readiness profile
+        env:
+          READINESS_PROFILE: ${{ inputs.profile }}
+          READINESS_RESTORE: ${{ inputs.restore && '1' || '0' }}
+          READINESS_SOURCE_ARCHIVE: ${{ inputs.source_archive }}
+        run: stand/hosted-readiness/run.sh
+
+      - name: Upload readiness result
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: hosted-readiness
+          path: |
+            stand/hosted-readiness/.runtime/readiness.md
+            stand/hosted-readiness/.runtime/readiness.json
+            stand/hosted-readiness/.runtime/load.json
+            stand/hosted-readiness/.runtime/artifacts
+          retention-days: 30
+          if-no-files-found: ignore

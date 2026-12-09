@@ -10,6 +10,7 @@ export default defineConfig({
     "**/hosted-offer.browser.spec.ts",
     "**/hosted-identity.browser.spec.ts",
     "**/hosted-restore.browser.spec.ts",
+    "**/pilot-readiness.browser.spec.ts",
   ],
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
