@@ -75,10 +75,11 @@ type opStats struct {
 }
 
 type backgroundStats struct {
-	Uploads       int `json:"uploads"`
-	UploadErrors  int `json:"uploadErrors"`
-	Exports       int `json:"exports"`
-	ExportWaiting int `json:"exportRejected"`
+	Uploads      int `json:"uploads"`
+	UploadErrors int `json:"uploadErrors"`
+	Exports      int `json:"exports"`
+	ExportBusy   int `json:"exportBusy"`
+	QueueFull    int `json:"queueFull"`
 }
 
 var (
@@ -130,6 +131,9 @@ func parseFlags() config {
 		cfg.attachmentMiB = 8
 		cfg.attachmentKiB = 1024
 		cfg.rounds = 20
+	}
+	if *profile != "smoke" && *profile != "full" {
+		fail("profile must be smoke or full")
 	}
 	if *profile == "full" {
 		// Fewer, larger originals keep the 1 GiB per household target without
@@ -432,9 +436,9 @@ func backgroundLoad(cfg config, token string, col collection, stop <-chan struct
 						stats.Uploads++
 					}
 					mu.Unlock()
-					time.Sleep(50 * time.Millisecond)
 				}
 				round++
+				time.Sleep(50 * time.Millisecond)
 
 				mu.Lock()
 				due := time.Since(lastExport) > 2*time.Second
@@ -449,7 +453,9 @@ func backgroundLoad(cfg config, token string, col collection, stop <-chan struct
 					case err == nil && status == http.StatusAccepted:
 						stats.Exports++
 					case err == nil && status == http.StatusConflict:
-						stats.ExportWaiting++
+						stats.ExportBusy++
+					case err == nil && status == http.StatusTooManyRequests:
+						stats.QueueFull++
 					}
 					mu.Unlock()
 				}
@@ -877,8 +883,9 @@ func printResult(report result) {
 		stats := report.Operations[name]
 		fmt.Printf("  %-8s %8.1f %8.1f %8.1f\n", name, stats.P50Ms, stats.P95Ms, stats.MaxMs)
 	}
-	fmt.Printf("\n  background uploads: %d (%d errors), exports accepted: %d, queue busy: %d\n",
-		report.Background.Uploads, report.Background.UploadErrors, report.Background.Exports, report.Background.ExportWaiting)
+	fmt.Printf("\n  background uploads: %d (%d errors), exports accepted: %d, collection busy: %d, queue full: %d\n",
+		report.Background.Uploads, report.Background.UploadErrors, report.Background.Exports,
+		report.Background.ExportBusy, report.Background.QueueFull)
 	fmt.Printf("  elapsed: %.1fs, p95 target %.0f ms, passed: %t\n",
 		report.DurationSeconds, report.ThresholdMillis, report.Passed)
 }

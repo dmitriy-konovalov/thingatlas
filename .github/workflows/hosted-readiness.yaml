@@ -2,8 +2,6 @@ name: Hosted readiness
 
 permissions:
   contents: read
-  actions: read
-  checks: write
 
 on:
   workflow_dispatch:
@@ -17,10 +15,20 @@ on:
         description: "Run the instance restore rehearsal too"
         type: boolean
         default: true
+      self_host:
+        description: "Run the self-host backend and browser suites"
+        type: boolean
+        default: true
       source_archive:
         description: "Release archive path to verify, if any"
         type: string
         required: false
+
+# The stand owns the runner's Docker stack, so two readiness runs must not
+# overlap on the same runner.
+concurrency:
+  group: hosted-readiness-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   readiness:
@@ -42,6 +50,11 @@ jobs:
           go-version: "1.27"
           cache: false
 
+      - name: Install Task
+        uses: arduino/setup-task@b91d5d2c96a56797b48ac1e0e89220bf64044611
+        with:
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+
       - uses: actions/setup-node@395ad3262231945c25e8478fd5baf05154b1d79f
         with:
           node-version: "24"
@@ -62,6 +75,7 @@ jobs:
         env:
           READINESS_PROFILE: ${{ inputs.profile }}
           READINESS_RESTORE: ${{ inputs.restore && '1' || '0' }}
+          READINESS_SELF_HOST: ${{ inputs.self_host && '1' || '0' }}
           READINESS_SOURCE_ARCHIVE: ${{ inputs.source_archive }}
         run: stand/hosted-readiness/run.sh
 

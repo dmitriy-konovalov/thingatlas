@@ -134,6 +134,14 @@ load_profile() {
   )
 }
 
+queue_checks() {
+  (
+    cd "$REPO_ROOT/backend"
+    go test ./app/api/handlers/v1 -run TestHandleExportsCreateReturnsQueueOutcomes -count=1
+    go test ./internal/core/services -run 'TestExportQueue|TestExportWorker|TestExportRecovery' -count=1
+  )
+}
+
 source_offer() {
   local status
   status="$(curl -fsSk "$E2E_BASE_URL/api/v1/status")"
@@ -191,6 +199,16 @@ source "$IDENTITY_DIR/env.sh"
 # deletion. It is the fixed stand value from the Compose file, not a secret.
 export THINGATLAS_CLOUD_SERVICE_TOKEN="stand-service-token-0123456789abcdef0123456789abcdef"
 export THINGATLAS_COMMIT
+# Claim a generation strictly greater than the last one this stand issued. The
+# journal remembers its generation, so a reset that leaves the volume behind
+# (or a previous stack still shutting down) must not fence the new core.
+generation_file="$SCRIPT_DIR/.data/revocation-generation"
+previous=0
+[[ -f "$generation_file" ]] && previous="$(<"$generation_file")"
+[[ "$previous" =~ ^[0-9]+$ ]] || previous=0
+export THINGATLAS_REVOCATION_GENERATION=$((previous + 1))
+mkdir -p "$(dirname "$generation_file")"
+printf '%s\n' "$THINGATLAS_REVOCATION_GENERATION" >"$generation_file"
 "$IDENTITY_DIR/up.sh"
 
 if [[ "$WITH_IDENTITY" == "1" ]]; then
@@ -198,6 +216,7 @@ if [[ "$WITH_IDENTITY" == "1" ]]; then
 fi
 step core core_scenario
 step load load_profile
+step queue queue_checks
 step source source_offer
 if [[ "$WITH_RESTORE" == "1" ]]; then
   step restore restore_rehearsal

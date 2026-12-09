@@ -26,6 +26,12 @@ const png = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
   "base64"
 );
+// A distinct blob: a reduced byte limit must refuse a new original, but the
+// core may reuse an already-counted blob under the same limit.
+const pngAlt = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
+  "base64"
+);
 
 test.describe.configure({ mode: "serial" });
 
@@ -208,6 +214,47 @@ test("a reduced commercial limit blocks growth without deleting existing data", 
   }
 });
 
+test("a reduced attachment limit blocks new originals without hiding existing photos", async ({ browser }) => {
+  const owner = await newOwner(browser);
+  try {
+    await deliverSnapshot("enabled", ++revision, { attachmentBytes: 10 * 1024 * 1024 });
+    const collection = await createCollection(owner, "Attachment limit archive");
+    const typeID = await createEntityType(owner, collection, "Attachment limit device");
+    const itemID = await createItem(owner, collection, typeID, "Attachment limit camera");
+
+    const upload = (buffer: Buffer = png) =>
+      owner.request.post(`${base}/api/v1/entities/${itemID}/attachments`, {
+        headers: { "X-Tenant": collection },
+        multipart: {
+          name: "limit.png",
+          type: "photo",
+          primary: "true",
+          file: { name: "limit.png", mimeType: "image/png", buffer },
+        },
+        failOnStatusCode: false,
+      });
+    const first = await upload();
+    expect(first.status(), await first.text()).toBe(201);
+    const attachmentID = ((await first.json()) as { attachments: Array<{ id: string }> }).attachments[0]!.id;
+
+    await deliverSnapshot("enabled", ++revision, { attachmentBytes: 1 });
+    const blocked = await upload(pngAlt);
+    expect(blocked.status(), "a reduced byte limit must refuse a new original").toBe(403);
+
+    const existing = await owner.request.get(`${base}/api/v1/entities/${itemID}/attachments/${attachmentID}`, {
+      headers: { "X-Tenant": collection },
+      failOnStatusCode: false,
+    });
+    expect(existing.status(), "existing originals stay readable on reduced terms").toBe(200);
+
+    await deliverSnapshot("enabled", ++revision, { attachmentBytes: 10 * 1024 * 1024 });
+    const recovered = await upload(pngAlt);
+    expect(recovered.status(), "a fresh enabled revision restores attachment growth").toBe(201);
+  } finally {
+    await owner.close();
+  }
+});
+
 test("a fresh commercial revision restores ordinary access within one minute", async ({ browser }) => {
   const owner = await newOwner(browser);
   try {
@@ -220,6 +267,19 @@ test("a fresh commercial revision restores ordinary access within one minute", a
       failOnStatusCode: false,
     });
     expect(denied.status(), "a disabled revision closes ordinary use").toBe(403);
+
+    // Owner exceptions stay open while ordinary use is closed: management and
+    // an export remain available, and membership revocation is not blocked.
+    const management = await owner.request.get(`${base}/api/v1/groups/members`, {
+      headers: { "X-Tenant": collection },
+      failOnStatusCode: false,
+    });
+    expect(management.status(), "the owner keeps collection management while paused").toBe(200);
+    const exportRequest = await owner.request.post(`${base}/api/v1/group/exports`, {
+      headers: { "X-Tenant": collection },
+      failOnStatusCode: false,
+    });
+    expect(exportRequest.status(), "the owner keeps export access while paused").toBe(202);
 
     const started = Date.now();
     await deliverSnapshot("enabled", ++revision);
@@ -374,7 +434,9 @@ function commercialSnapshot(
       status,
       features: [],
       requiredRestrictions: {},
-      collectionSlots: 10,
+      // The identity scenario creates collections for the same stand owner
+      // before this scenario runs; keep enough places for both.
+      collectionSlots: 30,
       limits: {
         items: limits.items ?? 5000,
         attachmentBytes: limits.attachmentBytes ?? 3_221_225_472,

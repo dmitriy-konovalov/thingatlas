@@ -37,7 +37,9 @@ Node 24 with frontend dependencies, and Playwright Chromium.
 - `.runtime/load.json` — the load profile measurements;
 - `.runtime/artifacts` — diagnostics on failure.
 
-The run exits non-zero when a step fails or a measured p95 exceeds one second.
+The run exits non-zero when a required step fails or a measured p95 exceeds one
+second. A default smoke run does not execute the opt-in restore and self-host
+steps; the report marks them as not run and does not claim complete readiness.
 
 ## Steps
 
@@ -46,6 +48,7 @@ The run exits non-zero when a step fails or a measured p95 exceeds one second.
 | `identity` | The existing hosted identity scenario: sign-out from either client, global IdP revocation and block, commercial pause in an open tab, addressed invitations and cross-collection isolation. |
 | `core` | First and additional collection creation, inventory search, an uploaded photo and its authorized download, exact commercial replay/stale/conflict, a failed delivery followed by a fresh revision, a user token that cannot deliver, the retired per-collection `activity` route, a reduced item limit without data loss, a fresh enabled revision restoring access within the measured minute, and closure/deletion while another collection survives. |
 | `load` | The pilot profile: identities, households, items and original attachment bytes, list/search/save p95 at concurrency, while another collection uploads and exports. |
+| `queue` | The focused export-queue tests: one unfinished export per collection, waiting-queue saturation, parallel admission and worker recovery. |
 | `source` | `GET /api/v1/status` offers the Corresponding Source of the exact build commit. Set `READINESS_SOURCE_ARCHIVE` to also verify a release archive. |
 | `restore` | Optional: the [instance restore rehearsal](../hosted-restore/README.md), including revoked and deleted access after recovery. |
 | `self-host` | Optional: the ordinary backend and frontend suites. |

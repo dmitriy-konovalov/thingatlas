@@ -41,9 +41,11 @@ const criteria = [
   },
   {
     id: "3",
-    title: "Pilot load profile and server p95",
-    steps: ["load"],
-    note: "Measured against the pilot profile while another collection uploads attachments and builds an export.",
+    title: "Pilot load profile and observed p95",
+    steps: ["load", "queue"],
+    note:
+      "Measured against the pilot profile while another collection uploads attachments and builds an export. " +
+      "Focused queue tests cover the one-unfinished-export rule, waiting-queue saturation, parallel admission and worker recovery.",
   },
   {
     id: "4",
@@ -56,14 +58,24 @@ const criteria = [
 ];
 
 const statusOf = name => steps.find(step => step.name === name)?.status ?? "not run";
-const ready = failed.length === 0 && (!load || load.passed);
+const required = ["identity", "core", "load", "queue", "source"];
+const optional = ["restore", "self-host"];
+const missingRequired = required.filter(name => statusOf(name) !== "passed");
+const missingOptional = optional.filter(name => statusOf(name) !== "passed");
+const ready = failed.length === 0 && (!load || load.passed) && missingRequired.length === 0;
+const complete = ready && missingOptional.length === 0;
+const overall = !ready
+  ? "not passed"
+  : complete
+    ? "passed"
+    : `passed for executed checks; not run: ${missingOptional.join(", ")}`;
 
 const lines = [];
 lines.push(`# SaaS readiness run (${profile} profile)`);
 lines.push("");
 lines.push(`Generated: ${new Date().toISOString()}`);
 lines.push("");
-lines.push(`Overall: **${ready ? "passed" : "not passed"}**`);
+lines.push(`Overall: **${overall}**`);
 lines.push("");
 lines.push("| Check | Result |");
 lines.push("| --- | --- |");
@@ -89,7 +101,8 @@ if (load) {
   lines.push(`Target p95 <= ${load.thresholdMillis} ms: **${load.passed ? "met" : "missed"}**.`);
   lines.push(
     `Background: ${load.background.uploads} uploads (${load.background.uploadErrors} errors), ` +
-      `${load.background.exports} exports accepted, ${load.background.exportRejected} queue rejections.`
+      `${load.background.exports} exports accepted, ${load.background.exportBusy} collection-busy and ` +
+      `${load.background.queueFull} queue-full responses.`
   );
 }
 lines.push("");
@@ -108,7 +121,7 @@ for (const criterion of criteria) {
 fs.writeFileSync(path.join(runtime, "readiness.md"), lines.join("\n"));
 fs.writeFileSync(
   path.join(runtime, "readiness.json"),
-  JSON.stringify({ profile, ready, steps, load, criteria }, null, 2) + "\n"
+  JSON.stringify({ profile, ready, complete, steps, load, criteria }, null, 2) + "\n"
 );
 
 if (!ready) {
