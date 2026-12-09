@@ -92,8 +92,9 @@ operator work. See [`hosted-pilot.md`](hosted-pilot.md) and
 
 ## Result
 
-Recorded on 2026-12-09 from commit `148d40d6d8f35d3f5a27e545b866b68be6127691`
-with the readiness stand on the same branch:
+Recorded on 2026-12-09 against the core build from commit
+`148d40d6d8f35d3f5a27e545b866b68be6127691`, with the readiness stand at
+`c49ebad3`:
 
 | Check | Result |
 | --- | --- |
