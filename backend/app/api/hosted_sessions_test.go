@@ -56,6 +56,20 @@ func (h *hostedOIDCTestApp) loginBrowser(t *testing.T, sid string) string {
 	return authTokenFrom(response)
 }
 
+// newExpiringAccessTokenSession starts a hosted session whose access token and
+// lease expire 60 seconds after sign-in, while renewals stay valid much longer.
+// The first protected request establishes the initial lease.
+func newExpiringAccessTokenSession(t *testing.T) (*hostedOIDCTestApp, *testClock, string) {
+	t.Helper()
+	h := newHostedOIDCTestApp(t)
+	clock := h.useClock(t)
+	h.services.HostedSessions.SetLease(300 * time.Second)
+	h.provider.setAccessTokenExpiries(60, 3600)
+	token := h.loginBrowser(t, browserA)
+	require.Equal(t, http.StatusOK, h.authorized(http.MethodGet, "/api/v1/users/self", token).Code)
+	return h, clock, token
+}
+
 func (h *hostedOIDCTestApp) logout(token string) *httptest.ResponseRecorder {
 	request := httptest.NewRequest(http.MethodPost, hostedTestOrigin+"/api/v1/users/logout", nil)
 	request.Header.Set("Authorization", "Bearer "+token)
@@ -297,6 +311,99 @@ func TestHostedLeaseDeniesDuringIntrospectionOutage(t *testing.T) {
 	sessions := h.sessionsFor(t, "hosted-user-1")
 	require.Len(t, sessions, 1)
 	require.NotNil(t, sessions[0].RevokedAt)
+}
+
+// TestHostedSessionRefreshesExpiredAccessToken covers the regression where an
+// expired access token revoked a session that the provider would still renew.
+func TestHostedSessionRefreshesExpiredAccessToken(t *testing.T) {
+	h, clock, token := newExpiringAccessTokenSession(t)
+
+	sessions := h.sessionsFor(t, "hosted-user-1")
+	require.Len(t, sessions, 1)
+	initialAccess := sessions[0].AccessToken
+	require.NotEmpty(t, initialAccess)
+
+	// The lease and the access token expire together; the provider session
+	// itself stays alive and can renew the credentials.
+	clock.Advance(61 * time.Second)
+
+	response := h.authorized(http.MethodGet, "/api/v1/users/self", token)
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+
+	updated := h.sessionsFor(t, "hosted-user-1")
+	require.Len(t, updated, 1)
+	assert.Nil(t, updated[0].RevokedAt, "a successful refresh must keep the local session")
+	assert.NotEqual(t, initialAccess, updated[0].AccessToken, "the expired access token must be replaced")
+	assert.True(t, updated[0].AccessExpiresAt.After(clock.Now()), "the refreshed access token must be usable")
+	assert.Equal(t, 1, h.provider.introspectionCountFor(updated[0].AccessToken),
+		"the refreshed access token must be verified by introspection")
+}
+
+func TestHostedSessionRefreshRejectionEndsSession(t *testing.T) {
+	h, clock, token := newExpiringAccessTokenSession(t)
+
+	h.provider.revokeRefreshTokens(browserA)
+	clock.Advance(61 * time.Second)
+
+	assert.Equal(t, http.StatusUnauthorized, h.authorized(http.MethodGet, "/api/v1/users/self", token).Code)
+
+	sessions := h.sessionsFor(t, "hosted-user-1")
+	require.Len(t, sessions, 1)
+	require.NotNil(t, sessions[0].RevokedAt)
+	assert.Equal(t, "refresh_rejected", sessions[0].RevokedReason)
+	assert.Equal(t, http.StatusUnauthorized, h.authorized(http.MethodGet, "/api/v1/users/self", token).Code,
+		"a refused refresh must keep the session closed")
+}
+
+func TestHostedSessionRefreshOutageDeniesWithoutRevoking(t *testing.T) {
+	h, clock, token := newExpiringAccessTokenSession(t)
+
+	sessions := h.sessionsFor(t, "hosted-user-1")
+	require.Len(t, sessions, 1)
+	leaseBefore := sessions[0].LeaseUntil
+	checkedBefore := sessions[0].LeaseCheckedAt
+
+	h.provider.setTokenEndpointDown(true)
+	clock.Advance(61 * time.Second)
+
+	assert.Equal(t, http.StatusUnauthorized, h.authorized(http.MethodGet, "/api/v1/users/self", token).Code)
+	assert.Equal(t, http.StatusUnauthorized, h.authorized(http.MethodGet, "/api/v1/users/self", token).Code,
+		"an unavailable refresh must keep denying access")
+	sessions = h.sessionsFor(t, "hosted-user-1")
+	require.Len(t, sessions, 1)
+	assert.Nil(t, sessions[0].RevokedAt, "a provider outage is not a definitive refusal")
+	assert.Equal(t, leaseBefore, sessions[0].LeaseUntil, "an unavailable refresh must not extend the lease")
+	assert.Equal(t, checkedBefore, sessions[0].LeaseCheckedAt, "an unavailable refresh must not record a check")
+
+	// When the provider answers again, the same local session recovers.
+	h.provider.setTokenEndpointDown(false)
+	assert.Equal(t, http.StatusOK, h.authorized(http.MethodGet, "/api/v1/users/self", token).Code)
+}
+
+func TestHostedSessionRefreshKeepsIDTokenForLogout(t *testing.T) {
+	h, clock, token := newExpiringAccessTokenSession(t)
+
+	sessions := h.sessionsFor(t, "hosted-user-1")
+	require.Len(t, sessions, 1)
+	initialIDToken := sessions[0].IDToken
+	require.NotEmpty(t, initialIDToken)
+
+	h.provider.setRefreshOmitsIDToken(true)
+	clock.Advance(61 * time.Second)
+	require.Equal(t, http.StatusOK, h.authorized(http.MethodGet, "/api/v1/users/self", token).Code)
+
+	updated := h.sessionsFor(t, "hosted-user-1")
+	require.Len(t, updated, 1)
+	assert.Equal(t, initialIDToken, updated[0].IDToken,
+		"a refresh without an id_token must keep the logout hint")
+
+	response := h.logout(token)
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	var body struct {
+		EndSessionURL string `json:"endSessionUrl"`
+	}
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &body))
+	assert.Contains(t, body.EndSessionURL, "id_token_hint=")
 }
 
 func TestHostedGlobalRevokeAndBlockAreDistinct(t *testing.T) {
