@@ -93,6 +93,45 @@ test("sign-out in either client ends browser A and leaves browser B active", asy
   await browserB.close();
 });
 
+test("hosted users open the configured cabinet account screens", async ({ browser }) => {
+  const context = await newContext(browser);
+  await loginCore(context);
+
+  const status = (await (await context.request.get(`${base}/api/v1/status`)).json()) as {
+    cloud?: boolean;
+    cabinet?: { homeUrl: string; passwordUrl: string };
+  };
+  expect(status.cloud).toBe(true);
+  expect(status.cabinet?.homeUrl, "the core must publish the deployed cabinet home").toBe(`${clientURL}/account`);
+  expect(status.cabinet?.passwordUrl, "the core must publish the deployed password screen").toBe(
+    `${clientURL}/account/password`
+  );
+
+  // The sidebar leaves the inventory for the cabinet instead of greeting the
+  // hosted user with a name whose settings the core cannot change.
+  const home = await context.newPage();
+  await home.goto(`${base}/home`);
+  const homeLink = home.getByTestId("cabinet-home-link");
+  await expect(homeLink).toBeVisible();
+  await expect(homeLink).toHaveText(user);
+  await expect(homeLink).toHaveAttribute("href", status.cabinet!.homeUrl);
+  await Promise.all([home.waitForURL(status.cabinet!.homeUrl), homeLink.click()]);
+  await expect(home.getByTestId("cabinet-account")).toBeVisible();
+
+  // The profile keeps no local password form for a hosted identity and sends
+  // the user to the cabinet's stable password route.
+  const profile = await context.newPage();
+  await profile.goto(`${base}/profile`);
+  const passwordLink = profile.getByTestId("cabinet-password-link");
+  await expect(passwordLink).toBeVisible();
+  await expect(passwordLink).toHaveAttribute("href", status.cabinet!.passwordUrl);
+  await expect(profile.locator("#current-password")).toHaveCount(0);
+  await Promise.all([profile.waitForURL(status.cabinet!.passwordUrl), passwordLink.click()]);
+  await expect(profile.getByTestId("cabinet-password")).toBeVisible();
+
+  await context.close();
+});
+
 test("global revocation ends old sessions within the bound without back-channel delivery", async ({ browser }) => {
   const browserA = await newContext(browser);
   const browserB = await newContext(browser);

@@ -91,6 +91,24 @@ email uniqueness rule prevents creation, reject it as a conflict without
 reassigning either profile. A profile or sign-in does not convey a
 membership, collection, subscription, or operator permission.
 
+## Account screens
+
+Personal account settings stay with the cabinet, which owns credentials and
+identity sessions. ThingAtlas does not keep a local password for a hosted
+profile, so the hosted interface does not show the local password form.
+
+The cabinet exposes a stable password screen at `GET /account/password` and a
+cabinet home. A hosted ThingAtlas deployment must configure both as absolute
+HTTPS addresses (`cloud.cabinet_home_url` and `cloud.cabinet_password_url`),
+with the password address pointing at that route; the core publishes them in
+its public status and follows them rather than hardcoding cabinet addresses. A
+signed-in hosted user reaches the cabinet home from the sidebar account label,
+which shows the current email, and the profile's password action sends the
+user to the configured password screen. The cabinet provides sign-in and
+returns the user to the same password screen when a session is missing.
+Self-hosted installations configure neither address: they keep the name
+greeting and the local password form.
+
 ## Operator boundary
 
 Operator sign-in uses a separate issuer (an operator realm) and requires MFA.

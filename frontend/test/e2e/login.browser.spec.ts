@@ -1,12 +1,33 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
-test("valid login", async ({ page }) => {
+async function loginAsDemo(page: Page) {
   await page.goto("/home");
   await expect(page).toHaveURL("/");
   await page.fill("input[type='text']", "demo@example.com");
   await page.fill("input[type='password']", "demodemo");
   await page.click("button[type='submit']");
   await expect(page).toHaveURL("/home");
+}
+
+test("valid login", async ({ page }) => {
+  await loginAsDemo(page);
+});
+
+test("self-hosted profile keeps the name greeting and local password form", async ({ page }) => {
+  await loginAsDemo(page);
+
+  // Self-host has no cabinet, so the sidebar keeps the greeting with the
+  // local profile name and never links to an account screen.
+  await expect(page.getByText("Welcome, Demo")).toBeVisible();
+  await expect(page.getByTestId("cabinet-home-link")).toHaveCount(0);
+
+  await page.goto("/profile");
+  await expect(page.getByTestId("cabinet-password-link")).toHaveCount(0);
+
+  // A local password change stays available through the existing form.
+  await page.getByTestId("local-password-change").click();
+  await expect(page.locator("#current-password")).toBeVisible();
+  await expect(page.locator("#new-password")).toBeVisible();
 });
 
 test("invalid login", async ({ page }) => {
