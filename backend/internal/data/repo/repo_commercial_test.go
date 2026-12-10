@@ -12,7 +12,7 @@ import (
 func commercialSnapshotFixture(subject string, revision int64) CommercialSnapshot {
 	now := time.Now().UTC().Truncate(time.Second)
 	return CommercialSnapshot{
-		InstanceID:           "c303d421-421b-4c4a-964a-586ffb0ddb9a",
+		InstanceID:           testCloudInstanceForRepo,
 		Issuer:               "https://identity.example.test",
 		Subject:              subject,
 		Version:              1,
@@ -75,7 +75,7 @@ func TestCommercialPurgeOtherInstances(t *testing.T) {
 	_, _, err := tRepos.Commercial.RecordCommercialSnapshot(ctx, oldInstance)
 	require.NoError(t, err)
 
-	removed, err := tRepos.Commercial.PurgeOtherInstances(ctx, "c303d421-421b-4c4a-964a-586ffb0ddb9a")
+	removed, err := tRepos.Commercial.PurgeOtherInstances(ctx, testCloudInstanceForRepo)
 	require.NoError(t, err)
 	require.Equal(t, 1, removed)
 
@@ -83,4 +83,7 @@ func TestCommercialPurgeOtherInstances(t *testing.T) {
 	require.Error(t, err)
 }
 
-const testCloudIssuerForRepo = "https://identity.example.test"
+const (
+	testCloudIssuerForRepo   = "https://identity.example.test"
+	testCloudInstanceForRepo = "c303d421-421b-4c4a-964a-586ffb0ddb9a"
+)

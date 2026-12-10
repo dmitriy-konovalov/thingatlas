@@ -45,7 +45,7 @@ func recordUsageSnapshot(t *testing.T, repos *AllRepos, owner UserOut, revision,
 	require.NotNil(t, owner.OidcSubject)
 	now := time.Now().UTC().Truncate(time.Second)
 	_, _, err := repos.Commercial.RecordCommercialSnapshot(context.Background(), CommercialSnapshot{
-		InstanceID:           "c303d421-421b-4c4a-964a-586ffb0ddb9a",
+		InstanceID:           testCloudInstanceForRepo,
 		Issuer:               testCloudIssuerForRepo,
 		Subject:              *owner.OidcSubject,
 		Version:              1,
@@ -343,7 +343,7 @@ func addUsageSnapshot(t *testing.T, repos *AllRepos, owner UserOut, revision, it
 	require.NotNil(t, owner.OidcSubject)
 	now := time.Now().UTC().Truncate(time.Second)
 	_, _, err := repos.Commercial.RecordCommercialSnapshot(context.Background(), CommercialSnapshot{
-		InstanceID:           "c303d421-421b-4c4a-964a-586ffb0ddb9a",
+		InstanceID:           testCloudInstanceForRepo,
 		Issuer:               testCloudIssuerForRepo,
 		Subject:              *owner.OidcSubject,
 		Version:              1,
@@ -427,7 +427,7 @@ func TestCommercialUsageSummaryFollowsOwnerCounters(t *testing.T) {
 	// limits.
 	closed := time.Now().UTC().Truncate(time.Second).Add(-2 * time.Hour)
 	_, _, err = tRepos.Commercial.RecordCommercialSnapshot(ctx, CommercialSnapshot{
-		InstanceID:           "c303d421-421b-4c4a-964a-586ffb0ddb9a",
+		InstanceID:           testCloudInstanceForRepo,
 		Issuer:               *owner.OidcIssuer,
 		Subject:              *owner.OidcSubject,
 		Version:              1,
@@ -465,7 +465,7 @@ func TestCommercialUsageSummaryShowsZeroActiveLimit(t *testing.T) {
 	require.NotNil(t, owner.OidcSubject)
 	now := time.Now().UTC().Truncate(time.Second)
 	_, _, err = tRepos.Commercial.RecordCommercialSnapshot(ctx, CommercialSnapshot{
-		InstanceID:           "c303d421-421b-4c4a-964a-586ffb0ddb9a",
+		InstanceID:           testCloudInstanceForRepo,
 		Issuer:               testCloudIssuerForRepo,
 		Subject:              *owner.OidcSubject,
 		Version:              1,
