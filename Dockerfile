@@ -81,6 +81,11 @@ RUN mkdir /app
 COPY --from=builder /go/bin/api /app
 RUN chmod +x /app/api
 
+# Keep the AGPLv3 modification and license notices in every distributed image.
+COPY LICENSE NOTICE /app/
+RUN grep -q "GNU AFFERO GENERAL PUBLIC LICENSE" /app/LICENSE && \
+    grep -q "modified version of HomeBox" /app/NOTICE
+
 # Labels and configuration for the final image. Pass VERSION and COMMIT as
 # build arguments to carry the same identity in a local build; the publish
 # workflow supplies them and overrides the labels with its own metadata.

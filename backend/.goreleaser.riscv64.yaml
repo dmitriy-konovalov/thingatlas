@@ -37,6 +37,11 @@ archives:
       {{- if eq .Arch "amd64" }}x86_64
       {{- else }}{{ .Arch }}{{ end }}
       {{- if .Arm }}v{{ .Arm }}{{ end }}
+    files:
+      - src: ../LICENSE
+        strip_parent: true
+      - src: ../NOTICE
+        strip_parent: true
 sboms:
   - artifacts: archive
 checksum:

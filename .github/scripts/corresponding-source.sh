@@ -84,6 +84,24 @@ manifest_value() {
   sed -n "s/.*\"${key}\": \"\\([^\"]*\\)\".*/\\1/p" "$manifest" | head -n 1
 }
 
+check_notices() {
+  local root="$1"
+  [ -s "$root/LICENSE" ] || fail "LICENSE is empty"
+  [ -s "$root/NOTICE" ] || fail "NOTICE is empty"
+  grep -q "GNU AFFERO GENERAL PUBLIC LICENSE" "$root/LICENSE" ||
+    fail "LICENSE does not contain the AGPLv3 text"
+  grep -q "Version 3" "$root/LICENSE" ||
+    fail "LICENSE does not name version 3"
+  grep -q "modified version of HomeBox" "$root/NOTICE" ||
+    fail "NOTICE does not identify the modified work"
+  grep -Eq "20[0-9]{2}-[0-9]{2}-[0-9]{2}" "$root/NOTICE" ||
+    fail "NOTICE does not carry a modification date"
+  grep -q "GNU Affero General Public License" "$root/NOTICE" ||
+    fail "NOTICE does not name the AGPLv3 license"
+  grep -q "section 7" "$root/NOTICE" ||
+    fail "NOTICE does not state the section 7 position"
+}
+
 verify_archive() {
   local archive="$1"
   local expected_commit="${2:-}"
@@ -117,6 +135,7 @@ verify_archive() {
   local required=(
     CORRESPONDING_SOURCE.md
     LICENSE
+    NOTICE
     Dockerfile
     Taskfile.yml
     backend/go.mod
@@ -135,6 +154,8 @@ verify_archive() {
   for path in "${required[@]}"; do
     [ -e "$root/$path" ] || fail "required build material is missing: $path"
   done
+
+  check_notices "$root"
 
   VERIFIED_VERSION="$manifest_version"
   VERIFIED_COMMIT="$manifest_commit"
@@ -217,6 +238,12 @@ including the hosted integration code.
 - Version: \`${VERSION}\`
 - Commit: \`${resolved}\`
 - License: GNU Affero General Public License v3.0 (see \`LICENSE\`)
+- Modification and license notices: \`NOTICE\`
+
+ThingAtlas is a modified version of HomeBox. \`NOTICE\` records the date of the
+modification, licenses the entire work as a whole under AGPLv3, and states the
+position on AGPLv3 section 7 additional terms. No additional section 7 terms
+currently apply.
 
 ## Build and installation
 

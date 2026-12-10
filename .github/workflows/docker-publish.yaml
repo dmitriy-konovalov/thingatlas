@@ -12,8 +12,11 @@ on:
       - 'backend/**'
       - 'frontend/**'
       - 'Dockerfile'
+      - 'LICENSE'
+      - 'NOTICE'
       - '.dockerignore'
       - '.github/scripts/verify-container-image.sh'
+      - '.github/scripts/verify-license-notices.sh'
       - '.github/workflows/docker-publish.yaml'
   workflow_dispatch:
 
@@ -376,6 +379,16 @@ jobs:
 
       - name: Pull the image by digest with read-only access
         run: docker pull "$IMAGE@$DIGEST"
+
+      - name: Check the license notices in the image
+        run: |
+          set -euo pipefail
+          script="$(mktemp)"
+          trap 'rm -f "$script"' EXIT
+          curl -fsSL --max-time 30 \
+            "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/.github/scripts/verify-license-notices.sh" \
+            -o "$script"
+          bash "$script" --image-only --image "$IMAGE@$DIGEST"
 
       - name: Check the source commit label
         run: |

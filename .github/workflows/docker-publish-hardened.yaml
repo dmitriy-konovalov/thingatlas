@@ -9,7 +9,10 @@ on:
       - 'backend/**'
       - 'frontend/**'
       - 'Dockerfile.hardened'
+      - 'LICENSE'
+      - 'NOTICE'
       - '.dockerignore'
+      - '.github/scripts/verify-license-notices.sh'
       - '.github/workflows/docker-publish-hardened.yaml'
     tags: [ 'v*.*.*' ]
   pull_request:
@@ -18,7 +21,10 @@ on:
       - 'backend/**'
       - 'frontend/**'
       - 'Dockerfile.hardened'
+      - 'LICENSE'
+      - 'NOTICE'
       - '.dockerignore'
+      - '.github/scripts/verify-license-notices.sh'
       - '.github/workflows/docker-publish-hardened.yaml'
 
 permissions:
@@ -58,6 +64,9 @@ jobs:
 
       - name: Checkout repository
         uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8
+
+      - name: Check AGPLv3 notices
+        run: ./.github/scripts/verify-license-notices.sh
 
       - name: Prepare
         run: |
@@ -241,6 +250,13 @@ jobs:
           subject-name: ${{ env.GHCR_REPO }}
           subject-digest: ${{ steps.push-ghcr.outputs.digest }}
           push-to-registry: true
+
+      - name: Check the AGPLv3 notices in the published image
+        run: |
+          set -euo pipefail
+          reference="${{ env.GHCR_REPO }}@${{ steps.push-ghcr.outputs.digest }}"
+          docker pull "$reference"
+          ./.github/scripts/verify-license-notices.sh --image-only --image "$reference"
 
       - name: Create manifest list and push Dockerhub
         id: push-dockerhub

@@ -1,0 +1,48 @@
+ThingAtlas
+
+ThingAtlas is a modified version of HomeBox. It is distributed under the GNU
+Affero General Public License version 3 (AGPLv3).
+
+Original work
+-------------
+HomeBox: https://github.com/sysadminsmedia/homebox
+
+The copyright in the original HomeBox work remains with its authors and
+contributors. The original license text and the HomeBox attribution are kept in
+this repository.
+
+Modification notice (AGPLv3 section 5(a))
+-----------------------------------------
+This work was modified to create ThingAtlas. The first ThingAtlas-specific
+commit is dated 2026-12-02 (commit
+d2fa312196cd9a4723f87c53bc3903ea6f775a14); later modifications continue in the
+Git history of this repository.
+
+License notice (AGPLv3 section 5(b))
+------------------------------------
+ThingAtlas is released under the GNU Affero General Public License version 3
+(AGPLv3). The complete license text is in the LICENSE file.
+
+No additional terms under AGPLv3 section 7 currently apply to ThingAtlas. If
+additional section 7 terms are adopted, they will be listed in this file.
+
+Whole-work licensing (AGPLv3 section 5(c))
+------------------------------------------
+The entire ThingAtlas work is licensed as a whole under AGPLv3 to anyone who
+comes into possession of a copy, regardless of how it is packaged. This
+includes the core server, the web client, and the hosted integration code in
+this repository.
+
+Boundary with separately deployed services
+------------------------------------------
+Landing pages, subscription portals, billing, operator tooling, and other
+external systems are separate deployments. The fact that they live outside this
+repository does not by itself determine whether they are separate works or how
+they are licensed.
+
+Third-party materials
+---------------------
+Third-party dependencies and bundled assets keep their own copyright and
+license notices. See the dependency lock files, the SBOMs published with the
+release artifacts, and notices kept next to bundled assets. Documentation
+theme notices are in docs/src/components/theme/NOTICE.md.
