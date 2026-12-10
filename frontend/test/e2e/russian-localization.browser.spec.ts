@@ -42,7 +42,9 @@ async function mockHostedApp(page: Page, options: { withCollection?: boolean; bu
   });
 }
 
-test.use({ locale: "ru-RU" });
+// The production build registers a PWA service worker. WebKit routes requests
+// from it past page.route, which lets mocked API calls reach the real backend.
+test.use({ locale: "ru-RU", serviceWorkers: "block" });
 
 test("localizes the default hosted sign-in without claiming registration is disabled", async ({ page }) => {
   await mockHostedApp(page);
