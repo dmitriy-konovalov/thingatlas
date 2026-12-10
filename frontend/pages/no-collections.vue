@@ -4,12 +4,14 @@
   import BaseCard from "@/components/Base/Card.vue";
   import { useDialog } from "@/components/ui/dialog-provider";
   import { DialogID } from "@/components/ui/dialog-provider/utils";
+  import { useAppStatus } from "~/composables/use-app-status";
 
   definePageMeta({
     middleware: ["auth"],
   });
 
   const { openDialog } = useDialog();
+  const { status, isCloud } = useAppStatus();
 </script>
 
 <template>
@@ -23,11 +25,11 @@
         </template>
 
         <div class="mx-4 mb-4 flex flex-col gap-4 text-sm text-muted-foreground">
-          <p class="text-center text-base text-foreground">
-            {{ $t("collection.no_collections.message") }}
+          <p v-if="status" class="text-center text-base text-foreground">
+            {{ $t(isCloud ? "collection.no_collections.hosted_empty" : "collection.no_collections.message") }}
           </p>
 
-          <div class="flex flex-col gap-2 sm:flex-row sm:justify-center">
+          <div v-if="status" class="flex flex-col gap-2 sm:flex-row sm:justify-center">
             <Button
               class="w-full sm:w-auto"
               @click="
@@ -41,6 +43,7 @@
               {{ $t("collection.no_collections.create") }}
             </Button>
             <Button
+              v-if="!isCloud"
               class="w-full sm:w-auto"
               variant="secondary"
               @click="

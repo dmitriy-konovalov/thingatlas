@@ -30,8 +30,8 @@
         <template #title>
           <BaseSectionHeader>
             <MdiDatabase class="mr-2" />
-            <span> {{ $t("tools.import_export") }} </span>
-            <template #description>
+            <span> {{ $t(isCloud ? "tools.hosted_exports.csv_title" : "tools.import_export") }} </span>
+            <template v-if="!isCloud" #description>
               {{ $t("tools.import_export_sub") }}
             </template>
           </BaseSectionHeader>
@@ -54,15 +54,21 @@
         <template #title>
           <BaseSectionHeader>
             <MdiPackageVariant class="mr-2" />
-            <span> {{ $t("tools.backups") }} </span>
-            <template #description> {{ $t("tools.backups_sub") }} </template>
+            <span> {{ $t(isCloud ? "tools.hosted_exports.archive_title" : "tools.backups") }} </span>
+            <template #description>
+              {{ $t(isCloud ? "tools.hosted_exports.archive_description" : "tools.backups_sub") }}
+            </template>
           </BaseSectionHeader>
         </template>
         <div class="divide-y border-t px-6 pb-3">
           <DetailAction @action="startBackup">
-            <template #title>{{ $t("tools.backups_set.create") }}</template>
-            {{ $t("tools.backups_set.create_sub") }}
-            <template #button> {{ $t("tools.backups_set.create_button") }} </template>
+            <template #title>
+              {{ $t(isCloud ? "tools.hosted_exports.create_archive" : "tools.backups_set.create") }}
+            </template>
+            <template v-if="!isCloud" #default>{{ $t("tools.backups_set.create_sub") }}</template>
+            <template #button>
+              {{ $t(isCloud ? "tools.hosted_exports.create_archive" : "tools.backups_set.create_button") }}
+            </template>
           </DetailAction>
           <div class="py-3">
             <table v-if="backups.length > 0" class="w-full text-sm">
@@ -84,14 +90,14 @@
                 <tr v-for="b in backups" :key="b.id" class="border-t">
                   <td class="py-2">{{ formatCreated(b.createdAt) }}</td>
                   <td class="py-2">
-                    <span>{{ b.status }}</span>
+                    <span>{{ $t(`tools.export_status.${b.status}`) }}</span>
                     <span v-if="b.status === 'running'"> ({{ b.progress }}%)</span>
                     <span
                       v-if="b.status === 'failed' && b.error"
                       class="block text-xs text-destructive"
-                      :title="b.error"
+                      :title="isCloud ? undefined : b.error"
                     >
-                      {{ $t("tools.backups_set.failed") }}
+                      {{ $t(isCloud ? "tools.hosted_exports.archive_failed" : "tools.backups_set.failed") }}
                     </span>
                   </td>
                   <td class="py-2">
@@ -209,7 +215,7 @@
     middleware: ["auth"],
   });
   useHead({
-    title: "HomeBox | " + t("collection.tabs.tools"),
+    title: () => t("collection.tabs.tools"),
   });
 
   const { openDialog } = useDialog();

@@ -43,7 +43,7 @@
           &bull; {{ child.name }}
         </div>
         <span v-if="entity.childItems.length > 3" class="text-xs text-muted-foreground">
-          +{{ entity.childItems.length - 3 }} {{ t("scanner_ar.more") }}
+          {{ moreItemsLabel(entity.childItems.length - 3) }}
         </span>
       </div>
     </div>
@@ -76,7 +76,7 @@
           &bull; {{ child.name }}
         </div>
         <span v-if="entity.childItems.length > 3" class="text-xs text-muted-foreground">
-          +{{ entity.childItems.length - 3 }} {{ t("scanner_ar.more") }}
+          {{ moreItemsLabel(entity.childItems.length - 3) }}
         </span>
       </div>
     </div>
@@ -94,7 +94,7 @@
         &bull; {{ child.name }}
       </div>
       <span v-if="entity.childItems.length > 3" class="text-xs text-muted-foreground">
-        +{{ entity.childItems.length - 3 }} {{ t("scanner_ar.more") }}
+        {{ moreItemsLabel(entity.childItems.length - 3) }}
       </span>
     </div>
   </div>
@@ -119,7 +119,12 @@
     error: boolean;
   }>();
 
-  const { t } = useI18n();
+  const { t, te } = useI18n();
+
+  function moreItemsLabel(count: number): string {
+    if (te("scanner_ar.more_count")) return t("scanner_ar.more_count", { count });
+    return `+${count} ${t("scanner_ar.more")}`;
+  }
 
   const formattedPrice = ref("");
   const formattedTotalPrice = ref("");

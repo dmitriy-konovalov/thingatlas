@@ -26,7 +26,7 @@
   const { t } = useI18n();
 
   useHead({
-    title: "HomeBox | " + t("index.title"),
+    title: () => t("index.title"),
     meta: [{ name: "referrer", content: "no-referrer" }],
   });
 
@@ -108,6 +108,12 @@
   const remember = ref(false);
 
   const isCloud = computed(() => status.value?.cloud === true);
+  const oidcButtonLabel = computed(() => {
+    const configuredLabel = status.value?.oidc?.buttonText;
+    // Existing servers send this English default even when no custom text was configured.
+    if (configuredLabel && configuredLabel !== "Sign in with OIDC") return configuredLabel;
+    return t(isCloud.value ? "index.hosted_login" : "index.oidc_login");
+  });
 
   const groupToken = computed<string>({
     get() {
@@ -279,10 +285,9 @@
         }"
       >
         <div class="z-10">
-          <h2 class="mt-1 flex text-4xl font-bold tracking-tight sm:text-5xl lg:text-6xl">
-            HomeB
-            <AppLogo class="-mb-4 w-12" />
-            x
+          <h2 class="mt-1 flex items-center gap-2 text-4xl font-bold tracking-tight sm:text-5xl lg:text-6xl">
+            <AppLogo aria-hidden="true" class="w-12" />
+            ThingAtlas
           </h2>
           <p
             class="ml-1 text-lg"
@@ -477,7 +482,7 @@
                     class="w-full"
                     @click="loginWithOIDC"
                   >
-                    {{ status.oidc.buttonText || "Sign in with OIDC" }}
+                    {{ oidcButtonLabel }}
                   </Button>
                 </CardFooter>
               </Card>
@@ -502,7 +507,7 @@
               </div>
               {{ registerForm ? $t("index.login") : $t("index.register") }}
             </Button>
-            <p v-else class="inline-flex items-center gap-2 text-sm italic">
+            <p v-else-if="status && !isCloud" class="inline-flex items-center gap-2 text-sm italic">
               <MdiLock class="inline-block size-4" />
               {{ $t("index.disabled_registration") }}
             </p>

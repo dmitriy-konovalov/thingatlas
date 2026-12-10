@@ -17,7 +17,7 @@
 
   const { t } = useI18n();
 
-  useHead({ title: `HomeBox | ${t("collection.tabs.settings")}` });
+  useHead({ title: () => t("collection.tabs.settings") });
 
   const api = useUserApi();
   const confirm = useConfirm();
@@ -219,7 +219,7 @@
       </div>
 
       <div v-else class="space-y-4 rounded-md border bg-card p-4">
-        <FormTextField v-model="name" :label="$t('global.name')" />
+        <FormTextField v-model="name" :label="$t('global.title')" />
 
         <div
           v-if="selectedCollection.commercialStatus || selectedCollection.closure"

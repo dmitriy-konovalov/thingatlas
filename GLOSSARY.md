@@ -23,6 +23,11 @@ The member responsible for a collection who can invite people and revoke their m
 **Collection isolation**:
 The rule that membership and access apply to one collection at a time. Permission in one collection does not give a user access to another collection's data or operations.
 
+In the Russian interface, use «коллекция» for the shared inventory and «доступ
+к коллекции» in access notices. Use «место хранения» for a location (for
+example, a room, cupboard, or shelf) and «предмет» for an item. A tag is
+«метка»; a printed label is «этикетка»; an asset ID is «инвентарный номер».
+
 ## Hosted identity
 
 **Hosted cabinet**:

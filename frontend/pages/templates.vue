@@ -17,7 +17,7 @@
   const { t } = useI18n();
 
   useHead({
-    title: computed(() => `HomeBox | ${t("pages.templates.title")}`),
+    title: () => t("pages.templates.title"),
   });
 
   const api = useUserApi();

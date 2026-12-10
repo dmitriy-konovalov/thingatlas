@@ -1,0 +1,51 @@
+{
+    "collection": {
+        "no_collections": {
+            "hosted_empty": "Create a collection if your subscription allows it, or ask a collection owner to invite you."
+        }
+    },
+    "components": {
+        "app": {
+            "import_dialog": {
+                "submit": "Import"
+            }
+        },
+        "collection": {
+            "preparation": {
+                "failed": "Could not confirm the collection. Check the invitation link or contact support."
+            }
+        }
+    },
+    "global": {
+        "title": "Name"
+    },
+    "index": {
+        "oidc_login": "Sign in with OIDC",
+        "hosted_login": "Sign in with your ThingAtlas account"
+    },
+    "profile": {
+        "delete_account_hosted_confirm": "Delete your ThingAtlas profile? This action cannot be undone.",
+        "delete_hosted_profile": "Delete ThingAtlas profile",
+        "toast": {
+            "hosted_profile_deleted": "Your ThingAtlas profile was deleted."
+        }
+    },
+    "scanner_ar": {
+        "more_count": "{count} more"
+    },
+    "tools": {
+        "hosted_exports": {
+            "csv_title": "CSV export",
+            "archive_title": "Collection archives",
+            "archive_description": "Create a ZIP archive of this collection with its attachments. You can download it here when it is ready.",
+            "create_archive": "Create archive",
+            "archive_failed": "Could not create the archive. Try again later."
+        },
+        "export_status": {
+            "pending": "Queued",
+            "running": "In progress",
+            "completed": "Ready to download",
+            "failed": "Failed"
+        }
+    }
+}

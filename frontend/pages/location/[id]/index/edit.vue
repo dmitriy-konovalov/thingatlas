@@ -401,7 +401,11 @@
         <BaseCard class="overflow-visible">
           <template #title> {{ $t("locations.update_location") }} </template>
           <div class="mb-6 grid gap-4 border-t px-5 pt-2 md:grid-cols-2">
-            <LocationSelector v-model="parent" label="Parent Location" :current-location="item" />
+            <LocationSelector
+              v-model="parent"
+              :label="$t('components.location.selector.parent_location')"
+              :current-location="item"
+            />
             <TagSelector v-model="item.tagIds" :tags="tags" />
             <div class="flex flex-col gap-1">
               <Label class="px-1">{{ $t("global.entity_type") }}</Label>
@@ -467,7 +471,7 @@
               :key="`field-${idx}`"
               class="grid grid-cols-2 gap-2 pt-4 md:grid-cols-4"
             >
-              <FormTextField v-model="field.name" :label="$t('global.name')" />
+              <FormTextField v-model="field.name" :label="$t('global.title')" />
               <div class="col-span-3 flex items-end">
                 <FormTextField v-model="field.textValue" :label="$t('global.value')" :max-length="500" />
                 <Tooltip>

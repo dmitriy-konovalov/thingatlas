@@ -29,7 +29,7 @@
         <Input ref="importRef" type="file" accept=".csv,.tsv" @change="setFile" />
 
         <DialogFooter>
-          <Button type="submit" :disabled="!importCsv"> {{ $t("global.submit") }} </Button>
+          <Button type="submit" :disabled="!importCsv"> {{ $t("components.app.import_dialog.submit") }} </Button>
         </DialogFooter>
       </form>
     </DialogContent>
