@@ -792,7 +792,7 @@
               class="grid grid-cols-2 gap-2 pt-4 md:grid-cols-4"
             >
               <!-- <FormSelect v-model:value="field.type" label="Field Type" :items="fieldTypes" value-key="value" /> -->
-              <FormTextField v-model="field.name" :label="$t('global.name')" />
+              <FormTextField v-model="field.name" :label="$t('global.title')" />
               <div class="col-span-3 flex items-end">
                 <FormTextField v-model="field.textValue" :label="$t('global.value')" :max-length="500" />
                 <Tooltip>

@@ -6,12 +6,15 @@
   import MdiAccount from "~icons/mdi/account";
   import MdiDelete from "~icons/mdi/delete";
   import MdiFill from "~icons/mdi/fill";
+  import MdiChartDonut from "~icons/mdi/chart-donut";
   import MdiKeyVariant from "~icons/mdi/key-variant";
   import MdiContentCopy from "~icons/mdi/content-copy";
+  import { Badge } from "@/components/ui/badge";
   import { Button } from "@/components/ui/button";
   import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
   import { useDialog } from "@/components/ui/dialog-provider";
   import LanguageSelector from "~/components/App/LanguageSelector.vue";
+  import CorrespondingSourceOffer from "~/components/App/CorrespondingSourceOffer.vue";
   import { DialogID } from "~/components/ui/dialog-provider/utils";
   import ThemePicker from "~/components/App/ThemePicker.vue";
   import ItemDuplicateSettings from "~/components/Item/DuplicateSettings.vue";
@@ -25,17 +28,23 @@
   import DateTime from "@/components/global/DateTime.vue";
   import PasswordScore from "~/components/global/PasswordScore.vue";
   import { PASSWORD_MIN_LENGTH, PASSWORD_RULES } from "~/lib/passwords";
-  import type { APIKeyOut } from "~~/lib/api/types/data-contracts";
+  import type { APIKeyOut, CommercialUsageCounter, CommercialUsageSummary } from "~~/lib/api/types/data-contracts";
   import { useAppStatus } from "~/composables/use-app-status";
 
   const { t } = useI18n();
   const { status, isCloud } = useAppStatus();
+  const productName = useProductName();
+
+  // Hosted profiles are created without a local password, so changing it
+  // through the core would always fail. The cabinet owns hosted credentials
+  // and exposes its password screen at a deployment-configured address.
+  const cabinetPasswordURL = computed(() => status.value?.cabinet?.passwordUrl ?? "");
 
   definePageMeta({
     middleware: ["auth"],
   });
   useHead({
-    title: "HomeBox | " + t("menu.profile"),
+    title: () => t("menu.profile"),
   });
 
   const api = useUserApi();
@@ -67,7 +76,11 @@
   });
 
   async function deleteProfile() {
-    const result = await confirm.open(t("profile.delete_account_confirm"));
+    const result = await confirm.open(
+      t(isCloud.value ? "profile.delete_account_hosted_confirm" : "profile.delete_account_confirm", {
+        product: productName.value,
+      })
+    );
 
     if (result.isCanceled) {
       return;
@@ -76,7 +89,11 @@
     const { response } = await api.user.delete();
 
     if (response?.status === 204) {
-      toast.success(t("profile.toast.account_deleted"));
+      toast.success(
+        t(isCloud.value ? "profile.toast.hosted_profile_deleted" : "profile.toast.account_deleted", {
+          product: productName.value,
+        })
+      );
       auth.logout(api);
       navigateTo("/");
       return;
@@ -119,7 +136,7 @@
   }
 
   async function logoutAllDevices() {
-    const result = await confirm.open(t("profile.logout_all_confirm"));
+    const result = await confirm.open(t("profile.logout_all_confirm", { product: productName.value }));
     if (result.isCanceled) {
       return;
     }
@@ -136,6 +153,93 @@
     auth.invalidateSession();
     navigateTo("/");
   }
+
+  // ---------------------------------------------------------------------------
+  // Commercial usage (hosted SaaS only)
+
+  const usage = ref<CommercialUsageSummary | null>(null);
+  const usageLoading = ref(false);
+  const usageFailed = ref(false);
+
+  async function loadUsage() {
+    if (!isCloud.value) {
+      usage.value = null;
+      usageFailed.value = false;
+      return;
+    }
+
+    usageLoading.value = true;
+    usageFailed.value = false;
+    const { data, error } = await api.user.commercialUsage();
+    usageLoading.value = false;
+
+    if (error || !data?.item) {
+      usage.value = null;
+      usageFailed.value = true;
+      return;
+    }
+    usage.value = data.item;
+  }
+
+  type UsageRow = {
+    id: string;
+    label: string;
+    used: string;
+    limit: string | null;
+    over: boolean;
+  };
+
+  function formatCount(value: number): string {
+    return new Intl.NumberFormat(getLocaleCode()).format(value);
+  }
+
+  function formatBytes(bytes: number): string {
+    const units = ["B", "KB", "MB", "GB", "TB"];
+    let value = bytes;
+    let unit = 0;
+    while (value >= 1024 && unit < units.length - 1) {
+      value /= 1024;
+      unit++;
+    }
+    const formatted = unit === 0 ? formatCount(value) : formatCount(Number(value.toFixed(1)));
+    return `${formatted} ${units[unit]}`;
+  }
+
+  function formatExactBytes(bytes: number): string {
+    return `${formatCount(bytes)} B`;
+  }
+
+  function usageRow(
+    id: string,
+    counter: CommercialUsageCounter,
+    format: (value: number) => string,
+    exactFormat: (value: number) => string = format
+  ): UsageRow {
+    const limit = counter.limit;
+    const over = limit != null && counter.used > limit;
+    // Rounding a readable unit can make an exceeded limit look equal (1,025 B
+    // and 1,024 B both show as "1 KB"), so over-limit bytes stay exact.
+    const formatValue = over ? exactFormat : format;
+    return {
+      id,
+      label: `profile.usage.${id}`,
+      used: formatValue(counter.used),
+      limit: limit == null ? null : formatValue(limit),
+      over,
+    };
+  }
+
+  const usageRows = computed<UsageRow[]>(() => {
+    const current = usage.value;
+    if (!current) {
+      return [];
+    }
+    return [
+      usageRow("collection_places", current.collectionPlaces, formatCount),
+      usageRow("items", current.items, formatCount),
+      usageRow("attachment_bytes", current.attachmentBytes, formatBytes, formatExactBytes),
+    ];
+  });
 
   // ---------------------------------------------------------------------------
   // API keys
@@ -164,7 +268,10 @@
     current => {
       if (current?.cloud) {
         apiKeys.value = [];
+        void loadUsage();
       } else if (current) {
+        usage.value = null;
+        usageFailed.value = false;
         void loadApiKeys();
       }
     },
@@ -384,7 +491,18 @@
 
         <div class="p-4">
           <div class="flex gap-2">
-            <Button variant="secondary" size="sm" @click="openDialog(DialogID.ChangePassword)">
+            <Button v-if="isCloud" as-child variant="secondary" size="sm">
+              <a data-testid="cabinet-password-link" :href="cabinetPasswordURL">
+                {{ $t("profile.change_password") }}
+              </a>
+            </Button>
+            <Button
+              v-else-if="!isCloud"
+              variant="secondary"
+              size="sm"
+              data-testid="local-password-change"
+              @click="openDialog(DialogID.ChangePassword)"
+            >
               {{ $t("profile.change_password") }}
             </Button>
             <Button variant="secondary" size="sm" @click="logoutAllDevices">
@@ -396,6 +514,62 @@
           </div>
         </div>
         <LanguageSelector />
+      </BaseCard>
+
+      <!-- Hosted builds publish their exact Corresponding Source here so every
+      signed-in user can reach it through ordinary navigation, even without a
+      collection or an active subscription. Self-host renders nothing. -->
+      <CorrespondingSourceOffer />
+
+      <BaseCard v-if="isCloud">
+        <template #title>
+          <BaseSectionHeader>
+            <MdiChartDonut class="-mt-1 mr-2" />
+            <span>{{ $t("profile.usage.title") }}</span>
+            <template #description>{{ $t("profile.usage.sub") }}</template>
+          </BaseSectionHeader>
+        </template>
+
+        <div class="px-4 pb-4">
+          <div v-if="usageLoading" class="flex items-center gap-2 p-2 text-sm text-muted-foreground">
+            <MdiLoading class="animate-spin" />
+            {{ $t("profile.usage.loading") }}
+          </div>
+
+          <div v-else-if="usageFailed" class="flex flex-wrap items-center gap-2 rounded-md border p-3 text-sm">
+            <p class="mr-auto">{{ $t("profile.usage.error") }}</p>
+            <Button variant="secondary" size="sm" @click="loadUsage">
+              {{ $t("profile.usage.retry") }}
+            </Button>
+          </div>
+
+          <template v-else-if="usage">
+            <p v-if="!usage.limitsActive" class="mb-3 text-sm text-muted-foreground">
+              {{ $t("profile.usage.no_limits") }}
+            </p>
+            <div class="mx-1 divide-y rounded-md border">
+              <div v-for="row in usageRows" :key="row.id" class="flex flex-wrap items-center gap-x-3 gap-y-1 p-3">
+                <div class="min-w-0">
+                  <p class="font-medium">{{ $t(row.label) }}</p>
+                  <p class="text-sm text-muted-foreground">
+                    <template v-if="row.limit !== null">
+                      {{
+                        $t("profile.usage.used_of_limit", {
+                          used: row.used,
+                          limit: row.limit,
+                        })
+                      }}
+                    </template>
+                    <template v-else>{{ row.used }}</template>
+                  </p>
+                </div>
+                <Badge v-if="row.over" variant="destructive" class="ml-auto">
+                  {{ $t("profile.usage.over_limit") }}
+                </Badge>
+              </div>
+            </div>
+          </template>
+        </div>
       </BaseCard>
 
       <BaseCard v-if="!isCloud">
@@ -451,7 +625,7 @@
       </BaseCard>
 
       <!-- TODO: Remove this notice once users are familiar with the collection-based settings. -->
-      <BaseCard>
+      <BaseCard v-if="!isCloud">
         <template #title>
           <BaseSectionHeader>
             <span> {{ $t("profile.moved_notice_title") }} </span>
@@ -462,7 +636,7 @@
         </template>
 
         <div class="space-y-2 px-4 pb-4 text-sm text-muted-foreground">
-          <p>
+          <p v-if="!isCloud">
             {{ $t("profile.moved_notice_body") }}
           </p>
           <div class="flex flex-wrap gap-2">
@@ -514,7 +688,9 @@
         <template #title>
           <BaseSectionHeader>
             <MdiDelete class="-mt-1 mr-2" />
-            <span> {{ $t("profile.delete_account") }} </span>
+            <span>
+              {{ $t(isCloud ? "profile.delete_hosted_profile" : "profile.delete_account", { product: productName }) }}
+            </span>
             <template #description>
               {{ $t(isCloud ? "profile.delete_account_hosted_sub" : "profile.delete_account_sub") }}
             </template>
@@ -522,7 +698,7 @@
         </template>
         <div class="border-t-2 p-4 px-6">
           <Button size="sm" variant="destructive" @click="deleteProfile">
-            {{ $t("profile.delete_account") }}
+            {{ $t(isCloud ? "profile.delete_hosted_profile" : "profile.delete_account", { product: productName }) }}
           </Button>
         </div>
       </BaseCard>

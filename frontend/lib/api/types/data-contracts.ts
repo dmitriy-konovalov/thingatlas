@@ -805,6 +805,18 @@ export interface BarcodeProduct {
   search_engine_name: string;
 }
 
+export interface CommercialUsageCounter {
+  limit?: number | null;
+  used: number;
+}
+
+export interface CommercialUsageSummary {
+  attachmentBytes: CommercialUsageCounter;
+  collectionPlaces: CommercialUsageCounter;
+  items: CommercialUsageCounter;
+  limitsActive: boolean;
+}
+
 export interface DuplicateOptions {
   copyAttachments: boolean;
   copyCustomFields: boolean;
@@ -1160,6 +1172,11 @@ export interface Group {
   currency: string;
   id: string;
   name: string;
+  /**
+   * Role is the acting user's role in this collection. It is set by list
+   * queries that know the user and omitted elsewhere.
+   */
+  role: string;
   updatedAt: Date | string;
 }
 
@@ -1432,6 +1449,12 @@ export interface UserRegistration {
 export interface APISummary {
   allowRegistration: boolean;
   build: Build;
+  /**
+   * Cabinet carries the hosted account screens so a signed-in user can open
+   * personal settings instead of the core's local profile forms. It is
+   * absent in self-hosted mode.
+   */
+  cabinet?: CabinetStatus;
   cloud?: boolean;
   correspondingSource?: CorrespondingSource;
   demo: boolean;
@@ -1453,6 +1476,11 @@ export interface Build {
   buildTime: string;
   commit: string;
   version: string;
+}
+
+export interface CabinetStatus {
+  homeUrl: string;
+  passwordUrl: string;
 }
 
 export interface ChangePassword {
@@ -1497,6 +1525,11 @@ export interface ForgotPasswordRequest {
 export interface GroupAcceptInvitationResponse {
   id: string;
   name: string;
+}
+
+export interface GroupClosureResponse {
+  closure?: GroupClosure;
+  collectionId: string;
 }
 
 export interface GroupDeletionConfirmation {

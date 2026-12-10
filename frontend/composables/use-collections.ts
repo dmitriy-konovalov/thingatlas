@@ -1,12 +1,14 @@
 import { ref, computed } from "vue";
 import { useUserApi } from "~/composables/use-api";
 import { useViewPreferences } from "~/composables/use-preferences";
+import { matchesRoutePrefix } from "~/lib/utils";
 import type { CollectionClosure, CommercialStatus } from "~/lib/api/types/non-generated";
 import { useRoute, navigateTo } from "#imports";
 
 export type CollectionSummary = {
   id: string;
   name: string;
+  role?: string;
   commercialStatus?: CommercialStatus;
   closure?: CollectionClosure;
 };
@@ -15,6 +17,11 @@ const collections = ref<CollectionSummary[]>([]);
 const selectedId = ref<string | null>(null);
 const refreshing = ref(false);
 const statusRefreshing = ref(false);
+
+// Account screens stay reachable without a collection. The hosted build offers
+// its Corresponding Source on the profile page, so that page must not redirect
+// to the empty-collection state.
+const collectionIndependentPaths = ["/no-collections", "/profile"];
 
 export const useCollections = () => {
   const load = async () => {
@@ -45,6 +52,7 @@ export const useCollections = () => {
         ? allGroups.map(g => ({
             id: g.id,
             name: g.name,
+            role: g.role,
             commercialStatus: g.commercialStatus,
             closure: g.closure,
           }))
@@ -60,7 +68,7 @@ export const useCollections = () => {
         const route = useRoute();
         if (collections.value.length === 0) {
           console.warn("[useCollections] No collections available for user");
-          if (import.meta.client && route.path !== "/no-collections" && route.path !== "/") {
+          if (import.meta.client && route.path !== "/" && !matchesRoutePrefix(route.path, collectionIndependentPaths)) {
             console.log("[useCollections] Navigating to /no-collections (no available collections)");
             void navigateTo("/no-collections");
           }

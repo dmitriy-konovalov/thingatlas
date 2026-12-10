@@ -99,6 +99,28 @@ same embedded version, commit, and build time. `org.opencontainers.image.source`
 `org.opencontainers.image.version`, and `org.opencontainers.image.revision` are
 also present on every image.
 
+## License notices in the image
+
+Every image carries the AGPLv3 notices at `/app/NOTICE` and the complete
+license text at `/app/LICENSE`. ThingAtlas is a modified version of HomeBox;
+see [NOTICE](../NOTICE) for the modification date, the whole-work license
+statement, and the section 7 position, and [licensing.md](licensing.md) for the
+compliance record.
+
+```bash
+docker create --name thingatlas-notices IMAGE@sha256:<digest>
+docker cp thingatlas-notices:/app/NOTICE -
+docker cp thingatlas-notices:/app/LICENSE -
+docker rm thingatlas-notices
+```
+
+The publish workflows pull the published image by digest and run
+`./.github/scripts/verify-license-notices.sh --image-only` against the default,
+rootless, and hardened variants. A run fails if either file is missing or its
+content no longer carries the required notice. The repository check
+`./.github/scripts/verify-license-notices.sh` verifies that every Dockerfile and
+GoReleaser configuration carries the notices before a build starts.
+
 ## Get the digest
 
 Resolve a tag without pulling the image:

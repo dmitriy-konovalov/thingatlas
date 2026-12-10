@@ -3,6 +3,16 @@
 </div>
 
 <h1 align="center" style="margin-top: -10px;"> HomeBox </h1>
+
+> **Modified work.** ThingAtlas is a modified version of
+> [HomeBox](https://github.com/sysadminsmedia/homebox). The first
+> ThingAtlas-specific commit is dated 2026-12-02. ThingAtlas, including its
+> hosted integration code, is released under the GNU Affero General Public
+> License v3.0 (AGPLv3) as a whole. See [NOTICE](NOTICE) for the modification
+> and license notices, [docs/licensing.md](docs/licensing.md) for the
+> compliance record, and [LICENSE](LICENSE) for the full license text. No
+> additional AGPLv3 section 7 terms currently apply.
+
 <p align="center" style="width: 100%;">
    <a href="https://homebox.software/en/">Docs</a>
    |

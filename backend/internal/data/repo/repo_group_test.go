@@ -14,6 +14,7 @@ func Test_Group_Create(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, "test", g.Name)
+	assert.Equal(t, "USD", g.Currency, "a self-hosted collection keeps the schema default")
 
 	// Get by ID
 	foundGroup, err := tRepos.Groups.GroupByID(context.Background(), g.ID)
@@ -35,6 +36,7 @@ func Test_Group_Create_WithUser(t *testing.T) {
 	g, err := tRepos.Groups.GroupCreate(context.Background(), "test_group_with_user", user.ID)
 	require.NoError(t, err)
 	assert.Equal(t, "test_group_with_user", g.Name)
+	assert.Equal(t, "USD", g.Currency, "a self-hosted collection keeps the schema default")
 
 	// Verify the user is a member of the group
 	members, err := tRepos.Users.GetUsersByGroupID(context.Background(), g.ID)

@@ -37,6 +37,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/maintenanceentry"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/notifier"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/passwordresettokens"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/restorerun"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/tag"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/templatefield"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/user"
@@ -90,6 +91,8 @@ type Client struct {
 	Notifier *NotifierClient
 	// PasswordResetTokens is the client for interacting with the PasswordResetTokens builders.
 	PasswordResetTokens *PasswordResetTokensClient
+	// RestoreRun is the client for interacting with the RestoreRun builders.
+	RestoreRun *RestoreRunClient
 	// Tag is the client for interacting with the Tag builders.
 	Tag *TagClient
 	// TemplateField is the client for interacting with the TemplateField builders.
@@ -130,6 +133,7 @@ func (c *Client) init() {
 	c.MaintenanceEntry = NewMaintenanceEntryClient(c.config)
 	c.Notifier = NewNotifierClient(c.config)
 	c.PasswordResetTokens = NewPasswordResetTokensClient(c.config)
+	c.RestoreRun = NewRestoreRunClient(c.config)
 	c.Tag = NewTagClient(c.config)
 	c.TemplateField = NewTemplateFieldClient(c.config)
 	c.User = NewUserClient(c.config)
@@ -247,6 +251,7 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		MaintenanceEntry:             NewMaintenanceEntryClient(cfg),
 		Notifier:                     NewNotifierClient(cfg),
 		PasswordResetTokens:          NewPasswordResetTokensClient(cfg),
+		RestoreRun:                   NewRestoreRunClient(cfg),
 		Tag:                          NewTagClient(cfg),
 		TemplateField:                NewTemplateFieldClient(cfg),
 		User:                         NewUserClient(cfg),
@@ -291,6 +296,7 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		MaintenanceEntry:             NewMaintenanceEntryClient(cfg),
 		Notifier:                     NewNotifierClient(cfg),
 		PasswordResetTokens:          NewPasswordResetTokensClient(cfg),
+		RestoreRun:                   NewRestoreRunClient(cfg),
 		Tag:                          NewTagClient(cfg),
 		TemplateField:                NewTemplateFieldClient(cfg),
 		User:                         NewUserClient(cfg),
@@ -329,7 +335,8 @@ func (c *Client) Use(hooks ...Hook) {
 		c.EntityTemplate, c.EntityType, c.Export, c.Group, c.GroupInvitationToken,
 		c.HostedInvitationBinding, c.HostedInvitationContinuation,
 		c.HostedLogoutReceipt, c.HostedSession, c.MaintenanceEntry, c.Notifier,
-		c.PasswordResetTokens, c.Tag, c.TemplateField, c.User, c.UserGroup,
+		c.PasswordResetTokens, c.RestoreRun, c.Tag, c.TemplateField, c.User,
+		c.UserGroup,
 	} {
 		n.Use(hooks...)
 	}
@@ -344,7 +351,8 @@ func (c *Client) Intercept(interceptors ...Interceptor) {
 		c.EntityTemplate, c.EntityType, c.Export, c.Group, c.GroupInvitationToken,
 		c.HostedInvitationBinding, c.HostedInvitationContinuation,
 		c.HostedLogoutReceipt, c.HostedSession, c.MaintenanceEntry, c.Notifier,
-		c.PasswordResetTokens, c.Tag, c.TemplateField, c.User, c.UserGroup,
+		c.PasswordResetTokens, c.RestoreRun, c.Tag, c.TemplateField, c.User,
+		c.UserGroup,
 	} {
 		n.Intercept(interceptors...)
 	}
@@ -395,6 +403,8 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.Notifier.mutate(ctx, m)
 	case *PasswordResetTokensMutation:
 		return c.PasswordResetTokens.mutate(ctx, m)
+	case *RestoreRunMutation:
+		return c.RestoreRun.mutate(ctx, m)
 	case *TagMutation:
 		return c.Tag.mutate(ctx, m)
 	case *TemplateFieldMutation:
@@ -3873,6 +3883,139 @@ func (c *PasswordResetTokensClient) mutate(ctx context.Context, m *PasswordReset
 	}
 }
 
+// RestoreRunClient is a client for the RestoreRun schema.
+type RestoreRunClient struct {
+	config
+}
+
+// NewRestoreRunClient returns a client for the RestoreRun from the given config.
+func NewRestoreRunClient(c config) *RestoreRunClient {
+	return &RestoreRunClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `restorerun.Hooks(f(g(h())))`.
+func (c *RestoreRunClient) Use(hooks ...Hook) {
+	c.hooks.RestoreRun = append(c.hooks.RestoreRun, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `restorerun.Intercept(f(g(h())))`.
+func (c *RestoreRunClient) Intercept(interceptors ...Interceptor) {
+	c.inters.RestoreRun = append(c.inters.RestoreRun, interceptors...)
+}
+
+// Create returns a builder for creating a RestoreRun entity.
+func (c *RestoreRunClient) Create() *RestoreRunCreate {
+	mutation := newRestoreRunMutation(c.config, OpCreate)
+	return &RestoreRunCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of RestoreRun entities.
+func (c *RestoreRunClient) CreateBulk(builders ...*RestoreRunCreate) *RestoreRunCreateBulk {
+	return &RestoreRunCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *RestoreRunClient) MapCreateBulk(slice any, setFunc func(*RestoreRunCreate, int)) *RestoreRunCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &RestoreRunCreateBulk{err: fmt.Errorf("calling to RestoreRunClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*RestoreRunCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &RestoreRunCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for RestoreRun.
+func (c *RestoreRunClient) Update() *RestoreRunUpdate {
+	mutation := newRestoreRunMutation(c.config, OpUpdate)
+	return &RestoreRunUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *RestoreRunClient) UpdateOne(_m *RestoreRun) *RestoreRunUpdateOne {
+	mutation := newRestoreRunMutation(c.config, OpUpdateOne, withRestoreRun(_m))
+	return &RestoreRunUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *RestoreRunClient) UpdateOneID(id uuid.UUID) *RestoreRunUpdateOne {
+	mutation := newRestoreRunMutation(c.config, OpUpdateOne, withRestoreRunID(id))
+	return &RestoreRunUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for RestoreRun.
+func (c *RestoreRunClient) Delete() *RestoreRunDelete {
+	mutation := newRestoreRunMutation(c.config, OpDelete)
+	return &RestoreRunDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *RestoreRunClient) DeleteOne(_m *RestoreRun) *RestoreRunDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *RestoreRunClient) DeleteOneID(id uuid.UUID) *RestoreRunDeleteOne {
+	builder := c.Delete().Where(restorerun.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &RestoreRunDeleteOne{builder}
+}
+
+// Query returns a query builder for RestoreRun.
+func (c *RestoreRunClient) Query() *RestoreRunQuery {
+	return &RestoreRunQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeRestoreRun},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a RestoreRun entity by its id.
+func (c *RestoreRunClient) Get(ctx context.Context, id uuid.UUID) (*RestoreRun, error) {
+	return c.Query().Where(restorerun.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *RestoreRunClient) GetX(ctx context.Context, id uuid.UUID) *RestoreRun {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *RestoreRunClient) Hooks() []Hook {
+	return c.hooks.RestoreRun
+}
+
+// Interceptors returns the client interceptors.
+func (c *RestoreRunClient) Interceptors() []Interceptor {
+	return c.inters.RestoreRun
+}
+
+func (c *RestoreRunClient) mutate(ctx context.Context, m *RestoreRunMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&RestoreRunCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&RestoreRunUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&RestoreRunUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&RestoreRunDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown RestoreRun mutation op: %q", m.Op())
+	}
+}
+
 // TagClient is a client for the Tag schema.
 type TagClient struct {
 	config
@@ -4587,15 +4730,15 @@ type (
 		CommercialSnapshot, Entity, EntityField, EntityTemplate, EntityType, Export,
 		Group, GroupInvitationToken, HostedInvitationBinding,
 		HostedInvitationContinuation, HostedLogoutReceipt, HostedSession,
-		MaintenanceEntry, Notifier, PasswordResetTokens, Tag, TemplateField, User,
-		UserGroup []ent.Hook
+		MaintenanceEntry, Notifier, PasswordResetTokens, RestoreRun, Tag,
+		TemplateField, User, UserGroup []ent.Hook
 	}
 	inters struct {
 		APIKey, AccountDeletion, Attachment, AuthRoles, AuthTokens, CollectionDeletion,
 		CommercialSnapshot, Entity, EntityField, EntityTemplate, EntityType, Export,
 		Group, GroupInvitationToken, HostedInvitationBinding,
 		HostedInvitationContinuation, HostedLogoutReceipt, HostedSession,
-		MaintenanceEntry, Notifier, PasswordResetTokens, Tag, TemplateField, User,
-		UserGroup []ent.Interceptor
+		MaintenanceEntry, Notifier, PasswordResetTokens, RestoreRun, Tag,
+		TemplateField, User, UserGroup []ent.Interceptor
 	}
 )

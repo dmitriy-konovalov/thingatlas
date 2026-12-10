@@ -803,6 +803,34 @@ var (
 			},
 		},
 	}
+	// RestoreRunsColumns holds the columns for the "restore_runs" table.
+	RestoreRunsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeUUID},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "backup_id", Type: field.TypeString, Size: 255},
+		{Name: "consistent_point", Type: field.TypeTime},
+		{Name: "started_at", Type: field.TypeTime},
+		{Name: "prepared_at", Type: field.TypeTime, Nullable: true},
+		{Name: "reconciled_at", Type: field.TypeTime, Nullable: true},
+		{Name: "attachment_checks", Type: field.TypeJSON, Nullable: true},
+		{Name: "accounting", Type: field.TypeJSON, Nullable: true},
+		{Name: "blocking_reasons", Type: field.TypeJSON, Nullable: true},
+		{Name: "queue_failed", Type: field.TypeInt, Default: 0},
+	}
+	// RestoreRunsTable holds the schema information for the "restore_runs" table.
+	RestoreRunsTable = &schema.Table{
+		Name:       "restore_runs",
+		Columns:    RestoreRunsColumns,
+		PrimaryKey: []*schema.Column{RestoreRunsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "restorerun_started_at",
+				Unique:  false,
+				Columns: []*schema.Column{RestoreRunsColumns[5]},
+			},
+		},
+	}
 	// TagsColumns holds the columns for the "tags" table.
 	TagsColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeUUID},
@@ -967,6 +995,7 @@ var (
 		MaintenanceEntriesTable,
 		NotifiersTable,
 		PasswordResetTokensTable,
+		RestoreRunsTable,
 		TagsTable,
 		TemplateFieldsTable,
 		UsersTable,

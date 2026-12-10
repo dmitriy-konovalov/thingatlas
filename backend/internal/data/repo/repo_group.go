@@ -117,6 +117,7 @@ func NewGroupRepository(db *ent.Client, attachments *AttachmentRepo) *GroupRepos
 			UpdatedAt:           g.UpdatedAt,
 			Currency:            strings.ToUpper(g.Currency),
 			Hosted:              g.Hosted,
+			ClosureRevision:     g.ClosureRevision,
 			ProvisioningIssuer:  g.ProvisioningIssuer,
 			ProvisioningSubject: g.ProvisioningSubject,
 			Closure:             closureFromGroup(g, time.Now()),
@@ -156,7 +157,14 @@ type (
 		Currency         string           `json:"currency,omitempty"`
 		CommercialStatus CommercialStatus `json:"commercialStatus,omitempty" enums:"unconfirmed,active,inactive"`
 		Hosted           bool             `json:"-"`
-		Closure          *GroupClosure    `json:"closure,omitempty"`
+		// ClosureRevision is the last recorded closure or cancellation
+		// revision, exposed internally so an owner action can continue the same
+		// stream when no closure row is present.
+		ClosureRevision int64 `json:"-"`
+		// Role is the acting user's role in this collection. It is set by list
+		// queries that know the user and omitted elsewhere.
+		Role    string        `json:"role,omitempty"`
+		Closure *GroupClosure `json:"closure,omitempty"`
 		// DeletionConfirmedAt is internal: a set value closes every path and
 		// means the collection is waiting for its final cleanup.
 		DeletionConfirmedAt *time.Time `json:"-"`
@@ -228,6 +236,9 @@ func (r *GroupRepository) GetAllGroups(ctx context.Context, userID uuid.UUID) ([
 	q := r.db.Group.Query()
 	if userID != uuid.Nil {
 		q.Where(group.HasUsersWith(user.ID(userID)))
+		q.WithUserGroups(func(q *ent.UserGroupQuery) {
+			q.Where(usergroup.UserID(userID))
+		})
 	}
 	entGroups, err := q.All(ctx)
 	if err != nil {
@@ -236,6 +247,9 @@ func (r *GroupRepository) GetAllGroups(ctx context.Context, userID uuid.UUID) ([
 	groups := make([]Group, 0, len(entGroups))
 	for _, entGroup := range entGroups {
 		mapped := r.groupMapper.Map(entGroup)
+		if userID != uuid.Nil && len(entGroup.Edges.UserGroups) > 0 {
+			mapped.Role = entGroup.Edges.UserGroups[0].Role.String()
+		}
 		if entGroup.Hosted {
 			mapped.CommercialStatus, err = r.commercialStatusForGroup(ctx, entGroup)
 			if err != nil {

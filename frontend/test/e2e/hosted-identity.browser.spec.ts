@@ -4,6 +4,7 @@ import {
   request as playwrightRequest,
   type APIRequestContext,
   type BrowserContext,
+  type Page,
 } from "@playwright/test";
 
 const base = process.env.E2E_BASE_URL ?? "https://localhost:9443";
@@ -90,6 +91,114 @@ test("sign-out in either client ends browser A and leaves browser B active", asy
 
   await browserA.close();
   await browserB.close();
+});
+
+test("hosted users open the configured cabinet account screens", async ({ browser }) => {
+  const context = await newContext(browser);
+  await loginCore(context);
+
+  const status = (await (await context.request.get(`${base}/api/v1/status`)).json()) as {
+    cloud?: boolean;
+    cabinet?: { homeUrl: string; passwordUrl: string };
+  };
+  expect(status.cloud).toBe(true);
+  expect(status.cabinet?.homeUrl, "the core must publish the deployed cabinet home").toBe(`${clientURL}/account`);
+  expect(status.cabinet?.passwordUrl, "the core must publish the deployed password screen").toBe(
+    `${clientURL}/account/password`
+  );
+
+  // The sidebar leaves the inventory for the cabinet instead of greeting the
+  // hosted user with a name whose settings the core cannot change.
+  const home = await context.newPage();
+  await home.goto(`${base}/home`);
+  const homeLink = home.getByTestId("cabinet-home-link");
+  await expect(homeLink).toBeVisible();
+  await expect(homeLink).toHaveText(user);
+  await expect(homeLink).toHaveAttribute("href", status.cabinet!.homeUrl);
+  await Promise.all([home.waitForURL(status.cabinet!.homeUrl), homeLink.click()]);
+  await expect(home.getByTestId("cabinet-account")).toBeVisible();
+
+  // The profile keeps no local password form for a hosted identity and sends
+  // the user to the cabinet's stable password route.
+  const profile = await context.newPage();
+  await profile.goto(`${base}/profile`);
+  const passwordLink = profile.getByTestId("cabinet-password-link");
+  await expect(passwordLink).toBeVisible();
+  await expect(passwordLink).toHaveAttribute("href", status.cabinet!.passwordUrl);
+  await expect(profile.locator("#current-password")).toHaveCount(0);
+  await Promise.all([profile.waitForURL(status.cabinet!.passwordUrl), passwordLink.click()]);
+  await expect(profile.getByTestId("cabinet-password")).toBeVisible();
+  await context.close();
+});
+
+test("an active provider session opens a deep link without a new sign-in", async ({ browser }) => {
+  const context = await newContext(browser);
+  await loginCore(context);
+
+  // Model a later opening: the provider browser session stays, but the core
+  // session is gone.
+  await context.clearCookies({ name: /^hb\.auth\./ });
+  expect(statusOf(await coreSelf(context)), "the core session must be gone before the opening").toBe(401);
+
+  const page = await context.newPage();
+  const silentRequest = page.waitForRequest(
+    request => request.url().includes("/api/v1/users/login/oidc?") && request.url().includes("silent=1"),
+    { timeout: 30_000 }
+  );
+
+  const deepLink = "/profile?tab=details";
+  await page.goto(`${base}${deepLink}`);
+  const requestURL = new URL((await silentRequest).url());
+  expect(requestURL.searchParams.get("silent")).toBe("1");
+  expect(requestURL.searchParams.get("redirect"), "the original internal route is preserved").toBe(deepLink);
+  await expect.poll(async () => statusOf(await coreSelf(context)), { timeout: 30_000 }).toBe(200);
+  await page.waitForURL(new RegExp(`^${escapeRegExp(base)}/(profile|no-collections)(\\?.*)?$`), { timeout: 60_000 });
+  await context.close();
+});
+
+test("without a provider session the login screen waits instead of looping", async ({ browser }) => {
+  const context = await newContext(browser);
+  const page = await context.newPage();
+  let silentAttempts = 0;
+  page.on("request", request => {
+    if (request.url().includes("/api/v1/users/login/oidc?")) {
+      silentAttempts += 1;
+    }
+  });
+
+  await page.goto(`${base}/profile`);
+  const manualSignIn = page.getByRole("button", { name: /sign in with your ThingAtlas account/i });
+  await expect(manualSignIn).toBeVisible({ timeout: 60_000 });
+  await expect.poll(() => silentAttempts, { timeout: 20_000 }).toBe(1);
+  await page.waitForTimeout(2_000);
+  expect(silentAttempts, "a failed silent attempt must not redirect again").toBe(1);
+  await expect(manualSignIn).toBeVisible();
+  expect(statusOf(await coreSelf(context)), "a failed silent attempt must not create a session").toBe(401);
+  await context.close();
+});
+
+test("an explicit sign-out leaves the login screen waiting", async ({ browser }) => {
+  const context = await newContext(browser);
+  await loginCore(context);
+
+  const page = await context.newPage();
+  let silentAttempts = 0;
+  page.on("request", request => {
+    if (request.url().includes("/api/v1/users/login/oidc?")) {
+      silentAttempts += 1;
+    }
+  });
+
+  await page.goto(`${base}/home`);
+  await page.getByTestId("logout-button").click();
+  await expect(page).toHaveURL(new RegExp(`^${escapeRegExp(base)}/?$`), { timeout: 60_000 });
+  const manualSignIn = page.getByRole("button", { name: /sign in with your ThingAtlas account/i });
+  await expect(manualSignIn).toBeVisible();
+  await page.waitForTimeout(2_000);
+  await expect(manualSignIn, "an explicit sign-out must not sign back in silently").toBeVisible();
+  expect(silentAttempts, "an explicit sign-out must not start a silent attempt").toBe(0);
+  expect(statusOf(await coreSelf(context)), "an explicit sign-out must not leave a core session").toBe(401);
+  await context.close();
 });
 
 test("global revocation ends old sessions within the bound without back-channel delivery", async ({ browser }) => {
@@ -222,7 +331,8 @@ test("a commercial pause is explained in an already open tab without a reload", 
 async function deliverSnapshot(
   status: "enabled" | "disabled",
   revision: number,
-  expiresInMs = 10 * 60_000
+  expiresInMs = 10 * 60_000,
+  collectionSlots = 5
 ): Promise<void> {
   const timestamp = (date: Date) => date.toISOString().replace(/\.\d{3}Z$/, "Z");
   const response = await admin.put(`${base}/api/service/v1/commercial-snapshots`, {
@@ -241,7 +351,7 @@ async function deliverSnapshot(
         status,
         features: [],
         requiredRestrictions: {},
-        collectionSlots: 5,
+        collectionSlots: collectionSlots,
         limits: { items: 5000, attachmentBytes: 3221225472 },
       },
       personalCapabilities: {
@@ -372,20 +482,10 @@ async function loginTestClient(context: BrowserContext): Promise<void> {
 async function logoutCore(context: BrowserContext): Promise<void> {
   const page = await context.newPage();
   await page.goto(`${base}/home`);
-  const result = await page.evaluate(async () => {
-    const response = await fetch("/api/v1/users/logout", {
-      method: "POST",
-      credentials: "include",
-    });
-    return {
-      status: response.status,
-      body: await response.json().catch(() => ({})),
-    };
-  });
-  expect(result.status).toBe(200);
-  expect(result.body.endSessionUrl, "hosted logout returns the RP-initiated logout address").toBeTruthy();
-  await page.goto(result.body.endSessionUrl);
-  await page.waitForLoadState("domcontentloaded");
+  // Use the app sign-out so it clears the local session and follows the
+  // RP-initiated logout address exactly as a person would.
+  await page.getByTestId("logout-button").click();
+  await expect(page).toHaveURL(new RegExp(`^${escapeRegExp(base)}/?$`), { timeout: 60_000 });
   await page.close();
 }
 
@@ -622,6 +722,91 @@ async function groupIDs(context: BrowserContext): Promise<string[]> {
 
 async function waitForMembership(context: BrowserContext, collection: string, present: boolean): Promise<void> {
   await expect.poll(async () => (await groupIDs(context)).includes(collection), { timeout: 30_000 }).toBe(present);
+}
+
+test("the owner closes, cancels and deletes a hosted collection from settings", async ({ browser }) => {
+  const context = await newContext(browser);
+  await loginCore(context);
+
+  const revision = Date.now();
+  await deliverSnapshot("enabled", revision, undefined, 10);
+  const collection = await createCollection(context, `Lifecycle household ${revision}`);
+
+  const page = await context.newPage();
+  await page.goto(`${base}/home`);
+  await page.evaluate(
+    ({ key, id }) => {
+      const prefs = JSON.parse(localStorage.getItem(key) ?? "{}") as Record<string, unknown>;
+      prefs.collectionId = id;
+      localStorage.setItem(key, JSON.stringify(prefs));
+    },
+    { key: "homebox/preferences/location", id: collection }
+  );
+  await page.goto(`${base}/collection/settings`);
+
+  const closeButton = page.getByRole("button", { name: "Close collection" });
+  await expect(closeButton).toBeVisible({ timeout: 20_000 });
+
+  await closeButton.click();
+  await confirmDialog(page);
+  await expect(
+    page.getByText(
+      "The collection is closing. Ordinary access is blocked, but you can still export data until the deadline."
+    )
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Cancel closure" })).toBeVisible();
+  await expect(
+    page
+      .getByRole("status")
+      .filter({ hasText: /closing/i })
+      .first()
+  ).toBeVisible();
+  await expect.poll(() => closureState(context, collection)).toBe("open");
+  expect(await collectionAccess(context, collection), "ordinary access stops after closing").toBe(403);
+
+  await page.getByRole("button", { name: "Cancel closure" }).click();
+  await confirmDialog(page);
+  await expect(closeButton).toBeVisible({ timeout: 15_000 });
+  await expect.poll(() => closureState(context, collection)).toBe("cancelled");
+  expect(await collectionAccess(context, collection), "cancellation restores ordinary access").toBe(200);
+
+  await closeButton.click();
+  await confirmDialog(page);
+  const deleteButton = page.getByRole("button", { name: "Delete now" });
+  await expect(deleteButton).toBeVisible();
+  await deleteButton.click();
+  await confirmDialog(page);
+  await expect.poll(() => exportStatus(context, collection), "early deletion stops exports immediately").toBe(403);
+  expect(await closureState(context, collection), "the final ban remains until cleanup").toBe("open");
+
+  await context.close();
+});
+
+async function confirmDialog(page: Page): Promise<void> {
+  const dialog = page.getByRole("alertdialog");
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "Confirm" }).click();
+}
+
+async function closureState(context: BrowserContext, collection: string): Promise<string | null> {
+  const response = await context.request.get(`${base}/api/v1/groups/all`);
+  expect(response.ok(), await response.text()).toBeTruthy();
+  const groups = (await response.json()) as Array<{ id: string; closure?: { state: string } }>;
+  return groups.find(group => group.id === collection)?.closure?.state ?? null;
+}
+
+async function collectionAccess(context: BrowserContext, collection: string): Promise<number> {
+  const response = await context.request.get(`${base}/api/v1/entities`, {
+    headers: { "X-Tenant": collection },
+  });
+  return response.status();
+}
+
+async function exportStatus(context: BrowserContext, collection: string): Promise<number> {
+  const response = await context.request.post(`${base}/api/v1/group/exports`, {
+    headers: { "X-Tenant": collection },
+  });
+  return response.status();
 }
 
 function escapeRegExp(value: string): string {

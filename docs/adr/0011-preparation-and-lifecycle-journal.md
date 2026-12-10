@@ -31,7 +31,7 @@ and an explicit preparation cancellation are durable in the same independent
 PostgreSQL journal as membership revocations.
 The journal's version 2 adds a lifecycle stream with its own position sequence;
 a collection is served only when both its revocation and lifecycle positions
-have been applied. Closure events store the operator-confirmed notification and
+have been applied. Closure events store the confirmed notification and
 the computed deadline, so a restore from an older working copy reapplies the
 closure or cancellation with the original 30-calendar-day window and never
 shifts it. Invitation events store invitation, recipient, membership

@@ -133,6 +133,8 @@ func main() {
 	mux.HandleFunc("/", a.handlePage)
 	mux.HandleFunc("/login", a.handleLogin)
 	mux.HandleFunc("/register", a.handleRegister)
+	mux.HandleFunc("/account", a.handleAccount)
+	mux.HandleFunc("/account/password", a.handlePassword)
 	mux.HandleFunc("/callback", a.handleCallback)
 	mux.HandleFunc("/logout", a.handleLogout)
 	mux.HandleFunc("/backchannel-logout", a.handleBackchannel)
@@ -498,6 +500,31 @@ func (a *app) handlePage(w http.ResponseWriter, r *http.Request) {
 <p>Subject: <code id="subject">%s</code> · sid: <code id="sid">%s</code></p>
 <p><a id="logout" href="/logout">Log out</a> · <a id="refresh" href="/refresh">Refresh</a> · <a id="me" href="/api/me">Protected API</a></p>
 </body></html>`, html.EscapeString(email), html.EscapeString(sub), html.EscapeString(sid))
+}
+
+// handleAccount models the cabinet's account home. The core links the sidebar
+// email here so a hosted user leaves the inventory for personal settings.
+func (a *app) handleAccount(w http.ResponseWriter, r *http.Request) {
+	a.renderCabinetPage(w, r, "cabinet-account", "Cabinet account")
+}
+
+// handlePassword models the cabinet's stable password screen. ThingAtlas links
+// to it from the hosted profile; the cabinet owns the actual credential flow.
+func (a *app) handlePassword(w http.ResponseWriter, r *http.Request) {
+	a.renderCabinetPage(w, r, "cabinet-password", "Change password")
+}
+
+func (a *app) renderCabinetPage(w http.ResponseWriter, r *http.Request, testID, title string) {
+	email := "signed-out"
+	if session := a.currentSession(r); session != nil {
+		email = session.Email
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	_, _ = fmt.Fprintf(w, `<!doctype html><html><head><meta charset="utf-8"><title>%s</title></head>
+<body><h1 data-testid="%s">%s</h1>
+<p data-testid="%s-email">%s</p></body></html>`,
+		html.EscapeString(title), html.EscapeString(testID), html.EscapeString(title),
+		html.EscapeString(testID), html.EscapeString(email))
 }
 
 func (a *app) handleState(w http.ResponseWriter, _ *http.Request) {

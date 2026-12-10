@@ -42,6 +42,11 @@ archives:
     format_overrides:
     - goos: windows
       formats: [ 'zip' ]
+    files:
+      - src: ../LICENSE
+        strip_parent: true
+      - src: ../NOTICE
+        strip_parent: true
 sboms:
   - artifacts: archive
 checksum:

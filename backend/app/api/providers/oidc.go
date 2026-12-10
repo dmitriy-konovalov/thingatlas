@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -46,7 +47,70 @@ const (
 	// transaction started for it. It holds an invitation ID, not the raw
 	// invitation credential, and is never placed in the OAuth state.
 	oidcInvitationCookie = "oidc_invitation"
+	// oidcReturnToCookie keeps the internal page that started this OIDC
+	// transaction. It is validated again on return so a browser parameter
+	// cannot turn the callback into an open redirect.
+	oidcReturnToCookie = "oidc_return_to"
+	// oidcSilentCookie marks a non-interactive attempt so a callback failure
+	// returns to the app login screen instead of a generic error page.
+	oidcSilentCookie = "oidc_silent"
+	// oidcReturnToLimit bounds the stored return path.
+	oidcReturnToLimit = 2048
 )
+
+// OIDCFlowOptions carries the per-transaction behavior for an OIDC flow.
+type OIDCFlowOptions struct {
+	// InvitationID binds the transaction to one addressed invitation.
+	InvitationID uuid.UUID
+	// Silent asks the provider not to prompt, so an existing provider browser
+	// session can complete the transaction without interaction.
+	Silent bool
+	// ReturnTo is the same-origin path to open after a successful sign-in.
+	ReturnTo string
+}
+
+// SafeReturnPath accepts only a same-origin path as a post-authentication
+// redirect target. Absolute and protocol-relative addresses, backslashes and
+// control characters are rejected so the callback cannot send the browser to
+// another origin.
+func SafeReturnPath(raw string) (string, bool) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || len(raw) > oidcReturnToLimit {
+		return "", false
+	}
+	if !strings.HasPrefix(raw, "/") || strings.HasPrefix(raw, "//") {
+		return "", false
+	}
+	if strings.ContainsAny(raw, "\\\r\n\t") {
+		return "", false
+	}
+	parsed, err := url.Parse(raw)
+	if err != nil || parsed.Scheme != "" || parsed.Host != "" || parsed.User != nil {
+		return "", false
+	}
+	if !strings.HasPrefix(parsed.Path, "/") {
+		return "", false
+	}
+	target := parsed.EscapedPath()
+	if parsed.RawQuery != "" {
+		target += "?" + parsed.RawQuery
+	}
+	if parsed.Fragment != "" {
+		target += "#" + parsed.EscapedFragment()
+	}
+	return target, true
+}
+
+// CookieDomain returns the Domain attribute for an auth cookie. Browsers
+// reject the attribute for a bare host such as localhost or an IP literal,
+// so those cookies must stay host-only.
+func CookieDomain(host string) string {
+	host = noPort(host)
+	if host == "localhost" || net.ParseIP(host) != nil || !strings.Contains(host, ".") {
+		return ""
+	}
+	return host
+}
 
 type OIDCClaims struct {
 	Email         string
@@ -539,13 +603,21 @@ func (p *OIDCProvider) hasAllowedGroup(userGroups, allowedGroups []string) bool 
 	})
 }
 
-func (p *OIDCProvider) GetAuthURL(baseURL, state, nonce, pkceVerifier string) string {
+func (p *OIDCProvider) GetAuthURL(baseURL, state, nonce, pkceVerifier string, silent bool) string {
 	oauth2Config := p.getOAuth2Config(baseURL)
 	pkceChallenge := generatePKCEChallenge(pkceVerifier)
-	return oauth2Config.AuthCodeURL(state,
+	params := []oauth2.AuthCodeOption{
 		oidc.Nonce(nonce),
 		oauth2.SetAuthURLParam("code_challenge", pkceChallenge),
-		oauth2.SetAuthURLParam("code_challenge_method", "S256"))
+		oauth2.SetAuthURLParam("code_challenge_method", "S256"),
+	}
+	if silent {
+		// prompt=none lets an existing provider browser session finish the
+		// transaction without a form. A provider that needs interaction
+		// returns an error to the callback instead of prompting.
+		params = append(params, oauth2.SetAuthURLParam("prompt", "none"))
+	}
+	return oauth2Config.AuthCodeURL(state, params...)
 }
 
 func (p *OIDCProvider) getOAuth2Config(baseURL string) oauth2.Config {
@@ -566,7 +638,7 @@ func (p *OIDCProvider) getOAuth2Config(baseURL string) oauth2.Config {
 }
 
 // initiateOIDCFlow handles the initial OIDC authentication request by redirecting to the provider
-func (p *OIDCProvider) initiateOIDCFlow(w http.ResponseWriter, r *http.Request, invitationID uuid.UUID) (services.UserAuthTokenDetail, error) {
+func (p *OIDCProvider) initiateOIDCFlow(w http.ResponseWriter, r *http.Request, options OIDCFlowOptions) (services.UserAuthTokenDetail, error) {
 	// Generate state parameter for CSRF protection
 	state, err := generateSecureToken()
 	if err != nil {
@@ -595,62 +667,40 @@ func (p *OIDCProvider) initiateOIDCFlow(w http.ResponseWriter, r *http.Request, 
 	if domain == "" {
 		domain = noPort(r.Host)
 	}
+	domain = CookieDomain(domain)
 
-	// Store state in session cookie for validation
-	http.SetCookie(w, &http.Cookie{
-		Name:     "oidc_state",
-		Value:    state,
-		Expires:  time.Now().Add(p.config.StateExpiry),
-		Domain:   domain,
-		Secure:   p.isSecure(r),
-		HttpOnly: true,
-		Path:     "/",
-		SameSite: http.SameSiteLaxMode,
-	})
+	expires := time.Now().Add(p.config.StateExpiry)
+	secure := p.isSecure(r)
 
-	// Store nonce in session cookie for validation
-	http.SetCookie(w, &http.Cookie{
-		Name:     "oidc_nonce",
-		Value:    nonce,
-		Expires:  time.Now().Add(p.config.StateExpiry),
-		Domain:   domain,
-		Secure:   p.isSecure(r),
-		HttpOnly: true,
-		Path:     "/",
-		SameSite: http.SameSiteLaxMode,
-	})
-
-	// Store PKCE verifier in session cookie for token exchange
-	http.SetCookie(w, &http.Cookie{
-		Name:     "oidc_pkce_verifier",
-		Value:    pkceVerifier,
-		Expires:  time.Now().Add(p.config.StateExpiry),
-		Domain:   domain,
-		Secure:   p.isSecure(r),
-		HttpOnly: true,
-		Path:     "/",
-		SameSite: http.SameSiteLaxMode,
-	})
+	// Store state, nonce and PKCE verifier in session cookies for validation.
+	setOIDCCookie(w, "oidc_state", state, expires, domain, secure)
+	setOIDCCookie(w, "oidc_nonce", nonce, expires, domain, secure)
+	setOIDCCookie(w, "oidc_pkce_verifier", pkceVerifier, expires, domain, secure)
 
 	// Bind an addressed invitation to this OIDC transaction without putting
 	// the invitation credential or its handle into OAuth state.
-	if invitationID != uuid.Nil {
-		http.SetCookie(w, &http.Cookie{
-			Name:     oidcInvitationCookie,
-			Value:    invitationID.String(),
-			Expires:  time.Now().Add(p.config.StateExpiry),
-			Domain:   domain,
-			Secure:   p.isSecure(r),
-			HttpOnly: true,
-			Path:     "/",
-			SameSite: http.SameSiteLaxMode,
-		})
+	if options.InvitationID != uuid.Nil {
+		setOIDCCookie(w, oidcInvitationCookie, options.InvitationID.String(), expires, domain, secure)
 	} else {
-		clearOIDCInvitationCookie(w, domain, p.isSecure(r))
+		clearOIDCCookie(w, oidcInvitationCookie, domain, secure)
+	}
+
+	// Keep the internal return target and the silence flag with the
+	// transaction, not in OAuth state. The callback validates the target
+	// again before redirecting.
+	if returnTo, ok := SafeReturnPath(options.ReturnTo); ok {
+		setOIDCCookie(w, oidcReturnToCookie, returnTo, expires, domain, secure)
+	} else {
+		clearOIDCCookie(w, oidcReturnToCookie, domain, secure)
+	}
+	if options.Silent {
+		setOIDCCookie(w, oidcSilentCookie, "1", expires, domain, secure)
+	} else {
+		clearOIDCCookie(w, oidcSilentCookie, domain, secure)
 	}
 
 	// Generate auth URL and redirect
-	authURL := p.GetAuthURL(baseURL, state, nonce, pkceVerifier)
+	authURL := p.GetAuthURL(baseURL, state, nonce, pkceVerifier, options.Silent)
 	http.Redirect(w, r, authURL, http.StatusFound)
 
 	// Return empty token since this is a redirect response
@@ -666,6 +716,7 @@ func (p *OIDCProvider) handleCallback(w http.ResponseWriter, r *http.Request) (s
 	if domain == "" {
 		domain = noPort(r.Host)
 	}
+	domain = CookieDomain(domain)
 	clearCookies := func() {
 		http.SetCookie(w, &http.Cookie{
 			Name:     "oidc_state",
@@ -700,7 +751,9 @@ func (p *OIDCProvider) handleCallback(w http.ResponseWriter, r *http.Request) (s
 			Path:     "/",
 			SameSite: http.SameSiteLaxMode,
 		})
-		clearOIDCInvitationCookie(w, domain, p.isSecure(r))
+		clearOIDCCookie(w, oidcInvitationCookie, domain, p.isSecure(r))
+		clearOIDCCookie(w, oidcReturnToCookie, domain, p.isSecure(r))
+		clearOIDCCookie(w, oidcSilentCookie, domain, p.isSecure(r))
 	}
 
 	// Check for OAuth error responses first
@@ -830,14 +883,21 @@ func (p *OIDCProvider) isSecure(r *http.Request) bool {
 
 // InitiateOIDCFlow starts the OIDC authentication flow by redirecting to the provider
 func (p *OIDCProvider) InitiateOIDCFlow(w http.ResponseWriter, r *http.Request) (services.UserAuthTokenDetail, error) {
-	return p.initiateOIDCFlow(w, r, uuid.Nil)
+	return p.initiateOIDCFlow(w, r, OIDCFlowOptions{})
 }
 
 // InitiateOIDCFlowForInvitation starts an OIDC transaction bound to one
 // addressed invitation. The invitation ID is carried in an HttpOnly cookie,
 // never in OAuth state or a URL parameter.
 func (p *OIDCProvider) InitiateOIDCFlowForInvitation(w http.ResponseWriter, r *http.Request, invitationID uuid.UUID) (services.UserAuthTokenDetail, error) {
-	return p.initiateOIDCFlow(w, r, invitationID)
+	return p.initiateOIDCFlow(w, r, OIDCFlowOptions{InvitationID: invitationID})
+}
+
+// InitiateOIDCFlowWithOptions starts an OIDC transaction with the given
+// per-transaction behavior, such as a silent attempt with an internal return
+// target.
+func (p *OIDCProvider) InitiateOIDCFlowWithOptions(w http.ResponseWriter, r *http.Request, options OIDCFlowOptions) (services.UserAuthTokenDetail, error) {
+	return p.initiateOIDCFlow(w, r, options)
 }
 
 // CabinetRegistrationURL returns the configured cabinet registration entry
@@ -872,9 +932,45 @@ func (p *OIDCProvider) HandleCallback(w http.ResponseWriter, r *http.Request) (s
 	return p.handleCallback(w, r)
 }
 
-func clearOIDCInvitationCookie(w http.ResponseWriter, domain string, secure bool) {
+// ReturnPath reports the validated internal page that started this OIDC
+// transaction, or an empty string when the transaction has no return target.
+// The callback validates the stored value again, so a forged cookie cannot
+// redirect the browser to another origin.
+func (p *OIDCProvider) ReturnPath(r *http.Request) string {
+	cookie, err := r.Cookie(oidcReturnToCookie)
+	if err != nil {
+		return ""
+	}
+	path, ok := SafeReturnPath(cookie.Value)
+	if !ok {
+		return ""
+	}
+	return path
+}
+
+// SilentAttempt reports whether this callback belongs to a non-interactive
+// attempt that started without a user click.
+func (p *OIDCProvider) SilentAttempt(r *http.Request) bool {
+	cookie, err := r.Cookie(oidcSilentCookie)
+	return err == nil && cookie.Value == "1"
+}
+
+func setOIDCCookie(w http.ResponseWriter, name, value string, expires time.Time, domain string, secure bool) {
 	http.SetCookie(w, &http.Cookie{
-		Name:     oidcInvitationCookie,
+		Name:     name,
+		Value:    value,
+		Expires:  expires,
+		Domain:   domain,
+		Secure:   secure,
+		HttpOnly: true,
+		Path:     "/",
+		SameSite: http.SameSiteLaxMode,
+	})
+}
+
+func clearOIDCCookie(w http.ResponseWriter, name, domain string, secure bool) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     name,
 		Value:    "",
 		Expires:  time.Unix(0, 0),
 		Domain:   domain,
@@ -914,6 +1010,24 @@ func isEmptyClaim(v interface{}) bool {
 	default:
 		return false
 	}
+}
+
+// Reachable checks that the provider's discovery document is currently
+// reachable. A silent attempt uses it to avoid sending the browser to an
+// unavailable provider; the browser still performs its own navigation.
+func (p *OIDCProvider) Reachable(ctx context.Context) bool {
+	discoveryURL := strings.TrimSuffix(p.config.IssuerURL, "/") + "/.well-known/openid-configuration"
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, discoveryURL, nil)
+	if err != nil {
+		return false
+	}
+	response, err := p.httpClient.Do(request)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = response.Body.Close() }()
+	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
+	return response.StatusCode == http.StatusOK
 }
 
 // IntrospectToken asks the provider about the server-held access token bound

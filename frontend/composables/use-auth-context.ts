@@ -2,6 +2,7 @@ import type { CookieRef } from "nuxt/app";
 import type { PublicApi } from "~~/lib/api/public";
 import type { UserOut } from "~~/lib/api/types/data-contracts";
 import type { UserClient } from "~~/lib/api/user";
+import { resetSilentLoginSuppression, suppressSilentLogin } from "~/composables/use-silent-login";
 
 export interface IAuthContext {
   get token(): boolean | null;
@@ -42,10 +43,14 @@ class AuthContext implements IAuthContext {
   user?: UserOut;
   private _token: CookieRef<string | null>;
   private _attachmentToken: CookieRef<string | null>;
+  // The login response sets the session cookie on the server. Some browsers
+  // do not expose it to script before the next navigation, so remember the
+  // just-established session for the immediate route change too.
+  private _sessionActive = false;
 
   get token() {
     // @ts-expect-error sometimes it's a boolean I guess?
-    return this._token.value === "true" || this._token.value === true;
+    return this._sessionActive || this._token.value === "true" || this._token.value === true;
   }
 
   get attachmentToken() {
@@ -76,6 +81,11 @@ class AuthContext implements IAuthContext {
 
   invalidateSession() {
     this.user = undefined;
+    this._sessionActive = false;
+
+    // A session that ended explicitly or through an unauthorized response
+    // must not be replaced by a silent OIDC attempt.
+    suppressSilentLogin();
 
     // Delete the cookies
     this._token.value = null;
@@ -87,12 +97,24 @@ class AuthContext implements IAuthContext {
     const r = await api.login(email, password, stayLoggedIn);
 
     if (!r.error) {
+      resetSilentLoginSuppression();
+      this._sessionActive = true;
       const expiresAt = new Date(r.data.expiresAt);
       this._token = useCookie(AuthContext.cookieTokenKey);
       this._attachmentToken = useCookie(AuthContext.cookieAttachmentTokenKey, {
         expires: expiresAt,
       });
       this._attachmentToken.value = r.data.attachmentToken;
+
+      // Some browsers expose the response cookies to script only after a
+      // short delay. Wait for the readable session flag so the first
+      // authenticated request already carries the HttpOnly token.
+      if (import.meta.client) {
+        const deadline = Date.now() + 500;
+        while (Date.now() < deadline && !document.cookie.includes(`${AuthContext.cookieTokenKey}=`)) {
+          await new Promise(resolve => setTimeout(resolve, 20));
+        }
+      }
     }
 
     return r;

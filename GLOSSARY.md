@@ -23,6 +23,13 @@ The member responsible for a collection who can invite people and revoke their m
 **Collection isolation**:
 The rule that membership and access apply to one collection at a time. Permission in one collection does not give a user access to another collection's data or operations.
 
+In the Russian interface, use «коллекция» for the shared inventory and «доступ
+к коллекции» in access notices. Use «место хранения» for a location (for
+example, a room, cupboard, or shelf) and «предмет» for an item. A tag is
+«метка»; a printed label is «этикетка»; an asset ID is «инвентарный номер».
+The product name is «Атлас вещей»; it follows the interface language and stays
+outside the synchronized dictionaries.
+
 ## Hosted identity
 
 **Hosted cabinet**:
@@ -49,6 +56,9 @@ The withdrawal of all existing hosted user sessions for one hosted identity, acr
 **Hosted session**:
 An application session in ThingAtlas bound to one hosted identity and the provider's browser session identifier `sid`. It owns the user token, the attachment token derived from it, and the server-held provider credentials.
 
+**Silent sign-in**:
+A hosted core sign-in attempt made without a user click. It asks the provider not to prompt with `prompt=none`, so an active provider browser session can complete the OIDC transaction; if the provider needs interaction, the login screen waits for the user and keeps manual sign-in available.
+
 **Access lease**:
 The period during which a hosted session may grant access after an authoritative status check. It never exceeds 300 seconds and is not extended while status cannot be checked.
 
@@ -70,16 +80,16 @@ In the legacy pilot, whether a hosted collection's subscription is active or ina
 The last subscription activity accepted by ThingAtlas in the legacy pilot. It does not confer rights in hosted SaaS.
 
 **Collection closure**:
-A confirmed process that ends ordinary use of a hosted collection, gives its owner an opportunity to export it, and ends in deletion unless cancelled before the export window expires. Subscription inactivity alone does not start closure.
+A confirmed process that ends ordinary use of a hosted collection, gives its owner an opportunity to export it, and ends in deletion unless cancelled before the export window expires. The collection owner starts it through the standard interface; an operator may also start it for account deletion or recovery. Subscription inactivity alone does not start closure.
 
 **Closure notification**:
-The operator-recorded time at which the collection owner is told about a closure. The export window starts from this time; a subscription renewal does not move it.
+The time at which the collection owner is told about a closure. The owner's confirmation in the standard interface is the notification for a self-service closure; an operator records it when delivery happens outside ThingAtlas. The export window starts from this time; a subscription renewal does not move it.
 
 **Closure export window**:
-The thirty calendar days after closure notification during which the owner may start and download collection exports. When it ends, both actions stop even for an archive that was already built. An operator may cancel the closure before the window ends.
+The thirty calendar days after closure notification during which the owner may start and download collection exports. When it ends, both actions stop even for an archive that was already built. The owner may cancel the closure before the window ends and before confirming early deletion.
 
 **Final collection deletion**:
-The operator-confirmed end of a closed collection after its export window ends or after the owner explicitly gives up the rest of the window. Ordinary access, owner management and ready archives stop immediately. Working rows, attachments, thumbnails, archives and staging files are removed within 24 hours; the ban is durable in the lifecycle journal, while cleanup is safe to retry.
+The durably banned end of a closed collection after its export window ends or after the owner explicitly gives up the rest of the window. The owner's early confirmation or the window end schedules finalization, so no operator request is needed. Ordinary access, owner management and ready archives stop immediately. Working rows, attachments, thumbnails, archives and staging files are removed within 24 hours; the ban is durable in the lifecycle journal, while cleanup is safe to retry.
 
 **Account deletion**:
 An operator procedure for one hosted identity. It first finishes the identity's own collections, then removes the external identity in the provider, and finally removes the local profile and memberships. It never removes another person's collection, and a request for it never shortens an existing export window.
@@ -103,6 +113,18 @@ The independent PostgreSQL stream for confirmed collection closure and cancellat
 
 **Writer generation**:
 A strictly increasing number that identifies the one application process allowed to write the revocation journal. Claiming a higher generation fences the previous process.
+
+**Consistent backup**:
+The coordinated copy of the working PostgreSQL database and private files, identified by the instance and consistent point, with one SHA-256 over the archive. A collection export is not an instance backup.
+
+**Instance restore**:
+An operator procedure that starts a working copy from a consistent backup in isolation, keeps the current journals, and verifies access before reopening it.
+
+**Restore point**:
+The start time of the latest restore. A commercial snapshot received before it belongs to the restored copy and grants nothing until the commercial service delivers the current terms again.
+
+**Recovery gate**:
+The restore phases. Verified collections are readable and their verified files are deliverable before writes open; write access and background tasks wait for the operator's shared accounting and queue reconciliation.
 
 **Corresponding Source offer**:
 The free, public link from a hosted deployment to the source of the exact build it is running, including hosted integration code and build and installation material. Its availability does not depend on commercial rights.

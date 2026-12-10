@@ -307,8 +307,8 @@ func (r *GroupRepository) ValidateInvitationAcceptance(ctx context.Context, in I
 		if err != nil {
 			return GroupInvitation{}, err
 		}
-		if !snapshotUsable(snapshot, in.Now) {
-			return GroupInvitation{}, ErrCollectionUnavailable
+		if err := requireSnapshotUsable(ctx, r.db.RestoreRun, snapshot, in.Now); err != nil {
+			return GroupInvitation{}, err
 		}
 		owner, err := r.IsOwnerOf(ctx, in.UserID, group.ID)
 		if err != nil {
@@ -557,10 +557,10 @@ func confirmPreparedCollection(ctx context.Context, tx *ent.Tx, invitation *ent.
 	if err != nil {
 		return err
 	}
-	if !snapshotUsable(snapshot, now) {
+	if err := requireSnapshotUsable(ctx, tx.RestoreRun, snapshot, now); err != nil {
 		// The invitation stays unconsumed so the owner can retry once the
 		// commercial right is restored.
-		return ErrCollectionUnavailable
+		return err
 	}
 
 	alreadyOwner, err := tx.UserGroup.Query().

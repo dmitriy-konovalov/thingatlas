@@ -29,6 +29,12 @@ HBOX_CLOUD_INSTANCE_ID=<stable lowercase UUID for this logical instance>
 HBOX_CLOUD_SERVICE_TOKEN=<unique random lifecycle token for this instance>
 HBOX_CLOUD_COMMERCIAL_TOKEN=<unique random commercial delivery token>
 HBOX_CLOUD_CORRESPONDING_SOURCE_URL=https://github.com/dmitriy-konovalov/thingatlas/tree/{commit}
+# Cabinet account screens. Signed-in hosted users open their email in the
+# sidebar to reach the cabinet home and use the profile password action to open
+# the cabinet's stable /account/password screen. Both are required absolute
+# HTTPS URLs; the password address must point at that route.
+HBOX_CLOUD_CABINET_HOME_URL=https://cabinet.example.com/account
+HBOX_CLOUD_CABINET_PASSWORD_URL=https://cabinet.example.com/account/password
 HBOX_CLOUD_REVOCATION_JOURNAL_URL=postgresql://revocation:<journal password>@revocation-postgres:5432/thingatlas_revocation?sslmode=require
 HBOX_CLOUD_REVOCATION_WRITER_GENERATION=1
 HBOX_OPTIONS_HOSTNAME=https://inventory.example.com
@@ -82,9 +88,9 @@ HBOX_MAILER_FROM=invites@example.com
   rotating it invalidates issued API keys. Keep the values on the operator side
   and in the matching ThingAtlas deployment.
   Replacing a configured token and restarting invalidates the previous one. The
-  service token authorizes collection preparation, closure, final deletion and
-  account deletion only; the commercial token authorizes snapshot delivery
-  only. Neither can act as a user.
+  service token authorizes collection preparation, operator-initiated closure,
+  final deletion and account deletion only; the commercial token authorizes
+  snapshot delivery only. Neither can act as a user.
 - Keep `HBOX_CLOUD_INSTANCE_ID` unchanged across restarts and restores of the
   same logical instance. Use a different lowercase UUID only for an independent
   instance; snapshots delivered for another instance are rejected.
@@ -93,7 +99,9 @@ Cloud mode disables unaided registration, bulk import, external search
 (including barcode lookup), user API keys, and third-party user notifications.
 User sign-in uses the hosted identity admission rules below; optional local
 login remains available for migrating existing accounts. Existing user API keys
-are not accepted in this mode. Self-service collection deletion is disabled.
+are not accepted in this mode. Direct self-service collection deletion is
+disabled; the owner closes the collection and may confirm early deletion through
+the closure endpoints instead.
 Members who do not own collections can delete their accounts from their profile.
 Owners must have their collections closed first (`DELETE /api/v1/users/self`
 returns `409` while they still own a collection).
@@ -108,6 +116,21 @@ passes issuer, audience and authorized-party validation, contains a nonempty
 `email`, `email_verified` equal to JSON `true`, `registration_complete` in
 `realm_roles`, and a `sid` for the provider browser session.
 
+Opening the core without a core session, but with an active provider browser
+session, starts one non-interactive attempt: `GET /api/v1/users/login/oidc`
+with `silent=1` and an optional same-origin `redirect` adds `prompt=none` to
+the authorization request. A successful attempt creates the normal core session
+and opens the requested internal page, or the default home when no page was
+requested. If the provider needs a password, MFA, consent, or other
+interaction, or the attempt fails, the callback returns to the original
+internal page with the `oidc_silent=blocked` marker. If the provider cannot be
+reached, the core skips the attempt before sending the browser anywhere. In
+either case the core login screen stays available for a manual sign-in and no
+session or redirect loop is created. After an explicit sign-out or a `401` from an open app, the login
+screen waits for the user instead of starting another silent attempt. Only
+same-origin paths are accepted as a return target; the callback validates the
+stored value again.
+
 On the first eligible sign-in the core creates one local profile with a UUID and
 no collection. Repeat sign-in, a verified email change, and credential recovery
 for the same `(iss, sub)` keep that UUID. The core never looks up or links a
@@ -119,6 +142,20 @@ collection.
 Set `HBOX_OPTIONS_ALLOW_LOCAL_LOGIN=false` for hosted identity-only sign-in.
 Leaving it enabled keeps local accounts usable during a migration, but it is
 not the hosted identity path.
+
+## Cabinet account screens
+
+The cabinet owns hosted credentials. Cloud mode requires
+`HBOX_CLOUD_CABINET_HOME_URL` and `HBOX_CLOUD_CABINET_PASSWORD_URL`; both must
+be absolute HTTPS URLs, and the password address must point at the cabinet's
+stable `GET /account/password` route. The core publishes them in
+`GET /api/v1/status` as `cabinet.homeUrl` and `cabinet.passwordUrl`.
+
+A signed-in hosted user sees their email in the sidebar instead of the name
+greeting; the email links to the cabinet home. The profile's password action
+opens the cabinet password screen instead of the local password form, which a
+hosted identity cannot use. Self-hosted installations ignore both settings and
+keep the greeting and local password form.
 
 ## Corresponding Source offer
 
@@ -139,8 +176,12 @@ HBOX_CLOUD_CORRESPONDING_SOURCE_URL=https://github.com/dmitriy-konovalov/thingat
 The expanded link is part of the public `GET /api/v1/status` response as
 `correspondingSource`, together with the version and commit it was expanded
 from. The web client shows the offer on the sign-in and account-recovery
-screens and in the application footer. It is not gated by commercial rights,
-so it remains available while ordinary access is blocked.
+screens and on the profile page of the signed-in application. The profile stays
+reachable without a collection and while commercial access is inactive, so the
+offer is available through ordinary core navigation even when the user signed in
+directly through the identity provider. The signed-in footer does not repeat it.
+It is not gated by commercial rights, so it remains available while ordinary
+access is blocked.
 
 ### Publish the source for a release
 
@@ -214,16 +255,21 @@ verified. Replaying an older journal cannot recover missing revocations.
 If journal verification is unavailable, the affected collection returns `503`;
 if no collection can be independently verified, all collection access is closed.
 A committed revocation whose local apply failed is retried on the next access to
-that collection, so recovery does not require a restart. See
-[the membership revocation ADR](adr/0008-durable-membership-revocations.md).
+that collection, so recovery does not require a restart. Replay applies the
+lifecycle stream before the revocation stream: a replayed invitation acceptance
+may restore the membership it created, and the later revocation then removes
+that exact membership incarnation, so an older backup cannot revive a removed
+member. See
+[the membership revocation ADR](adr/0008-durable-membership-revocations.md) and
+the complete [instance restore procedure](hosted-restore.md).
 
 ## Service API
 
 All service operations require HTTPS, a JSON request and the `Authorization:
 Bearer` header with the credential that covers that operation. Snapshot
 delivery uses the commercial token; preparation, preparation cancellation,
-closure, final collection deletion and account deletion use the lifecycle
-service token.
+operator-initiated closure, final collection deletion and account deletion use
+the lifecycle service token.
 User sessions, attachment tokens, user API keys and the other service
 credential do not authorize an operation. Missing or incorrect credentials
 return `401`; requests without HTTPS return `403`; invalid request data returns
@@ -352,18 +398,16 @@ field.
 
 ### Close a collection
 
-`PUT /api/service/v1/collections/{collectionId}/closure`
+The owner closes their own collection with:
 
-```json
-{"revision":1,"notifiedAt":"2026-12-05T12:00:00Z"}
+```http
+POST /api/v1/groups/closure
+Authorization: Bearer <session token>
 ```
 
-`revision` is a positive integer that orders closure and cancellation actions
-for the collection. `notifiedAt` is the RFC 3339 time when the owner is
-notified. It must not be more than a minute in the future; the allowance covers
-clock skew between the operator and ThingAtlas. A successful request records
-the closure, the notification, and a deadline thirty calendar days after the
-notification, then returns `200 OK`:
+No request body is required. The owner's confirmation is the notification:
+ordinary use stops immediately and the export window is thirty calendar days
+from the moment of confirmation. A successful request returns `200 OK`:
 
 ```json
 {
@@ -378,12 +422,34 @@ notification, then returns `200 OK`:
 }
 ```
 
+Only the collection owner may call it. A member of the collection, a user of
+another collection and the commercial credential are refused. The collection
+settings page in the web client exposes the same close, cancel and early-delete
+actions to the owner. Repeating the request while the closure is open returns
+the recorded state and does not move the deadline. After the window has ended
+or early deletion is confirmed, a new closure returns `409 Conflict`.
+
 Closure is separate from commercial rights. Ordinary use stops immediately,
 including inventory, search, attachments, live events, invitation creation, and
 invitation acceptance. The owner keeps sign-in, collection management and
-export. A later fresh snapshot does not cancel the closure. The owner may create and
-download exports until the deadline; an archive also keeps the ordinary
-seven-day retention and is refused after the deadline.
+export. A later fresh snapshot, a renewal, a pause or a plan change does not
+cancel the closure. The owner may create and download exports until the
+deadline; an archive also keeps the ordinary seven-day retention and is refused
+after the deadline.
+
+An operator may also record a closure for account deletion or recovery with
+`PUT /api/service/v1/collections/{collectionId}/closure`:
+
+```json
+{"revision":1,"notifiedAt":"2026-12-05T12:00:00Z"}
+```
+
+`revision` is a positive integer that orders closure and cancellation actions
+for the collection. `notifiedAt` is the RFC 3339 time when the owner is
+notified. It must not be more than a minute in the future; the allowance covers
+clock skew between the operator and ThingAtlas. A successful request records
+the closure, the notification, and a deadline thirty calendar days after the
+notification.
 
 Revisions must increase. A lower revision is stale and returns the current
 state without changing the closure, so a delayed delivery cannot reopen a
@@ -397,19 +463,31 @@ is then the only remaining outcome. An unknown or unmanaged collection returns
 
 ### Cancel a closure
 
-`DELETE /api/service/v1/collections/{collectionId}/closure`
+The owner cancels their own closure while the export window is open and early
+deletion has not been confirmed:
+
+```http
+DELETE /api/v1/groups/closure
+Authorization: Bearer <session token>
+```
+
+No request body is required. Cancellation returns `200 OK` with the same
+response shape and `"state":"cancelled"`, or `"closure":null` when there is
+nothing to cancel. A repeated cancellation is safe. Only the owner may call it.
+Cancelling after the export deadline or after early deletion is confirmed
+returns `409 Conflict`; deletion is then the only remaining outcome. Ordinary
+use returns when the current membership is valid and the owner's fresh enabled
+scope allows it.
+
+An operator may cancel with `DELETE /api/service/v1/collections/{collectionId}/closure`
+and a positive revision:
 
 ```json
 {"revision":2}
 ```
 
-Cancellation returns `200 OK` with the same response shape and
-`"state":"cancelled"`. It clears the closure only; ordinary use returns when the
-current membership is valid and the owner's fresh enabled scope allows it. A repeated cancellation at the same revision is safe, and
-a lower revision is stale and returns the current state. Cancelling an active
-closure after its export deadline returns `409 Conflict`; deletion is then the
-only remaining outcome. Cancelling a collection that has no closure records the
-revision and returns `200 OK` with `"closure": null`.
+A lower revision is stale and returns the current state, and a repeated
+cancellation at the same revision is safe.
 
 ### Confirm early deletion
 
@@ -417,16 +495,16 @@ revision and returns `200 OK` with `"closure": null`.
 
 The owner explicitly gives up the rest of an active export window. Ordinary
 access, owner management and export creation or download stop immediately,
-including for an archive already built. The owner cannot start the deletion
-itself; this only records the decision and the operator still finalizes the
-collection.
+including for an archive already built. The confirmation records the durable
+final ban; the background sweep then performs the cleanup within 24 hours, so
+no operator call is required.
 
 ```json
 {"collectionId":"e6d69985-23a9-4779-a00a-e239cb77f6a1","confirmedAt":"2026-12-07T12:00:00Z","status":"pending"}
 ```
 
-A collection without an active closure, or one whose deadline already passed,
-returns `409 Conflict`. An exact repeat is safe.
+Only the owner may confirm. A collection without an active closure, or one
+whose deadline already passed, returns `409 Conflict`. An exact repeat is safe.
 
 ### Finalize collection deletion
 
@@ -441,15 +519,15 @@ confirmation. Before either, it returns `409 Conflict` with
 `{"code":"notEligible"}`. The final ban is durable in the lifecycle journal
 before a successful response. Cleanup then removes working rows, attachments,
 thumbnails, export archives and staging files under the collection prefix. A
-background sweep also finalizes a collection whose window ended or whose owner
+background sweep finalizes a collection whose window ended or whose owner
 confirmed early, without waiting for the operator call, so the 24-hour cleanup
-bound holds. Cleanup is retried automatically and by a repeat; a failure returns
-`202 Accepted` with `"status":"pending"` or `"status":"retry_required"` and
-`lastError`, while a completed operation returns `200 OK` with
-`"status":"completed"`. The same operation ID returns the same state, and a
-different ID for the same collection resolves to the recorded operation; an ID
-already used for another collection returns `409 Conflict` with
-`{"code":"operationConflict"}`.
+bound holds without an operator at all. Cleanup is retried automatically and by
+a repeat; a failure returns `202 Accepted` with `"status":"pending"` or
+`"status":"retry_required"` and `lastError`, while a completed operation returns
+`200 OK` with `"status":"completed"`. The same operation ID returns the same
+state, and a different ID for the same collection resolves to the recorded
+operation; an ID already used for another collection returns `409 Conflict`
+with `{"code":"operationConflict"}`.
 
 ### Delete an account
 
@@ -480,6 +558,18 @@ still exists returns `409 Conflict` with `{"code":"collectionsPending"}`. An
 exact retry is safe, and a different operation ID for the same identity returns
 `409 Conflict`. Other people's collections and their data are untouched.
 
+### Restore an instance
+
+The operator starts a restored working copy with
+`HBOX_CLOUD_RESTORE_BACKUP_ID` and `HBOX_CLOUD_RESTORE_CONSISTENT_POINT` and a
+higher writer generation. Startup ends restored sessions and derived tokens,
+cancels unfinished work, verifies collection files and keeps writes closed.
+`GET /api/service/v1/restore` reports the phase, per-collection file gate and
+recomputed accounting; `POST /api/service/v1/restore/reconcile` opens writes
+after the shared accounting and queue reconciliation. Commercial rights still
+require the producer to redeliver its latest revision. See the
+[instance restore procedure](hosted-restore.md).
+
 ## Additional collections and membership
 
 Every owner creation adds one independent collection. The owner's allowance
@@ -504,7 +594,7 @@ registration path above remains only for links issued before that profile was
 enabled.
 
 While a hosted owner has no fresh enabled scope, or a collection has an active
-operator-confirmed closure, ordinary use stops and the collection cannot create
+confirmed closure, ordinary use stops and the collection cannot create
 new invitations; previously issued invitations cannot be accepted, including by
 registration. The owner keeps access to collection management, invitation and
 membership revocation, and export while a closure window is open. A fresh
@@ -585,6 +675,12 @@ checks the operator closure procedure, idempotent close and cancel requests,
 blocked ordinary and attachment access, the owner's bounded export window, and
 refusal after the deadline.
 
+`cd backend && go test ./app/api -run 'TestCloudOwnerClosesAndCancelsOwnCollection|TestCloudOwnerClosesCollectionWithoutActiveCommercialRights|TestCloudOwnerClosesAfterOperatorCancellationWithoutClosure|TestCloudOwnerClosureWindowAndEarlyDeletionClampTransitions' -count=1`
+checks owner self-service close and cancel, idempotent repeats, owner-only
+authorization across collections, commercial activity that does not change the
+closure, continuation after an operator cancellation, ended-window and
+early-deletion clamping, and cleanup without an operator.
+
 `cd backend && go test ./app/api -run 'TestCloudCollectionExportWindowMatrix|TestHostedPreparation' -count=1`
 checks the export permission matrix inside a closure window and the operator
 preparation, confirmation, slot, pause, downgrade, reissue and cancel rules.
@@ -595,11 +691,11 @@ archive closure, cleanup of rows and blobs, retry after a partial failure, the
 owner/member account order, the creation and confirmation block, and that
 another owner's collection survives.
 
-`cd backend && go test ./app/api -run 'TestHostedClosureJournal|TestPreparationJournal|TestPreparationCancellationIsJournaled|TestAddressedInvitationJournal|TestInvitationJournalFailureKeepsAcceptanceClosed|TestLifecycleJournalUnavailableClosesAccess|TestCollectionDeletionJournalKeepsBanAfterOlderCopy' -count=1`
+`cd backend && go test ./app/api -run 'TestHostedClosureJournal|TestCloudOwnerClosureJournalReplaysAfterOlderCopy|TestCloudOwnerClosureRetryAfterLostApply|TestPreparationJournal|TestPreparationCancellationIsJournaled|TestAddressedInvitationJournal|TestInvitationJournalFailureKeepsAcceptanceClosed|TestLifecycleJournalUnavailableClosesAccess|TestCollectionDeletionJournalKeepsBanAfterOlderCopy' -count=1`
 uses the independent journal and requires `TEST_POSTGRES_URL`. It checks replay
-of closure and cancellation without a deadline shift, invitation use and
-revocation replay, preparation confirmation replay, local apply failure, and
-unavailable journal behavior.
+of owner and operator closure and cancellation without a deadline shift,
+invitation use and revocation replay, preparation confirmation replay, local
+apply failure, and unavailable journal behavior.
 
 Set `TEST_POSTGRES_URL` to a disposable PostgreSQL instance with permission to
 create test databases, then run
@@ -615,3 +711,14 @@ scope and its expiry.
 The hosted stand's browser check keeps the public `correspondingSource` offer
 verified over the TLS boundary. Run `stand/hosted-pilot/up.sh`, then
 `stand/hosted-pilot/run-browser-check.sh`.
+
+For the whole pilot profile in one reproducible run, use
+[`stand/hosted-readiness`](../stand/hosted-readiness/README.md). It covers the
+hosted identity scenario, inventory search and photos, commercial delivery
+retries, growth limits, closure and deletion, the load profile and the exact
+source offer. See [Verify the hosted pilot profile](hosted-readiness.md).
+
+The hosted identity stand also runs the identity, invitation and owner
+collection lifecycle browser scenarios, including close, cancel and early
+deletion from the collection settings page. Run
+`stand/hosted-identity/run.sh`.

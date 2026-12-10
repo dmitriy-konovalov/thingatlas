@@ -1798,6 +1798,116 @@
                 }
             }
         },
+        "/v1/groups/closure": {
+            "post": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "description": "The owner closes their own hosted collection. Ordinary access stops immediately and the owner may export for thirty calendar days. Repeating the request while the closure is open keeps the original deadline.",
+                "tags": [
+                    "Group"
+                ],
+                "summary": "Close Owned Collection",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/v1.GroupClosureResponse"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Only the collection owner can close it",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/validate.ErrorResponse"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "The collection is not a hosted collection",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/validate.ErrorResponse"
+                                }
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "The export window already ended or final deletion is in progress",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/validate.ErrorResponse"
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "description": "The owner withdraws their own collection closure while the export window is open and early deletion has not been confirmed. Ordinary access returns when the owner's current rights allow it.",
+                "tags": [
+                    "Group"
+                ],
+                "summary": "Cancel Owned Collection Closure",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/v1.GroupClosureResponse"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Only the collection owner can cancel closure",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/validate.ErrorResponse"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "The collection is not a hosted collection",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/validate.ErrorResponse"
+                                }
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "The export window already ended or final deletion is in progress",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/validate.ErrorResponse"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/v1/groups/deletion-confirmation": {
             "post": {
                 "security": [
@@ -1805,7 +1915,7 @@
                         "Bearer": []
                     }
                 ],
-                "description": "The owner gives up the rest of the export window. Access and ready archives close immediately; the operator still finalizes the deletion.",
+                "description": "The owner gives up the rest of the export window. Access and ready archives close immediately; the background cleanup finalizes the deletion.",
                 "tags": [
                     "Group"
                 ],
@@ -3529,6 +3639,24 @@
                     "Authentication"
                 ],
                 "summary": "OIDC Login Initiation",
+                "parameters": [
+                    {
+                        "description": "Hosted only: attempt sign-in without prompting when the provider session is active",
+                        "name": "silent",
+                        "in": "query",
+                        "schema": {
+                            "type": "boolean"
+                        }
+                    },
+                    {
+                        "description": "Hosted only: same-origin path to open after sign-in",
+                        "name": "redirect",
+                        "in": "query",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
                 "responses": {
                     "302": {
                         "description": "Found"
@@ -3964,6 +4092,43 @@
                 "responses": {
                     "204": {
                         "description": "No Content"
+                    }
+                }
+            }
+        },
+        "/v1/users/self/commercial-usage": {
+            "get": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "tags": [
+                    "User"
+                ],
+                "summary": "Get Current Commercial Usage",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "allOf": [
+                                        {
+                                            "$ref": "#/components/schemas/v1.Wrapped"
+                                        },
+                                        {
+                                            "type": "object",
+                                            "properties": {
+                                                "item": {
+                                                    "$ref": "#/components/schemas/repo.CommercialUsageSummary"
+                                                }
+                                            }
+                                        }
+                                    ]
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -5791,6 +5956,36 @@
                     "CommercialStatusInactive"
                 ]
             },
+            "repo.CommercialUsageCounter": {
+                "type": "object",
+                "properties": {
+                    "limit": {
+                        "type": "integer",
+                        "x-omitempty": true,
+                        "nullable": true
+                    },
+                    "used": {
+                        "type": "integer"
+                    }
+                }
+            },
+            "repo.CommercialUsageSummary": {
+                "type": "object",
+                "properties": {
+                    "attachmentBytes": {
+                        "$ref": "#/components/schemas/repo.CommercialUsageCounter"
+                    },
+                    "collectionPlaces": {
+                        "$ref": "#/components/schemas/repo.CommercialUsageCounter"
+                    },
+                    "items": {
+                        "$ref": "#/components/schemas/repo.CommercialUsageCounter"
+                    },
+                    "limitsActive": {
+                        "type": "boolean"
+                    }
+                }
+            },
             "repo.DuplicateOptions": {
                 "type": "object",
                 "properties": {
@@ -6743,6 +6938,10 @@
                     "name": {
                         "type": "string"
                     },
+                    "role": {
+                        "description": "Role is the acting user's role in this collection. It is set by list\nqueries that know the user and omitted elsewhere.",
+                        "type": "string"
+                    },
                     "updatedAt": {
                         "type": "string"
                     }
@@ -7470,6 +7669,14 @@
                     "build": {
                         "$ref": "#/components/schemas/v1.Build"
                     },
+                    "cabinet": {
+                        "description": "Cabinet carries the hosted account screens so a signed-in user can open\npersonal settings instead of the core's local profile forms. It is\nabsent in self-hosted mode.",
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/v1.CabinetStatus"
+                            }
+                        ]
+                    },
                     "cloud": {
                         "type": "boolean"
                     },
@@ -7526,6 +7733,17 @@
                         "type": "string"
                     },
                     "version": {
+                        "type": "string"
+                    }
+                }
+            },
+            "v1.CabinetStatus": {
+                "type": "object",
+                "properties": {
+                    "homeUrl": {
+                        "type": "string"
+                    },
+                    "passwordUrl": {
                         "type": "string"
                     }
                 }
@@ -7624,6 +7842,17 @@
                         "type": "string"
                     },
                     "name": {
+                        "type": "string"
+                    }
+                }
+            },
+            "v1.GroupClosureResponse": {
+                "type": "object",
+                "properties": {
+                    "closure": {
+                        "$ref": "#/components/schemas/repo.GroupClosure"
+                    },
+                    "collectionId": {
                         "type": "string"
                     }
                 }

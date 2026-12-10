@@ -144,8 +144,10 @@ func (svc *HostedSessionService) Start(ctx context.Context, in repo.HostedSessio
 
 // Authorize checks one local session before protected work. It returns nil
 // while the lease is valid and performs an authoritative introspection at the
-// deadline. A negative result revokes the session immediately. An unavailable
-// check denies access without extending the deadline.
+// deadline. An expired access token is renewed with the server-held refresh
+// token before introspection. A definitive refusal or a negative result
+// revokes the session immediately. An unavailable check denies access without
+// extending the deadline.
 func (svc *HostedSessionService) Authorize(ctx context.Context, sessionID uuid.UUID) error {
 	if sessionID == uuid.Nil {
 		return nil
@@ -165,10 +167,6 @@ func (svc *HostedSessionService) Authorize(ctx context.Context, sessionID uuid.U
 	now := svc.now()
 	if now.Before(session.LeaseUntil) {
 		return nil
-	}
-	if !now.Before(session.AccessExpiresAt) {
-		_ = svc.revokeSession(ctx, session.ID, "credential_expired")
-		return ErrHostedSessionRevoked
 	}
 
 	lock := svc.sessionLock(sessionID)
@@ -198,7 +196,11 @@ func (svc *HostedSessionService) Authorize(ctx context.Context, sessionID uuid.U
 	// renew the server-held credentials first. A definitive refusal (ended
 	// session or block) revokes immediately; an outage stays indeterminate.
 	if !now.Before(session.AccessExpiresAt) {
-		if svc.refresher == nil || session.RefreshToken == "" {
+		if svc.refresher == nil {
+			log.Warn().Str("session.id", sessionID.String()).Msg("hosted session refresher unavailable")
+			return ErrHostedSessionUnverified
+		}
+		if session.RefreshToken == "" {
 			_ = svc.revokeSession(context.WithoutCancel(ctx), session.ID, "credential_expired")
 			return ErrHostedSessionRevoked
 		}
@@ -210,6 +212,11 @@ func (svc *HostedSessionService) Authorize(ctx context.Context, sessionID uuid.U
 			}
 			log.Warn().Err(refreshErr).Str("session.id", sessionID.String()).Msg("hosted session refresh unavailable")
 			return ErrHostedSessionUnverified
+		}
+		if idToken == "" {
+			// Providers may omit the ID token on refresh. Keep the one bound to
+			// the session so RP-initiated logout still carries its hint.
+			idToken = session.IDToken
 		}
 		updated, updateErr := svc.repos.HostedSessions.UpdateTokens(ctx, sessionID, access, idToken, refresh, expiresAt)
 		if updateErr != nil {

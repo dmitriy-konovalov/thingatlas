@@ -24,6 +24,11 @@
   const { theme } = useTheme();
 
   const { locale } = useI18n();
+  const productName = useProductName();
+
+  useHead(() => ({
+    titleTemplate: (title?: string) => (title ? `${productName.value} | ${title}` : productName.value),
+  }));
 
   useViewPreferencesSync();
 </script>

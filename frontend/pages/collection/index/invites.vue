@@ -22,7 +22,7 @@
 
   const { t } = useI18n();
 
-  useHead({ title: `HomeBox | ${t("collection.tabs.invites")}` });
+  useHead({ title: () => t("collection.tabs.invites") });
 
   const api = useUserApi();
   const { openDialog } = useDialog();
@@ -191,7 +191,7 @@
                 </span>
               </TableCell>
               <TableCell>
-                {{ new Date(inv.expiresAt).toLocaleString() }}
+                {{ fmtDate(inv.expiresAt, "short", "datetime") }}
               </TableCell>
               <TableCell>
                 {{ inv.uses }}

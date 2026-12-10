@@ -122,6 +122,14 @@ function loadCurrencyDecimals(): Promise<void> {
   return currencyLoadingPromise;
 }
 
+export function fmtNumber(value: number | string, locale = "en-US", fractionDigits = 0): string {
+  const numericValue = typeof value === "string" ? parseFloat(value) : value;
+  return new Intl.NumberFormat(locale, {
+    minimumFractionDigits: fractionDigits,
+    maximumFractionDigits: fractionDigits,
+  }).format(numericValue);
+}
+
 export function fmtCurrency(value: number | string, currency = "USD", locale = "en-Us"): string {
   if (typeof value === "string") {
     value = parseFloat(value);

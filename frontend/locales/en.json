@@ -15,6 +15,22 @@
         "leave_collection": "Leave Collection",
         "leave_confirm": "Are you sure you want to leave this collection?",
         "left_collection": "You have left the collection.",
+        "lifecycle": {
+            "title": "Collection lifecycle",
+            "none_body": "Closing the collection stops ordinary access immediately and starts a 30-day export window. You can cancel the closure before the window ends.",
+            "open_body": "The collection is closing. Ordinary access is blocked, but you can still export data until the deadline.",
+            "expired_body": "The export window has ended. Deletion is scheduled and cannot be cancelled.",
+            "deadline": "Export window ends {date}.",
+            "close": "Close collection",
+            "close_confirm": "Close this collection? Ordinary access stops immediately and the 30-day export window starts now.",
+            "closed": "Collection closure started.",
+            "cancel": "Cancel closure",
+            "cancel_confirm": "Cancel the collection closure and restore ordinary access for current members?",
+            "cancelled": "Collection closure cancelled.",
+            "delete_now": "Delete now",
+            "delete_now_confirm": "Delete this collection now? This is irreversible: the export window ends immediately, ready archives are removed, and data is cleaned up within 24 hours.",
+            "deletion_confirmed": "Deletion confirmed. The collection will be removed within 24 hours."
+        },
         "manage_collection": "Manage Collection",
         "members": {
             "cannot_remove_last": "You cannot remove the last member.",

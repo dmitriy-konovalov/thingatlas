@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/rs/zerolog/log"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/revocations"
 )
@@ -15,10 +17,10 @@ import (
 // from a journal that is configured but unavailable.
 var errNoLifecycleJournal = errors.New("no lifecycle journal is configured")
 
-// SetHostedClosure records an operator-confirmed closure in the independent
-// journal before applying it, so a restore from an older working copy can
-// recover the operation without moving the export deadline. Without a journal
-// the repository remains authoritative.
+// SetHostedClosure records a confirmed closure in the independent journal
+// before applying it, so a restore from an older working copy can recover the
+// operation without moving the export deadline. Without a journal the
+// repository remains authoritative.
 func (svc *GroupService) SetHostedClosure(ctx context.Context, id uuid.UUID, revision int64, notifiedAt time.Time) (*repo.GroupClosure, error) {
 	if svc.revocations == nil {
 		return svc.repos.Groups.SetHostedClosure(ctx, id, revision, notifiedAt)
@@ -123,6 +125,84 @@ func (svc *GroupService) CancelHostedClosure(ctx context.Context, id uuid.UUID, 
 	return updated.Closure, nil
 }
 
+// CloseOwnedCollection lets the collection owner start closure without an
+// operator. The owner's confirmation is the notification: ordinary access
+// stops now and the export window is thirty calendar days from this moment. A
+// repeated request while the closure is open returns the recorded state and
+// never moves the deadline.
+func (svc *GroupService) CloseOwnedCollection(ctx Context) (*repo.GroupClosure, error) {
+	current, err := svc.ownedHostedCollection(ctx)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now()
+	if closure := current.Closure; closure != nil {
+		if closureWindowEnded(closure, now) {
+			return nil, repo.ErrClosureWindowEnded
+		}
+		if closure.State == repo.ClosureOpen {
+			return closure, nil
+		}
+	}
+
+	revision := current.ClosureRevision + 1
+	if revision < 1 {
+		revision = 1
+	}
+	closure, err := svc.SetHostedClosure(ctx.Context, ctx.GID, revision, now.UTC())
+	if errors.Is(err, repo.ErrClosureConflict) {
+		// A concurrent close may have committed the same revision first. The
+		// durable state wins, so the owner sees one window rather than an
+		// error.
+		updated, lookupErr := svc.repos.Groups.GroupByID(ctx.Context, ctx.GID)
+		if lookupErr == nil && updated.Closure != nil && updated.Closure.State == repo.ClosureOpen {
+			return updated.Closure, nil
+		}
+	}
+	return closure, err
+}
+
+// CancelOwnedCollectionClosure lets the owner withdraw their own closure while
+// the export window is open and early deletion has not been confirmed. A
+// repeated request is safe and leaves the recorded cancellation in place.
+func (svc *GroupService) CancelOwnedCollectionClosure(ctx Context) (*repo.GroupClosure, error) {
+	current, err := svc.ownedHostedCollection(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if current.Closure == nil || current.Closure.State == repo.ClosureCancelled {
+		return current.Closure, nil
+	}
+	if closureWindowEnded(current.Closure, time.Now()) {
+		return nil, repo.ErrClosureWindowEnded
+	}
+	return svc.CancelHostedClosure(ctx.Context, ctx.GID, current.ClosureRevision+1)
+}
+
+// ownedHostedCollection verifies the journal and ownership of the acting
+// owner's hosted collection before a closure action. A revoked membership is
+// re-applied before the owner check, so a stale session cannot start or cancel
+// closure.
+func (svc *GroupService) ownedHostedCollection(ctx Context) (repo.Group, error) {
+	if err := svc.CheckVerifiedCollection(ctx.Context, ctx.GID); err != nil {
+		return repo.Group{}, err
+	}
+	if err := svc.requireOwner(ctx); err != nil {
+		return repo.Group{}, err
+	}
+	current, err := svc.repos.Groups.GroupByID(ctx.Context, ctx.GID)
+	if err != nil {
+		return repo.Group{}, err
+	}
+	if !current.Hosted {
+		return repo.Group{}, &ent.NotFoundError{}
+	}
+	if current.DeletionConfirmedAt != nil {
+		return repo.Group{}, repo.ErrCollectionDeletionNotEligible
+	}
+	return current, nil
+}
+
 func closureWindowEnded(closure *repo.GroupClosure, now time.Time) bool {
 	if closure == nil || closure.State == repo.ClosureCancelled || closure.RequestedAt == nil {
 		return false
@@ -170,6 +250,8 @@ func (svc *GroupService) recordAndApplyLifecycle(ctx context.Context, request re
 	defer cancel()
 	if err := scope.issuance.Acquire(journalCtx, exclusiveIssuanceFence); err != nil {
 		// Nothing was written, so the collection can reopen.
+		log.Warn().Err(err).Str("collection_id", request.Collection.String()).
+			Msg("lifecycle operation could not take the issuance fence")
 		scope.blocked.Store(false)
 		return revocationUnavailable()
 	}
@@ -187,10 +269,16 @@ func (svc *GroupService) recordAndApplyLifecycle(ctx context.Context, request re
 		return err
 	}
 	if err := apply(operation, replay); err != nil {
+		log.Error().Err(err).Str("collection_id", request.Collection.String()).
+			Str("kind", string(request.Kind)).Int64("position", operation.Position).
+			Msg("lifecycle operation callback failed")
 		scope.needsReplay.Store(true)
 		return revocationUnavailable()
 	}
 	if err := svc.applyLifecycleOperation(journalCtx, operation); err != nil {
+		log.Error().Err(err).Str("collection_id", request.Collection.String()).
+			Str("kind", string(request.Kind)).Int64("position", operation.Position).
+			Msg("lifecycle operation could not be applied locally")
 		scope.needsReplay.Store(true)
 		return revocationUnavailable()
 	}

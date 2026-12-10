@@ -10,9 +10,10 @@
   import FormTextField from "~/components/Form/TextField.vue";
 
   const { t } = useI18n();
+  const productName = useProductName();
 
   useHead({
-    title: "HomeBox | " + t("index.forgot_password_title"),
+    title: () => t("index.forgot_password_title"),
   });
 
   definePageMeta({
@@ -46,9 +47,8 @@
 <template>
   <div class="flex min-h-screen flex-col items-center justify-center p-6">
     <div class="mb-6 flex items-center gap-2 text-3xl font-bold tracking-tight">
-      HomeB
-      <AppLogo class="-mb-2 w-10" />
-      x
+      <AppLogo aria-hidden="true" class="w-10" />
+      {{ productName }}
     </div>
 
     <Card class="md:w-[460px]">

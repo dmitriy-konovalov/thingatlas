@@ -237,6 +237,24 @@
       "realmRoles": [
         "registration_complete"
       ]
+    },
+    {
+      "username": "restore-owner@example.test",
+      "enabled": true,
+      "email": "restore-owner@example.test",
+      "emailVerified": true,
+      "firstName": "Second",
+      "lastName": "Owner",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "__USER_PASSWORD__",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "registration_complete"
+      ]
     }
   ]
 }

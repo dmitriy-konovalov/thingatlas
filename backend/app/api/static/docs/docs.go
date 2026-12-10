@@ -1594,6 +1594,90 @@ const docTemplate = `{
                 }
             }
         },
+        "/v1/groups/closure": {
+            "post": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "description": "The owner closes their own hosted collection. Ordinary access stops immediately and the owner may export for thirty calendar days. Repeating the request while the closure is open keeps the original deadline.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Group"
+                ],
+                "summary": "Close Owned Collection",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/v1.GroupClosureResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Only the collection owner can close it",
+                        "schema": {
+                            "$ref": "#/definitions/validate.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "The collection is not a hosted collection",
+                        "schema": {
+                            "$ref": "#/definitions/validate.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "The export window already ended or final deletion is in progress",
+                        "schema": {
+                            "$ref": "#/definitions/validate.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "description": "The owner withdraws their own collection closure while the export window is open and early deletion has not been confirmed. Ordinary access returns when the owner's current rights allow it.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Group"
+                ],
+                "summary": "Cancel Owned Collection Closure",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/v1.GroupClosureResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Only the collection owner can cancel closure",
+                        "schema": {
+                            "$ref": "#/definitions/validate.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "The collection is not a hosted collection",
+                        "schema": {
+                            "$ref": "#/definitions/validate.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "The export window already ended or final deletion is in progress",
+                        "schema": {
+                            "$ref": "#/definitions/validate.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/v1/groups/deletion-confirmation": {
             "post": {
                 "security": [
@@ -1601,7 +1685,7 @@ const docTemplate = `{
                         "Bearer": []
                     }
                 ],
-                "description": "The owner gives up the rest of the export window. Access and ready archives close immediately; the operator still finalizes the deletion.",
+                "description": "The owner gives up the rest of the export window. Access and ready archives close immediately; the background cleanup finalizes the deletion.",
                 "produces": [
                     "application/json"
                 ],
@@ -3157,6 +3241,20 @@ const docTemplate = `{
                     "Authentication"
                 ],
                 "summary": "OIDC Login Initiation",
+                "parameters": [
+                    {
+                        "type": "boolean",
+                        "description": "Hosted only: attempt sign-in without prompting when the provider session is active",
+                        "name": "silent",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Hosted only: same-origin path to open after sign-in",
+                        "name": "redirect",
+                        "in": "query"
+                    }
+                ],
                 "responses": {
                     "302": {
                         "description": "Found"
@@ -3559,6 +3657,42 @@ const docTemplate = `{
                 "responses": {
                     "204": {
                         "description": "No Content"
+                    }
+                }
+            }
+        },
+        "/v1/users/self/commercial-usage": {
+            "get": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "User"
+                ],
+                "summary": "Get Current Commercial Usage",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/v1.Wrapped"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "item": {
+                                            "$ref": "#/definitions/repo.CommercialUsageSummary"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
                     }
                 }
             }
@@ -5370,6 +5504,36 @@ const docTemplate = `{
                 "CommercialStatusInactive"
             ]
         },
+        "repo.CommercialUsageCounter": {
+            "type": "object",
+            "properties": {
+                "limit": {
+                    "type": "integer",
+                    "x-nullable": true,
+                    "x-omitempty": true
+                },
+                "used": {
+                    "type": "integer"
+                }
+            }
+        },
+        "repo.CommercialUsageSummary": {
+            "type": "object",
+            "properties": {
+                "attachmentBytes": {
+                    "$ref": "#/definitions/repo.CommercialUsageCounter"
+                },
+                "collectionPlaces": {
+                    "$ref": "#/definitions/repo.CommercialUsageCounter"
+                },
+                "items": {
+                    "$ref": "#/definitions/repo.CommercialUsageCounter"
+                },
+                "limitsActive": {
+                    "type": "boolean"
+                }
+            }
+        },
         "repo.DuplicateOptions": {
             "type": "object",
             "properties": {
@@ -6322,6 +6486,10 @@ const docTemplate = `{
                 "name": {
                     "type": "string"
                 },
+                "role": {
+                    "description": "Role is the acting user's role in this collection. It is set by list\nqueries that know the user and omitted elsewhere.",
+                    "type": "string"
+                },
                 "updatedAt": {
                     "type": "string"
                 }
@@ -7049,6 +7217,14 @@ const docTemplate = `{
                 "build": {
                     "$ref": "#/definitions/v1.Build"
                 },
+                "cabinet": {
+                    "description": "Cabinet carries the hosted account screens so a signed-in user can open\npersonal settings instead of the core's local profile forms. It is\nabsent in self-hosted mode.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/v1.CabinetStatus"
+                        }
+                    ]
+                },
                 "cloud": {
                     "type": "boolean"
                 },
@@ -7105,6 +7281,17 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "version": {
+                    "type": "string"
+                }
+            }
+        },
+        "v1.CabinetStatus": {
+            "type": "object",
+            "properties": {
+                "homeUrl": {
+                    "type": "string"
+                },
+                "passwordUrl": {
                     "type": "string"
                 }
             }
@@ -7203,6 +7390,17 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "name": {
+                    "type": "string"
+                }
+            }
+        },
+        "v1.GroupClosureResponse": {
+            "type": "object",
+            "properties": {
+                "closure": {
+                    "$ref": "#/definitions/repo.GroupClosure"
+                },
+                "collectionId": {
                     "type": "string"
                 }
             }

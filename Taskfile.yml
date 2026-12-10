@@ -97,6 +97,10 @@ tasks:
     env:
       HBOX_DEMO: true
       UNSAFE_DISABLE_PASSWORD_PROJECTION: "yes_i_am_sure"
+      # The browser suites run many sign-ins in parallel against one demo
+      # server. Rate limiting is an authentication safeguard, not what these
+      # tests exercise, so keep the suite deterministic.
+      HBOX_AUTH_RATE_LIMIT_ENABLED: "false"
     desc: Runs all go test and lint related tasks
     dir: backend
     cmds:
@@ -277,10 +281,16 @@ tasks:
         exit 1
       - TEST_SHUTDOWN_API_SERVER=true E2E_BASE_URL=http://localhost:7745 pnpm exec playwright test -c ./test/playwright.config.ts {{ .E2E_ARGS }}
 
+  license:check:
+    desc: Verifies the AGPLv3 modification and license notices in the source and packaging
+    cmds:
+      - ./.github/scripts/verify-license-notices.sh
+
   pr:
     desc: Runs all tasks required for a PR
     cmds:
       - task: generate
+      - task: license:check
       - task: go:all
       - task: ui:check
       - task: ui:fix

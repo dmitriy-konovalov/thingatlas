@@ -98,21 +98,26 @@ func (svc *GroupService) StartMembershipRevocations(ctx context.Context, journal
 
 func (svc *GroupService) applyCollectionRevocations(ctx context.Context, r *membershipRevocations, id uuid.UUID) error {
 	scope := r.scope(id)
-	err := r.journal.Apply(ctx, id, scope.position.Load(), func(op revocations.Operation) error {
-		if err := svc.repos.Groups.ApplyMembershipRevocation(ctx, id, op.Member, op.Membership); err != nil {
-			return err
-		}
-		scope.position.Store(op.Position)
-		return nil
-	})
-	if err != nil {
-		return err
-	}
-	return r.journal.ApplyLifecycle(ctx, id, scope.lifecycle.Load(), func(op revocations.LifecycleOperation) error {
+	// Apply the lifecycle stream first so a replayed invitation acceptance can
+	// restore the membership it created, then let the revocation stream remove
+	// that exact membership incarnation. The streams have independent
+	// positions, and the revocation is the later authority when a backup
+	// predates both: applying it first would let the acceptance replay recreate
+	// a membership that was removed afterwards.
+	if err := r.journal.ApplyLifecycle(ctx, id, scope.lifecycle.Load(), func(op revocations.LifecycleOperation) error {
 		if err := svc.applyLifecycleOperation(ctx, op); err != nil {
 			return err
 		}
 		scope.lifecycle.Store(op.Position)
+		return nil
+	}); err != nil {
+		return err
+	}
+	return r.journal.Apply(ctx, id, scope.position.Load(), func(op revocations.Operation) error {
+		if err := svc.repos.Groups.ApplyMembershipRevocation(ctx, id, op.Member, op.Membership); err != nil {
+			return err
+		}
+		scope.position.Store(op.Position)
 		return nil
 	})
 }
@@ -290,7 +295,12 @@ func (svc *GroupService) readVerifiedCollections(ctx context.Context, ids []uuid
 	candidates := make([]uuid.UUID, 0, len(ids))
 	for _, id := range ids {
 		scope := r.scope(id)
-		if scope.blocked.Load() || !scope.issuance.TryAcquire(1) {
+		if scope.blocked.Load() {
+			log.Warn().Str("collection_id", id.String()).Msg("collection is closed by an unapplied journal operation")
+			continue
+		}
+		if !scope.issuance.TryAcquire(1) {
+			log.Warn().Str("collection_id", id.String()).Msg("collection issuance is in progress during verification")
 			continue
 		}
 		defer scope.issuance.Release(1)
@@ -302,9 +312,19 @@ func (svc *GroupService) readVerifiedCollections(ctx context.Context, ids []uuid
 		verified := make(map[uuid.UUID]bool, len(positions))
 		for id, position := range positions {
 			scope := r.scope(id)
-			verified[id] = !scope.blocked.Load() &&
+			ok := !scope.blocked.Load() &&
 				scope.position.Load() == position.Revocation &&
 				scope.lifecycle.Load() == position.Lifecycle
+			verified[id] = ok
+			if !ok {
+				log.Warn().Str("collection_id", id.String()).
+					Bool("blocked", scope.blocked.Load()).
+					Int64("applied_revocation", scope.position.Load()).
+					Int64("journal_revocation", position.Revocation).
+					Int64("applied_lifecycle", scope.lifecycle.Load()).
+					Int64("journal_lifecycle", position.Lifecycle).
+					Msg("collection journal position does not match the applied state")
+			}
 		}
 		return serve(verified)
 	})

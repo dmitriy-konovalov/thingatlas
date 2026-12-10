@@ -29,6 +29,19 @@ const (
 	CommercialUnsupported CommercialScopeOutcome = "unsupported"
 )
 
+// hostedCollectionCurrency is the starting currency for every new hosted
+// collection. It does not depend on the interface language, and the owner may
+// change it later. Self-hosted collections keep the schema default.
+const hostedCollectionCurrency = "rub"
+
+// newHostedCollection applies the defaults shared by both hosted creation
+// paths: the collection is hosted and starts in hostedCollectionCurrency.
+func newHostedCollection(tx *ent.Tx) *ent.GroupCreate {
+	return tx.Group.Create().
+		SetHosted(true).
+		SetCurrency(hostedCollectionCurrency)
+}
+
 // CommercialStatus is the collection status shown to clients. It describes
 // whether the owner's recorded commercial scope currently grants ordinary
 // collection use; it does not replace membership, role, isolation or lifecycle
@@ -81,6 +94,25 @@ func (e *CommercialLimitError) Error() string {
 
 func (e *CommercialLimitError) Unwrap() error {
 	return ErrCommercialLimitExceeded
+}
+
+// CommercialUsageCounter reports one owner-wide allowance: how much the
+// profile currently uses and the limit the core applies. Limit is nil when no
+// current commercial rights apply, so a client can tell "unlimited now" apart
+// from a real zero limit.
+type CommercialUsageCounter struct {
+	Used  int64  `json:"used"`
+	Limit *int64 `json:"limit,omitempty" extensions:"x-nullable,x-omitempty"`
+}
+
+// CommercialUsageSummary is the owner-wide usage shown in the hosted profile.
+// It follows the same rules as the core's growth checks and does not depend on
+// the selected collection.
+type CommercialUsageSummary struct {
+	LimitsActive     bool                   `json:"limitsActive"`
+	CollectionPlaces CommercialUsageCounter `json:"collectionPlaces"`
+	Items            CommercialUsageCounter `json:"items"`
+	AttachmentBytes  CommercialUsageCounter `json:"attachmentBytes"`
 }
 
 // CommercialSnapshot is one recorded statement of commercial rights for a
@@ -193,7 +225,23 @@ func (r *CommercialRepository) recordOnce(ctx context.Context, snapshot Commerci
 	}
 	if snapshot.Revision == existing.Revision {
 		if snapshot.CanonicalContent == existing.CanonicalContent {
-			return commercialSnapshotFromEnt(existing), CommercialDeliveryReplay, nil
+			// An exact replay still proves the producer currently asserts this
+			// revision. Refresh received_at so a post-restore redelivery of the
+			// same revision reconciles rights that the restored row predates.
+			recorded := existing
+			if snapshot.ReceivedAt.After(existing.ReceivedAt) {
+				updated, updateErr := tx.CommercialSnapshot.UpdateOneID(existing.ID).
+					SetReceivedAt(snapshot.ReceivedAt).
+					Save(ctx)
+				if updateErr != nil {
+					return CommercialSnapshot{}, "", updateErr
+				}
+				recorded = updated
+			}
+			if err := tx.Commit(); err != nil {
+				return CommercialSnapshot{}, "", err
+			}
+			return commercialSnapshotFromEnt(recorded), CommercialDeliveryReplay, nil
 		}
 		return CommercialSnapshot{}, "", ErrCommercialRevisionConflict
 	}
@@ -259,6 +307,88 @@ func (r *CommercialRepository) SnapshotForIdentity(ctx context.Context, issuer, 
 	return commercialSnapshotFromEnt(snapshot), nil
 }
 
+// UsageSummary reports the owner-wide commercial usage for one profile. The
+// counters are the same ones growth checks use: collection places include
+// unconfirmed preparations, items include archived non-location records, and
+// attachment bytes count each original blob once per collection. When the
+// profile has no fresh enabled owned-collections snapshot, actual usage is
+// still reported while every limit stays nil.
+func (r *CommercialRepository) UsageSummary(ctx context.Context, userID uuid.UUID) (CommercialUsageSummary, error) {
+	tx, err := r.db.Tx(ctx)
+	if err != nil {
+		return CommercialUsageSummary{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	profile, err := tx.User.Get(ctx, userID)
+	if err != nil {
+		return CommercialUsageSummary{}, err
+	}
+
+	var summary CommercialUsageSummary
+
+	places, err := ownedCollectionPlaceCount(ctx, tx, profile.ID)
+	if err != nil {
+		return CommercialUsageSummary{}, err
+	}
+
+	if issuer, subject, ok := hostedIdentity(profile); ok {
+		prepared, err := preparedCollectionPlaceCount(ctx, tx, issuer, subject)
+		if err != nil {
+			return CommercialUsageSummary{}, err
+		}
+		places += prepared
+
+		snapshot, err := snapshotForIdentity(ctx, tx.CommercialSnapshot.Query(), profile)
+		if err != nil {
+			return CommercialUsageSummary{}, err
+		}
+		if snapshot != nil {
+			usable, err := snapshotUsable(ctx, tx.RestoreRun, snapshot, time.Now())
+			if err != nil {
+				return CommercialUsageSummary{}, err
+			}
+			if usable {
+				summary.LimitsActive = true
+				slots := snapshot.CollectionSlots
+				items := snapshot.ItemsLimit
+				bytes := snapshot.AttachmentBytesLimit
+				summary.CollectionPlaces.Limit = &slots
+				summary.Items.Limit = &items
+				summary.AttachmentBytes.Limit = &bytes
+			}
+		}
+	}
+
+	summary.CollectionPlaces.Used = places
+
+	items, err := commercialItemCount(ctx, tx, profile.ID)
+	if err != nil {
+		return CommercialUsageSummary{}, err
+	}
+	summary.Items.Used = items
+
+	bytes, err := commercialAttachmentBytes(ctx, tx, profile.ID)
+	if err != nil {
+		return CommercialUsageSummary{}, err
+	}
+	summary.AttachmentBytes.Used = bytes
+
+	return summary, nil
+}
+
+// hostedIdentity returns the profile's hosted identity key when both parts are
+// recorded and non-empty.
+func hostedIdentity(profile *ent.User) (string, string, bool) {
+	if profile.OidcIssuer == nil || profile.OidcSubject == nil {
+		return "", "", false
+	}
+	if *profile.OidcIssuer == "" || *profile.OidcSubject == "" {
+		return "", "", false
+	}
+	return *profile.OidcIssuer, *profile.OidcSubject, true
+}
+
 func commercialSnapshotFromEnt(s *ent.CommercialSnapshot) CommercialSnapshot {
 	return CommercialSnapshot{
 		InstanceID:           s.InstanceID,
@@ -280,14 +410,48 @@ func commercialSnapshotFromEnt(s *ent.CommercialSnapshot) CommercialSnapshot {
 	}
 }
 
-// snapshotUsable reports whether a recorded scope grants ordinary collection
-// use at now. Expiry is exclusive and is evaluated locally.
-func snapshotUsable(snapshot *ent.CommercialSnapshot, now time.Time) bool {
-	if snapshot == nil {
-		return false
+// recoveryFloor returns the start of the latest restore run. A commercial
+// snapshot received before that instant came from the restored copy and cannot
+// grant ordinary access until the commercial service delivers it again. No run
+// means ordinary operation and a zero floor.
+func recoveryFloor(ctx context.Context, q restoreRunQuerier) (time.Time, error) {
+	run, err := latestRestoreRun(ctx, q)
+	if err != nil || run == nil {
+		return time.Time{}, err
 	}
-	return snapshot.OwnedStatus == string(CommercialEnabled) &&
-		!now.Before(snapshot.IssuedAt) && now.Before(snapshot.ExpiresAt)
+	return run.StartedAt, nil
+}
+
+// snapshotUsable reports whether a recorded scope grants ordinary collection
+// use at now. Expiry is exclusive and evaluated locally. A snapshot must also
+// have been received after the current restore point: a restored row alone does
+// not prove the producer still asserts those rights.
+func snapshotUsable(ctx context.Context, q restoreRunQuerier, snapshot *ent.CommercialSnapshot, now time.Time) (bool, error) {
+	if snapshot == nil {
+		return false, nil
+	}
+	if snapshot.OwnedStatus != string(CommercialEnabled) ||
+		now.Before(snapshot.IssuedAt) || !now.Before(snapshot.ExpiresAt) {
+		return false, nil
+	}
+	floor, err := recoveryFloor(ctx, q)
+	if err != nil {
+		return false, err
+	}
+	return !snapshot.ReceivedAt.Before(floor), nil
+}
+
+// requireSnapshotUsable returns ErrCollectionUnavailable when the recorded
+// snapshot no longer grants ordinary use.
+func requireSnapshotUsable(ctx context.Context, q restoreRunQuerier, snapshot *ent.CommercialSnapshot, now time.Time) error {
+	usable, err := snapshotUsable(ctx, q, snapshot, now)
+	if err != nil {
+		return err
+	}
+	if !usable {
+		return ErrCollectionUnavailable
+	}
+	return nil
 }
 
 // ownerOfGroup returns the single owner profile of a collection.
@@ -299,12 +463,13 @@ func ownerOfGroup(ctx context.Context, q *ent.UserGroupQuery, groupID uuid.UUID)
 }
 
 func snapshotForIdentity(ctx context.Context, q *ent.CommercialSnapshotQuery, owner *ent.User) (*ent.CommercialSnapshot, error) {
-	if owner.OidcIssuer == nil || owner.OidcSubject == nil || *owner.OidcIssuer == "" || *owner.OidcSubject == "" {
+	issuer, subject, ok := hostedIdentity(owner)
+	if !ok {
 		return nil, nil
 	}
 	snapshot, err := q.Where(
-		commercialsnapshot.IssuerEQ(*owner.OidcIssuer),
-		commercialsnapshot.SubjectEQ(*owner.OidcSubject),
+		commercialsnapshot.IssuerEQ(issuer),
+		commercialsnapshot.SubjectEQ(subject),
 	).Order(ent.Desc(commercialsnapshot.FieldRevision)).First(ctx)
 	if ent.IsNotFound(err) {
 		return nil, nil
@@ -332,7 +497,11 @@ func (r *GroupRepository) commercialStatusForGroup(ctx context.Context, g *ent.G
 	if snapshot == nil {
 		return CommercialStatusUnconfirmed, nil
 	}
-	if snapshotUsable(snapshot, time.Now()) {
+	usable, err := snapshotUsable(ctx, r.db.RestoreRun, snapshot, time.Now())
+	if err != nil {
+		return "", err
+	}
+	if usable {
 		return CommercialStatusActive, nil
 	}
 	return CommercialStatusInactive, nil
@@ -400,7 +569,11 @@ func (r *GroupRepository) CreateHostedCollection(ctx context.Context, userID uui
 		return Group{}, err
 	}
 	now := time.Now()
-	if !snapshotUsable(snapshot, now) {
+	usable, err := snapshotUsable(ctx, tx.RestoreRun, snapshot, now)
+	if err != nil {
+		return Group{}, err
+	}
+	if !usable {
 		return Group{}, ErrCollectionUnavailable
 	}
 
@@ -412,9 +585,8 @@ func (r *GroupRepository) CreateHostedCollection(ctx context.Context, userID uui
 		return Group{}, ErrCollectionSlotUnavailable
 	}
 
-	created, err := tx.Group.Create().
+	created, err := newHostedCollection(tx).
 		SetName(name).
-		SetHosted(true).
 		Save(ctx)
 	if err != nil {
 		return Group{}, err
@@ -480,7 +652,11 @@ func freshOwnedSnapshot(ctx context.Context, tx *ent.Tx, owner *ent.User) (*ent.
 	if err != nil {
 		return nil, err
 	}
-	if !snapshotUsable(snapshot, time.Now()) {
+	usable, err := snapshotUsable(ctx, tx.RestoreRun, snapshot, time.Now())
+	if err != nil {
+		return nil, err
+	}
+	if !usable {
 		return nil, ErrCollectionUnavailable
 	}
 	return snapshot, nil
@@ -626,7 +802,11 @@ func (r *GroupRepository) ensureGuestAllowanceForAcceptance(ctx context.Context,
 	if err != nil {
 		return err
 	}
-	if !snapshotUsable(snapshot, now) {
+	usable, err := snapshotUsable(ctx, r.db.RestoreRun, snapshot, now)
+	if err != nil {
+		return err
+	}
+	if !usable {
 		return ErrCollectionUnavailable
 	}
 	return ensureCommercialGuestAllowance(ctx, r.db.UserGroup, owner.ID, userID, snapshot)

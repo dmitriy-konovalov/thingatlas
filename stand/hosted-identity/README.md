@@ -87,6 +87,11 @@ volumes before changing generated credentials.
    profile, proves a wrong addressed email is refused, proves a session revoked
    between the OIDC return and the acceptance cannot join, and proves the
    joined member cannot read another collection.
+6. **Owner collection lifecycle.** The owner closes a hosted collection from
+   the settings page, sees ordinary access stop while export stays available,
+   cancels the closure and gets ordinary access back, then closes it again and
+   confirms early deletion. The browser checks the controls and the API checks
+   the closure state and the immediate export ban.
 
 The stand uses `THINGATLAS_SESSION_LEASE=45s` so CI does not wait five minutes.
 The scenario asserts the observed interval is below 300 seconds, and the Go

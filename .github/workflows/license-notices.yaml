@@ -1,0 +1,83 @@
+name: AGPLv3 Notices
+
+on:
+  pull_request:
+    branches: [ "main" ]
+    paths:
+      - 'NOTICE'
+      - 'LICENSE'
+      - 'README.md'
+      - 'Taskfile.yml'
+      - 'docs/licensing.md'
+      - 'docs/container-image.md'
+      - 'Dockerfile'
+      - 'Dockerfile.rootless'
+      - 'Dockerfile.hardened'
+      - 'backend/.goreleaser*.yaml'
+      - '.github/scripts/corresponding-source.sh'
+      - '.github/scripts/verify-license-notices.sh'
+      - '.github/workflows/license-notices.yaml'
+  push:
+    branches: [ "main" ]
+    paths:
+      - 'NOTICE'
+      - 'LICENSE'
+      - 'README.md'
+      - 'Taskfile.yml'
+      - 'docs/licensing.md'
+      - 'docs/container-image.md'
+      - 'Dockerfile'
+      - 'Dockerfile.rootless'
+      - 'Dockerfile.hardened'
+      - 'backend/.goreleaser*.yaml'
+      - '.github/scripts/corresponding-source.sh'
+      - '.github/scripts/verify-license-notices.sh'
+      - '.github/workflows/license-notices.yaml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: license-notices-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  notices:
+    name: "AGPLv3 Notices"
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8
+        with:
+          fetch-depth: 0
+
+      - name: Check the source tree and packaging
+        run: ./.github/scripts/verify-license-notices.sh
+
+      - name: Build and verify the Corresponding Source archive
+        run: ./.github/scripts/corresponding-source.sh --commit HEAD --output dist
+
+      - name: Check the source archive with the notice checker
+        run: |
+          set -euo pipefail
+          archive=$(ls dist/thingatlas-corresponding-source-*.tar.gz | head -n 1)
+          ./.github/scripts/verify-license-notices.sh --archive "$archive"
+
+      - name: Test the image mode
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          mkdir -p "$tmp/with-notices" "$tmp/without-notices"
+          cp LICENSE NOTICE "$tmp/with-notices/"
+          printf 'FROM alpine:3.21\nCOPY LICENSE NOTICE /app/\n' > "$tmp/with-notices/Dockerfile"
+          printf 'FROM alpine:3.21\n' > "$tmp/without-notices/Dockerfile"
+          docker build -q -t thingatlas-license-notices-test "$tmp/with-notices"
+          docker build -q -t thingatlas-license-notices-empty "$tmp/without-notices"
+          ./.github/scripts/verify-license-notices.sh --image-only --image thingatlas-license-notices-test
+          if ./.github/scripts/verify-license-notices.sh --image-only --image thingatlas-license-notices-empty; then
+            echo "::error::The notice checker accepted an image without notices"
+            exit 1
+          fi

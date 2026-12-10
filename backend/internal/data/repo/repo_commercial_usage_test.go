@@ -60,7 +60,7 @@ func recordUsageSnapshotWithGuests(t *testing.T, repos *AllRepos, owner UserOut,
 	require.NotNil(t, owner.OidcSubject)
 	now := time.Now().UTC().Truncate(time.Second)
 	_, _, err := repos.Commercial.RecordCommercialSnapshot(context.Background(), CommercialSnapshot{
-		InstanceID:           "c303d421-421b-4c4a-964a-586ffb0ddb9a",
+		InstanceID:           testCloudInstanceForRepo,
 		Issuer:               testCloudIssuerForRepo,
 		Subject:              *owner.OidcSubject,
 		Version:              1,
@@ -359,7 +359,7 @@ func addUsageSnapshot(t *testing.T, repos *AllRepos, owner UserOut, revision, it
 	require.NotNil(t, owner.OidcSubject)
 	now := time.Now().UTC().Truncate(time.Second)
 	_, _, err := repos.Commercial.RecordCommercialSnapshot(context.Background(), CommercialSnapshot{
-		InstanceID:           "c303d421-421b-4c4a-964a-586ffb0ddb9a",
+		InstanceID:           testCloudInstanceForRepo,
 		Issuer:               testCloudIssuerForRepo,
 		Subject:              *owner.OidcSubject,
 		Version:              1,
@@ -689,6 +689,154 @@ func revokeGuest(t *testing.T, group Group, guest UserOut) error {
 }
 
 func ptrInt64(value int64) *int64 { return &value }
+
+func TestCommercialUsageSummaryFollowsOwnerCounters(t *testing.T) {
+	ctx := context.Background()
+	owner := hostedUsageOwner(t, 10, 100, 3)
+	first := hostedUsageGroup(t, owner, "First")
+	second := hostedUsageGroup(t, owner, "Second")
+
+	firstItem, err := createUsageItem(t, first.ID, "first item")
+	require.NoError(t, err)
+	secondItem, err := createUsageItem(t, second.ID, "second item")
+	require.NoError(t, err)
+	archived, err := createUsageItem(t, first.ID, "archived item")
+	require.NoError(t, err)
+	_, err = tClient.Entity.UpdateOneID(archived.ID).SetArchived(true).Save(ctx)
+	require.NoError(t, err)
+
+	// Locations are not part of the item allowance.
+	_, err = tRepos.Entities.CreateContainer(ctx, first.ID, EntityCreate{Name: "Shelf"})
+	require.NoError(t, err)
+
+	require.NoError(t, uploadText(t, tRepos.Attachments, firstItem.ID, "first.txt", "123456"))
+	// Reusing the blob in the same collection does not add usage.
+	require.NoError(t, uploadText(t, tRepos.Attachments, firstItem.ID, "copy.txt", "123456"))
+	// The same content in another collection is a distinct blob.
+	require.NoError(t, uploadText(t, tRepos.Attachments, secondItem.ID, "second.txt", "123456"))
+
+	// Another owner's data must never appear in this summary.
+	other := hostedUsageOwner(t, 10, 100, 3)
+	otherCollection := hostedUsageGroup(t, other, "Other")
+	otherItem, err := createUsageItem(t, otherCollection.ID, "other item")
+	require.NoError(t, err)
+	require.NoError(t, uploadText(t, tRepos.Attachments, otherItem.ID, "other.txt", "1234567890"))
+
+	// An unconfirmed preparation occupies a place exactly once.
+	require.NotNil(t, owner.OidcIssuer)
+	require.NotNil(t, owner.OidcSubject)
+	prepared, err := tRepos.Groups.PrepareHostedCollection(ctx, HostedPreparationInput{
+		OperationID:         uuid.New(),
+		Name:                "Prepared",
+		Issuer:              *owner.OidcIssuer,
+		Subject:             *owner.OidcSubject,
+		Token:               []byte("preparation-token"),
+		InvitationExpiresAt: time.Now().Add(time.Hour),
+	})
+	require.NoError(t, err)
+	// An unconfirmed preparation has no owner membership yet; remove the
+	// fixture so restore accounting in later tests does not treat it as
+	// orphaned.
+	t.Cleanup(func() { _ = tClient.Group.DeleteOneID(prepared.Group.ID).Exec(ctx) })
+
+	summary, err := tRepos.Commercial.UsageSummary(ctx, owner.ID)
+	require.NoError(t, err)
+	require.True(t, summary.LimitsActive)
+	require.Equal(t, int64(3), summary.CollectionPlaces.Used)
+	require.Equal(t, int64(3), summary.Items.Used, "two saved items and one archived item")
+	require.Equal(t, int64(12), summary.AttachmentBytes.Used)
+	require.NotNil(t, summary.CollectionPlaces.Limit)
+	require.Equal(t, int64(3), *summary.CollectionPlaces.Limit)
+	require.NotNil(t, summary.Items.Limit)
+	require.Equal(t, int64(10), *summary.Items.Limit)
+	require.NotNil(t, summary.AttachmentBytes.Limit)
+	require.Equal(t, int64(100), *summary.AttachmentBytes.Limit)
+
+	// A closed or expired scope keeps reporting actual usage without inventing
+	// limits.
+	closed := time.Now().UTC().Truncate(time.Second).Add(-2 * time.Hour)
+	_, _, err = tRepos.Commercial.RecordCommercialSnapshot(ctx, CommercialSnapshot{
+		InstanceID:           testCloudInstanceForRepo,
+		Issuer:               *owner.OidcIssuer,
+		Subject:              *owner.OidcSubject,
+		Version:              1,
+		Revision:             2,
+		IssuedAt:             closed,
+		ExpiresAt:            closed.Add(time.Hour),
+		ReceivedAt:           closed,
+		OwnedStatus:          CommercialEnabled,
+		PersonalStatus:       CommercialEnabled,
+		CollectionSlots:      3,
+		ItemsLimit:           10,
+		AttachmentBytesLimit: 100,
+		CanonicalContent:     uuid.NewString(),
+	})
+	require.NoError(t, err)
+
+	summary, err = tRepos.Commercial.UsageSummary(ctx, owner.ID)
+	require.NoError(t, err)
+	require.False(t, summary.LimitsActive)
+	require.Equal(t, int64(3), summary.CollectionPlaces.Used)
+	require.Nil(t, summary.CollectionPlaces.Limit)
+	require.Nil(t, summary.Items.Limit)
+	require.Nil(t, summary.AttachmentBytes.Limit)
+}
+
+func TestCommercialUsageSummaryShowsZeroActiveLimit(t *testing.T) {
+	ctx := context.Background()
+	owner := hostedUsageOwner(t, 10, 100, 1)
+	collection := hostedUsageGroup(t, owner, "Owned")
+	_, err := createUsageItem(t, collection.ID, "over limit after downgrade")
+	require.NoError(t, err)
+
+	// A downgrade to zero is an active state with a real zero limit, not the
+	// no-rights state.
+	require.NotNil(t, owner.OidcSubject)
+	now := time.Now().UTC().Truncate(time.Second)
+	_, _, err = tRepos.Commercial.RecordCommercialSnapshot(ctx, CommercialSnapshot{
+		InstanceID:           testCloudInstanceForRepo,
+		Issuer:               testCloudIssuerForRepo,
+		Subject:              *owner.OidcSubject,
+		Version:              1,
+		Revision:             2,
+		IssuedAt:             now.Add(-time.Minute),
+		ExpiresAt:            now.Add(time.Hour),
+		ReceivedAt:           now,
+		OwnedStatus:          CommercialEnabled,
+		PersonalStatus:       CommercialEnabled,
+		CollectionSlots:      0,
+		ItemsLimit:           0,
+		AttachmentBytesLimit: 0,
+		CanonicalContent:     uuid.NewString(),
+	})
+	require.NoError(t, err)
+
+	summary, err := tRepos.Commercial.UsageSummary(ctx, owner.ID)
+	require.NoError(t, err)
+	require.True(t, summary.LimitsActive)
+	require.Equal(t, int64(0), *summary.CollectionPlaces.Limit)
+	require.Equal(t, int64(0), *summary.Items.Limit)
+	require.Equal(t, int64(0), *summary.AttachmentBytes.Limit)
+	require.Equal(t, int64(1), summary.CollectionPlaces.Used, "usage above a lowered limit stays visible")
+	require.Equal(t, int64(1), summary.Items.Used)
+}
+
+func TestCommercialUsageSummaryWithoutHostedIdentity(t *testing.T) {
+	ctx := context.Background()
+	collection, err := tRepos.Groups.GroupCreate(ctx, "local-"+uuid.NewString(), tUser.ID)
+	require.NoError(t, err)
+	_, err = tRepos.Entities.Create(ctx, collection.ID, EntityCreate{Name: "local item"})
+	require.NoError(t, err)
+
+	summary, err := tRepos.Commercial.UsageSummary(ctx, tUser.ID)
+	require.NoError(t, err)
+	require.False(t, summary.LimitsActive)
+	require.GreaterOrEqual(t, summary.CollectionPlaces.Used, int64(1))
+	require.GreaterOrEqual(t, summary.Items.Used, int64(1))
+	require.Nil(t, summary.CollectionPlaces.Limit)
+	require.Nil(t, summary.Items.Limit)
+	require.Nil(t, summary.AttachmentBytes.Limit)
+}
 
 func TestCommercialItemLimitConcurrentGrowthDoesNotExceed(t *testing.T) {
 	const limit = 5

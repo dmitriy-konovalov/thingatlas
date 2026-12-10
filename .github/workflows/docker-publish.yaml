@@ -12,8 +12,11 @@ on:
       - 'backend/**'
       - 'frontend/**'
       - 'Dockerfile'
+      - 'LICENSE'
+      - 'NOTICE'
       - '.dockerignore'
       - '.github/scripts/verify-container-image.sh'
+      - '.github/scripts/verify-license-notices.sh'
       - '.github/workflows/docker-publish.yaml'
   workflow_dispatch:
 
@@ -377,6 +380,16 @@ jobs:
       - name: Pull the image by digest with read-only access
         run: docker pull "$IMAGE@$DIGEST"
 
+      - name: Check the license notices in the image
+        run: |
+          set -euo pipefail
+          script="$(mktemp)"
+          trap 'rm -f "$script"' EXIT
+          curl -fsSL --max-time 30 \
+            "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/.github/scripts/verify-license-notices.sh" \
+            -o "$script"
+          bash "$script" --image-only --image "$IMAGE@$DIGEST"
+
       - name: Check the source commit label
         run: |
           set -euo pipefail
@@ -399,6 +412,8 @@ jobs:
             -e HBOX_CLOUD_SERVICE_TOKEN=ci-service-token-0123456789abcdef0123456789 \
             -e HBOX_CLOUD_COMMERCIAL_TOKEN=ci-commercial-token-0123456789abcdef0123456789 \
             -e "HBOX_CLOUD_CORRESPONDING_SOURCE_URL=https://github.com/$GITHUB_REPOSITORY/tree/{commit}" \
+            -e HBOX_CLOUD_CABINET_HOME_URL=https://cabinet.example.test/account \
+            -e HBOX_CLOUD_CABINET_PASSWORD_URL=https://cabinet.example.test/account/password \
             -e HBOX_CLOUD_REVOCATION_JOURNAL_URL='postgresql://revocation:revocation@127.0.0.1:55433/revocation?sslmode=disable' \
             -e HBOX_CLOUD_REVOCATION_WRITER_GENERATION=1 \
             -e HBOX_OPTIONS_HOSTNAME=https://localhost \

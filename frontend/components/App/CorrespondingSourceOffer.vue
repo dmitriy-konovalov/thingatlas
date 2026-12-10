@@ -10,6 +10,7 @@
   );
 
   const { status } = useAppStatus();
+  const productName = useProductName();
   const offer = computed(() => status.value?.correspondingSource ?? null);
 </script>
 
@@ -18,9 +19,7 @@
     v-if="offer"
     data-testid="corresponding-source"
     :class="
-      compact
-        ? 'text-center text-sm'
-        : 'mt-6 rounded-md border border-primary/30 bg-primary/5 p-4 text-sm text-foreground'
+      compact ? 'text-center text-sm' : 'rounded-md border border-primary/30 bg-primary/5 p-4 text-sm text-foreground'
     "
   >
     <template v-if="!compact">
@@ -30,6 +29,7 @@
       <p class="mt-1 text-muted-foreground">
         {{
           $t("global.corresponding_source.body", {
+            product: productName,
             version: offer.version,
             commit: offer.commit,
           })

@@ -128,19 +128,31 @@ type (
 	}
 
 	APISummary struct {
-		Healthy             bool                 `json:"health"`
-		Versions            []string             `json:"versions"`
-		Title               string               `json:"title"`
-		Message             string               `json:"message"`
-		Build               Build                `json:"build"`
-		Latest              services.Latest      `json:"latest"`
-		Demo                bool                 `json:"demo"`
-		AllowRegistration   bool                 `json:"allowRegistration"`
-		Cloud               bool                 `json:"cloud,omitempty"`
+		Healthy           bool            `json:"health"`
+		Versions          []string        `json:"versions"`
+		Title             string          `json:"title"`
+		Message           string          `json:"message"`
+		Build             Build           `json:"build"`
+		Latest            services.Latest `json:"latest"`
+		Demo              bool            `json:"demo"`
+		AllowRegistration bool            `json:"allowRegistration"`
+		Cloud             bool            `json:"cloud,omitempty"`
+		// Cabinet carries the hosted account screens so a signed-in user can open
+		// personal settings instead of the core's local profile forms. It is
+		// absent in self-hosted mode.
+		Cabinet *CabinetStatus `json:"cabinet,omitempty"`
+
 		CorrespondingSource *CorrespondingSource `json:"correspondingSource,omitempty"`
 		LabelPrinting       bool                 `json:"labelPrinting"`
 		OIDC                OIDCStatus           `json:"oidc"`
 		Telemetry           TelemetryStatus      `json:"telemetry"`
+	}
+
+	// CabinetStatus repeats the configured cabinet entry points so the client
+	// follows the deployment configuration instead of hardcoding them.
+	CabinetStatus struct {
+		HomeURL     string `json:"homeUrl"`
+		PasswordURL string `json:"passwordUrl"`
 	}
 
 	OIDCStatus struct {
@@ -221,6 +233,16 @@ func (ctrl *V1Controller) HandleBase(ready ReadyFunc, build Build) errchain.Hand
 			Telemetry: TelemetryStatus{
 				Enabled: ctrl.config.Otel.Enabled,
 			},
+		}
+
+		// Hosted account settings live in the cabinet. The client uses these
+		// configured addresses for the sidebar account link and the password
+		// action; self-hosted installations keep their local profile.
+		if ctrl.config.Cloud.Enabled {
+			summary.Cabinet = &CabinetStatus{
+				HomeURL:     ctrl.config.Cloud.CabinetHomeURL,
+				PasswordURL: ctrl.config.Cloud.CabinetPasswordURL,
+			}
 		}
 
 		// The AGPLv3 section 13 offer is part of the public status so it is

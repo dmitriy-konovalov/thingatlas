@@ -23,7 +23,7 @@
   const { t } = useI18n();
   const { isCloud } = useAppStatus();
 
-  useHead({ title: `HomeBox | ${t("menu.collection")}` });
+  useHead({ title: () => t("menu.collection") });
 
   const route = useRoute();
   const api = useUserApi();

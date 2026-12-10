@@ -34,6 +34,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/notifier"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/passwordresettokens"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/predicate"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/restorerun"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/tag"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/templatefield"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/user"
@@ -70,6 +71,7 @@ const (
 	TypeMaintenanceEntry             = "MaintenanceEntry"
 	TypeNotifier                     = "Notifier"
 	TypePasswordResetTokens          = "PasswordResetTokens"
+	TypeRestoreRun                   = "RestoreRun"
 	TypeTag                          = "Tag"
 	TypeTemplateField                = "TemplateField"
 	TypeUser                         = "User"
@@ -21889,6 +21891,1046 @@ func (m *PasswordResetTokensMutation) ResetEdge(name string) error {
 		return nil
 	}
 	return fmt.Errorf("unknown PasswordResetTokens edge %s", name)
+}
+
+// RestoreRunMutation represents an operation that mutates the RestoreRun nodes in the graph.
+type RestoreRunMutation struct {
+	config
+	op                     Op
+	typ                    string
+	id                     *uuid.UUID
+	created_at             *time.Time
+	updated_at             *time.Time
+	backup_id              *string
+	consistent_point       *time.Time
+	started_at             *time.Time
+	prepared_at            *time.Time
+	reconciled_at          *time.Time
+	attachment_checks      *map[string]string
+	accounting             *[]map[string]interface{}
+	appendaccounting       []map[string]interface{}
+	blocking_reasons       *[]string
+	appendblocking_reasons []string
+	queue_failed           *int
+	addqueue_failed        *int
+	clearedFields          map[string]struct{}
+	done                   bool
+	oldValue               func(context.Context) (*RestoreRun, error)
+	predicates             []predicate.RestoreRun
+}
+
+var _ ent.Mutation = (*RestoreRunMutation)(nil)
+
+// restorerunOption allows management of the mutation configuration using functional options.
+type restorerunOption func(*RestoreRunMutation)
+
+// newRestoreRunMutation creates new mutation for the RestoreRun entity.
+func newRestoreRunMutation(c config, op Op, opts ...restorerunOption) *RestoreRunMutation {
+	m := &RestoreRunMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeRestoreRun,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withRestoreRunID sets the ID field of the mutation.
+func withRestoreRunID(id uuid.UUID) restorerunOption {
+	return func(m *RestoreRunMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *RestoreRun
+		)
+		m.oldValue = func(ctx context.Context) (*RestoreRun, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().RestoreRun.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withRestoreRun sets the old RestoreRun of the mutation.
+func withRestoreRun(node *RestoreRun) restorerunOption {
+	return func(m *RestoreRunMutation) {
+		m.oldValue = func(context.Context) (*RestoreRun, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m RestoreRunMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m RestoreRunMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of RestoreRun entities.
+func (m *RestoreRunMutation) SetID(id uuid.UUID) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *RestoreRunMutation) ID() (id uuid.UUID, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *RestoreRunMutation) IDs(ctx context.Context) ([]uuid.UUID, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []uuid.UUID{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().RestoreRun.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *RestoreRunMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *RestoreRunMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the RestoreRun entity.
+// If the RestoreRun object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *RestoreRunMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *RestoreRunMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (m *RestoreRunMutation) SetUpdatedAt(t time.Time) {
+	m.updated_at = &t
+}
+
+// UpdatedAt returns the value of the "updated_at" field in the mutation.
+func (m *RestoreRunMutation) UpdatedAt() (r time.Time, exists bool) {
+	v := m.updated_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedAt returns the old "updated_at" field's value of the RestoreRun entity.
+// If the RestoreRun object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *RestoreRunMutation) OldUpdatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedAt: %w", err)
+	}
+	return oldValue.UpdatedAt, nil
+}
+
+// ResetUpdatedAt resets all changes to the "updated_at" field.
+func (m *RestoreRunMutation) ResetUpdatedAt() {
+	m.updated_at = nil
+}
+
+// SetBackupID sets the "backup_id" field.
+func (m *RestoreRunMutation) SetBackupID(s string) {
+	m.backup_id = &s
+}
+
+// BackupID returns the value of the "backup_id" field in the mutation.
+func (m *RestoreRunMutation) BackupID() (r string, exists bool) {
+	v := m.backup_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldBackupID returns the old "backup_id" field's value of the RestoreRun entity.
+// If the RestoreRun object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *RestoreRunMutation) OldBackupID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldBackupID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldBackupID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldBackupID: %w", err)
+	}
+	return oldValue.BackupID, nil
+}
+
+// ResetBackupID resets all changes to the "backup_id" field.
+func (m *RestoreRunMutation) ResetBackupID() {
+	m.backup_id = nil
+}
+
+// SetConsistentPoint sets the "consistent_point" field.
+func (m *RestoreRunMutation) SetConsistentPoint(t time.Time) {
+	m.consistent_point = &t
+}
+
+// ConsistentPoint returns the value of the "consistent_point" field in the mutation.
+func (m *RestoreRunMutation) ConsistentPoint() (r time.Time, exists bool) {
+	v := m.consistent_point
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldConsistentPoint returns the old "consistent_point" field's value of the RestoreRun entity.
+// If the RestoreRun object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *RestoreRunMutation) OldConsistentPoint(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldConsistentPoint is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldConsistentPoint requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldConsistentPoint: %w", err)
+	}
+	return oldValue.ConsistentPoint, nil
+}
+
+// ResetConsistentPoint resets all changes to the "consistent_point" field.
+func (m *RestoreRunMutation) ResetConsistentPoint() {
+	m.consistent_point = nil
+}
+
+// SetStartedAt sets the "started_at" field.
+func (m *RestoreRunMutation) SetStartedAt(t time.Time) {
+	m.started_at = &t
+}
+
+// StartedAt returns the value of the "started_at" field in the mutation.
+func (m *RestoreRunMutation) StartedAt() (r time.Time, exists bool) {
+	v := m.started_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldStartedAt returns the old "started_at" field's value of the RestoreRun entity.
+// If the RestoreRun object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *RestoreRunMutation) OldStartedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldStartedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldStartedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldStartedAt: %w", err)
+	}
+	return oldValue.StartedAt, nil
+}
+
+// ResetStartedAt resets all changes to the "started_at" field.
+func (m *RestoreRunMutation) ResetStartedAt() {
+	m.started_at = nil
+}
+
+// SetPreparedAt sets the "prepared_at" field.
+func (m *RestoreRunMutation) SetPreparedAt(t time.Time) {
+	m.prepared_at = &t
+}
+
+// PreparedAt returns the value of the "prepared_at" field in the mutation.
+func (m *RestoreRunMutation) PreparedAt() (r time.Time, exists bool) {
+	v := m.prepared_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPreparedAt returns the old "prepared_at" field's value of the RestoreRun entity.
+// If the RestoreRun object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *RestoreRunMutation) OldPreparedAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPreparedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPreparedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPreparedAt: %w", err)
+	}
+	return oldValue.PreparedAt, nil
+}
+
+// ClearPreparedAt clears the value of the "prepared_at" field.
+func (m *RestoreRunMutation) ClearPreparedAt() {
+	m.prepared_at = nil
+	m.clearedFields[restorerun.FieldPreparedAt] = struct{}{}
+}
+
+// PreparedAtCleared returns if the "prepared_at" field was cleared in this mutation.
+func (m *RestoreRunMutation) PreparedAtCleared() bool {
+	_, ok := m.clearedFields[restorerun.FieldPreparedAt]
+	return ok
+}
+
+// ResetPreparedAt resets all changes to the "prepared_at" field.
+func (m *RestoreRunMutation) ResetPreparedAt() {
+	m.prepared_at = nil
+	delete(m.clearedFields, restorerun.FieldPreparedAt)
+}
+
+// SetReconciledAt sets the "reconciled_at" field.
+func (m *RestoreRunMutation) SetReconciledAt(t time.Time) {
+	m.reconciled_at = &t
+}
+
+// ReconciledAt returns the value of the "reconciled_at" field in the mutation.
+func (m *RestoreRunMutation) ReconciledAt() (r time.Time, exists bool) {
+	v := m.reconciled_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldReconciledAt returns the old "reconciled_at" field's value of the RestoreRun entity.
+// If the RestoreRun object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *RestoreRunMutation) OldReconciledAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldReconciledAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldReconciledAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldReconciledAt: %w", err)
+	}
+	return oldValue.ReconciledAt, nil
+}
+
+// ClearReconciledAt clears the value of the "reconciled_at" field.
+func (m *RestoreRunMutation) ClearReconciledAt() {
+	m.reconciled_at = nil
+	m.clearedFields[restorerun.FieldReconciledAt] = struct{}{}
+}
+
+// ReconciledAtCleared returns if the "reconciled_at" field was cleared in this mutation.
+func (m *RestoreRunMutation) ReconciledAtCleared() bool {
+	_, ok := m.clearedFields[restorerun.FieldReconciledAt]
+	return ok
+}
+
+// ResetReconciledAt resets all changes to the "reconciled_at" field.
+func (m *RestoreRunMutation) ResetReconciledAt() {
+	m.reconciled_at = nil
+	delete(m.clearedFields, restorerun.FieldReconciledAt)
+}
+
+// SetAttachmentChecks sets the "attachment_checks" field.
+func (m *RestoreRunMutation) SetAttachmentChecks(value map[string]string) {
+	m.attachment_checks = &value
+}
+
+// AttachmentChecks returns the value of the "attachment_checks" field in the mutation.
+func (m *RestoreRunMutation) AttachmentChecks() (r map[string]string, exists bool) {
+	v := m.attachment_checks
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAttachmentChecks returns the old "attachment_checks" field's value of the RestoreRun entity.
+// If the RestoreRun object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *RestoreRunMutation) OldAttachmentChecks(ctx context.Context) (v map[string]string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAttachmentChecks is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAttachmentChecks requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAttachmentChecks: %w", err)
+	}
+	return oldValue.AttachmentChecks, nil
+}
+
+// ClearAttachmentChecks clears the value of the "attachment_checks" field.
+func (m *RestoreRunMutation) ClearAttachmentChecks() {
+	m.attachment_checks = nil
+	m.clearedFields[restorerun.FieldAttachmentChecks] = struct{}{}
+}
+
+// AttachmentChecksCleared returns if the "attachment_checks" field was cleared in this mutation.
+func (m *RestoreRunMutation) AttachmentChecksCleared() bool {
+	_, ok := m.clearedFields[restorerun.FieldAttachmentChecks]
+	return ok
+}
+
+// ResetAttachmentChecks resets all changes to the "attachment_checks" field.
+func (m *RestoreRunMutation) ResetAttachmentChecks() {
+	m.attachment_checks = nil
+	delete(m.clearedFields, restorerun.FieldAttachmentChecks)
+}
+
+// SetAccounting sets the "accounting" field.
+func (m *RestoreRunMutation) SetAccounting(value []map[string]interface{}) {
+	m.accounting = &value
+	m.appendaccounting = nil
+}
+
+// Accounting returns the value of the "accounting" field in the mutation.
+func (m *RestoreRunMutation) Accounting() (r []map[string]interface{}, exists bool) {
+	v := m.accounting
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAccounting returns the old "accounting" field's value of the RestoreRun entity.
+// If the RestoreRun object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *RestoreRunMutation) OldAccounting(ctx context.Context) (v []map[string]interface{}, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAccounting is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAccounting requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAccounting: %w", err)
+	}
+	return oldValue.Accounting, nil
+}
+
+// AppendAccounting adds value to the "accounting" field.
+func (m *RestoreRunMutation) AppendAccounting(value []map[string]interface{}) {
+	m.appendaccounting = append(m.appendaccounting, value...)
+}
+
+// AppendedAccounting returns the list of values that were appended to the "accounting" field in this mutation.
+func (m *RestoreRunMutation) AppendedAccounting() ([]map[string]interface{}, bool) {
+	if len(m.appendaccounting) == 0 {
+		return nil, false
+	}
+	return m.appendaccounting, true
+}
+
+// ClearAccounting clears the value of the "accounting" field.
+func (m *RestoreRunMutation) ClearAccounting() {
+	m.accounting = nil
+	m.appendaccounting = nil
+	m.clearedFields[restorerun.FieldAccounting] = struct{}{}
+}
+
+// AccountingCleared returns if the "accounting" field was cleared in this mutation.
+func (m *RestoreRunMutation) AccountingCleared() bool {
+	_, ok := m.clearedFields[restorerun.FieldAccounting]
+	return ok
+}
+
+// ResetAccounting resets all changes to the "accounting" field.
+func (m *RestoreRunMutation) ResetAccounting() {
+	m.accounting = nil
+	m.appendaccounting = nil
+	delete(m.clearedFields, restorerun.FieldAccounting)
+}
+
+// SetBlockingReasons sets the "blocking_reasons" field.
+func (m *RestoreRunMutation) SetBlockingReasons(s []string) {
+	m.blocking_reasons = &s
+	m.appendblocking_reasons = nil
+}
+
+// BlockingReasons returns the value of the "blocking_reasons" field in the mutation.
+func (m *RestoreRunMutation) BlockingReasons() (r []string, exists bool) {
+	v := m.blocking_reasons
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldBlockingReasons returns the old "blocking_reasons" field's value of the RestoreRun entity.
+// If the RestoreRun object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *RestoreRunMutation) OldBlockingReasons(ctx context.Context) (v []string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldBlockingReasons is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldBlockingReasons requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldBlockingReasons: %w", err)
+	}
+	return oldValue.BlockingReasons, nil
+}
+
+// AppendBlockingReasons adds s to the "blocking_reasons" field.
+func (m *RestoreRunMutation) AppendBlockingReasons(s []string) {
+	m.appendblocking_reasons = append(m.appendblocking_reasons, s...)
+}
+
+// AppendedBlockingReasons returns the list of values that were appended to the "blocking_reasons" field in this mutation.
+func (m *RestoreRunMutation) AppendedBlockingReasons() ([]string, bool) {
+	if len(m.appendblocking_reasons) == 0 {
+		return nil, false
+	}
+	return m.appendblocking_reasons, true
+}
+
+// ClearBlockingReasons clears the value of the "blocking_reasons" field.
+func (m *RestoreRunMutation) ClearBlockingReasons() {
+	m.blocking_reasons = nil
+	m.appendblocking_reasons = nil
+	m.clearedFields[restorerun.FieldBlockingReasons] = struct{}{}
+}
+
+// BlockingReasonsCleared returns if the "blocking_reasons" field was cleared in this mutation.
+func (m *RestoreRunMutation) BlockingReasonsCleared() bool {
+	_, ok := m.clearedFields[restorerun.FieldBlockingReasons]
+	return ok
+}
+
+// ResetBlockingReasons resets all changes to the "blocking_reasons" field.
+func (m *RestoreRunMutation) ResetBlockingReasons() {
+	m.blocking_reasons = nil
+	m.appendblocking_reasons = nil
+	delete(m.clearedFields, restorerun.FieldBlockingReasons)
+}
+
+// SetQueueFailed sets the "queue_failed" field.
+func (m *RestoreRunMutation) SetQueueFailed(i int) {
+	m.queue_failed = &i
+	m.addqueue_failed = nil
+}
+
+// QueueFailed returns the value of the "queue_failed" field in the mutation.
+func (m *RestoreRunMutation) QueueFailed() (r int, exists bool) {
+	v := m.queue_failed
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldQueueFailed returns the old "queue_failed" field's value of the RestoreRun entity.
+// If the RestoreRun object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *RestoreRunMutation) OldQueueFailed(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldQueueFailed is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldQueueFailed requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldQueueFailed: %w", err)
+	}
+	return oldValue.QueueFailed, nil
+}
+
+// AddQueueFailed adds i to the "queue_failed" field.
+func (m *RestoreRunMutation) AddQueueFailed(i int) {
+	if m.addqueue_failed != nil {
+		*m.addqueue_failed += i
+	} else {
+		m.addqueue_failed = &i
+	}
+}
+
+// AddedQueueFailed returns the value that was added to the "queue_failed" field in this mutation.
+func (m *RestoreRunMutation) AddedQueueFailed() (r int, exists bool) {
+	v := m.addqueue_failed
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetQueueFailed resets all changes to the "queue_failed" field.
+func (m *RestoreRunMutation) ResetQueueFailed() {
+	m.queue_failed = nil
+	m.addqueue_failed = nil
+}
+
+// Where appends a list predicates to the RestoreRunMutation builder.
+func (m *RestoreRunMutation) Where(ps ...predicate.RestoreRun) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the RestoreRunMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *RestoreRunMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.RestoreRun, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *RestoreRunMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *RestoreRunMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (RestoreRun).
+func (m *RestoreRunMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *RestoreRunMutation) Fields() []string {
+	fields := make([]string, 0, 11)
+	if m.created_at != nil {
+		fields = append(fields, restorerun.FieldCreatedAt)
+	}
+	if m.updated_at != nil {
+		fields = append(fields, restorerun.FieldUpdatedAt)
+	}
+	if m.backup_id != nil {
+		fields = append(fields, restorerun.FieldBackupID)
+	}
+	if m.consistent_point != nil {
+		fields = append(fields, restorerun.FieldConsistentPoint)
+	}
+	if m.started_at != nil {
+		fields = append(fields, restorerun.FieldStartedAt)
+	}
+	if m.prepared_at != nil {
+		fields = append(fields, restorerun.FieldPreparedAt)
+	}
+	if m.reconciled_at != nil {
+		fields = append(fields, restorerun.FieldReconciledAt)
+	}
+	if m.attachment_checks != nil {
+		fields = append(fields, restorerun.FieldAttachmentChecks)
+	}
+	if m.accounting != nil {
+		fields = append(fields, restorerun.FieldAccounting)
+	}
+	if m.blocking_reasons != nil {
+		fields = append(fields, restorerun.FieldBlockingReasons)
+	}
+	if m.queue_failed != nil {
+		fields = append(fields, restorerun.FieldQueueFailed)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *RestoreRunMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case restorerun.FieldCreatedAt:
+		return m.CreatedAt()
+	case restorerun.FieldUpdatedAt:
+		return m.UpdatedAt()
+	case restorerun.FieldBackupID:
+		return m.BackupID()
+	case restorerun.FieldConsistentPoint:
+		return m.ConsistentPoint()
+	case restorerun.FieldStartedAt:
+		return m.StartedAt()
+	case restorerun.FieldPreparedAt:
+		return m.PreparedAt()
+	case restorerun.FieldReconciledAt:
+		return m.ReconciledAt()
+	case restorerun.FieldAttachmentChecks:
+		return m.AttachmentChecks()
+	case restorerun.FieldAccounting:
+		return m.Accounting()
+	case restorerun.FieldBlockingReasons:
+		return m.BlockingReasons()
+	case restorerun.FieldQueueFailed:
+		return m.QueueFailed()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *RestoreRunMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case restorerun.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	case restorerun.FieldUpdatedAt:
+		return m.OldUpdatedAt(ctx)
+	case restorerun.FieldBackupID:
+		return m.OldBackupID(ctx)
+	case restorerun.FieldConsistentPoint:
+		return m.OldConsistentPoint(ctx)
+	case restorerun.FieldStartedAt:
+		return m.OldStartedAt(ctx)
+	case restorerun.FieldPreparedAt:
+		return m.OldPreparedAt(ctx)
+	case restorerun.FieldReconciledAt:
+		return m.OldReconciledAt(ctx)
+	case restorerun.FieldAttachmentChecks:
+		return m.OldAttachmentChecks(ctx)
+	case restorerun.FieldAccounting:
+		return m.OldAccounting(ctx)
+	case restorerun.FieldBlockingReasons:
+		return m.OldBlockingReasons(ctx)
+	case restorerun.FieldQueueFailed:
+		return m.OldQueueFailed(ctx)
+	}
+	return nil, fmt.Errorf("unknown RestoreRun field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *RestoreRunMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case restorerun.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	case restorerun.FieldUpdatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedAt(v)
+		return nil
+	case restorerun.FieldBackupID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetBackupID(v)
+		return nil
+	case restorerun.FieldConsistentPoint:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetConsistentPoint(v)
+		return nil
+	case restorerun.FieldStartedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetStartedAt(v)
+		return nil
+	case restorerun.FieldPreparedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPreparedAt(v)
+		return nil
+	case restorerun.FieldReconciledAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetReconciledAt(v)
+		return nil
+	case restorerun.FieldAttachmentChecks:
+		v, ok := value.(map[string]string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAttachmentChecks(v)
+		return nil
+	case restorerun.FieldAccounting:
+		v, ok := value.([]map[string]interface{})
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAccounting(v)
+		return nil
+	case restorerun.FieldBlockingReasons:
+		v, ok := value.([]string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetBlockingReasons(v)
+		return nil
+	case restorerun.FieldQueueFailed:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetQueueFailed(v)
+		return nil
+	}
+	return fmt.Errorf("unknown RestoreRun field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *RestoreRunMutation) AddedFields() []string {
+	var fields []string
+	if m.addqueue_failed != nil {
+		fields = append(fields, restorerun.FieldQueueFailed)
+	}
+	return fields
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *RestoreRunMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case restorerun.FieldQueueFailed:
+		return m.AddedQueueFailed()
+	}
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *RestoreRunMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	case restorerun.FieldQueueFailed:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddQueueFailed(v)
+		return nil
+	}
+	return fmt.Errorf("unknown RestoreRun numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *RestoreRunMutation) ClearedFields() []string {
+	var fields []string
+	if m.FieldCleared(restorerun.FieldPreparedAt) {
+		fields = append(fields, restorerun.FieldPreparedAt)
+	}
+	if m.FieldCleared(restorerun.FieldReconciledAt) {
+		fields = append(fields, restorerun.FieldReconciledAt)
+	}
+	if m.FieldCleared(restorerun.FieldAttachmentChecks) {
+		fields = append(fields, restorerun.FieldAttachmentChecks)
+	}
+	if m.FieldCleared(restorerun.FieldAccounting) {
+		fields = append(fields, restorerun.FieldAccounting)
+	}
+	if m.FieldCleared(restorerun.FieldBlockingReasons) {
+		fields = append(fields, restorerun.FieldBlockingReasons)
+	}
+	return fields
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *RestoreRunMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *RestoreRunMutation) ClearField(name string) error {
+	switch name {
+	case restorerun.FieldPreparedAt:
+		m.ClearPreparedAt()
+		return nil
+	case restorerun.FieldReconciledAt:
+		m.ClearReconciledAt()
+		return nil
+	case restorerun.FieldAttachmentChecks:
+		m.ClearAttachmentChecks()
+		return nil
+	case restorerun.FieldAccounting:
+		m.ClearAccounting()
+		return nil
+	case restorerun.FieldBlockingReasons:
+		m.ClearBlockingReasons()
+		return nil
+	}
+	return fmt.Errorf("unknown RestoreRun nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *RestoreRunMutation) ResetField(name string) error {
+	switch name {
+	case restorerun.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	case restorerun.FieldUpdatedAt:
+		m.ResetUpdatedAt()
+		return nil
+	case restorerun.FieldBackupID:
+		m.ResetBackupID()
+		return nil
+	case restorerun.FieldConsistentPoint:
+		m.ResetConsistentPoint()
+		return nil
+	case restorerun.FieldStartedAt:
+		m.ResetStartedAt()
+		return nil
+	case restorerun.FieldPreparedAt:
+		m.ResetPreparedAt()
+		return nil
+	case restorerun.FieldReconciledAt:
+		m.ResetReconciledAt()
+		return nil
+	case restorerun.FieldAttachmentChecks:
+		m.ResetAttachmentChecks()
+		return nil
+	case restorerun.FieldAccounting:
+		m.ResetAccounting()
+		return nil
+	case restorerun.FieldBlockingReasons:
+		m.ResetBlockingReasons()
+		return nil
+	case restorerun.FieldQueueFailed:
+		m.ResetQueueFailed()
+		return nil
+	}
+	return fmt.Errorf("unknown RestoreRun field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *RestoreRunMutation) AddedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *RestoreRunMutation) AddedIDs(name string) []ent.Value {
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *RestoreRunMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *RestoreRunMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *RestoreRunMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *RestoreRunMutation) EdgeCleared(name string) bool {
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *RestoreRunMutation) ClearEdge(name string) error {
+	return fmt.Errorf("unknown RestoreRun unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *RestoreRunMutation) ResetEdge(name string) error {
+	return fmt.Errorf("unknown RestoreRun edge %s", name)
 }
 
 // TagMutation represents an operation that mutates the Tag nodes in the graph.

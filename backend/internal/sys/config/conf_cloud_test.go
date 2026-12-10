@@ -119,6 +119,53 @@ func TestValidateCloudRequiresSourceOffer(t *testing.T) {
 	assert.Contains(t, err.Error(), "corresponding_source_url")
 }
 
+func TestValidateCloudCabinetURLs(t *testing.T) {
+	c := cloudConfigForValidation()
+	require.NoError(t, c.ValidateCloud(), "absolute HTTPS cabinet addresses are accepted")
+
+	for _, tc := range []struct {
+		name       string
+		isPassword bool
+		url        string
+		wantError  string
+	}{
+		{name: "home is plain http", url: "http://cabinet.example.test/account", wantError: "cloud.cabinet_home_url"},
+		{name: "home has credentials", url: "https://user:pass@cabinet.example.test/account", wantError: "without credentials"},
+		{name: "password has a fragment", isPassword: true, url: "https://cabinet.example.test/account/password#reset", wantError: "cloud.cabinet_password_url"},
+		{name: "password has whitespace", isPassword: true, url: "https://cabinet.example.test/account/password ", wantError: "whitespace"},
+		{name: "password is not the stable route", isPassword: true, url: "https://cabinet.example.test/account", wantError: "/account/password"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := cloudConfigForValidation()
+			if tc.isPassword {
+				c.Cloud.CabinetPasswordURL = tc.url
+			} else {
+				c.Cloud.CabinetHomeURL = tc.url
+			}
+			err := c.ValidateCloud()
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tc.wantError)
+		})
+	}
+}
+
+func TestValidateCloudRequiresCabinetURLs(t *testing.T) {
+	c := cloudConfigForValidation()
+	c.Cloud.CabinetHomeURL = ""
+	require.ErrorContains(t, c.ValidateCloud(), "cloud.cabinet_home_url must be set")
+
+	c = cloudConfigForValidation()
+	c.Cloud.CabinetPasswordURL = ""
+	require.ErrorContains(t, c.ValidateCloud(), "cloud.cabinet_password_url must be set")
+}
+
+func TestSelfHostedConfigIgnoresCabinetURLs(t *testing.T) {
+	// The cabinet settings configure hosted account links only; they must not
+	// reject a self-hosted installation that never reads them.
+	c := &Config{Cloud: CloudConfig{CabinetHomeURL: "not a url"}}
+	require.NoError(t, c.ValidateCloud())
+}
+
 func TestValidateCloudAllowsHostedOIDCLoginAlongsideOptionalLocalLogin(t *testing.T) {
 	c := cloudConfigForValidation()
 	c.OIDC.Enabled = true
@@ -205,6 +252,8 @@ func cloudConfigForValidation() *Config {
 			ServiceToken:               "cloud-test-operator-token-0123456789abcdef",
 			CommercialToken:            "cloud-test-commercial-token-0123456789abcdef",
 			CorrespondingSourceURL:     "https://source.example.test/thingatlas/tree/{commit}",
+			CabinetHomeURL:             "https://cabinet.example.test/account",
+			CabinetPasswordURL:         "https://cabinet.example.test/account/password",
 			RevocationJournalURL:       "postgresql://journal.example.test/revocations",
 			RevocationWriterGeneration: 1,
 		},
@@ -228,4 +277,64 @@ func cloudConfigForValidation() *Config {
 			From:     "invites@example.test",
 		},
 	}
+}
+
+func TestValidateCloudRestoreRequiresCompleteBackupIdentity(t *testing.T) {
+	cases := []struct {
+		name      string
+		backupID  string
+		point     string
+		wantError string
+	}{
+		{name: "ordinary start"},
+		{
+			name:     "complete pair",
+			backupID: "daily-2026-12-09T02:00:00Z",
+			point:    "2026-12-09T02:00:00Z",
+		},
+		{
+			name:      "backup id without point",
+			backupID:  "daily-2026-12-09",
+			wantError: "must be set together",
+		},
+		{
+			name:      "point without backup id",
+			point:     "2026-12-09T02:00:00Z",
+			wantError: "must be set together",
+		},
+		{
+			name:      "invalid point",
+			backupID:  "daily-2026-12-09",
+			point:     "9 December 2026",
+			wantError: "RFC 3339",
+		},
+		{
+			name:      "control characters",
+			backupID:  "daily\n2026-12-09",
+			point:     "2026-12-09T02:00:00Z",
+			wantError: "printable",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := validateCloudRestore(CloudConfig{RestoreBackupID: tc.backupID, RestoreConsistentPoint: tc.point})
+			if tc.wantError == "" {
+				require.NoError(t, err)
+				return
+			}
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tc.wantError)
+		})
+	}
+}
+
+func TestCloudRestorePoint(t *testing.T) {
+	point, err := CloudConfig{RestoreConsistentPoint: "2026-12-09T02:00:00Z"}.RestorePoint()
+	require.NoError(t, err)
+	assert.Equal(t, 2026, point.Year())
+	assert.Equal(t, 2, point.Hour())
+
+	zero, err := CloudConfig{}.RestorePoint()
+	require.NoError(t, err)
+	assert.True(t, zero.IsZero())
 }

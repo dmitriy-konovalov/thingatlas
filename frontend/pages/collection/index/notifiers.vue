@@ -35,7 +35,7 @@
     }
   });
 
-  useHead({ title: `HomeBox | ${t("collection.tabs.notifiers")}` });
+  useHead({ title: () => t("collection.tabs.notifiers") });
 
   const api = useUserApi();
   const confirm = useConfirm();
@@ -150,7 +150,7 @@
 
         <form @submit.prevent="createNotifier">
           <template v-if="notifier">
-            <FormTextField v-model="notifier.name" :label="$t('global.name')" class="mb-2" />
+            <FormTextField v-model="notifier.name" :label="$t('global.title')" class="mb-2" />
             <FormTextField v-model="notifier.url" :label="$t('profile.url')" class="mb-2" />
             <div class="max-w-[100px]">
               <FormCheckbox v-model="notifier.isActive" :label="$t('profile.enabled')" />

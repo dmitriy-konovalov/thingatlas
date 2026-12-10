@@ -32,6 +32,9 @@ export THINGATLAS_TEST_USER_PASSWORD THINGATLAS_KEYCLOAK_ADMIN_PASSWORD
 export THINGATLAS_IDENTITY_REALM="thingatlas-identity-test"
 export THINGATLAS_IDENTITY_USER="identity@example.test"
 export THINGATLAS_INVITEE_USER="${THINGATLAS_INVITEE_USER:-invitee@example.test}"
+# Second hosted owner for the instance-restore rehearsal: one collection whose
+# snapshot is redelivered and one whose snapshot is not, in the same run.
+export THINGATLAS_RESTORE_OWNER2="${THINGATLAS_RESTORE_OWNER2:-restore-owner@example.test}"
 export THINGATLAS_CORE_CLIENT_ID="thingatlas-core"
 export THINGATLAS_TEST_CLIENT_ID="thingatlas-test-client"
 

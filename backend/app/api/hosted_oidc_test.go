@@ -35,6 +35,10 @@ const (
 	hostedEmailClaim   = "email"
 	browserA           = "browser-a"
 	browserB           = "browser-b"
+
+	// defaultTokenLifetime is the provider's usual access-token lifetime in
+	// seconds; tests shorten it to drive a session past expiry.
+	defaultTokenLifetime int64 = 3600
 )
 
 type standInOIDCProvider struct {
@@ -53,13 +57,22 @@ type standInOIDCProvider struct {
 	down     bool
 	delivery bool
 
-	activeTokens map[string]bool
-	tokenSID     map[string]string
-	tokenSubject map[string]string
-	refreshSID   map[string]string
-	idTokenSID   map[string]string
+	authorizeError string
+	authorizeHits  []string
+	discoveryDown  bool
 
-	introspectionCalls int
+	activeTokens        map[string]bool
+	tokenSID            map[string]string
+	tokenSubject        map[string]string
+	refreshSID          map[string]string
+	idTokenSID          map[string]string
+	introspectionCounts map[string]int
+
+	accessExpiresIn  int64
+	refreshExpiresIn int64
+	tokenDown        bool
+	refreshOmitsID   bool
+
 	droppedDeliveries  int
 	deliveredLogout    int
 	endSessionRequests int
@@ -80,20 +93,24 @@ func newStandInOIDCProvider(t *testing.T, clientID string) *standInOIDCProvider 
 	require.NoError(t, err)
 
 	p := &standInOIDCProvider{
-		clientID:     clientID,
-		key:          key,
-		codes:        make(map[string]standInCode),
-		claims:       make(map[string]interface{}),
-		omitted:      make(map[string]bool),
-		nextSID:      "hosted-browser-a",
-		nowFunc:      time.Now,
-		blocked:      make(map[string]bool),
-		delivery:     true,
-		activeTokens: make(map[string]bool),
-		tokenSID:     make(map[string]string),
-		tokenSubject: make(map[string]string),
-		refreshSID:   make(map[string]string),
-		idTokenSID:   make(map[string]string),
+		clientID:            clientID,
+		key:                 key,
+		codes:               make(map[string]standInCode),
+		claims:              make(map[string]interface{}),
+		omitted:             make(map[string]bool),
+		nextSID:             "hosted-browser-a",
+		nowFunc:             time.Now,
+		blocked:             make(map[string]bool),
+		delivery:            true,
+		activeTokens:        make(map[string]bool),
+		tokenSID:            make(map[string]string),
+		tokenSubject:        make(map[string]string),
+		refreshSID:          make(map[string]string),
+		idTokenSID:          make(map[string]string),
+		introspectionCounts: make(map[string]int),
+
+		accessExpiresIn:  defaultTokenLifetime,
+		refreshExpiresIn: defaultTokenLifetime,
 	}
 	p.server = httptest.NewServer(http.HandlerFunc(p.handle))
 	p.issuer = p.server.URL
@@ -117,6 +134,26 @@ func (p *standInOIDCProvider) setNextSID(sid string) {
 	p.nextSID = sid
 }
 
+func (p *standInOIDCProvider) setAuthorizeError(code string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.authorizeError = code
+}
+
+// authorizePrompts returns the prompt values the client sent to the provider,
+// one per authorization request.
+func (p *standInOIDCProvider) setDiscoveryDown(down bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.discoveryDown = down
+}
+
+func (p *standInOIDCProvider) authorizePrompts() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return append([]string(nil), p.authorizeHits...)
+}
+
 func (p *standInOIDCProvider) setDelivery(enabled bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -135,6 +172,49 @@ func (p *standInOIDCProvider) setBlocked(subject string, blocked bool) {
 	p.blocked[subject] = blocked
 }
 
+// setAccessTokenExpiries controls the lifetimes of the access tokens issued by
+// the code exchange and by refreshes. A test can expire the initial access
+// token while a refresh still yields a usable one.
+func (p *standInOIDCProvider) setAccessTokenExpiries(initial, refreshed int64) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.accessExpiresIn = initial
+	p.refreshExpiresIn = refreshed
+}
+
+// setRefreshOmitsIDToken makes refreshes answer without an id_token, as many
+// providers do.
+func (p *standInOIDCProvider) setRefreshOmitsIDToken(omit bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.refreshOmitsID = omit
+}
+
+func (p *standInOIDCProvider) setTokenEndpointDown(down bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.tokenDown = down
+}
+
+// revokeRefreshTokens makes every refresh token bound to one provider browser
+// session fail with invalid_grant, as an ended provider session would.
+func (p *standInOIDCProvider) revokeRefreshTokens(sid string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for token, bound := range p.refreshSID {
+		if bound == sid {
+			delete(p.refreshSID, token)
+			delete(p.tokenSubject, token)
+		}
+	}
+}
+
+func (p *standInOIDCProvider) introspectionCountFor(token string) int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.introspectionCounts[token]
+}
+
 func (p *standInOIDCProvider) setBackchannel(fn func(string)) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -144,7 +224,10 @@ func (p *standInOIDCProvider) setBackchannel(fn func(string)) {
 func (p *standInOIDCProvider) stats() (introspection, delivered, dropped int) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return p.introspectionCalls, p.deliveredLogout, p.droppedDeliveries
+	for _, count := range p.introspectionCounts {
+		introspection += count
+	}
+	return introspection, p.deliveredLogout, p.droppedDeliveries
 }
 
 func (p *standInOIDCProvider) defaultClaims() map[string]interface{} {
@@ -164,6 +247,13 @@ func (p *standInOIDCProvider) defaultClaims() map[string]interface{} {
 func (p *standInOIDCProvider) handle(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
 	case "/.well-known/openid-configuration":
+		p.mu.Lock()
+		down := p.discoveryDown
+		p.mu.Unlock()
+		if down {
+			http.Error(w, "provider unavailable", http.StatusServiceUnavailable)
+			return
+		}
 		writeJSON(w, map[string]interface{}{
 			"issuer":                                p.issuer,
 			"authorization_endpoint":                p.issuer + "/authorize",
@@ -205,6 +295,8 @@ func (p *standInOIDCProvider) handle(w http.ResponseWriter, r *http.Request) {
 		subject, _ := claims["sub"].(string)
 		sid := p.nextSID
 		blocked := p.blocked[subject]
+		authorizeError := p.authorizeError
+		p.authorizeHits = append(p.authorizeHits, query.Get("prompt"))
 		p.mu.Unlock()
 
 		u, err := url.Parse(redirectURI)
@@ -213,10 +305,14 @@ func (p *standInOIDCProvider) handle(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		q := u.Query()
-		if blocked {
+		switch {
+		case blocked:
 			q.Set("error", "access_denied")
 			q.Set("error_description", "identity is blocked")
-		} else {
+		case authorizeError != "":
+			q.Set("error", authorizeError)
+			q.Set("error_description", "the provider requires interaction")
+		default:
 			code := uuid.NewString()
 			p.mu.Lock()
 			p.codes[code] = standInCode{nonce: query.Get("nonce"), sid: sid, subject: subject}
@@ -233,33 +329,42 @@ func (p *standInOIDCProvider) handle(w http.ResponseWriter, r *http.Request) {
 			sid, ok := p.refreshSID[r.Form.Get("refresh_token")]
 			subject := p.tokenSubject[r.Form.Get("refresh_token")]
 			blocked := p.blocked[subject]
+			down := p.tokenDown
+			expiresIn := p.refreshExpiresIn
+			includeIDToken := !p.refreshOmitsID
 			p.mu.Unlock()
-			if !ok || blocked {
-				writeJSON(w, map[string]interface{}{"error": "invalid_grant"})
+			if down {
+				http.Error(w, "token endpoint unavailable", http.StatusServiceUnavailable)
 				return
 			}
-			p.issueTokens(w, sid, subject, "")
+			if !ok || blocked {
+				writeOAuthError(w, "invalid_grant")
+				return
+			}
+			p.issueTokens(w, sid, subject, "", expiresIn, includeIDToken)
 			return
 		}
 		code := r.Form.Get("code")
 		p.mu.Lock()
 		info, ok := p.codes[code]
 		blocked := p.blocked[info.subject]
+		expiresIn := p.accessExpiresIn
 		if ok {
 			delete(p.codes, code)
 		}
 		p.mu.Unlock()
 		if !ok || blocked {
-			writeJSON(w, map[string]interface{}{"error": "invalid_grant"})
+			writeOAuthError(w, "invalid_grant")
 			return
 		}
-		p.issueTokens(w, info.sid, info.subject, info.nonce)
+		p.issueTokens(w, info.sid, info.subject, info.nonce, expiresIn, true)
 	case "/introspect":
 		_ = r.ParseForm()
 		p.mu.Lock()
-		p.introspectionCalls++
 		down := p.down
-		active := p.activeTokens[r.Form.Get("token")]
+		token := r.Form.Get("token")
+		active := p.activeTokens[token]
+		p.introspectionCounts[token]++
 		p.mu.Unlock()
 		if down {
 			http.Error(w, "introspection unavailable", http.StatusServiceUnavailable)
@@ -305,9 +410,12 @@ func (p *standInOIDCProvider) handle(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (p *standInOIDCProvider) issueTokens(w http.ResponseWriter, sid, subject, nonce string) {
+func (p *standInOIDCProvider) issueTokens(w http.ResponseWriter, sid, subject, nonce string, expiresIn int64, includeIDToken bool) {
 	access := "access-" + uuid.NewString()
 	refresh := "refresh-" + uuid.NewString()
+	if expiresIn <= 0 {
+		expiresIn = defaultTokenLifetime
+	}
 	p.mu.Lock()
 	p.activeTokens[access] = true
 	p.tokenSID[access] = sid
@@ -328,17 +436,20 @@ func (p *standInOIDCProvider) issueTokens(w http.ResponseWriter, sid, subject, n
 	if nonce != "" {
 		claims["nonce"] = nonce
 	}
-	idToken := p.signIDToken(claims)
-	p.idTokenSID[idToken] = sid
-	p.mu.Unlock()
-
-	writeJSON(w, map[string]interface{}{
+	response := map[string]interface{}{
 		"access_token":  access,
 		"refresh_token": refresh,
 		"token_type":    "Bearer",
-		"expires_in":    3600,
-		"id_token":      idToken,
-	})
+		"expires_in":    expiresIn,
+	}
+	if includeIDToken {
+		idToken := p.signIDToken(claims)
+		p.idTokenSID[idToken] = sid
+		response["id_token"] = idToken
+	}
+	p.mu.Unlock()
+
+	writeJSON(w, response)
 }
 
 func (p *standInOIDCProvider) clock() time.Time {
@@ -425,6 +536,14 @@ func writeJSON(w http.ResponseWriter, value interface{}) {
 	_ = json.NewEncoder(w).Encode(value)
 }
 
+// writeOAuthError mirrors a provider refusing a grant: an error response with
+// a 4xx status, which clients must treat as definitive rather than transient.
+func writeOAuthError(w http.ResponseWriter, code string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusBadRequest)
+	_ = json.NewEncoder(w).Encode(map[string]string{"error": code})
+}
+
 type hostedOIDCTestApp struct {
 	*app
 	router   *chi.Mux
@@ -483,9 +602,14 @@ func (h *hostedOIDCTestApp) serve(r *http.Request) *httptest.ResponseRecorder {
 
 func (h *hostedOIDCTestApp) login(t *testing.T, claims map[string]interface{}, omitted ...string) *httptest.ResponseRecorder {
 	t.Helper()
+	return h.loginPath(t, "/api/v1/users/login/oidc", claims, omitted...)
+}
+
+func (h *hostedOIDCTestApp) loginPath(t *testing.T, path string, claims map[string]interface{}, omitted ...string) *httptest.ResponseRecorder {
+	t.Helper()
 	h.provider.setClaims(claims, omitted...)
 
-	initRequest := httptest.NewRequest(http.MethodGet, hostedTestOrigin+"/api/v1/users/login/oidc", nil)
+	initRequest := httptest.NewRequest(http.MethodGet, hostedTestOrigin+path, nil)
 	initResponse := h.serve(initRequest)
 	require.Equal(t, http.StatusFound, initResponse.Code)
 
@@ -701,6 +825,118 @@ func TestHostedIdentityLoginDoesNotReuseProfileByEmail(t *testing.T) {
 
 	unchanged := h.self(t, authTokenFrom(h.login(t, nil)))
 	assert.Equal(t, firstProfile.Item.ID, unchanged.Item.ID)
+}
+
+func TestHostedSilentLoginReturnsToInternalPage(t *testing.T) {
+	h := newHostedOIDCTestApp(t)
+
+	response := h.loginPath(
+		t,
+		"/api/v1/users/login/oidc?silent=1&redirect=%2Fitems%2Fabc%3Ftab%3Ddetails%23section",
+		nil,
+	)
+	require.Equal(t, http.StatusFound, response.Code)
+	assert.Equal(t, "/items/abc?tab=details#section", response.Header().Get("Location"))
+	assert.NotEmpty(t, authTokenFrom(response), "a silent attempt with an active provider session creates the core session")
+	assert.Contains(t, h.provider.authorizePrompts(), "none")
+}
+
+func TestHostedInteractiveLoginDoesNotForceAPrompt(t *testing.T) {
+	h := newHostedOIDCTestApp(t)
+
+	response := h.login(t, nil)
+	require.Equal(t, http.StatusFound, response.Code)
+	assert.Equal(t, "/home", response.Header().Get("Location"))
+	assert.NotContains(t, h.provider.authorizePrompts(), "none")
+}
+
+func TestHostedLoginRejectsExternalReturnTargets(t *testing.T) {
+	cases := map[string]string{
+		"absolute":          "https://evil.example.test/steal",
+		"protocol relative": "//evil.example.test/steal",
+		"backslash":         `/\evil.example.test/steal`,
+		"scheme":            "javascript:alert(1)",
+	}
+
+	for name, target := range cases {
+		t.Run(name, func(t *testing.T) {
+			h := newHostedOIDCTestApp(t)
+
+			response := h.loginPath(
+				t,
+				"/api/v1/users/login/oidc?silent=1&redirect="+url.QueryEscape(target),
+				nil,
+			)
+			require.Equal(t, http.StatusFound, response.Code)
+			location := response.Header().Get("Location")
+			assert.Equal(t, "/home", location, "an unsafe target must not be used")
+			assert.NotContains(t, location, "evil.example.test")
+			assert.NotEmpty(t, authTokenFrom(response))
+		})
+	}
+}
+
+func TestHostedSilentLoginFailureReturnsToTheStartingPage(t *testing.T) {
+	h := newHostedOIDCTestApp(t)
+	h.provider.setAuthorizeError("login_required")
+
+	response := h.loginPath(t, "/api/v1/users/login/oidc?silent=1&redirect=%2Fprofile", nil)
+	require.Equal(t, http.StatusFound, response.Code)
+	assert.Equal(t, "/profile?oidc_silent=blocked", response.Header().Get("Location"))
+	assert.Empty(t, authTokenFrom(response), "a failed silent attempt must not create a session")
+	assert.Empty(t, h.profilesForSubject(t, "hosted-user-1"), "a failed silent attempt must not create a profile")
+}
+
+func TestHostedSilentLoginRejectedClaimsDoNotLoopBackToTheProvider(t *testing.T) {
+	h := newHostedOIDCTestApp(t)
+
+	response := h.loginPath(t, "/api/v1/users/login/oidc?silent=1&redirect=%2Fprofile", map[string]interface{}{
+		"email_verified": false,
+	})
+	require.Equal(t, http.StatusFound, response.Code)
+	assert.Equal(t, "/profile?oidc_silent=blocked", response.Header().Get("Location"))
+	assert.Empty(t, authTokenFrom(response))
+	assert.Empty(t, h.profilesForSubject(t, "hosted-user-1"))
+}
+
+func TestHostedSilentLoginSkipsAnUnreachableProvider(t *testing.T) {
+	h := newHostedOIDCTestApp(t)
+	h.provider.setDiscoveryDown(true)
+
+	request := httptest.NewRequest(
+		http.MethodGet,
+		hostedTestOrigin+"/api/v1/users/login/oidc?silent=1&redirect=%2Fprofile",
+		nil,
+	)
+	response := h.serve(request)
+	require.Equal(t, http.StatusFound, response.Code)
+	assert.Equal(t, "/profile?oidc_silent=blocked", response.Header().Get("Location"))
+	assert.Empty(t, authTokenFrom(response), "an unreachable provider must not create a session")
+	assert.Empty(t, h.provider.authorizePrompts(), "the browser must not be sent to an unreachable provider")
+}
+
+func TestSelfHostedOIDCLoginIgnoresHostedSilentParameters(t *testing.T) {
+	h := newHostedOIDCTestApp(t)
+	h.conf.Cloud.Enabled = false
+
+	response := h.loginPath(t, "/api/v1/users/login/oidc?silent=1&redirect=%2Fprofile", nil)
+	require.Equal(t, http.StatusFound, response.Code)
+	assert.Equal(t, "/home", response.Header().Get("Location"), "a self-hosted sign-in keeps its existing destination")
+	assert.NotContains(t, h.provider.authorizePrompts(), "none", "a self-hosted sign-in keeps its existing prompt behavior")
+	assert.NotEmpty(t, authTokenFrom(response))
+}
+
+func TestHostedSilentLoginWithoutReturnTargetUsesHome(t *testing.T) {
+	h := newHostedOIDCTestApp(t)
+
+	success := h.loginPath(t, "/api/v1/users/login/oidc?silent=1", nil)
+	require.Equal(t, http.StatusFound, success.Code)
+	assert.Equal(t, "/home", success.Header().Get("Location"))
+
+	h.provider.setAuthorizeError("login_required")
+	failure := h.loginPath(t, "/api/v1/users/login/oidc?silent=1", nil)
+	require.Equal(t, http.StatusFound, failure.Code)
+	assert.Equal(t, "/?oidc_silent=blocked", failure.Header().Get("Location"))
 }
 
 func TestSelfHostedLocalLoginStillWorks(t *testing.T) {

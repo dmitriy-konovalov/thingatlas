@@ -11,13 +11,14 @@
   import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
   const { t } = useI18n();
+  const productName = useProductName();
 
   definePageMeta({
     middleware: ["auth"],
     layout: false,
   });
   useHead({
-    title: "HomeBox | " + t("reports.label_generator.title"),
+    title: () => t("reports.label_generator.title"),
   });
 
   const api = useUserApi();
@@ -280,7 +281,7 @@
   const getHomeBoxLineText = computed(() => {
     return (item: LabelData): string | null => {
       if (replaceHomeboxBehavior.value === BEHAVIOR_SHOW) {
-        return "HomeBox";
+        return productName.value;
       }
       if (replaceHomeboxBehavior.value === BEHAVIOR_ALWAYS_REPLACE) {
         return replaceHomeboxText.value;
@@ -407,7 +408,7 @@
   <div class="print:hidden">
     <Toaster />
     <div class="container prose mx-auto max-w-4xl p-4 pt-6">
-      <h1>HomeBox {{ $t("reports.label_generator.title") }}</h1>
+      <h1>{{ $t("reports.label_generator.title") }}</h1>
       <p>
         {{ $t("reports.label_generator.instruction_1") }}
       </p>

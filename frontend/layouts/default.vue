@@ -20,9 +20,12 @@
     <SidebarProvider :default-open="sidebarDefaultOpen">
       <Sidebar collapsible="icon">
         <SidebarHeader class="items-center">
-          <SidebarGroupLabel class="text-base group-data-[collapsible=icon]:hidden">{{
-            $t("global.welcome", { username: username })
-          }}</SidebarGroupLabel>
+          <SidebarGroupLabel class="text-base group-data-[collapsible=icon]:hidden">
+            <a v-if="isCloud" data-testid="cabinet-home-link" :href="cabinetHomeURL" class="truncate hover:underline">{{
+              accountLabel
+            }}</a>
+            <template v-else>{{ $t("global.welcome", { username: username }) }}</template>
+          </SidebarGroupLabel>
           <NuxtLink class="group-data-[collapsible=icon]:hidden" to="/home">
             <div class="flex size-24 items-center justify-center rounded-full bg-background-accent p-4">
               <AppLogo />
@@ -240,7 +243,6 @@
           <div class="grow" />
 
           <footer v-if="status" class="bottom-0 w-full pb-4 text-center">
-            <CorrespondingSourceOffer compact class="mb-2" />
             <p class="text-center text-sm">
               <span
                 v-html="
@@ -322,7 +324,6 @@
   import AppQuickMenuModal from "~/components/App/QuickMenuModal.vue";
   import AppScannerModal from "~/components/App/ScannerModal.vue";
   import AppLogo from "~/components/App/Logo.vue";
-  import CorrespondingSourceOffer from "~/components/App/CorrespondingSourceOffer.vue";
   import AppHeaderDecor from "~/components/App/HeaderDecor.vue";
   import AppHeaderText from "~/components/App/HeaderText.vue";
   import CollectionSelector from "~/components/Collection/Selector.vue";
@@ -339,6 +340,7 @@
     isCollectionBlocked as collectionAccessBlocked,
     isCollectionExportAvailable,
   } from "~/lib/collection-status";
+  import { matchesRoutePrefix } from "~/lib/utils";
 
   const { t, locale } = useI18n();
   const commercialToast = useCommercialErrorToast();
@@ -356,6 +358,11 @@
   const sidebarDefaultOpen = computed(() => sidebarState.value !== false);
 
   const { status, isCloud } = useAppStatus();
+
+  // In hosted mode personal settings live in the cabinet. The sidebar shows
+  // the signed-in email and links to the deployment-configured cabinet home.
+  const accountLabel = computed(() => authCtx.user?.email ?? "");
+  const cabinetHomeURL = computed(() => status.value?.cabinet?.homeUrl ?? "");
 
   const { selectedCollection, refreshStatuses } = useCollections();
 
@@ -380,7 +387,7 @@
   const restrictedRoutePrefixes = ["/profile", "/collection", "/no-collections"];
   const canRenderCollectionContent = computed(() => {
     if (!isCollectionBlocked.value) return true;
-    return restrictedRoutePrefixes.some(prefix => route.path === prefix || route.path.startsWith(`${prefix}/`));
+    return matchesRoutePrefix(route.path, restrictedRoutePrefixes);
   });
 
   const search = ref("");

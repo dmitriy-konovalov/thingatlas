@@ -26,6 +26,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/maintenanceentry"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/notifier"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/passwordresettokens"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/restorerun"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/schema"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/tag"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/templatefield"
@@ -1103,6 +1104,47 @@ func init() {
 	passwordresettokensDescID := passwordresettokensMixinFields0[0].Descriptor()
 	// passwordresettokens.DefaultID holds the default value on creation for the id field.
 	passwordresettokens.DefaultID = passwordresettokensDescID.Default.(func() uuid.UUID)
+	restorerunMixin := schema.RestoreRun{}.Mixin()
+	restorerunMixinFields0 := restorerunMixin[0].Fields()
+	_ = restorerunMixinFields0
+	restorerunFields := schema.RestoreRun{}.Fields()
+	_ = restorerunFields
+	// restorerunDescCreatedAt is the schema descriptor for created_at field.
+	restorerunDescCreatedAt := restorerunMixinFields0[1].Descriptor()
+	// restorerun.DefaultCreatedAt holds the default value on creation for the created_at field.
+	restorerun.DefaultCreatedAt = restorerunDescCreatedAt.Default.(func() time.Time)
+	// restorerunDescUpdatedAt is the schema descriptor for updated_at field.
+	restorerunDescUpdatedAt := restorerunMixinFields0[2].Descriptor()
+	// restorerun.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	restorerun.DefaultUpdatedAt = restorerunDescUpdatedAt.Default.(func() time.Time)
+	// restorerun.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	restorerun.UpdateDefaultUpdatedAt = restorerunDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// restorerunDescBackupID is the schema descriptor for backup_id field.
+	restorerunDescBackupID := restorerunFields[0].Descriptor()
+	// restorerun.BackupIDValidator is a validator for the "backup_id" field. It is called by the builders before save.
+	restorerun.BackupIDValidator = func() func(string) error {
+		validators := restorerunDescBackupID.Validators
+		fns := [...]func(string) error{
+			validators[0].(func(string) error),
+			validators[1].(func(string) error),
+		}
+		return func(backup_id string) error {
+			for _, fn := range fns {
+				if err := fn(backup_id); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+	}()
+	// restorerunDescQueueFailed is the schema descriptor for queue_failed field.
+	restorerunDescQueueFailed := restorerunFields[8].Descriptor()
+	// restorerun.DefaultQueueFailed holds the default value on creation for the queue_failed field.
+	restorerun.DefaultQueueFailed = restorerunDescQueueFailed.Default.(int)
+	// restorerunDescID is the schema descriptor for id field.
+	restorerunDescID := restorerunMixinFields0[0].Descriptor()
+	// restorerun.DefaultID holds the default value on creation for the id field.
+	restorerun.DefaultID = restorerunDescID.Default.(func() uuid.UUID)
 	tagMixin := schema.Tag{}.Mixin()
 	tagMixinFields0 := tagMixin[0].Fields()
 	_ = tagMixinFields0

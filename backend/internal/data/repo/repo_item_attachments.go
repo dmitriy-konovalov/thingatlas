@@ -1529,6 +1529,74 @@ func (r *AttachmentRepo) processThumbnailFromImage(ctx context.Context, groupId 
 	return uploadResult, nil
 }
 
+// VerifyCollectionAttachments checks that every original and thumbnail row in
+// one collection points at an object of that same collection and, when the row
+// recorded a size, that the stored size matches. It returns an empty reason on
+// success, or a human-readable refusal reason. A storage error is returned as
+// an error because the collection cannot be verified at all then.
+//
+// The whole-archive checksum protects the archive in storage and transfer; it
+// cannot detect a file that was already missing or corrupt at the copy point.
+// This pass is what makes that damage visible before file delivery reopens.
+func (r *AttachmentRepo) VerifyCollectionAttachments(ctx context.Context, gid uuid.UUID) (string, error) {
+	rows, err := r.db.Attachment.Query().
+		Where(attachment.HasEntityWith(entity.HasGroupWith(group.ID(gid)))).
+		WithThumbnail().
+		All(ctx)
+	if err != nil {
+		return "", err
+	}
+	if len(rows) == 0 {
+		return "", nil
+	}
+
+	bucket, err := blob.OpenBucket(ctx, r.GetConnString())
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = bucket.Close() }()
+
+	check := func(path string, size int64) (string, error) {
+		full := r.fullPath(path)
+		attrs, err := bucket.Attributes(ctx, full)
+		if err != nil {
+			if gcerrors.Code(err) == gcerrors.NotFound {
+				return "stored file " + path + " is missing", nil
+			}
+			return "", err
+		}
+		if size > 0 && attrs.Size != size {
+			return fmt.Sprintf("stored file %s is %d bytes but the row records %d", path, attrs.Size, size), nil
+		}
+		return "", nil
+	}
+
+	for _, row := range rows {
+		if isExternalLink(row.MimeType) {
+			continue
+		}
+		path, ok := attachmentPathInCollection(gid, row)
+		if !ok {
+			return "attachment " + row.ID.String() + " points outside the collection", nil
+		}
+		if reason, err := check(path, row.SizeBytes); err != nil || reason != "" {
+			return reason, err
+		}
+		thumbnail := row.Edges.Thumbnail
+		if thumbnail == nil || thumbnail.Type != attachment.TypeThumbnail {
+			continue
+		}
+		thumbPath, ok := canonicalCollectionPath(gid, thumbnail.Path)
+		if !ok {
+			return "thumbnail " + thumbnail.ID.String() + " points outside the collection", nil
+		}
+		if reason, err := check(thumbPath, thumbnail.SizeBytes); err != nil || reason != "" {
+			return reason, err
+		}
+	}
+	return "", nil
+}
+
 // PurgeCollectionStorage deletes every blob under the collection's prefix,
 // including attachments, thumbnails, export archives and staged imports.
 // Listing the prefix also removes orphaned files left by a previous partial

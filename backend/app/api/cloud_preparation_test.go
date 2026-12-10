@@ -63,6 +63,9 @@ func TestHostedPreparationReservesConfirmsAndReissues(t *testing.T) {
 	require.NotEqual(t, f.first, first.CollectionID)
 	require.NotEmpty(t, first.Token)
 	require.False(t, first.AlreadyPrepared)
+	preparedGroup, err := f.app.db.Group.Get(context.Background(), first.CollectionID)
+	require.NoError(t, err)
+	require.Equal(t, "rub", preparedGroup.Currency, "an operator preparation starts in RUB")
 
 	// The prepared collection is not usable before its owner confirms.
 	f.request("GET", "/api/v1/entities", f.shared, first.CollectionID, "", http.StatusForbidden)
@@ -71,6 +74,9 @@ func TestHostedPreparationReservesConfirmsAndReissues(t *testing.T) {
 	require.True(t, retry.AlreadyPrepared)
 	require.Equal(t, first.CollectionID, retry.CollectionID)
 	require.Empty(t, retry.Token, "an exact retry must not replace the delivered link")
+	retriedGroup, err := f.app.db.Group.Get(context.Background(), first.CollectionID)
+	require.NoError(t, err)
+	require.Equal(t, "rub", retriedGroup.Currency, "an exact retry must keep the currency")
 
 	// An explicit reissue replaces the old link; the old one no longer works.
 	reissued := f.request("POST", "/api/service/v1/collections/"+first.CollectionID.String()+"/preparation-invitation",
@@ -86,6 +92,9 @@ func TestHostedPreparationReservesConfirmsAndReissues(t *testing.T) {
 	require.Contains(t, collections.Body.String(), first.CollectionID.String())
 	f.request("GET", "/api/v1/entities", f.shared, first.CollectionID, "", http.StatusOK)
 	require.Equal(t, 1, ownerMemberships(t, f, first.CollectionID))
+	confirmedGroup, err := f.app.db.Group.Get(context.Background(), first.CollectionID)
+	require.NoError(t, err)
+	require.Equal(t, "rub", confirmedGroup.Currency, "confirmation must not reset the currency")
 
 	// The second place is occupied; another preparation needs a new place.
 	f.prepareCollection(uuid.New(), "No place", f.sharedSubject, http.StatusConflict)

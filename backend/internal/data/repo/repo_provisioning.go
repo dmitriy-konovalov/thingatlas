@@ -109,7 +109,11 @@ func (r *GroupRepository) PrepareHostedCollection(ctx context.Context, in Hosted
 	if err != nil {
 		return HostedPreparation{}, err
 	}
-	if !snapshotUsable(snapshot, time.Now()) {
+	usable, err := snapshotUsable(ctx, tx.RestoreRun, snapshot, time.Now())
+	if err != nil {
+		return HostedPreparation{}, err
+	}
+	if !usable {
 		return HostedPreparation{}, ErrCollectionSlotUnavailable
 	}
 
@@ -122,9 +126,8 @@ func (r *GroupRepository) PrepareHostedCollection(ctx context.Context, in Hosted
 	}
 
 	now := time.Now()
-	created, err := tx.Group.Create().
+	created, err := newHostedCollection(tx).
 		SetName(in.Name).
-		SetHosted(true).
 		SetProvisioningOperationID(in.OperationID).
 		SetProvisioningIssuer(in.Issuer).
 		SetProvisioningSubject(in.Subject).
@@ -303,12 +306,10 @@ func occupiedCollectionPlaces(ctx context.Context, tx *ent.Tx, issuer, subject s
 	profile, err := tx.User.Query().
 		Where(user.OidcIssuerEQ(issuer), user.OidcSubjectEQ(subject)).
 		Only(ctx)
-	var owned int
+	var owned int64
 	switch {
 	case err == nil:
-		owned, err = tx.UserGroup.Query().
-			Where(usergroup.UserID(profile.ID), usergroup.RoleEQ(usergroup.RoleOwner)).
-			Count(ctx)
+		owned, err = ownedCollectionPlaceCount(ctx, tx, profile.ID)
 		if err != nil {
 			return 0, err
 		}
@@ -316,7 +317,28 @@ func occupiedCollectionPlaces(ctx context.Context, tx *ent.Tx, issuer, subject s
 		return 0, err
 	}
 
-	prepared, err := tx.Group.Query().
+	prepared, err := preparedCollectionPlaceCount(ctx, tx, issuer, subject)
+	if err != nil {
+		return 0, err
+	}
+	return owned + prepared, nil
+}
+
+// ownedCollectionPlaceCount counts the profile's owner memberships. Closing and
+// over-limit collections still occupy a place while the core keeps counting
+// them, and a guest membership of someone else's collection is not a place.
+func ownedCollectionPlaceCount(ctx context.Context, tx *ent.Tx, userID uuid.UUID) (int64, error) {
+	count, err := tx.UserGroup.Query().
+		Where(usergroup.UserID(userID), usergroup.RoleEQ(usergroup.RoleOwner)).
+		Count(ctx)
+	return int64(count), err
+}
+
+// preparedCollectionPlaceCount counts unconfirmed operator preparations for the
+// identity. A confirmed preparation appears as an owner membership instead, so
+// it is never counted twice.
+func preparedCollectionPlaceCount(ctx context.Context, tx *ent.Tx, issuer, subject string) (int64, error) {
+	count, err := tx.Group.Query().
 		Where(
 			group.HostedEQ(true),
 			group.ProvisioningIssuerEQ(issuer),
@@ -326,8 +348,5 @@ func occupiedCollectionPlaces(ctx context.Context, tx *ent.Tx, issuer, subject s
 			group.Not(group.HasUserGroupsWith(usergroup.RoleEQ(usergroup.RoleOwner))),
 		).
 		Count(ctx)
-	if err != nil {
-		return 0, err
-	}
-	return int64(owned + prepared), nil
+	return int64(count), err
 }

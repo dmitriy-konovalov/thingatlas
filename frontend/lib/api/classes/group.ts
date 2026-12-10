@@ -4,6 +4,8 @@ import type {
   CurrenciesCurrency,
   Group,
   GroupAcceptInvitationResponse,
+  GroupClosureResponse,
+  GroupDeletionConfirmation,
   GroupInvitation,
   GroupInvitationCreate,
   GroupUpdate,
@@ -139,6 +141,39 @@ export class GroupApi extends BaseAPI {
       url: route(`/groups`),
       headers,
       body: data,
+    });
+  }
+
+  /**
+   * Close the current collection or the one identified by groupId. The owner's
+   * confirmation starts the export window; repeating it keeps the same
+   * deadline.
+   */
+  close(groupId?: string) {
+    return this.http.post<null, GroupClosureResponse>({
+      url: route("/groups/closure"),
+      headers: groupId ? { "X-Tenant": groupId } : undefined,
+    });
+  }
+
+  /**
+   * Cancel an open collection closure before its export window ends.
+   */
+  cancelClosure(groupId?: string) {
+    return this.http.delete<GroupClosureResponse>({
+      url: route("/groups/closure"),
+      headers: groupId ? { "X-Tenant": groupId } : undefined,
+    });
+  }
+
+  /**
+   * Give up the rest of the export window and schedule the final deletion.
+   * This is irreversible.
+   */
+  confirmDeletion(groupId?: string) {
+    return this.http.post<null, GroupDeletionConfirmation>({
+      url: route("/groups/deletion-confirmation"),
+      headers: groupId ? { "X-Tenant": groupId } : undefined,
     });
   }
 

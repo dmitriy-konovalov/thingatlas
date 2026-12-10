@@ -89,8 +89,8 @@ export default defineNuxtConfig({
       enabled: false,
     },
     manifest: {
-      name: "Homebox",
-      short_name: "Homebox",
+      name: "ThingAtlas",
+      short_name: "ThingAtlas",
       description: "Home Inventory App",
       theme_color: "#5b7f67",
       start_url: "/home",
