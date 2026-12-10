@@ -23,10 +23,11 @@
   import FormCheckbox from "~/components/Form/Checkbox.vue";
   import TemplateSelector from "~/components/Template/Selector.vue";
   import { useEntityTypeStore } from "~/stores/entityTypes";
+  import { entityTypeName } from "~/lib/entity-type-name";
 
   const { t } = useI18n();
 
-  useHead({ title: `HomeBox | ${t("collection.tabs.entity_types")}` });
+  useHead({ title: () => t("collection.tabs.entity_types") });
 
   const api = useUserApi();
   const confirm = useConfirm();
@@ -133,7 +134,9 @@
 
   async function deleteEntityType(et: EntityTypeSummary) {
     const { isCanceled } = await confirm.open(
-      t("components.entityTypes.confirm.delete_entity_type", { name: et.name })
+      t("components.entityTypes.confirm.delete_entity_type", {
+        name: entityTypeName(et, entityTypeStore.defaultTypeIds, t),
+      })
     );
     if (isCanceled) return;
 
@@ -225,7 +228,7 @@
 
           <div class="mr-auto min-w-0">
             <div class="flex items-center gap-2">
-              <span class="font-medium">{{ t(et.name) }}</span>
+              <span class="font-medium">{{ entityTypeName(et, entityTypeStore.defaultTypeIds, t) }}</span>
               <Badge v-if="et.isLocation" variant="secondary" class="text-xs">
                 {{ t("components.entityTypes.card.badge_container") }}
               </Badge>

@@ -2,7 +2,7 @@
   <BaseModal :dialog-id="DialogID.CreateEntity">
     <template #title>
       <div class="flex items-center gap-2 text-nowrap">
-        <span>Create</span>
+        <span>{{ $t("global.create") }}</span>
         <EntitySelector
           :selected-entity-type="selectedEntityType?.id"
           :entity-types="subItemCreate ? entityTypes.filter(t => !t.isLocation) : entityTypes"
@@ -51,7 +51,10 @@
     </template>
 
     <form class="flex min-w-0 flex-col gap-2" @submit.prevent="create()">
-      <LocationSelector v-model="form.location" />
+      <LocationSelector
+        v-model="form.location"
+        :label="selectedEntityType?.isLocation ? $t('components.location.selector.parent_location') : undefined"
+      />
 
       <!-- Template Info Display - Collapsible banner with distinct styling -->
       <div v-if="templateData" class="rounded-lg border-l-4 border-l-primary bg-primary/5 p-3">
@@ -91,7 +94,7 @@
             <p v-if="templateData.description" class="text-foreground/80">{{ templateData.description }}</p>
             <div class="grid grid-cols-2 gap-x-4 gap-y-1">
               <div v-if="templateData.defaultName">
-                <span class="font-medium">{{ $t("global.name") }}:</span> {{ templateData.defaultName }}
+                <span class="font-medium">{{ $t("global.title") }}:</span> {{ templateData.defaultName }}
               </div>
               <div>
                 <span class="font-medium">{{ $t("global.quantity") }}:</span> {{ templateData.defaultQuantity }}
@@ -156,7 +159,7 @@
         :autofocus="true"
         :label="
           $t('components.entity.create_modal.entity_name', {
-            type: selectedEntityType ? t(selectedEntityType.name) : '',
+            type: selectedTypeName,
           })
         "
         :max-length="255"
@@ -167,7 +170,7 @@
         v-model.number="form.quantity"
         :label="
           $t('components.entity.create_modal.entity_quantity', {
-            type: t(selectedEntityType ? selectedEntityType.name : 'global.entity'),
+            type: selectedTypeName,
           })
         "
         type="number"
@@ -178,7 +181,7 @@
         v-model="form.description"
         :label="
           $t('components.entity.create_modal.entity_description', {
-            type: t(selectedEntityType ? selectedEntityType.name : 'global.entity'),
+            type: selectedTypeName,
           })
         "
         :max-length="1000"
@@ -187,7 +190,7 @@
       <PhotoUploader
         :label="
           $t('components.entity.create_modal.entity_photo', {
-            type: t(selectedEntityType ? selectedEntityType.name : 'global.entity'),
+            type: selectedTypeName,
           })
         "
         :button-label="$t('components.entity.create_modal.upload_photos')"
@@ -265,6 +268,7 @@
     type PhotoPreview,
   } from "~/components/Form/photo-uploader";
   import { useEntityTypeStore } from "~~/stores/entityTypes";
+  import { entityTypeName } from "~/lib/entity-type-name";
   import EntitySelector from "~/components/Entity/Selector.vue";
   import { uploadPhotosUntilCommercialLimit } from "~/lib/api/growth-errors";
   import { useCommercialErrorToast } from "~/composables/use-commercial-error";
@@ -322,6 +326,11 @@
   // Entity type selection
   const entityTypes = computed(() => entityTypeStore.allTypes);
   const selectedEntityType = ref<EntityTypeSummary | null>(null);
+  const selectedTypeName = computed(() =>
+    selectedEntityType.value
+      ? entityTypeName(selectedEntityType.value, entityTypeStore.defaultTypeIds, t)
+      : t("global.entity")
+  );
 
   async function onEntityTypeChanged(typeId: string) {
     const et = entityTypes.value.find(t => t.id === typeId);
@@ -653,7 +662,7 @@
     if (loading.value) {
       toast.error(
         t("components.entity.create_modal.toast.already_creating", {
-          type: t(selectedEntityType.value ? selectedEntityType.value.name : "global.entity"),
+          type: selectedTypeName.value,
         })
       );
       return;
@@ -733,14 +742,14 @@
     if (error) {
       loading.value = false;
       showCommercialError(status, data, "components.entity.create_modal.toast.create_failed", {
-        type: t(selectedEntityType.value ? selectedEntityType.value.name : "global.entity"),
+        type: selectedTypeName.value,
       });
       return;
     }
 
     toast.success(
       t("components.entity.create_modal.toast.create_success", {
-        type: t(selectedEntityType.value ? selectedEntityType.value.name : "global.entity"),
+        type: selectedTypeName.value,
       })
     );
 

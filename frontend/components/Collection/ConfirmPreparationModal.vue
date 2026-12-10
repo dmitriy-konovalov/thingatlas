@@ -46,7 +46,7 @@
     const { data, error } = await api.group.confirmPreparation(invitationId.value);
     loading.value = false;
     if (error || !data) {
-      toast.error(t("components.collection.join_modal.toast.join_failed"));
+      toast.error(t("components.collection.preparation.failed"));
       return;
     }
     collections.set(data.id);

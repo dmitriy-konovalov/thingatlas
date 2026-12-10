@@ -1,5 +1,6 @@
 import { defineStore } from "pinia";
 import type { EntityTypeSummary } from "~~/lib/api/types/data-contracts";
+import { defaultEntityTypeIds } from "~/lib/entity-type-name";
 
 export const useEntityTypeStore = defineStore("entityTypes", {
   state: () => ({
@@ -10,6 +11,9 @@ export const useEntityTypeStore = defineStore("entityTypes", {
   getters: {
     allTypes(state): EntityTypeSummary[] {
       return state.types ?? [];
+    },
+    defaultTypeIds(state): Set<string> {
+      return defaultEntityTypeIds(state.types ?? []);
     },
     locationTypes(state): EntityTypeSummary[] {
       return (state.types ?? []).filter(t => t.isLocation);

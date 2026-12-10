@@ -1,0 +1,86 @@
+import { IntlMessageFormat } from "intl-messageformat";
+import { createI18n } from "vue-i18n";
+import { describe, expect, test } from "vitest";
+import { defaultEntityTypeIds, entityTypeName } from "../lib/entity-type-name";
+import en from "../locales/en.json";
+import ru from "../locales/ru.json";
+import russianOverrides from "./ru.json";
+
+function strings(catalog: object, prefix = ""): Array<[string, string]> {
+  return Object.entries(catalog).flatMap(([key, value]) => {
+    const path = `${prefix}${key}`;
+    return typeof value === "string" ? [[path, value]] : strings(value, `${path}.`);
+  });
+}
+
+const i18n = createI18n({ legacy: false, locale: "ru", fallbackLocale: "en", flatJson: true, messages: { en, ru } });
+i18n.global.mergeLocaleMessage("ru", russianOverrides);
+const russianMessages = new Map(strings(i18n.global.getLocaleMessage("ru")));
+
+function format(key: string, values: Record<string, string | number | boolean>): string {
+  return String(new IntlMessageFormat(russianMessages.get(key)!, "ru").format(values));
+}
+
+describe("Russian ThingAtlas locale", () => {
+  test("covers every English key and compiles all Russian ICU messages", () => {
+    const englishKeys = new Set(strings(en).map(([key]) => key));
+    expect([...englishKeys].filter(key => !russianMessages.get(key)?.trim())).toEqual([]);
+    expect(strings(russianOverrides).filter(([key]) => !englishKeys.has(key))).toEqual([]);
+    for (const [key, message] of russianMessages) {
+      expect(() => new IntlMessageFormat(message, "ru"), key).not.toThrow();
+    }
+  });
+
+  test("uses the agreed terminology in both entity-type dialogs and collection notices", () => {
+    expect(russianMessages.get("components.entityTypes.create_dialog.is_container_location_type_label")).toBe(
+      "Является местом хранения"
+    );
+    expect(russianMessages.get("components.entityTypes.update_dialog.is_container_location_type_label")).toBe(
+      "Является местом хранения"
+    );
+    expect(russianMessages.get("collection.status.closing_body")).toMatch(/^Доступ к коллекции закрыт\./);
+    expect(russianMessages.get("collection.status.inactive_body")).toMatch(/^Доступ к коллекции приостановлен\./);
+    expect(format("collection.lifecycle.deadline", { date: "10 декабря" })).toContain("10 декабря");
+  });
+
+  test.each([
+    [0, "Нет фотографий для загрузки"],
+    [1, "Загружается 1 фотография…"],
+    [2, "Загружаются 2 фотографии…"],
+    [5, "Загружается 5 фотографий…"],
+    [21, "Загружается 21 фотография…"],
+    [22, "Загружаются 22 фотографии…"],
+  ])("renders the photo count %s", (count, text) => {
+    expect(format("components.entity.create_modal.toast.uploading_photos", { count })).toBe(text);
+  });
+
+  test("renders searches, archive states, and both photo actions", () => {
+    expect(format("items.results", { total: 1 })).toBe("Найдено: 1");
+    expect(format("tools.export_status.pending", {})).toBe("В очереди");
+    expect(format("scanner_ar.children", { count: 2 })).toBe("вложенных места хранения");
+    expect(format("components.entity.create_modal.set_as_primary_photo", { isPrimary: true })).toBe(
+      "Снять отметку «Основное фото»"
+    );
+    expect(format("components.entity.create_modal.set_as_primary_photo", { isPrimary: false })).toBe(
+      "Сделать основным фото"
+    );
+  });
+
+  test("resolves nested and formerly dotted locale keys", () => {
+    expect(i18n.global.t("languages.el-GR")).toBe("Греческий");
+    expect(i18n.global.t("languages.en@pirate")).toBe("Английский (Пиратский)");
+  });
+
+  test("translates default types without changing custom names", () => {
+    const systemItem = { id: "item", name: "Item", isLocation: false, createdAt: "2025-01-01" };
+    const systemPlace = { id: "place", name: "Location", isLocation: true, createdAt: "2025-01-01" };
+    const customItem = { ...systemItem, id: "custom-item", createdAt: "2025-02-01" };
+    const customPlace = { ...systemPlace, id: "custom-place", name: "global.location", createdAt: "2025-02-01" };
+    const ids = defaultEntityTypeIds([customItem, customPlace, systemItem, systemPlace]);
+
+    expect(entityTypeName(systemPlace, ids, i18n.global.t)).toBe("Место хранения");
+    expect(entityTypeName(systemItem, ids, i18n.global.t)).toBe("Предмет");
+    expect(entityTypeName(customItem, ids, i18n.global.t)).toBe("Item");
+    expect(entityTypeName(customPlace, ids, i18n.global.t)).toBe("global.location");
+  });
+});

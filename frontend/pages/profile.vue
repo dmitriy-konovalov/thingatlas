@@ -35,7 +35,7 @@
     middleware: ["auth"],
   });
   useHead({
-    title: "HomeBox | " + t("menu.profile"),
+    title: () => t("menu.profile"),
   });
 
   const api = useUserApi();
@@ -67,7 +67,9 @@
   });
 
   async function deleteProfile() {
-    const result = await confirm.open(t("profile.delete_account_confirm"));
+    const result = await confirm.open(
+      t(isCloud.value ? "profile.delete_account_hosted_confirm" : "profile.delete_account_confirm")
+    );
 
     if (result.isCanceled) {
       return;
@@ -76,7 +78,7 @@
     const { response } = await api.user.delete();
 
     if (response?.status === 204) {
-      toast.success(t("profile.toast.account_deleted"));
+      toast.success(t(isCloud.value ? "profile.toast.hosted_profile_deleted" : "profile.toast.account_deleted"));
       auth.logout(api);
       navigateTo("/");
       return;
@@ -462,7 +464,7 @@
         </template>
 
         <div class="space-y-2 px-4 pb-4 text-sm text-muted-foreground">
-          <p>
+          <p v-if="!isCloud">
             {{ $t("profile.moved_notice_body") }}
           </p>
           <div class="flex flex-wrap gap-2">
@@ -514,7 +516,7 @@
         <template #title>
           <BaseSectionHeader>
             <MdiDelete class="-mt-1 mr-2" />
-            <span> {{ $t("profile.delete_account") }} </span>
+            <span> {{ $t(isCloud ? "profile.delete_hosted_profile" : "profile.delete_account") }} </span>
             <template #description>
               {{ $t(isCloud ? "profile.delete_account_hosted_sub" : "profile.delete_account_sub") }}
             </template>
@@ -522,7 +524,7 @@
         </template>
         <div class="border-t-2 p-4 px-6">
           <Button size="sm" variant="destructive" @click="deleteProfile">
-            {{ $t("profile.delete_account") }}
+            {{ $t(isCloud ? "profile.delete_hosted_profile" : "profile.delete_account") }}
           </Button>
         </div>
       </BaseCard>

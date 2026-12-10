@@ -1,5 +1,6 @@
 <script setup lang="ts">
   import { computed } from "vue";
+  import { useI18n } from "vue-i18n";
   import * as Locales from "date-fns/locale";
   import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
   import { Label } from "@/components/ui/label";
@@ -7,6 +8,17 @@
   import { useViewPreferences } from "~~/composables/use-preferences";
 
   const preferences = useViewPreferences();
+  const { locale: interfaceLocale, t, te } = useI18n();
+
+  function languageName(code: string, displayLocale: string): string {
+    const key = `languages.${code}`;
+    if (te(key, displayLocale)) return t(key, {}, { locale: displayLocale });
+
+    // Locale variants such as en@pirate are catalog IDs, not BCP 47 tags.
+    const language = code.split("@")[0]!;
+    const displayLanguage = displayLocale.split("@")[0]!;
+    return new Intl.DisplayNames([displayLanguage], { type: "language" }).of(language) ?? code;
+  }
 
   const locales = Object.values(Locales).map(l => {
     return {
@@ -60,7 +72,7 @@
       </SelectTrigger>
       <SelectContent>
         <SelectItem v-for="lang in $i18n.availableLocales" :key="lang" :value="lang">
-          {{ $t(`languages.${lang}`) }} ({{ $t(`languages.${lang}`, 1, { locale: lang }) }})
+          {{ languageName(lang, interfaceLocale) }} ({{ languageName(lang, lang) }})
         </SelectItem>
       </SelectContent>
     </Select>

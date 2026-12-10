@@ -25,5 +25,7 @@
 
   const { locale } = useI18n();
 
+  useHead({ titleTemplate: title => (title ? `ThingAtlas | ${title}` : "ThingAtlas") });
+
   useViewPreferencesSync();
 </script>

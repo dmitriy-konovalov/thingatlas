@@ -17,7 +17,7 @@
           class="flex cursor-pointer justify-between px-4 py-2 text-sm hover:bg-accent hover:text-accent-foreground"
         >
           <div>
-            <span>{{ $t(v.name) }}</span>
+            <span>{{ optionLabel(v) }}</span>
             <span v-if="v.treeString && v.treeString !== v.name" class="ml-auto text-xs">{{ v.treeString }}</span>
           </div>
           <Checkbox :model-value="true" @update:model-value="_ => (selected = selected.filter(s => s.id !== v.id))" />
@@ -29,7 +29,7 @@
           class="flex cursor-pointer justify-between px-4 py-2 text-sm hover:bg-accent hover:text-accent-foreground"
         >
           <div>
-            <div>{{ $t(v.name) }}</div>
+            <div>{{ optionLabel(v) }}</div>
             <div v-if="v.treeString && v.treeString !== v.name" class="ml-auto text-xs">
               {{ v.treeString }}
             </div>
@@ -49,18 +49,17 @@
   import { Input } from "@/components/ui/input";
   import { Label } from "@/components/ui/label";
 
+  type Option = {
+    name: string;
+    id: string;
+    treeString?: string;
+  };
+
   type Props = {
     label?: string;
-    options: {
-      name: string;
-      id: string;
-      treeString?: string;
-    }[];
-    modelValue?: {
-      name: string;
-      id: string;
-      treeString?: string;
-    }[];
+    options: Option[];
+    modelValue?: Option[];
+    optionLabel?: (option: Option) => string;
   };
 
   const search = ref("");
@@ -70,29 +69,21 @@
   const props = withDefaults(defineProps<Props>(), {
     label: "",
     modelValue: () => [],
+    optionLabel: (option: Option) => option.name,
   });
 
   const len = computed(() => {
     return selected.value.length > 0 ? `(${selected.value.length})` : "";
   });
 
-  const selectedView = computed(() => {
-    return selected.value.filter(o => {
-      if (searchFold.value.length > 0) {
-        return o.name.toLowerCase().includes(searchFold.value);
-      }
-      return true;
-    });
-  });
-
   const selected = useVModel(props, "modelValue", emit);
 
-  const unselected = computed(() => {
-    return props.options.filter(o => {
-      if (searchFold.value.length > 0) {
-        return o.name.toLowerCase().includes(searchFold.value) && selected.value.every(s => s.id !== o.id);
-      }
-      return selected.value.every(s => s.id !== o.id);
-    });
-  });
+  function matchesSearch(option: Option): boolean {
+    return [option.name, props.optionLabel(option)].some(name => name.toLowerCase().includes(searchFold.value));
+  }
+
+  const selectedView = computed(() => selected.value.filter(matchesSearch));
+  const unselected = computed(() =>
+    props.options.filter(option => matchesSearch(option) && selected.value.every(picked => picked.id !== option.id))
+  );
 </script>

@@ -8,7 +8,7 @@
         <div class="flex items-center gap-2">
           <MdiMapMarkerOutline v-if="type.isLocation" class="size-4" />
           <MdiPackageVariantClosed v-else class="size-4" />
-          <span>{{ t(type.name) }}</span>
+          <span>{{ entityTypeName(type, entityTypeStore.defaultTypeIds, t) }}</span>
         </div>
       </SelectItem>
     </SelectContent>
@@ -21,8 +21,11 @@
   import MdiPackageVariantClosed from "~icons/mdi/package-variant-closed";
   import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "~/components/ui/select";
   import type { EntityTypeSummary } from "~/lib/api/types/data-contracts";
+  import { entityTypeName } from "~/lib/entity-type-name";
+  import { useEntityTypeStore } from "~/stores/entityTypes";
 
   const { t } = useI18n();
+  const entityTypeStore = useEntityTypeStore();
 
   defineProps<{
     entityTypes: EntityTypeSummary[];

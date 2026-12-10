@@ -2,11 +2,14 @@
 import type { CompileError, MessageContext } from "vue-i18n";
 import { createI18n } from "vue-i18n";
 import { IntlMessageFormat } from "intl-messageformat";
+import russianOverrides from "~/localization/ru.json";
 
 export default defineNuxtPlugin(({ vueApp }) => {
+  const catalog = messages();
+
   function checkDefaultLanguage() {
     let matched = null;
-    const languages = Object.getOwnPropertyNames(messages());
+    const languages = Object.getOwnPropertyNames(catalog);
     const matching = navigator.languages.filter(lang => languages.some(l => l.toLowerCase() === lang.toLowerCase()));
     if (matching.length > 0) {
       matched = matching[0];
@@ -24,12 +27,15 @@ export default defineNuxtPlugin(({ vueApp }) => {
   const preferences = useViewPreferences();
   const i18n = createI18n({
     fallbackLocale: "en",
+    flatJson: true,
     globalInjection: true,
     legacy: false,
     locale: preferences.value.language || checkDefaultLanguage() || "en",
     messageCompiler,
-    messages: messages(),
+    messages: catalog,
   });
+  // Keep the SaaS copy separate from the dictionaries synchronized by upstream Weblate.
+  i18n.global.mergeLocaleMessage("ru", russianOverrides);
   vueApp.use(i18n);
 
   watch(
@@ -52,9 +58,9 @@ export default defineNuxtPlugin(({ vueApp }) => {
 
 export const messages = () => {
   const messages: Record<string, any> = {};
-  const modules = import.meta.glob("~//locales/**.json", { eager: true });
+  const modules = import.meta.glob("~/locales/*.json", { eager: true, import: "default" });
   for (const path in modules) {
-    const key = path.slice(9, -5);
+    const key = path.slice(path.lastIndexOf("/") + 1, -5);
     messages[key] = modules[path];
   }
   return messages;
@@ -67,7 +73,7 @@ export const messageCompiler: (
     key,
     onError,
   }: {
-    locale: any;
+    locale: string;
     key: any;
     onError: any;
   }
@@ -76,7 +82,7 @@ export const messageCompiler: (
     /**
      * You can tune your message compiler performance more with your cache strategy or also memoization at here
      */
-    const formatter = new IntlMessageFormat(message, locale);
+    const formatter = new IntlMessageFormat(message, locale.split("@")[0]);
     return (ctx: MessageContext) => {
       return formatter.format(ctx.values);
     };

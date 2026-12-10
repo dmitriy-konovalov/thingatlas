@@ -17,6 +17,7 @@
   import BaseContainer from "@/components/Base/Container.vue";
   import SearchFilter from "~/components/Search/Filter.vue";
   import ItemViewSelectable from "~/components/Item/View/Selectable.vue";
+  import { entityTypeName } from "~/lib/entity-type-name";
   import type { LocationQueryRaw } from "vue-router";
 
   const { t } = useI18n();
@@ -26,7 +27,7 @@
   });
 
   useHead({
-    title: "HomeBox | " + t("global.items"),
+    title: () => t("global.items"),
   });
 
   const searchLocked = ref(false);
@@ -158,6 +159,11 @@
 
   const entityTypeStore = useEntityTypeStore();
   const entityTypes = computed(() => entityTypeStore.allTypes);
+
+  function entityTypeOptionLabel(option: { id: string; name: string }) {
+    const type = entityTypeStore.findById(option.id);
+    return type ? entityTypeName(type, entityTypeStore.defaultTypeIds, t) : option.name;
+  }
 
   const selectedLocations = ref<EntitySummary[]>([]);
   const selectedTags = ref<TagSummary[]>([]);
@@ -488,7 +494,12 @@
       <div class="flex w-full flex-wrap gap-2 py-2 md:flex-nowrap">
         <SearchFilter v-model="selectedLocations" :label="$t('global.locations')" :options="locationFlatTree" />
         <SearchFilter v-model="selectedTags" :label="$t('global.tags')" :options="tags" />
-        <SearchFilter v-model="selectedEntityTypes" :label="$t('global.entity_types')" :options="entityTypes" />
+        <SearchFilter
+          v-model="selectedEntityTypes"
+          :label="$t('global.entity_types')"
+          :options="entityTypes"
+          :option-label="entityTypeOptionLabel"
+        />
         <Popover>
           <PopoverTrigger as-child>
             <Button size="sm" variant="outline"> {{ $t("items.options") }}</Button>
