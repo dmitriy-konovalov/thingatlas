@@ -354,7 +354,7 @@ type hostedUsageQuery struct {
 func (a *app) getCommercialUsage(w http.ResponseWriter, r *http.Request) error {
 	var body hostedUsageQuery
 	if err := decodeCloudRequest(w, r, &body); err != nil {
-		return err
+		return server.JSON(w, http.StatusBadRequest, cloudErrorResponse{Code: "invalidRequest"})
 	}
 	if body.Issuer == "" || body.Subject == "" {
 		return server.JSON(w, http.StatusBadRequest, cloudErrorResponse{Code: "invalidRequest"})

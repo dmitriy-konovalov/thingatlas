@@ -554,6 +554,12 @@ func TestCloudServiceCommercialUsageMissingProfile(t *testing.T) {
 	empty := readServiceCommercialUsage(t, router, testCloudUsageToken, testCloudIssuer, "", http.StatusBadRequest)
 	require.Equal(t, "invalidRequest", serviceUsageErrorCode(t, empty))
 
+	// Both members must match exactly. A matching subject under another issuer
+	// is a missing profile, not the same person.
+	mismatched := readServiceCommercialUsage(t, router, testCloudUsageToken,
+		"https://other-identity.example.test", subject, http.StatusNotFound)
+	require.Equal(t, "profile_not_created", serviceUsageErrorCode(t, mismatched))
+
 	unknownMember := httptest.NewRequest(http.MethodPost, "https://pilot.example.test/api/service/v1/commercial-usage",
 		strings.NewReader(fmt.Sprintf(`{"issuer":%q,"subject":%q,"collectionId":%q}`,
 			testCloudIssuer, subject, uuid.New())))
@@ -562,6 +568,7 @@ func TestCloudServiceCommercialUsageMissingProfile(t *testing.T) {
 	unknownResponse := httptest.NewRecorder()
 	router.ServeHTTP(unknownResponse, unknownMember)
 	require.Equal(t, http.StatusBadRequest, unknownResponse.Code, unknownResponse.Body.String())
+	require.Equal(t, "invalidRequest", serviceUsageErrorCode(t, unknownResponse))
 }
 
 // TestCloudServiceCommercialUsageReportsQuotaStates covers the summary through

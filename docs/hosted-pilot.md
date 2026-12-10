@@ -94,7 +94,8 @@ HBOX_MAILER_FROM=invites@example.com
   Replacing a configured token and restarting invalidates the previous one. The
   service token authorizes collection preparation, operator-initiated closure,
   final deletion and account deletion only; the commercial token authorizes
-  snapshot delivery only. Neither can act as a user.
+  snapshot delivery only; the usage token authorizes commercial usage reads
+  only. None can act as a user.
 - Keep `HBOX_CLOUD_INSTANCE_ID` unchanged across restarts and restores of the
   same logical instance. Use a different lowercase UUID only for an independent
   instance; snapshots delivered for another instance are rejected.
@@ -320,11 +321,12 @@ Authorization: Bearer <usage-read token>
 {"issuer":"https://identity.example.com","subject":"customer-001"}
 ```
 
-The request carries the exact
+The request carries the two strings of the
 [hosted identity key](hosted-identity-v1.md#hosted-identity-key) the client
-obtained from a verified hosted session. Both strings are compared exactly and
-case-sensitively, without normalization; the selected collection, browser data
-and a core session play no part. This is the only route the read-only usage
+obtained from a verified hosted session: `issuer` holds the key's issuer and
+`subject` its subject. Both are compared exactly and case-sensitively, without
+normalization; the selected collection, browser data and a core session play no
+part. This is the only route the read-only usage
 token authorizes: it cannot deliver snapshots, prepare, close or delete
 collections or accounts, and the lifecycle, commercial and user credentials
 cannot read usage.
@@ -344,10 +346,12 @@ without the user envelope, and carries `Cache-Control: no-store`:
 ```
 
 The read never creates a profile, collection or membership and never changes
-data. An identity whose profile has not been created returns `404 Not Found`
-with `{"code":"profile_not_created"}`, even when a snapshot or preparation
-already exists for it. A storage failure returns `503 Service Unavailable`
-with `{"code":"unavailable"}`, so a client does not mistake it for empty usage.
+data. A missing or malformed request returns `400 Bad Request` with
+`{"code":"invalidRequest"}`. An identity whose profile has not been created
+returns `404 Not Found` with `{"code":"profile_not_created"}`, even when a
+snapshot or preparation already exists for it. A storage failure returns
+`503 Service Unavailable` with `{"code":"unavailable"}`, so a client does not
+mistake it for empty usage.
 
 `limitsActive` is `true` only while a fresh enabled owned-collections snapshot
 applies. Without current rights the factual counters stay visible, every
@@ -706,6 +710,12 @@ removing a different membership or reporting a misleading error.
 checks the dedicated credential, HTTPS, instance scope, validation, replay,
 stale and conflicting revisions, partial application and error bodies through
 the real router.
+
+`cd backend && go test ./app/api -run 'TestCloudServiceCommercialUsage|TestSelfHostHasNoServiceCommercialUsageEndpoint' -count=1`
+checks the read-only service credential, HTTPS, exact identity matching,
+profile isolation, inactive rights, real zero and unlimited limits, the
+`profile_not_created` and `unavailable` outcomes, and that the route and its
+credential do not exist outside hosted mode or beyond reading usage.
 
 `cd backend && go test ./app/api -run TestCloudCollectionCreationFollowsSnapshot -count=1`
 checks closed creation before confirmation, atomic slot reservation, expiry,
