@@ -97,9 +97,10 @@ func (e *CommercialLimitError) Unwrap() error {
 }
 
 // CommercialUsageCounter reports one owner-wide allowance: how much the
-// profile currently uses and the limit the core applies. Limit is nil when no
-// current commercial rights apply, so a client can tell "unlimited now" apart
-// from a real zero limit.
+// profile currently uses and the limit the core applies. Limit is nil when the
+// current rights set no limit for this counter or when no rights apply;
+// LimitsActive on the summary separates those cases. A non-nil zero is a real
+// quota.
 type CommercialUsageCounter struct {
 	Used  int64  `json:"used"`
 	Limit *int64 `json:"limit,omitempty" extensions:"x-nullable,x-omitempty"`
