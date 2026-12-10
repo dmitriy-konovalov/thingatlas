@@ -4,6 +4,7 @@ import { describe, expect, test } from "vitest";
 import { defaultEntityTypeIds, entityTypeName } from "../lib/entity-type-name";
 import en from "../locales/en.json";
 import ru from "../locales/ru.json";
+import englishOverrides from "./en.json";
 import russianOverrides from "./ru.json";
 
 function strings(catalog: object, prefix = ""): Array<[string, string]> {
@@ -13,8 +14,41 @@ function strings(catalog: object, prefix = ""): Array<[string, string]> {
   });
 }
 
-const i18n = createI18n({ legacy: false, locale: "ru", fallbackLocale: "en", flatJson: true, messages: { en, ru } });
-i18n.global.mergeLocaleMessage("ru", russianOverrides);
+function mergeCatalogs(base: object, overrides: object): Record<string, unknown> {
+  const merged: Record<string, unknown> = { ...base };
+  for (const [key, value] of Object.entries(overrides)) {
+    const current = merged[key];
+    merged[key] =
+      typeof value === "object" && value !== null && typeof current === "object" && current !== null
+        ? mergeCatalogs(current, value)
+        : value;
+  }
+  return merged;
+}
+
+const english = mergeCatalogs(en, englishOverrides);
+
+type TestI18n = {
+  global: {
+    t: (key: string) => string;
+    getLocaleMessage: (locale: string) => object;
+  };
+};
+
+function createApp(russian: object, locale = "ru"): TestI18n {
+  const app = createI18n({
+    legacy: false,
+    locale,
+    fallbackLocale: "en",
+    flatJson: true,
+    messages: { en: english, ru: russian } as never,
+  });
+  app.global.mergeLocaleMessage("en", englishOverrides);
+  app.global.mergeLocaleMessage("ru", russianOverrides);
+  return app as unknown as TestI18n;
+}
+
+const i18n = createApp(ru);
 const russianMessages = new Map(strings(i18n.global.getLocaleMessage("ru")));
 
 function format(key: string, values: Record<string, string | number | boolean>): string {
@@ -23,9 +57,10 @@ function format(key: string, values: Record<string, string | number | boolean>):
 
 describe("Russian ThingAtlas locale", () => {
   test("covers every English key and compiles all Russian ICU messages", () => {
-    const englishKeys = new Set(strings(en).map(([key]) => key));
+    const englishKeys = new Set(strings(english).map(([key]) => key));
     expect([...englishKeys].filter(key => !russianMessages.get(key)?.trim())).toEqual([]);
     expect(strings(russianOverrides).filter(([key]) => !englishKeys.has(key))).toEqual([]);
+    expect(strings(englishOverrides).filter(([key]) => !russianMessages.get(key)?.trim())).toEqual([]);
     for (const [key, message] of russianMessages) {
       expect(() => new IntlMessageFormat(message, "ru"), key).not.toThrow();
     }
@@ -64,6 +99,25 @@ describe("Russian ThingAtlas locale", () => {
     expect(format("components.entity.create_modal.set_as_primary_photo", { isPrimary: false })).toBe(
       "Сделать основным фото"
     );
+  });
+
+  test("SaaS overlays win after an upstream dictionary update", () => {
+    const updated = createApp({
+      collection: {
+        status: { closing_body: "Обновление из upstream" },
+        no_collections: { hosted_empty: "Обновление из upstream" },
+      },
+    });
+
+    expect(updated.global.t("collection.status.closing_body")).toBe(
+      russianMessages.get("collection.status.closing_body")
+    );
+    expect(updated.global.t("collection.no_collections.hosted_empty")).toBe(
+      "Создайте коллекцию, если подписка это позволяет, или попросите владельца коллекции прислать вам приглашение."
+    );
+    expect(updated.global.t("tools.hosted_exports.csv_title")).toBe("Экспорт в CSV");
+
+    expect(createApp({}, "en").global.t("tools.hosted_exports.csv_title")).toBe("CSV export");
   });
 
   test("resolves nested and formerly dotted locale keys", () => {

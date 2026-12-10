@@ -2,6 +2,7 @@
 import type { CompileError, MessageContext } from "vue-i18n";
 import { createI18n } from "vue-i18n";
 import { IntlMessageFormat } from "intl-messageformat";
+import englishOverrides from "~/localization/en.json";
 import russianOverrides from "~/localization/ru.json";
 
 export default defineNuxtPlugin(({ vueApp }) => {
@@ -34,7 +35,9 @@ export default defineNuxtPlugin(({ vueApp }) => {
     messageCompiler,
     messages: catalog,
   });
-  // Keep the SaaS copy separate from the dictionaries synchronized by upstream Weblate.
+  // Keep SaaS copy outside the dictionaries owned by upstream and Weblate.
+  // These overlays win over their values after every upstream update.
+  i18n.global.mergeLocaleMessage("en", englishOverrides);
   i18n.global.mergeLocaleMessage("ru", russianOverrides);
   vueApp.use(i18n);
 
