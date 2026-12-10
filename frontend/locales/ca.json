@@ -720,6 +720,7 @@
                 "itemLimitReached": "S'ha assolit el límit compartit d'elements. Suprimiu els elements que ja no necessiteu o demaneu al propietari de la col·lecció que alliberi espai.",
                 "attachmentLimitReached": "S'ha assolit el límit compartit d'adjunts. Suprimiu els adjunts que ja no necessiteu o demaneu al propietari de la col·lecció que alliberi espai.",
                 "collectionSlotLimitReached": "S'ha assolit el límit de col·leccions. Suprimiu una col·lecció existent abans de crear-ne una de nova.",
+                "guestLimitReached": "S'ha assolit el límit de convidats. Demaneu al propietari de la col·lecció que alliberi una plaça i torneu-ho a provar.",
                 "collectionUnavailable": "L'ús habitual no està disponible en aquest moment. Recarregueu la pàgina o demaneu al propietari de la col·lecció que comprovi l'estat comercial."
             }
         }

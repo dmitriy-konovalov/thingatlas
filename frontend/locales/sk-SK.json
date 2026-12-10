@@ -1037,6 +1037,7 @@
                 "itemLimitReached": "Bol dosiahnutý spoločný limit položiek. Vymažte položky, ktoré už nepotrebujete, alebo požiadajte vlastníka zbierky o uvoľnenie miesta.",
                 "attachmentLimitReached": "Bol dosiahnutý spoločný limit príloh. Vymažte prílohy, ktoré už nepotrebujete, alebo požiadajte vlastníka zbierky o uvoľnenie miesta.",
                 "collectionSlotLimitReached": "Bol dosiahnutý limit zbierok. Pred vytvorením novej zbierky vymažte existujúcu.",
+                "guestLimitReached": "Požiadajte vlastníka zbierky o uvoľnenie miesta a skúste to znova.",
                 "collectionUnavailable": "Bežné používanie momentálne nie je dostupné. Obnovte stránku alebo požiadajte vlastníka zbierky, aby skontroloval obchodný stav."
             }
         }

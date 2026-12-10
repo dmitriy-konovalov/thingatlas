@@ -161,6 +161,9 @@ The owner-wide commercial limit on saved non-location item records across all th
 **Attachment allowance**:
 The owner-wide commercial limit on original attachment bytes across all their collections. Each distinct blob counts once per collection; derived previews are excluded and use only the collection's technical ceiling.
 
+**Guest allowance**:
+The optional owner-wide commercial limit on distinct people who are concurrently guests in the owner's collections. Each person counts once across all of them; the owner, pending invitations and prepared collections do not count. An absent limit is unlimited, while zero permits no new guest. A reduced limit keeps existing memberships and only blocks a new distinct guest.
+
 **Ordinary access**:
 Use of a hosted collection for work such as inventory, search and invitations. It is distinct from the owner's basic export and revocation rights.
 

@@ -1120,6 +1120,7 @@
                 "itemLimitReached": "The shared item limit has been reached. Delete items that are no longer needed, or ask the collection owner to free up space.",
                 "attachmentLimitReached": "The shared attachment limit has been reached. Delete attachments that are no longer needed, or ask the collection owner to free up space.",
                 "collectionSlotLimitReached": "The collection limit has been reached. Delete an existing collection before creating a new one.",
+                "guestLimitReached": "The guest limit has been reached. Ask the collection owner to free a place, then accept the invitation again.",
                 "collectionUnavailable": "Ordinary use is currently unavailable. Reload the page or ask the collection owner to check the commercial status."
             }
         }

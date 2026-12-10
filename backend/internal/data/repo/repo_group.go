@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
 	"time"
 
 	"entgo.io/ent/dialect/sql"
@@ -39,6 +40,72 @@ type GroupRepository struct {
 	groupMapper      MapFunc[*ent.Group, Group]
 	invitationMapper MapFunc[*ent.GroupInvitationToken, GroupInvitation]
 	attachments      *AttachmentRepo
+	// acceptanceLocks serializes guest-consuming acceptance for one owner
+	// across the pre-check, the independent journal write and the local
+	// membership insert. A database transaction cannot span the journal, and
+	// hosted mode runs one ThingAtlas process.
+	acceptanceLocks ownerAcceptanceLocks
+}
+
+// ownerAcceptanceLocks is a keyed, reference-counted mutex set. Entries are
+// removed when no holder or waiter remains, so a long-lived process does not
+// accumulate one entry per owner forever.
+type ownerAcceptanceLocks struct {
+	mu    sync.Mutex
+	locks map[uuid.UUID]*ownerAcceptanceLock
+}
+
+type ownerAcceptanceLock struct {
+	mu   sync.Mutex
+	refs int
+}
+
+func (l *ownerAcceptanceLocks) lock(ownerID uuid.UUID) func() {
+	l.mu.Lock()
+	if l.locks == nil {
+		l.locks = make(map[uuid.UUID]*ownerAcceptanceLock)
+	}
+	entry := l.locks[ownerID]
+	if entry == nil {
+		entry = &ownerAcceptanceLock{}
+		l.locks[ownerID] = entry
+	}
+	entry.refs++
+	l.mu.Unlock()
+
+	entry.mu.Lock()
+	return func() {
+		entry.mu.Unlock()
+		l.mu.Lock()
+		entry.refs--
+		if entry.refs == 0 {
+			delete(l.locks, ownerID)
+		}
+		l.mu.Unlock()
+	}
+}
+
+// LockGuestAcceptance serializes the guest-consuming acceptance for the
+// collection's owner so two acceptances into different collections cannot both
+// pass the allowance check before either membership is stored. Hold it across
+// the invitation pre-check, the durable journal write and the local apply. A
+// self-hosted collection has no guest allowance and gets a no-op release.
+func (r *GroupRepository) LockGuestAcceptance(ctx context.Context, gid uuid.UUID) (func(), error) {
+	hosted, err := r.db.Group.Query().Where(group.ID(gid), group.HostedEQ(true)).Exist(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !hosted {
+		return func() {}, nil
+	}
+	owner, err := ownerOfGroup(ctx, r.db.UserGroup.Query(), gid)
+	if ent.IsNotFound(err) {
+		return nil, ErrCollectionUnavailable
+	}
+	if err != nil {
+		return nil, err
+	}
+	return r.acceptanceLocks.lock(owner.ID), nil
 }
 
 func NewGroupRepository(db *ent.Client, attachments *AttachmentRepo) *GroupRepository {

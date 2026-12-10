@@ -16,6 +16,10 @@ import (
 // Extracted to satisfy goconst.
 const fixtureAppURL = "https://app.example.com"
 
+// commercialLimitMessage is the shared message for every commercial growth
+// refusal. Extracted to satisfy goconst.
+const commercialLimitMessage = "commercial usage limit reached"
+
 func TestSecureBaseURL(t *testing.T) {
 	cases := []struct {
 		name        string
@@ -234,23 +238,29 @@ func TestMapGrowthErrorCodes(t *testing.T) {
 			name:        "item limit",
 			err:         &repo.CommercialLimitError{Resource: repo.CommercialLimitItems},
 			wantCode:    "itemLimitReached",
-			wantMessage: "commercial usage limit reached",
+			wantMessage: commercialLimitMessage,
 		},
 		{
 			name:        "attachment limit",
 			err:         &repo.CommercialLimitError{Resource: repo.CommercialLimitAttachments},
 			wantCode:    "attachmentLimitReached",
-			wantMessage: "commercial usage limit reached",
+			wantMessage: commercialLimitMessage,
+		},
+		{
+			name:        "guest limit",
+			err:         &repo.CommercialLimitError{Resource: repo.CommercialLimitGuests},
+			wantCode:    "guestLimitReached",
+			wantMessage: commercialLimitMessage,
 		},
 		{
 			name:        "unknown commercial resource keeps the generic error",
 			err:         &repo.CommercialLimitError{Resource: "future"},
-			wantMessage: "commercial usage limit reached",
+			wantMessage: commercialLimitMessage,
 		},
 		{
 			name:        "generic commercial limit",
 			err:         repo.ErrCommercialLimitExceeded,
-			wantMessage: "commercial usage limit reached",
+			wantMessage: commercialLimitMessage,
 		},
 		{
 			name:        "collection slot limit",

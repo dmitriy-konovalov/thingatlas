@@ -1866,6 +1866,15 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/v1.GroupAcceptInvitationResponse"
                         }
+                    },
+                    "403": {
+                        "description": "invitation is not available or the owner guest limit is reached",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
                     }
                 }
             },
@@ -1946,7 +1955,7 @@ const docTemplate = `{
                         }
                     },
                     "403": {
-                        "description": "invitation is not available",
+                        "description": "invitation is not available or the owner guest limit is reached",
                         "schema": {
                             "type": "object",
                             "additionalProperties": {
@@ -3402,7 +3411,7 @@ const docTemplate = `{
                         "description": "No Content"
                     },
                     "403": {
-                        "description": "Local login is not enabled",
+                        "description": "Local login is not enabled, the invitation is not available, or the owner guest limit is reached",
                         "schema": {
                             "type": "string"
                         }
@@ -5515,6 +5524,9 @@ const docTemplate = `{
                     "$ref": "#/definitions/repo.CommercialUsageCounter"
                 },
                 "collectionPlaces": {
+                    "$ref": "#/definitions/repo.CommercialUsageCounter"
+                },
+                "guests": {
                     "$ref": "#/definitions/repo.CommercialUsageCounter"
                 },
                 "items": {

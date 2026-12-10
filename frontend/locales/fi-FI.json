@@ -869,6 +869,7 @@
                 "itemLimitReached": "Jaettu nimikkeiden enimmäismäärä on saavutettu. Poista tarpeettomat nimikkeet tai pyydä kokoelman omistajaa vapauttamaan tilaa.",
                 "attachmentLimitReached": "Jaettu liitteiden enimmäismäärä on saavutettu. Poista tarpeettomat liitteet tai pyydä kokoelman omistajaa vapauttamaan tilaa.",
                 "collectionSlotLimitReached": "Kokoelmien enimmäismäärä on saavutettu. Poista olemassa oleva kokoelma ennen uuden luomista.",
+                "guestLimitReached": "Vierasraja on saavutettu. Pyydä kokoelman omistajaa vapauttamaan paikka ja yritä uudelleen.",
                 "collectionUnavailable": "Tavallinen käyttö ei ole juuri nyt saatavilla. Päivitä sivu tai pyydä kokoelman omistajaa tarkistamaan kaupallinen tila."
             }
         }

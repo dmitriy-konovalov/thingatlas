@@ -12,6 +12,9 @@ describe("commercial error message mapping", () => {
     expect(commercialErrorMessageKey(403, { code: "collectionSlotLimitReached" })).toBe(
       "api.errors.commercial.collectionSlotLimitReached"
     );
+    expect(commercialErrorMessageKey(403, { code: "guestLimitReached" })).toBe(
+      "api.errors.commercial.guestLimitReached"
+    );
     expect(commercialErrorMessageKey(403, { code: "collectionUnavailable" })).toBe(
       "api.errors.commercial.collectionUnavailable"
     );

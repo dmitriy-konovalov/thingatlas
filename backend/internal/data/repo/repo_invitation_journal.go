@@ -121,6 +121,13 @@ func applyMemberUse(ctx context.Context, tx *ent.Tx, use InvitationUse) error {
 	if role == "" || usergroup.RoleValidator(role) != nil {
 		role = usergroup.RoleUser
 	}
+	// A journaled use is a committed acceptance. Take the owner row lock so the
+	// insert serializes with live acceptance checks, but do not re-apply a
+	// later allowance: lowering a limit keeps existing memberships, and this
+	// person was already granted a place when the use was recorded.
+	if _, err := lockedHostedOwner(ctx, tx, use.GroupID); err != nil {
+		return err
+	}
 	_, err = tx.UserGroup.Create().
 		SetUserID(use.UserID).
 		SetGroupID(use.GroupID).

@@ -186,6 +186,7 @@
                 "itemLimitReached": "De gemeinsamen Artikel-Limit ass erreecht. Läscht Artikelen, déi Dir net méi braucht, oder freet de Besëtzer vun der Sammlung, Plaz fräi ze maachen.",
                 "attachmentLimitReached": "De gemeinsamen Uhang-Limit ass erreecht. Läscht Uhäng, déi Dir net méi braucht, oder freet de Besëtzer vun der Sammlung, Plaz fräi ze maachen.",
                 "collectionSlotLimitReached": "De Limit vun de Sammlungen ass erreecht. Läscht eng existéierend Sammlung, ier Dir eng nei erstellt.",
+                "guestLimitReached": "D'Gäschtelimit ass erreecht. Frot de Besëtzer vun der Sammlung, eng Plaz fräi ze maachen, a probéier et nach eng Kéier.",
                 "collectionUnavailable": "Den normale Gebrauch ass de Moment net disponibel. Luet d'Säit nei oder freet de Besëtzer vun der Sammlung, de kommerziellen Status ze kontrolléieren."
             }
         }

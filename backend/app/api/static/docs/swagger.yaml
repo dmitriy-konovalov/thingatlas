@@ -1207,6 +1207,8 @@ definitions:
         $ref: '#/definitions/repo.CommercialUsageCounter'
       collectionPlaces:
         $ref: '#/definitions/repo.CommercialUsageCounter'
+      guests:
+        $ref: '#/definitions/repo.CommercialUsageCounter'
       items:
         $ref: '#/definitions/repo.CommercialUsageCounter'
       limitsActive:
@@ -3797,6 +3799,12 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/v1.GroupAcceptInvitationResponse'
+        "403":
+          description: invitation is not available or the owner guest limit is reached
+          schema:
+            additionalProperties:
+              type: string
+            type: object
       security:
       - Bearer: []
       summary: Accept Group Invitation
@@ -3832,7 +3840,7 @@ paths:
               type: string
             type: object
         "403":
-          description: invitation is not available
+          description: invitation is not available or the owner guest limit is reached
           schema:
             additionalProperties:
               type: string
@@ -4799,7 +4807,8 @@ paths:
         "204":
           description: No Content
         "403":
-          description: Local login is not enabled
+          description: Local login is not enabled, the invitation is not available,
+            or the owner guest limit is reached
           schema:
             type: string
         "409":

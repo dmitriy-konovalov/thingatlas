@@ -284,6 +284,33 @@ func (_u *CommercialSnapshotUpdate) AddAttachmentBytesLimit(v int64) *Commercial
 	return _u
 }
 
+// SetGuestsLimit sets the "guests_limit" field.
+func (_u *CommercialSnapshotUpdate) SetGuestsLimit(v int64) *CommercialSnapshotUpdate {
+	_u.mutation.ResetGuestsLimit()
+	_u.mutation.SetGuestsLimit(v)
+	return _u
+}
+
+// SetNillableGuestsLimit sets the "guests_limit" field if the given value is not nil.
+func (_u *CommercialSnapshotUpdate) SetNillableGuestsLimit(v *int64) *CommercialSnapshotUpdate {
+	if v != nil {
+		_u.SetGuestsLimit(*v)
+	}
+	return _u
+}
+
+// AddGuestsLimit adds value to the "guests_limit" field.
+func (_u *CommercialSnapshotUpdate) AddGuestsLimit(v int64) *CommercialSnapshotUpdate {
+	_u.mutation.AddGuestsLimit(v)
+	return _u
+}
+
+// ClearGuestsLimit clears the value of the "guests_limit" field.
+func (_u *CommercialSnapshotUpdate) ClearGuestsLimit() *CommercialSnapshotUpdate {
+	_u.mutation.ClearGuestsLimit()
+	return _u
+}
+
 // Mutation returns the CommercialSnapshotMutation object of the builder.
 func (_u *CommercialSnapshotUpdate) Mutation() *CommercialSnapshotMutation {
 	return _u.mutation
@@ -382,6 +409,11 @@ func (_u *CommercialSnapshotUpdate) check() error {
 			return &ValidationError{Name: "attachment_bytes_limit", err: fmt.Errorf(`ent: validator failed for field "CommercialSnapshot.attachment_bytes_limit": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.GuestsLimit(); ok {
+		if err := commercialsnapshot.GuestsLimitValidator(v); err != nil {
+			return &ValidationError{Name: "guests_limit", err: fmt.Errorf(`ent: validator failed for field "CommercialSnapshot.guests_limit": %w`, err)}
+		}
+	}
 	return nil
 }
 
@@ -467,6 +499,15 @@ func (_u *CommercialSnapshotUpdate) sqlSave(ctx context.Context) (_node int, err
 	}
 	if value, ok := _u.mutation.AddedAttachmentBytesLimit(); ok {
 		_spec.AddField(commercialsnapshot.FieldAttachmentBytesLimit, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.GuestsLimit(); ok {
+		_spec.SetField(commercialsnapshot.FieldGuestsLimit, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedGuestsLimit(); ok {
+		_spec.AddField(commercialsnapshot.FieldGuestsLimit, field.TypeInt64, value)
+	}
+	if _u.mutation.GuestsLimitCleared() {
+		_spec.ClearField(commercialsnapshot.FieldGuestsLimit, field.TypeInt64)
 	}
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
@@ -743,6 +784,33 @@ func (_u *CommercialSnapshotUpdateOne) AddAttachmentBytesLimit(v int64) *Commerc
 	return _u
 }
 
+// SetGuestsLimit sets the "guests_limit" field.
+func (_u *CommercialSnapshotUpdateOne) SetGuestsLimit(v int64) *CommercialSnapshotUpdateOne {
+	_u.mutation.ResetGuestsLimit()
+	_u.mutation.SetGuestsLimit(v)
+	return _u
+}
+
+// SetNillableGuestsLimit sets the "guests_limit" field if the given value is not nil.
+func (_u *CommercialSnapshotUpdateOne) SetNillableGuestsLimit(v *int64) *CommercialSnapshotUpdateOne {
+	if v != nil {
+		_u.SetGuestsLimit(*v)
+	}
+	return _u
+}
+
+// AddGuestsLimit adds value to the "guests_limit" field.
+func (_u *CommercialSnapshotUpdateOne) AddGuestsLimit(v int64) *CommercialSnapshotUpdateOne {
+	_u.mutation.AddGuestsLimit(v)
+	return _u
+}
+
+// ClearGuestsLimit clears the value of the "guests_limit" field.
+func (_u *CommercialSnapshotUpdateOne) ClearGuestsLimit() *CommercialSnapshotUpdateOne {
+	_u.mutation.ClearGuestsLimit()
+	return _u
+}
+
 // Mutation returns the CommercialSnapshotMutation object of the builder.
 func (_u *CommercialSnapshotUpdateOne) Mutation() *CommercialSnapshotMutation {
 	return _u.mutation
@@ -854,6 +922,11 @@ func (_u *CommercialSnapshotUpdateOne) check() error {
 			return &ValidationError{Name: "attachment_bytes_limit", err: fmt.Errorf(`ent: validator failed for field "CommercialSnapshot.attachment_bytes_limit": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.GuestsLimit(); ok {
+		if err := commercialsnapshot.GuestsLimitValidator(v); err != nil {
+			return &ValidationError{Name: "guests_limit", err: fmt.Errorf(`ent: validator failed for field "CommercialSnapshot.guests_limit": %w`, err)}
+		}
+	}
 	return nil
 }
 
@@ -956,6 +1029,15 @@ func (_u *CommercialSnapshotUpdateOne) sqlSave(ctx context.Context) (_node *Comm
 	}
 	if value, ok := _u.mutation.AddedAttachmentBytesLimit(); ok {
 		_spec.AddField(commercialsnapshot.FieldAttachmentBytesLimit, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.GuestsLimit(); ok {
+		_spec.SetField(commercialsnapshot.FieldGuestsLimit, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedGuestsLimit(); ok {
+		_spec.AddField(commercialsnapshot.FieldGuestsLimit, field.TypeInt64, value)
+	}
+	if _u.mutation.GuestsLimitCleared() {
+		_spec.ClearField(commercialsnapshot.FieldGuestsLimit, field.TypeInt64)
 	}
 	_node = &CommercialSnapshot{config: _u.config}
 	_spec.Assign = _node.assignValues

@@ -713,6 +713,7 @@
                 "itemLimitReached": "A megosztott elemlimit betelt. Törölje a már nem szükséges elemeket, vagy kérje meg a gyűjtemény tulajdonosát, hogy szabadítson fel helyet.",
                 "attachmentLimitReached": "A megosztott mellékletlimit betelt. Törölje a már nem szükséges mellékleteket, vagy kérje meg a gyűjtemény tulajdonosát, hogy szabadítson fel helyet.",
                 "collectionSlotLimitReached": "A gyűjtemények limitje betelt. Új gyűjtemény létrehozása előtt töröljön egy meglévőt.",
+                "guestLimitReached": "Elérték a vendéglimitet. Kérje meg a gyűjtemény tulajdonosát, hogy szabadítson fel egy helyet, majd próbálja újra.",
                 "collectionUnavailable": "A normál használat jelenleg nem elérhető. Töltse újra az oldalt, vagy kérje meg a gyűjtemény tulajdonosát, hogy ellenőrizze a kereskedelmi állapotot."
             }
         }

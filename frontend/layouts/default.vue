@@ -333,6 +333,7 @@
   import CollectionConfirmPreparationModal from "~/components/Collection/ConfirmPreparationModal.vue";
   import CollectionInviteCreateModal from "~/components/Collection/InviteCreateModal.vue";
   import { useAppStatus } from "~/composables/use-app-status";
+  import { useCommercialErrorToast } from "~/composables/use-commercial-error";
   import {
     collectionClosureBodyKey,
     collectionClosureTitleKey,
@@ -342,6 +343,7 @@
   import { matchesRoutePrefix } from "~/lib/utils";
 
   const { t, locale } = useI18n();
+  const commercialToast = useCommercialErrorToast();
   const username = computed(() => authCtx.user?.name || "User");
 
   const { openDialog } = useDialog();
@@ -654,9 +656,9 @@
       const { invitation: _, ...cleanQuery } = route.query;
       router.replace({ query: cleanQuery });
 
-      const { error } = await api.group.acceptInvitationById(invitationID);
+      const { error, status, data } = await api.group.acceptInvitationById(invitationID);
       if (error) {
-        toast.error(t("components.collection.join_modal.toast.join_failed"));
+        commercialToast(status, data, "components.collection.join_modal.toast.join_failed");
         return;
       }
       window.location.assign("/home");

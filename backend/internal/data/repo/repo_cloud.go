@@ -405,19 +405,39 @@ func lockUsableHostedCollection(ctx context.Context, tx *ent.Tx, id uuid.UUID) e
 	return nil
 }
 
+// usableRegistrationInvitation selects a live one-use invitation for the
+// legacy hosted registration path.
+func usableRegistrationInvitation(q *ent.GroupInvitationTokenQuery, token []byte, now time.Time) *ent.GroupInvitationTokenQuery {
+	return q.Where(
+		groupinvitationtoken.Token(token),
+		groupinvitationtoken.ExpiresAtGT(now),
+		groupinvitationtoken.UsesGT(0),
+		groupinvitationtoken.RevokedAtIsNil(),
+	).WithGroup()
+}
+
 func (r *GroupRepository) RegisterHostedMember(ctx context.Context, token []byte, registration UserCreate) error {
+	now := time.Now()
+	// Read the invitation before opening the transaction so waiting for the
+	// owner acceptance lock cannot hold database locks. Registration consumes a
+	// guest place, so it must serialize with journaled acceptances.
+	preview, err := usableRegistrationInvitation(r.db.GroupInvitationToken.Query(), token, now).Only(ctx)
+	if err != nil {
+		return err
+	}
+	unlock, err := r.LockGuestAcceptance(ctx, preview.Edges.Group.ID)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+
 	tx, err := r.db.Tx(ctx)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	invitation, err := tx.GroupInvitationToken.Query().Where(
-		groupinvitationtoken.Token(token),
-		groupinvitationtoken.ExpiresAtGT(time.Now()),
-		groupinvitationtoken.UsesGT(0),
-		groupinvitationtoken.RevokedAtIsNil(),
-	).WithGroup().Only(ctx)
+	invitation, err := usableRegistrationInvitation(tx.GroupInvitationToken.Query(), token, now).Only(ctx)
 	if err != nil {
 		return err
 	}
@@ -438,6 +458,13 @@ func (r *GroupRepository) RegisterHostedMember(ctx context.Context, token []byte
 	}
 	if exists {
 		return ErrMemberAccountExists
+	}
+	// A registration creates a new profile, so it always consumes a new
+	// distinct guest place when the owner has an allowance. The check shares the
+	// transaction with the insert, so a refused registration rolls back without
+	// consuming the invitation.
+	if err := ensureCommercialGuestPlace(ctx, tx, registration.DefaultGroupID); err != nil {
+		return err
 	}
 	if err := consumeMemberInvitation(ctx, tx, invitation.ID); err != nil {
 		return err

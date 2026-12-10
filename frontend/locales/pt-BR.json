@@ -974,6 +974,7 @@
                 "itemLimitReached": "O limite compartilhado de itens foi atingido. Exclua os itens que não precisa mais ou peça ao proprietário da coleção para liberar espaço.",
                 "attachmentLimitReached": "O limite compartilhado de anexos foi atingido. Exclua os anexos que não precisa mais ou peça ao proprietário da coleção para liberar espaço.",
                 "collectionSlotLimitReached": "O limite de coleções foi atingido. Exclua uma coleção existente antes de criar uma nova.",
+                "guestLimitReached": "O limite de convidados foi atingido. Peça ao proprietário da coleção para liberar uma vaga e tente novamente.",
                 "collectionUnavailable": "O uso normal não está disponível no momento. Recarregue a página ou peça ao proprietário da coleção para verificar o status comercial."
             }
         }

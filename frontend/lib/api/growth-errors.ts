@@ -7,6 +7,7 @@ export const COMMERCIAL_GROWTH_CODE_KEYS = {
   itemLimitReached: "api.errors.commercial.itemLimitReached",
   attachmentLimitReached: "api.errors.commercial.attachmentLimitReached",
   collectionSlotLimitReached: "api.errors.commercial.collectionSlotLimitReached",
+  guestLimitReached: "api.errors.commercial.guestLimitReached",
   collectionUnavailable: "api.errors.commercial.collectionUnavailable",
 } as const;
 

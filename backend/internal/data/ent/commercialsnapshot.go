@@ -53,7 +53,9 @@ type CommercialSnapshot struct {
 	ItemsLimit int64 `json:"items_limit,omitempty"`
 	// AttachmentBytesLimit holds the value of the "attachment_bytes_limit" field.
 	AttachmentBytesLimit int64 `json:"attachment_bytes_limit,omitempty"`
-	selectValues         sql.SelectValues
+	// GuestsLimit holds the value of the "guests_limit" field.
+	GuestsLimit  *int64 `json:"guests_limit,omitempty"`
+	selectValues sql.SelectValues
 }
 
 // scanValues returns the types for scanning values from sql.Rows.
@@ -63,7 +65,7 @@ func (*CommercialSnapshot) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case commercialsnapshot.FieldPersonalFeatures:
 			values[i] = new([]byte)
-		case commercialsnapshot.FieldVersion, commercialsnapshot.FieldRevision, commercialsnapshot.FieldCollectionSlots, commercialsnapshot.FieldItemsLimit, commercialsnapshot.FieldAttachmentBytesLimit:
+		case commercialsnapshot.FieldVersion, commercialsnapshot.FieldRevision, commercialsnapshot.FieldCollectionSlots, commercialsnapshot.FieldItemsLimit, commercialsnapshot.FieldAttachmentBytesLimit, commercialsnapshot.FieldGuestsLimit:
 			values[i] = new(sql.NullInt64)
 		case commercialsnapshot.FieldInstanceID, commercialsnapshot.FieldIssuer, commercialsnapshot.FieldSubject, commercialsnapshot.FieldCanonicalContent, commercialsnapshot.FieldOwnedStatus, commercialsnapshot.FieldPersonalStatus:
 			values[i] = new(sql.NullString)
@@ -196,6 +198,13 @@ func (_m *CommercialSnapshot) assignValues(columns []string, values []any) error
 			} else if value.Valid {
 				_m.AttachmentBytesLimit = value.Int64
 			}
+		case commercialsnapshot.FieldGuestsLimit:
+			if value, ok := values[i].(*sql.NullInt64); !ok {
+				return fmt.Errorf("unexpected type %T for field guests_limit", values[i])
+			} else if value.Valid {
+				_m.GuestsLimit = new(int64)
+				*_m.GuestsLimit = value.Int64
+			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
 		}
@@ -281,6 +290,11 @@ func (_m *CommercialSnapshot) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("attachment_bytes_limit=")
 	builder.WriteString(fmt.Sprintf("%v", _m.AttachmentBytesLimit))
+	builder.WriteString(", ")
+	if v := _m.GuestsLimit; v != nil {
+		builder.WriteString("guests_limit=")
+		builder.WriteString(fmt.Sprintf("%v", *v))
+	}
 	builder.WriteByte(')')
 	return builder.String()
 }

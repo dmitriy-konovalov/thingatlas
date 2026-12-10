@@ -8,6 +8,7 @@ const commercialKeys = [
   "itemLimitReached",
   "attachmentLimitReached",
   "collectionSlotLimitReached",
+  "guestLimitReached",
   "collectionUnavailable",
 ] as const;
 

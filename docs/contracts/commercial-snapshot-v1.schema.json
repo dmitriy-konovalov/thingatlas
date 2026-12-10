@@ -67,7 +67,11 @@
           "required": ["items", "attachmentBytes"],
           "properties": {
             "items": { "$ref": "#/$defs/nonNegativeSafeInteger" },
-            "attachmentBytes": { "$ref": "#/$defs/nonNegativeSafeInteger" }
+            "attachmentBytes": { "$ref": "#/$defs/nonNegativeSafeInteger" },
+            "guests": {
+              "description": "Optional owner-wide allowance of distinct guests. Absent means no limit; zero permits no new guest.",
+              "$ref": "#/$defs/nonNegativeSafeInteger"
+            }
           }
         }
       },

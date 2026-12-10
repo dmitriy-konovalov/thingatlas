@@ -86,11 +86,21 @@ and expiry. An acknowledgement by itself does not imply rights are still fresh.
 Both `ownedCollections` and `personalCapabilities` are required. Each has a
 `status`, a list of optional `features`, and an object of `requiredRestrictions`
 keyed by restriction name. `ownedCollections` also carries `collectionSlots`
-and `limits` (`items` and `attachmentBytes`). `enabled` and `disabled` are the
-v1 statuses; `disabled` grants nothing in that scope. Limits and slots are
-non-negative integers; zero grants no growth of that counter. Send empty
-feature lists and use zero limits and slots when intentionally closing the
-owned scope. A full deny snapshot explicitly disables both scopes.
+and `limits` (`items`, `attachmentBytes` and the optional `guests`). `enabled`
+and `disabled` are the v1 statuses; `disabled` grants nothing in that scope.
+Limits and slots are non-negative integers; zero grants no growth of that
+counter. Send empty feature lists and use zero limits and slots when
+intentionally closing the owned scope. A full deny snapshot explicitly disables
+both scopes.
+
+`guests` is optional because it was added to v1 after the first snapshots were
+recorded. When absent, the snapshot does not limit the owner's guest
+membership; that is how every earlier snapshot is interpreted. When present it
+is a non-negative integer within the safe range, and zero permits no new
+guest. Do not drop the field to mean zero. A v1 receiver that predates `guests`
+treats it as an unknown limit name and closes the owned scope, so upgrade every
+receiver before the producer starts sending it. Sending the field to an older
+receiver is a deployment error, not a signal to apply a zero limit.
 
 - Unknown feature names grant nothing. Optional data belongs in `metadata` and
   may be supplied on the snapshot or either scope. Receivers may ignore it; it
@@ -194,6 +204,11 @@ retained collections, including closing collections and those above `N`:
 - `attachmentBytes`: count original attachment bytes once per distinct blob
   in a collection. The same blob in two collections counts twice. Derived
   previews are excluded from the commercial counter.
+- `guests`: count each distinct person who is a member of any of the owner's
+  collections once, even when they belong to several of them. The owner's own
+  ownership membership, unaccepted invitations and collections being prepared
+  do not count. A pending invitation never consumes a place, and a refused
+  acceptance does not consume the invitation or a place.
 
 Apply the current limits to all writes, including by invited members. Check
 and reserve growth atomically across the owner's collections. If a downgrade
@@ -204,6 +219,19 @@ independent of technical ceilings: the default hosted ceiling is 2 GiB of
 attachments per collection including previews, upload requests remain bounded
 (about 10 MB), and exports keep their [queue limits](adr/0004-database-backed-export-queue.md).
 A commercial snapshot cannot raise those ceilings.
+
+A new distinct person may accept an ordinary member invitation of a hosted
+collection, or register through a hosted invitation link, only while the
+owner's fresh enabled scope permits and fewer guests are counted than the
+allowance. At zero, at the limit or above it the attempt is refused, and the
+refusal leaves the link usable. A person already counted may join another of
+the owner's collections under the ordinary access rules without consuming
+another place, and concurrent acceptances into different collections of one
+owner cannot exceed the allowance. Lowering or removing the limit keeps
+existing memberships and only blocks a new distinct guest. Removing the last
+membership of a guest among the owner's collections frees a place. Confirming
+a collection preparation adds the owner's ownership membership, which is not
+counted. Self-hosted collections never consult this limit.
 
 Check the local decision on requests and file delivery, during open streams
 and event delivery, and before a background operation produces a side effect
@@ -239,7 +267,8 @@ Their `receivedAt` is the
 simulated core clock; only `request` and `response.body` are HTTP bodies. Send
 them in order to an empty instance authorized for the example `instanceId`.
 The quota values are illustrative inputs, not plan defaults. Revision 42
-demonstrates an unknown optional personal feature. Revision 43
+demonstrates the optional `guests` limit beside an unknown optional personal
+feature. Revision 43
 demonstrates an unknown mandatory owned-collection limit: the owned scope is
 closed even though its status is `enabled`, and the personal scope is still
 understood.

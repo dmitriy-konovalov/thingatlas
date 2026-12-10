@@ -322,6 +322,10 @@ func init() {
 	commercialsnapshotDescAttachmentBytesLimit := commercialsnapshotFields[14].Descriptor()
 	// commercialsnapshot.AttachmentBytesLimitValidator is a validator for the "attachment_bytes_limit" field. It is called by the builders before save.
 	commercialsnapshot.AttachmentBytesLimitValidator = commercialsnapshotDescAttachmentBytesLimit.Validators[0].(func(int64) error)
+	// commercialsnapshotDescGuestsLimit is the schema descriptor for guests_limit field.
+	commercialsnapshotDescGuestsLimit := commercialsnapshotFields[15].Descriptor()
+	// commercialsnapshot.GuestsLimitValidator is a validator for the "guests_limit" field. It is called by the builders before save.
+	commercialsnapshot.GuestsLimitValidator = commercialsnapshotDescGuestsLimit.Validators[0].(func(int64) error)
 	// commercialsnapshotDescID is the schema descriptor for id field.
 	commercialsnapshotDescID := commercialsnapshotMixinFields0[0].Descriptor()
 	// commercialsnapshot.DefaultID holds the default value on creation for the id field.

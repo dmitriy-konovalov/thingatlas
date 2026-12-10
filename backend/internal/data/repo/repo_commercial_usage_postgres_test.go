@@ -124,4 +124,27 @@ func TestPostgresCommercialUsageConcurrency(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, uploadOK.Load()*uploadSize, stored.AttachmentBytes)
 	assert.LessOrEqual(t, stored.AttachmentBytes, int64(attachmentLimit))
+
+	// The distinct guest allowance also serializes on the owner row. Two
+	// invitations to different collections of the same owner race for one
+	// place, and only one acceptance may commit.
+	guestLimit := int64(1)
+	recordUsageSnapshotWithGuests(t, repos, owner, 2, 5, 10, 2, &guestLimit)
+	arrivals := make([]guestArrival, len(groups))
+	for i, group := range groups {
+		guest, err := repos.Users.CreateHostedProfile(
+			ctx, fmt.Sprintf("Postgres guest %d", i), uuid.NewString()+"@example.test",
+			testCloudIssuerForRepo, uuid.NewString(),
+		)
+		require.NoError(t, err)
+		arrivals[i] = guestArrival{
+			guest: guest,
+			token: guestInvitation(t, repos, group.ID, *guest.OidcSubject),
+		}
+	}
+
+	guestOK, guestExhausted, guestOther := raceGuestAcceptances(t, repos, arrivals)
+	require.NoError(t, guestOther, "concurrent guest acceptances must not fail transiently")
+	assert.Equal(t, guestLimit, guestOK, "only the free guest place may commit")
+	assert.Equal(t, int64(len(arrivals))-guestLimit, guestExhausted)
 }
