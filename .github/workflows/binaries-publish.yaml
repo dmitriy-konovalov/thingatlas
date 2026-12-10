@@ -108,6 +108,19 @@ jobs:
           pattern: goreleaser-*
           merge-multiple: true
 
+      - name: Check license notices in binary archives
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          archives=(dist/*.tar.gz dist/*.zip)
+          if [ "${#archives[@]}" -eq 0 ]; then
+            echo "::error::No binary archives were produced"
+            exit 1
+          fi
+          for archive in "${archives[@]}"; do
+            ./.github/scripts/verify-license-notices.sh --archive "$archive"
+          done
+
       - name: Set up Go
         uses: actions/setup-go@4dc6199c7b1a012772edbd06daecab0f50c9053c
         with:

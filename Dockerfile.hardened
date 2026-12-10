@@ -55,6 +55,10 @@ WORKDIR /go/src/app
 # Copy Go modules (from dependencies stage) and source code
 COPY --from=builder-dependencies /go/pkg/mod /go/pkg/mod
 COPY ./backend .
+# Verify the AGPLv3 notices here: the distroless final image has no shell.
+COPY LICENSE NOTICE /tmp/
+RUN grep -q "GNU AFFERO GENERAL PUBLIC LICENSE" /tmp/LICENSE && \
+    grep -q "modified version of HomeBox" /tmp/NOTICE
 
 # Clear old public files and copy new ones from frontend build
 RUN rm -rf ./app/api/public
@@ -115,9 +119,13 @@ COPY --from=builder --chown=65532:65532 /data /data
 # Copy the healthcheck helper
 COPY --from=builder --chown=65532:65532 --chmod=755 /go/bin/hc /app/healthcheck
 
+# Keep the AGPLv3 modification and license notices in every distributed image.
+COPY --from=builder --chown=65532:65532 /tmp/LICENSE /tmp/NOTICE /app/
+
 # Labels and configuration for the final image
-LABEL Name=homebox Version=0.0.1
-LABEL org.opencontainers.image.source="https://github.com/sysadminsmedia/homebox"
+LABEL org.opencontainers.image.title="ThingAtlas"
+LABEL org.opencontainers.image.source="https://github.com/dmitriy-konovalov/thingatlas"
+LABEL org.opencontainers.image.licenses="AGPL-3.0-only"
 
 # Expose necessary ports for Homebox
 EXPOSE 7745
