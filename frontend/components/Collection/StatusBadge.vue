@@ -1,5 +1,11 @@
 <template>
-  <Badge v-if="appearance" variant="outline" :title="t(appearance.label)" :class="appearance.badge">
+  <Badge
+    v-if="appearance"
+    variant="outline"
+    data-testid="collection-status-badge"
+    :title="t(appearance.label)"
+    :class="appearance.badge"
+  >
     <span class="mr-1 inline-block size-2 shrink-0 rounded-full" :class="appearance.dot" />
     <span v-if="!compact">{{ t(appearance.label) }}</span>
   </Badge>
