@@ -1,5 +1,17 @@
 import { describe, expect, test } from "vitest";
-import { maybeUrl } from "./utils";
+import { fmtNumber, maybeUrl } from "./utils";
+
+describe("fmtNumber follows the requested locale", () => {
+  test("uses Russian decimal and grouping separators", () => {
+    expect(fmtNumber(2, "ru", 1)).toBe("2,0");
+    expect(fmtNumber(1000, "ru", 0).replace(/\s/g, " ")).toBe("1 000");
+  });
+
+  test("keeps English formatting", () => {
+    expect(fmtNumber(2, "en-US", 1)).toBe("2.0");
+    expect(fmtNumber(1000, "en-US", 0)).toBe("1,000");
+  });
+});
 
 describe("maybeURL works as expected", () => {
   test("basic valid URL case", () => {

@@ -28,4 +28,6 @@ outside this mechanism.
 
 The implementation is in `frontend/plugins/i18n.ts`,
 `frontend/localization/README.md` and the locale tests in
-`frontend/localization/saas-locales.test.ts`.
+`frontend/localization/saas-locales.test.ts`. The product name is selected by
+`frontend/lib/product-name.ts` from the interface language, not from these
+dictionaries; localized sentences receive it as the `{product}` parameter.

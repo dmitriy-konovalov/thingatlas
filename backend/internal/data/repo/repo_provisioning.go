@@ -126,9 +126,8 @@ func (r *GroupRepository) PrepareHostedCollection(ctx context.Context, in Hosted
 	}
 
 	now := time.Now()
-	created, err := tx.Group.Create().
+	created, err := newHostedCollection(tx).
 		SetName(in.Name).
-		SetHosted(true).
 		SetProvisioningOperationID(in.OperationID).
 		SetProvisioningIssuer(in.Issuer).
 		SetProvisioningSubject(in.Subject).

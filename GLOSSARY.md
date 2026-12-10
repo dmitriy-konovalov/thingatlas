@@ -27,6 +27,8 @@ In the Russian interface, use «коллекция» for the shared inventory an
 к коллекции» in access notices. Use «место хранения» for a location (for
 example, a room, cupboard, or shelf) and «предмет» for an item. A tag is
 «метка»; a printed label is «этикетка»; an asset ID is «инвентарный номер».
+The product name is «Атлас вещей»; it follows the interface language and stays
+outside the synchronized dictionaries.
 
 ## Hosted identity
 

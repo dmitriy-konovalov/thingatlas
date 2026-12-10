@@ -83,6 +83,30 @@ func TestHostedCollectionCreationRequiresFreshSnapshotAndSlot(t *testing.T) {
 	require.Equal(t, repo.CommercialStatusInactive, status.CommercialStatus)
 }
 
+func TestHostedCollectionCreationStartsInRubAndPreservesOwnerChoice(t *testing.T) {
+	owner, ownerCtx := hostedOwner(t)
+	now := time.Now()
+	recordSnapshot(t, owner, 1, 2, now.Add(-time.Minute), now.Add(time.Hour), repo.CommercialEnabled)
+
+	created, err := tSvc.Group.CreateHostedCollection(ownerCtx, "Ruble household")
+	require.NoError(t, err)
+	require.Equal(t, "RUB", created.Currency, "a new hosted collection starts in RUB")
+
+	updated, err := tRepos.Groups.GroupUpdate(context.Background(), created.ID, repo.GroupUpdate{
+		Name:     created.Name,
+		Currency: "eur",
+	})
+	require.NoError(t, err)
+	require.Equal(t, "EUR", updated.Currency)
+
+	_, err = tSvc.Group.CreateHostedCollection(ownerCtx, "Second household")
+	require.NoError(t, err)
+
+	preserved, err := tRepos.Groups.GroupByID(context.Background(), created.ID)
+	require.NoError(t, err)
+	require.Equal(t, "EUR", preserved.Currency, "creating another collection must not rewrite an existing choice")
+}
+
 func TestHostedCollectionCreationConcurrentLastPlace(t *testing.T) {
 	owner, ownerCtx := hostedOwner(t)
 	now := time.Now()

@@ -30,6 +30,7 @@
 
   const { t } = useI18n();
   const { status, isCloud } = useAppStatus();
+  const productName = useProductName();
 
   definePageMeta({
     middleware: ["auth"],
@@ -68,7 +69,9 @@
 
   async function deleteProfile() {
     const result = await confirm.open(
-      t(isCloud.value ? "profile.delete_account_hosted_confirm" : "profile.delete_account_confirm")
+      t(isCloud.value ? "profile.delete_account_hosted_confirm" : "profile.delete_account_confirm", {
+        product: productName.value,
+      })
     );
 
     if (result.isCanceled) {
@@ -78,7 +81,11 @@
     const { response } = await api.user.delete();
 
     if (response?.status === 204) {
-      toast.success(t(isCloud.value ? "profile.toast.hosted_profile_deleted" : "profile.toast.account_deleted"));
+      toast.success(
+        t(isCloud.value ? "profile.toast.hosted_profile_deleted" : "profile.toast.account_deleted", {
+          product: productName.value,
+        })
+      );
       auth.logout(api);
       navigateTo("/");
       return;
@@ -121,7 +128,7 @@
   }
 
   async function logoutAllDevices() {
-    const result = await confirm.open(t("profile.logout_all_confirm"));
+    const result = await confirm.open(t("profile.logout_all_confirm", { product: productName.value }));
     if (result.isCanceled) {
       return;
     }
@@ -516,7 +523,9 @@
         <template #title>
           <BaseSectionHeader>
             <MdiDelete class="-mt-1 mr-2" />
-            <span> {{ $t(isCloud ? "profile.delete_hosted_profile" : "profile.delete_account") }} </span>
+            <span>
+              {{ $t(isCloud ? "profile.delete_hosted_profile" : "profile.delete_account", { product: productName }) }}
+            </span>
             <template #description>
               {{ $t(isCloud ? "profile.delete_account_hosted_sub" : "profile.delete_account_sub") }}
             </template>
@@ -524,7 +533,7 @@
         </template>
         <div class="border-t-2 p-4 px-6">
           <Button size="sm" variant="destructive" @click="deleteProfile">
-            {{ $t(isCloud ? "profile.delete_hosted_profile" : "profile.delete_account") }}
+            {{ $t(isCloud ? "profile.delete_hosted_profile" : "profile.delete_account", { product: productName }) }}
           </Button>
         </div>
       </BaseCard>

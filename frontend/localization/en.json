@@ -21,13 +21,13 @@
     },
     "index": {
         "oidc_login": "Sign in with OIDC",
-        "hosted_login": "Sign in with your ThingAtlas account"
+        "hosted_login": "Sign in with your {product} account"
     },
     "profile": {
-        "delete_account_hosted_confirm": "Delete your ThingAtlas profile? This action cannot be undone.",
-        "delete_hosted_profile": "Delete ThingAtlas profile",
+        "delete_account_hosted_confirm": "Delete your {product} profile? This action cannot be undone.",
+        "delete_hosted_profile": "Delete {product} profile",
         "toast": {
-            "hosted_profile_deleted": "Your ThingAtlas profile was deleted."
+            "hosted_profile_deleted": "Your {product} profile was deleted."
         }
     },
     "scanner_ar": {

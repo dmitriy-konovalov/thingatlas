@@ -24,6 +24,7 @@
   import { useAppStatus } from "~/composables/use-app-status";
 
   const { t } = useI18n();
+  const productName = useProductName();
 
   useHead({
     title: () => t("index.title"),
@@ -112,7 +113,7 @@
     const configuredLabel = status.value?.oidc?.buttonText;
     // Existing servers send this English default even when no custom text was configured.
     if (configuredLabel && configuredLabel !== "Sign in with OIDC") return configuredLabel;
-    return t(isCloud.value ? "index.hosted_login" : "index.oidc_login");
+    return t(isCloud.value ? "index.hosted_login" : "index.oidc_login", { product: productName.value });
   });
 
   const groupToken = computed<string>({
@@ -287,7 +288,7 @@
         <div class="z-10">
           <h2 class="mt-1 flex items-center gap-2 text-4xl font-bold tracking-tight sm:text-5xl lg:text-6xl">
             <AppLogo aria-hidden="true" class="w-12" />
-            ThingAtlas
+            {{ productName }}
           </h2>
           <p
             class="ml-1 text-lg"

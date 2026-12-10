@@ -29,6 +29,19 @@ const (
 	CommercialUnsupported CommercialScopeOutcome = "unsupported"
 )
 
+// hostedCollectionCurrency is the starting currency for every new hosted
+// collection. It does not depend on the interface language, and the owner may
+// change it later. Self-hosted collections keep the schema default.
+const hostedCollectionCurrency = "rub"
+
+// newHostedCollection applies the defaults shared by both hosted creation
+// paths: the collection is hosted and starts in hostedCollectionCurrency.
+func newHostedCollection(tx *ent.Tx) *ent.GroupCreate {
+	return tx.Group.Create().
+		SetHosted(true).
+		SetCurrency(hostedCollectionCurrency)
+}
+
 // CommercialStatus is the collection status shown to clients. It describes
 // whether the owner's recorded commercial scope currently grants ordinary
 // collection use; it does not replace membership, role, isolation or lifecycle
@@ -455,9 +468,8 @@ func (r *GroupRepository) CreateHostedCollection(ctx context.Context, userID uui
 		return Group{}, ErrCollectionSlotUnavailable
 	}
 
-	created, err := tx.Group.Create().
+	created, err := newHostedCollection(tx).
 		SetName(name).
-		SetHosted(true).
 		Save(ctx)
 	if err != nil {
 		return Group{}, err

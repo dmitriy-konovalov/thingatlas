@@ -12,6 +12,7 @@
   import { PASSWORD_MIN_LENGTH, PASSWORD_RULES } from "~/lib/passwords";
 
   const { t } = useI18n();
+  const productName = useProductName();
 
   useHead({
     title: () => t("index.reset_password_title"),
@@ -63,7 +64,7 @@
   <div class="flex min-h-screen flex-col items-center justify-center p-6">
     <div class="mb-6 flex items-center gap-2 text-3xl font-bold tracking-tight">
       <AppLogo aria-hidden="true" class="w-10" />
-      ThingAtlas
+      {{ productName }}
     </div>
 
     <Card class="md:w-[460px]">

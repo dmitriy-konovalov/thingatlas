@@ -10,6 +10,7 @@
   );
 
   const { status } = useAppStatus();
+  const productName = useProductName();
   const offer = computed(() => status.value?.correspondingSource ?? null);
 </script>
 
@@ -30,6 +31,7 @@
       <p class="mt-1 text-muted-foreground">
         {{
           $t("global.corresponding_source.body", {
+            product: productName,
             version: offer.version,
             commit: offer.commit,
           })

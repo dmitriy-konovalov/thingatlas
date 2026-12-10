@@ -11,6 +11,7 @@
   import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
   const { t } = useI18n();
+  const productName = useProductName();
 
   definePageMeta({
     middleware: ["auth"],
@@ -280,7 +281,7 @@
   const getHomeBoxLineText = computed(() => {
     return (item: LabelData): string | null => {
       if (replaceHomeboxBehavior.value === BEHAVIOR_SHOW) {
-        return "ThingAtlas";
+        return productName.value;
       }
       if (replaceHomeboxBehavior.value === BEHAVIOR_ALWAYS_REPLACE) {
         return replaceHomeboxText.value;
