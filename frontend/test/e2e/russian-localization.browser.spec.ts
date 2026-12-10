@@ -23,6 +23,13 @@ async function mockHostedApp(
 ) {
   const groupId = options.withCollection ? collectionId : undefined;
 
+  // These checks are about the sign-in screen, not the hosted silent attempt.
+  // Suppress the automatic provider round trip so every browser renders the
+  // manual sign-in controls consistently.
+  await page.addInitScript(() => {
+    window.sessionStorage.setItem("hb.auth.silent_login_suppressed", "true");
+  });
+
   await page.route("**/api/v1/**", async route => {
     const path = new URL(route.request().url()).pathname;
     const tenant = route.request().headers()["x-tenant"];

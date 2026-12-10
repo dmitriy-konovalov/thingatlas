@@ -57,6 +57,10 @@ type standInOIDCProvider struct {
 	down     bool
 	delivery bool
 
+	authorizeError string
+	authorizeHits  []string
+	discoveryDown  bool
+
 	activeTokens        map[string]bool
 	tokenSID            map[string]string
 	tokenSubject        map[string]string
@@ -128,6 +132,26 @@ func (p *standInOIDCProvider) setNextSID(sid string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.nextSID = sid
+}
+
+func (p *standInOIDCProvider) setAuthorizeError(code string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.authorizeError = code
+}
+
+// authorizePrompts returns the prompt values the client sent to the provider,
+// one per authorization request.
+func (p *standInOIDCProvider) setDiscoveryDown(down bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.discoveryDown = down
+}
+
+func (p *standInOIDCProvider) authorizePrompts() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return append([]string(nil), p.authorizeHits...)
 }
 
 func (p *standInOIDCProvider) setDelivery(enabled bool) {
@@ -223,6 +247,13 @@ func (p *standInOIDCProvider) defaultClaims() map[string]interface{} {
 func (p *standInOIDCProvider) handle(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
 	case "/.well-known/openid-configuration":
+		p.mu.Lock()
+		down := p.discoveryDown
+		p.mu.Unlock()
+		if down {
+			http.Error(w, "provider unavailable", http.StatusServiceUnavailable)
+			return
+		}
 		writeJSON(w, map[string]interface{}{
 			"issuer":                                p.issuer,
 			"authorization_endpoint":                p.issuer + "/authorize",
@@ -264,6 +295,8 @@ func (p *standInOIDCProvider) handle(w http.ResponseWriter, r *http.Request) {
 		subject, _ := claims["sub"].(string)
 		sid := p.nextSID
 		blocked := p.blocked[subject]
+		authorizeError := p.authorizeError
+		p.authorizeHits = append(p.authorizeHits, query.Get("prompt"))
 		p.mu.Unlock()
 
 		u, err := url.Parse(redirectURI)
@@ -272,10 +305,14 @@ func (p *standInOIDCProvider) handle(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		q := u.Query()
-		if blocked {
+		switch {
+		case blocked:
 			q.Set("error", "access_denied")
 			q.Set("error_description", "identity is blocked")
-		} else {
+		case authorizeError != "":
+			q.Set("error", authorizeError)
+			q.Set("error_description", "the provider requires interaction")
+		default:
 			code := uuid.NewString()
 			p.mu.Lock()
 			p.codes[code] = standInCode{nonce: query.Get("nonce"), sid: sid, subject: subject}
@@ -565,9 +602,14 @@ func (h *hostedOIDCTestApp) serve(r *http.Request) *httptest.ResponseRecorder {
 
 func (h *hostedOIDCTestApp) login(t *testing.T, claims map[string]interface{}, omitted ...string) *httptest.ResponseRecorder {
 	t.Helper()
+	return h.loginPath(t, "/api/v1/users/login/oidc", claims, omitted...)
+}
+
+func (h *hostedOIDCTestApp) loginPath(t *testing.T, path string, claims map[string]interface{}, omitted ...string) *httptest.ResponseRecorder {
+	t.Helper()
 	h.provider.setClaims(claims, omitted...)
 
-	initRequest := httptest.NewRequest(http.MethodGet, hostedTestOrigin+"/api/v1/users/login/oidc", nil)
+	initRequest := httptest.NewRequest(http.MethodGet, hostedTestOrigin+path, nil)
 	initResponse := h.serve(initRequest)
 	require.Equal(t, http.StatusFound, initResponse.Code)
 
@@ -783,6 +825,118 @@ func TestHostedIdentityLoginDoesNotReuseProfileByEmail(t *testing.T) {
 
 	unchanged := h.self(t, authTokenFrom(h.login(t, nil)))
 	assert.Equal(t, firstProfile.Item.ID, unchanged.Item.ID)
+}
+
+func TestHostedSilentLoginReturnsToInternalPage(t *testing.T) {
+	h := newHostedOIDCTestApp(t)
+
+	response := h.loginPath(
+		t,
+		"/api/v1/users/login/oidc?silent=1&redirect=%2Fitems%2Fabc%3Ftab%3Ddetails%23section",
+		nil,
+	)
+	require.Equal(t, http.StatusFound, response.Code)
+	assert.Equal(t, "/items/abc?tab=details#section", response.Header().Get("Location"))
+	assert.NotEmpty(t, authTokenFrom(response), "a silent attempt with an active provider session creates the core session")
+	assert.Contains(t, h.provider.authorizePrompts(), "none")
+}
+
+func TestHostedInteractiveLoginDoesNotForceAPrompt(t *testing.T) {
+	h := newHostedOIDCTestApp(t)
+
+	response := h.login(t, nil)
+	require.Equal(t, http.StatusFound, response.Code)
+	assert.Equal(t, "/home", response.Header().Get("Location"))
+	assert.NotContains(t, h.provider.authorizePrompts(), "none")
+}
+
+func TestHostedLoginRejectsExternalReturnTargets(t *testing.T) {
+	cases := map[string]string{
+		"absolute":          "https://evil.example.test/steal",
+		"protocol relative": "//evil.example.test/steal",
+		"backslash":         `/\evil.example.test/steal`,
+		"scheme":            "javascript:alert(1)",
+	}
+
+	for name, target := range cases {
+		t.Run(name, func(t *testing.T) {
+			h := newHostedOIDCTestApp(t)
+
+			response := h.loginPath(
+				t,
+				"/api/v1/users/login/oidc?silent=1&redirect="+url.QueryEscape(target),
+				nil,
+			)
+			require.Equal(t, http.StatusFound, response.Code)
+			location := response.Header().Get("Location")
+			assert.Equal(t, "/home", location, "an unsafe target must not be used")
+			assert.NotContains(t, location, "evil.example.test")
+			assert.NotEmpty(t, authTokenFrom(response))
+		})
+	}
+}
+
+func TestHostedSilentLoginFailureReturnsToTheStartingPage(t *testing.T) {
+	h := newHostedOIDCTestApp(t)
+	h.provider.setAuthorizeError("login_required")
+
+	response := h.loginPath(t, "/api/v1/users/login/oidc?silent=1&redirect=%2Fprofile", nil)
+	require.Equal(t, http.StatusFound, response.Code)
+	assert.Equal(t, "/profile?oidc_silent=blocked", response.Header().Get("Location"))
+	assert.Empty(t, authTokenFrom(response), "a failed silent attempt must not create a session")
+	assert.Empty(t, h.profilesForSubject(t, "hosted-user-1"), "a failed silent attempt must not create a profile")
+}
+
+func TestHostedSilentLoginRejectedClaimsDoNotLoopBackToTheProvider(t *testing.T) {
+	h := newHostedOIDCTestApp(t)
+
+	response := h.loginPath(t, "/api/v1/users/login/oidc?silent=1&redirect=%2Fprofile", map[string]interface{}{
+		"email_verified": false,
+	})
+	require.Equal(t, http.StatusFound, response.Code)
+	assert.Equal(t, "/profile?oidc_silent=blocked", response.Header().Get("Location"))
+	assert.Empty(t, authTokenFrom(response))
+	assert.Empty(t, h.profilesForSubject(t, "hosted-user-1"))
+}
+
+func TestHostedSilentLoginSkipsAnUnreachableProvider(t *testing.T) {
+	h := newHostedOIDCTestApp(t)
+	h.provider.setDiscoveryDown(true)
+
+	request := httptest.NewRequest(
+		http.MethodGet,
+		hostedTestOrigin+"/api/v1/users/login/oidc?silent=1&redirect=%2Fprofile",
+		nil,
+	)
+	response := h.serve(request)
+	require.Equal(t, http.StatusFound, response.Code)
+	assert.Equal(t, "/profile?oidc_silent=blocked", response.Header().Get("Location"))
+	assert.Empty(t, authTokenFrom(response), "an unreachable provider must not create a session")
+	assert.Empty(t, h.provider.authorizePrompts(), "the browser must not be sent to an unreachable provider")
+}
+
+func TestSelfHostedOIDCLoginIgnoresHostedSilentParameters(t *testing.T) {
+	h := newHostedOIDCTestApp(t)
+	h.conf.Cloud.Enabled = false
+
+	response := h.loginPath(t, "/api/v1/users/login/oidc?silent=1&redirect=%2Fprofile", nil)
+	require.Equal(t, http.StatusFound, response.Code)
+	assert.Equal(t, "/home", response.Header().Get("Location"), "a self-hosted sign-in keeps its existing destination")
+	assert.NotContains(t, h.provider.authorizePrompts(), "none", "a self-hosted sign-in keeps its existing prompt behavior")
+	assert.NotEmpty(t, authTokenFrom(response))
+}
+
+func TestHostedSilentLoginWithoutReturnTargetUsesHome(t *testing.T) {
+	h := newHostedOIDCTestApp(t)
+
+	success := h.loginPath(t, "/api/v1/users/login/oidc?silent=1", nil)
+	require.Equal(t, http.StatusFound, success.Code)
+	assert.Equal(t, "/home", success.Header().Get("Location"))
+
+	h.provider.setAuthorizeError("login_required")
+	failure := h.loginPath(t, "/api/v1/users/login/oidc?silent=1", nil)
+	require.Equal(t, http.StatusFound, failure.Code)
+	assert.Equal(t, "/?oidc_silent=blocked", failure.Header().Get("Location"))
 }
 
 func TestSelfHostedLocalLoginStillWorks(t *testing.T) {

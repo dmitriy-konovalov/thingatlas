@@ -94,6 +94,7 @@ test("registration", async ({ page }) => {
   await page.getByTestId("name-input").locator("input").fill("Test User");
   await page.getByTestId("password-input").locator("input").fill("ThisIsAStrongDemoPass");
   await page.getByTestId("confirm-register-button").click();
+  await expect(page.getByText("User registered").first()).toBeVisible();
   await expect(page).toHaveURL("/");
 
   // Try to register the same user again (it should fail)

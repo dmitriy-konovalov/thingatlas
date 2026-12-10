@@ -43,7 +43,9 @@ The cabinet and ThingAtlas initiate separate
 transactions. Each uses its own client ID and a registered HTTPS callback.
 An existing OP browser session can satisfy authentication for the second
 client. Each client still exchanges its own code, validates its own ID token,
-and issues its own application session.
+and issues its own application session. A client may request that reuse with
+`prompt=none`; an OP that needs interaction returns an authentication error
+instead, and the client shows its own sign-in rather than a login loop.
 
 Bind each request to the initiating browser with a short-lived one-time
 `state`, a `nonce`, and [PKCE with `S256`](https://www.rfc-editor.org/rfc/rfc7636).

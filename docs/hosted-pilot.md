@@ -116,6 +116,21 @@ passes issuer, audience and authorized-party validation, contains a nonempty
 `email`, `email_verified` equal to JSON `true`, `registration_complete` in
 `realm_roles`, and a `sid` for the provider browser session.
 
+Opening the core without a core session, but with an active provider browser
+session, starts one non-interactive attempt: `GET /api/v1/users/login/oidc`
+with `silent=1` and an optional same-origin `redirect` adds `prompt=none` to
+the authorization request. A successful attempt creates the normal core session
+and opens the requested internal page, or the default home when no page was
+requested. If the provider needs a password, MFA, consent, or other
+interaction, or the attempt fails, the callback returns to the original
+internal page with the `oidc_silent=blocked` marker. If the provider cannot be
+reached, the core skips the attempt before sending the browser anywhere. In
+either case the core login screen stays available for a manual sign-in and no
+session or redirect loop is created. After an explicit sign-out or a `401` from an open app, the login
+screen waits for the user instead of starting another silent attempt. Only
+same-origin paths are accepted as a return target; the callback validates the
+stored value again.
+
 On the first eligible sign-in the core creates one local profile with a UUID and
 no collection. Repeat sign-in, a verified email change, and credential recovery
 for the same `(iss, sub)` keep that UUID. The core never looks up or links a
