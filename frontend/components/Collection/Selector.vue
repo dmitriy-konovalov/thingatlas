@@ -14,19 +14,12 @@
           <MdiHomeGroup class="size-5" />
         </template>
         <template v-else>
-          <span class="flex min-w-0 items-center gap-2 truncate">
-            <span class="truncate">
-              {{
-                selectedCollection && selectedCollection.name
-                  ? selectedCollection.name
-                  : t("components.collection.selector.select_collection")
-              }}
-            </span>
-            <CollectionStatusBadge
-              :status="selectedCollection?.commercialStatus"
-              :closure="selectedCollection?.closure?.state"
-              compact
-            />
+          <span class="min-w-0 truncate">
+            {{
+              selectedCollection && selectedCollection.name
+                ? selectedCollection.name
+                : t("components.collection.selector.select_collection")
+            }}
           </span>
 
           <ChevronsUpDown class="ml-2 size-4 shrink-0 opacity-50" />
@@ -39,7 +32,6 @@
       <Command :ignore-filter="true">
         <CommandGroup>
           <CommandItem
-            v-if="!isCloud"
             value="create-collection"
             @select="
               () => {
@@ -115,12 +107,10 @@
   import { DialogID } from "@/components/ui/dialog-provider/utils";
   import { useDialog } from "~/components/ui/dialog-provider";
   import CollectionStatusBadge from "~/components/Collection/StatusBadge.vue";
-  import { useAppStatus } from "~/composables/use-app-status";
 
   const { openDialog } = useDialog();
 
   const { t } = useI18n();
-  const { isCloud } = useAppStatus();
 
   const open = ref(false);
   const search = ref("");
