@@ -142,30 +142,27 @@ func (a *app) mwCloudServiceAuth(next errchain.Handler) errchain.Handler {
 // cannot authorize closure or preparation, and the operator service token
 // cannot deliver snapshots.
 func (a *app) mwCloudCommercialAuth(next errchain.Handler) errchain.Handler {
-	return errchain.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
-		proxyHTTPS := a.conf.Options.TrustProxy && r.Header.Get("X-Forwarded-Proto") == "https"
-		if r.TLS == nil && !proxyHTTPS {
-			return server.JSON(w, http.StatusForbidden, cloudErrorResponse{Code: "forbidden"})
-		}
-		w.Header().Set("Cache-Control", "no-store")
-		if !a.matchesCloudToken(r, a.conf.Cloud.CommercialToken) {
-			return server.JSON(w, http.StatusUnauthorized, cloudErrorResponse{Code: "invalidCredential"})
-		}
-		return next.ServeHTTP(w, r)
-	})
+	return a.mwCloudCredentialAuth(a.conf.Cloud.CommercialToken, next)
 }
 
 // mwCloudUsageAuth accepts only the read-only usage credential. It cannot
 // deliver snapshots, prepare or close collections, delete accounts or act as a
 // user, and the write credentials cannot read another profile's usage.
 func (a *app) mwCloudUsageAuth(next errchain.Handler) errchain.Handler {
+	return a.mwCloudCredentialAuth(a.conf.Cloud.UsageToken, next)
+}
+
+// mwCloudCredentialAuth admits one credential over HTTPS and answers with the
+// commercial contract's JSON codes. The lifecycle service middleware keeps the
+// ordinary request error shape.
+func (a *app) mwCloudCredentialAuth(expected string, next errchain.Handler) errchain.Handler {
 	return errchain.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
 		proxyHTTPS := a.conf.Options.TrustProxy && r.Header.Get("X-Forwarded-Proto") == "https"
 		if r.TLS == nil && !proxyHTTPS {
 			return server.JSON(w, http.StatusForbidden, cloudErrorResponse{Code: "forbidden"})
 		}
 		w.Header().Set("Cache-Control", "no-store")
-		if !a.matchesCloudToken(r, a.conf.Cloud.UsageToken) {
+		if !a.matchesCloudToken(r, expected) {
 			return server.JSON(w, http.StatusUnauthorized, cloudErrorResponse{Code: "invalidCredential"})
 		}
 		return next.ServeHTTP(w, r)
