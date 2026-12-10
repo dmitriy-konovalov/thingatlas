@@ -29,6 +29,12 @@ HBOX_CLOUD_INSTANCE_ID=<stable lowercase UUID for this logical instance>
 HBOX_CLOUD_SERVICE_TOKEN=<unique random lifecycle token for this instance>
 HBOX_CLOUD_COMMERCIAL_TOKEN=<unique random commercial delivery token>
 HBOX_CLOUD_CORRESPONDING_SOURCE_URL=https://github.com/dmitriy-konovalov/thingatlas/tree/{commit}
+# Cabinet account screens. Signed-in hosted users open their email in the
+# sidebar to reach the cabinet home and use the profile password action to open
+# the cabinet's stable /account/password screen. Both are required absolute
+# HTTPS URLs; the password address must point at that route.
+HBOX_CLOUD_CABINET_HOME_URL=https://cabinet.example.com/account
+HBOX_CLOUD_CABINET_PASSWORD_URL=https://cabinet.example.com/account/password
 HBOX_CLOUD_REVOCATION_JOURNAL_URL=postgresql://revocation:<journal password>@revocation-postgres:5432/thingatlas_revocation?sslmode=require
 HBOX_CLOUD_REVOCATION_WRITER_GENERATION=1
 HBOX_OPTIONS_HOSTNAME=https://inventory.example.com
@@ -121,6 +127,20 @@ collection.
 Set `HBOX_OPTIONS_ALLOW_LOCAL_LOGIN=false` for hosted identity-only sign-in.
 Leaving it enabled keeps local accounts usable during a migration, but it is
 not the hosted identity path.
+
+## Cabinet account screens
+
+The cabinet owns hosted credentials. Cloud mode requires
+`HBOX_CLOUD_CABINET_HOME_URL` and `HBOX_CLOUD_CABINET_PASSWORD_URL`; both must
+be absolute HTTPS URLs, and the password address must point at the cabinet's
+stable `GET /account/password` route. The core publishes them in
+`GET /api/v1/status` as `cabinet.homeUrl` and `cabinet.passwordUrl`.
+
+A signed-in hosted user sees their email in the sidebar instead of the name
+greeting; the email links to the cabinet home. The profile's password action
+opens the cabinet password screen instead of the local password form, which a
+hosted identity cannot use. Self-hosted installations ignore both settings and
+keep the greeting and local password form.
 
 ## Corresponding Source offer
 

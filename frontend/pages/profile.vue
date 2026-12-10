@@ -33,6 +33,11 @@
   const { status, isCloud } = useAppStatus();
   const productName = useProductName();
 
+  // Hosted profiles are created without a local password, so changing it
+  // through the core would always fail. The cabinet owns hosted credentials
+  // and exposes its password screen at a deployment-configured address.
+  const cabinetPasswordURL = computed(() => status.value?.cabinet?.passwordUrl ?? "");
+
   definePageMeta({
     middleware: ["auth"],
   });
@@ -394,7 +399,18 @@
 
         <div class="p-4">
           <div class="flex gap-2">
-            <Button variant="secondary" size="sm" @click="openDialog(DialogID.ChangePassword)">
+            <Button v-if="isCloud" as-child variant="secondary" size="sm">
+              <a data-testid="cabinet-password-link" :href="cabinetPasswordURL">
+                {{ $t("profile.change_password") }}
+              </a>
+            </Button>
+            <Button
+              v-else-if="!isCloud"
+              variant="secondary"
+              size="sm"
+              data-testid="local-password-change"
+              @click="openDialog(DialogID.ChangePassword)"
+            >
               {{ $t("profile.change_password") }}
             </Button>
             <Button variant="secondary" size="sm" @click="logoutAllDevices">

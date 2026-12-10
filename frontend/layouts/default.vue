@@ -20,9 +20,12 @@
     <SidebarProvider :default-open="sidebarDefaultOpen">
       <Sidebar collapsible="icon">
         <SidebarHeader class="items-center">
-          <SidebarGroupLabel class="text-base group-data-[collapsible=icon]:hidden">{{
-            $t("global.welcome", { username: username })
-          }}</SidebarGroupLabel>
+          <SidebarGroupLabel class="text-base group-data-[collapsible=icon]:hidden">
+            <a v-if="isCloud" data-testid="cabinet-home-link" :href="cabinetHomeURL" class="truncate hover:underline">{{
+              accountLabel
+            }}</a>
+            <template v-else>{{ $t("global.welcome", { username: username }) }}</template>
+          </SidebarGroupLabel>
           <NuxtLink class="group-data-[collapsible=icon]:hidden" to="/home">
             <div class="flex size-24 items-center justify-center rounded-full bg-background-accent p-4">
               <AppLogo />
@@ -353,6 +356,11 @@
   const sidebarDefaultOpen = computed(() => sidebarState.value !== false);
 
   const { status, isCloud } = useAppStatus();
+
+  // In hosted mode personal settings live in the cabinet. The sidebar shows
+  // the signed-in email and links to the deployment-configured cabinet home.
+  const accountLabel = computed(() => authCtx.user?.email ?? "");
+  const cabinetHomeURL = computed(() => status.value?.cabinet?.homeUrl ?? "");
 
   const { selectedCollection, refreshStatuses } = useCollections();
 

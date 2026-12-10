@@ -7128,6 +7128,14 @@ const docTemplate = `{
                 "build": {
                     "$ref": "#/definitions/v1.Build"
                 },
+                "cabinet": {
+                    "description": "Cabinet carries the hosted account screens so a signed-in user can open\npersonal settings instead of the core's local profile forms. It is\nabsent in self-hosted mode.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/v1.CabinetStatus"
+                        }
+                    ]
+                },
                 "cloud": {
                     "type": "boolean"
                 },
@@ -7184,6 +7192,17 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "version": {
+                    "type": "string"
+                }
+            }
+        },
+        "v1.CabinetStatus": {
+            "type": "object",
+            "properties": {
+                "homeUrl": {
+                    "type": "string"
+                },
+                "passwordUrl": {
                     "type": "string"
                 }
             }

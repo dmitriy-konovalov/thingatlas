@@ -399,6 +399,8 @@ jobs:
             -e HBOX_CLOUD_SERVICE_TOKEN=ci-service-token-0123456789abcdef0123456789 \
             -e HBOX_CLOUD_COMMERCIAL_TOKEN=ci-commercial-token-0123456789abcdef0123456789 \
             -e "HBOX_CLOUD_CORRESPONDING_SOURCE_URL=https://github.com/$GITHUB_REPOSITORY/tree/{commit}" \
+            -e HBOX_CLOUD_CABINET_HOME_URL=https://cabinet.example.test/account \
+            -e HBOX_CLOUD_CABINET_PASSWORD_URL=https://cabinet.example.test/account/password \
             -e HBOX_CLOUD_REVOCATION_JOURNAL_URL='postgresql://revocation:revocation@127.0.0.1:55433/revocation?sslmode=disable' \
             -e HBOX_CLOUD_REVOCATION_WRITER_GENERATION=1 \
             -e HBOX_OPTIONS_HOSTNAME=https://localhost \

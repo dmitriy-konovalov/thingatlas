@@ -44,6 +44,33 @@ func TestSelfHostedStatusOmitsCorrespondingSource(t *testing.T) {
 	assert.Nil(t, summary.CorrespondingSource)
 }
 
+func TestHostedStatusPublishesConfiguredCabinetLinks(t *testing.T) {
+	a, _ := newAuthTestApp(t)
+	a.bus = eventbus.New()
+	a.conf.Cloud.Enabled = true
+	a.conf.Cloud.CabinetHomeURL = "https://cabinet.example.test/account"
+	a.conf.Cloud.CabinetPasswordURL = "https://cabinet.example.test/account/password"
+
+	summary := requestStatus(t, a, v1.Build{Version: "v1.2.3"})
+
+	require.True(t, summary.Cloud)
+	require.NotNil(t, summary.Cabinet)
+	assert.Equal(t, "https://cabinet.example.test/account", summary.Cabinet.HomeURL)
+	assert.Equal(t, "https://cabinet.example.test/account/password", summary.Cabinet.PasswordURL)
+}
+
+func TestSelfHostedStatusOmitsCabinetLinks(t *testing.T) {
+	a, _ := newAuthTestApp(t)
+	a.bus = eventbus.New()
+	a.conf.Cloud.CabinetHomeURL = "https://cabinet.example.test/account"
+	a.conf.Cloud.CabinetPasswordURL = "https://cabinet.example.test/account/password"
+
+	summary := requestStatus(t, a, v1.Build{Version: "nightly"})
+
+	assert.False(t, summary.Cloud)
+	assert.Nil(t, summary.Cabinet, "self-hosted clients must not learn about a cabinet")
+}
+
 func requestStatus(t *testing.T, a *app, build v1.Build) v1.APISummary {
 	t.Helper()
 

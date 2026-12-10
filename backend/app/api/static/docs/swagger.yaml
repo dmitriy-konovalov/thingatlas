@@ -2357,6 +2357,13 @@ definitions:
         type: boolean
       build:
         $ref: '#/definitions/v1.Build'
+      cabinet:
+        allOf:
+        - $ref: '#/definitions/v1.CabinetStatus'
+        description: |-
+          Cabinet carries the hosted account screens so a signed-in user can open
+          personal settings instead of the core's local profile forms. It is
+          absent in self-hosted mode.
       cloud:
         type: boolean
       correspondingSource:
@@ -2394,6 +2401,13 @@ definitions:
       commit:
         type: string
       version:
+        type: string
+    type: object
+  v1.CabinetStatus:
+    properties:
+      homeUrl:
+        type: string
+      passwordUrl:
         type: string
     type: object
   v1.ChangePassword:

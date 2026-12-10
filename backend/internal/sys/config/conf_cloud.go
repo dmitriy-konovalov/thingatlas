@@ -26,12 +26,19 @@ import (
 // by AGPLv3 section 13. It must contain {commit} so the published link
 // identifies the exact revision that was built and deployed. The optional
 // {version} placeholder is replaced with the build version.
+//
+// CabinetHomeURL and CabinetPasswordURL are the hosted cabinet's account
+// screens. The core sends signed-in hosted users to the cabinet for account
+// settings instead of keeping a local password form. Both are required in
+// cloud mode as absolute HTTPS addresses and stay empty in self-hosted mode.
 type CloudConfig struct {
 	Enabled                    bool   `yaml:"enabled"                      conf:"default:false"`
 	InstanceID                 string `yaml:"instance_id"`
 	ServiceToken               string `yaml:"service_token"                conf:"mask"`
 	CommercialToken            string `yaml:"commercial_token"             conf:"mask"`
 	CorrespondingSourceURL     string `yaml:"corresponding_source_url"`
+	CabinetHomeURL             string `yaml:"cabinet_home_url"`
+	CabinetPasswordURL         string `yaml:"cabinet_password_url"`
 	RevocationJournalURL       string `yaml:"revocation_journal_url"       conf:"mask"`
 	RevocationWriterGeneration int64  `yaml:"revocation_writer_generation"`
 	// RestoreBackupID and RestoreConsistentPoint are set only on the first
@@ -165,6 +172,9 @@ func (c *Config) ValidateCloud() error {
 	if err := validateCloudCorrespondingSource(c.Cloud.CorrespondingSourceURL); err != nil {
 		return err
 	}
+	if err := validateCloudCabinetURLs(c.Cloud); err != nil {
+		return err
+	}
 	journalURL, err := url.Parse(c.Cloud.RevocationJournalURL)
 	if err != nil || (journalURL.Scheme != "postgres" && journalURL.Scheme != "postgresql") ||
 		journalURL.Hostname() == "" || journalURL.Path == "" || journalURL.Path == "/" {
@@ -281,6 +291,32 @@ func validateHTTPSConfigURL(name, raw string) error {
 	u, err := url.Parse(raw)
 	if err != nil || !strings.EqualFold(u.Scheme, "https") || u.Hostname() == "" || u.User != nil || u.Fragment != "" {
 		return fmt.Errorf("cloud mode: %s must be an https URL without credentials or a fragment", name)
+	}
+	return nil
+}
+
+// validateCloudCabinetURLs requires the cabinet account addresses that the
+// hosted interface links to. They must be absolute HTTPS URLs; the password
+// address must name the stable /account/password route agreed with the cabinet.
+func validateCloudCabinetURLs(cloud CloudConfig) error {
+	for _, entry := range []struct{ name, raw string }{
+		{"cloud.cabinet_home_url", cloud.CabinetHomeURL},
+		{"cloud.cabinet_password_url", cloud.CabinetPasswordURL},
+	} {
+		if entry.raw == "" {
+			return fmt.Errorf("cloud mode: %s must be set", entry.name)
+		}
+		if err := validateHTTPSConfigURL(entry.name, entry.raw); err != nil {
+			return err
+		}
+	}
+
+	passwordURL, err := url.Parse(cloud.CabinetPasswordURL)
+	if err != nil {
+		return fmt.Errorf("cloud mode: cloud.cabinet_password_url is not a valid URL")
+	}
+	if passwordURL.Path != "/account/password" {
+		return errors.New("cloud mode: cloud.cabinet_password_url must point at the /account/password route")
 	}
 	return nil
 }
