@@ -545,6 +545,19 @@ func TestCommercialGuestLimitZeroRetainsMembershipsAndBlocksNewGuests(t *testing
 	require.False(t, isGuestOf(t, first.ID, bob.ID))
 }
 
+// TestCommercialGuestLimitDoesNotRefuseExistingMember covers an invitation
+// addressed to a person who already belongs to the collection, such as the
+// owner. An exhausted allowance must not turn that into a guest-limit refusal.
+func TestCommercialGuestLimitDoesNotRefuseExistingMember(t *testing.T) {
+	owner := hostedUsageOwnerWithGuests(t, 100, 1<<30, 2, ptrInt64(0))
+	collection := hostedUsageGroup(t, owner, "Own")
+	require.NotNil(t, owner.OidcSubject)
+
+	_, err := acceptGuestInvitation(t, tRepos,
+		guestInvitation(t, tRepos, collection.ID, *owner.OidcSubject), owner, true)
+	require.ErrorIs(t, err, ErrInvitationAlreadyMember)
+}
+
 func TestCommercialGuestLimitIsScopedToOneOwner(t *testing.T) {
 	limit := int64(1)
 	full := hostedUsageOwnerWithGuests(t, 100, 1<<30, 2, &limit)

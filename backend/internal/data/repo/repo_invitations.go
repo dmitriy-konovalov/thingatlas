@@ -343,11 +343,6 @@ func (r *GroupRepository) validateMemberAcceptance(ctx context.Context, invitati
 		if !usable {
 			return ErrCollectionUnavailable
 		}
-		// Reject an exhausted guest allowance before the durable use is
-		// recorded, so a refused acceptance leaves the invitation usable.
-		if err := r.ensureGuestAllowanceForAcceptance(ctx, invitation.Edges.Group.ID, in.UserID, in.Now); err != nil {
-			return err
-		}
 	}
 	isMember, err := r.IsMember(ctx, invitation.Edges.Group.ID, in.UserID)
 	if err != nil {
@@ -355,6 +350,14 @@ func (r *GroupRepository) validateMemberAcceptance(ctx context.Context, invitati
 	}
 	if isMember {
 		return ErrInvitationAlreadyMember
+	}
+	if in.Hosted {
+		// Only a new distinct person consumes a place. Reject an exhausted
+		// allowance before the durable use is recorded, so a refused
+		// acceptance leaves the invitation usable.
+		if err := r.ensureGuestAllowanceForAcceptance(ctx, invitation.Edges.Group.ID, in.UserID, in.Now); err != nil {
+			return err
+		}
 	}
 	role := usergroup.Role(invitation.Role)
 	if role == "" {
@@ -407,48 +410,8 @@ func (r *GroupRepository) invitationAccept(ctx context.Context, in InvitationAcc
 		if err := confirmPreparationAcceptance(ctx, tx, invitation, in); err != nil {
 			return Group{}, err
 		}
-	} else {
-		if in.Hosted {
-			if err := lockUsableHostedCollection(ctx, tx, invitation.Edges.Group.ID); err != nil {
-				return Group{}, err
-			}
-			// The owner row lock inside this check serializes acceptances into
-			// different collections of the same owner, so two concurrent joins
-			// cannot both take the last guest place.
-			if err := ensureCommercialGuestGrowth(ctx, tx, invitation.Edges.Group.ID, in.UserID); err != nil {
-				return Group{}, err
-			}
-		}
-
-		isMember, err := tx.Group.Query().
-			Where(group.ID(invitation.Edges.Group.ID), group.HasUsersWith(user.ID(in.UserID))).
-			Exist(ctx)
-		if err != nil {
-			return Group{}, err
-		}
-		if isMember {
-			return Group{}, ErrInvitationAlreadyMember
-		}
-
-		role := usergroup.Role(invitation.Role)
-		if role == "" {
-			role = usergroup.RoleUser
-		}
-		if err := usergroup.RoleValidator(role); err != nil {
-			return Group{}, err
-		}
-		membershipID := in.MembershipID
-		if membershipID == uuid.Nil {
-			membershipID = uuid.New()
-		}
-		if _, err := tx.UserGroup.Create().
-			SetUserID(in.UserID).
-			SetGroupID(invitation.Edges.Group.ID).
-			SetRole(role).
-			SetMembershipID(membershipID).
-			Save(ctx); err != nil {
-			return Group{}, err
-		}
+	} else if err := acceptMemberInvitation(ctx, tx, invitation, in); err != nil {
+		return Group{}, err
 	}
 
 	if in.BindingID != nil {
@@ -483,6 +446,55 @@ func (r *GroupRepository) invitationAccept(ctx context.Context, in InvitationAcc
 		}
 	}
 	return group, nil
+}
+
+// acceptMemberInvitation admits an ordinary member. An existing member keeps
+// the ordinary "already member" result even when the owner's guest allowance is
+// exhausted; only a new distinct person consumes a place.
+func acceptMemberInvitation(ctx context.Context, tx *ent.Tx, invitation *ent.GroupInvitationToken, in InvitationAcceptance) error {
+	if in.Hosted {
+		if err := lockUsableHostedCollection(ctx, tx, invitation.Edges.Group.ID); err != nil {
+			return err
+		}
+	}
+
+	isMember, err := tx.Group.Query().
+		Where(group.ID(invitation.Edges.Group.ID), group.HasUsersWith(user.ID(in.UserID))).
+		Exist(ctx)
+	if err != nil {
+		return err
+	}
+	if isMember {
+		return ErrInvitationAlreadyMember
+	}
+
+	if in.Hosted {
+		// The owner row lock inside this check serializes acceptances into
+		// different collections of the same owner, so two concurrent joins
+		// cannot both take the last guest place.
+		if err := ensureCommercialGuestGrowth(ctx, tx, invitation.Edges.Group.ID, in.UserID); err != nil {
+			return err
+		}
+	}
+
+	role := usergroup.Role(invitation.Role)
+	if role == "" {
+		role = usergroup.RoleUser
+	}
+	if err := usergroup.RoleValidator(role); err != nil {
+		return err
+	}
+	membershipID := in.MembershipID
+	if membershipID == uuid.Nil {
+		membershipID = uuid.New()
+	}
+	_, err = tx.UserGroup.Create().
+		SetUserID(in.UserID).
+		SetGroupID(invitation.Edges.Group.ID).
+		SetRole(role).
+		SetMembershipID(membershipID).
+		Save(ctx)
+	return err
 }
 
 func invitationMatchesRecipient(invitation *ent.GroupInvitationToken, in InvitationAcceptance) error {
