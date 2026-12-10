@@ -199,8 +199,13 @@ func (a *app) mountRoutes(r *chi.Mux, chain *errchain.ErrChain, repos *repo.AllR
 		r.Put("/groups", chain.ToHandlerFunc(v1Ctrl.HandleGroupUpdate(), activeOwnerMW...))
 		if cloud {
 			r.Post("/groups", chain.ToHandlerFunc(v1Ctrl.HandleGroupCreate(), accountWriteMW...))
+			// The owner manages their own closure without an operator. These
+			// paths stay open while the collection is closing, but not after
+			// early deletion is confirmed.
+			r.Post("/groups/closure", chain.ToHandlerFunc(v1Ctrl.HandleGroupClosureOpen(), revokeMW...))
+			r.Delete("/groups/closure", chain.ToHandlerFunc(v1Ctrl.HandleGroupClosureCancel(), revokeMW...))
 			// Only the owner can give up the rest of an active export window.
-			// The owner keeps this path while the collection is closing.
+			// The background sweep then finalizes the collection.
 			r.Post("/groups/deletion-confirmation", chain.ToHandlerFunc(v1Ctrl.HandleGroupDeletionConfirmation(), revokeMW...))
 		} else {
 			r.Post("/groups", chain.ToHandlerFunc(v1Ctrl.HandleGroupCreate(), userMW...))
@@ -219,7 +224,7 @@ func (a *app) mountRoutes(r *chi.Mux, chain *errchain.ErrChain, repos *repo.AllR
 		// Invitation writes journal their revocation/use before applying it, so
 		// they must not hold the collection issuance fence across the handler.
 		// They recheck the verified collection through the service instead.
-		activeOwnerWriteMW := slices.Concat(selectedTenantMW, []errchain.Middleware{a.mwGroupOwner, a.mwActiveCollection})
+		activeOwnerWriteMW := slices.Concat(revokeMW, []errchain.Middleware{a.mwActiveCollection})
 		r.Post("/groups/invitations", chain.ToHandlerFunc(v1Ctrl.HandleGroupInvitationsCreate(), activeOwnerWriteMW...))
 		r.Delete("/groups/invitations/{id}", chain.ToHandlerFunc(v1Ctrl.HandleGroupInvitationsDelete(), revokeMW...))
 		r.Post("/groups/invitations/{id}", chain.ToHandlerFunc(v1Ctrl.HandleGroupInvitationsAccept(), accountWriteMW...))

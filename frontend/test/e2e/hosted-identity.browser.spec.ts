@@ -4,6 +4,7 @@ import {
   request as playwrightRequest,
   type APIRequestContext,
   type BrowserContext,
+  type Page,
 } from "@playwright/test";
 
 const base = process.env.E2E_BASE_URL ?? "https://localhost:9443";
@@ -222,7 +223,8 @@ test("a commercial pause is explained in an already open tab without a reload", 
 async function deliverSnapshot(
   status: "enabled" | "disabled",
   revision: number,
-  expiresInMs = 10 * 60_000
+  expiresInMs = 10 * 60_000,
+  collectionSlots = 5
 ): Promise<void> {
   const timestamp = (date: Date) => date.toISOString().replace(/\.\d{3}Z$/, "Z");
   const response = await admin.put(`${base}/api/service/v1/commercial-snapshots`, {
@@ -241,7 +243,7 @@ async function deliverSnapshot(
         status,
         features: [],
         requiredRestrictions: {},
-        collectionSlots: 5,
+        collectionSlots: collectionSlots,
         limits: { items: 5000, attachmentBytes: 3221225472 },
       },
       personalCapabilities: {
@@ -622,6 +624,91 @@ async function groupIDs(context: BrowserContext): Promise<string[]> {
 
 async function waitForMembership(context: BrowserContext, collection: string, present: boolean): Promise<void> {
   await expect.poll(async () => (await groupIDs(context)).includes(collection), { timeout: 30_000 }).toBe(present);
+}
+
+test("the owner closes, cancels and deletes a hosted collection from settings", async ({ browser }) => {
+  const context = await newContext(browser);
+  await loginCore(context);
+
+  const revision = Date.now();
+  await deliverSnapshot("enabled", revision, undefined, 10);
+  const collection = await createCollection(context, `Lifecycle household ${revision}`);
+
+  const page = await context.newPage();
+  await page.goto(`${base}/home`);
+  await page.evaluate(
+    ({ key, id }) => {
+      const prefs = JSON.parse(localStorage.getItem(key) ?? "{}") as Record<string, unknown>;
+      prefs.collectionId = id;
+      localStorage.setItem(key, JSON.stringify(prefs));
+    },
+    { key: "homebox/preferences/location", id: collection }
+  );
+  await page.goto(`${base}/collection/settings`);
+
+  const closeButton = page.getByRole("button", { name: "Close collection" });
+  await expect(closeButton).toBeVisible({ timeout: 20_000 });
+
+  await closeButton.click();
+  await confirmDialog(page);
+  await expect(
+    page.getByText(
+      "The collection is closing. Ordinary access is blocked, but you can still export data until the deadline."
+    )
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Cancel closure" })).toBeVisible();
+  await expect(
+    page
+      .getByRole("status")
+      .filter({ hasText: /closing/i })
+      .first()
+  ).toBeVisible();
+  await expect.poll(() => closureState(context, collection)).toBe("open");
+  expect(await collectionAccess(context, collection), "ordinary access stops after closing").toBe(403);
+
+  await page.getByRole("button", { name: "Cancel closure" }).click();
+  await confirmDialog(page);
+  await expect(closeButton).toBeVisible({ timeout: 15_000 });
+  await expect.poll(() => closureState(context, collection)).toBe("cancelled");
+  expect(await collectionAccess(context, collection), "cancellation restores ordinary access").toBe(200);
+
+  await closeButton.click();
+  await confirmDialog(page);
+  const deleteButton = page.getByRole("button", { name: "Delete now" });
+  await expect(deleteButton).toBeVisible();
+  await deleteButton.click();
+  await confirmDialog(page);
+  await expect.poll(() => exportStatus(context, collection), "early deletion stops exports immediately").toBe(403);
+  expect(await closureState(context, collection), "the final ban remains until cleanup").toBe("open");
+
+  await context.close();
+});
+
+async function confirmDialog(page: Page): Promise<void> {
+  const dialog = page.getByRole("alertdialog");
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "Confirm" }).click();
+}
+
+async function closureState(context: BrowserContext, collection: string): Promise<string | null> {
+  const response = await context.request.get(`${base}/api/v1/groups/all`);
+  expect(response.ok(), await response.text()).toBeTruthy();
+  const groups = (await response.json()) as Array<{ id: string; closure?: { state: string } }>;
+  return groups.find(group => group.id === collection)?.closure?.state ?? null;
+}
+
+async function collectionAccess(context: BrowserContext, collection: string): Promise<number> {
+  const response = await context.request.get(`${base}/api/v1/entities`, {
+    headers: { "X-Tenant": collection },
+  });
+  return response.status();
+}
+
+async function exportStatus(context: BrowserContext, collection: string): Promise<number> {
+  const response = await context.request.post(`${base}/api/v1/group/exports`, {
+    headers: { "X-Tenant": collection },
+  });
+  return response.status();
 }
 
 function escapeRegExp(value: string): string {

@@ -74,8 +74,8 @@ var (
 	// ErrExportQueueFull is returned when the shared waiting queue is full.
 	// The request may be retried after existing jobs finish.
 	ErrExportQueueFull = errors.New("export queue is full; retry later")
-	// ErrExportWindowEnded is returned when an operator-confirmed collection
-	// closure has passed its export deadline.
+	// ErrExportWindowEnded is returned when a confirmed collection closure has
+	// passed its export deadline.
 	ErrExportWindowEnded = errors.New("collection export window has ended")
 )
 

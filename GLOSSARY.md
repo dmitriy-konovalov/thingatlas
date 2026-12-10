@@ -70,16 +70,16 @@ In the legacy pilot, whether a hosted collection's subscription is active or ina
 The last subscription activity accepted by ThingAtlas in the legacy pilot. It does not confer rights in hosted SaaS.
 
 **Collection closure**:
-A confirmed process that ends ordinary use of a hosted collection, gives its owner an opportunity to export it, and ends in deletion unless cancelled before the export window expires. Subscription inactivity alone does not start closure.
+A confirmed process that ends ordinary use of a hosted collection, gives its owner an opportunity to export it, and ends in deletion unless cancelled before the export window expires. The collection owner starts it through the standard interface; an operator may also start it for account deletion or recovery. Subscription inactivity alone does not start closure.
 
 **Closure notification**:
-The operator-recorded time at which the collection owner is told about a closure. The export window starts from this time; a subscription renewal does not move it.
+The time at which the collection owner is told about a closure. The owner's confirmation in the standard interface is the notification for a self-service closure; an operator records it when delivery happens outside ThingAtlas. The export window starts from this time; a subscription renewal does not move it.
 
 **Closure export window**:
-The thirty calendar days after closure notification during which the owner may start and download collection exports. When it ends, both actions stop even for an archive that was already built. An operator may cancel the closure before the window ends.
+The thirty calendar days after closure notification during which the owner may start and download collection exports. When it ends, both actions stop even for an archive that was already built. The owner may cancel the closure before the window ends and before confirming early deletion.
 
 **Final collection deletion**:
-The operator-confirmed end of a closed collection after its export window ends or after the owner explicitly gives up the rest of the window. Ordinary access, owner management and ready archives stop immediately. Working rows, attachments, thumbnails, archives and staging files are removed within 24 hours; the ban is durable in the lifecycle journal, while cleanup is safe to retry.
+The durably banned end of a closed collection after its export window ends or after the owner explicitly gives up the rest of the window. The owner's early confirmation or the window end schedules finalization, so no operator request is needed. Ordinary access, owner management and ready archives stop immediately. Working rows, attachments, thumbnails, archives and staging files are removed within 24 hours; the ban is durable in the lifecycle journal, while cleanup is safe to retry.
 
 **Account deletion**:
 An operator procedure for one hosted identity. It first finishes the identity's own collections, then removes the external identity in the provider, and finally removes the local profile and memberships. It never removes another person's collection, and a request for it never shortens an existing export window.

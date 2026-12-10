@@ -14,8 +14,8 @@ import (
 )
 
 // GroupDeletionConfirmation is the owner's explicit early-deletion decision.
-// It ends ordinary access and export immediately while keeping the operator in
-// charge of the final cleanup.
+// It ends ordinary access and export immediately; the background cleanup
+// finalizes the collection within 24 hours.
 type GroupDeletionConfirmation struct {
 	CollectionID uuid.UUID `json:"collectionId"`
 	ConfirmedAt  time.Time `json:"confirmedAt"`
@@ -25,7 +25,7 @@ type GroupDeletionConfirmation struct {
 // HandleGroupDeletionConfirmation godoc
 //
 //	@Summary		Confirm Early Collection Deletion
-//	@Description	The owner gives up the rest of the export window. Access and ready archives close immediately; the operator still finalizes the deletion.
+//	@Description	The owner gives up the rest of the export window. Access and ready archives close immediately; the background cleanup finalizes the deletion.
 //	@Tags			Group
 //	@Produce		json
 //	@Success		200	{object}	GroupDeletionConfirmation

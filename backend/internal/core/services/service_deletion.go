@@ -112,9 +112,12 @@ func (svc *GroupService) FinalizeHostedCollection(ctx context.Context, collectio
 
 // ConfirmEarlyCollectionDeletion lets the collection owner give up the rest of
 // the export window. The confirmation closes every path immediately and is
-// durable before this returns. It is not a self-service deletion: the operator
-// still has to finalize the collection.
+// durable before this returns. The background cleanup sweep then finalizes the
+// collection, so no operator request is required.
 func (svc *GroupService) ConfirmEarlyCollectionDeletion(ctx Context) (repo.CollectionDeletionOut, error) {
+	if err := svc.CheckVerifiedCollection(ctx.Context, ctx.GID); err != nil {
+		return repo.CollectionDeletionOut{}, err
+	}
 	if err := svc.requireOwner(ctx); err != nil {
 		return repo.CollectionDeletionOut{}, err
 	}

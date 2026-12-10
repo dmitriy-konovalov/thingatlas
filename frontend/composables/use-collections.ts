@@ -7,6 +7,7 @@ import { useRoute, navigateTo } from "#imports";
 export type CollectionSummary = {
   id: string;
   name: string;
+  role?: string;
   commercialStatus?: CommercialStatus;
   closure?: CollectionClosure;
 };
@@ -45,6 +46,7 @@ export const useCollections = () => {
         ? allGroups.map(g => ({
             id: g.id,
             name: g.name,
+            role: g.role,
             commercialStatus: g.commercialStatus,
             closure: g.closure,
           }))
