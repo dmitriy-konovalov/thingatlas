@@ -608,3 +608,9 @@ scope and its expiry.
 The hosted stand's browser check keeps the public `correspondingSource` offer
 verified over the TLS boundary. Run `stand/hosted-pilot/up.sh`, then
 `stand/hosted-pilot/run-browser-check.sh`.
+
+For the whole pilot profile in one reproducible run, use
+[`stand/hosted-readiness`](../stand/hosted-readiness/README.md). It covers the
+hosted identity scenario, inventory search and photos, commercial delivery
+retries, growth limits, closure and deletion, the load profile and the exact
+source offer. See [Verify the hosted pilot profile](hosted-readiness.md).
