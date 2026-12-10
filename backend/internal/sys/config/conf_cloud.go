@@ -51,6 +51,16 @@ type CloudConfig struct {
 	DocsURL                    string `yaml:"docs_url"`
 	RevocationJournalURL       string `yaml:"revocation_journal_url"       conf:"mask"`
 	RevocationWriterGeneration int64  `yaml:"revocation_writer_generation"`
+	// PersonalDataConsentStatusURL, PersonalDataConsentToken and
+	// PersonalDataConsentURL turn on the hosted repeat personal-data consent
+	// gate. The core asks the cabinet whether a signed-in hosted identity may
+	// keep working and sends a restricted browser to the cabinet's single
+	// consent screen. The group is optional so a hosted deployment can enable
+	// it after its cross-service check; self-hosted mode never uses it.
+	PersonalDataConsentStatusURL    string `yaml:"personal_data_consent_status_url"`
+	PersonalDataConsentToken        string `yaml:"personal_data_consent_token"        conf:"mask"`
+	PersonalDataConsentURL          string `yaml:"personal_data_consent_url"`
+	PersonalDataConsentLeaseSeconds int    `yaml:"personal_data_consent_lease_seconds" conf:"default:30"`
 	// RestoreBackupID and RestoreConsistentPoint are set only on the first
 	// start of a restored working copy. They identify the consistent backup
 	// and start the recovery gate: restored sessions end, queued work is
@@ -89,6 +99,9 @@ func (c CloudConfig) MarshalJSON() ([]byte, error) {
 	}
 	if a.UsageToken != "" {
 		a.UsageToken = redactedValue
+	}
+	if a.PersonalDataConsentToken != "" {
+		a.PersonalDataConsentToken = redactedValue
 	}
 	if a.RevocationJournalURL != "" {
 		a.RevocationJournalURL = redactedValue
@@ -186,6 +199,9 @@ func (c *Config) ValidateCloud() error {
 		return err
 	}
 	if err := validateCloudDocsURL(c.Cloud.DocsURL); err != nil {
+		return err
+	}
+	if err := validateCloudPersonalDataConsent(c); err != nil {
 		return err
 	}
 	journalURL, err := url.Parse(c.Cloud.RevocationJournalURL)
@@ -330,6 +346,62 @@ func validateCloudCabinetURLs(cloud CloudConfig) error {
 	}
 	if passwordURL.Path != "/account/password" {
 		return errors.New("cloud mode: cloud.cabinet_password_url must point at the /account/password route")
+	}
+	return nil
+}
+
+// PersonalDataConsentEnabled reports whether the hosted repeat personal-data
+// consent gate is on. A deployment without the whole group keeps the previous
+// behaviour, and self-hosted installations never enable it.
+func (c CloudConfig) PersonalDataConsentEnabled() bool {
+	return c.Enabled &&
+		c.PersonalDataConsentStatusURL != "" &&
+		c.PersonalDataConsentToken != "" &&
+		c.PersonalDataConsentURL != ""
+}
+
+// validateCloudPersonalDataConsent accepts either an absent gate or the whole
+// group. A partial pair would silently leave one service trusting a different
+// state, so it is a configuration error. The status endpoint and the consent
+// screen must be absolute HTTPS addresses, and the screen must be the
+// cabinet's stable /consent/personal-data route.
+func validateCloudPersonalDataConsent(c *Config) error {
+	statusURL := strings.TrimSpace(c.Cloud.PersonalDataConsentStatusURL)
+	token := strings.TrimSpace(c.Cloud.PersonalDataConsentToken)
+	consentURL := strings.TrimSpace(c.Cloud.PersonalDataConsentURL)
+	if statusURL == "" && token == "" && consentURL == "" {
+		return nil
+	}
+	if statusURL == "" || token == "" || consentURL == "" {
+		return errors.New("cloud mode: cloud.personal_data_consent_status_url, cloud.personal_data_consent_token and cloud.personal_data_consent_url must be set together")
+	}
+	if err := validateHTTPSConfigURL("cloud.personal_data_consent_status_url", statusURL); err != nil {
+		return err
+	}
+	if err := validateHTTPSConfigURL("cloud.personal_data_consent_url", consentURL); err != nil {
+		return err
+	}
+	parsed, err := url.Parse(consentURL)
+	if err != nil {
+		return errors.New("cloud mode: cloud.personal_data_consent_url is not a valid URL")
+	}
+	if parsed.Path != "/consent/personal-data" {
+		return errors.New("cloud mode: cloud.personal_data_consent_url must point at the /consent/personal-data route")
+	}
+	if err := validateCloudToken("personal_data_consent_token", token, c.Auth.APIKeyPepper); err != nil {
+		return err
+	}
+	for _, other := range []struct{ name, token string }{
+		{"service_token", c.Cloud.ServiceToken},
+		{"commercial_token", c.Cloud.CommercialToken},
+		{"usage_token", c.Cloud.UsageToken},
+	} {
+		if token == other.token {
+			return fmt.Errorf("cloud mode: cloud.personal_data_consent_token must be different from cloud.%s", other.name)
+		}
+	}
+	if c.Cloud.PersonalDataConsentLeaseSeconds < 1 || c.Cloud.PersonalDataConsentLeaseSeconds > 300 {
+		return errors.New("cloud mode: cloud.personal_data_consent_lease_seconds must be between 1 and 300")
 	}
 	return nil
 }

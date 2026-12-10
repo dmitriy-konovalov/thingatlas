@@ -215,15 +215,22 @@ func run(cfg *config.Config) error {
 		}
 	}
 
-	app.services = services.New(
-		app.repos,
+	serviceOptions := []services.OptionsFunc{
 		services.WithAutoIncrementAssetID(cfg.Options.AutoIncrementAssetID),
 		services.WithCurrencies(currencyData),
 		services.WithNotifierConfig(&cfg.Notifier),
 		services.WithExportPlumbing(app.bus, app.db, cfg.Storage, cfg.Database.PubSubConnString, sqlDialect),
 		services.WithExportQueue(cfg.Exports),
 		services.WithMailer(&app.mailer),
-	)
+	}
+	if cfg.Cloud.PersonalDataConsentEnabled() {
+		serviceOptions = append(serviceOptions, services.WithPersonalDataConsent(services.PersonalDataConsentSettings{
+			StatusURL: cfg.Cloud.PersonalDataConsentStatusURL,
+			Token:     cfg.Cloud.PersonalDataConsentToken,
+			Lease:     time.Duration(cfg.Cloud.PersonalDataConsentLeaseSeconds) * time.Second,
+		}))
+	}
+	app.services = services.New(app.repos, serviceOptions...)
 	if cfg.Cloud.Enabled {
 		closeJournal, err := setupMembershipRevocations(cfg.Cloud, app.services.Group)
 		if err != nil {

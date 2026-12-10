@@ -39,6 +39,15 @@ HBOX_CLOUD_CABINET_PASSWORD_URL=https://cabinet.example.com/account/password
 # Optional address of this deployment's own help site. When set, interface
 # help links point here; unset keeps the upstream HomeBox links.
 HBOX_CLOUD_DOCS_URL=https://help.example.com
+# Repeat personal-data consent. Set all three to ask the cabinet whether a
+# signed-in hosted identity may keep working; unset keeps the gate off, which
+# is the only value in self-hosted mode. The token is shared with the cabinet's
+# status endpoint and must differ from every other cloud credential. The lease
+# bounds how long one cabinet answer may stand (default 30, maximum 300).
+HBOX_CLOUD_PERSONAL_DATA_CONSENT_STATUS_URL=https://cabinet.example.com/api/service/v1/personal-data-consent/status
+HBOX_CLOUD_PERSONAL_DATA_CONSENT_TOKEN=<shared consent-status credential>
+HBOX_CLOUD_PERSONAL_DATA_CONSENT_URL=https://cabinet.example.com/consent/personal-data
+HBOX_CLOUD_PERSONAL_DATA_CONSENT_LEASE_SECONDS=30
 HBOX_CLOUD_REVOCATION_JOURNAL_URL=postgresql://revocation:<journal password>@revocation-postgres:5432/thingatlas_revocation?sslmode=require
 HBOX_CLOUD_REVOCATION_WRITER_GENERATION=1
 HBOX_OPTIONS_HOSTNAME=https://inventory.example.com
@@ -161,6 +170,43 @@ greeting; the email links to the cabinet home. The profile's password action
 opens the cabinet password screen instead of the local password form, which a
 hosted identity cannot use. Self-hosted installations ignore both settings and
 keep the greeting and local password form.
+
+## Repeat personal-data consent
+
+The cabinet may ask existing users to repeat personal-data consent from the
+effective date of a published edition. The core applies the same limit to the
+same hosted identity, including to sessions opened before the request.
+
+When `HBOX_CLOUD_PERSONAL_DATA_CONSENT_STATUS_URL`,
+`HBOX_CLOUD_PERSONAL_DATA_CONSENT_TOKEN` and
+`HBOX_CLOUD_PERSONAL_DATA_CONSENT_URL` are all set, the core asks the cabinet
+for one identity on authenticated API calls:
+
+```http
+POST <status URL>
+Authorization: Bearer <consent-status credential>
+
+{"iss":"https://identity.example.com","sub":"customer-001"}
+```
+
+The cabinet answers `{"restricted":false}` or
+`{"restricted":true,"revision":7,"effectiveAt":"..."}`. While restricted, every
+authenticated API call except `POST /api/v1/users/logout`,
+`POST /api/v1/users/logout/all` and `GET /api/v1/users/refresh` answers `403`
+with the ordinary error envelope and a stable `code`
+`personal_data_consent_required` (or `personal_data_consent_unavailable`). The
+cabinet's single consent screen is in the `X-ThingAtlas-Consent-URL` response
+header, and the interface sends the browser there. The core never revokes the session, changes a
+collection or touches the commercial state for a pending or declined choice.
+
+One answer is reused for at most
+`HBOX_CLOUD_PERSONAL_DATA_CONSENT_LEASE_SECONDS` seconds, so an explicit grant
+resumes the same session after at most the lease and a newly effective request
+reaches an open session within it. A failed status call is never cached and
+keeps hosted work closed, matching the cabinet's own rule. Local accounts and
+self-hosted installations have no hosted identity key and are never gated. Set
+all three values together, or none. The token is a separate credential and must
+differ from the lifecycle, commercial and usage tokens.
 
 ## Help site
 

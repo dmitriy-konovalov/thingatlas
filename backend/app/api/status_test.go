@@ -122,3 +122,29 @@ func requestStatus(t *testing.T, a *app, build v1.Build) v1.APISummary {
 	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &summary))
 	return summary
 }
+
+func TestHostedStatusReportsThePersonalDataConsentGate(t *testing.T) {
+	a, _ := newAuthTestApp(t)
+	a.bus = eventbus.New()
+	a.conf.Cloud.Enabled = true
+	a.conf.Cloud.PersonalDataConsentStatusURL = "https://cabinet.example.test/api/service/v1/personal-data-consent/status"
+	a.conf.Cloud.PersonalDataConsentToken = "consent-token-0123456789abcdef0123456789"
+	a.conf.Cloud.PersonalDataConsentURL = "https://cabinet.example.test/consent/personal-data"
+	a.conf.Cloud.PersonalDataConsentLeaseSeconds = 30
+
+	summary := requestStatus(t, a, v1.Build{Version: statusTestVersion})
+
+	assert.True(t, summary.PersonalDataConsent)
+}
+
+func TestSelfHostedStatusOmitsThePersonalDataConsentGate(t *testing.T) {
+	a, _ := newAuthTestApp(t)
+	a.bus = eventbus.New()
+	a.conf.Cloud.PersonalDataConsentStatusURL = "https://cabinet.example.test/api/service/v1/personal-data-consent/status"
+	a.conf.Cloud.PersonalDataConsentToken = "consent-token-0123456789abcdef0123456789"
+	a.conf.Cloud.PersonalDataConsentURL = "https://cabinet.example.test/consent/personal-data"
+
+	summary := requestStatus(t, a, v1.Build{Version: statusTestVersion})
+
+	assert.False(t, summary.PersonalDataConsent)
+}

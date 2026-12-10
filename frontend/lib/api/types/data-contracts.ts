@@ -1470,6 +1470,12 @@ export interface APISummary {
   latest: Latest;
   message: string;
   oidc: OIDCStatus;
+  /**
+   * PersonalDataConsent reports that the hosted repeat-consent gate is on,
+   * so the release check can tell a core that applies it from an older
+   * image. It is omitted in self-hosted mode and when the gate is off.
+   */
+  personalDataConsent: boolean;
   telemetry: TelemetryStatus;
   title: string;
   versions: string[];

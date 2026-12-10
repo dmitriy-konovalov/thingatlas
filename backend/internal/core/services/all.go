@@ -19,7 +19,10 @@ type AllServices struct {
 	Exports           *ExportService
 	HostedSessions    *HostedSessionService
 	Restore           *RestoreService
-	Currencies        *currencies.CurrencyRegistry
+	// PersonalDataConsent asks the cabinet's repeat-consent status endpoint.
+	// It is nil unless the hosted gate is configured.
+	PersonalDataConsent *PersonalDataConsentService
+	Currencies          *currencies.CurrencyRegistry
 }
 
 type OptionsFunc func(*options)
@@ -35,6 +38,7 @@ type options struct {
 	dialect              string
 	exportQueue          config.ExportQueueConfig
 	mailer               *mailer.Mailer
+	personalDataConsent  *PersonalDataConsentSettings
 }
 
 func WithAutoIncrementAssetID(v bool) func(*options) {
@@ -66,6 +70,14 @@ func WithExportPlumbing(bus *eventbus.EventBus, db *ent.Client, storage config.S
 		o.storage = storage
 		o.pubSubConn = pubSubConn
 		o.dialect = dialect
+	}
+}
+
+// WithPersonalDataConsent enables the hosted repeat-personal-data-consent
+// gate with the cabinet status settings.
+func WithPersonalDataConsent(v PersonalDataConsentSettings) func(*options) {
+	return func(o *options) {
+		o.personalDataConsent = &v
 	}
 }
 
@@ -127,6 +139,11 @@ func New(repos *repo.AllRepos, opts ...OptionsFunc) *AllServices {
 	hostedSessions := newHostedSessionService(repos)
 	restore := newRestoreService(repos)
 
+	var personalDataConsent *PersonalDataConsentService
+	if options.personalDataConsent != nil {
+		personalDataConsent = NewPersonalDataConsentService(*options.personalDataConsent)
+	}
+
 	return &AllServices{
 		User:       &UserService{repos: repos, mailer: options.mailer, hostedSessions: hostedSessions},
 		Group:      &GroupService{repos: repos, hostedSessions: hostedSessions},
@@ -140,8 +157,9 @@ func New(repos *repo.AllRepos, opts ...OptionsFunc) *AllServices {
 			latest:         Latest{},
 			notifierConfig: options.notifierConfig,
 		},
-		HostedSessions: hostedSessions,
-		Restore:        restore,
+		HostedSessions:      hostedSessions,
+		Restore:             restore,
+		PersonalDataConsent: personalDataConsent,
 		Exports: &ExportService{
 			hostedSessions: hostedSessions,
 			restore:        restore,

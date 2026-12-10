@@ -137,6 +137,10 @@ type (
 		Demo              bool            `json:"demo"`
 		AllowRegistration bool            `json:"allowRegistration"`
 		Cloud             bool            `json:"cloud,omitempty"`
+		// PersonalDataConsent reports that the hosted repeat-consent gate is on,
+		// so the release check can tell a core that applies it from an older
+		// image. It is omitted in self-hosted mode and when the gate is off.
+		PersonalDataConsent bool `json:"personalDataConsent,omitempty"`
 		// Cabinet carries the hosted account screens so a signed-in user can open
 		// personal settings instead of the core's local profile forms. It is
 		// absent in self-hosted mode.
@@ -225,15 +229,16 @@ func (ctrl *V1Controller) initOIDCProvider() {
 func (ctrl *V1Controller) HandleBase(ready ReadyFunc, build Build) errchain.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) error {
 		summary := APISummary{
-			Healthy:           ready(),
-			Title:             "Homebox",
-			Message:           "Track, Manage, and Organize your Things",
-			Build:             build,
-			Latest:            ctrl.svc.BackgroundService.GetLatestVersion(),
-			Demo:              ctrl.isDemo,
-			AllowRegistration: ctrl.allowRegistration,
-			Cloud:             ctrl.config.Cloud.Enabled,
-			LabelPrinting:     ctrl.config.LabelMaker.PrintCommand != nil,
+			Healthy:             ready(),
+			Title:               "Homebox",
+			Message:             "Track, Manage, and Organize your Things",
+			Build:               build,
+			Latest:              ctrl.svc.BackgroundService.GetLatestVersion(),
+			Demo:                ctrl.isDemo,
+			AllowRegistration:   ctrl.allowRegistration,
+			Cloud:               ctrl.config.Cloud.Enabled,
+			PersonalDataConsent: ctrl.config.Cloud.PersonalDataConsentEnabled(),
+			LabelPrinting:       ctrl.config.LabelMaker.PrintCommand != nil,
 			OIDC: OIDCStatus{
 				Enabled:      ctrl.oidcProvider != nil,
 				ButtonText:   ctrl.config.OIDC.ButtonText,

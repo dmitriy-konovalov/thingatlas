@@ -62,6 +62,9 @@ A hosted core sign-in attempt made without a user click. It asks the provider no
 **Access lease**:
 The period during which a hosted session may grant access after an authoritative status check. It never exceeds 300 seconds and is not extended while status cannot be checked.
 
+**Consent lease**:
+The period during which one cabinet answer about repeat personal-data consent may stand before the hosted core asks again. It never exceeds 300 seconds, a failed check is never cached, and an explicit grant resumes work within it.
+
 **Back-channel logout**:
 A signed logout notification from the OpenID Provider, scoped to one `sid` or to a subject. It ends only the matching local sessions and is idempotent by `jti`.
 
