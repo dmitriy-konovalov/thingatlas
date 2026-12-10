@@ -31,6 +31,11 @@ import (
 // screens. The core sends signed-in hosted users to the cabinet for account
 // settings instead of keeping a local password form. Both are required in
 // cloud mode as absolute HTTPS addresses and stay empty in self-hosted mode.
+//
+// DocsURL is the optional public HTTPS address of the deployment's own help
+// site (for example the Russian ThingAtlas SaaS documentation). When it is set
+// in cloud mode, help links point at it instead of the upstream HomeBox site.
+// Unset keeps the upstream addresses, and self-hosted mode ignores it.
 type CloudConfig struct {
 	Enabled                    bool   `yaml:"enabled"                      conf:"default:false"`
 	InstanceID                 string `yaml:"instance_id"`
@@ -39,6 +44,7 @@ type CloudConfig struct {
 	CorrespondingSourceURL     string `yaml:"corresponding_source_url"`
 	CabinetHomeURL             string `yaml:"cabinet_home_url"`
 	CabinetPasswordURL         string `yaml:"cabinet_password_url"`
+	DocsURL                    string `yaml:"docs_url"`
 	RevocationJournalURL       string `yaml:"revocation_journal_url"       conf:"mask"`
 	RevocationWriterGeneration int64  `yaml:"revocation_writer_generation"`
 	// RestoreBackupID and RestoreConsistentPoint are set only on the first
@@ -173,6 +179,9 @@ func (c *Config) ValidateCloud() error {
 		return err
 	}
 	if err := validateCloudCabinetURLs(c.Cloud); err != nil {
+		return err
+	}
+	if err := validateCloudDocsURL(c.Cloud.DocsURL); err != nil {
 		return err
 	}
 	journalURL, err := url.Parse(c.Cloud.RevocationJournalURL)
@@ -317,6 +326,27 @@ func validateCloudCabinetURLs(cloud CloudConfig) error {
 	}
 	if passwordURL.Path != "/account/password" {
 		return errors.New("cloud mode: cloud.cabinet_password_url must point at the /account/password route")
+	}
+	return nil
+}
+
+// validateCloudDocsURL accepts an optional help-site address. It is absent in
+// the normal case where links keep the upstream HomeBox addresses, so only a
+// configured value is checked for an absolute HTTPS address without embedded
+// credentials or a fragment.
+func validateCloudDocsURL(raw string) error {
+	if raw == "" {
+		return nil
+	}
+	if err := validateHTTPSConfigURL("cloud.docs_url", raw); err != nil {
+		return err
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return errors.New("cloud mode: cloud.docs_url is not a valid URL")
+	}
+	if u.ForceQuery || u.RawQuery != "" {
+		return errors.New("cloud mode: cloud.docs_url must not contain a query")
 	}
 	return nil
 }

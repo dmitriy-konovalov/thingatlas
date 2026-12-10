@@ -7,6 +7,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// whitespaceErrorText matches the shared URL validator wording.
+const whitespaceErrorText = "whitespace"
+
 func TestCloudCorrespondingSourceURLExpandsBuildIdentity(t *testing.T) {
 	c := CloudConfig{
 		CorrespondingSourceURL: "https://source.example.test/thingatlas/v{version}/tree/{commit}/",
@@ -63,7 +66,7 @@ func TestValidateCloudCorrespondingSource(t *testing.T) {
 		{
 			name:      "whitespace",
 			url:       "https://github.com/dmitriy-konovalov/thingatlas/tree/{commit} ",
-			wantError: "whitespace",
+			wantError: whitespaceErrorText,
 		},
 	}
 
@@ -132,7 +135,7 @@ func TestValidateCloudCabinetURLs(t *testing.T) {
 		{name: "home is plain http", url: "http://cabinet.example.test/account", wantError: "cloud.cabinet_home_url"},
 		{name: "home has credentials", url: "https://user:pass@cabinet.example.test/account", wantError: "without credentials"},
 		{name: "password has a fragment", isPassword: true, url: "https://cabinet.example.test/account/password#reset", wantError: "cloud.cabinet_password_url"},
-		{name: "password has whitespace", isPassword: true, url: "https://cabinet.example.test/account/password ", wantError: "whitespace"},
+		{name: "password has whitespace", isPassword: true, url: "https://cabinet.example.test/account/password ", wantError: whitespaceErrorText},
 		{name: "password is not the stable route", isPassword: true, url: "https://cabinet.example.test/account", wantError: "/account/password"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -157,6 +160,44 @@ func TestValidateCloudRequiresCabinetURLs(t *testing.T) {
 	c = cloudConfigForValidation()
 	c.Cloud.CabinetPasswordURL = ""
 	require.ErrorContains(t, c.ValidateCloud(), "cloud.cabinet_password_url must be set")
+}
+
+func TestValidateCloudDocsURL(t *testing.T) {
+	c := cloudConfigForValidation()
+	c.Cloud.DocsURL = ""
+	require.NoError(t, c.ValidateCloud(), "the help address stays optional")
+
+	c = cloudConfigForValidation()
+	c.Cloud.DocsURL = "https://help.example.test/docs"
+	require.NoError(t, c.ValidateCloud(), "an absolute HTTPS help address is accepted")
+
+	for _, tc := range []struct {
+		name      string
+		url       string
+		wantError string
+	}{
+		{name: "plain http", url: "http://help.example.test/docs", wantError: "cloud.docs_url"},
+		{name: "credentials", url: "https://user:pass@help.example.test/docs", wantError: "without credentials"},
+		{name: "fragment", url: "https://help.example.test/docs#start", wantError: "without credentials or a fragment"},
+		{name: "whitespace", url: "https://help.example.test/docs ", wantError: whitespaceErrorText},
+		{name: "query", url: "https://help.example.test/docs?lang=ru", wantError: "must not contain a query"},
+		{name: "relative", url: "/docs", wantError: "must be an https URL"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := cloudConfigForValidation()
+			c.Cloud.DocsURL = tc.url
+			err := c.ValidateCloud()
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tc.wantError)
+		})
+	}
+}
+
+func TestSelfHostedConfigIgnoresDocsURL(t *testing.T) {
+	// The help address configures hosted documentation only; a self-hosted
+	// installation that never reads it must keep starting.
+	c := &Config{Cloud: CloudConfig{DocsURL: "not a url"}}
+	require.NoError(t, c.ValidateCloud())
 }
 
 func TestSelfHostedConfigIgnoresCabinetURLs(t *testing.T) {

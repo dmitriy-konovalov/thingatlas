@@ -141,6 +141,10 @@ type (
 		// personal settings instead of the core's local profile forms. It is
 		// absent in self-hosted mode.
 		Cabinet *CabinetStatus `json:"cabinet,omitempty"`
+		// Docs carries the deployment's own help site so the client links to
+		// the configured documentation instead of the upstream HomeBox site.
+		// It is absent when no address is configured or in self-hosted mode.
+		Docs *DocsStatus `json:"docs,omitempty"`
 
 		CorrespondingSource *CorrespondingSource `json:"correspondingSource,omitempty"`
 		LabelPrinting       bool                 `json:"labelPrinting"`
@@ -153,6 +157,12 @@ type (
 	CabinetStatus struct {
 		HomeURL     string `json:"homeUrl"`
 		PasswordURL string `json:"passwordUrl"`
+	}
+
+	// DocsStatus is the base address of the deployment's help site. The client
+	// builds the help links it covers from this address.
+	DocsStatus struct {
+		URL string `json:"url"`
 	}
 
 	OIDCStatus struct {
@@ -242,6 +252,11 @@ func (ctrl *V1Controller) HandleBase(ready ReadyFunc, build Build) errchain.Hand
 			summary.Cabinet = &CabinetStatus{
 				HomeURL:     ctrl.config.Cloud.CabinetHomeURL,
 				PasswordURL: ctrl.config.Cloud.CabinetPasswordURL,
+			}
+			// The help address is optional; without it the client keeps the
+			// upstream HomeBox documentation links.
+			if docsURL := ctrl.config.Cloud.DocsURL; docsURL != "" {
+				summary.Docs = &DocsStatus{URL: docsURL}
 			}
 		}
 

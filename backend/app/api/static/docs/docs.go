@@ -7225,6 +7225,14 @@ const docTemplate = `{
                 "demo": {
                     "type": "boolean"
                 },
+                "docs": {
+                    "description": "Docs carries the deployment's own help site so the client links to\nthe configured documentation instead of the upstream HomeBox site.\nIt is absent when no address is configured or in self-hosted mode.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/v1.DocsStatus"
+                        }
+                    ]
+                },
                 "health": {
                     "type": "boolean"
                 },
@@ -7319,6 +7327,14 @@ const docTemplate = `{
             ],
             "properties": {
                 "name": {
+                    "type": "string"
+                }
+            }
+        },
+        "v1.DocsStatus": {
+            "type": "object",
+            "properties": {
+                "url": {
                     "type": "string"
                 }
             }

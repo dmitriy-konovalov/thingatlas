@@ -56,7 +56,7 @@ func main() {
 		NewReReplace(`\?:`, ":"),
 		NewReReplace(`(\w+):\s(.*null.*)`, "$1?: $2"), // make null union types optional
 		// Self-host responses omit cloud fields.
-		NewReReplace(`(?m)^([ \t]*(cabinet|cloud|correspondingSource|commercialStatus|closure|requestedAt|notifiedAt|deadlineAt|cancelledAt)):`, "$1?:"),
+		NewReReplace(`(?m)^([ \t]*(cabinet|cloud|correspondingSource|docs|commercialStatus|closure|requestedAt|notifiedAt|deadlineAt|cancelledAt)):`, "$1?:"),
 		// Closure timestamps are optional in the generated contract, so the
 		// regular date rule below would skip them.
 		NewReReplace(`(?m)^([ \t]*(requestedAt|notifiedAt|deadlineAt|cancelledAt)\?): string`, "$1: Date | string"),

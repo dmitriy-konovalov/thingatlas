@@ -35,6 +35,9 @@ HBOX_CLOUD_CORRESPONDING_SOURCE_URL=https://github.com/dmitriy-konovalov/thingat
 # HTTPS URLs; the password address must point at that route.
 HBOX_CLOUD_CABINET_HOME_URL=https://cabinet.example.com/account
 HBOX_CLOUD_CABINET_PASSWORD_URL=https://cabinet.example.com/account/password
+# Optional address of this deployment's own help site. When set, interface
+# help links point here; unset keeps the upstream HomeBox links.
+HBOX_CLOUD_DOCS_URL=https://help.example.com
 HBOX_CLOUD_REVOCATION_JOURNAL_URL=postgresql://revocation:<journal password>@revocation-postgres:5432/thingatlas_revocation?sslmode=require
 HBOX_CLOUD_REVOCATION_WRITER_GENERATION=1
 HBOX_OPTIONS_HOSTNAME=https://inventory.example.com
@@ -156,6 +159,18 @@ greeting; the email links to the cabinet home. The profile's password action
 opens the cabinet password screen instead of the local password form, which a
 hosted identity cannot use. Self-hosted installations ignore both settings and
 keep the greeting and local password form.
+
+## Help site
+
+A hosted deployment can point the interface help link at its own documentation
+with the optional `HBOX_CLOUD_DOCS_URL`. The address must be an absolute HTTPS
+URL and is published in `GET /api/v1/status` as `docs.url`; the help icon on the
+sign-in page links to `<address>/`.
+
+Leave it unset to keep the upstream HomeBox documentation links. Help pages
+that the deployment documentation does not cover yet (the tips pages and the
+API reference) keep their upstream addresses in every mode, so they never
+break. Self-hosted installations ignore the setting.
 
 ## Corresponding Source offer
 
