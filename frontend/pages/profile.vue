@@ -12,6 +12,7 @@
   import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
   import { useDialog } from "@/components/ui/dialog-provider";
   import LanguageSelector from "~/components/App/LanguageSelector.vue";
+  import CorrespondingSourceOffer from "~/components/App/CorrespondingSourceOffer.vue";
   import { DialogID } from "~/components/ui/dialog-provider/utils";
   import ThemePicker from "~/components/App/ThemePicker.vue";
   import ItemDuplicateSettings from "~/components/Item/DuplicateSettings.vue";
@@ -406,6 +407,11 @@
         </div>
         <LanguageSelector />
       </BaseCard>
+
+      <!-- Hosted builds publish their exact Corresponding Source here so every
+      signed-in user can reach it through ordinary navigation, even without a
+      collection or an active subscription. Self-host renders nothing. -->
+      <CorrespondingSourceOffer />
 
       <BaseCard v-if="!isCloud">
         <template #title>

@@ -513,7 +513,7 @@
               {{ $t("index.disabled_registration") }}
             </p>
           </div>
-          <CorrespondingSourceOffer />
+          <CorrespondingSourceOffer class="mt-6" />
         </div>
       </div>
     </div>

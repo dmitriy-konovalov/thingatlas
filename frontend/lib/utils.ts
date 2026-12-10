@@ -6,6 +6,14 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
+/**
+ * Whether a route path equals one of the prefixes or sits below it. Used for
+ * navigation rules that treat a whole section (for example /profile) alike.
+ */
+export function matchesRoutePrefix(path: string, prefixes: readonly string[]): boolean {
+  return prefixes.some(prefix => path === prefix || path.startsWith(`${prefix}/`));
+}
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function valueUpdater<T extends Updater<any>>(updaterOrValue: T, ref: Ref) {
   ref.value = typeof updaterOrValue === "function" ? updaterOrValue(ref.value) : updaterOrValue;

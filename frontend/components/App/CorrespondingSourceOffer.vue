@@ -19,9 +19,7 @@
     v-if="offer"
     data-testid="corresponding-source"
     :class="
-      compact
-        ? 'text-center text-sm'
-        : 'mt-6 rounded-md border border-primary/30 bg-primary/5 p-4 text-sm text-foreground'
+      compact ? 'text-center text-sm' : 'rounded-md border border-primary/30 bg-primary/5 p-4 text-sm text-foreground'
     "
   >
     <template v-if="!compact">

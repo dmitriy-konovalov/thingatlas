@@ -141,8 +141,12 @@ HBOX_CLOUD_CORRESPONDING_SOURCE_URL=https://github.com/dmitriy-konovalov/thingat
 The expanded link is part of the public `GET /api/v1/status` response as
 `correspondingSource`, together with the version and commit it was expanded
 from. The web client shows the offer on the sign-in and account-recovery
-screens and in the application footer. It is not gated by commercial rights,
-so it remains available while ordinary access is blocked.
+screens and on the profile page of the signed-in application. The profile stays
+reachable without a collection and while commercial access is inactive, so the
+offer is available through ordinary core navigation even when the user signed in
+directly through the identity provider. The signed-in footer does not repeat it.
+It is not gated by commercial rights, so it remains available while ordinary
+access is blocked.
 
 ### Publish the source for a release
 

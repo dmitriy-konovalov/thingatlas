@@ -50,6 +50,80 @@ test.afterAll(async () => {
   await admin?.dispose();
 });
 
+test("a hosted user finds the exact Corresponding Source in Profile without a collection", async ({ browser }) => {
+  // A dedicated identity keeps the scenario independent from the collections
+  // and commercial snapshots the identity scenario created. A fresh profile
+  // also has no active subscription when it signs in directly to the core.
+  const identity = `source-profile-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.test`;
+  const subject = await createIdentity(identity);
+  const owner = await newOwner(browser, identity, "no-collections");
+  try {
+    const status = (await (await owner.request.get(`${base}/api/v1/status`)).json()) as {
+      cloud?: boolean;
+      build: { version: string; commit: string };
+      correspondingSource?: { url: string; version: string; commit: string };
+    };
+    expect(status.cloud).toBe(true);
+    expect(status.correspondingSource, "a hosted build must publish its Corresponding Source").toBeTruthy();
+
+    const collections = await owner.request.get(`${base}/api/v1/groups/all`, { failOnStatusCode: false });
+    expect(collections.status(), await collections.text()).toBe(200);
+    expect(await collections.json(), "the scenario needs an owner without collections").toEqual([]);
+
+    const page = await owner.newPage();
+    await page.goto(`${base}/home`);
+    await expect(page, "a fresh hosted owner lands in the empty-collection state").toHaveURL(`${base}/no-collections`);
+
+    // The signed-in footer no longer repeats the offer on this screen either.
+    await expect(page.locator("footer").getByTestId("corresponding-source")).toHaveCount(0);
+
+    // The offer must be discoverable through ordinary core navigation, not a
+    // direct address: an owner without collections opens Profile from the menu.
+    await page.locator('a[href="/profile"]:visible').first().click();
+    await expect(page, "an owner without collections reaches Profile from the menu").toHaveURL(`${base}/profile`);
+
+    const block = page.getByTestId("corresponding-source");
+    await expect(block, "Profile must show the Corresponding Source offer").toBeVisible();
+    await expect(block).toContainText(status.correspondingSource!.version);
+    await expect(block).toContainText(status.correspondingSource!.commit);
+
+    const link = page.getByTestId("corresponding-source-link");
+    await expect(link).toHaveAttribute("href", status.correspondingSource!.url);
+    await expect(link).toHaveAttribute("href", new RegExp(status.build.commit));
+    expect(status.correspondingSource!.version, "the offer must name the running version").toBe(status.build.version);
+    expect(status.correspondingSource!.commit, "the offer must name the running commit").toBe(status.build.commit);
+
+    // The signed-in footer no longer duplicates the offer.
+    await expect(page.locator("footer").getByTestId("corresponding-source")).toHaveCount(0);
+
+    // An inactive subscription must not hide the offer either: give this owner
+    // a collection, then disable commercial access to it.
+    await deliverSnapshot("enabled", ++revision, {}, subject);
+    const collection = await createCollection(owner, "Source offer archive");
+    await deliverSnapshot("disabled", ++revision, {}, subject);
+    await expect
+      .poll(
+        async () => {
+          const list = await owner.request.get(`${base}/api/v1/groups/all`);
+          const groups = (await list.json()) as Array<{ id: string; commercialStatus?: string }>;
+          return groups.find(group => group.id === collection)?.commercialStatus;
+        },
+        { timeout: 60_000, intervals: [500, 1_000, 2_000] }
+      )
+      .toBe("inactive");
+
+    await page.reload();
+    await expect(page, "an inactive subscription keeps Profile reachable").toHaveURL(`${base}/profile`);
+    await expect(
+      page.getByTestId("corresponding-source"),
+      "the offer stays visible while ordinary access is blocked"
+    ).toBeVisible();
+    await page.close();
+  } finally {
+    await owner.close();
+  }
+});
+
 test("a hosted owner searches a collection and keeps a photo", async ({ browser }) => {
   const owner = await newOwner(browser);
   try {
@@ -381,31 +455,29 @@ test("closure keeps owner management and export, and final deletion leaves anoth
   }
 });
 
-async function newOwner(browser: Browser): Promise<BrowserContext> {
+async function newOwner(
+  browser: Browser,
+  identity: string = user,
+  landingPath: "home" | "no-collections" = "home"
+): Promise<BrowserContext> {
   const context = await browser.newContext({
     ignoreHTTPSErrors: true,
     baseURL: base,
   });
   const page = await context.newPage();
   await page.goto(`${base}/api/v1/users/login/oidc`);
+  const landing = new RegExp(`^${escapeRegExp(base)}/${landingPath}`);
   if (
     await page
       .locator("#username")
       .isVisible()
       .catch(() => false)
   ) {
-    await page.fill("#username", user);
+    await page.fill("#username", identity);
     await page.fill("#password", password);
-    await Promise.all([
-      page.waitForURL(new RegExp(`^${escapeRegExp(base)}/home`), {
-        timeout: 60_000,
-      }),
-      page.click("#kc-login"),
-    ]);
+    await Promise.all([page.waitForURL(landing, { timeout: 60_000 }), page.click("#kc-login")]);
   } else {
-    await page.waitForURL(new RegExp(`^${escapeRegExp(base)}/home`), {
-      timeout: 60_000,
-    });
+    await page.waitForURL(landing, { timeout: 60_000 });
   }
   await page.close();
   expect(
@@ -418,15 +490,56 @@ async function newOwner(browser: Browser): Promise<BrowserContext> {
   return context;
 }
 
+// Provision a throwaway provider identity for a scenario that needs an empty
+// hosted profile. The readiness stand resets its volumes per run; the generated
+// address also keeps repeated runs from colliding. `registration_complete`
+// marks the identity as registered, as the hosted identity contract requires.
+async function createIdentity(identity: string): Promise<string> {
+  const token = await fetchAdminToken();
+  const headers = { authorization: `Bearer ${token}` };
+  const response = await admin.post(`${keycloakURL}/admin/realms/${realm}/users`, {
+    headers,
+    data: {
+      username: identity,
+      email: identity,
+      emailVerified: true,
+      enabled: true,
+      firstName: "Source",
+      lastName: "Reader",
+      credentials: [{ type: "password", value: password, temporary: false }],
+    },
+    failOnStatusCode: false,
+  });
+  expect([201, 409], `creating a test identity returned ${response.status()}`).toContain(response.status());
+
+  let userID = (response.headers()["location"] ?? "").split("/").pop() ?? "";
+  if (!userID) {
+    userID = await fetchUserID(identity, token);
+  }
+  expect(userID, "the created identity must have an id").toBeTruthy();
+
+  const roleResponse = await admin.get(`${keycloakURL}/admin/realms/${realm}/roles/registration_complete`, { headers });
+  expect(roleResponse.ok(), await roleResponse.text()).toBeTruthy();
+  const role = (await roleResponse.json()) as { id: string; name: string };
+  const mapping = await admin.post(`${keycloakURL}/admin/realms/${realm}/users/${userID}/role-mappings/realm`, {
+    headers,
+    data: [{ id: role.id, name: role.name }],
+    failOnStatusCode: false,
+  });
+  expect(mapping.ok(), await mapping.text()).toBeTruthy();
+  return userID;
+}
+
 function commercialSnapshot(
   status: "enabled" | "disabled",
   snapshotRevision: number,
-  limits: { items?: number; attachmentBytes?: number } = {}
+  limits: { items?: number; attachmentBytes?: number } = {},
+  subject: string = ownerID
 ) {
   return {
     version: 1,
     instanceId: cloudInstanceID,
-    customerKey: { iss: issuer, sub: ownerID },
+    customerKey: { iss: issuer, sub: subject },
     revision: snapshotRevision,
     issuedAt: timestamp(new Date(Date.now() - 60_000)),
     expiresAt: timestamp(new Date(Date.now() + 50 * 60_000)),
@@ -453,9 +566,10 @@ function commercialSnapshot(
 async function deliverSnapshot(
   status: "enabled" | "disabled",
   snapshotRevision: number,
-  limits: { items?: number; attachmentBytes?: number } = {}
+  limits: { items?: number; attachmentBytes?: number } = {},
+  subject: string = ownerID
 ): Promise<void> {
-  const response = await deliver(commercialSnapshot(status, snapshotRevision, limits));
+  const response = await deliver(commercialSnapshot(status, snapshotRevision, limits, subject));
   expect(response.ok(), await response.text()).toBeTruthy();
 }
 
@@ -545,10 +659,10 @@ async function fetchAdminToken(): Promise<string> {
   return body.access_token!;
 }
 
-async function fetchUserID(): Promise<string> {
+async function fetchUserID(identity: string = user, token: string = adminToken): Promise<string> {
   const response = await admin.get(
-    `${keycloakURL}/admin/realms/${realm}/users?exact=true&username=${encodeURIComponent(user)}`,
-    { headers: { authorization: `Bearer ${adminToken}` } }
+    `${keycloakURL}/admin/realms/${realm}/users?exact=true&username=${encodeURIComponent(identity)}`,
+    { headers: { authorization: `Bearer ${token}` } }
   );
   expect(response.ok(), await response.text()).toBeTruthy();
   const users = (await response.json()) as Array<{ id: string }>;
