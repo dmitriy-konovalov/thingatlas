@@ -3638,6 +3638,42 @@ const docTemplate = `{
                 }
             }
         },
+        "/v1/users/self/commercial-usage": {
+            "get": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "User"
+                ],
+                "summary": "Get Current Commercial Usage",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/v1.Wrapped"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "item": {
+                                            "$ref": "#/definitions/repo.CommercialUsageSummary"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
         "/v1/users/self/settings": {
             "get": {
                 "security": [
@@ -5444,6 +5480,36 @@ const docTemplate = `{
                 "CommercialStatusActive",
                 "CommercialStatusInactive"
             ]
+        },
+        "repo.CommercialUsageCounter": {
+            "type": "object",
+            "properties": {
+                "limit": {
+                    "type": "integer",
+                    "x-nullable": true,
+                    "x-omitempty": true
+                },
+                "used": {
+                    "type": "integer"
+                }
+            }
+        },
+        "repo.CommercialUsageSummary": {
+            "type": "object",
+            "properties": {
+                "attachmentBytes": {
+                    "$ref": "#/definitions/repo.CommercialUsageCounter"
+                },
+                "collectionPlaces": {
+                    "$ref": "#/definitions/repo.CommercialUsageCounter"
+                },
+                "items": {
+                    "$ref": "#/definitions/repo.CommercialUsageCounter"
+                },
+                "limitsActive": {
+                    "type": "boolean"
+                }
+            }
         },
         "repo.DuplicateOptions": {
             "type": "object",

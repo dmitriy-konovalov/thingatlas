@@ -108,6 +108,43 @@ func (ctrl *V1Controller) HandleUserSelf() errchain.HandlerFunc {
 	}
 }
 
+// HandleUserSelfCommercialUsage godoc
+//
+//	@Summary	Get Current Commercial Usage
+//	@Tags		User
+//	@Produce	json
+//	@Success	200	{object}	Wrapped{item=repo.CommercialUsageSummary}
+//	@Router		/v1/users/self/commercial-usage [GET]
+//	@Security	Bearer
+func (ctrl *V1Controller) HandleUserSelfCommercialUsage() errchain.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) error {
+		spanCtx, span := startEntityCtrlSpan(r.Context(), "controller.V1.HandleUserSelfCommercialUsage")
+		defer span.End()
+
+		actor := services.UseUserCtx(spanCtx)
+		if actor == nil || actor.ID == uuid.Nil {
+			recordCtrlSpanError(span, errors.New("user context not found"))
+			return validate.NewRequestError(errors.New("user not found in context"), http.StatusInternalServerError)
+		}
+		span.SetAttributes(attribute.String("user.id", actor.ID.String()))
+
+		usage, err := ctrl.repo.Commercial.UsageSummary(spanCtx, actor.ID)
+		if err != nil {
+			recordCtrlSpanError(span, err)
+			return validate.NewRequestError(err, http.StatusInternalServerError)
+		}
+		span.SetAttributes(
+			attribute.Bool("commercial.limits_active", usage.LimitsActive),
+			attribute.Int64("commercial.collection_places_used", usage.CollectionPlaces.Used),
+			attribute.Int64("commercial.items_used", usage.Items.Used),
+			attribute.Int64("commercial.attachment_bytes_used", usage.AttachmentBytes.Used),
+		)
+
+		w.Header().Set("Cache-Control", "no-store")
+		return server.JSON(w, http.StatusOK, Wrap(usage))
+	}
+}
+
 // HandleUserSelfUpdate godoc
 //
 //	@Summary	Update Account

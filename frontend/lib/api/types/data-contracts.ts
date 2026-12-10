@@ -805,6 +805,18 @@ export interface BarcodeProduct {
   search_engine_name: string;
 }
 
+export interface CommercialUsageCounter {
+  limit?: number | null;
+  used: number;
+}
+
+export interface CommercialUsageSummary {
+  attachmentBytes: CommercialUsageCounter;
+  collectionPlaces: CommercialUsageCounter;
+  items: CommercialUsageCounter;
+  limitsActive: boolean;
+}
+
 export interface DuplicateOptions {
   copyAttachments: boolean;
   copyCustomFields: boolean;
