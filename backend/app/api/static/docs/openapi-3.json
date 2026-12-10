@@ -4065,6 +4065,43 @@
                 }
             }
         },
+        "/v1/users/self/commercial-usage": {
+            "get": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "tags": [
+                    "User"
+                ],
+                "summary": "Get Current Commercial Usage",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "allOf": [
+                                        {
+                                            "$ref": "#/components/schemas/v1.Wrapped"
+                                        },
+                                        {
+                                            "type": "object",
+                                            "properties": {
+                                                "item": {
+                                                    "$ref": "#/components/schemas/repo.CommercialUsageSummary"
+                                                }
+                                            }
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/v1/users/self/settings": {
             "get": {
                 "security": [
@@ -5887,6 +5924,36 @@
                     "CommercialStatusActive",
                     "CommercialStatusInactive"
                 ]
+            },
+            "repo.CommercialUsageCounter": {
+                "type": "object",
+                "properties": {
+                    "limit": {
+                        "type": "integer",
+                        "x-omitempty": true,
+                        "nullable": true
+                    },
+                    "used": {
+                        "type": "integer"
+                    }
+                }
+            },
+            "repo.CommercialUsageSummary": {
+                "type": "object",
+                "properties": {
+                    "attachmentBytes": {
+                        "$ref": "#/components/schemas/repo.CommercialUsageCounter"
+                    },
+                    "collectionPlaces": {
+                        "$ref": "#/components/schemas/repo.CommercialUsageCounter"
+                    },
+                    "items": {
+                        "$ref": "#/components/schemas/repo.CommercialUsageCounter"
+                    },
+                    "limitsActive": {
+                        "type": "boolean"
+                    }
+                }
             },
             "repo.DuplicateOptions": {
                 "type": "object",

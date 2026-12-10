@@ -1,5 +1,12 @@
 import { BaseAPI, route } from "../base";
-import type { APIKeyCreate, APIKeyCreatedOut, APIKeyOut, ChangePassword, UserOut } from "../types/data-contracts";
+import type {
+  APIKeyCreate,
+  APIKeyCreatedOut,
+  APIKeyOut,
+  ChangePassword,
+  CommercialUsageSummary,
+  UserOut,
+} from "../types/data-contracts";
 import type { Result } from "../types/non-generated";
 
 export class UserApi extends BaseAPI {
@@ -24,6 +31,14 @@ export class UserApi extends BaseAPI {
 
   public delete() {
     return this.http.delete<void>({ url: route("/users/self") });
+  }
+
+  /** Owner-wide commercial usage for the hosted profile. The summary is not
+   * tied to the selected collection and is available without one. */
+  public commercialUsage() {
+    return this.http.get<Result<CommercialUsageSummary>>({
+      url: route("/users/self/commercial-usage"),
+    });
   }
 
   public changePassword(current: string, newPassword: string) {

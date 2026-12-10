@@ -1192,6 +1192,26 @@ definitions:
     - CommercialStatusUnconfirmed
     - CommercialStatusActive
     - CommercialStatusInactive
+  repo.CommercialUsageCounter:
+    properties:
+      limit:
+        type: integer
+        x-nullable: true
+        x-omitempty: true
+      used:
+        type: integer
+    type: object
+  repo.CommercialUsageSummary:
+    properties:
+      attachmentBytes:
+        $ref: '#/definitions/repo.CommercialUsageCounter'
+      collectionPlaces:
+        $ref: '#/definitions/repo.CommercialUsageCounter'
+      items:
+        $ref: '#/definitions/repo.CommercialUsageCounter'
+      limitsActive:
+        type: boolean
+    type: object
   repo.DuplicateOptions:
     properties:
       copyAttachments:
@@ -4893,6 +4913,25 @@ paths:
       security:
       - Bearer: []
       summary: Delete API Key
+      tags:
+      - User
+  /v1/users/self/commercial-usage:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/v1.Wrapped'
+            - properties:
+                item:
+                  $ref: '#/definitions/repo.CommercialUsageSummary'
+              type: object
+      security:
+      - Bearer: []
+      summary: Get Current Commercial Usage
       tags:
       - User
   /v1/users/self/settings:

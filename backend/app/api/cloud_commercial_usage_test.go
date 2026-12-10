@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/usergroup"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
 )
 
 func commercialUsageRequest(
@@ -221,6 +222,90 @@ func TestCloudOwnerAttachmentLimitAppliesAcrossCollectionsAndSurvivesDowngrade(t
 		session.Raw, second, "", http.StatusNoContent)
 
 	uploadUsageAttachment(t, router, session.Raw, second, secondItem, "freed.txt", "z", http.StatusCreated)
+}
+
+func fetchCommercialUsageSummary(t *testing.T, router http.Handler, token string, collection uuid.UUID) repo.CommercialUsageSummary {
+	t.Helper()
+	response := commercialUsageRequest(t, router, http.MethodGet,
+		"/api/v1/users/self/commercial-usage", token, collection, "", http.StatusOK)
+	var body struct {
+		Item repo.CommercialUsageSummary `json:"item"`
+	}
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &body))
+	return body.Item
+}
+
+func TestCloudCommercialUsageSummaryIsOwnerWide(t *testing.T) {
+	a, router, session := newCloudTestApp(t)
+	profile, err := a.services.User.GetSelf(context.Background(), session.Raw)
+	require.NoError(t, err)
+	subject := hostedIdentityFor(t, a, profile.ID)
+
+	grantCommercialRightWithLimits(t, a, subject, 1, 3, 5, 12, true)
+	first := createHostedCollectionHTTP(t, router, session.Raw, "First household", http.StatusCreated)
+	second := createHostedCollectionHTTP(t, router, session.Raw, "Second household", http.StatusCreated)
+	firstItem := createUsageEntityHTTP(t, router, session.Raw, first, "first item", http.StatusCreated)
+	secondItem := createUsageEntityHTTP(t, router, session.Raw, second, "second item", http.StatusCreated)
+	uploadUsageAttachment(t, router, session.Raw, first, firstItem, "first.txt", "123456", http.StatusCreated)
+	uploadUsageAttachment(t, router, session.Raw, second, secondItem, "second.txt", "123456", http.StatusCreated)
+
+	// The summary needs no selected collection and is the same whichever
+	// collection the session currently has selected.
+	ownerUsage := fetchCommercialUsageSummary(t, router, session.Raw, uuid.Nil)
+	require.True(t, ownerUsage.LimitsActive)
+	require.Equal(t, int64(2), ownerUsage.CollectionPlaces.Used)
+	require.Equal(t, int64(2), ownerUsage.Items.Used)
+	require.Equal(t, int64(12), ownerUsage.AttachmentBytes.Used)
+	require.Equal(t, int64(3), *ownerUsage.CollectionPlaces.Limit)
+	require.Equal(t, int64(5), *ownerUsage.Items.Limit)
+	require.Equal(t, int64(12), *ownerUsage.AttachmentBytes.Limit)
+	require.Equal(t, ownerUsage, fetchCommercialUsageSummary(t, router, session.Raw, first))
+
+	// A member of the owner's collection sees only their own (empty) usage,
+	// not the owner's limits or counters, even while selecting that collection.
+	guest, err := a.repos.Users.CreateHostedProfile(context.Background(), "Guest",
+		uuid.NewString()+"@example.test", testCloudIssuer, uuid.NewString())
+	require.NoError(t, err)
+	_, err = a.db.UserGroup.Create().SetUserID(guest.ID).SetGroupID(first).SetRole(usergroup.RoleUser).Save(context.Background())
+	require.NoError(t, err)
+	guestUsage := fetchCommercialUsageSummary(t, router, loginHosted(t, a, guest), first)
+	require.False(t, guestUsage.LimitsActive)
+	require.Zero(t, guestUsage.CollectionPlaces.Used)
+	require.Zero(t, guestUsage.Items.Used)
+	require.Zero(t, guestUsage.AttachmentBytes.Used)
+	require.Nil(t, guestUsage.CollectionPlaces.Limit)
+	require.Nil(t, guestUsage.Items.Limit)
+	require.Nil(t, guestUsage.AttachmentBytes.Limit)
+
+	// Without current rights the profile still shows actual usage, not stale
+	// limits or invented zeroes.
+	grantCommercialRightWithLimits(t, a, subject, 2, 3, 5, 12, false)
+	inactive := fetchCommercialUsageSummary(t, router, session.Raw, uuid.Nil)
+	require.False(t, inactive.LimitsActive)
+	require.Equal(t, int64(2), inactive.CollectionPlaces.Used)
+	require.Equal(t, int64(2), inactive.Items.Used)
+	require.Equal(t, int64(12), inactive.AttachmentBytes.Used)
+	require.Nil(t, inactive.CollectionPlaces.Limit)
+	require.Nil(t, inactive.Items.Limit)
+	require.Nil(t, inactive.AttachmentBytes.Limit)
+
+	// A real zero limit is active and keeps the factual counters visible.
+	grantCommercialRightWithLimits(t, a, subject, 3, 0, 0, 0, true)
+	zero := fetchCommercialUsageSummary(t, router, session.Raw, uuid.Nil)
+	require.True(t, zero.LimitsActive)
+	require.Equal(t, int64(0), *zero.CollectionPlaces.Limit)
+	require.Equal(t, int64(0), *zero.Items.Limit)
+	require.Equal(t, int64(0), *zero.AttachmentBytes.Limit)
+	require.Equal(t, int64(2), zero.CollectionPlaces.Used)
+	require.Equal(t, int64(2), zero.Items.Used)
+	require.Equal(t, int64(12), zero.AttachmentBytes.Used)
+}
+
+func TestSelfHostHasNoCommercialUsageEndpoint(t *testing.T) {
+	a, session := newAuthTestApp(t)
+	router := newRouterForTest(a)
+	commercialUsageRequest(t, router, http.MethodGet,
+		"/api/v1/users/self/commercial-usage", session.Raw, uuid.Nil, "", http.StatusNotFound)
 }
 
 func growthErrorBody(t *testing.T, response *httptest.ResponseRecorder) (string, string) {

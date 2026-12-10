@@ -95,6 +95,25 @@ func (e *CommercialLimitError) Unwrap() error {
 	return ErrCommercialLimitExceeded
 }
 
+// CommercialUsageCounter reports one owner-wide allowance: how much the
+// profile currently uses and the limit the core applies. Limit is nil when no
+// current commercial rights apply, so a client can tell "unlimited now" apart
+// from a real zero limit.
+type CommercialUsageCounter struct {
+	Used  int64  `json:"used"`
+	Limit *int64 `json:"limit,omitempty" extensions:"x-nullable,x-omitempty"`
+}
+
+// CommercialUsageSummary is the owner-wide usage shown in the hosted profile.
+// It follows the same rules as the core's growth checks and does not depend on
+// the selected collection.
+type CommercialUsageSummary struct {
+	LimitsActive     bool                   `json:"limitsActive"`
+	CollectionPlaces CommercialUsageCounter `json:"collectionPlaces"`
+	Items            CommercialUsageCounter `json:"items"`
+	AttachmentBytes  CommercialUsageCounter `json:"attachmentBytes"`
+}
+
 // CommercialSnapshot is one recorded statement of commercial rights for a
 // hosted identity on this instance.
 type CommercialSnapshot struct {
@@ -274,6 +293,88 @@ func (r *CommercialRepository) SnapshotForIdentity(ctx context.Context, issuer, 
 	return commercialSnapshotFromEnt(snapshot), nil
 }
 
+// UsageSummary reports the owner-wide commercial usage for one profile. The
+// counters are the same ones growth checks use: collection places include
+// unconfirmed preparations, items include archived non-location records, and
+// attachment bytes count each original blob once per collection. When the
+// profile has no fresh enabled owned-collections snapshot, actual usage is
+// still reported while every limit stays nil.
+func (r *CommercialRepository) UsageSummary(ctx context.Context, userID uuid.UUID) (CommercialUsageSummary, error) {
+	tx, err := r.db.Tx(ctx)
+	if err != nil {
+		return CommercialUsageSummary{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	profile, err := tx.User.Get(ctx, userID)
+	if err != nil {
+		return CommercialUsageSummary{}, err
+	}
+
+	var summary CommercialUsageSummary
+
+	places, err := ownedCollectionPlaceCount(ctx, tx, profile.ID)
+	if err != nil {
+		return CommercialUsageSummary{}, err
+	}
+
+	if issuer, subject, ok := hostedIdentity(profile); ok {
+		prepared, err := preparedCollectionPlaceCount(ctx, tx, issuer, subject)
+		if err != nil {
+			return CommercialUsageSummary{}, err
+		}
+		places += prepared
+
+		snapshot, err := snapshotForIdentity(ctx, tx.CommercialSnapshot.Query(), profile)
+		if err != nil {
+			return CommercialUsageSummary{}, err
+		}
+		if snapshot != nil {
+			usable, err := snapshotUsable(ctx, tx.RestoreRun, snapshot, time.Now())
+			if err != nil {
+				return CommercialUsageSummary{}, err
+			}
+			if usable {
+				summary.LimitsActive = true
+				slots := snapshot.CollectionSlots
+				items := snapshot.ItemsLimit
+				bytes := snapshot.AttachmentBytesLimit
+				summary.CollectionPlaces.Limit = &slots
+				summary.Items.Limit = &items
+				summary.AttachmentBytes.Limit = &bytes
+			}
+		}
+	}
+
+	summary.CollectionPlaces.Used = places
+
+	items, err := commercialItemCount(ctx, tx, profile.ID)
+	if err != nil {
+		return CommercialUsageSummary{}, err
+	}
+	summary.Items.Used = items
+
+	bytes, err := commercialAttachmentBytes(ctx, tx, profile.ID)
+	if err != nil {
+		return CommercialUsageSummary{}, err
+	}
+	summary.AttachmentBytes.Used = bytes
+
+	return summary, nil
+}
+
+// hostedIdentity returns the profile's hosted identity key when both parts are
+// recorded and non-empty.
+func hostedIdentity(profile *ent.User) (string, string, bool) {
+	if profile.OidcIssuer == nil || profile.OidcSubject == nil {
+		return "", "", false
+	}
+	if *profile.OidcIssuer == "" || *profile.OidcSubject == "" {
+		return "", "", false
+	}
+	return *profile.OidcIssuer, *profile.OidcSubject, true
+}
+
 func commercialSnapshotFromEnt(s *ent.CommercialSnapshot) CommercialSnapshot {
 	return CommercialSnapshot{
 		InstanceID:           s.InstanceID,
@@ -347,12 +448,13 @@ func ownerOfGroup(ctx context.Context, q *ent.UserGroupQuery, groupID uuid.UUID)
 }
 
 func snapshotForIdentity(ctx context.Context, q *ent.CommercialSnapshotQuery, owner *ent.User) (*ent.CommercialSnapshot, error) {
-	if owner.OidcIssuer == nil || owner.OidcSubject == nil || *owner.OidcIssuer == "" || *owner.OidcSubject == "" {
+	issuer, subject, ok := hostedIdentity(owner)
+	if !ok {
 		return nil, nil
 	}
 	snapshot, err := q.Where(
-		commercialsnapshot.IssuerEQ(*owner.OidcIssuer),
-		commercialsnapshot.SubjectEQ(*owner.OidcSubject),
+		commercialsnapshot.IssuerEQ(issuer),
+		commercialsnapshot.SubjectEQ(subject),
 	).Order(ent.Desc(commercialsnapshot.FieldRevision)).First(ctx)
 	if ent.IsNotFound(err) {
 		return nil, nil

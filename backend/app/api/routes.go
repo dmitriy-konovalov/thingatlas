@@ -177,6 +177,11 @@ func (a *app) mountRoutes(r *chi.Mux, chain *errchain.ErrChain, repos *repo.AllR
 		// User management endpoints
 		verifiedAccountMW := slices.Concat(accountMW, []errchain.Middleware{a.mwVerifiedAccountCollections})
 		r.Get("/users/self", chain.ToHandlerFunc(v1Ctrl.HandleUserSelf(), verifiedAccountMW...))
+		if cloud {
+			// Owner-wide usage does not depend on the selected collection, so
+			// the route deliberately uses the account scope only.
+			r.Get("/users/self/commercial-usage", chain.ToHandlerFunc(v1Ctrl.HandleUserSelfCommercialUsage(), accountMW...))
+		}
 		r.Put("/users/self", chain.ToHandlerFunc(v1Ctrl.HandleUserSelfUpdate(), accountMW...))
 		r.Delete("/users/self", chain.ToHandlerFunc(v1Ctrl.HandleUserSelfDelete(), accountMW...))
 		r.Get("/users/self/settings", chain.ToHandlerFunc(v1Ctrl.HandleUserSelfSettingsGet(), accountMW...))
