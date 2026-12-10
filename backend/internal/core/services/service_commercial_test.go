@@ -44,8 +44,20 @@ func TestParseCommercialSnapshotScopesAndValidity(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, repo.CommercialEnabled, snapshot.OwnedStatus)
 	require.Equal(t, int64(2), snapshot.CollectionSlots)
+	require.Nil(t, snapshot.GuestsLimit,
+		"a snapshot without guests leaves the owner's guest membership unlimited")
 	require.Equal(t, []string{"mcp"}, snapshot.PersonalFeatures,
 		"only recognized v1 features are recorded; an unknown optional feature grants nothing")
+
+	withGuests, err := parseCommercialSnapshot([]byte(commercialTestBody("enabled", "{}", `, "guests": 7`, validIssued, validExpires)), now)
+	require.NoError(t, err)
+	require.NotNil(t, withGuests.GuestsLimit)
+	require.Equal(t, int64(7), *withGuests.GuestsLimit)
+
+	zeroGuests, err := parseCommercialSnapshot([]byte(commercialTestBody("enabled", "{}", `, "guests": 0`, validIssued, validExpires)), now)
+	require.NoError(t, err)
+	require.NotNil(t, zeroGuests.GuestsLimit)
+	require.Equal(t, int64(0), *zeroGuests.GuestsLimit, "zero is a real allowance, not an absent limit")
 
 	unsupportedStatus, err := parseCommercialSnapshot([]byte(commercialTestBody("paused", "{}", "", validIssued, validExpires)), now)
 	require.NoError(t, err)
@@ -76,6 +88,9 @@ func TestParseCommercialSnapshotRejectsInvalidInput(t *testing.T) {
 			`"features": ["mcp", "unknown-optional"]`, `"features": ["mcp", "mcp"]`, 1),
 		"empty feature": strings.Replace(valid,
 			`"features": ["mcp", "unknown-optional"]`, `"features": [""]`, 1),
+		"negative guest limit": commercialTestBody("enabled", "{}", `, "guests": -1`, validIssued, validExpires),
+		"guest limit over safe range": commercialTestBody("enabled", "{}",
+			`, "guests": 9007199254740992`, validIssued, validExpires),
 	}
 	for name, body := range cases {
 		t.Run(name, func(t *testing.T) {

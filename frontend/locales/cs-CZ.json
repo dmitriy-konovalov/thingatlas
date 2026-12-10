@@ -1043,6 +1043,7 @@
                 "itemLimitReached": "Byl dosažen společný limit položek. Smažte položky, které už nepotřebujete, nebo požádejte vlastníka sbírky o uvolnění místa.",
                 "attachmentLimitReached": "Byl dosažen společný limit příloh. Smažte přílohy, které už nepotřebujete, nebo požádejte vlastníka sbírky o uvolnění místa.",
                 "collectionSlotLimitReached": "Byl dosažen limit sbírek. Před vytvořením nové sbírky smažte některou existující.",
+                "guestLimitReached": "Byl dosažen limit hostů. Požádejte vlastníka sbírky o uvolnění místa a zkuste to znovu.",
                 "collectionUnavailable": "Běžné používání není momentálně dostupné. Obnovte stránku nebo požádejte vlastníka sbírky, aby zkontroloval obchodní stav."
             }
         }

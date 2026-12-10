@@ -4696,6 +4696,8 @@ type CommercialSnapshotMutation struct {
 	additems_limit            *int64
 	attachment_bytes_limit    *int64
 	addattachment_bytes_limit *int64
+	guests_limit              *int64
+	addguests_limit           *int64
 	clearedFields             map[string]struct{}
 	done                      bool
 	oldValue                  func(context.Context) (*CommercialSnapshot, error)
@@ -5547,6 +5549,76 @@ func (m *CommercialSnapshotMutation) ResetAttachmentBytesLimit() {
 	m.addattachment_bytes_limit = nil
 }
 
+// SetGuestsLimit sets the "guests_limit" field.
+func (m *CommercialSnapshotMutation) SetGuestsLimit(i int64) {
+	m.guests_limit = &i
+	m.addguests_limit = nil
+}
+
+// GuestsLimit returns the value of the "guests_limit" field in the mutation.
+func (m *CommercialSnapshotMutation) GuestsLimit() (r int64, exists bool) {
+	v := m.guests_limit
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldGuestsLimit returns the old "guests_limit" field's value of the CommercialSnapshot entity.
+// If the CommercialSnapshot object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *CommercialSnapshotMutation) OldGuestsLimit(ctx context.Context) (v *int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldGuestsLimit is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldGuestsLimit requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldGuestsLimit: %w", err)
+	}
+	return oldValue.GuestsLimit, nil
+}
+
+// AddGuestsLimit adds i to the "guests_limit" field.
+func (m *CommercialSnapshotMutation) AddGuestsLimit(i int64) {
+	if m.addguests_limit != nil {
+		*m.addguests_limit += i
+	} else {
+		m.addguests_limit = &i
+	}
+}
+
+// AddedGuestsLimit returns the value that was added to the "guests_limit" field in this mutation.
+func (m *CommercialSnapshotMutation) AddedGuestsLimit() (r int64, exists bool) {
+	v := m.addguests_limit
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ClearGuestsLimit clears the value of the "guests_limit" field.
+func (m *CommercialSnapshotMutation) ClearGuestsLimit() {
+	m.guests_limit = nil
+	m.addguests_limit = nil
+	m.clearedFields[commercialsnapshot.FieldGuestsLimit] = struct{}{}
+}
+
+// GuestsLimitCleared returns if the "guests_limit" field was cleared in this mutation.
+func (m *CommercialSnapshotMutation) GuestsLimitCleared() bool {
+	_, ok := m.clearedFields[commercialsnapshot.FieldGuestsLimit]
+	return ok
+}
+
+// ResetGuestsLimit resets all changes to the "guests_limit" field.
+func (m *CommercialSnapshotMutation) ResetGuestsLimit() {
+	m.guests_limit = nil
+	m.addguests_limit = nil
+	delete(m.clearedFields, commercialsnapshot.FieldGuestsLimit)
+}
+
 // Where appends a list predicates to the CommercialSnapshotMutation builder.
 func (m *CommercialSnapshotMutation) Where(ps ...predicate.CommercialSnapshot) {
 	m.predicates = append(m.predicates, ps...)
@@ -5581,7 +5653,7 @@ func (m *CommercialSnapshotMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *CommercialSnapshotMutation) Fields() []string {
-	fields := make([]string, 0, 17)
+	fields := make([]string, 0, 18)
 	if m.created_at != nil {
 		fields = append(fields, commercialsnapshot.FieldCreatedAt)
 	}
@@ -5633,6 +5705,9 @@ func (m *CommercialSnapshotMutation) Fields() []string {
 	if m.attachment_bytes_limit != nil {
 		fields = append(fields, commercialsnapshot.FieldAttachmentBytesLimit)
 	}
+	if m.guests_limit != nil {
+		fields = append(fields, commercialsnapshot.FieldGuestsLimit)
+	}
 	return fields
 }
 
@@ -5675,6 +5750,8 @@ func (m *CommercialSnapshotMutation) Field(name string) (ent.Value, bool) {
 		return m.ItemsLimit()
 	case commercialsnapshot.FieldAttachmentBytesLimit:
 		return m.AttachmentBytesLimit()
+	case commercialsnapshot.FieldGuestsLimit:
+		return m.GuestsLimit()
 	}
 	return nil, false
 }
@@ -5718,6 +5795,8 @@ func (m *CommercialSnapshotMutation) OldField(ctx context.Context, name string) 
 		return m.OldItemsLimit(ctx)
 	case commercialsnapshot.FieldAttachmentBytesLimit:
 		return m.OldAttachmentBytesLimit(ctx)
+	case commercialsnapshot.FieldGuestsLimit:
+		return m.OldGuestsLimit(ctx)
 	}
 	return nil, fmt.Errorf("unknown CommercialSnapshot field %s", name)
 }
@@ -5846,6 +5925,13 @@ func (m *CommercialSnapshotMutation) SetField(name string, value ent.Value) erro
 		}
 		m.SetAttachmentBytesLimit(v)
 		return nil
+	case commercialsnapshot.FieldGuestsLimit:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetGuestsLimit(v)
+		return nil
 	}
 	return fmt.Errorf("unknown CommercialSnapshot field %s", name)
 }
@@ -5869,6 +5955,9 @@ func (m *CommercialSnapshotMutation) AddedFields() []string {
 	if m.addattachment_bytes_limit != nil {
 		fields = append(fields, commercialsnapshot.FieldAttachmentBytesLimit)
 	}
+	if m.addguests_limit != nil {
+		fields = append(fields, commercialsnapshot.FieldGuestsLimit)
+	}
 	return fields
 }
 
@@ -5887,6 +5976,8 @@ func (m *CommercialSnapshotMutation) AddedField(name string) (ent.Value, bool) {
 		return m.AddedItemsLimit()
 	case commercialsnapshot.FieldAttachmentBytesLimit:
 		return m.AddedAttachmentBytesLimit()
+	case commercialsnapshot.FieldGuestsLimit:
+		return m.AddedGuestsLimit()
 	}
 	return nil, false
 }
@@ -5931,6 +6022,13 @@ func (m *CommercialSnapshotMutation) AddField(name string, value ent.Value) erro
 		}
 		m.AddAttachmentBytesLimit(v)
 		return nil
+	case commercialsnapshot.FieldGuestsLimit:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddGuestsLimit(v)
+		return nil
 	}
 	return fmt.Errorf("unknown CommercialSnapshot numeric field %s", name)
 }
@@ -5941,6 +6039,9 @@ func (m *CommercialSnapshotMutation) ClearedFields() []string {
 	var fields []string
 	if m.FieldCleared(commercialsnapshot.FieldPersonalFeatures) {
 		fields = append(fields, commercialsnapshot.FieldPersonalFeatures)
+	}
+	if m.FieldCleared(commercialsnapshot.FieldGuestsLimit) {
+		fields = append(fields, commercialsnapshot.FieldGuestsLimit)
 	}
 	return fields
 }
@@ -5958,6 +6059,9 @@ func (m *CommercialSnapshotMutation) ClearField(name string) error {
 	switch name {
 	case commercialsnapshot.FieldPersonalFeatures:
 		m.ClearPersonalFeatures()
+		return nil
+	case commercialsnapshot.FieldGuestsLimit:
+		m.ClearGuestsLimit()
 		return nil
 	}
 	return fmt.Errorf("unknown CommercialSnapshot nullable field %s", name)
@@ -6017,6 +6121,9 @@ func (m *CommercialSnapshotMutation) ResetField(name string) error {
 		return nil
 	case commercialsnapshot.FieldAttachmentBytesLimit:
 		m.ResetAttachmentBytesLimit()
+		return nil
+	case commercialsnapshot.FieldGuestsLimit:
+		m.ResetGuestsLimit()
 		return nil
 	}
 	return fmt.Errorf("unknown CommercialSnapshot field %s", name)

@@ -135,6 +135,11 @@ func AttachmentBytesLimit(v int64) predicate.CommercialSnapshot {
 	return predicate.CommercialSnapshot(sql.FieldEQ(FieldAttachmentBytesLimit, v))
 }
 
+// GuestsLimit applies equality check predicate on the "guests_limit" field. It's identical to GuestsLimitEQ.
+func GuestsLimit(v int64) predicate.CommercialSnapshot {
+	return predicate.CommercialSnapshot(sql.FieldEQ(FieldGuestsLimit, v))
+}
+
 // CreatedAtEQ applies the EQ predicate on the "created_at" field.
 func CreatedAtEQ(v time.Time) predicate.CommercialSnapshot {
 	return predicate.CommercialSnapshot(sql.FieldEQ(FieldCreatedAt, v))
@@ -933,6 +938,56 @@ func AttachmentBytesLimitLT(v int64) predicate.CommercialSnapshot {
 // AttachmentBytesLimitLTE applies the LTE predicate on the "attachment_bytes_limit" field.
 func AttachmentBytesLimitLTE(v int64) predicate.CommercialSnapshot {
 	return predicate.CommercialSnapshot(sql.FieldLTE(FieldAttachmentBytesLimit, v))
+}
+
+// GuestsLimitEQ applies the EQ predicate on the "guests_limit" field.
+func GuestsLimitEQ(v int64) predicate.CommercialSnapshot {
+	return predicate.CommercialSnapshot(sql.FieldEQ(FieldGuestsLimit, v))
+}
+
+// GuestsLimitNEQ applies the NEQ predicate on the "guests_limit" field.
+func GuestsLimitNEQ(v int64) predicate.CommercialSnapshot {
+	return predicate.CommercialSnapshot(sql.FieldNEQ(FieldGuestsLimit, v))
+}
+
+// GuestsLimitIn applies the In predicate on the "guests_limit" field.
+func GuestsLimitIn(vs ...int64) predicate.CommercialSnapshot {
+	return predicate.CommercialSnapshot(sql.FieldIn(FieldGuestsLimit, vs...))
+}
+
+// GuestsLimitNotIn applies the NotIn predicate on the "guests_limit" field.
+func GuestsLimitNotIn(vs ...int64) predicate.CommercialSnapshot {
+	return predicate.CommercialSnapshot(sql.FieldNotIn(FieldGuestsLimit, vs...))
+}
+
+// GuestsLimitGT applies the GT predicate on the "guests_limit" field.
+func GuestsLimitGT(v int64) predicate.CommercialSnapshot {
+	return predicate.CommercialSnapshot(sql.FieldGT(FieldGuestsLimit, v))
+}
+
+// GuestsLimitGTE applies the GTE predicate on the "guests_limit" field.
+func GuestsLimitGTE(v int64) predicate.CommercialSnapshot {
+	return predicate.CommercialSnapshot(sql.FieldGTE(FieldGuestsLimit, v))
+}
+
+// GuestsLimitLT applies the LT predicate on the "guests_limit" field.
+func GuestsLimitLT(v int64) predicate.CommercialSnapshot {
+	return predicate.CommercialSnapshot(sql.FieldLT(FieldGuestsLimit, v))
+}
+
+// GuestsLimitLTE applies the LTE predicate on the "guests_limit" field.
+func GuestsLimitLTE(v int64) predicate.CommercialSnapshot {
+	return predicate.CommercialSnapshot(sql.FieldLTE(FieldGuestsLimit, v))
+}
+
+// GuestsLimitIsNil applies the IsNil predicate on the "guests_limit" field.
+func GuestsLimitIsNil() predicate.CommercialSnapshot {
+	return predicate.CommercialSnapshot(sql.FieldIsNull(FieldGuestsLimit))
+}
+
+// GuestsLimitNotNil applies the NotNil predicate on the "guests_limit" field.
+func GuestsLimitNotNil() predicate.CommercialSnapshot {
+	return predicate.CommercialSnapshot(sql.FieldNotNull(FieldGuestsLimit))
 }
 
 // And groups predicates with the AND operator between them.

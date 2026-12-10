@@ -1038,6 +1038,7 @@
                 "itemLimitReached": "Den delade gränsen för objekt har nåtts. Ta bort objekt som du inte längre behöver eller be samlingens ägare att frigöra plats.",
                 "attachmentLimitReached": "Den delade gränsen för bilagor har nåtts. Ta bort bilagor som du inte längre behöver eller be samlingens ägare att frigöra plats.",
                 "collectionSlotLimitReached": "Gränsen för samlingar har nåtts. Ta bort en befintlig samling innan du skapar en ny.",
+                "guestLimitReached": "Gästgränsen har uppnåtts. Be samlingens ägare att frigöra en plats och försök igen.",
                 "collectionUnavailable": "Normal användning är inte tillgänglig just nu. Läs om sidan eller be samlingens ägare att kontrollera den kommersiella statusen."
             }
         }

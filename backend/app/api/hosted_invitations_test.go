@@ -62,10 +62,19 @@ func newInvitationFixture(t *testing.T) *invitationFixture {
 
 func grantInvitationCommercialRight(t *testing.T, a *app, subject string, revision, slots int64, active bool) {
 	t.Helper()
+	grantInvitationCommercialRightWithGuests(t, a, subject, revision, slots, nil, active)
+}
+
+func grantInvitationCommercialRightWithGuests(t *testing.T, a *app, subject string, revision, slots int64, guests *int64, active bool) {
+	t.Helper()
 	now := time.Now()
 	status := repo.CommercialEnabled
 	if !active {
 		status = repo.CommercialDisabled
+	}
+	guestMarker := "none"
+	if guests != nil {
+		guestMarker = fmt.Sprintf("%d", *guests)
 	}
 	_, _, err := a.repos.Commercial.RecordCommercialSnapshot(context.Background(), repo.CommercialSnapshot{
 		InstanceID:           testCloudInstanceID,
@@ -81,12 +90,18 @@ func grantInvitationCommercialRight(t *testing.T, a *app, subject string, revisi
 		CollectionSlots:      slots,
 		ItemsLimit:           1000,
 		AttachmentBytesLimit: 1 << 30,
-		CanonicalContent:     fmt.Sprintf("%s|%d|%d|%t", subject, revision, slots, active),
+		GuestsLimit:          guests,
+		CanonicalContent:     fmt.Sprintf("%s|%d|%d|%t|%s", subject, revision, slots, active, guestMarker),
 	})
 	require.NoError(t, err)
 }
 
 func (f *invitationFixture) createInvitation(recipientEmail, recipientIssuer, recipientSubject string) membershipInvitation {
+	f.t.Helper()
+	return f.createInvitationIn(f.collection, recipientEmail, recipientIssuer, recipientSubject)
+}
+
+func (f *invitationFixture) createInvitationIn(collection uuid.UUID, recipientEmail, recipientIssuer, recipientSubject string) membershipInvitation {
 	f.t.Helper()
 	expires := time.Now().Add(7 * 24 * time.Hour).UTC().Format(time.RFC3339)
 	body := fmt.Sprintf(`{"expiresAt":%q,"recipientEmail":%q,"recipientIssuer":%q,"recipientSubject":%q}`,
@@ -94,7 +109,7 @@ func (f *invitationFixture) createInvitation(recipientEmail, recipientIssuer, re
 	request := httptest.NewRequest(http.MethodPost, hostedTestOrigin+"/api/v1/groups/invitations", strings.NewReader(body))
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Authorization", "Bearer "+f.ownerToken)
-	request.Header.Set("X-Tenant", f.collection.String())
+	request.Header.Set("X-Tenant", collection.String())
 	response := httptest.NewRecorder()
 	f.app.router.ServeHTTP(response, request)
 	require.Equal(f.t, http.StatusCreated, response.Code, response.Body.String())
@@ -435,6 +450,50 @@ func TestRevokedSessionCannotAcceptBetweenReturnAndAcceptance(t *testing.T) {
 	member, err := f.app.repos.Groups.IsMember(context.Background(), f.collection, profile.ID)
 	require.NoError(t, err)
 	assert.False(t, member, "a revoked session must not grant membership")
+}
+
+func TestInvitationAcceptanceRespectsOwnerGuestLimit(t *testing.T) {
+	f := newInvitationFixture(t)
+	second := createHostedCollectionHTTP(t, f.app.router, f.ownerToken, "Second household", http.StatusCreated)
+	limit := int64(1)
+	grantInvitationCommercialRightWithGuests(t, f.app.app, invitationOwnerSubject, 2, 10, &limit, true)
+
+	join := func(subject, email string, collection uuid.UUID) (membershipInvitation, string) {
+		invitation := f.createInvitationIn(collection, "", f.app.provider.issuer, subject)
+		login := f.loginThroughInvitation(invitation.Token, map[string]interface{}{
+			"sub":            subject,
+			hostedEmailClaim: email,
+		})
+		require.Equal(t, http.StatusFound, login.Code, login.Body.String())
+		require.Contains(t, login.Header().Get("Location"), "/home?invitation="+invitation.ID.String())
+		token := authTokenFrom(login)
+		require.NotEmpty(t, token)
+		return invitation, token
+	}
+
+	// The first distinct guest takes the single place.
+	firstInvitation, firstToken := join("guest-limit-first", "first@example.test", f.collection)
+	require.Equal(t, http.StatusOK, f.accept(firstInvitation.ID, firstToken).Code)
+
+	// A second distinct guest is refused with the stable code the interface
+	// maps to a localized message.
+	secondInvitation, secondToken := join("guest-limit-second", "second@example.test", second)
+	refused := f.accept(secondInvitation.ID, secondToken)
+	require.Equal(t, http.StatusForbidden, refused.Code, refused.Body.String())
+	message, code := growthErrorBody(t, refused)
+	require.Equal(t, "commercial usage limit reached", message)
+	require.Equal(t, "guestLimitReached", code)
+
+	// The refusal did not consume the link. Revoking the first guest's last
+	// membership frees the place for the same invitation.
+	firstProfile, err := f.app.repos.Users.GetOneOIDC(context.Background(), f.app.provider.issuer, "guest-limit-first")
+	require.NoError(t, err)
+	membershipID, err := f.app.repos.Groups.RevocableMembership(context.Background(), f.collection, firstProfile.ID)
+	require.NoError(t, err)
+	require.NoError(t, f.app.repos.Groups.ApplyMembershipRevocation(
+		context.Background(), f.collection, firstProfile.ID, membershipID))
+	require.Equal(t, http.StatusOK, f.accept(secondInvitation.ID, secondToken).Code,
+		"a refused invitation must stay usable after a place is freed")
 }
 
 func TestInactiveCollectionRefusesAcceptanceButAllowsRevocation(t *testing.T) {

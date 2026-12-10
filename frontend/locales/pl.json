@@ -1043,6 +1043,7 @@
                 "itemLimitReached": "Osiągnięto wspólny limit przedmiotów. Usuń niepotrzebne przedmioty lub poproś właściciela kolekcji o zwolnienie miejsca.",
                 "attachmentLimitReached": "Osiągnięto wspólny limit załączników. Usuń niepotrzebne załączniki lub poproś właściciela kolekcji o zwolnienie miejsca.",
                 "collectionSlotLimitReached": "Osiągnięto limit kolekcji. Usuń istniejącą kolekcję przed utworzeniem nowej.",
+                "guestLimitReached": "Osiągnięto limit gości. Poproś właściciela kolekcji o zwolnienie miejsca i spróbuj ponownie.",
                 "collectionUnavailable": "Normalne korzystanie jest obecnie niedostępne. Odśwież stronę lub poproś właściciela kolekcji o sprawdzenie statusu komercyjnego."
             }
         }

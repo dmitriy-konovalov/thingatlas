@@ -328,6 +328,28 @@ limit returns `403 Forbidden`, while reads, exports, deletes and writes that
 reuse an already-counted blob continue. Self-hosted collections never consult
 commercial limits.
 
+### Accept a guest
+
+The optional owner `limits.guests` bounds the number of distinct people who
+are concurrently members of the owner's collections. A person in several of
+those collections counts once; the owner, prepared collections and pending
+invitations do not count, and issuing an invitation never consumes a place.
+Accepting an ordinary member invitation (or registering through a legacy
+invitation link) reserves a place for a new person in the same transaction as
+the membership, serialized per owner across the journal write so acceptances
+into different collections cannot exceed the allowance. A person
+already counted may join another collection. At zero, at the limit or above
+it, a new distinct guest receives `403 Forbidden` with
+`"code":"guestLimitReached"` and both the invitation and the place stay
+unchanged. Lowering the limit keeps existing memberships, and revoking the last
+of a guest's memberships frees a place. Self-hosted collections keep autonomous
+membership.
+
+A snapshot without `guests` leaves guest membership unlimited. Because an
+older core treats `guests` as an unknown mandatory limit and closes the owned
+scope, upgrade every core before the commercial service starts sending the
+field.
+
 ### Close a collection
 
 `PUT /api/service/v1/collections/{collectionId}/closure`
@@ -469,7 +491,9 @@ The collection owner invites members from the collection's Invites screen and
 shares the invitation link. A new recipient registers through that link and an
 existing account signs in and accepts the same link; either way the account
 joins the existing collection, receives no separate collection, and needs no
-commercial rights of their own. Only the owner can create or revoke invitations and
+commercial rights of their own. If the owner's snapshot carries `limits.guests`,
+a new distinct person also needs a free [guest place](#accept-a-guest). Only the
+owner can create or revoke invitations and
 remove members. Members may share an active collection's inventory but cannot
 administer it.
 

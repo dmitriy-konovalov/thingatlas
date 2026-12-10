@@ -61,6 +61,7 @@
                 "itemLimitReached": "Dostignut je zajednički limit predmeta. Izbrišite predmete koji vam više nisu potrebni ili zamolite vlasnika kolekcije da oslobodi prostor.",
                 "attachmentLimitReached": "Dostignut je zajednički limit priloga. Izbrišite priloge koji vam više nisu potrebni ili zamolite vlasnika kolekcije da oslobodi prostor.",
                 "collectionSlotLimitReached": "Dostignut je limit kolekcija. Izbrišite postojeću kolekciju pre nego što napravite novu.",
+                "guestLimitReached": "Dostignut je limit gostiju. Zamolite vlasnika kolekcije da oslobodi mesto i pokušajte ponovo.",
                 "collectionUnavailable": "Uobičajena upotreba trenutno nije dostupna. Osvežite stranicu ili zamolite vlasnika kolekcije da proveri komercijalni status."
             }
         }

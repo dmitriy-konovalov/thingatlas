@@ -212,6 +212,7 @@ var (
 		{Name: "collection_slots", Type: field.TypeInt64},
 		{Name: "items_limit", Type: field.TypeInt64},
 		{Name: "attachment_bytes_limit", Type: field.TypeInt64},
+		{Name: "guests_limit", Type: field.TypeInt64, Nullable: true},
 	}
 	// CommercialSnapshotsTable holds the schema information for the "commercial_snapshots" table.
 	CommercialSnapshotsTable = &schema.Table{

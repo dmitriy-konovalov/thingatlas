@@ -326,6 +326,11 @@ func (r *GroupRepository) ValidateInvitationAcceptance(ctx context.Context, in I
 			if !usable {
 				return GroupInvitation{}, ErrCollectionUnavailable
 			}
+			// Reject an exhausted guest allowance before the durable use is
+			// recorded, so a refused acceptance leaves the invitation usable.
+			if err := r.ensureGuestAllowanceForAcceptance(ctx, invitation.Edges.Group.ID, in.UserID, in.Now); err != nil {
+				return GroupInvitation{}, err
+			}
 		}
 		isMember, err := r.IsMember(ctx, invitation.Edges.Group.ID, in.UserID)
 		if err != nil {
@@ -392,6 +397,12 @@ func (r *GroupRepository) invitationAccept(ctx context.Context, in InvitationAcc
 	} else {
 		if in.Hosted {
 			if err := lockUsableHostedCollection(ctx, tx, invitation.Edges.Group.ID); err != nil {
+				return Group{}, err
+			}
+			// The owner row lock inside this check serializes acceptances into
+			// different collections of the same owner, so two concurrent joins
+			// cannot both take the last guest place.
+			if err := ensureCommercialGuestGrowth(ctx, tx, invitation.Edges.Group.ID, in.UserID); err != nil {
 				return Group{}, err
 			}
 		}

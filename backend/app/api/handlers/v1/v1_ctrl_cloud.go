@@ -22,6 +22,10 @@ func hostedInvitationError(err error) error {
 		return validate.NewRequestError(errors.New("preparation confirmation is required"), http.StatusForbidden)
 	case errors.Is(err, repo.ErrAccountDeletionPending):
 		return validate.NewRequestError(err, http.StatusForbidden)
+	case errors.Is(err, repo.ErrCommercialLimitExceeded):
+		// An exhausted owner guest allowance keeps its stable code so the
+		// recipient sees the localized reason instead of a generic refusal.
+		return mapGrowthError(err)
 	case ent.IsNotFound(err), errors.Is(err, repo.ErrCollectionUnavailable),
 		errors.Is(err, repo.ErrInvitationExpired), errors.Is(err, repo.ErrInvitationUsedUp),
 		errors.Is(err, repo.ErrInvitationRevoked), errors.Is(err, repo.ErrInvitationRecipientMismatch),

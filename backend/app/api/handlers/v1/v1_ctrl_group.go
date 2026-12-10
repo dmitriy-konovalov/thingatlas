@@ -366,6 +366,7 @@ func (ctrl *V1Controller) HandleGroupInvitationsDelete() errchain.HandlerFunc {
 //	@Produce	json
 //	@Param		id	path		string	true	"Invitation Token"
 //	@Success	200	{object}	GroupAcceptInvitationResponse
+//	@Failure	403	{object}	map[string]string	"invitation is not available or the owner guest limit is reached"
 //	@Router		/v1/groups/invitations/{id} [Post]
 //	@Security	Bearer
 func (ctrl *V1Controller) HandleGroupInvitationsAccept() errchain.HandlerFunc {
@@ -532,7 +533,7 @@ func (ctrl *V1Controller) HandleGroupInvitationConfirmPreparation() errchain.Han
 //	@Success		200	{object}	GroupAcceptInvitationResponse
 //	@Failure		400	{object}	map[string]string	"invalid invitation ID"
 //	@Failure		401	{object}	map[string]string	"hosted session is no longer authorized"
-//	@Failure		403	{object}	map[string]string	"invitation is not available"
+//	@Failure		403	{object}	map[string]string	"invitation is not available or the owner guest limit is reached"
 //	@Router			/v1/groups/invitations/{id}/accept [Post]
 //	@Security		Bearer
 func (ctrl *V1Controller) HandleGroupInvitationAcceptBound() errchain.HandlerFunc {

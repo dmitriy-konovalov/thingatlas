@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
 	"time"
 
@@ -13,6 +14,111 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
 )
+
+// TestConcurrentGuestAcceptanceIsRefusedWithoutClosingTheCollection covers the
+// production acceptance order (pre-check, durable journal, local apply) with a
+// journal configured. Two guests accept invitations to different collections of
+// one owner for one remaining place: exactly one joins, the other gets the
+// stable refusal, and neither collection is left closed by a journaled use that
+// cannot apply.
+func TestConcurrentGuestAcceptanceIsRefusedWithoutClosingTheCollection(t *testing.T) {
+	db := revocationTestJournal(t)
+	f := newCloudIsolationFixture(t).revocationServer(db, 1)
+
+	// The fixture's shared identity is already a guest of "second", so one
+	// place remains under a limit of two.
+	third := createHostedCollectionHTTP(t, f.router, f.otherOwner, "Third household", http.StatusCreated)
+	owner := collectionOwner(t, f.app, f.second)
+	require.NotNil(t, owner.OidcSubject)
+	guests := int64(2)
+	grantCommercialRightWithGuests(t, f.app, *owner.OidcSubject, 2, 100, &guests, true)
+
+	type guestArrival struct {
+		token      string
+		invitation string
+		collection uuid.UUID
+		guestID    uuid.UUID
+	}
+	invite := func(collection uuid.UUID, subject string) string {
+		body := fmt.Sprintf(`{"expiresAt":%q,"recipientIssuer":%q,"recipientSubject":%q}`,
+			time.Now().Add(time.Hour).UTC().Format(time.RFC3339), testCloudIssuer, subject)
+		created := f.request("POST", "/api/v1/groups/invitations", f.otherOwner, collection, body, http.StatusCreated)
+		var invitation struct{ Token string }
+		require.NoError(t, json.Unmarshal(created.Body.Bytes(), &invitation))
+		require.NotEmpty(t, invitation.Token)
+		return invitation.Token
+	}
+	arrivals := make([]guestArrival, 0, 2)
+	for _, collection := range []uuid.UUID{f.second, third} {
+		guest, subject := newHostedProfile(t, f.app)
+		arrivals = append(arrivals, guestArrival{
+			token:      loginHosted(t, f.app, guest),
+			invitation: invite(collection, subject),
+			collection: collection,
+			guestID:    guest.ID,
+		})
+	}
+
+	statuses := make([]int, len(arrivals))
+	bodies := make([]string, len(arrivals))
+	var wg sync.WaitGroup
+	for i, arrival := range arrivals {
+		wg.Add(1)
+		go func(i int, arrival guestArrival) {
+			defer wg.Done()
+			r := httptest.NewRequest(http.MethodPost,
+				"https://pilot.example.test/api/v1/groups/invitations/"+arrival.invitation, nil)
+			r.Header.Set("Authorization", "Bearer "+arrival.token)
+			w := httptest.NewRecorder()
+			f.router.ServeHTTP(w, r)
+			statuses[i], bodies[i] = w.Code, w.Body.String()
+		}(i, arrival)
+	}
+	wg.Wait()
+
+	winners := make([]int, 0, 1)
+	losers := make([]int, 0, 1)
+	for i, status := range statuses {
+		switch status {
+		case http.StatusOK:
+			winners = append(winners, i)
+		case http.StatusForbidden:
+			var body struct{ Code string }
+			require.NoError(t, json.Unmarshal([]byte(bodies[i]), &body))
+			require.Equal(t, "guestLimitReached", body.Code, bodies[i])
+			losers = append(losers, i)
+		default:
+			t.Fatalf("acceptance %d returned %d: %s", i, status, bodies[i])
+		}
+	}
+	require.Len(t, winners, 1, "only the free guest place may commit")
+	require.Len(t, losers, 1, "the other acceptance is a clean allowance refusal")
+
+	// Neither collection may be closed by an unapplicable journaled use. The
+	// owner keeps ordinary access to both.
+	f.request("GET", "/api/v1/entities", f.otherOwner, f.second, "", http.StatusOK)
+	f.request("GET", "/api/v1/entities", f.otherOwner, third, "", http.StatusOK)
+
+	// The refusal left the link usable. Revoking the winner's membership frees
+	// the place and the refused guest completes the same acceptance.
+	winner, loser := arrivals[winners[0]], arrivals[losers[0]]
+	revoke := httptest.NewRequest(http.MethodDelete,
+		"https://pilot.example.test/api/v1/groups/members/"+winner.guestID.String(), nil)
+	revoke.Header.Set("Authorization", "Bearer "+f.otherOwner)
+	revoke.Header.Set("X-Tenant", winner.collection.String())
+	revoke.Header.Set("Idempotency-Key", uuid.NewString())
+	revoked := httptest.NewRecorder()
+	f.router.ServeHTTP(revoked, revoke)
+	require.Equal(t, http.StatusNoContent, revoked.Code, revoked.Body.String())
+
+	retry := httptest.NewRequest(http.MethodPost,
+		"https://pilot.example.test/api/v1/groups/invitations/"+loser.invitation, nil)
+	retry.Header.Set("Authorization", "Bearer "+loser.token)
+	accepted := httptest.NewRecorder()
+	f.router.ServeHTTP(accepted, retry)
+	require.Equal(t, http.StatusOK, accepted.Code, accepted.Body.String())
+	f.request("GET", "/api/v1/entities", loser.token, loser.collection, "", http.StatusOK)
+}
 
 func closureFromCollections(t *testing.T, response *httptest.ResponseRecorder) *repo.GroupClosure {
 	t.Helper()

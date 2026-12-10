@@ -25,6 +25,7 @@ const (
 	growthCodeItemLimitReached       = "itemLimitReached"
 	growthCodeAttachmentLimitReached = "attachmentLimitReached"
 	growthCodeCollectionSlotReached  = "collectionSlotLimitReached"
+	growthCodeGuestLimitReached      = "guestLimitReached"
 	growthCodeCollectionUnavailable  = "collectionUnavailable"
 )
 
@@ -48,6 +49,8 @@ func mapGrowthError(err error) error {
 			return validate.NewRequestErrorCode(err, http.StatusForbidden, growthCodeItemLimitReached)
 		case repo.CommercialLimitAttachments:
 			return validate.NewRequestErrorCode(err, http.StatusForbidden, growthCodeAttachmentLimitReached)
+		case repo.CommercialLimitGuests:
+			return validate.NewRequestErrorCode(err, http.StatusForbidden, growthCodeGuestLimitReached)
 		default:
 			return validate.NewRequestError(err, http.StatusForbidden)
 		}

@@ -37,6 +37,10 @@ func TestCloudCommercialSnapshotDelivery(t *testing.T) {
 
 	now := time.Now().UTC().Truncate(time.Second)
 	valid := snapshotBody(testCloudInstanceID, subject, 1, 1, now.Add(-time.Minute), now.Add(30*time.Minute))
+	// The optional guest allowance is part of the accepted v1 delivery and must
+	// not be mistaken for an unknown mandatory limit.
+	valid = strings.Replace(valid, `"attachmentBytes": 3221225472`,
+		`"attachmentBytes": 3221225472, "guests": 12`, 1)
 
 	plain := httptest.NewRequest(http.MethodPut, "http://pilot.example.test/api/service/v1/commercial-snapshots", strings.NewReader(valid))
 	plain.Header.Set("Authorization", "Bearer "+testCloudCommercialToken)

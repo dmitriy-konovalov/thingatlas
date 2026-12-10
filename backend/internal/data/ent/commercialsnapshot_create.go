@@ -139,6 +139,20 @@ func (_c *CommercialSnapshotCreate) SetAttachmentBytesLimit(v int64) *Commercial
 	return _c
 }
 
+// SetGuestsLimit sets the "guests_limit" field.
+func (_c *CommercialSnapshotCreate) SetGuestsLimit(v int64) *CommercialSnapshotCreate {
+	_c.mutation.SetGuestsLimit(v)
+	return _c
+}
+
+// SetNillableGuestsLimit sets the "guests_limit" field if the given value is not nil.
+func (_c *CommercialSnapshotCreate) SetNillableGuestsLimit(v *int64) *CommercialSnapshotCreate {
+	if v != nil {
+		_c.SetGuestsLimit(*v)
+	}
+	return _c
+}
+
 // SetID sets the "id" field.
 func (_c *CommercialSnapshotCreate) SetID(v uuid.UUID) *CommercialSnapshotCreate {
 	_c.mutation.SetID(v)
@@ -307,6 +321,11 @@ func (_c *CommercialSnapshotCreate) check() error {
 			return &ValidationError{Name: "attachment_bytes_limit", err: fmt.Errorf(`ent: validator failed for field "CommercialSnapshot.attachment_bytes_limit": %w`, err)}
 		}
 	}
+	if v, ok := _c.mutation.GuestsLimit(); ok {
+		if err := commercialsnapshot.GuestsLimitValidator(v); err != nil {
+			return &ValidationError{Name: "guests_limit", err: fmt.Errorf(`ent: validator failed for field "CommercialSnapshot.guests_limit": %w`, err)}
+		}
+	}
 	return nil
 }
 
@@ -409,6 +428,10 @@ func (_c *CommercialSnapshotCreate) createSpec() (*CommercialSnapshot, *sqlgraph
 	if value, ok := _c.mutation.AttachmentBytesLimit(); ok {
 		_spec.SetField(commercialsnapshot.FieldAttachmentBytesLimit, field.TypeInt64, value)
 		_node.AttachmentBytesLimit = value
+	}
+	if value, ok := _c.mutation.GuestsLimit(); ok {
+		_spec.SetField(commercialsnapshot.FieldGuestsLimit, field.TypeInt64, value)
+		_node.GuestsLimit = &value
 	}
 	return _node, _spec
 }

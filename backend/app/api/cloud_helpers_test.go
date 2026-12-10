@@ -93,14 +93,30 @@ func grantCommercialRightAt(t *testing.T, a *app, subject string, revision, slot
 // for tests that exercise the owner-wide item and attachment allowances.
 func grantCommercialRightWithLimits(t *testing.T, a *app, subject string, revision, slots, items, attachmentBytes int64, active bool) {
 	t.Helper()
-	grantCommercialRightWithLimitsAt(t, a, subject, revision, slots, items, attachmentBytes, active, time.Now())
+	recordCommercialRight(t, a, subject, revision, slots, items, attachmentBytes, nil, active, time.Now())
+}
+
+// grantCommercialRightWithGuests records a snapshot with the optional distinct
+// guest allowance for acceptance tests.
+func grantCommercialRightWithGuests(t *testing.T, a *app, subject string, revision, slots int64, guests *int64, active bool) {
+	t.Helper()
+	recordCommercialRight(t, a, subject, revision, slots, 1000, 1<<30, guests, active, time.Now())
 }
 
 func grantCommercialRightWithLimitsAt(t *testing.T, a *app, subject string, revision, slots, items, attachmentBytes int64, active bool, now time.Time) {
 	t.Helper()
+	recordCommercialRight(t, a, subject, revision, slots, items, attachmentBytes, nil, active, now)
+}
+
+func recordCommercialRight(t *testing.T, a *app, subject string, revision, slots, items, attachmentBytes int64, guests *int64, active bool, now time.Time) {
+	t.Helper()
 	status := repo.CommercialEnabled
 	if !active {
 		status = repo.CommercialDisabled
+	}
+	guestMarker := "none"
+	if guests != nil {
+		guestMarker = fmt.Sprintf("%d", *guests)
 	}
 	_, _, err := a.repos.Commercial.RecordCommercialSnapshot(context.Background(), repo.CommercialSnapshot{
 		InstanceID:           testCloudInstanceID,
@@ -116,7 +132,8 @@ func grantCommercialRightWithLimitsAt(t *testing.T, a *app, subject string, revi
 		CollectionSlots:      slots,
 		ItemsLimit:           items,
 		AttachmentBytesLimit: attachmentBytes,
-		CanonicalContent:     fmt.Sprintf("%s|%d|%d|%d|%d|%t", subject, revision, slots, items, attachmentBytes, active),
+		GuestsLimit:          guests,
+		CanonicalContent:     fmt.Sprintf("%s|%d|%d|%d|%d|%t|%s", subject, revision, slots, items, attachmentBytes, active, guestMarker),
 	})
 	require.NoError(t, err)
 }

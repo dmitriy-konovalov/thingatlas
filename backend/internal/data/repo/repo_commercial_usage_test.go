@@ -23,7 +23,10 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entity"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entitytype"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/group"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/user"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/usergroup"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/config"
+	"github.com/sysadminsmedia/homebox/backend/pkgs/hasher"
 )
 
 // hostedUsageOwner creates a hosted profile with one recorded snapshot and
@@ -31,16 +34,28 @@ import (
 // between cases.
 func hostedUsageOwner(t *testing.T, items, attachmentBytes, slots int64) UserOut {
 	t.Helper()
+	return hostedUsageOwnerWithGuests(t, items, attachmentBytes, slots, nil)
+}
+
+// hostedUsageOwnerWithGuests records a snapshot with an explicit optional guest
+// allowance. A nil allowance means the snapshot does not limit guests.
+func hostedUsageOwnerWithGuests(t *testing.T, items, attachmentBytes, slots int64, guests *int64) UserOut {
+	t.Helper()
 	owner, err := tRepos.Users.CreateHostedProfile(
 		context.Background(), "Usage Owner", uuid.NewString()+"@example.test",
 		testCloudIssuerForRepo, uuid.NewString(),
 	)
 	require.NoError(t, err)
-	recordUsageSnapshot(t, tRepos, owner, 1, items, attachmentBytes, slots)
+	recordUsageSnapshotWithGuests(t, tRepos, owner, 1, items, attachmentBytes, slots, guests)
 	return owner
 }
 
 func recordUsageSnapshot(t *testing.T, repos *AllRepos, owner UserOut, revision, items, attachmentBytes, slots int64) {
+	t.Helper()
+	recordUsageSnapshotWithGuests(t, repos, owner, revision, items, attachmentBytes, slots, nil)
+}
+
+func recordUsageSnapshotWithGuests(t *testing.T, repos *AllRepos, owner UserOut, revision, items, attachmentBytes, slots int64, guests *int64) {
 	t.Helper()
 	require.NotNil(t, owner.OidcSubject)
 	now := time.Now().UTC().Truncate(time.Second)
@@ -58,6 +73,7 @@ func recordUsageSnapshot(t *testing.T, repos *AllRepos, owner UserOut, revision,
 		CollectionSlots:      slots,
 		ItemsLimit:           items,
 		AttachmentBytesLimit: attachmentBytes,
+		GuestsLimit:          guests,
 		CanonicalContent:     uuid.NewString(),
 	})
 	require.NoError(t, err)
@@ -360,6 +376,319 @@ func addUsageSnapshot(t *testing.T, repos *AllRepos, owner UserOut, revision, it
 	})
 	require.NoError(t, err)
 }
+
+// guestInvitation creates one hosted member invitation addressed to an exact
+// identity key and returns its hashed token for acceptance.
+func guestInvitation(t *testing.T, repos *AllRepos, groupID uuid.UUID, subject string) []byte {
+	t.Helper()
+	_, token := guestInvitationRecord(t, repos, groupID, subject)
+	return token
+}
+
+func guestInvitationRecord(t *testing.T, repos *AllRepos, groupID uuid.UUID, subject string) (uuid.UUID, []byte) {
+	t.Helper()
+	raw := hasher.GenerateToken()
+	created, err := repos.Groups.InvitationCreate(context.Background(), groupID, GroupInvitationCreate{
+		Token:            raw.Hash,
+		ExpiresAt:        time.Now().Add(time.Hour),
+		Uses:             1,
+		RecipientIssuer:  testCloudIssuerForRepo,
+		RecipientSubject: subject,
+		Role:             "user",
+	})
+	require.NoError(t, err)
+	return created.ID, raw.Hash
+}
+
+func newHostedGuest(t *testing.T, repos *AllRepos, name string) UserOut {
+	t.Helper()
+	guest, err := repos.Users.CreateHostedProfile(
+		context.Background(), name, uuid.NewString()+"@example.test",
+		testCloudIssuerForRepo, uuid.NewString(),
+	)
+	require.NoError(t, err)
+	return guest
+}
+
+func acceptGuestInvitation(t *testing.T, repos *AllRepos, token []byte, guest UserOut, hosted bool) (Group, error) {
+	t.Helper()
+	require.NotNil(t, guest.OidcSubject)
+	return repos.Groups.InvitationAccept(
+		context.Background(), token, guest.ID, testCloudIssuerForRepo, *guest.OidcSubject,
+		guest.Email, false, hosted,
+	)
+}
+
+func TestCommercialGuestLimitCountsDistinctGuestsOnce(t *testing.T) {
+	limit := int64(2)
+	owner := hostedUsageOwnerWithGuests(t, 100, 1<<30, 3, &limit)
+	first := hostedUsageGroup(t, owner, "First")
+	second := hostedUsageGroup(t, owner, "Second")
+	alice := newHostedGuest(t, tRepos, "Alice")
+	bob := newHostedGuest(t, tRepos, "Bob")
+	carol := newHostedGuest(t, tRepos, "Carol")
+	require.NotNil(t, alice.OidcSubject)
+	require.NotNil(t, bob.OidcSubject)
+	require.NotNil(t, carol.OidcSubject)
+
+	// Pending invitations and the owner's own membership do not consume the
+	// allowance: all four links can be issued while nobody has joined.
+	aliceFirst := guestInvitation(t, tRepos, first.ID, *alice.OidcSubject)
+	aliceSecond := guestInvitation(t, tRepos, second.ID, *alice.OidcSubject)
+	bobFirst := guestInvitation(t, tRepos, first.ID, *bob.OidcSubject)
+	carolFirst := guestInvitation(t, tRepos, first.ID, *carol.OidcSubject)
+
+	_, err := acceptGuestInvitation(t, tRepos, aliceFirst, alice, true)
+	require.NoError(t, err)
+	// The same person joining a second collection of the owner is unchanged
+	// usage, so the limit still has its second place.
+	_, err = acceptGuestInvitation(t, tRepos, aliceSecond, alice, true)
+	require.NoError(t, err)
+	_, err = acceptGuestInvitation(t, tRepos, bobFirst, bob, true)
+	require.NoError(t, err)
+
+	_, err = acceptGuestInvitation(t, tRepos, carolFirst, carol, true)
+	require.ErrorIs(t, err, ErrCommercialLimitExceeded)
+	var limitErr *CommercialLimitError
+	require.ErrorAs(t, err, &limitErr)
+	require.Equal(t, CommercialLimitGuests, limitErr.Resource)
+	require.False(t, isGuestOf(t, first.ID, carol.ID), "a refused guest must not join")
+
+	// The refusal did not consume the link or a place. Only the last of
+	// another guest's memberships frees the place for the same link.
+	require.NoError(t, revokeGuest(t, first, alice))
+	_, err = acceptGuestInvitation(t, tRepos, carolFirst, carol, true)
+	require.ErrorIs(t, err, ErrCommercialLimitExceeded, "a guest still in another collection keeps the place")
+	require.NoError(t, revokeGuest(t, second, alice))
+	_, err = acceptGuestInvitation(t, tRepos, carolFirst, carol, true)
+	require.NoError(t, err, "the refused invitation must stay usable")
+	require.True(t, isGuestOf(t, first.ID, carol.ID))
+}
+
+func TestCommercialGuestLimitAbsentAllowsEveryGuest(t *testing.T) {
+	owner := hostedUsageOwner(t, 100, 1<<30, 3)
+	collection := hostedUsageGroup(t, owner, "Open household")
+
+	for i := 0; i < 3; i++ {
+		guest := newHostedGuest(t, tRepos, fmt.Sprintf("Open guest %d", i))
+		require.NotNil(t, guest.OidcSubject)
+		token := guestInvitation(t, tRepos, collection.ID, *guest.OidcSubject)
+		_, err := acceptGuestInvitation(t, tRepos, token, guest, true)
+		require.NoError(t, err, "a snapshot without guests must not limit membership")
+	}
+}
+
+func TestCommercialGuestLimitZeroRetainsMembershipsAndBlocksNewGuests(t *testing.T) {
+	owner := hostedUsageOwnerWithGuests(t, 100, 1<<30, 3, ptrInt64(1))
+	first := hostedUsageGroup(t, owner, "First")
+	second := hostedUsageGroup(t, owner, "Second")
+	alice := newHostedGuest(t, tRepos, "Alice")
+	bob := newHostedGuest(t, tRepos, "Bob")
+	require.NotNil(t, alice.OidcSubject)
+	require.NotNil(t, bob.OidcSubject)
+	aliceFirst := guestInvitation(t, tRepos, first.ID, *alice.OidcSubject)
+	_, err := acceptGuestInvitation(t, tRepos, aliceFirst, alice, true)
+	require.NoError(t, err)
+
+	recordUsageSnapshotWithGuests(t, tRepos, owner, 2, 100, 1<<30, 3, ptrInt64(0))
+
+	// Lowering to zero keeps the existing membership and still lets the same
+	// person join another collection of this owner.
+	require.True(t, isGuestOf(t, first.ID, alice.ID))
+	aliceSecond := guestInvitation(t, tRepos, second.ID, *alice.OidcSubject)
+	_, err = acceptGuestInvitation(t, tRepos, aliceSecond, alice, true)
+	require.NoError(t, err)
+
+	bobFirst := guestInvitation(t, tRepos, first.ID, *bob.OidcSubject)
+	_, err = acceptGuestInvitation(t, tRepos, bobFirst, bob, true)
+	require.ErrorIs(t, err, ErrCommercialLimitExceeded)
+	require.False(t, isGuestOf(t, first.ID, bob.ID))
+}
+
+func TestCommercialGuestLimitIsScopedToOneOwner(t *testing.T) {
+	limit := int64(1)
+	full := hostedUsageOwnerWithGuests(t, 100, 1<<30, 2, &limit)
+	other := hostedUsageOwnerWithGuests(t, 100, 1<<30, 2, &limit)
+	fullCollection := hostedUsageGroup(t, full, "Full")
+	otherCollection := hostedUsageGroup(t, other, "Other")
+	alice := newHostedGuest(t, tRepos, "Alice")
+	bob := newHostedGuest(t, tRepos, "Bob")
+	require.NotNil(t, alice.OidcSubject)
+	require.NotNil(t, bob.OidcSubject)
+
+	_, err := acceptGuestInvitation(t, tRepos, guestInvitation(t, tRepos, fullCollection.ID, *alice.OidcSubject), alice, true)
+	require.NoError(t, err)
+	_, err = acceptGuestInvitation(t, tRepos, guestInvitation(t, tRepos, otherCollection.ID, *bob.OidcSubject), bob, true)
+	require.NoError(t, err, "another owner keeps an independent guest allowance")
+	_, err = acceptGuestInvitation(t, tRepos, guestInvitation(t, tRepos, fullCollection.ID, *bob.OidcSubject), bob, true)
+	require.ErrorIs(t, err, ErrCommercialLimitExceeded)
+}
+
+func TestCommercialGuestLimitConcurrentAcceptanceDoesNotExceed(t *testing.T) {
+	const limit = 1
+	repos, client := immediateSQLiteRepos(t)
+	owner, err := repos.Users.CreateHostedProfile(
+		context.Background(), "Concurrent Owner", uuid.NewString()+"@example.test",
+		testCloudIssuerForRepo, uuid.NewString(),
+	)
+	require.NoError(t, err)
+	guestLimit := int64(limit)
+	recordUsageSnapshotWithGuests(t, repos, owner, 1, 100, 1<<30, 2, &guestLimit)
+
+	first, err := repos.Groups.CreateHostedCollection(context.Background(), owner.ID, "First")
+	require.NoError(t, err)
+	second, err := repos.Groups.CreateHostedCollection(context.Background(), owner.ID, "Second")
+	require.NoError(t, err)
+	groups := []Group{first, second}
+
+	type guestArrival struct {
+		guest UserOut
+		token []byte
+	}
+	arrivals := make([]guestArrival, len(groups))
+	for i, group := range groups {
+		guest := newHostedGuest(t, repos, fmt.Sprintf("Concurrent guest %d", i))
+		require.NotNil(t, guest.OidcSubject)
+		arrivals[i] = guestArrival{
+			guest: guest,
+			token: guestInvitation(t, repos, group.ID, *guest.OidcSubject),
+		}
+	}
+
+	var (
+		wg        sync.WaitGroup
+		succeeded atomic.Int64
+		exhausted atomic.Int64
+		other     atomic.Value
+	)
+	for i, arrival := range arrivals {
+		wg.Add(1)
+		go func(i int, arrival guestArrival) {
+			defer wg.Done()
+			_, err := acceptGuestInvitation(t, repos, arrival.token, arrival.guest, true)
+			switch {
+			case err == nil:
+				succeeded.Add(1)
+			case errors.Is(err, ErrCommercialLimitExceeded):
+				exhausted.Add(1)
+			default:
+				other.Store(fmt.Errorf("arrival %d: %w", i, err))
+			}
+		}(i, arrival)
+	}
+	wg.Wait()
+	require.Nil(t, other.Load(), "concurrent acceptances must either commit or hit the limit")
+	require.Equal(t, int64(limit), succeeded.Load(), "only the free guest place may commit")
+	require.Equal(t, int64(len(arrivals)-limit), exhausted.Load())
+
+	count, err := client.UserGroup.Query().
+		Where(
+			usergroup.RoleEQ(usergroup.RoleUser),
+			usergroup.HasGroupWith(group.IDIn(first.ID, second.ID)),
+		).
+		Count(context.Background())
+	require.NoError(t, err)
+	require.Equal(t, limit, count, "the owner must never exceed the guest limit")
+}
+
+// TestCommercialGuestReplayRestoresCommittedAcceptance treats a journaled use
+// as a committed acceptance: a repair restores the membership even when the
+// owner's current allowance no longer has a free place, just as lowering a
+// limit keeps existing memberships. It must not close the collection.
+func TestCommercialGuestReplayRestoresCommittedAcceptance(t *testing.T) {
+	ctx := context.Background()
+	limit := int64(1)
+	owner := hostedUsageOwnerWithGuests(t, 100, 1<<30, 2, &limit)
+	collection := hostedUsageGroup(t, owner, "Replay")
+	alice := newHostedGuest(t, tRepos, "Alice")
+	bob := newHostedGuest(t, tRepos, "Bob")
+	require.NotNil(t, alice.OidcSubject)
+	require.NotNil(t, bob.OidcSubject)
+	_, err := acceptGuestInvitation(t, tRepos, guestInvitation(t, tRepos, collection.ID, *alice.OidcSubject), alice, true)
+	require.NoError(t, err)
+	invitationID, _ := guestInvitationRecord(t, tRepos, collection.ID, *bob.OidcSubject)
+	use := InvitationUse{
+		InvitationID: invitationID,
+		GroupID:      collection.ID,
+		UserID:       bob.ID,
+		MembershipID: uuid.New(),
+		Role:         "user",
+		Now:          time.Now(),
+	}
+
+	require.NoError(t, tRepos.Groups.InvitationApplyUse(ctx, use))
+	require.True(t, isGuestOf(t, collection.ID, bob.ID))
+	require.True(t, isGuestOf(t, collection.ID, alice.ID), "the existing membership is retained")
+}
+
+// TestCommercialGuestLimitAppliesToHostedRegistration covers the legacy
+// registration acceptance path: a refused registration creates no profile and
+// leaves the link and the place usable.
+func TestCommercialGuestLimitAppliesToHostedRegistration(t *testing.T) {
+	ctx := context.Background()
+	limit := int64(1)
+	owner := hostedUsageOwnerWithGuests(t, 100, 1<<30, 2, &limit)
+	collection := hostedUsageGroup(t, owner, "Registration")
+	alice := newHostedGuest(t, tRepos, "Alice")
+	require.NotNil(t, alice.OidcSubject)
+	_, err := acceptGuestInvitation(t, tRepos, guestInvitation(t, tRepos, collection.ID, *alice.OidcSubject), alice, true)
+	require.NoError(t, err)
+
+	raw := hasher.GenerateToken()
+	_, err = tRepos.Groups.InvitationCreate(ctx, collection.ID, GroupInvitationCreate{
+		Token: raw.Hash, ExpiresAt: time.Now().Add(time.Hour), Uses: 1,
+	})
+	require.NoError(t, err)
+	registration := UserCreate{Name: "Registered guest", Email: uuid.NewString() + "@example.test"}
+	password := "not-a-real-hash"
+	registration.Password = &password
+
+	require.ErrorIs(t, tRepos.Groups.RegisterHostedMember(ctx, raw.Hash, registration), ErrCommercialLimitExceeded)
+	created, err := tClient.User.Query().Where(user.EmailEqualFold(registration.Email)).Exist(ctx)
+	require.NoError(t, err)
+	require.False(t, created, "a refused registration must not create a profile")
+
+	// The refusal consumes neither the link nor a place.
+	require.NoError(t, revokeGuest(t, collection, alice))
+	require.NoError(t, tRepos.Groups.RegisterHostedMember(ctx, raw.Hash, registration))
+	registered, err := tClient.User.Query().Where(user.EmailEqualFold(registration.Email)).Only(ctx)
+	require.NoError(t, err)
+	require.True(t, isGuestOf(t, collection.ID, registered.ID))
+}
+
+func TestCommercialGuestLimitLeavesSelfHostedInvitationsAutonomous(t *testing.T) {
+	collection, err := tRepos.Groups.GroupCreate(context.Background(), "self-host-guests", tUser.ID)
+	require.NoError(t, err)
+	guest := newHostedGuest(t, tRepos, "Self-host guest")
+	require.NotNil(t, guest.OidcSubject)
+	token := guestInvitation(t, tRepos, collection.ID, *guest.OidcSubject)
+
+	_, err = acceptGuestInvitation(t, tRepos, token, guest, false)
+	require.NoError(t, err, "self-hosted collections never consult a commercial guest limit")
+	require.True(t, isGuestOf(t, collection.ID, guest.ID))
+}
+
+func isGuestOf(t *testing.T, groupID, userID uuid.UUID) bool {
+	t.Helper()
+	exists, err := tClient.UserGroup.Query().
+		Where(
+			usergroup.GroupID(groupID),
+			usergroup.UserID(userID),
+			usergroup.RoleEQ(usergroup.RoleUser),
+		).
+		Exist(context.Background())
+	require.NoError(t, err)
+	return exists
+}
+
+func revokeGuest(t *testing.T, group Group, guest UserOut) error {
+	t.Helper()
+	membershipID, err := tRepos.Groups.RevocableMembership(context.Background(), group.ID, guest.ID)
+	require.NoError(t, err)
+	return tRepos.Groups.ApplyMembershipRevocation(context.Background(), group.ID, guest.ID, membershipID)
+}
+
+func ptrInt64(value int64) *int64 { return &value }
 
 func TestCommercialItemLimitConcurrentGrowthDoesNotExceed(t *testing.T) {
 	const limit = 5

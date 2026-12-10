@@ -19,7 +19,8 @@
         "collectionSlots": 3,
         "limits": {
           "items": 5000,
-          "attachmentBytes": 3221225472
+          "attachmentBytes": 3221225472,
+          "guests": 25
         }
       },
       "personalCapabilities": {

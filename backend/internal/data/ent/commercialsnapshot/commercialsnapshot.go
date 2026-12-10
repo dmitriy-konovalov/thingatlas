@@ -48,6 +48,8 @@ const (
 	FieldItemsLimit = "items_limit"
 	// FieldAttachmentBytesLimit holds the string denoting the attachment_bytes_limit field in the database.
 	FieldAttachmentBytesLimit = "attachment_bytes_limit"
+	// FieldGuestsLimit holds the string denoting the guests_limit field in the database.
+	FieldGuestsLimit = "guests_limit"
 	// Table holds the table name of the commercialsnapshot in the database.
 	Table = "commercial_snapshots"
 )
@@ -72,6 +74,7 @@ var Columns = []string{
 	FieldCollectionSlots,
 	FieldItemsLimit,
 	FieldAttachmentBytesLimit,
+	FieldGuestsLimit,
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).
@@ -113,6 +116,8 @@ var (
 	ItemsLimitValidator func(int64) error
 	// AttachmentBytesLimitValidator is a validator for the "attachment_bytes_limit" field. It is called by the builders before save.
 	AttachmentBytesLimitValidator func(int64) error
+	// GuestsLimitValidator is a validator for the "guests_limit" field. It is called by the builders before save.
+	GuestsLimitValidator func(int64) error
 	// DefaultID holds the default value on creation for the "id" field.
 	DefaultID func() uuid.UUID
 )
@@ -203,4 +208,9 @@ func ByItemsLimit(opts ...sql.OrderTermOption) OrderOption {
 // ByAttachmentBytesLimit orders the results by the attachment_bytes_limit field.
 func ByAttachmentBytesLimit(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldAttachmentBytesLimit, opts...).ToFunc()
+}
+
+// ByGuestsLimit orders the results by the guests_limit field.
+func ByGuestsLimit(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldGuestsLimit, opts...).ToFunc()
 }

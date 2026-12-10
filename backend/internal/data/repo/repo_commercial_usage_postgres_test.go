@@ -124,4 +124,53 @@ func TestPostgresCommercialUsageConcurrency(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, uploadOK.Load()*uploadSize, stored.AttachmentBytes)
 	assert.LessOrEqual(t, stored.AttachmentBytes, int64(attachmentLimit))
+
+	// The distinct guest allowance also serializes on the owner row. Two
+	// invitations to different collections of the same owner race for one
+	// place, and only one acceptance may commit.
+	guestLimit := int64(1)
+	recordUsageSnapshotWithGuests(t, repos, owner, 2, 5, 10, 2, &guestLimit)
+	type guestArrival struct {
+		guest UserOut
+		token []byte
+	}
+	arrivals := make([]guestArrival, len(groups))
+	for i, group := range groups {
+		guest, err := repos.Users.CreateHostedProfile(
+			ctx, fmt.Sprintf("Postgres guest %d", i), uuid.NewString()+"@example.test",
+			testCloudIssuerForRepo, uuid.NewString(),
+		)
+		require.NoError(t, err)
+		require.NotNil(t, guest.OidcSubject)
+		arrivals[i] = guestArrival{
+			guest: guest,
+			token: guestInvitation(t, repos, group.ID, *guest.OidcSubject),
+		}
+	}
+
+	var (
+		guestWG        sync.WaitGroup
+		guestOK        atomic.Int64
+		guestExhausted atomic.Int64
+		guestOther     atomic.Value
+	)
+	for i, arrival := range arrivals {
+		guestWG.Add(1)
+		go func(i int, arrival guestArrival) {
+			defer guestWG.Done()
+			_, err := acceptGuestInvitation(t, repos, arrival.token, arrival.guest, true)
+			switch {
+			case err == nil:
+				guestOK.Add(1)
+			case errors.Is(err, ErrCommercialLimitExceeded):
+				guestExhausted.Add(1)
+			default:
+				guestOther.Store(fmt.Errorf("guest arrival %d: %w", i, err))
+			}
+		}(i, arrival)
+	}
+	guestWG.Wait()
+	require.Nil(t, guestOther.Load(), "concurrent guest acceptances must not fail transiently")
+	assert.Equal(t, guestLimit, guestOK.Load(), "only the free guest place may commit")
+	assert.Equal(t, int64(len(arrivals))-guestLimit, guestExhausted.Load())
 }

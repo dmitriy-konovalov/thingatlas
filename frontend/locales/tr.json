@@ -728,6 +728,7 @@
                 "itemLimitReached": "Ortak öğe sınırına ulaşıldı. Artık ihtiyacınız olmayan öğeleri silin veya koleksiyon sahibinden yer açmasını isteyin.",
                 "attachmentLimitReached": "Ortak ek sınırına ulaşıldı. Artık ihtiyacınız olmayan ekleri silin veya koleksiyon sahibinden yer açmasını isteyin.",
                 "collectionSlotLimitReached": "Koleksiyon sınırına ulaşıldı. Yeni bir koleksiyon oluşturmadan önce mevcut bir koleksiyonu silin.",
+                "guestLimitReached": "Misafir sınırına ulaşıldı. Koleksiyon sahibinden yer açmasını isteyin ve tekrar deneyin.",
                 "collectionUnavailable": "Normal kullanım şu anda kullanılamıyor. Sayfayı yenileyin veya koleksiyon sahibinden ticari durumu kontrol etmesini isteyin."
             }
         }

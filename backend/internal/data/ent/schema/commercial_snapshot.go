@@ -53,6 +53,13 @@ func (CommercialSnapshot) Fields() []ent.Field {
 			NonNegative(),
 		field.Int64("attachment_bytes_limit").
 			NonNegative(),
+		// guests_limit is optional: NULL means the snapshot does not limit the
+		// owner's distinct guest membership. Zero is a real limit, so absence
+		// cannot be encoded as a sentinel number.
+		field.Int64("guests_limit").
+			NonNegative().
+			Optional().
+			Nillable(),
 	}
 }
 

@@ -362,6 +362,7 @@ func parseCommercialSnapshot(body []byte, now time.Time) (repo.CommercialSnapsho
 		CollectionSlots:      owned.collectionSlots,
 		ItemsLimit:           owned.itemsLimit,
 		AttachmentBytesLimit: owned.attachmentBytesLimit,
+		GuestsLimit:          owned.guestsLimit,
 		CanonicalContent:     canonical,
 	}, nil
 }
@@ -371,6 +372,10 @@ type parsedOwnedScope struct {
 	collectionSlots      int64
 	itemsLimit           int64
 	attachmentBytesLimit int64
+	// guestsLimit is nil when the snapshot carries no guest allowance, which
+	// means the owner's guest membership is not limited by the commercial
+	// statement. Zero is a real limit.
+	guestsLimit *int64
 }
 
 func parseOwnedScope(request *commercialOwnedRequest) (parsedOwnedScope, error) {
@@ -400,11 +405,21 @@ func parseOwnedScope(request *commercialOwnedRequest) (parsedOwnedScope, error) 
 	if err != nil {
 		return parsedOwnedScope{}, err
 	}
+	// guests is optional: an older or intentionally unlimited snapshot omits
+	// it, and a required field would reject every previously valid delivery.
+	var guestsLimit *int64
+	if guests, ok := request.Limits["guests"]; ok {
+		limit, err := parseNonNegativeSafeInteger(guests)
+		if err != nil {
+			return parsedOwnedScope{}, err
+		}
+		guestsLimit = &limit
+	}
 	for name := range request.Limits {
 		if name == "" {
 			return parsedOwnedScope{}, ErrCommercialInvalidSnapshot
 		}
-		if name != "items" && name != "attachmentBytes" {
+		if name != "items" && name != "attachmentBytes" && name != "guests" {
 			unsupported = true
 		}
 	}
@@ -416,6 +431,7 @@ func parseOwnedScope(request *commercialOwnedRequest) (parsedOwnedScope, error) 
 		collectionSlots:      *request.CollectionSlots,
 		itemsLimit:           itemsLimit,
 		attachmentBytesLimit: attachmentLimit,
+		guestsLimit:          guestsLimit,
 	}, nil
 }
 

@@ -979,6 +979,7 @@
                 "itemLimitReached": "È stato raggiunto il limite condiviso di articoli. Elimina gli articoli che non ti servono più o chiedi al proprietario della collezione di liberare spazio.",
                 "attachmentLimitReached": "È stato raggiunto il limite condiviso di allegati. Elimina gli allegati che non ti servono più o chiedi al proprietario della collezione di liberare spazio.",
                 "collectionSlotLimitReached": "È stato raggiunto il limite di collezioni. Elimina una collezione esistente prima di crearne una nuova.",
+                "guestLimitReached": "È stato raggiunto il limite di ospiti. Chiedi al proprietario della collezione di liberare un posto e riprova.",
                 "collectionUnavailable": "L'uso normale non è disponibile al momento. Ricarica la pagina o chiedi al proprietario della collezione di verificare lo stato commerciale."
             }
         }

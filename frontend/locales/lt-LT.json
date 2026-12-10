@@ -724,6 +724,7 @@
                 "itemLimitReached": "Pasiektas bendras elementų limitas. Ištrinkite nebereikalingus elementus arba paprašykite kolekcijos savininko atlaisvinti vietos.",
                 "attachmentLimitReached": "Pasiektas bendras priedų limitas. Ištrinkite nebereikalingus priedus arba paprašykite kolekcijos savininko atlaisvinti vietos.",
                 "collectionSlotLimitReached": "Pasiektas kolekcijų limitas. Prieš kurdami naują kolekciją, ištrinkite esamą.",
+                "guestLimitReached": "Pasiektas svečių limitas. Paprašykite kolekcijos savininko atlaisvinti vietą ir bandykite dar kartą.",
                 "collectionUnavailable": "Įprastas naudojimas šiuo metu nepasiekiamas. Įkelkite puslapį iš naujo arba paprašykite kolekcijos savininko patikrinti komercinį statusą."
             }
         }

@@ -1043,6 +1043,7 @@
                 "itemLimitReached": "共享物品数量已达上限。请删除不再需要的物品，或请集合所有者释放空间。",
                 "attachmentLimitReached": "共享附件数量已达上限。请删除不再需要的附件，或请集合所有者释放空间。",
                 "collectionSlotLimitReached": "集合数量已达上限。请先删除一个现有集合，再创建新集合。",
+                "guestLimitReached": "已达访客上限。请联系集合所有者腾出一个名额，然后重试。",
                 "collectionUnavailable": "目前无法正常使用。请刷新页面，或请集合所有者检查商业状态。"
             }
         }

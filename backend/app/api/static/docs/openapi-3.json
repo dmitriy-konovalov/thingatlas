@@ -2008,6 +2008,19 @@
                                 }
                             }
                         }
+                    },
+                    "403": {
+                        "description": "invitation is not available or the owner guest limit is reached",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "additionalProperties": {
+                                        "type": "string"
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             },
@@ -2101,7 +2114,7 @@
                         }
                     },
                     "403": {
-                        "description": "invitation is not available",
+                        "description": "invitation is not available or the owner guest limit is reached",
                         "content": {
                             "*/*": {
                                 "schema": {
@@ -3688,7 +3701,7 @@
                         "description": "No Content"
                     },
                     "403": {
-                        "description": "Local login is not enabled",
+                        "description": "Local login is not enabled, the invitation is not available, or the owner guest limit is reached",
                         "content": {
                             "application/json": {
                                 "schema": {

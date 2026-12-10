@@ -65,6 +65,7 @@ type CommercialLimitResource string
 const (
 	CommercialLimitItems       CommercialLimitResource = "items"
 	CommercialLimitAttachments CommercialLimitResource = "attachments"
+	CommercialLimitGuests      CommercialLimitResource = "guests"
 )
 
 // CommercialLimitError reports which owner allowance a write would exhaust. It
@@ -99,7 +100,10 @@ type CommercialSnapshot struct {
 	CollectionSlots      int64
 	ItemsLimit           int64
 	AttachmentBytesLimit int64
-	CanonicalContent     string
+	// GuestsLimit is nil when the snapshot does not limit the owner's distinct
+	// guest membership. Zero is a real allowance that permits no new guest.
+	GuestsLimit      *int64
+	CanonicalContent string
 }
 
 // CommercialDelivery names the revision outcome of a delivery.
@@ -150,7 +154,7 @@ func (r *CommercialRepository) recordOnce(ctx context.Context, snapshot Commerci
 	).Only(ctx)
 	switch {
 	case ent.IsNotFound(err):
-		created, createErr := tx.CommercialSnapshot.Create().
+		create := tx.CommercialSnapshot.Create().
 			SetInstanceID(snapshot.InstanceID).
 			SetIssuer(snapshot.Issuer).
 			SetSubject(snapshot.Subject).
@@ -165,8 +169,11 @@ func (r *CommercialRepository) recordOnce(ctx context.Context, snapshot Commerci
 			SetPersonalFeatures(snapshot.PersonalFeatures).
 			SetCollectionSlots(snapshot.CollectionSlots).
 			SetItemsLimit(snapshot.ItemsLimit).
-			SetAttachmentBytesLimit(snapshot.AttachmentBytesLimit).
-			Save(ctx)
+			SetAttachmentBytesLimit(snapshot.AttachmentBytesLimit)
+		if snapshot.GuestsLimit != nil {
+			create = create.SetGuestsLimit(*snapshot.GuestsLimit)
+		}
+		created, createErr := create.Save(ctx)
 		if ent.IsConstraintError(createErr) {
 			return CommercialSnapshot{}, "", errCommercialRetry
 		}
@@ -191,7 +198,7 @@ func (r *CommercialRepository) recordOnce(ctx context.Context, snapshot Commerci
 		return CommercialSnapshot{}, "", ErrCommercialRevisionConflict
 	}
 
-	updated, err := tx.CommercialSnapshot.Update().
+	update := tx.CommercialSnapshot.Update().
 		Where(commercialsnapshot.ID(existing.ID), commercialsnapshot.RevisionLT(snapshot.Revision)).
 		SetVersion(snapshot.Version).
 		SetRevision(snapshot.Revision).
@@ -204,8 +211,15 @@ func (r *CommercialRepository) recordOnce(ctx context.Context, snapshot Commerci
 		SetPersonalFeatures(snapshot.PersonalFeatures).
 		SetCollectionSlots(snapshot.CollectionSlots).
 		SetItemsLimit(snapshot.ItemsLimit).
-		SetAttachmentBytesLimit(snapshot.AttachmentBytesLimit).
-		Save(ctx)
+		SetAttachmentBytesLimit(snapshot.AttachmentBytesLimit)
+	if snapshot.GuestsLimit != nil {
+		update = update.SetGuestsLimit(*snapshot.GuestsLimit)
+	} else {
+		// Dropping the guest allowance restores unlimited membership. Leaving
+		// the previous value would keep a limit the new snapshot no longer has.
+		update = update.ClearGuestsLimit()
+	}
+	updated, err := update.Save(ctx)
 	if err != nil {
 		return CommercialSnapshot{}, "", err
 	}
@@ -261,6 +275,7 @@ func commercialSnapshotFromEnt(s *ent.CommercialSnapshot) CommercialSnapshot {
 		CollectionSlots:      s.CollectionSlots,
 		ItemsLimit:           s.ItemsLimit,
 		AttachmentBytesLimit: s.AttachmentBytesLimit,
+		GuestsLimit:          s.GuestsLimit,
 		CanonicalContent:     s.CanonicalContent,
 	}
 }
@@ -570,6 +585,110 @@ func ensureCommercialAttachmentGrowth(ctx context.Context, tx *ent.Tx, gid uuid.
 		return &CommercialLimitError{Resource: CommercialLimitAttachments}
 	}
 	return nil
+}
+
+// ensureCommercialGuestGrowth allows one new distinct guest to join gid under
+// the owner's recorded guest allowance. A person already counted in any of the
+// owner's collections does not consume another place, so joining a second
+// collection of the same owner stays possible at the limit. The owner's own
+// ownership membership is role owner and is never counted.
+func ensureCommercialGuestGrowth(ctx context.Context, tx *ent.Tx, gid, userID uuid.UUID) error {
+	owner, err := lockedHostedOwner(ctx, tx, gid)
+	if err != nil || owner == nil {
+		return err
+	}
+	snapshot, err := freshOwnedSnapshot(ctx, tx, owner)
+	if err != nil {
+		return err
+	}
+	return ensureCommercialGuestAllowance(ctx, tx.UserGroup, owner.ID, userID, snapshot)
+}
+
+// ensureCommercialGuestPlace reserves one place for a new profile registering
+// through a hosted invitation. The profile does not exist yet, so it can only
+// be a new distinct guest.
+func ensureCommercialGuestPlace(ctx context.Context, tx *ent.Tx, gid uuid.UUID) error {
+	return ensureCommercialGuestGrowth(ctx, tx, gid, uuid.Nil)
+}
+
+// ensureGuestAllowanceForAcceptance performs the same check without a
+// transaction lock. It lets acceptance reject an exhausted allowance before
+// the durable invitation use is recorded, which keeps the link usable.
+func (r *GroupRepository) ensureGuestAllowanceForAcceptance(ctx context.Context, gid, userID uuid.UUID, now time.Time) error {
+	owner, err := ownerOfGroup(ctx, r.db.UserGroup.Query(), gid)
+	if ent.IsNotFound(err) {
+		return ErrCollectionUnavailable
+	}
+	if err != nil {
+		return err
+	}
+	snapshot, err := snapshotForIdentity(ctx, r.db.CommercialSnapshot.Query(), owner)
+	if err != nil {
+		return err
+	}
+	if !snapshotUsable(snapshot, now) {
+		return ErrCollectionUnavailable
+	}
+	return ensureCommercialGuestAllowance(ctx, r.db.UserGroup, owner.ID, userID, snapshot)
+}
+
+// ensureCommercialGuestAllowance enforces the owner's distinct guest limit. An
+// absent limit allows every guest. A user already counted across the owner's
+// collections is unchanged usage and is always allowed.
+func ensureCommercialGuestAllowance(ctx context.Context, userGroups *ent.UserGroupClient, ownerID, userID uuid.UUID, snapshot *ent.CommercialSnapshot) error {
+	if snapshot.GuestsLimit == nil {
+		return nil
+	}
+	if userID != uuid.Nil {
+		present, err := guestMembershipExists(ctx, userGroups, ownerID, userID)
+		if err != nil {
+			return err
+		}
+		if present {
+			return nil
+		}
+	}
+	used, err := commercialGuestCount(ctx, userGroups, ownerID)
+	if err != nil {
+		return err
+	}
+	if used >= *snapshot.GuestsLimit {
+		return &CommercialLimitError{Resource: CommercialLimitGuests}
+	}
+	return nil
+}
+
+// guestMembershipExists reports whether the profile already counts as a guest
+// somewhere among the owner's collections.
+func guestMembershipExists(ctx context.Context, userGroups *ent.UserGroupClient, ownerID, userID uuid.UUID) (bool, error) {
+	return userGroups.Query().
+		Where(
+			usergroup.UserID(userID),
+			usergroup.RoleEQ(usergroup.RoleUser),
+			usergroup.HasGroupWith(group.HasUserGroupsWith(ownerMembership(ownerID))),
+		).
+		Exist(ctx)
+}
+
+// commercialGuestCount counts a person once even when they belong to several of
+// the owner's collections. Revoked memberships are deleted rows and stop
+// counting; unaccepted invitations are not memberships and never count.
+func commercialGuestCount(ctx context.Context, userGroups *ent.UserGroupClient, ownerID uuid.UUID) (int64, error) {
+	rows, err := userGroups.Query().
+		Where(
+			usergroup.RoleEQ(usergroup.RoleUser),
+			usergroup.HasGroupWith(group.HasUserGroupsWith(ownerMembership(ownerID))),
+		).
+		Select(usergroup.FieldUserID).
+		All(ctx)
+	if err != nil {
+		return 0, err
+	}
+	guests := make(map[uuid.UUID]struct{}, len(rows))
+	for _, row := range rows {
+		guests[row.UserID] = struct{}{}
+	}
+	return int64(len(guests)), nil
 }
 
 func commercialBlobPresent(ctx context.Context, tx *ent.Tx, gid uuid.UUID, path string) (bool, error) {

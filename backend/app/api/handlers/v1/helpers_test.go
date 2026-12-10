@@ -243,6 +243,12 @@ func TestMapGrowthErrorCodes(t *testing.T) {
 			wantMessage: "commercial usage limit reached",
 		},
 		{
+			name:        "guest limit",
+			err:         &repo.CommercialLimitError{Resource: repo.CommercialLimitGuests},
+			wantCode:    "guestLimitReached",
+			wantMessage: "commercial usage limit reached",
+		},
+		{
 			name:        "unknown commercial resource keeps the generic error",
 			err:         &repo.CommercialLimitError{Resource: "future"},
 			wantMessage: "commercial usage limit reached",

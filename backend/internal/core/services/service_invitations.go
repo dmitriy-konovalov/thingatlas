@@ -307,6 +307,23 @@ func (svc *GroupService) acceptInvitationUse(ctx Context, acceptance repo.Invita
 	if err != nil {
 		return repo.Group{}, err
 	}
+	if svc.revocations != nil && acceptance.Hosted && !acceptance.ConfirmPreparation {
+		// The journaled acceptance spans a separate database, so the database
+		// transaction alone cannot keep the allowance check and the membership
+		// insert together. The owner lock serializes acceptances into different
+		// collections; the first read above is only a fast refusal, so validate
+		// again once the lock is held.
+		unlock, err := svc.repos.Groups.LockGuestAcceptance(ctx.Context, invitation.Group.ID)
+		if err != nil {
+			return repo.Group{}, err
+		}
+		defer unlock()
+		acceptance.Now = time.Now()
+		invitation, err = svc.repos.Groups.ValidateInvitationAcceptance(ctx.Context, acceptance)
+		if err != nil {
+			return repo.Group{}, err
+		}
+	}
 	if err := svc.CheckVerifiedCollection(ctx.Context, invitation.Group.ID); err != nil {
 		return repo.Group{}, err
 	}

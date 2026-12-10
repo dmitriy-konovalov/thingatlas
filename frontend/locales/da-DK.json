@@ -1043,6 +1043,7 @@
                 "itemLimitReached": "Den fælles grænse for genstande er nået. Slet genstande, du ikke længere har brug for, eller bed samlingens ejer om at frigøre plads.",
                 "attachmentLimitReached": "Den fælles grænse for vedhæftede filer er nået. Slet vedhæftede filer, du ikke længere har brug for, eller bed samlingens ejer om at frigøre plads.",
                 "collectionSlotLimitReached": "Grænsen for samlinger er nået. Slet en eksisterende samling, før du opretter en ny.",
+                "guestLimitReached": "Gæstegrænsen er nået. Bed ejeren af samlingen om at frigøre en plads, og prøv igen.",
                 "collectionUnavailable": "Almindelig brug er ikke tilgængelig lige nu. Genindlæs siden, eller bed samlingens ejer om at kontrollere den kommercielle status."
             }
         }
