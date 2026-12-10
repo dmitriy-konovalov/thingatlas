@@ -355,11 +355,11 @@
       v /= 1024;
       i++;
     }
-    return `${v.toFixed(v >= 10 || i === 0 ? 0 : 1)} ${units[i]}`;
+    return `${fmtNumber(v, getLocaleCode(), v >= 10 || i === 0 ? 0 : 1)} ${units[i]}`;
   }
 
   function formatCreated(iso: string | Date): string {
-    return new Date(iso).toLocaleString();
+    return fmtDate(iso, "short", "datetime");
   }
 
   async function startBackup() {

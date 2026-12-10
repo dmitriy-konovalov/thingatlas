@@ -15,7 +15,8 @@
     middleware: ["auth"],
   });
 
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const preferences = useViewPreferences();
 
   useHead({ title: () => t("collection.tabs.settings") });
 
@@ -33,7 +34,7 @@
   const currencies = ref<CurrenciesCurrency[]>([]);
   const name = ref("");
   const currencyCode = ref("USD");
-  const currencyExample = ref("$1,000.00");
+  const currencyExample = ref("");
 
   const ordinaryAccessBlocked = computed(() => isCollectionBlocked(selectedCollection.value));
   const closure = computed(() => group.value?.closure ?? selectedCollection.value?.closure ?? null);
@@ -109,7 +110,7 @@
   );
 
   watch(
-    currencyCode,
+    [currencyCode, locale, () => preferences.value.overrideFormatLocale],
     async () => {
       if (!currencyCode.value) return;
       try {

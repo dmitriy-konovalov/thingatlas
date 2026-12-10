@@ -14,6 +14,10 @@ changes the same key.
   that upstream also ships.
 - User-created names are never translated. System entity types are localized
   only when displaying the two default types, in `frontend/lib/entity-type-name.ts`.
+- The product name is not localized copy: `frontend/lib/product-name.ts`
+  selects «Атлас вещей» for the Russian interface and `ThingAtlas` elsewhere.
+  Sentences that name the product receive it as the `{product}` parameter, so
+  the name itself is never stored in a dictionary.
 
 ## Pulling upstream
 

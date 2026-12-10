@@ -50,9 +50,14 @@ function createApp(russian: object, locale = "ru"): TestI18n {
 
 const i18n = createApp(ru);
 const russianMessages = new Map(strings(i18n.global.getLocaleMessage("ru")));
+const englishMessages = new Map(strings(i18n.global.getLocaleMessage("en")));
 
 function format(key: string, values: Record<string, string | number | boolean>): string {
   return String(new IntlMessageFormat(russianMessages.get(key)!, "ru").format(values));
+}
+
+function formatEnglish(key: string, values: Record<string, string | number | boolean>): string {
+  return String(new IntlMessageFormat(englishMessages.get(key)!, "en").format(values));
 }
 
 describe("Russian ThingAtlas locale", () => {
@@ -98,6 +103,34 @@ describe("Russian ThingAtlas locale", () => {
     );
     expect(format("components.entity.create_modal.set_as_primary_photo", { isPrimary: false })).toBe(
       "Сделать основным фото"
+    );
+  });
+
+  test("uses the Russian product name in every Russian sentence that names it", () => {
+    expect(strings(russianOverrides).filter(([, value]) => value.includes("ThingAtlas"))).toEqual([]);
+    expect(strings(englishOverrides).filter(([, value]) => value.includes("ThingAtlas"))).toEqual([]);
+
+    const values = { product: "Атлас вещей" };
+    expect(format("profile.delete_hosted_profile", values)).toBe("Удалить профиль в сервисе «Атлас вещей»");
+    expect(format("profile.delete_account_hosted_confirm", values)).toBe(
+      "Удалить профиль в сервисе «Атлас вещей»? Это действие нельзя отменить."
+    );
+    expect(format("profile.logout_all_confirm", values)).toBe(
+      "Выйти из сервиса «Атлас вещей» на всех устройствах, включая это? Чтобы продолжить работу, войдите снова."
+    );
+    expect(format("profile.toast.hosted_profile_deleted", values)).toBe("Ваш профиль в сервисе «Атлас вещей» удалён.");
+    expect(format("global.corresponding_source.body", { ...values, version: "v1", commit: "abc" })).toContain(
+      "«Атлас вещей» — свободное ПО."
+    );
+
+    const englishValues = { product: "ThingAtlas" };
+    expect(formatEnglish("index.hosted_login", englishValues)).toBe("Sign in with your ThingAtlas account");
+    expect(formatEnglish("profile.delete_hosted_profile", englishValues)).toBe("Delete ThingAtlas profile");
+    expect(formatEnglish("profile.delete_account_hosted_confirm", englishValues)).toBe(
+      "Delete your ThingAtlas profile? This action cannot be undone."
+    );
+    expect(formatEnglish("profile.toast.hosted_profile_deleted", englishValues)).toBe(
+      "Your ThingAtlas profile was deleted."
     );
   });
 
