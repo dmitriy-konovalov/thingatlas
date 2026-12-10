@@ -5978,6 +5978,9 @@
                     "collectionPlaces": {
                         "$ref": "#/components/schemas/repo.CommercialUsageCounter"
                     },
+                    "guests": {
+                        "$ref": "#/components/schemas/repo.CommercialUsageCounter"
+                    },
                     "items": {
                         "$ref": "#/components/schemas/repo.CommercialUsageCounter"
                     },

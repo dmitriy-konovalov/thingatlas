@@ -289,65 +289,78 @@ func (r *GroupRepository) ValidateInvitationAcceptance(ctx context.Context, in I
 		return GroupInvitation{}, err
 	}
 	if preparation {
-		group := invitation.Edges.Group
-		if !group.Hosted || group.ProvisioningPreparedAt == nil || group.PreparationConfirmedAt != nil {
-			return GroupInvitation{}, ErrCollectionUnavailable
-		}
-		if group.ProvisioningIssuer != in.Issuer || group.ProvisioningSubject != in.Subject {
-			return GroupInvitation{}, ErrInvitationRecipientMismatch
-		}
-		blocked, err := accountDeletionExists(ctx, r.db.AccountDeletion, in.Issuer, in.Subject)
-		if err != nil {
+		if err := r.validatePreparationAcceptance(ctx, invitation, in); err != nil {
 			return GroupInvitation{}, err
 		}
-		if blocked {
-			return GroupInvitation{}, ErrAccountDeletionPending
-		}
-		snapshot, err := snapshotForKey(ctx, r.db.CommercialSnapshot.Query(), group.ProvisioningIssuer, group.ProvisioningSubject)
-		if err != nil {
-			return GroupInvitation{}, err
-		}
-		if err := requireSnapshotUsable(ctx, r.db.RestoreRun, snapshot, in.Now); err != nil {
-			return GroupInvitation{}, err
-		}
-		owner, err := r.IsOwnerOf(ctx, in.UserID, group.ID)
-		if err != nil {
-			return GroupInvitation{}, err
-		}
-		if owner {
-			return GroupInvitation{}, ErrInvitationAlreadyMember
-		}
-	} else {
-		if in.Hosted {
-			usable, err := r.HostedCollectionUsable(ctx, invitation.Edges.Group.ID)
-			if err != nil {
-				return GroupInvitation{}, err
-			}
-			if !usable {
-				return GroupInvitation{}, ErrCollectionUnavailable
-			}
-			// Reject an exhausted guest allowance before the durable use is
-			// recorded, so a refused acceptance leaves the invitation usable.
-			if err := r.ensureGuestAllowanceForAcceptance(ctx, invitation.Edges.Group.ID, in.UserID, in.Now); err != nil {
-				return GroupInvitation{}, err
-			}
-		}
-		isMember, err := r.IsMember(ctx, invitation.Edges.Group.ID, in.UserID)
-		if err != nil {
-			return GroupInvitation{}, err
-		}
-		if isMember {
-			return GroupInvitation{}, ErrInvitationAlreadyMember
-		}
-		role := usergroup.Role(invitation.Role)
-		if role == "" {
-			role = usergroup.RoleUser
-		}
-		if err := usergroup.RoleValidator(role); err != nil {
-			return GroupInvitation{}, err
-		}
+	} else if err := r.validateMemberAcceptance(ctx, invitation, in); err != nil {
+		return GroupInvitation{}, err
 	}
 	return r.invitationMapper.Map(invitation), nil
+}
+
+// validatePreparationAcceptance checks a hosted owner preparing their own
+// collection. It does not consume a guest place.
+func (r *GroupRepository) validatePreparationAcceptance(ctx context.Context, invitation *ent.GroupInvitationToken, in InvitationAcceptance) error {
+	group := invitation.Edges.Group
+	if !group.Hosted || group.ProvisioningPreparedAt == nil || group.PreparationConfirmedAt != nil {
+		return ErrCollectionUnavailable
+	}
+	if group.ProvisioningIssuer != in.Issuer || group.ProvisioningSubject != in.Subject {
+		return ErrInvitationRecipientMismatch
+	}
+	blocked, err := accountDeletionExists(ctx, r.db.AccountDeletion, in.Issuer, in.Subject)
+	if err != nil {
+		return err
+	}
+	if blocked {
+		return ErrAccountDeletionPending
+	}
+	snapshot, err := snapshotForKey(ctx, r.db.CommercialSnapshot.Query(), group.ProvisioningIssuer, group.ProvisioningSubject)
+	if err != nil {
+		return err
+	}
+	if err := requireSnapshotUsable(ctx, r.db.RestoreRun, snapshot, in.Now); err != nil {
+		return err
+	}
+	owner, err := r.IsOwnerOf(ctx, in.UserID, group.ID)
+	if err != nil {
+		return err
+	}
+	if owner {
+		return ErrInvitationAlreadyMember
+	}
+	return nil
+}
+
+// validateMemberAcceptance checks an ordinary member invitation, including the
+// owner's distinct guest allowance before the durable use is recorded.
+func (r *GroupRepository) validateMemberAcceptance(ctx context.Context, invitation *ent.GroupInvitationToken, in InvitationAcceptance) error {
+	if in.Hosted {
+		usable, err := r.HostedCollectionUsable(ctx, invitation.Edges.Group.ID)
+		if err != nil {
+			return err
+		}
+		if !usable {
+			return ErrCollectionUnavailable
+		}
+		// Reject an exhausted guest allowance before the durable use is
+		// recorded, so a refused acceptance leaves the invitation usable.
+		if err := r.ensureGuestAllowanceForAcceptance(ctx, invitation.Edges.Group.ID, in.UserID, in.Now); err != nil {
+			return err
+		}
+	}
+	isMember, err := r.IsMember(ctx, invitation.Edges.Group.ID, in.UserID)
+	if err != nil {
+		return err
+	}
+	if isMember {
+		return ErrInvitationAlreadyMember
+	}
+	role := usergroup.Role(invitation.Role)
+	if role == "" {
+		role = usergroup.RoleUser
+	}
+	return usergroup.RoleValidator(role)
 }
 
 func (r *GroupRepository) invitationAccept(ctx context.Context, in InvitationAcceptance) (Group, error) {

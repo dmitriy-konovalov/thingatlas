@@ -412,7 +412,11 @@ func newHostedGuest(t *testing.T, repos *AllRepos, name string) UserOut {
 
 func acceptGuestInvitation(t *testing.T, repos *AllRepos, token []byte, guest UserOut, hosted bool) (Group, error) {
 	t.Helper()
-	require.NotNil(t, guest.OidcSubject)
+	// This helper also runs inside test goroutines, so it reports setup errors
+	// instead of using testify assertions there.
+	if guest.OidcSubject == nil {
+		return Group{}, errors.New("guest has no hosted subject")
+	}
 	return repos.Groups.InvitationAccept(
 		context.Background(), token, guest.ID, testCloudIssuerForRepo, *guest.OidcSubject,
 		guest.Email, false, hosted,
@@ -836,6 +840,97 @@ func TestCommercialUsageSummaryWithoutHostedIdentity(t *testing.T) {
 	require.Nil(t, summary.CollectionPlaces.Limit)
 	require.Nil(t, summary.Items.Limit)
 	require.Nil(t, summary.AttachmentBytes.Limit)
+}
+
+func TestCommercialUsageSummaryCountsDistinctGuests(t *testing.T) {
+	ctx := context.Background()
+	limit := int64(3)
+	owner := hostedUsageOwnerWithGuests(t, 10, 100, 3, &limit)
+	first := hostedUsageGroup(t, owner, "First")
+	second := hostedUsageGroup(t, owner, "Second")
+	alice := newHostedGuest(t, tRepos, "Alice")
+	bob := newHostedGuest(t, tRepos, "Bob")
+	require.NotNil(t, alice.OidcSubject)
+	require.NotNil(t, bob.OidcSubject)
+
+	_, err := acceptGuestInvitation(t, tRepos, guestInvitation(t, tRepos, first.ID, *alice.OidcSubject), alice, true)
+	require.NoError(t, err)
+	// The same person in another collection of the owner stays one guest.
+	_, err = acceptGuestInvitation(t, tRepos, guestInvitation(t, tRepos, second.ID, *alice.OidcSubject), alice, true)
+	require.NoError(t, err)
+	_, err = acceptGuestInvitation(t, tRepos, guestInvitation(t, tRepos, first.ID, *bob.OidcSubject), bob, true)
+	require.NoError(t, err)
+
+	summary, err := tRepos.Commercial.UsageSummary(ctx, owner.ID)
+	require.NoError(t, err)
+	require.True(t, summary.LimitsActive)
+	require.Equal(t, int64(2), summary.Guests.Used, "two people, not three memberships")
+	require.NotNil(t, summary.Guests.Limit)
+	require.Equal(t, limit, *summary.Guests.Limit)
+
+	// One remaining membership still counts the person, and removing the
+	// last one frees the place.
+	require.NoError(t, revokeGuest(t, first, alice))
+	summary, err = tRepos.Commercial.UsageSummary(ctx, owner.ID)
+	require.NoError(t, err)
+	require.Equal(t, int64(2), summary.Guests.Used)
+	require.NoError(t, revokeGuest(t, second, alice))
+	summary, err = tRepos.Commercial.UsageSummary(ctx, owner.ID)
+	require.NoError(t, err)
+	require.Equal(t, int64(1), summary.Guests.Used)
+}
+
+func TestCommercialUsageSummaryDistinguishesGuestLimitStates(t *testing.T) {
+	ctx := context.Background()
+	owner := hostedUsageOwner(t, 10, 100, 3)
+	collection := hostedUsageGroup(t, owner, "Guests")
+	guest := newHostedGuest(t, tRepos, "Guest")
+	require.NotNil(t, guest.OidcSubject)
+	_, err := acceptGuestInvitation(t, tRepos, guestInvitation(t, tRepos, collection.ID, *guest.OidcSubject), guest, true)
+	require.NoError(t, err)
+
+	// A snapshot without the optional field means unlimited, while its other
+	// limits stay active.
+	summary, err := tRepos.Commercial.UsageSummary(ctx, owner.ID)
+	require.NoError(t, err)
+	require.True(t, summary.LimitsActive)
+	require.Equal(t, int64(1), summary.Guests.Used)
+	require.Nil(t, summary.Guests.Limit, "an absent allowance is not a zero quota")
+
+	// Zero is an active quota that keeps the factual usage visible above it.
+	recordUsageSnapshotWithGuests(t, tRepos, owner, 2, 10, 100, 3, ptrInt64(0))
+	summary, err = tRepos.Commercial.UsageSummary(ctx, owner.ID)
+	require.NoError(t, err)
+	require.True(t, summary.LimitsActive)
+	require.Equal(t, int64(1), summary.Guests.Used)
+	require.NotNil(t, summary.Guests.Limit)
+	require.Equal(t, int64(0), *summary.Guests.Limit)
+
+	// Without current rights the usage stays visible, but no limit applies.
+	now := time.Now().UTC().Truncate(time.Second)
+	_, _, err = tRepos.Commercial.RecordCommercialSnapshot(ctx, CommercialSnapshot{
+		InstanceID:           testCloudInstanceForRepo,
+		Issuer:               testCloudIssuerForRepo,
+		Subject:              *owner.OidcSubject,
+		Version:              1,
+		Revision:             3,
+		IssuedAt:             now.Add(-time.Minute),
+		ExpiresAt:            now.Add(time.Hour),
+		ReceivedAt:           now,
+		OwnedStatus:          CommercialDisabled,
+		PersonalStatus:       CommercialEnabled,
+		CollectionSlots:      3,
+		ItemsLimit:           10,
+		AttachmentBytesLimit: 100,
+		GuestsLimit:          ptrInt64(0),
+		CanonicalContent:     uuid.NewString(),
+	})
+	require.NoError(t, err)
+	summary, err = tRepos.Commercial.UsageSummary(ctx, owner.ID)
+	require.NoError(t, err)
+	require.False(t, summary.LimitsActive)
+	require.Equal(t, int64(1), summary.Guests.Used)
+	require.Nil(t, summary.Guests.Limit)
 }
 
 func TestCommercialItemLimitConcurrentGrowthDoesNotExceed(t *testing.T) {

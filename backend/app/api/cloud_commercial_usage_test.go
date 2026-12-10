@@ -301,6 +301,83 @@ func TestCloudCommercialUsageSummaryIsOwnerWide(t *testing.T) {
 	require.Equal(t, int64(12), zero.AttachmentBytes.Used)
 }
 
+// TestCloudCommercialUsageSummaryReportsGuests covers the owner-wide guest
+// counter and its limit states. Membership is inserted directly because
+// acceptance and its allowance are covered by the invitation tests; the
+// summary must count the same distinct people independent of the selected
+// collection.
+func TestCloudCommercialUsageSummaryReportsGuests(t *testing.T) {
+	a, router, session := newCloudTestApp(t)
+	profile, err := a.services.User.GetSelf(context.Background(), session.Raw)
+	require.NoError(t, err)
+	subject := hostedIdentityFor(t, a, profile.ID)
+
+	guestLimit := int64(3)
+	grantCommercialRightWithGuests(t, a, subject, 1, 2, &guestLimit, true)
+	first := createHostedCollectionHTTP(t, router, session.Raw, "First household", http.StatusCreated)
+	second := createHostedCollectionHTTP(t, router, session.Raw, "Second household", http.StatusCreated)
+
+	alice, err := a.repos.Users.CreateHostedProfile(context.Background(), "Alice",
+		uuid.NewString()+"@example.test", testCloudIssuer, uuid.NewString())
+	require.NoError(t, err)
+	bob, err := a.repos.Users.CreateHostedProfile(context.Background(), "Bob",
+		uuid.NewString()+"@example.test", testCloudIssuer, uuid.NewString())
+	require.NoError(t, err)
+	for _, membership := range []struct {
+		user  uuid.UUID
+		group uuid.UUID
+	}{
+		{alice.ID, first},
+		{alice.ID, second},
+		{bob.ID, first},
+	} {
+		_, err = a.db.UserGroup.Create().
+			SetUserID(membership.user).
+			SetGroupID(membership.group).
+			SetRole(usergroup.RoleUser).
+			Save(context.Background())
+		require.NoError(t, err)
+	}
+
+	ownerUsage := fetchCommercialUsageSummary(t, router, session.Raw, uuid.Nil)
+	require.True(t, ownerUsage.LimitsActive)
+	require.Equal(t, int64(2), ownerUsage.Guests.Used, "one person in two collections counts once")
+	require.NotNil(t, ownerUsage.Guests.Limit)
+	require.Equal(t, guestLimit, *ownerUsage.Guests.Limit)
+	require.Equal(t, ownerUsage, fetchCommercialUsageSummary(t, router, session.Raw, first))
+	require.Equal(t, ownerUsage, fetchCommercialUsageSummary(t, router, session.Raw, second))
+
+	// A member sees their own usage, not the owner's counters or allowance.
+	guestUsage := fetchCommercialUsageSummary(t, router, loginHosted(t, a, alice), first)
+	require.False(t, guestUsage.LimitsActive)
+	require.Zero(t, guestUsage.Guests.Used)
+	require.Nil(t, guestUsage.Guests.Limit)
+
+	// Without current rights the factual guest count stays visible and the
+	// limit is absent rather than a stale or invented zero.
+	grantCommercialRightWithGuests(t, a, subject, 2, 2, &guestLimit, false)
+	inactive := fetchCommercialUsageSummary(t, router, session.Raw, uuid.Nil)
+	require.False(t, inactive.LimitsActive)
+	require.Equal(t, int64(2), inactive.Guests.Used)
+	require.Nil(t, inactive.Guests.Limit)
+
+	// Zero is an active quota; over-limit usage is still reported.
+	zeroLimit := int64(0)
+	grantCommercialRightWithGuests(t, a, subject, 3, 2, &zeroLimit, true)
+	zero := fetchCommercialUsageSummary(t, router, session.Raw, uuid.Nil)
+	require.True(t, zero.LimitsActive)
+	require.Equal(t, int64(2), zero.Guests.Used)
+	require.NotNil(t, zero.Guests.Limit)
+	require.Equal(t, int64(0), *zero.Guests.Limit)
+
+	// Omitting the optional field means unlimited while the scope is active.
+	grantCommercialRightWithGuests(t, a, subject, 4, 2, nil, true)
+	unlimited := fetchCommercialUsageSummary(t, router, session.Raw, uuid.Nil)
+	require.True(t, unlimited.LimitsActive)
+	require.Equal(t, int64(2), unlimited.Guests.Used)
+	require.Nil(t, unlimited.Guests.Limit)
+}
+
 func TestSelfHostHasNoCommercialUsageEndpoint(t *testing.T) {
 	a, session := newAuthTestApp(t)
 	router := newRouterForTest(a)

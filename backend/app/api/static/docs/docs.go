@@ -5526,6 +5526,9 @@ const docTemplate = `{
                 "collectionPlaces": {
                     "$ref": "#/definitions/repo.CommercialUsageCounter"
                 },
+                "guests": {
+                    "$ref": "#/definitions/repo.CommercialUsageCounter"
+                },
                 "items": {
                     "$ref": "#/definitions/repo.CommercialUsageCounter"
                 },

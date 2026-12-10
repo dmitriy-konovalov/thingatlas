@@ -3791,6 +3791,8 @@ components:
           $ref: "#/components/schemas/repo.CommercialUsageCounter"
         collectionPlaces:
           $ref: "#/components/schemas/repo.CommercialUsageCounter"
+        guests:
+          $ref: "#/components/schemas/repo.CommercialUsageCounter"
         items:
           $ref: "#/components/schemas/repo.CommercialUsageCounter"
         limitsActive:

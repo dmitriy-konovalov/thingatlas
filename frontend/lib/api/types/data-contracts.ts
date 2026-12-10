@@ -813,6 +813,7 @@ export interface CommercialUsageCounter {
 export interface CommercialUsageSummary {
   attachmentBytes: CommercialUsageCounter;
   collectionPlaces: CommercialUsageCounter;
+  guests: CommercialUsageCounter;
   items: CommercialUsageCounter;
   limitsActive: boolean;
 }

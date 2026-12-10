@@ -113,6 +113,7 @@ type CommercialUsageSummary struct {
 	CollectionPlaces CommercialUsageCounter `json:"collectionPlaces"`
 	Items            CommercialUsageCounter `json:"items"`
 	AttachmentBytes  CommercialUsageCounter `json:"attachmentBytes"`
+	Guests           CommercialUsageCounter `json:"guests"`
 }
 
 // CommercialSnapshot is one recorded statement of commercial rights for a
@@ -356,6 +357,12 @@ func (r *CommercialRepository) UsageSummary(ctx context.Context, userID uuid.UUI
 				summary.CollectionPlaces.Limit = &slots
 				summary.Items.Limit = &items
 				summary.AttachmentBytes.Limit = &bytes
+				// Absence of the optional guest allowance means unlimited, so
+				// a nil limit stays distinguishable from a real zero quota.
+				if snapshot.GuestsLimit != nil {
+					guests := *snapshot.GuestsLimit
+					summary.Guests.Limit = &guests
+				}
 			}
 		}
 	}
@@ -373,6 +380,14 @@ func (r *CommercialRepository) UsageSummary(ctx context.Context, userID uuid.UUI
 		return CommercialUsageSummary{}, err
 	}
 	summary.AttachmentBytes.Used = bytes
+
+	// The same rule as acceptance: one person counts once across every
+	// collection this profile owns, whatever collection is currently selected.
+	guests, err := commercialGuestCount(ctx, tx.UserGroup, profile.ID)
+	if err != nil {
+		return CommercialUsageSummary{}, err
+	}
+	summary.Guests.Used = guests
 
 	return summary, nil
 }
