@@ -189,6 +189,10 @@ type cloudErrorResponse struct {
 	Code string `json:"code"`
 }
 
+// cloudCodeUnavailable is the shared code for a storage or downstream
+// failure, which callers must not mistake for an empty or missing result.
+const cloudCodeUnavailable = "unavailable"
+
 // restoreCollectionState shows one collection's file-delivery gate. Record
 // reads are governed by the ordinary verified-collection checks and are not
 // reported here.
@@ -262,7 +266,7 @@ func (a *app) getRestoreState(w http.ResponseWriter, r *http.Request) error {
 	run, found, err := a.services.Restore.Status(r.Context())
 	if err != nil {
 		log.Warn().Err(err).Msg("could not read the instance restore state")
-		return server.JSON(w, http.StatusServiceUnavailable, cloudErrorResponse{Code: "unavailable"})
+		return server.JSON(w, http.StatusServiceUnavailable, cloudErrorResponse{Code: cloudCodeUnavailable})
 	}
 	return server.JSON(w, http.StatusOK, restoreStateResponse(run, found))
 }
@@ -299,7 +303,7 @@ func (a *app) reconcileRestore(w http.ResponseWriter, r *http.Request) error {
 		return server.JSON(w, http.StatusConflict, cloudErrorResponse{Code: "notPrepared"})
 	default:
 		log.Warn().Err(err).Msg("instance restore reconciliation failed")
-		return server.JSON(w, http.StatusServiceUnavailable, cloudErrorResponse{Code: "unavailable"})
+		return server.JSON(w, http.StatusServiceUnavailable, cloudErrorResponse{Code: cloudCodeUnavailable})
 	}
 }
 
@@ -335,7 +339,7 @@ func (a *app) putCommercialSnapshot(w http.ResponseWriter, r *http.Request) erro
 		return server.JSON(w, http.StatusConflict, cloudErrorResponse{Code: "revisionConflict"})
 	default:
 		log.Warn().Err(err).Msg("commercial snapshot could not be recorded")
-		return server.JSON(w, http.StatusServiceUnavailable, cloudErrorResponse{Code: "unavailable"})
+		return server.JSON(w, http.StatusServiceUnavailable, cloudErrorResponse{Code: cloudCodeUnavailable})
 	}
 }
 
@@ -367,7 +371,7 @@ func (a *app) getCommercialUsage(w http.ResponseWriter, r *http.Request) error {
 		return server.JSON(w, http.StatusNotFound, cloudErrorResponse{Code: "profile_not_created"})
 	default:
 		log.Warn().Err(err).Msg("commercial usage could not be read")
-		return server.JSON(w, http.StatusServiceUnavailable, cloudErrorResponse{Code: "unavailable"})
+		return server.JSON(w, http.StatusServiceUnavailable, cloudErrorResponse{Code: cloudCodeUnavailable})
 	}
 }
 
@@ -531,7 +535,7 @@ func (a *app) deleteHostedCollection(w http.ResponseWriter, r *http.Request) err
 		return server.JSON(w, http.StatusNotFound, cloudErrorResponse{Code: "notFound"})
 	default:
 		log.Warn().Err(err).Str("collection_id", id.String()).Msg("hosted collection deletion failed")
-		return server.JSON(w, http.StatusServiceUnavailable, cloudErrorResponse{Code: "unavailable"})
+		return server.JSON(w, http.StatusServiceUnavailable, cloudErrorResponse{Code: cloudCodeUnavailable})
 	}
 	status := http.StatusAccepted
 	if record.Status == repo.CollectionDeletionCompleted {

@@ -176,13 +176,7 @@ func (c *Config) ValidateCloud() error {
 	if err := validateCloudInstanceID(c.Cloud.InstanceID); err != nil {
 		return err
 	}
-	if err := validateCloudServiceToken(c); err != nil {
-		return err
-	}
-	if err := validateCloudCommercialToken(c); err != nil {
-		return err
-	}
-	if err := validateCloudUsageToken(c); err != nil {
+	if err := validateCloudCredentials(c); err != nil {
 		return err
 	}
 	if err := validateCloudCorrespondingSource(c.Cloud.CorrespondingSourceURL); err != nil {
@@ -469,6 +463,18 @@ func validateCloudInstanceID(id string) error {
 		return errors.New("cloud mode: cloud.instance_id must be a lowercase canonical UUID")
 	}
 	return nil
+}
+
+// validateCloudCredentials requires every service credential. Each one covers
+// one direction of the service API and must stay distinct from the others.
+func validateCloudCredentials(c *Config) error {
+	if err := validateCloudServiceToken(c); err != nil {
+		return err
+	}
+	if err := validateCloudCommercialToken(c); err != nil {
+		return err
+	}
+	return validateCloudUsageToken(c)
 }
 
 func validateCloudServiceToken(c *Config) error {
