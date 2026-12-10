@@ -423,6 +423,42 @@ func acceptGuestInvitation(t *testing.T, repos *AllRepos, token []byte, guest Us
 	)
 }
 
+type guestArrival struct {
+	guest UserOut
+	token []byte
+}
+
+// raceGuestAcceptances accepts every arrival concurrently and classifies the
+// outcomes without testify assertions in goroutines. Both database engines use
+// the same harness to prove one owner place admits only one guest.
+func raceGuestAcceptances(t *testing.T, repos *AllRepos, arrivals []guestArrival) (succeeded, exhausted int64, other error) {
+	t.Helper()
+	var (
+		wg         sync.WaitGroup
+		succeededN atomic.Int64
+		exhaustedN atomic.Int64
+		otherErr   atomic.Value
+	)
+	for i, arrival := range arrivals {
+		wg.Add(1)
+		go func(i int, arrival guestArrival) {
+			defer wg.Done()
+			_, err := acceptGuestInvitation(t, repos, arrival.token, arrival.guest, true)
+			switch {
+			case err == nil:
+				succeededN.Add(1)
+			case errors.Is(err, ErrCommercialLimitExceeded):
+				exhaustedN.Add(1)
+			default:
+				otherErr.Store(fmt.Errorf("arrival %d: %w", i, err))
+			}
+		}(i, arrival)
+	}
+	wg.Wait()
+	err, _ := otherErr.Load().(error)
+	return succeededN.Load(), exhaustedN.Load(), err
+}
+
 func TestCommercialGuestLimitCountsDistinctGuestsOnce(t *testing.T) {
 	limit := int64(2)
 	owner := hostedUsageOwnerWithGuests(t, 100, 1<<30, 3, &limit)
@@ -545,45 +581,19 @@ func TestCommercialGuestLimitConcurrentAcceptanceDoesNotExceed(t *testing.T) {
 	require.NoError(t, err)
 	groups := []Group{first, second}
 
-	type guestArrival struct {
-		guest UserOut
-		token []byte
-	}
 	arrivals := make([]guestArrival, len(groups))
 	for i, group := range groups {
 		guest := newHostedGuest(t, repos, fmt.Sprintf("Concurrent guest %d", i))
-		require.NotNil(t, guest.OidcSubject)
 		arrivals[i] = guestArrival{
 			guest: guest,
 			token: guestInvitation(t, repos, group.ID, *guest.OidcSubject),
 		}
 	}
 
-	var (
-		wg        sync.WaitGroup
-		succeeded atomic.Int64
-		exhausted atomic.Int64
-		other     atomic.Value
-	)
-	for i, arrival := range arrivals {
-		wg.Add(1)
-		go func(i int, arrival guestArrival) {
-			defer wg.Done()
-			_, err := acceptGuestInvitation(t, repos, arrival.token, arrival.guest, true)
-			switch {
-			case err == nil:
-				succeeded.Add(1)
-			case errors.Is(err, ErrCommercialLimitExceeded):
-				exhausted.Add(1)
-			default:
-				other.Store(fmt.Errorf("arrival %d: %w", i, err))
-			}
-		}(i, arrival)
-	}
-	wg.Wait()
-	require.Nil(t, other.Load(), "concurrent acceptances must either commit or hit the limit")
-	require.Equal(t, int64(limit), succeeded.Load(), "only the free guest place may commit")
-	require.Equal(t, int64(len(arrivals)-limit), exhausted.Load())
+	succeeded, exhausted, other := raceGuestAcceptances(t, repos, arrivals)
+	require.NoError(t, other, "concurrent acceptances must either commit or hit the limit")
+	require.Equal(t, int64(limit), succeeded, "only the free guest place may commit")
+	require.Equal(t, int64(len(arrivals)-limit), exhausted)
 
 	count, err := client.UserGroup.Query().
 		Where(
@@ -860,11 +870,15 @@ func TestCommercialUsageSummaryCountsDistinctGuests(t *testing.T) {
 	require.NoError(t, err)
 	_, err = acceptGuestInvitation(t, tRepos, guestInvitation(t, tRepos, first.ID, *bob.OidcSubject), bob, true)
 	require.NoError(t, err)
+	// Issuing a link does not consume a place or change the reported usage.
+	carol := newHostedGuest(t, tRepos, "Carol")
+	require.NotNil(t, carol.OidcSubject)
+	guestInvitation(t, tRepos, first.ID, *carol.OidcSubject)
 
 	summary, err := tRepos.Commercial.UsageSummary(ctx, owner.ID)
 	require.NoError(t, err)
 	require.True(t, summary.LimitsActive)
-	require.Equal(t, int64(2), summary.Guests.Used, "two people, not three memberships")
+	require.Equal(t, int64(2), summary.Guests.Used, "two people, not three memberships and one pending link")
 	require.NotNil(t, summary.Guests.Limit)
 	require.Equal(t, limit, *summary.Guests.Limit)
 

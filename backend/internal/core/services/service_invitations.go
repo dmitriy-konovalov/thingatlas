@@ -307,7 +307,7 @@ func (svc *GroupService) acceptInvitationUse(ctx Context, acceptance repo.Invita
 	if err != nil {
 		return repo.Group{}, err
 	}
-	if svc.revocations != nil && acceptance.Hosted && !acceptance.ConfirmPreparation {
+	if svc.HasMembershipJournal() && acceptance.Hosted && !acceptance.ConfirmPreparation {
 		// The journaled acceptance spans a separate database, so the database
 		// transaction alone cannot keep the allowance check and the membership
 		// insert together. The owner lock serializes acceptances into different
