@@ -240,7 +240,6 @@
           <div class="grow" />
 
           <footer v-if="status" class="bottom-0 w-full pb-4 text-center">
-            <CorrespondingSourceOffer compact class="mb-2" />
             <p class="text-center text-sm">
               <span
                 v-html="
@@ -322,7 +321,6 @@
   import AppQuickMenuModal from "~/components/App/QuickMenuModal.vue";
   import AppScannerModal from "~/components/App/ScannerModal.vue";
   import AppLogo from "~/components/App/Logo.vue";
-  import CorrespondingSourceOffer from "~/components/App/CorrespondingSourceOffer.vue";
   import AppHeaderDecor from "~/components/App/HeaderDecor.vue";
   import AppHeaderText from "~/components/App/HeaderText.vue";
   import CollectionSelector from "~/components/Collection/Selector.vue";
@@ -338,6 +336,7 @@
     isCollectionBlocked as collectionAccessBlocked,
     isCollectionExportAvailable,
   } from "~/lib/collection-status";
+  import { matchesRoutePrefix } from "~/lib/utils";
 
   const { t, locale } = useI18n();
   const username = computed(() => authCtx.user?.name || "User");
@@ -378,7 +377,7 @@
   const restrictedRoutePrefixes = ["/profile", "/collection", "/no-collections"];
   const canRenderCollectionContent = computed(() => {
     if (!isCollectionBlocked.value) return true;
-    return restrictedRoutePrefixes.some(prefix => route.path === prefix || route.path.startsWith(`${prefix}/`));
+    return matchesRoutePrefix(route.path, restrictedRoutePrefixes);
   });
 
   const search = ref("");
