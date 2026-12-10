@@ -29,6 +29,7 @@ func (a *app) mountCloudRoutes(r chi.Router, chain *errchain.ErrChain) {
 			return
 		}
 		r.Put("/commercial-snapshots", chain.ToHandlerFunc(a.putCommercialSnapshot, a.mwCloudCommercialAuth))
+		r.Post("/commercial-usage", chain.ToHandlerFunc(a.getCommercialUsage, a.mwCloudUsageAuth))
 		r.Post("/collections", chain.ToHandlerFunc(a.prepareHostedCollection, a.mwCloudServiceAuth))
 		r.Post("/collections/{id}/preparation-invitation", chain.ToHandlerFunc(a.reissuePreparationInvitation, a.mwCloudServiceAuth))
 		r.Delete("/collections/{id}/preparation", chain.ToHandlerFunc(a.cancelHostedPreparation, a.mwCloudServiceAuth))
@@ -141,13 +142,27 @@ func (a *app) mwCloudServiceAuth(next errchain.Handler) errchain.Handler {
 // cannot authorize closure or preparation, and the operator service token
 // cannot deliver snapshots.
 func (a *app) mwCloudCommercialAuth(next errchain.Handler) errchain.Handler {
+	return a.mwCloudCredentialAuth(a.conf.Cloud.CommercialToken, next)
+}
+
+// mwCloudUsageAuth accepts only the read-only usage credential. It cannot
+// deliver snapshots, prepare or close collections, delete accounts or act as a
+// user, and the write credentials cannot read another profile's usage.
+func (a *app) mwCloudUsageAuth(next errchain.Handler) errchain.Handler {
+	return a.mwCloudCredentialAuth(a.conf.Cloud.UsageToken, next)
+}
+
+// mwCloudCredentialAuth admits one credential over HTTPS and answers with the
+// commercial contract's JSON codes. The lifecycle service middleware keeps the
+// ordinary request error shape.
+func (a *app) mwCloudCredentialAuth(expected string, next errchain.Handler) errchain.Handler {
 	return errchain.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
 		proxyHTTPS := a.conf.Options.TrustProxy && r.Header.Get("X-Forwarded-Proto") == "https"
 		if r.TLS == nil && !proxyHTTPS {
 			return server.JSON(w, http.StatusForbidden, cloudErrorResponse{Code: "forbidden"})
 		}
 		w.Header().Set("Cache-Control", "no-store")
-		if !a.matchesCloudToken(r, a.conf.Cloud.CommercialToken) {
+		if !a.matchesCloudToken(r, expected) {
 			return server.JSON(w, http.StatusUnauthorized, cloudErrorResponse{Code: "invalidCredential"})
 		}
 		return next.ServeHTTP(w, r)
@@ -173,6 +188,10 @@ func decodeCloudRequest(w http.ResponseWriter, r *http.Request, body any) error 
 type cloudErrorResponse struct {
 	Code string `json:"code"`
 }
+
+// cloudCodeUnavailable is the shared code for a storage or downstream
+// failure, which callers must not mistake for an empty or missing result.
+const cloudCodeUnavailable = "unavailable"
 
 // restoreCollectionState shows one collection's file-delivery gate. Record
 // reads are governed by the ordinary verified-collection checks and are not
@@ -247,7 +266,7 @@ func (a *app) getRestoreState(w http.ResponseWriter, r *http.Request) error {
 	run, found, err := a.services.Restore.Status(r.Context())
 	if err != nil {
 		log.Warn().Err(err).Msg("could not read the instance restore state")
-		return server.JSON(w, http.StatusServiceUnavailable, cloudErrorResponse{Code: "unavailable"})
+		return server.JSON(w, http.StatusServiceUnavailable, cloudErrorResponse{Code: cloudCodeUnavailable})
 	}
 	return server.JSON(w, http.StatusOK, restoreStateResponse(run, found))
 }
@@ -284,7 +303,7 @@ func (a *app) reconcileRestore(w http.ResponseWriter, r *http.Request) error {
 		return server.JSON(w, http.StatusConflict, cloudErrorResponse{Code: "notPrepared"})
 	default:
 		log.Warn().Err(err).Msg("instance restore reconciliation failed")
-		return server.JSON(w, http.StatusServiceUnavailable, cloudErrorResponse{Code: "unavailable"})
+		return server.JSON(w, http.StatusServiceUnavailable, cloudErrorResponse{Code: cloudCodeUnavailable})
 	}
 }
 
@@ -320,7 +339,39 @@ func (a *app) putCommercialSnapshot(w http.ResponseWriter, r *http.Request) erro
 		return server.JSON(w, http.StatusConflict, cloudErrorResponse{Code: "revisionConflict"})
 	default:
 		log.Warn().Err(err).Msg("commercial snapshot could not be recorded")
-		return server.JSON(w, http.StatusServiceUnavailable, cloudErrorResponse{Code: "unavailable"})
+		return server.JSON(w, http.StatusServiceUnavailable, cloudErrorResponse{Code: cloudCodeUnavailable})
+	}
+}
+
+// hostedUsageQuery is the exact hosted identity key a trusted hosted client
+// reads usage for. Both parts are compared exactly as stored; neither is
+// normalized.
+type hostedUsageQuery struct {
+	Issuer  string `json:"issuer"`
+	Subject string `json:"subject"`
+}
+
+// getCommercialUsage returns one profile's owner-wide commercial usage and the
+// limits the core currently applies, using the same computation and JSON shape
+// as the owner-facing summary. It is a pure read: a profile that has not signed
+// in is reported as missing and is never created.
+func (a *app) getCommercialUsage(w http.ResponseWriter, r *http.Request) error {
+	var body hostedUsageQuery
+	if err := decodeCloudRequest(w, r, &body); err != nil {
+		return server.JSON(w, http.StatusBadRequest, cloudErrorResponse{Code: "invalidRequest"})
+	}
+	if body.Issuer == "" || body.Subject == "" {
+		return server.JSON(w, http.StatusBadRequest, cloudErrorResponse{Code: "invalidRequest"})
+	}
+	usage, err := a.repos.Commercial.UsageSummaryForIdentity(r.Context(), body.Issuer, body.Subject)
+	switch {
+	case err == nil:
+		return server.JSON(w, http.StatusOK, usage)
+	case ent.IsNotFound(err):
+		return server.JSON(w, http.StatusNotFound, cloudErrorResponse{Code: "profile_not_created"})
+	default:
+		log.Warn().Err(err).Msg("commercial usage could not be read")
+		return server.JSON(w, http.StatusServiceUnavailable, cloudErrorResponse{Code: cloudCodeUnavailable})
 	}
 }
 
@@ -484,7 +535,7 @@ func (a *app) deleteHostedCollection(w http.ResponseWriter, r *http.Request) err
 		return server.JSON(w, http.StatusNotFound, cloudErrorResponse{Code: "notFound"})
 	default:
 		log.Warn().Err(err).Str("collection_id", id.String()).Msg("hosted collection deletion failed")
-		return server.JSON(w, http.StatusServiceUnavailable, cloudErrorResponse{Code: "unavailable"})
+		return server.JSON(w, http.StatusServiceUnavailable, cloudErrorResponse{Code: cloudCodeUnavailable})
 	}
 	status := http.StatusAccepted
 	if record.Status == repo.CollectionDeletionCompleted {

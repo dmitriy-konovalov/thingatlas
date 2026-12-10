@@ -411,6 +411,7 @@ jobs:
             -e HBOX_CLOUD_INSTANCE_ID=00000000-0000-4000-8000-000000000053 \
             -e HBOX_CLOUD_SERVICE_TOKEN=ci-service-token-0123456789abcdef0123456789 \
             -e HBOX_CLOUD_COMMERCIAL_TOKEN=ci-commercial-token-0123456789abcdef0123456789 \
+            -e HBOX_CLOUD_USAGE_TOKEN=ci-usage-token-0123456789abcdef0123456789 \
             -e "HBOX_CLOUD_CORRESPONDING_SOURCE_URL=https://github.com/$GITHUB_REPOSITORY/tree/{commit}" \
             -e HBOX_CLOUD_CABINET_HOME_URL=https://cabinet.example.test/account \
             -e HBOX_CLOUD_CABINET_PASSWORD_URL=https://cabinet.example.test/account/password \

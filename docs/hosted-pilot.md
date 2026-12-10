@@ -28,6 +28,7 @@ HBOX_CLOUD_ENABLED=true
 HBOX_CLOUD_INSTANCE_ID=<stable lowercase UUID for this logical instance>
 HBOX_CLOUD_SERVICE_TOKEN=<unique random lifecycle token for this instance>
 HBOX_CLOUD_COMMERCIAL_TOKEN=<unique random commercial delivery token>
+HBOX_CLOUD_USAGE_TOKEN=<unique random read-only usage token>
 HBOX_CLOUD_CORRESPONDING_SOURCE_URL=https://github.com/dmitriy-konovalov/thingatlas/tree/{commit}
 # Cabinet account screens. Signed-in hosted users open their email in the
 # sidebar to reach the cabinet home and use the profile password action to open
@@ -93,7 +94,8 @@ HBOX_MAILER_FROM=invites@example.com
   Replacing a configured token and restarting invalidates the previous one. The
   service token authorizes collection preparation, operator-initiated closure,
   final deletion and account deletion only; the commercial token authorizes
-  snapshot delivery only. Neither can act as a user.
+  snapshot delivery only; the usage token authorizes commercial usage reads
+  only. None can act as a user.
 - Keep `HBOX_CLOUD_INSTANCE_ID` unchanged across restarts and restores of the
   same logical instance. Use a different lowercase UUID only for an independent
   instance; snapshots delivered for another instance are rejected.
@@ -282,11 +284,11 @@ the complete [instance restore procedure](hosted-restore.md).
 
 All service operations require HTTPS, a JSON request and the `Authorization:
 Bearer` header with the credential that covers that operation. Snapshot
-delivery uses the commercial token; preparation, preparation cancellation,
-operator-initiated closure, final collection deletion and account deletion use
-the lifecycle service token.
+delivery uses the commercial token; commercial usage reads use the read-only
+usage token; preparation, preparation cancellation, operator-initiated closure,
+final collection deletion and account deletion use the lifecycle service token.
 User sessions, attachment tokens, user API keys and the other service
-credential do not authorize an operation. Missing or incorrect credentials
+credentials do not authorize an operation. Missing or incorrect credentials
 return `401`; requests without HTTPS return `403`; invalid request data returns
 `400`. Commercial validation and acknowledgement codes are defined in the
 snapshot contract.
@@ -306,6 +308,56 @@ A delivery can arrive before the owner's first sign-in. It is matched to the
 hosted identity key `(iss, sub)` and creates no profile, collection or
 membership. Without a committed, fresh snapshot the owner's collections and
 collection creation are closed.
+
+### Read commercial usage
+
+The trusted hosted client reads one profile's factual usage and the limits the
+core applies with:
+
+```http
+POST /api/service/v1/commercial-usage
+Authorization: Bearer <usage-read token>
+
+{"issuer":"https://identity.example.com","subject":"customer-001"}
+```
+
+The request carries the two strings of the
+[hosted identity key](hosted-identity-v1.md#hosted-identity-key) the client
+obtained from a verified hosted session: `issuer` holds the key's issuer and
+`subject` its subject. Both are compared exactly and case-sensitively, without
+normalization; the selected collection, browser data and a core session play no
+part. This is the only route the read-only usage
+token authorizes: it cannot deliver snapshots, prepare, close or delete
+collections or accounts, and the lifecycle, commercial and user credentials
+cannot read usage.
+
+The response is the owner-wide summary with the same quota accounting and JSON
+shape as the owner-facing `GET /api/v1/users/self/commercial-usage` route,
+without the user envelope, and carries `Cache-Control: no-store`:
+
+```json
+{
+  "limitsActive": true,
+  "collectionPlaces": {"used": 2, "limit": 3},
+  "items": {"used": 10, "limit": 100},
+  "attachmentBytes": {"used": 4096, "limit": 1048576},
+  "guests": {"used": 1}
+}
+```
+
+The read never creates a profile, collection or membership and never changes
+data. A missing or malformed request returns `400 Bad Request` with
+`{"code":"invalidRequest"}`. An identity whose profile has not been created
+returns `404 Not Found` with `{"code":"profile_not_created"}`, even when a
+snapshot or preparation already exists for it. A storage failure returns
+`503 Service Unavailable` with `{"code":"unavailable"}`, so a client does not
+mistake it for empty usage.
+
+`limitsActive` is `true` only while a fresh enabled owned-collections snapshot
+applies. Without current rights the factual counters stay visible, every
+`limit` is absent and `limitsActive` is `false`. An active zero limit is a real
+`"limit": 0`. An active snapshot that omits `guests` leaves guest membership
+unlimited, so `guests.limit` is absent. The route exists only in hosted mode.
 
 ### Create a collection
 
@@ -658,6 +710,12 @@ removing a different membership or reporting a misleading error.
 checks the dedicated credential, HTTPS, instance scope, validation, replay,
 stale and conflicting revisions, partial application and error bodies through
 the real router.
+
+`cd backend && go test ./app/api -run 'TestCloudServiceCommercialUsage|TestSelfHostHasNoServiceCommercialUsageEndpoint' -count=1`
+checks the read-only service credential, HTTPS, exact identity matching,
+profile isolation, inactive rights, real zero and unlimited limits, the
+`profile_not_created` and `unavailable` outcomes, and that the route and its
+credential do not exist outside hosted mode or beyond reading usage.
 
 `cd backend && go test ./app/api -run TestCloudCollectionCreationFollowsSnapshot -count=1`
 checks closed creation before confirmation, atomic slot reservation, expiry,

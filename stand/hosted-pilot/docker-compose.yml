@@ -76,6 +76,7 @@ services:
       HBOX_CLOUD_INSTANCE_ID: ${HBOX_CLOUD_INSTANCE_ID}
       HBOX_CLOUD_SERVICE_TOKEN: ${HBOX_CLOUD_SERVICE_TOKEN}
       HBOX_CLOUD_COMMERCIAL_TOKEN: ${HBOX_CLOUD_COMMERCIAL_TOKEN}
+      HBOX_CLOUD_USAGE_TOKEN: ${HBOX_CLOUD_USAGE_TOKEN}
       HBOX_CLOUD_CORRESPONDING_SOURCE_URL: "https://source.example.test/thingatlas/tree/{commit}"
       HBOX_CLOUD_CABINET_HOME_URL: "https://cabinet.example.test/account"
       HBOX_CLOUD_CABINET_PASSWORD_URL: "https://cabinet.example.test/account/password"
