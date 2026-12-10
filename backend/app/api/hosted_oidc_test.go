@@ -35,6 +35,10 @@ const (
 	hostedEmailClaim   = "email"
 	browserA           = "browser-a"
 	browserB           = "browser-b"
+
+	// defaultTokenLifetime is the provider's usual access-token lifetime in
+	// seconds; tests shorten it to drive a session past expiry.
+	defaultTokenLifetime int64 = 3600
 )
 
 type standInOIDCProvider struct {
@@ -53,13 +57,18 @@ type standInOIDCProvider struct {
 	down     bool
 	delivery bool
 
-	activeTokens map[string]bool
-	tokenSID     map[string]string
-	tokenSubject map[string]string
-	refreshSID   map[string]string
-	idTokenSID   map[string]string
+	activeTokens        map[string]bool
+	tokenSID            map[string]string
+	tokenSubject        map[string]string
+	refreshSID          map[string]string
+	idTokenSID          map[string]string
+	introspectionCounts map[string]int
 
-	introspectionCalls int
+	accessExpiresIn  int64
+	refreshExpiresIn int64
+	tokenDown        bool
+	refreshOmitsID   bool
+
 	droppedDeliveries  int
 	deliveredLogout    int
 	endSessionRequests int
@@ -80,20 +89,24 @@ func newStandInOIDCProvider(t *testing.T, clientID string) *standInOIDCProvider 
 	require.NoError(t, err)
 
 	p := &standInOIDCProvider{
-		clientID:     clientID,
-		key:          key,
-		codes:        make(map[string]standInCode),
-		claims:       make(map[string]interface{}),
-		omitted:      make(map[string]bool),
-		nextSID:      "hosted-browser-a",
-		nowFunc:      time.Now,
-		blocked:      make(map[string]bool),
-		delivery:     true,
-		activeTokens: make(map[string]bool),
-		tokenSID:     make(map[string]string),
-		tokenSubject: make(map[string]string),
-		refreshSID:   make(map[string]string),
-		idTokenSID:   make(map[string]string),
+		clientID:            clientID,
+		key:                 key,
+		codes:               make(map[string]standInCode),
+		claims:              make(map[string]interface{}),
+		omitted:             make(map[string]bool),
+		nextSID:             "hosted-browser-a",
+		nowFunc:             time.Now,
+		blocked:             make(map[string]bool),
+		delivery:            true,
+		activeTokens:        make(map[string]bool),
+		tokenSID:            make(map[string]string),
+		tokenSubject:        make(map[string]string),
+		refreshSID:          make(map[string]string),
+		idTokenSID:          make(map[string]string),
+		introspectionCounts: make(map[string]int),
+
+		accessExpiresIn:  defaultTokenLifetime,
+		refreshExpiresIn: defaultTokenLifetime,
 	}
 	p.server = httptest.NewServer(http.HandlerFunc(p.handle))
 	p.issuer = p.server.URL
@@ -135,6 +148,49 @@ func (p *standInOIDCProvider) setBlocked(subject string, blocked bool) {
 	p.blocked[subject] = blocked
 }
 
+// setAccessTokenExpiries controls the lifetimes of the access tokens issued by
+// the code exchange and by refreshes. A test can expire the initial access
+// token while a refresh still yields a usable one.
+func (p *standInOIDCProvider) setAccessTokenExpiries(initial, refreshed int64) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.accessExpiresIn = initial
+	p.refreshExpiresIn = refreshed
+}
+
+// setRefreshOmitsIDToken makes refreshes answer without an id_token, as many
+// providers do.
+func (p *standInOIDCProvider) setRefreshOmitsIDToken(omit bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.refreshOmitsID = omit
+}
+
+func (p *standInOIDCProvider) setTokenEndpointDown(down bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.tokenDown = down
+}
+
+// revokeRefreshTokens makes every refresh token bound to one provider browser
+// session fail with invalid_grant, as an ended provider session would.
+func (p *standInOIDCProvider) revokeRefreshTokens(sid string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for token, bound := range p.refreshSID {
+		if bound == sid {
+			delete(p.refreshSID, token)
+			delete(p.tokenSubject, token)
+		}
+	}
+}
+
+func (p *standInOIDCProvider) introspectionCountFor(token string) int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.introspectionCounts[token]
+}
+
 func (p *standInOIDCProvider) setBackchannel(fn func(string)) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -144,7 +200,10 @@ func (p *standInOIDCProvider) setBackchannel(fn func(string)) {
 func (p *standInOIDCProvider) stats() (introspection, delivered, dropped int) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return p.introspectionCalls, p.deliveredLogout, p.droppedDeliveries
+	for _, count := range p.introspectionCounts {
+		introspection += count
+	}
+	return introspection, p.deliveredLogout, p.droppedDeliveries
 }
 
 func (p *standInOIDCProvider) defaultClaims() map[string]interface{} {
@@ -233,33 +292,42 @@ func (p *standInOIDCProvider) handle(w http.ResponseWriter, r *http.Request) {
 			sid, ok := p.refreshSID[r.Form.Get("refresh_token")]
 			subject := p.tokenSubject[r.Form.Get("refresh_token")]
 			blocked := p.blocked[subject]
+			down := p.tokenDown
+			expiresIn := p.refreshExpiresIn
+			includeIDToken := !p.refreshOmitsID
 			p.mu.Unlock()
-			if !ok || blocked {
-				writeJSON(w, map[string]interface{}{"error": "invalid_grant"})
+			if down {
+				http.Error(w, "token endpoint unavailable", http.StatusServiceUnavailable)
 				return
 			}
-			p.issueTokens(w, sid, subject, "")
+			if !ok || blocked {
+				writeOAuthError(w, "invalid_grant")
+				return
+			}
+			p.issueTokens(w, sid, subject, "", expiresIn, includeIDToken)
 			return
 		}
 		code := r.Form.Get("code")
 		p.mu.Lock()
 		info, ok := p.codes[code]
 		blocked := p.blocked[info.subject]
+		expiresIn := p.accessExpiresIn
 		if ok {
 			delete(p.codes, code)
 		}
 		p.mu.Unlock()
 		if !ok || blocked {
-			writeJSON(w, map[string]interface{}{"error": "invalid_grant"})
+			writeOAuthError(w, "invalid_grant")
 			return
 		}
-		p.issueTokens(w, info.sid, info.subject, info.nonce)
+		p.issueTokens(w, info.sid, info.subject, info.nonce, expiresIn, true)
 	case "/introspect":
 		_ = r.ParseForm()
 		p.mu.Lock()
-		p.introspectionCalls++
 		down := p.down
-		active := p.activeTokens[r.Form.Get("token")]
+		token := r.Form.Get("token")
+		active := p.activeTokens[token]
+		p.introspectionCounts[token]++
 		p.mu.Unlock()
 		if down {
 			http.Error(w, "introspection unavailable", http.StatusServiceUnavailable)
@@ -305,9 +373,12 @@ func (p *standInOIDCProvider) handle(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (p *standInOIDCProvider) issueTokens(w http.ResponseWriter, sid, subject, nonce string) {
+func (p *standInOIDCProvider) issueTokens(w http.ResponseWriter, sid, subject, nonce string, expiresIn int64, includeIDToken bool) {
 	access := "access-" + uuid.NewString()
 	refresh := "refresh-" + uuid.NewString()
+	if expiresIn <= 0 {
+		expiresIn = defaultTokenLifetime
+	}
 	p.mu.Lock()
 	p.activeTokens[access] = true
 	p.tokenSID[access] = sid
@@ -328,17 +399,20 @@ func (p *standInOIDCProvider) issueTokens(w http.ResponseWriter, sid, subject, n
 	if nonce != "" {
 		claims["nonce"] = nonce
 	}
-	idToken := p.signIDToken(claims)
-	p.idTokenSID[idToken] = sid
-	p.mu.Unlock()
-
-	writeJSON(w, map[string]interface{}{
+	response := map[string]interface{}{
 		"access_token":  access,
 		"refresh_token": refresh,
 		"token_type":    "Bearer",
-		"expires_in":    3600,
-		"id_token":      idToken,
-	})
+		"expires_in":    expiresIn,
+	}
+	if includeIDToken {
+		idToken := p.signIDToken(claims)
+		p.idTokenSID[idToken] = sid
+		response["id_token"] = idToken
+	}
+	p.mu.Unlock()
+
+	writeJSON(w, response)
 }
 
 func (p *standInOIDCProvider) clock() time.Time {
@@ -423,6 +497,14 @@ func (p *standInOIDCProvider) signIDToken(claims map[string]interface{}) string 
 func writeJSON(w http.ResponseWriter, value interface{}) {
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(value)
+}
+
+// writeOAuthError mirrors a provider refusing a grant: an error response with
+// a 4xx status, which clients must treat as definitive rather than transient.
+func writeOAuthError(w http.ResponseWriter, code string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusBadRequest)
+	_ = json.NewEncoder(w).Encode(map[string]string{"error": code})
 }
 
 type hostedOIDCTestApp struct {
