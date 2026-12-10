@@ -21,7 +21,9 @@
   import FormCheckbox from "~/components/Form/Checkbox.vue";
   import PasswordScore from "~/components/global/PasswordScore.vue";
   import { PASSWORD_MIN_LENGTH, PASSWORD_RULES } from "~/lib/passwords";
+  import { HOMEBOX_DOCS_HOME } from "~/lib/docs-links";
   import { useAppStatus } from "~/composables/use-app-status";
+  import { useDocsLinks } from "~/composables/use-docs-links";
   import { silentLoginSuppressed, suppressSilentLogin } from "~/composables/use-silent-login";
 
   const { t } = useI18n();
@@ -63,6 +65,7 @@
   const shownErrorMessage = ref(false);
 
   const { status } = useAppStatus();
+  const { docsLink } = useDocsLinks();
   const redirectTo = useState("authRedirect");
   const silentLoginBlocked = useState<boolean>("silentLoginBlocked", () => false);
 
@@ -403,7 +406,7 @@
 
             <Tooltip>
               <TooltipTrigger as-child>
-                <a href="https://homebox.software/en/" target="_blank" rel="noopener noreferrer">
+                <a :href="docsLink(HOMEBOX_DOCS_HOME)" target="_blank" rel="noopener noreferrer">
                   <MdiFolder class="size-8" />
                 </a>
               </TooltipTrigger>

@@ -4973,6 +4973,13 @@ components:
           $ref: "#/components/schemas/v1.CorrespondingSource"
         demo:
           type: boolean
+        docs:
+          description: |-
+            Docs carries the deployment's own help site so the client links to
+            the configured documentation instead of the upstream HomeBox site.
+            It is absent when no address is configured or in self-hosted mode.
+          allOf:
+            - $ref: "#/components/schemas/v1.DocsStatus"
         health:
           type: boolean
         labelPrinting:
@@ -5034,6 +5041,11 @@ components:
         - name
       properties:
         name:
+          type: string
+    v1.DocsStatus:
+      type: object
+      properties:
+        url:
           type: string
     v1.EntityTemplateCreateItemRequest:
       type: object

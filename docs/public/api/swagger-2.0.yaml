@@ -2390,6 +2390,13 @@ definitions:
         $ref: '#/definitions/v1.CorrespondingSource'
       demo:
         type: boolean
+      docs:
+        allOf:
+        - $ref: '#/definitions/v1.DocsStatus'
+        description: |-
+          Docs carries the deployment's own help site so the client links to
+          the configured documentation instead of the upstream HomeBox site.
+          It is absent when no address is configured or in self-hosted mode.
       health:
         type: boolean
       labelPrinting:
@@ -2452,6 +2459,11 @@ definitions:
         type: string
     required:
     - name
+    type: object
+  v1.DocsStatus:
+    properties:
+      url:
+        type: string
     type: object
   v1.EntityTemplateCreateItemRequest:
     properties:

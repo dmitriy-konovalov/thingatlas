@@ -39,12 +39,7 @@
         </AlertDialogTitle>
         <AlertDialogDescription class="text-sm">
           {{ $t("components.global.copy_text.learn_more") }}
-          <a
-            href="https://homebox.software/en/user-guide/tips-tricks.html#copy-to-clipboard"
-            class="text-primary hover:underline"
-            target="_blank"
-            rel="noopener"
-          >
+          <a :href="docsLink(HOMEBOX_TIPS_COPY)" class="text-primary hover:underline" target="_blank" rel="noopener">
             {{ $t("components.global.copy_text.documentation") }}
           </a>
         </AlertDialogDescription>
@@ -70,6 +65,8 @@
   } from "@/components/ui/alert-dialog";
   import { Button } from "@/components/ui/button";
   import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+  import { HOMEBOX_TIPS_COPY } from "~/lib/docs-links";
+  import { useDocsLinks } from "~/composables/use-docs-links";
 
   const props = defineProps({
     text: {
@@ -87,6 +84,7 @@
   });
 
   const { copy, copied } = useClipboard({ source: props.text, copiedDuring: 1000 });
+  const { docsLink } = useDocsLinks();
   const copyError = ref(false);
   const isNotHttps = window.location.protocol !== "https:";
 

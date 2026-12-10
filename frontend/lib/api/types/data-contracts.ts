@@ -1458,6 +1458,12 @@ export interface APISummary {
   cloud?: boolean;
   correspondingSource?: CorrespondingSource;
   demo: boolean;
+  /**
+   * Docs carries the deployment's own help site so the client links to
+   * the configured documentation instead of the upstream HomeBox site.
+   * It is absent when no address is configured or in self-hosted mode.
+   */
+  docs?: DocsStatus;
   health: boolean;
   labelPrinting: boolean;
   latest: Latest;
@@ -1496,6 +1502,10 @@ export interface CorrespondingSource {
 
 export interface CreateRequest {
   name: string;
+}
+
+export interface DocsStatus {
+  url: string;
 }
 
 export interface EntityTemplateCreateItemRequest {

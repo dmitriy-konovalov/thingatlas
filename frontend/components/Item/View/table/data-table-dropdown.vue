@@ -16,6 +16,8 @@
   import { useDialog } from "@/components/ui/dialog-provider";
   import { DialogID } from "~/components/ui/dialog-provider/utils";
   import { formatValueAsCsvField } from "~/lib/utils";
+  import { HOMEBOX_TIPS_MULTI_TAB } from "~/lib/docs-links";
+  import { useDocsLinks } from "~/composables/use-docs-links";
   import { commercialErrorMessageKey } from "~/lib/api/growth-errors";
 
   const { t } = useI18n();
@@ -23,6 +25,7 @@
   const confirm = useConfirm();
   const preferences = useViewPreferences();
   const { openDialog } = useDialog();
+  const { docsLink } = useDocsLinks();
 
   const props = defineProps<{
     item?: EntitySummary;
@@ -50,7 +53,7 @@
       // TODO: add warning with link to docs and just improve this
       const { isCanceled } = await confirm.open({
         message: t("components.item.view.table.dropdown.open_multi_tab_warning"),
-        href: "https://homebox.software/en/user-guide/tips-tricks#open-multiple-items-in-new-tabs",
+        href: docsLink(HOMEBOX_TIPS_MULTI_TAB),
       });
       if (isCanceled) {
         return;

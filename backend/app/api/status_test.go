@@ -12,6 +12,8 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/core/services/reporting/eventbus"
 )
 
+const statusTestVersion = "v1.2.3"
+
 func TestCloudStatusOffersCorrespondingSourceForDeployedBuild(t *testing.T) {
 	a, _ := newAuthTestApp(t)
 	a.bus = eventbus.New()
@@ -19,17 +21,17 @@ func TestCloudStatusOffersCorrespondingSourceForDeployedBuild(t *testing.T) {
 	a.conf.Cloud.CorrespondingSourceURL = "https://source.example.test/thingatlas/tree/{commit}/releases/{version}"
 
 	summary := requestStatus(t, a, v1.Build{
-		Version: "v1.2.3",
+		Version: statusTestVersion,
 		Commit:  "0123456789abcdef0123456789abcdef01234567",
 	})
 
 	require.True(t, summary.Cloud)
 	require.NotNil(t, summary.CorrespondingSource)
 	assert.Equal(t, "https://source.example.test/thingatlas/tree/0123456789abcdef0123456789abcdef01234567/releases/v1.2.3", summary.CorrespondingSource.URL)
-	assert.Equal(t, "v1.2.3", summary.CorrespondingSource.Version)
+	assert.Equal(t, statusTestVersion, summary.CorrespondingSource.Version)
 	assert.Equal(t, "0123456789abcdef0123456789abcdef01234567", summary.CorrespondingSource.Commit)
 
-	unknown := requestStatus(t, a, v1.Build{Version: "v1.2.3"})
+	unknown := requestStatus(t, a, v1.Build{Version: statusTestVersion})
 	assert.Nil(t, unknown.CorrespondingSource, "a build without a commit must not advertise an unknown revision")
 }
 
@@ -38,7 +40,7 @@ func TestSelfHostedStatusOmitsCorrespondingSource(t *testing.T) {
 	a.bus = eventbus.New()
 	a.conf.Cloud.CorrespondingSourceURL = "https://source.example.test/thingatlas/tree/{commit}"
 
-	summary := requestStatus(t, a, v1.Build{Version: "nightly", Commit: "HEAD"})
+	summary := requestStatus(t, a, v1.Build{Version: statusTestVersion, Commit: "HEAD"})
 
 	assert.False(t, summary.Cloud)
 	assert.Nil(t, summary.CorrespondingSource)
@@ -51,7 +53,7 @@ func TestHostedStatusPublishesConfiguredCabinetLinks(t *testing.T) {
 	a.conf.Cloud.CabinetHomeURL = "https://cabinet.example.test/account"
 	a.conf.Cloud.CabinetPasswordURL = "https://cabinet.example.test/account/password"
 
-	summary := requestStatus(t, a, v1.Build{Version: "v1.2.3"})
+	summary := requestStatus(t, a, v1.Build{Version: statusTestVersion})
 
 	require.True(t, summary.Cloud)
 	require.NotNil(t, summary.Cabinet)
@@ -65,10 +67,45 @@ func TestSelfHostedStatusOmitsCabinetLinks(t *testing.T) {
 	a.conf.Cloud.CabinetHomeURL = "https://cabinet.example.test/account"
 	a.conf.Cloud.CabinetPasswordURL = "https://cabinet.example.test/account/password"
 
-	summary := requestStatus(t, a, v1.Build{Version: "nightly"})
+	summary := requestStatus(t, a, v1.Build{Version: statusTestVersion})
 
 	assert.False(t, summary.Cloud)
 	assert.Nil(t, summary.Cabinet, "self-hosted clients must not learn about a cabinet")
+}
+
+func TestHostedStatusPublishesConfiguredDocsURL(t *testing.T) {
+	a, _ := newAuthTestApp(t)
+	a.bus = eventbus.New()
+	a.conf.Cloud.Enabled = true
+	a.conf.Cloud.DocsURL = "https://help.example.test/docs"
+
+	summary := requestStatus(t, a, v1.Build{Version: statusTestVersion})
+
+	require.True(t, summary.Cloud)
+	require.NotNil(t, summary.Docs)
+	assert.Equal(t, "https://help.example.test/docs", summary.Docs.URL)
+}
+
+func TestHostedStatusOmitsDocsURLWhenNotConfigured(t *testing.T) {
+	a, _ := newAuthTestApp(t)
+	a.bus = eventbus.New()
+	a.conf.Cloud.Enabled = true
+
+	summary := requestStatus(t, a, v1.Build{Version: statusTestVersion})
+
+	require.True(t, summary.Cloud)
+	assert.Nil(t, summary.Docs, "an unset help address must leave the upstream links in place")
+}
+
+func TestSelfHostedStatusOmitsDocsURL(t *testing.T) {
+	a, _ := newAuthTestApp(t)
+	a.bus = eventbus.New()
+	a.conf.Cloud.DocsURL = "https://help.example.test/docs"
+
+	summary := requestStatus(t, a, v1.Build{Version: statusTestVersion})
+
+	assert.False(t, summary.Cloud)
+	assert.Nil(t, summary.Docs, "self-hosted clients keep the upstream HomeBox help links")
 }
 
 func requestStatus(t *testing.T, a *app, build v1.Build) v1.APISummary {
