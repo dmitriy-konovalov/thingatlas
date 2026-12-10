@@ -97,6 +97,10 @@ tasks:
     env:
       HBOX_DEMO: true
       UNSAFE_DISABLE_PASSWORD_PROJECTION: "yes_i_am_sure"
+      # The browser suites run many sign-ins in parallel against one demo
+      # server. Rate limiting is an authentication safeguard, not what these
+      # tests exercise, so keep the suite deterministic.
+      HBOX_AUTH_RATE_LIMIT_ENABLED: "false"
     desc: Runs all go test and lint related tasks
     dir: backend
     cmds:

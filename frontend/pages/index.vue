@@ -22,6 +22,7 @@
   import PasswordScore from "~/components/global/PasswordScore.vue";
   import { PASSWORD_MIN_LENGTH, PASSWORD_RULES } from "~/lib/passwords";
   import { useAppStatus } from "~/composables/use-app-status";
+  import { silentLoginSuppressed, suppressSilentLogin } from "~/composables/use-silent-login";
 
   const { t } = useI18n();
   const productName = useProductName();
@@ -62,28 +63,8 @@
   const shownErrorMessage = ref(false);
 
   const { status } = useAppStatus();
-
-  whenever(status, status => {
-    if (status?.demo) {
-      username.value = "demo@example.com";
-      password.value = "demodemo";
-      email.value = "demo@example.com";
-      loginPassword.value = "demodemo";
-    }
-
-    // Hosted addressed invitations go through the browser-bound continuation
-    // and the cabinet registration entry point. Self-hosted links keep the
-    // existing local registration and join-dialog flow.
-    if (status?.cloud && groupToken.value !== "") {
-      window.location.href = `/api/v1/groups/invitations/continue?token=${encodeURIComponent(groupToken.value)}`;
-      return;
-    }
-
-    // Auto-redirect to OIDC if autoRedirect is enabled, but not if there's an OIDC initialization error
-    if (status?.oidc?.enabled && status?.oidc?.autoRedirect && !oidcError.value && !shownErrorMessage.value) {
-      loginWithOIDC();
-    }
-  });
+  const redirectTo = useState("authRedirect");
+  const silentLoginBlocked = useState<boolean>("silentLoginBlocked", () => false);
 
   const isEvilAccentTheme = useIsThemeInList([
     "bumblebee",
@@ -107,6 +88,8 @@
   const password = ref("");
   const canRegister = ref(false);
   const remember = ref(false);
+  const loading = ref(false);
+  const loginPassword = ref("");
 
   const isCloud = computed(() => status.value?.cloud === true);
   const oidcButtonLabel = computed(() => {
@@ -134,6 +117,99 @@
       });
     },
   });
+
+  let loginNavigationStarted = false;
+
+  function autoLoginBlocked(): boolean {
+    return (
+      oidcError.value !== null ||
+      shownErrorMessage.value ||
+      silentLoginBlocked.value ||
+      route.query.oidc_silent === "blocked" ||
+      typeof route.query.oidc_error === "string"
+    );
+  }
+
+  function internalRedirectTarget(): string {
+    const target = redirectTo.value;
+    if (typeof target !== "string") {
+      return "";
+    }
+    // Only a same-origin path is sent; the server validates it again.
+    if (!target.startsWith("/") || target.startsWith("//") || target.includes("\\")) {
+      return "";
+    }
+    return target;
+  }
+
+  function oidcLoginURL(silent: boolean): string {
+    const params = new URLSearchParams();
+    if (silent) {
+      params.set("silent", "1");
+    }
+    // The return target is a hosted behavior; self-hosted sign-in keeps its
+    // existing destination.
+    const target = isCloud.value ? internalRedirectTarget() : "";
+    if (target !== "") {
+      params.set("redirect", target);
+    }
+    const query = params.toString();
+    return `/api/v1/users/login/oidc${query ? `?${query}` : ""}`;
+  }
+
+  // Hosted sign-in reuses an active provider browser session without a click.
+  // The server asks the provider not to prompt; a provider that needs
+  // interaction returns an error and the login screen waits for the user.
+  function startHostedSilentLogin(): void {
+    if (loginNavigationStarted || silentLoginSuppressed()) {
+      return;
+    }
+    if (!status.value?.cloud || !status.value.oidc?.enabled) {
+      return;
+    }
+    if (autoLoginBlocked()) {
+      return;
+    }
+
+    loginNavigationStarted = true;
+    // One attempt per tab, including after a failed return.
+    suppressSilentLogin();
+    window.location.href = oidcLoginURL(true);
+  }
+
+  watch(
+    status,
+    current => {
+      if (!current) {
+        return;
+      }
+
+      if (current.demo) {
+        username.value = "demo@example.com";
+        password.value = "demodemo";
+        email.value = "demo@example.com";
+        loginPassword.value = "demodemo";
+      }
+
+      // Hosted addressed invitations go through the browser-bound continuation
+      // and the cabinet registration entry point. Self-hosted links keep the
+      // existing local registration and join-dialog flow.
+      if (current.cloud && groupToken.value !== "") {
+        window.location.href = `/api/v1/groups/invitations/continue?token=${encodeURIComponent(groupToken.value)}`;
+        return;
+      }
+
+      // Self-hosted instances keep the configured interactive auto-redirect.
+      if (!current.cloud && current.oidc?.enabled && current.oidc?.autoRedirect && !autoLoginBlocked()) {
+        loginNavigationStarted = true;
+        loginWithOIDC();
+        return;
+      }
+
+      startHostedSilentLogin();
+    },
+    { immediate: true }
+  );
 
   async function registerUser() {
     loading.value = true;
@@ -223,10 +299,6 @@
     }
   });
 
-  const loading = ref(false);
-  const loginPassword = ref("");
-  const redirectTo = useState("authRedirect");
-
   async function login() {
     loading.value = true;
     const { error } = await ctx.login(api, email.value, loginPassword.value, remember.value);
@@ -255,7 +327,7 @@
   }
 
   function loginWithOIDC() {
-    window.location.href = "/api/v1/users/login/oidc";
+    window.location.href = oidcLoginURL(false);
   }
 
   const [registerForm, toggleLogin] = useToggle();

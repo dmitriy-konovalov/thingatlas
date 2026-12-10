@@ -56,6 +56,9 @@ The withdrawal of all existing hosted user sessions for one hosted identity, acr
 **Hosted session**:
 An application session in ThingAtlas bound to one hosted identity and the provider's browser session identifier `sid`. It owns the user token, the attachment token derived from it, and the server-held provider credentials.
 
+**Silent sign-in**:
+A hosted core sign-in attempt made without a user click. It asks the provider not to prompt with `prompt=none`, so an active provider browser session can complete the OIDC transaction; if the provider needs interaction, the login screen waits for the user and keeps manual sign-in available.
+
 **Access lease**:
 The period during which a hosted session may grant access after an authoritative status check. It never exceeds 300 seconds and is not extended while status cannot be checked.
 

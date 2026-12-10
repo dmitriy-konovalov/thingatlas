@@ -128,7 +128,76 @@ test("hosted users open the configured cabinet account screens", async ({ browse
   await expect(profile.locator("#current-password")).toHaveCount(0);
   await Promise.all([profile.waitForURL(status.cabinet!.passwordUrl), passwordLink.click()]);
   await expect(profile.getByTestId("cabinet-password")).toBeVisible();
+  await context.close();
+});
 
+test("an active provider session opens a deep link without a new sign-in", async ({ browser }) => {
+  const context = await newContext(browser);
+  await loginCore(context);
+
+  // Model a later opening: the provider browser session stays, but the core
+  // session is gone.
+  await context.clearCookies({ name: /^hb\.auth\./ });
+  expect(statusOf(await coreSelf(context)), "the core session must be gone before the opening").toBe(401);
+
+  const page = await context.newPage();
+  const silentRequest = page.waitForRequest(
+    request => request.url().includes("/api/v1/users/login/oidc?") && request.url().includes("silent=1"),
+    { timeout: 30_000 }
+  );
+
+  const deepLink = "/profile?tab=details";
+  await page.goto(`${base}${deepLink}`);
+  const requestURL = new URL((await silentRequest).url());
+  expect(requestURL.searchParams.get("silent")).toBe("1");
+  expect(requestURL.searchParams.get("redirect"), "the original internal route is preserved").toBe(deepLink);
+  await expect.poll(async () => statusOf(await coreSelf(context)), { timeout: 30_000 }).toBe(200);
+  await page.waitForURL(new RegExp(`^${escapeRegExp(base)}/(profile|no-collections)(\\?.*)?$`), { timeout: 60_000 });
+  await context.close();
+});
+
+test("without a provider session the login screen waits instead of looping", async ({ browser }) => {
+  const context = await newContext(browser);
+  const page = await context.newPage();
+  let silentAttempts = 0;
+  page.on("request", request => {
+    if (request.url().includes("/api/v1/users/login/oidc?")) {
+      silentAttempts += 1;
+    }
+  });
+
+  await page.goto(`${base}/profile`);
+  const manualSignIn = page.getByRole("button", { name: /sign in with your ThingAtlas account/i });
+  await expect(manualSignIn).toBeVisible({ timeout: 60_000 });
+  await expect.poll(() => silentAttempts, { timeout: 20_000 }).toBe(1);
+  await page.waitForTimeout(2_000);
+  expect(silentAttempts, "a failed silent attempt must not redirect again").toBe(1);
+  await expect(manualSignIn).toBeVisible();
+  expect(statusOf(await coreSelf(context)), "a failed silent attempt must not create a session").toBe(401);
+  await context.close();
+});
+
+test("an explicit sign-out leaves the login screen waiting", async ({ browser }) => {
+  const context = await newContext(browser);
+  await loginCore(context);
+
+  const page = await context.newPage();
+  let silentAttempts = 0;
+  page.on("request", request => {
+    if (request.url().includes("/api/v1/users/login/oidc?")) {
+      silentAttempts += 1;
+    }
+  });
+
+  await page.goto(`${base}/home`);
+  await page.getByTestId("logout-button").click();
+  await expect(page).toHaveURL(new RegExp(`^${escapeRegExp(base)}/?$`), { timeout: 60_000 });
+  const manualSignIn = page.getByRole("button", { name: /sign in with your ThingAtlas account/i });
+  await expect(manualSignIn).toBeVisible();
+  await page.waitForTimeout(2_000);
+  await expect(manualSignIn, "an explicit sign-out must not sign back in silently").toBeVisible();
+  expect(silentAttempts, "an explicit sign-out must not start a silent attempt").toBe(0);
+  expect(statusOf(await coreSelf(context)), "an explicit sign-out must not leave a core session").toBe(401);
   await context.close();
 });
 
@@ -413,20 +482,10 @@ async function loginTestClient(context: BrowserContext): Promise<void> {
 async function logoutCore(context: BrowserContext): Promise<void> {
   const page = await context.newPage();
   await page.goto(`${base}/home`);
-  const result = await page.evaluate(async () => {
-    const response = await fetch("/api/v1/users/logout", {
-      method: "POST",
-      credentials: "include",
-    });
-    return {
-      status: response.status,
-      body: await response.json().catch(() => ({})),
-    };
-  });
-  expect(result.status).toBe(200);
-  expect(result.body.endSessionUrl, "hosted logout returns the RP-initiated logout address").toBeTruthy();
-  await page.goto(result.body.endSessionUrl);
-  await page.waitForLoadState("domcontentloaded");
+  // Use the app sign-out so it clears the local session and follows the
+  // RP-initiated logout address exactly as a person would.
+  await page.getByTestId("logout-button").click();
+  await expect(page).toHaveURL(new RegExp(`^${escapeRegExp(base)}/?$`), { timeout: 60_000 });
   await page.close();
 }
 

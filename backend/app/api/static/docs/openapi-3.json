@@ -3626,6 +3626,24 @@
                     "Authentication"
                 ],
                 "summary": "OIDC Login Initiation",
+                "parameters": [
+                    {
+                        "description": "Hosted only: attempt sign-in without prompting when the provider session is active",
+                        "name": "silent",
+                        "in": "query",
+                        "schema": {
+                            "type": "boolean"
+                        }
+                    },
+                    {
+                        "description": "Hosted only: same-origin path to open after sign-in",
+                        "name": "redirect",
+                        "in": "query",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
                 "responses": {
                     "302": {
                         "description": "Found"

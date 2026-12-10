@@ -4646,6 +4646,16 @@ paths:
       - Authentication
   /v1/users/login/oidc:
     get:
+      parameters:
+      - description: 'Hosted only: attempt sign-in without prompting when the provider
+          session is active'
+        in: query
+        name: silent
+        type: boolean
+      - description: 'Hosted only: same-origin path to open after sign-in'
+        in: query
+        name: redirect
+        type: string
       produces:
       - application/json
       responses:

@@ -1,10 +1,12 @@
 package v1
 
 import (
+	"context"
 	"crypto/subtle"
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -14,6 +16,7 @@ import (
 	"github.com/hay-kot/httpkit/server"
 	"github.com/rs/zerolog/log"
 	"github.com/samber/lo"
+	"github.com/sysadminsmedia/homebox/backend/app/api/providers"
 	"github.com/sysadminsmedia/homebox/backend/internal/core/services"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/validate"
@@ -177,6 +180,10 @@ type (
 // resetPasswordMinLength is enforced server-side to keep the OpenAPI spec
 // honest about its minLength constraint.
 const resetPasswordMinLength = 6
+
+// oidcAvailabilityTimeout bounds the reachability probe before a silent
+// attempt, so an unreachable provider returns the login screen quickly.
+const oidcAvailabilityTimeout = 2 * time.Second
 
 // HandleForgotPassword godoc
 //
@@ -494,7 +501,27 @@ func noPort(host string) string {
 	return strings.Split(host, ":")[0]
 }
 
+// silentFailureRedirect returns the original internal page with a marker that
+// stops the login screen from starting the same silent attempt again. The
+// marker is a URL parameter so the guard survives when browser storage is
+// unavailable.
+func silentFailureRedirect(returnTo string) string {
+	target := returnTo
+	if target == "" {
+		target = "/"
+	}
+	parsed, err := url.Parse(target)
+	if err != nil {
+		return "/?oidc_silent=blocked"
+	}
+	query := parsed.Query()
+	query.Set("oidc_silent", "blocked")
+	parsed.RawQuery = query.Encode()
+	return parsed.RequestURI()
+}
+
 func (ctrl *V1Controller) setCookies(w http.ResponseWriter, domain, token string, expires time.Time, remember bool, attachmentToken string) {
+	domain = providers.CookieDomain(domain)
 	http.SetCookie(w, &http.Cookie{
 		Name:     cookieNameRemember,
 		Value:    strconv.FormatBool(remember),
@@ -546,6 +573,7 @@ func (ctrl *V1Controller) setCookies(w http.ResponseWriter, domain, token string
 }
 
 func (ctrl *V1Controller) unsetCookies(w http.ResponseWriter, domain string) {
+	domain = providers.CookieDomain(domain)
 	http.SetCookie(w, &http.Cookie{
 		Name:     cookieNameToken,
 		Value:    "",
@@ -598,12 +626,30 @@ func (ctrl *V1Controller) unsetCookies(w http.ResponseWriter, domain string) {
 //	@Summary	OIDC Login Initiation
 //	@Tags		Authentication
 //	@Produce	json
+//	@Param		silent		query	bool	false	"Hosted only: attempt sign-in without prompting when the provider session is active"
+//	@Param		redirect	query	string	false	"Hosted only: same-origin path to open after sign-in"
 //	@Success	302
 //	@Router		/v1/users/login/oidc [GET]
 func (ctrl *V1Controller) HandleOIDCLogin() errchain.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) error {
 		spanCtx, span := startEntityCtrlSpan(r.Context(), "controller.V1.HandleOIDCLogin")
 		defer span.End()
+
+		// The hosted defaults and the return target are hosted-only. A
+		// self-hosted deployment keeps its existing sign-in behavior.
+		silent := false
+		returnTo := ""
+		if ctrl.config.Cloud.Enabled {
+			silentValue := strings.ToLower(r.URL.Query().Get("silent"))
+			silent = silentValue == "1" || silentValue == "true"
+			if safe, ok := providers.SafeReturnPath(r.URL.Query().Get("redirect")); ok {
+				returnTo = safe
+			}
+		}
+		span.SetAttributes(
+			attribute.Bool("oidc.silent", silent),
+			attribute.Bool("oidc.has_return_to", returnTo != ""),
+		)
 
 		if !ctrl.config.OIDC.Enabled {
 			span.SetAttributes(attribute.String("oidc.outcome", "disabled"))
@@ -614,6 +660,19 @@ func (ctrl *V1Controller) HandleOIDCLogin() errchain.HandlerFunc {
 			span.SetAttributes(attribute.String("oidc.outcome", "provider_unavailable"))
 			log.Error().Msg("OIDC provider not initialized")
 			return validate.NewRequestError(errors.New("OIDC provider not available"), http.StatusInternalServerError)
+		}
+
+		if silent {
+			probeCtx, cancel := context.WithTimeout(spanCtx, oidcAvailabilityTimeout)
+			reachable := ctrl.oidcProvider.Reachable(probeCtx)
+			cancel()
+			if !reachable {
+				span.SetAttributes(attribute.String("oidc.outcome", "provider_unreachable"))
+				// Leave the user on the app login screen instead of sending
+				// the browser to an unreachable provider.
+				http.Redirect(w, r, silentFailureRedirect(returnTo), http.StatusFound)
+				return nil
+			}
 		}
 
 		invitationID := uuid.Nil
@@ -629,7 +688,12 @@ func (ctrl *V1Controller) HandleOIDCLogin() errchain.HandlerFunc {
 			ctrl.clearInvitationContinuationCookie(w, r)
 		}
 
-		_, err := ctrl.oidcProvider.InitiateOIDCFlowForInvitation(w, r.WithContext(spanCtx), invitationID)
+		options := providers.OIDCFlowOptions{
+			InvitationID: invitationID,
+			Silent:       silent,
+			ReturnTo:     returnTo,
+		}
+		_, err := ctrl.oidcProvider.InitiateOIDCFlowWithOptions(w, r.WithContext(spanCtx), options)
 		if err != nil {
 			recordCtrlSpanError(span, err)
 			span.SetAttributes(attribute.String("oidc.outcome", "initiate_failed"))
@@ -667,12 +731,25 @@ func (ctrl *V1Controller) HandleOIDCCallback() errchain.HandlerFunc {
 			return validate.NewRequestError(errors.New("OIDC provider not available"), http.StatusInternalServerError)
 		}
 
+		silent := ctrl.oidcProvider.SilentAttempt(r)
+		returnTo := ctrl.oidcProvider.ReturnPath(r)
+
 		newToken, err := ctrl.oidcProvider.HandleCallback(w, r.WithContext(spanCtx))
 		if err != nil {
 			recordCtrlSpanError(span, err)
-			span.SetAttributes(attribute.String("oidc.outcome", "callback_failed"))
+			span.SetAttributes(
+				attribute.String("oidc.outcome", "callback_failed"),
+				attribute.Bool("oidc.silent", silent),
+			)
 			log.Err(err).Msg("OIDC callback failed")
-			http.Redirect(w, r, "/?oidc_error=oidc_auth_failed", http.StatusFound)
+			// A silent attempt that needs interaction or fails leads back to
+			// the page that started it. The login screen then waits for the
+			// user instead of retrying or showing a provider error.
+			target := "/?oidc_error=oidc_auth_failed"
+			if silent {
+				target = silentFailureRedirect(returnTo)
+			}
+			http.Redirect(w, r, target, http.StatusFound)
 			return nil
 		}
 
@@ -682,7 +759,8 @@ func (ctrl *V1Controller) HandleOIDCCallback() errchain.HandlerFunc {
 		)
 		ctrl.setCookies(w, noPort(r.Host), newToken.Raw, newToken.ExpiresAt, true, newToken.AttachmentToken)
 		target := "/home"
-		if newToken.InvitationID != uuid.Nil {
+		switch {
+		case newToken.InvitationID != uuid.Nil:
 			// The session now carries fresh claims for this invitation. The
 			// authenticated page performs the one-time acceptance so a session
 			// revoked between the return and the acceptance is still denied.
@@ -694,8 +772,15 @@ func (ctrl *V1Controller) HandleOIDCCallback() errchain.HandlerFunc {
 			} else {
 				target = "/home?invitation=" + newToken.InvitationID.String()
 			}
-		} else if newToken.InvitationBindingFailed {
+		case newToken.InvitationBindingFailed:
 			target = "/home?invitation_error=binding_failed"
+		case returnTo != "":
+			target = returnTo
+			if target == "/" {
+				// The sign-in page itself is not a useful destination once
+				// the session exists.
+				target = "/home"
+			}
 		}
 		http.Redirect(w, r, target, http.StatusFound)
 		return nil

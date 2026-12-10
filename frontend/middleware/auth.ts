@@ -1,12 +1,40 @@
-export default defineNuxtRouteMiddleware(async () => {
+import type { RouteLocationNormalized } from "vue-router";
+import { resetSilentLoginSuppression } from "~/composables/use-silent-login";
+
+// Keep the whole internal route for a later sign-in, but never carry the
+// silent-attempt marker itself into the next login.
+function redirectTarget(to: RouteLocationNormalized): string {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(to.query)) {
+    if (key === "oidc_silent" || value === null) {
+      continue;
+    }
+    for (const item of Array.isArray(value) ? value : [value]) {
+      if (item !== null) {
+        query.append(key, item);
+      }
+    }
+  }
+  const search = query.toString();
+  return to.path + (search ? `?${search}` : "") + to.hash;
+}
+
+export default defineNuxtRouteMiddleware(async to => {
   const ctx = useAuthContext();
   const api = useUserApi();
   const redirectTo = useState("authRedirect");
+  const silentLoginBlocked = useState<boolean>("silentLoginBlocked", () => false);
+
+  if (to.query.oidc_silent === "blocked") {
+    // A silent attempt needed interaction. Keep the login screen waiting for
+    // the user even when browser storage is unavailable.
+    silentLoginBlocked.value = true;
+  }
 
   if (!ctx.isAuthorized()) {
-    if (window.location.pathname !== "/") {
+    if (to.path !== "/") {
       console.debug("[middleware/auth] isAuthorized returned false, redirecting to /");
-      redirectTo.value = window.location.pathname;
+      redirectTo.value = redirectTarget(to);
       return navigateTo("/");
     }
   }
@@ -15,13 +43,19 @@ export default defineNuxtRouteMiddleware(async () => {
     console.log("Fetching user data");
     const { data, error } = await api.user.self();
     if (error) {
-      if (window.location.pathname !== "/") {
+      if (to.path !== "/") {
         console.debug("[middleware/user] user is null and fetch failed, redirecting to /");
-        redirectTo.value = window.location.pathname;
+        redirectTo.value = redirectTarget(to);
         return navigateTo("/");
       }
     }
 
+    if (!error) {
+      // An authenticated session was established, so a later sign-out may
+      // start a fresh silent attempt.
+      resetSilentLoginSuppression();
+      silentLoginBlocked.value = false;
+    }
     ctx.user = data.item;
   }
 });

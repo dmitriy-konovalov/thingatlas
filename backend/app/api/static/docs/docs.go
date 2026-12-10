@@ -3232,6 +3232,20 @@ const docTemplate = `{
                     "Authentication"
                 ],
                 "summary": "OIDC Login Initiation",
+                "parameters": [
+                    {
+                        "type": "boolean",
+                        "description": "Hosted only: attempt sign-in without prompting when the provider session is active",
+                        "name": "silent",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Hosted only: same-origin path to open after sign-in",
+                        "name": "redirect",
+                        "in": "query"
+                    }
+                ],
                 "responses": {
                     "302": {
                         "description": "Found"
