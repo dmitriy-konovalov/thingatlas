@@ -285,6 +285,29 @@ func TestValidateCloudRequiresInstanceIDAndSeparateCommercialCredential(t *testi
 	require.ErrorContains(t, c.ValidateCloud(), "at least 32 characters")
 }
 
+// TestValidateCloudRequiresSeparateUsageCredential keeps the read-only usage
+// credential apart from both write credentials so one secret never grants two
+// opposite capabilities.
+func TestValidateCloudRequiresSeparateUsageCredential(t *testing.T) {
+	c := cloudConfigForValidation()
+	require.NoError(t, c.ValidateCloud())
+
+	c.Cloud.UsageToken = ""
+	require.ErrorContains(t, c.ValidateCloud(), "usage_token must be set")
+
+	c = cloudConfigForValidation()
+	c.Cloud.UsageToken = "short"
+	require.ErrorContains(t, c.ValidateCloud(), "at least 32 characters")
+
+	c = cloudConfigForValidation()
+	c.Cloud.UsageToken = c.Cloud.ServiceToken
+	require.ErrorContains(t, c.ValidateCloud(), "must be different from cloud.service_token and cloud.commercial_token")
+
+	c = cloudConfigForValidation()
+	c.Cloud.UsageToken = c.Cloud.CommercialToken
+	require.ErrorContains(t, c.ValidateCloud(), "must be different from cloud.service_token and cloud.commercial_token")
+}
+
 func cloudConfigForValidation() *Config {
 	return &Config{
 		Cloud: CloudConfig{
@@ -292,6 +315,7 @@ func cloudConfigForValidation() *Config {
 			InstanceID:                 "c303d421-421b-4c4a-964a-586ffb0ddb9a",
 			ServiceToken:               "cloud-test-operator-token-0123456789abcdef",
 			CommercialToken:            "cloud-test-commercial-token-0123456789abcdef",
+			UsageToken:                 "cloud-test-usage-token-0123456789abcdef",
 			CorrespondingSourceURL:     "https://source.example.test/thingatlas/tree/{commit}",
 			CabinetHomeURL:             "https://cabinet.example.test/account",
 			CabinetPasswordURL:         "https://cabinet.example.test/account/password",

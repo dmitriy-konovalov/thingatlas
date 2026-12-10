@@ -29,6 +29,7 @@ func (a *app) mountCloudRoutes(r chi.Router, chain *errchain.ErrChain) {
 			return
 		}
 		r.Put("/commercial-snapshots", chain.ToHandlerFunc(a.putCommercialSnapshot, a.mwCloudCommercialAuth))
+		r.Post("/commercial-usage", chain.ToHandlerFunc(a.getCommercialUsage, a.mwCloudUsageAuth))
 		r.Post("/collections", chain.ToHandlerFunc(a.prepareHostedCollection, a.mwCloudServiceAuth))
 		r.Post("/collections/{id}/preparation-invitation", chain.ToHandlerFunc(a.reissuePreparationInvitation, a.mwCloudServiceAuth))
 		r.Delete("/collections/{id}/preparation", chain.ToHandlerFunc(a.cancelHostedPreparation, a.mwCloudServiceAuth))
@@ -148,6 +149,23 @@ func (a *app) mwCloudCommercialAuth(next errchain.Handler) errchain.Handler {
 		}
 		w.Header().Set("Cache-Control", "no-store")
 		if !a.matchesCloudToken(r, a.conf.Cloud.CommercialToken) {
+			return server.JSON(w, http.StatusUnauthorized, cloudErrorResponse{Code: "invalidCredential"})
+		}
+		return next.ServeHTTP(w, r)
+	})
+}
+
+// mwCloudUsageAuth accepts only the read-only usage credential. It cannot
+// deliver snapshots, prepare or close collections, delete accounts or act as a
+// user, and the write credentials cannot read another profile's usage.
+func (a *app) mwCloudUsageAuth(next errchain.Handler) errchain.Handler {
+	return errchain.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
+		proxyHTTPS := a.conf.Options.TrustProxy && r.Header.Get("X-Forwarded-Proto") == "https"
+		if r.TLS == nil && !proxyHTTPS {
+			return server.JSON(w, http.StatusForbidden, cloudErrorResponse{Code: "forbidden"})
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		if !a.matchesCloudToken(r, a.conf.Cloud.UsageToken) {
 			return server.JSON(w, http.StatusUnauthorized, cloudErrorResponse{Code: "invalidCredential"})
 		}
 		return next.ServeHTTP(w, r)
@@ -320,6 +338,38 @@ func (a *app) putCommercialSnapshot(w http.ResponseWriter, r *http.Request) erro
 		return server.JSON(w, http.StatusConflict, cloudErrorResponse{Code: "revisionConflict"})
 	default:
 		log.Warn().Err(err).Msg("commercial snapshot could not be recorded")
+		return server.JSON(w, http.StatusServiceUnavailable, cloudErrorResponse{Code: "unavailable"})
+	}
+}
+
+// hostedUsageQuery is the exact hosted identity key a trusted hosted client
+// reads usage for. Both parts are compared exactly as stored; neither is
+// normalized.
+type hostedUsageQuery struct {
+	Issuer  string `json:"issuer"`
+	Subject string `json:"subject"`
+}
+
+// getCommercialUsage returns one profile's owner-wide commercial usage and the
+// limits the core currently applies, using the same computation and JSON shape
+// as the owner-facing summary. It is a pure read: a profile that has not signed
+// in is reported as missing and is never created.
+func (a *app) getCommercialUsage(w http.ResponseWriter, r *http.Request) error {
+	var body hostedUsageQuery
+	if err := decodeCloudRequest(w, r, &body); err != nil {
+		return err
+	}
+	if body.Issuer == "" || body.Subject == "" {
+		return server.JSON(w, http.StatusBadRequest, cloudErrorResponse{Code: "invalidRequest"})
+	}
+	usage, err := a.repos.Commercial.UsageSummaryForIdentity(r.Context(), body.Issuer, body.Subject)
+	switch {
+	case err == nil:
+		return server.JSON(w, http.StatusOK, usage)
+	case ent.IsNotFound(err):
+		return server.JSON(w, http.StatusNotFound, cloudErrorResponse{Code: "profile_not_created"})
+	default:
+		log.Warn().Err(err).Msg("commercial usage could not be read")
 		return server.JSON(w, http.StatusServiceUnavailable, cloudErrorResponse{Code: "unavailable"})
 	}
 }

@@ -115,6 +115,6 @@ commercial plan. The commercial pause scenario delivers a test-only snapshot
 directly to the core's service route.
 
 The core runs the standard hosted session and ordinary-access protection
-routes. The stand supplies test-only `cloud.instance_id` and
-`cloud.commercial_token` values so the core can start and accept the
-commercial scenarios' deliveries. The imported identities are test-only.
+routes. The stand supplies test-only `cloud.instance_id`,
+`cloud.commercial_token` and `cloud.usage_token` values so the core can start,
+accept the commercial scenarios' deliveries and serve usage reads. The imported identities are test-only.

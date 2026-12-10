@@ -19,8 +19,11 @@ import (
 // it is separate from user credentials and from the API key pepper.
 // CommercialToken authorizes only commercial snapshot delivery for this
 // instance and cannot prepare, close or delete collections or act as a user.
-// InstanceID is the stable lowercase UUID that names this logical instance in
-// the commercial contract and survives restarts and restores.
+// UsageToken is the read-only credential of the trusted hosted client; it can
+// read one profile's commercial usage and cannot deliver snapshots or change
+// collections, accounts or memberships. InstanceID is the stable lowercase UUID
+// that names this logical instance in the commercial contract and survives
+// restarts and restores.
 //
 // CorrespondingSourceURL is a URL template for the free source offer required
 // by AGPLv3 section 13. It must contain {commit} so the published link
@@ -41,6 +44,7 @@ type CloudConfig struct {
 	InstanceID                 string `yaml:"instance_id"`
 	ServiceToken               string `yaml:"service_token"                conf:"mask"`
 	CommercialToken            string `yaml:"commercial_token"             conf:"mask"`
+	UsageToken                 string `yaml:"usage_token"                  conf:"mask"`
 	CorrespondingSourceURL     string `yaml:"corresponding_source_url"`
 	CabinetHomeURL             string `yaml:"cabinet_home_url"`
 	CabinetPasswordURL         string `yaml:"cabinet_password_url"`
@@ -82,6 +86,9 @@ func (c CloudConfig) MarshalJSON() ([]byte, error) {
 	}
 	if a.CommercialToken != "" {
 		a.CommercialToken = redactedValue
+	}
+	if a.UsageToken != "" {
+		a.UsageToken = redactedValue
 	}
 	if a.RevocationJournalURL != "" {
 		a.RevocationJournalURL = redactedValue
@@ -173,6 +180,9 @@ func (c *Config) ValidateCloud() error {
 		return err
 	}
 	if err := validateCloudCommercialToken(c); err != nil {
+		return err
+	}
+	if err := validateCloudUsageToken(c); err != nil {
 		return err
 	}
 	if err := validateCloudCorrespondingSource(c.Cloud.CorrespondingSourceURL); err != nil {
@@ -471,6 +481,19 @@ func validateCloudCommercialToken(c *Config) error {
 	}
 	if c.Cloud.CommercialToken == c.Cloud.ServiceToken {
 		return errors.New("cloud mode: cloud.commercial_token must be different from cloud.service_token")
+	}
+	return nil
+}
+
+// validateCloudUsageToken keeps the read-only usage credential distinct from
+// both write credentials. One shared secret would let a read client deliver
+// snapshots, and a delivery client read another profile's usage.
+func validateCloudUsageToken(c *Config) error {
+	if err := validateCloudToken("usage_token", c.Cloud.UsageToken, c.Auth.APIKeyPepper); err != nil {
+		return err
+	}
+	if c.Cloud.UsageToken == c.Cloud.ServiceToken || c.Cloud.UsageToken == c.Cloud.CommercialToken {
+		return errors.New("cloud mode: cloud.usage_token must be different from cloud.service_token and cloud.commercial_token")
 	}
 	return nil
 }

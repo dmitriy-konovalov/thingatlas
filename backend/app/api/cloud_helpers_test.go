@@ -26,6 +26,7 @@ const (
 	testCloudIssuer          = "https://identity.example.test"
 	testCloudServiceToken    = "thingatlas_test_service_token_0123456789abcdef"
 	testCloudCommercialToken = "thingatlas_test_commercial_token_0123456789abcdef"
+	testCloudUsageToken      = "thingatlas_test_usage_token_0123456789abcdef"
 )
 
 func newCloudTestApp(t *testing.T) (*app, *chi.Mux, services.UserAuthTokenDetail) {
@@ -35,6 +36,7 @@ func newCloudTestApp(t *testing.T) (*app, *chi.Mux, services.UserAuthTokenDetail
 	a.conf.Cloud.InstanceID = testCloudInstanceID
 	a.conf.Cloud.ServiceToken = testCloudServiceToken
 	a.conf.Cloud.CommercialToken = testCloudCommercialToken
+	a.conf.Cloud.UsageToken = testCloudUsageToken
 	a.conf.Options.AllowLocalLogin = true
 	a.conf.Options.Hostname = "https://pilot.example.test"
 

@@ -8,11 +8,13 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/usergroup"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
 )
@@ -383,6 +385,257 @@ func TestSelfHostHasNoCommercialUsageEndpoint(t *testing.T) {
 	router := newRouterForTest(a)
 	commercialUsageRequest(t, router, http.MethodGet,
 		"/api/v1/users/self/commercial-usage", session.Raw, uuid.Nil, "", http.StatusNotFound)
+}
+
+// readServiceCommercialUsage calls the hosted service read route with an exact
+// identity key. Every service test goes through this helper so the body shape
+// and the successful status stay in one place.
+func readServiceCommercialUsage(
+	t *testing.T,
+	router http.Handler,
+	credential, issuer, subject string,
+	status int,
+) *httptest.ResponseRecorder {
+	t.Helper()
+	body := fmt.Sprintf(`{"issuer":%q,"subject":%q}`, issuer, subject)
+	r := httptest.NewRequest(http.MethodPost, "https://pilot.example.test/api/service/v1/commercial-usage", strings.NewReader(body))
+	r.Header.Set("Content-Type", "application/json")
+	if credential != "" {
+		r.Header.Set("Authorization", "Bearer "+credential)
+	}
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, r)
+	require.Equal(t, status, w.Code, w.Body.String())
+	return w
+}
+
+func serviceUsageSummary(t *testing.T, response *httptest.ResponseRecorder) repo.CommercialUsageSummary {
+	t.Helper()
+	var summary repo.CommercialUsageSummary
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &summary))
+	return summary
+}
+
+func serviceUsageErrorCode(t *testing.T, response *httptest.ResponseRecorder) string {
+	t.Helper()
+	var body struct {
+		Code string `json:"code"`
+	}
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &body))
+	return body.Code
+}
+
+// TestCloudServiceCommercialUsageIsolatesProfiles covers the trusted
+// server-to-server read: the exact identity pair selects one profile, both
+// profiles keep their own counters and limits, and the result matches the
+// owner-facing summary without disclosure between owners.
+func TestCloudServiceCommercialUsageIsolatesProfiles(t *testing.T) {
+	a, router, session := newCloudTestApp(t)
+	first, err := a.services.User.GetSelf(context.Background(), session.Raw)
+	require.NoError(t, err)
+	firstSubject := hostedIdentityFor(t, a, first.ID)
+
+	grantCommercialRightWithLimits(t, a, firstSubject, 1, 4, 5, 4096, true)
+	firstCollection := createHostedCollectionHTTP(t, router, session.Raw, "First household", http.StatusCreated)
+	firstItem := createUsageEntityHTTP(t, router, session.Raw, firstCollection, "first item", http.StatusCreated)
+	uploadUsageAttachment(t, router, session.Raw, firstCollection, firstItem, "first.txt", "123456", http.StatusCreated)
+
+	second, secondSubject := newHostedProfile(t, a)
+	secondToken := loginHosted(t, a, second)
+	grantCommercialRightWithLimits(t, a, secondSubject, 1, 1, 1, 1, true)
+	secondCollection := createHostedCollectionHTTP(t, router, secondToken, "Second household", http.StatusCreated)
+	createUsageEntityHTTP(t, router, secondToken, secondCollection, "second item", http.StatusCreated)
+
+	firstUsage := serviceUsageSummary(t,
+		readServiceCommercialUsage(t, router, testCloudUsageToken, testCloudIssuer, firstSubject, http.StatusOK))
+	require.True(t, firstUsage.LimitsActive)
+	require.Equal(t, int64(1), firstUsage.CollectionPlaces.Used)
+	require.Equal(t, int64(1), firstUsage.Items.Used)
+	require.Equal(t, int64(6), firstUsage.AttachmentBytes.Used)
+	require.Equal(t, int64(4), *firstUsage.CollectionPlaces.Limit)
+	require.Equal(t, int64(5), *firstUsage.Items.Limit)
+	require.Equal(t, int64(4096), *firstUsage.AttachmentBytes.Limit)
+
+	// The owner-facing route keeps its existing behaviour and computes the same
+	// summary for the same profile.
+	require.Equal(t, fetchCommercialUsageSummary(t, router, session.Raw, uuid.Nil), firstUsage)
+
+	secondUsage := serviceUsageSummary(t,
+		readServiceCommercialUsage(t, router, testCloudUsageToken, testCloudIssuer, secondSubject, http.StatusOK))
+	require.True(t, secondUsage.LimitsActive)
+	require.Equal(t, int64(1), secondUsage.CollectionPlaces.Used)
+	require.Equal(t, int64(1), secondUsage.Items.Used)
+	require.Zero(t, secondUsage.AttachmentBytes.Used)
+	require.Equal(t, int64(1), *secondUsage.CollectionPlaces.Limit)
+	require.Equal(t, int64(1), *secondUsage.Items.Limit)
+	require.Equal(t, int64(1), *secondUsage.AttachmentBytes.Limit)
+
+	// Provider evaluations never cache a per-profile summary.
+	response := readServiceCommercialUsage(t, router, testCloudUsageToken, testCloudIssuer, firstSubject, http.StatusOK)
+	require.Equal(t, "no-store", response.Header().Get("Cache-Control"))
+}
+
+// TestCloudServiceCommercialUsageRequiresReadToken proves the read credential
+// is separate from lifecycle, delivery and user credentials, and cannot be
+// used for either write operation.
+func TestCloudServiceCommercialUsageRequiresReadToken(t *testing.T) {
+	a, router, session := newCloudTestApp(t)
+	profile, err := a.services.User.GetSelf(context.Background(), session.Raw)
+	require.NoError(t, err)
+	subject := hostedIdentityFor(t, a, profile.ID)
+
+	for name, credential := range map[string]string{
+		"missing":          "",
+		"invalid":          "not-the-usage-token",
+		"lifecycle":        testCloudServiceToken,
+		"commercial":       testCloudCommercialToken,
+		"user session":     session.Raw,
+		"attachment token": session.AttachmentToken,
+	} {
+		t.Run(name, func(t *testing.T) {
+			response := readServiceCommercialUsage(t, router, credential, testCloudIssuer, subject, http.StatusUnauthorized)
+			require.Equal(t, "invalidCredential", serviceUsageErrorCode(t, response))
+		})
+	}
+
+	// Plain HTTP is refused even with the correct credential.
+	r := httptest.NewRequest(http.MethodPost, "http://pilot.example.test/api/service/v1/commercial-usage",
+		strings.NewReader(fmt.Sprintf(`{"issuer":%q,"subject":%q}`, testCloudIssuer, subject)))
+	r.Header.Set("Authorization", "Bearer "+testCloudUsageToken)
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, r)
+	require.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
+
+	readServiceCommercialUsage(t, router, testCloudUsageToken, testCloudIssuer, subject, http.StatusOK)
+
+	// The read-only credential cannot deliver a snapshot...
+	now := time.Now()
+	deliverCommercial(t, router, testCloudUsageToken,
+		snapshotBody(testCloudInstanceID, subject, 1, 1, now, now.Add(time.Hour)), http.StatusUnauthorized)
+
+	// ...or reserve a collection through the lifecycle API.
+	prepare := httptest.NewRequest(http.MethodPost, "https://pilot.example.test/api/service/v1/collections",
+		strings.NewReader(fmt.Sprintf(`{"operationId":%q,"name":"Prepared","identity":{"iss":%q,"sub":%q}}`,
+			uuid.New(), testCloudIssuer, subject)))
+	prepare.Header.Set("Content-Type", "application/json")
+	prepare.Header.Set("Authorization", "Bearer "+testCloudUsageToken)
+	prepareResponse := httptest.NewRecorder()
+	router.ServeHTTP(prepareResponse, prepare)
+	require.Equal(t, http.StatusUnauthorized, prepareResponse.Code, prepareResponse.Body.String())
+}
+
+// TestCloudServiceCommercialUsageMissingProfile checks that a missing local
+// profile is reported by code and that reading never creates one, even when a
+// snapshot or a preparation already exists for the identity.
+func TestCloudServiceCommercialUsageMissingProfile(t *testing.T) {
+	a, router, _ := newCloudTestApp(t)
+	subject := uuid.NewString()
+	grantCommercialRight(t, a, subject, 1, 2, true)
+
+	// A place reserved for an identity before its first sign-in does not create
+	// a profile either.
+	prepare := httptest.NewRequest(http.MethodPost, "https://pilot.example.test/api/service/v1/collections",
+		strings.NewReader(fmt.Sprintf(`{"operationId":%q,"name":"Reserved","identity":{"iss":%q,"sub":%q}}`,
+			uuid.New(), testCloudIssuer, subject)))
+	prepare.Header.Set("Content-Type", "application/json")
+	prepare.Header.Set("Authorization", "Bearer "+testCloudServiceToken)
+	prepareResponse := httptest.NewRecorder()
+	router.ServeHTTP(prepareResponse, prepare)
+	require.Equal(t, http.StatusCreated, prepareResponse.Code, prepareResponse.Body.String())
+
+	response := readServiceCommercialUsage(t, router, testCloudUsageToken, testCloudIssuer, subject, http.StatusNotFound)
+	require.Equal(t, "profile_not_created", serviceUsageErrorCode(t, response))
+
+	_, err := a.repos.Users.GetOneOIDC(context.Background(), testCloudIssuer, subject)
+	require.True(t, ent.IsNotFound(err), "the read must not create a profile")
+
+	// A request without both parts of the key is malformed rather than missing
+	// a profile.
+	empty := readServiceCommercialUsage(t, router, testCloudUsageToken, testCloudIssuer, "", http.StatusBadRequest)
+	require.Equal(t, "invalidRequest", serviceUsageErrorCode(t, empty))
+
+	unknownMember := httptest.NewRequest(http.MethodPost, "https://pilot.example.test/api/service/v1/commercial-usage",
+		strings.NewReader(fmt.Sprintf(`{"issuer":%q,"subject":%q,"collectionId":%q}`,
+			testCloudIssuer, subject, uuid.New())))
+	unknownMember.Header.Set("Content-Type", "application/json")
+	unknownMember.Header.Set("Authorization", "Bearer "+testCloudUsageToken)
+	unknownResponse := httptest.NewRecorder()
+	router.ServeHTTP(unknownResponse, unknownMember)
+	require.Equal(t, http.StatusBadRequest, unknownResponse.Code, unknownResponse.Body.String())
+}
+
+// TestCloudServiceCommercialUsageReportsQuotaStates covers the summary through
+// the service read: factual usage without active rights, a real zero quota and
+// the unlimited guest allowance.
+func TestCloudServiceCommercialUsageReportsQuotaStates(t *testing.T) {
+	a, router, session := newCloudTestApp(t)
+	profile, err := a.services.User.GetSelf(context.Background(), session.Raw)
+	require.NoError(t, err)
+	subject := hostedIdentityFor(t, a, profile.ID)
+
+	grantCommercialRightWithLimits(t, a, subject, 1, 3, 2, 1024, true)
+	collection := createHostedCollectionHTTP(t, router, session.Raw, "Household", http.StatusCreated)
+	createUsageEntityHTTP(t, router, session.Raw, collection, "item", http.StatusCreated)
+	guest, err := a.repos.Users.CreateHostedProfile(context.Background(), "Guest",
+		uuid.NewString()+"@example.test", testCloudIssuer, uuid.NewString())
+	require.NoError(t, err)
+	_, err = a.db.UserGroup.Create().SetUserID(guest.ID).SetGroupID(collection).SetRole(usergroup.RoleUser).Save(context.Background())
+	require.NoError(t, err)
+
+	// Zero is a real, active quota and over-limit usage stays visible.
+	zeroGuests := int64(0)
+	recordCommercialRight(t, a, subject, 2, 3, 0, 0, &zeroGuests, true, time.Now())
+	zero := serviceUsageSummary(t,
+		readServiceCommercialUsage(t, router, testCloudUsageToken, testCloudIssuer, subject, http.StatusOK))
+	require.True(t, zero.LimitsActive)
+	require.Equal(t, int64(1), zero.Items.Used)
+	require.NotNil(t, zero.Items.Limit)
+	require.Equal(t, int64(0), *zero.Items.Limit)
+	require.Equal(t, int64(1), zero.Guests.Used)
+	require.NotNil(t, zero.Guests.Limit)
+	require.Equal(t, int64(0), *zero.Guests.Limit)
+
+	// Without current rights the facts remain and no limit is reported.
+	recordCommercialRight(t, a, subject, 3, 3, 0, 0, &zeroGuests, false, time.Now())
+	inactive := serviceUsageSummary(t,
+		readServiceCommercialUsage(t, router, testCloudUsageToken, testCloudIssuer, subject, http.StatusOK))
+	require.False(t, inactive.LimitsActive)
+	require.Equal(t, int64(1), inactive.Items.Used)
+	require.Equal(t, int64(1), inactive.Guests.Used)
+	require.Nil(t, inactive.CollectionPlaces.Limit)
+	require.Nil(t, inactive.Items.Limit)
+	require.Nil(t, inactive.AttachmentBytes.Limit)
+	require.Nil(t, inactive.Guests.Limit)
+
+	// An active snapshot without the optional guest allowance means unlimited.
+	recordCommercialRight(t, a, subject, 4, 3, 1000, 1<<30, nil, true, time.Now())
+	unlimited := serviceUsageSummary(t,
+		readServiceCommercialUsage(t, router, testCloudUsageToken, testCloudIssuer, subject, http.StatusOK))
+	require.True(t, unlimited.LimitsActive)
+	require.Equal(t, int64(1), unlimited.Guests.Used)
+	require.Nil(t, unlimited.Guests.Limit)
+}
+
+// TestCloudServiceCommercialUsageReportsReadFailure makes a storage failure
+// distinguishable from a missing profile, so the cabinet does not show an
+// invented empty summary.
+func TestCloudServiceCommercialUsageReportsReadFailure(t *testing.T) {
+	a, router, session := newCloudTestApp(t)
+	profile, err := a.services.User.GetSelf(context.Background(), session.Raw)
+	require.NoError(t, err)
+	subject := hostedIdentityFor(t, a, profile.ID)
+
+	require.NoError(t, a.db.Close())
+
+	response := readServiceCommercialUsage(t, router, testCloudUsageToken, testCloudIssuer, subject,
+		http.StatusServiceUnavailable)
+	require.Equal(t, "unavailable", serviceUsageErrorCode(t, response))
+}
+
+func TestSelfHostHasNoServiceCommercialUsageEndpoint(t *testing.T) {
+	a, _ := newAuthTestApp(t)
+	router := newRouterForTest(a)
+	readServiceCommercialUsage(t, router, testCloudUsageToken, testCloudIssuer, "example-user", http.StatusNotFound)
 }
 
 func growthErrorBody(t *testing.T, response *httptest.ResponseRecorder) (string, string) {

@@ -392,6 +392,20 @@ func (r *CommercialRepository) UsageSummary(ctx context.Context, userID uuid.UUI
 	return summary, nil
 }
 
+// UsageSummaryForIdentity reports the owner-wide commercial usage for one
+// hosted identity key. A profile that has not signed in has no usage to report,
+// and this read never creates one. The not-found error is returned unchanged so
+// the service boundary can tell a missing profile from a storage failure.
+func (r *CommercialRepository) UsageSummaryForIdentity(ctx context.Context, issuer, subject string) (CommercialUsageSummary, error) {
+	profile, err := r.db.User.Query().
+		Where(user.OidcIssuerEQ(issuer), user.OidcSubjectEQ(subject)).
+		Only(ctx)
+	if err != nil {
+		return CommercialUsageSummary{}, err
+	}
+	return r.UsageSummary(ctx, profile.ID)
+}
+
 // hostedIdentity returns the profile's hosted identity key when both parts are
 // recorded and non-empty.
 func hostedIdentity(profile *ent.User) (string, string, bool) {
