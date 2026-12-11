@@ -3,6 +3,7 @@
   import type { EntitySummary } from "~/lib/api/types/data-contracts";
   import TagChip from "@/components/Tag/Chip.vue";
   import Badge from "~/components/ui/badge/Badge.vue";
+  import ItemCoverPlaceholder from "~/components/Item/CoverPlaceholder.vue";
 
   const props = defineProps<{
     item: EntitySummary;
@@ -18,7 +19,7 @@
 
   const imageUrl = computed(() => {
     if (!props.item.imageId) {
-      return "/no-image.jpg";
+      return null;
     }
     if (props.item.thumbnailId) {
       return api.authURL(`/entities/${props.item.id}/attachments/${props.item.thumbnailId}`);
@@ -31,7 +32,8 @@
 <template>
   <div class="flex items-start gap-3">
     <div class="shrink-0">
-      <img :src="imageUrl" class="size-32 rounded-lg bg-muted object-cover" />
+      <img v-if="imageUrl" :src="imageUrl" class="size-32 rounded-lg bg-muted object-cover" />
+      <ItemCoverPlaceholder v-else class="size-32 rounded-lg" />
     </div>
     <div class="flex min-w-0 flex-1 flex-col gap-2">
       <h2 class="truncate text-xl font-bold">{{ item.name }}</h2>

@@ -8,13 +8,13 @@ import type { APISummary } from "~/lib/api/types/data-contracts";
 export function useAppStatus() {
   const api = usePublicApi();
 
-  const { data } = useAsyncData<APISummary | null>("public-status", async () => {
+  const asyncData = useAsyncData<APISummary | null>("public-status", async () => {
     const { data } = await api.status();
     return data ?? null;
   });
 
-  const status = computed(() => data.value ?? null);
+  const status = computed(() => asyncData.data.value ?? null);
   const isCloud = computed(() => status.value?.cloud === true);
 
-  return { status, isCloud };
+  return { status, isCloud, ready: asyncData };
 }

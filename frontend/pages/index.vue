@@ -362,7 +362,7 @@
       >
         <div class="z-10">
           <h2 class="mt-1 flex items-center gap-2 text-4xl font-bold tracking-tight sm:text-5xl lg:text-6xl">
-            <AppLogo aria-hidden="true" class="w-12" />
+            <AppLogo surface="--primary" aria-hidden="true" class="w-12" />
             {{ productName }}
           </h2>
           <p

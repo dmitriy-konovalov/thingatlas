@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"mime"
 	"net/http"
 	"net/url"
@@ -363,7 +364,7 @@ func (a *app) mountRoutes(r *chi.Mux, chain *errchain.ErrChain, repos *repo.AllR
 		r.NotFound(http.NotFound)
 	})
 
-	r.NotFound(chain.ToHandlerFunc(notFoundHandler()))
+	r.NotFound(chain.ToHandlerFunc(notFoundHandler(public, a.conf.Cloud.Enabled)))
 }
 
 func registerMimes() {
@@ -378,10 +379,42 @@ func registerMimes() {
 	}
 }
 
+// deploymentThemeCookie tells the pre-render bootstrap which deployment mode
+// serves the interface, so the first paint can pick the matching default theme
+// without an extra request or a flash of the other theme. It carries no
+// credential and only selects a visual default; the backend still decides what
+// the mode allows.
+const deploymentThemeCookie = "thingatlas-deployment"
+
+func deploymentThemeCookieValue(hosted bool) string {
+	if hosted {
+		return "hosted"
+	}
+	return "self-hosted"
+}
+
+// servesSPADocument reports whether a request path is handled by the SPA
+// document rather than by a file in the embedded build. The deployment hint
+// belongs only on the document: static assets stay cacheable.
+func servesSPADocument(staticFS fs.FS, requestedPath string) bool {
+	file, err := staticFS.Open(path.Join("static/public", requestedPath))
+	if err != nil {
+		return true
+	}
+	defer func() { _ = file.Close() }()
+
+	stat, err := file.Stat()
+	if err != nil || stat.IsDir() {
+		return true
+	}
+
+	return false
+}
+
 // notFoundHandler perform the main logic around handling the internal SPA embed and ensuring that
 // the client side routing is handled correctly.
-func notFoundHandler() errchain.HandlerFunc {
-	tryRead := func(fs embed.FS, prefix, requestedPath string, w http.ResponseWriter) error {
+func notFoundHandler(staticFS fs.FS, hosted bool) errchain.HandlerFunc {
+	tryRead := func(fs fs.FS, prefix, requestedPath string, w http.ResponseWriter) error {
 		f, err := fs.Open(path.Join(prefix, requestedPath))
 		if err != nil {
 			return err
@@ -400,11 +433,20 @@ func notFoundHandler() errchain.HandlerFunc {
 	}
 
 	return func(w http.ResponseWriter, r *http.Request) error {
-		err := tryRead(public, "static/public", r.URL.Path, w)
+		if servesSPADocument(staticFS, r.URL.Path) {
+			http.SetCookie(w, &http.Cookie{
+				Name:     deploymentThemeCookie,
+				Value:    deploymentThemeCookieValue(hosted),
+				Path:     "/",
+				SameSite: http.SameSiteLaxMode,
+			})
+		}
+
+		err := tryRead(staticFS, "static/public", r.URL.Path, w)
 		if err != nil {
 			// Fallback to the index.html file.
 			// should succeed in all cases.
-			err = tryRead(public, "static/public", "index.html", w)
+			err = tryRead(staticFS, "static/public", "index.html", w)
 			if err != nil {
 				return err
 			}

@@ -174,3 +174,28 @@ export const darkThemes: DaisyTheme[] = [
   "night",
   "coffee",
 ];
+
+/** Theme shown when no saved choice exists on a hosted deployment. */
+export const hostedDefaultTheme: DaisyTheme = "atlas";
+
+/** Theme shown when no saved choice exists on a self-hosted deployment. */
+export const selfHostedDefaultTheme: DaisyTheme = "homebox";
+
+const knownThemes = new Set<string>(themes.map(theme => theme.value));
+
+export function isDaisyTheme(value: unknown): value is DaisyTheme {
+  return typeof value === "string" && knownThemes.has(value);
+}
+
+/**
+ * Theme choice order shared by the pre-render bootstrap, application startup
+ * and preference sync: an explicit saved theme wins, then the deployment
+ * default. A hosted deployment makes Atlas its first paint; every other
+ * deployment keeps HomeBox.
+ */
+export function resolveTheme(saved: unknown, cloud: boolean): DaisyTheme {
+  if (isDaisyTheme(saved)) {
+    return saved;
+  }
+  return cloud ? hostedDefaultTheme : selfHostedDefaultTheme;
+}

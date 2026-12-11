@@ -1,43 +1,61 @@
 import type { ComputedRef } from "vue";
-import { themes as themeOptions, type DaisyTheme } from "~~/lib/data/themes";
+import { resolveTheme, themes as themeOptions, type DaisyTheme } from "~~/lib/data/themes";
 
 export interface UseTheme {
   theme: ComputedRef<DaisyTheme>;
   setTheme: (theme: DaisyTheme) => void;
 }
 
+// Includes the legacy `dark` class that older builds may have left on <html>.
+export const themes = ["dark", ...themeOptions.map(option => `theme-${option.value}`)];
+
+function removeThemeClasses(htmlEl: HTMLElement) {
+  const prefixedThemeClasses = Array.from(htmlEl.classList).filter(className => className.startsWith("theme-"));
+  if (prefixedThemeClasses.length > 0) {
+    htmlEl.classList.remove(...prefixedThemeClasses);
+  }
+
+  htmlEl.classList.remove(...themes);
+}
+
+/**
+ * Applies a resolved theme before the application renders. The pre-render
+ * bootstrap in `public/set-theme.js` performs the same class assignment, so
+ * the first paint and the hydrated application agree.
+ */
+export function applyThemeToDocument(newTheme: DaisyTheme) {
+  if (typeof document === "undefined") {
+    return;
+  }
+
+  const htmlEl = document.documentElement;
+  htmlEl.setAttribute("data-theme", newTheme);
+  removeThemeClasses(htmlEl);
+  htmlEl.classList.add("theme-" + newTheme);
+}
+
 export function useTheme(): UseTheme {
   const preferences = useViewPreferences();
-  const theme = computed(() => preferences.value.theme);
-  const htmlEl = ref<HTMLElement | null>(null);
+  const { isCloud } = useAppStatus();
 
-  const applyThemeToDom = (newTheme: DaisyTheme) => {
-    if (!htmlEl.value) {
-      return;
-    }
-
-    htmlEl.value.setAttribute("data-theme", newTheme);
-
-    const prefixedThemeClasses = Array.from(htmlEl.value.classList).filter(className => className.startsWith("theme-"));
-    if (prefixedThemeClasses.length > 0) {
-      htmlEl.value.classList.remove(...prefixedThemeClasses);
-    }
-
-    htmlEl.value.classList.remove(...themes);
-    htmlEl.value.classList.add("theme-" + newTheme);
-  };
+  // A saved theme always wins. Without one, the deployment default applies,
+  // without turning that default into the user's saved choice.
+  const theme = computed(() => resolveTheme(preferences.value.theme, isCloud.value));
 
   const setTheme = (newTheme: DaisyTheme) => {
     preferences.value.theme = newTheme;
   };
 
+  if (import.meta.client) {
+    applyThemeToDocument(theme.value);
+  }
+
   onMounted(() => {
-    htmlEl.value = document.querySelector("html");
-    applyThemeToDom(theme.value);
+    applyThemeToDocument(theme.value);
   });
 
   watch(theme, newTheme => {
-    applyThemeToDom(newTheme);
+    applyThemeToDocument(newTheme);
   });
 
   return { theme, setTheme };
@@ -50,5 +68,3 @@ export function useIsThemeInList(list: DaisyTheme[]) {
     return list.includes(theme.theme.value);
   });
 }
-
-export const themes = ["dark", ...themeOptions.map(option => `theme-${option.value}`)];
