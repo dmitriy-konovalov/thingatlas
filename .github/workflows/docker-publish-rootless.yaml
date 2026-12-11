@@ -258,7 +258,13 @@ jobs:
           set -euo pipefail
           reference="${{ env.GHCR_REPO }}@${{ steps.push-ghcr.outputs.digest }}"
           docker pull "$reference"
-          ./.github/scripts/verify-license-notices.sh --image-only --image "$reference"
+          # This job has no checkout, so fetch the verifier at the built commit.
+          script="$(mktemp)"
+          trap 'rm -f "$script"' EXIT
+          curl -fsSL --max-time 30 \
+            "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/.github/scripts/verify-license-notices.sh" \
+            -o "$script"
+          bash "$script" --image-only --image "$reference"
 
       - name: Create manifest list and push Dockerhub
         id: push-dockerhub
