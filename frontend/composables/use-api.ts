@@ -1,5 +1,6 @@
 import { PublicApi } from "~~/lib/api/public";
 import { UserClient } from "~~/lib/api/user";
+import { personalDataConsentRedirect } from "~~/lib/api/consent";
 import { Requests } from "~~/lib/requests";
 
 export type Observer = {
@@ -54,6 +55,13 @@ export function useUserApi(): UserClient {
         }
 
         const body = (await r.json().catch(() => null)) as { error?: string } | null;
+
+        const consentUrl = personalDataConsentRedirect(body, r.headers.get("x-thingatlas-consent-url"));
+        if (consentUrl) {
+          console.log("personal-data consent required, leaving for the cabinet");
+          window.location.assign(consentUrl);
+          return;
+        }
 
         if (body?.error === "user does not have access to the requested tenant") {
           console.log("user does not have access to the requested tenant");

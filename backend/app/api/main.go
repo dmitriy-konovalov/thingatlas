@@ -215,15 +215,16 @@ func run(cfg *config.Config) error {
 		}
 	}
 
-	app.services = services.New(
-		app.repos,
+	serviceOptions := []services.OptionsFunc{
 		services.WithAutoIncrementAssetID(cfg.Options.AutoIncrementAssetID),
 		services.WithCurrencies(currencyData),
 		services.WithNotifierConfig(&cfg.Notifier),
 		services.WithExportPlumbing(app.bus, app.db, cfg.Storage, cfg.Database.PubSubConnString, sqlDialect),
 		services.WithExportQueue(cfg.Exports),
 		services.WithMailer(&app.mailer),
-	)
+	}
+	serviceOptions = append(serviceOptions, personalDataConsentOptions(cfg)...)
+	app.services = services.New(app.repos, serviceOptions...)
 	if cfg.Cloud.Enabled {
 		closeJournal, err := setupMembershipRevocations(cfg.Cloud, app.services.Group)
 		if err != nil {
@@ -460,4 +461,17 @@ func ensureAssetIDs(app *app) {
 			log.Info().Int("count", n).Str("group", g.Name).Msg("assigned asset IDs to entities")
 		}
 	}
+}
+
+// personalDataConsentOptions enables the hosted repeat-personal-data-consent
+// gate when the deployment configured the whole group.
+func personalDataConsentOptions(cfg *config.Config) []services.OptionsFunc {
+	if !cfg.Cloud.PersonalDataConsentEnabled() {
+		return nil
+	}
+	return []services.OptionsFunc{services.WithPersonalDataConsent(services.PersonalDataConsentSettings{
+		StatusURL: cfg.Cloud.PersonalDataConsentStatusURL,
+		Token:     cfg.Cloud.PersonalDataConsentToken,
+		Lease:     time.Duration(cfg.Cloud.PersonalDataConsentLeaseSeconds) * time.Second,
+	})}
 }

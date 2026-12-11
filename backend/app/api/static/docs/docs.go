@@ -7260,6 +7260,10 @@ const docTemplate = `{
                 "oidc": {
                     "$ref": "#/definitions/v1.OIDCStatus"
                 },
+                "personalDataConsent": {
+                    "description": "PersonalDataConsent reports that the hosted repeat-consent gate is on,\nso the release check can tell a core that applies it from an older\nimage. It is omitted in self-hosted mode and when the gate is off.",
+                    "type": "boolean"
+                },
                 "telemetry": {
                     "$ref": "#/definitions/v1.TelemetryStatus"
                 },

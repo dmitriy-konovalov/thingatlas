@@ -339,6 +339,10 @@ func (a *app) mwAuthToken(next errchain.Handler) errchain.Handler {
 			ctxOut = services.SetHostedSessionCtx(ctxOut, hostedSessionID)
 		}
 		r = r.WithContext(ctxOut)
+		if err := a.personalDataConsentGate(w, r, usr); err != nil {
+			span.SetAttributes(attribute.Bool("consent.blocked", true))
+			return err
+		}
 		return next.ServeHTTP(w, r)
 	})
 }

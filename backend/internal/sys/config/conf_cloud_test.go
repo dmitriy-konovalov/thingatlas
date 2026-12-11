@@ -403,3 +403,92 @@ func TestCloudRestorePoint(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, zero.IsZero())
 }
+
+func TestValidateCloudPersonalDataConsent(t *testing.T) {
+	valid := CloudConfig{
+		Enabled:                         true,
+		PersonalDataConsentStatusURL:    "https://portal.example.test/api/service/v1/personal-data-consent/status",
+		PersonalDataConsentToken:        "consent-token-0123456789abcdef0123456789",
+		PersonalDataConsentURL:          "https://portal.example.test/consent/personal-data",
+		PersonalDataConsentLeaseSeconds: 30,
+	}
+	base := Config{
+		Cloud: CloudConfig{
+			ServiceToken:    "service-token-0123456789abcdef0123456789",
+			CommercialToken: "commercial-token-0123456789abcdef01234",
+			UsageToken:      "usage-token-0123456789abcdef0123456789",
+		},
+		Auth: AuthConfig{APIKeyPepper: "pepper"},
+	}
+
+	t.Run("absent group is off", func(t *testing.T) {
+		c := base
+		require.NoError(t, validateCloudPersonalDataConsent(&c))
+		assert.False(t, c.Cloud.PersonalDataConsentEnabled())
+	})
+
+	t.Run("complete group is on", func(t *testing.T) {
+		c := base
+		c.Cloud = valid
+		c.Cloud.ServiceToken = base.Cloud.ServiceToken
+		c.Cloud.CommercialToken = base.Cloud.CommercialToken
+		c.Cloud.UsageToken = base.Cloud.UsageToken
+		require.NoError(t, validateCloudPersonalDataConsent(&c))
+		assert.True(t, c.Cloud.PersonalDataConsentEnabled())
+	})
+
+	cases := []struct {
+		name      string
+		mutate    func(*CloudConfig)
+		wantError string
+	}{
+		{
+			name:      "partial group",
+			mutate:    func(c *CloudConfig) { c.PersonalDataConsentToken = "" },
+			wantError: "must be set together",
+		},
+		{
+			name:      "plain http status",
+			mutate:    func(c *CloudConfig) { c.PersonalDataConsentStatusURL = "http://portal.example.test/status" },
+			wantError: "https URL",
+		},
+		{
+			name:      "wrong consent route",
+			mutate:    func(c *CloudConfig) { c.PersonalDataConsentURL = "https://portal.example.test/consent/other" },
+			wantError: "/consent/personal-data",
+		},
+		{
+			name:      "short token",
+			mutate:    func(c *CloudConfig) { c.PersonalDataConsentToken = "short" },
+			wantError: "at least",
+		},
+		{
+			name:      "shared credential",
+			mutate:    func(c *CloudConfig) { c.PersonalDataConsentToken = "service-token-0123456789abcdef0123456789" },
+			wantError: "must be different from cloud.service_token",
+		},
+		{
+			name:      "zero lease",
+			mutate:    func(c *CloudConfig) { c.PersonalDataConsentLeaseSeconds = 0 },
+			wantError: "between 1 and 300",
+		},
+		{
+			name:      "lease too long",
+			mutate:    func(c *CloudConfig) { c.PersonalDataConsentLeaseSeconds = 301 },
+			wantError: "between 1 and 300",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			c := base
+			c.Cloud = valid
+			c.Cloud.ServiceToken = base.Cloud.ServiceToken
+			c.Cloud.CommercialToken = base.Cloud.CommercialToken
+			c.Cloud.UsageToken = base.Cloud.UsageToken
+			tc.mutate(&c.Cloud)
+			err := validateCloudPersonalDataConsent(&c)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tc.wantError)
+		})
+	}
+}
