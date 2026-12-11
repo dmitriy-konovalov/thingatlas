@@ -1,5 +1,5 @@
 <template>
-  <Card class="relative overflow-hidden">
+  <Card class="item-card relative overflow-hidden" :class="{ 'item-card-selected': isSelected }">
     <div v-if="tableRow" class="absolute left-1 top-1 z-10">
       <Checkbox
         class="size-5 bg-accent hover:bg-background-accent"
@@ -26,7 +26,9 @@
           :alt="item.name"
         />
         <div v-if="item.parent" class="absolute inset-x-1 bottom-1">
-          <Badge class="text-wrap bg-secondary text-secondary-foreground hover:bg-secondary/70 hover:underline">
+          <Badge
+            class="item-location-badge max-w-full text-wrap bg-secondary text-secondary-foreground hover:bg-secondary/70 hover:underline"
+          >
             <NuxtLink v-if="item.parent" :to="`/location/${item.parent.id}`">
               {{ locationString }}
             </NuxtLink>
@@ -123,6 +125,8 @@
       default: () => null,
     },
   });
+
+  const isSelected = computed(() => props.tableRow?.getIsSelected() ?? false);
 
   const objectContain = computed(() => imageUrl.value !== "/no-image.jpg" && !preferences.value.legacyImageFit);
 

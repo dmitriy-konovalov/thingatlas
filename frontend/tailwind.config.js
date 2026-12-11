@@ -3,6 +3,7 @@ export default {
   darkMode: ["class"],
   safelist: [
     "dark",
+    "theme-atlas",
     "theme-aqua",
     "theme-black",
     "theme-bumblebee",

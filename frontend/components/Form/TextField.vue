@@ -27,6 +27,7 @@
       :maxlength="maxLength !== -1 ? maxLength : undefined"
       :passwordrules="passwordrules"
       :required="required"
+      :aria-invalid="hasLengthError || undefined"
       class="w-full"
       @input="markDirty"
     />
@@ -59,6 +60,7 @@
       :maxlength="maxLength !== -1 ? maxLength : undefined"
       :passwordrules="passwordrules"
       :required="required"
+      :aria-invalid="hasLengthError || undefined"
       class="col-span-3 mt-2 w-full"
       @input="markDirty"
     />

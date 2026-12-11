@@ -11,6 +11,7 @@
       :id="id"
       v-model="value"
       :placeholder="placeholder"
+      :aria-invalid="isLengthInvalid || undefined"
       class="min-h-[112px] w-full resize-none"
       @keydown="handleKeyDown"
     />
@@ -28,6 +29,7 @@
       v-model="value"
       autosize
       :placeholder="placeholder"
+      :aria-invalid="isLengthInvalid || undefined"
       class="col-span-3 mt-2 w-full resize-none"
       @keydown="handleKeyDown"
     />

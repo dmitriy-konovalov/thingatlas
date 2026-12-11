@@ -1,5 +1,5 @@
 import type { ComputedRef } from "vue";
-import type { DaisyTheme } from "~~/lib/data/themes";
+import { themes as themeOptions, type DaisyTheme } from "~~/lib/data/themes";
 
 export interface UseTheme {
   theme: ComputedRef<DaisyTheme>;
@@ -51,34 +51,4 @@ export function useIsThemeInList(list: DaisyTheme[]) {
   });
 }
 
-export const themes = [
-  "dark",
-  "theme-aqua",
-  "theme-black",
-  "theme-bumblebee",
-  "theme-cmyk",
-  "theme-corporate",
-  "theme-cupcake",
-  "theme-cyberpunk",
-  "theme-dracula",
-  "theme-emerald",
-  "theme-fantasy",
-  "theme-forest",
-  "theme-garden",
-  "theme-halloween",
-  "theme-light",
-  "theme-lofi",
-  "theme-luxury",
-  "theme-pastel",
-  "theme-retro",
-  "theme-synthwave",
-  "theme-valentine",
-  "theme-wireframe",
-  "theme-autumn",
-  "theme-business",
-  "theme-acid",
-  "theme-lemonade",
-  "theme-night",
-  "theme-coffee",
-  "theme-winter",
-];
+export const themes = ["dark", ...themeOptions.map(option => `theme-${option.value}`)];

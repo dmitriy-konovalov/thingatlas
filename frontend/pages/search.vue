@@ -479,7 +479,12 @@
     <div v-if="locations && tags">
       <div class="flex flex-wrap items-end gap-4 md:flex-nowrap">
         <div class="w-full">
-          <Input v-model:model-value="query" :placeholder="$t('global.search')" class="h-12" />
+          <Input
+            v-model:model-value="query"
+            :placeholder="$t('global.search')"
+            :aria-label="$t('global.search')"
+            class="h-12"
+          />
           <div v-if="byAssetId" class="pl-2 pt-2 text-sm">
             <p>{{ $t("items.query_id", { id: parsedAssetId }) }}</p>
           </div>
