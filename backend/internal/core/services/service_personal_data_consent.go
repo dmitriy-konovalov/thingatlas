@@ -129,11 +129,11 @@ func (s *PersonalDataConsentService) store(key string, entry personalDataConsent
 func (s *PersonalDataConsentService) fetch(ctx context.Context, issuer, subject string) (PersonalDataConsentStatus, error) {
 	body, err := json.Marshal(map[string]string{"iss": issuer, "sub": subject})
 	if err != nil {
-		return PersonalDataConsentStatus{}, fmt.Errorf("%w: %v", ErrPersonalDataConsentUnavailable, err)
+		return PersonalDataConsentStatus{}, fmt.Errorf("%w: %w", ErrPersonalDataConsentUnavailable, err)
 	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, s.settings.StatusURL, bytes.NewReader(body))
 	if err != nil {
-		return PersonalDataConsentStatus{}, fmt.Errorf("%w: %v", ErrPersonalDataConsentUnavailable, err)
+		return PersonalDataConsentStatus{}, fmt.Errorf("%w: %w", ErrPersonalDataConsentUnavailable, err)
 	}
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Accept", "application/json")
@@ -141,7 +141,7 @@ func (s *PersonalDataConsentService) fetch(ctx context.Context, issuer, subject 
 
 	response, err := s.client.Do(request)
 	if err != nil {
-		return PersonalDataConsentStatus{}, fmt.Errorf("%w: %v", ErrPersonalDataConsentUnavailable, err)
+		return PersonalDataConsentStatus{}, fmt.Errorf("%w: %w", ErrPersonalDataConsentUnavailable, err)
 	}
 	defer func() { _ = response.Body.Close() }()
 

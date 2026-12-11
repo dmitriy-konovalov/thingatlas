@@ -3,7 +3,6 @@ package services
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -13,6 +12,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+const testPersonalDataConsentToken = "consent-service-token"
 
 func TestPersonalDataConsentStatusAsksTheCabinetForOneIdentity(t *testing.T) {
 	var calls atomic.Int64
@@ -35,7 +36,7 @@ func TestPersonalDataConsentStatusAsksTheCabinetForOneIdentity(t *testing.T) {
 
 	service := NewPersonalDataConsentService(PersonalDataConsentSettings{
 		StatusURL: server.URL + "/api/service/v1/personal-data-consent/status",
-		Token:     "consent-service-token",
+		Token:     testPersonalDataConsentToken,
 		Lease:     time.Minute,
 	})
 
@@ -49,7 +50,7 @@ func TestPersonalDataConsentStatusAsksTheCabinetForOneIdentity(t *testing.T) {
 	assert.Equal(t, "application/json", contentType)
 	assert.Equal(t, "https://identity.example.test/realms/user", issuer)
 	assert.Equal(t, "user-1", subject)
-	assert.Equal(t, "Bearer consent-service-token", authorization)
+	assert.Equal(t, "Bearer "+testPersonalDataConsentToken, authorization)
 }
 
 func TestPersonalDataConsentStatusReportsTheRequiredRevision(t *testing.T) {
@@ -60,7 +61,7 @@ func TestPersonalDataConsentStatusReportsTheRequiredRevision(t *testing.T) {
 
 	service := NewPersonalDataConsentService(PersonalDataConsentSettings{
 		StatusURL: server.URL,
-		Token:     "consent-service-token",
+		Token:     testPersonalDataConsentToken,
 	})
 
 	status, err := service.Status(context.Background(), "https://identity.example.test/realms/user", "user-1")
@@ -83,7 +84,7 @@ func TestPersonalDataConsentStatusHonorsTheLease(t *testing.T) {
 	now := time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)
 	service := NewPersonalDataConsentService(PersonalDataConsentSettings{
 		StatusURL: server.URL,
-		Token:     "consent-service-token",
+		Token:     testPersonalDataConsentToken,
 		Lease:     30 * time.Second,
 		Now:       func() time.Time { return now },
 	})
@@ -110,7 +111,7 @@ func TestPersonalDataConsentStatusKeepsAnotherIdentitySeparate(t *testing.T) {
 
 	service := NewPersonalDataConsentService(PersonalDataConsentSettings{
 		StatusURL: server.URL,
-		Token:     "consent-service-token",
+		Token:     testPersonalDataConsentToken,
 		Lease:     time.Minute,
 	})
 
@@ -149,7 +150,7 @@ func TestPersonalDataConsentStatusClosesOnAnyFailure(t *testing.T) {
 
 			service := NewPersonalDataConsentService(PersonalDataConsentSettings{
 				StatusURL: server.URL,
-				Token:     "consent-service-token",
+				Token:     testPersonalDataConsentToken,
 				Lease:     time.Minute,
 			})
 
@@ -165,10 +166,10 @@ func TestPersonalDataConsentStatusClosesOnAnyFailure(t *testing.T) {
 func TestPersonalDataConsentStatusReportsAnUnreachableCabinet(t *testing.T) {
 	service := NewPersonalDataConsentService(PersonalDataConsentSettings{
 		StatusURL: "http://127.0.0.1:1/api/service/v1/personal-data-consent/status",
-		Token:     "consent-service-token",
+		Token:     testPersonalDataConsentToken,
 		Timeout:   100 * time.Millisecond,
 	})
 
 	_, err := service.Status(context.Background(), "https://identity.example.test/realms/user", "user-1")
-	require.True(t, errors.Is(err, ErrPersonalDataConsentUnavailable))
+	require.ErrorIs(t, err, ErrPersonalDataConsentUnavailable)
 }

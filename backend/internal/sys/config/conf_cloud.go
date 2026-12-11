@@ -58,7 +58,7 @@ type CloudConfig struct {
 	// consent screen. The group is optional so a hosted deployment can enable
 	// it after its cross-service check; self-hosted mode never uses it.
 	PersonalDataConsentStatusURL    string `yaml:"personal_data_consent_status_url"`
-	PersonalDataConsentToken        string `yaml:"personal_data_consent_token"        conf:"mask"`
+	PersonalDataConsentToken        string `yaml:"personal_data_consent_token"         conf:"mask"`
 	PersonalDataConsentURL          string `yaml:"personal_data_consent_url"`
 	PersonalDataConsentLeaseSeconds int    `yaml:"personal_data_consent_lease_seconds" conf:"default:30"`
 	// RestoreBackupID and RestoreConsistentPoint are set only on the first
