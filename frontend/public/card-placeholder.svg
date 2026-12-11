@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 400" role="img" aria-labelledby="placeholder-title">
+  <title id="placeholder-title">Заглушка обложки: маршрут к ячейке хранения</title>
+  <rect width="600" height="400" fill="#DCE9F7"/>
+  <g stroke="#285B95" stroke-width="3" stroke-opacity=".23">
+    <rect x="130" y="48" width="340" height="222" rx="16" fill="#F4F8FD"/>
+    <path d="M244 49v107m0 36v77M354 49v43m0 40v137" fill="none"/>
+    <rect x="152" y="70" width="69" height="66" rx="6" fill="#DCE9F7"/>
+    <rect x="268" y="218" width="62" height="29" rx="5" fill="#DCE9F7"/>
+    <rect x="377" y="168" width="70" height="79" rx="6" fill="#DCE9F7"/>
+    <path d="M152 103h69m156 91h70m-70 26h70" fill="none"/>
+  </g>
+  <path d="M182 230v-46a10 10 0 0 1 10-10h93a10 10 0 0 0 10-10v-42a10 10 0 0 1 10-10H397"
+        fill="none" stroke="#285B95" stroke-opacity=".55" stroke-width="7" stroke-linecap="round"/>
+  <rect x="397" y="96" width="32" height="32" rx="7" fill="#C2DCF7" stroke="#285B95" stroke-opacity=".55" stroke-width="3"/>
+</svg>

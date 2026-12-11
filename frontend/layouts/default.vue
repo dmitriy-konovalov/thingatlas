@@ -28,8 +28,15 @@
           </SidebarGroupLabel>
           <NuxtLink class="group-data-[collapsible=icon]:hidden" to="/home">
             <div class="flex size-24 items-center justify-center rounded-full bg-background-accent p-4">
-              <AppLogo />
+              <AppLogo surface="--background-accent" class="size-12" />
             </div>
+          </NuxtLink>
+          <NuxtLink
+            class="hidden items-center justify-center group-data-[collapsible=icon]:flex"
+            to="/home"
+            data-testid="collapsed-brand-link"
+          >
+            <AppLogo surface="--sidebar-background" class="size-8" />
           </NuxtLink>
 
           <CollectionSelector />
@@ -187,8 +194,9 @@
           >
             <div class="flex h-1/2 items-center gap-2 sm:h-auto">
               <SidebarTrigger variant="default" />
-              <NuxtLink to="/home">
-                <AppHeaderText class="h-6" />
+              <NuxtLink to="/home" class="shrink-0">
+                <AppBrandLogo variant="full" surface="--secondary" class="hidden h-6 w-auto sm:block" />
+                <AppBrandLogo variant="mark" surface="--secondary" class="size-6 sm:hidden" />
               </NuxtLink>
             </div>
             <div class="sm:grow" />
@@ -325,8 +333,8 @@
   import AppQuickMenuModal from "~/components/App/QuickMenuModal.vue";
   import AppScannerModal from "~/components/App/ScannerModal.vue";
   import AppLogo from "~/components/App/Logo.vue";
+  import AppBrandLogo from "~/components/App/BrandLogo.vue";
   import AppHeaderDecor from "~/components/App/HeaderDecor.vue";
-  import AppHeaderText from "~/components/App/HeaderText.vue";
   import CollectionSelector from "~/components/Collection/Selector.vue";
   import CollectionStatusBadge from "~/components/Collection/StatusBadge.vue";
   import CollectionCreateModal from "~/components/Collection/CreateModal.vue";

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-labelledby="mark-color-title">
+  <title id="mark-color-title">Атлас вещей</title>
+  <path d="M4 4h24v24H4zM12 4v24m8-24v24M4 12h24M4 20h24" fill="none" stroke="#304F73" stroke-opacity=".36" stroke-width="1"/>
+  <path d="M8 24h6.5a2.1 2.1 0 0 0 2.1-2.1V9.6A1.6 1.6 0 0 1 18.2 8h3.475" fill="none" stroke="#285B95" stroke-width="2.15"/>
+  <circle cx="8" cy="24" r="2.15" fill="#285B95"/>
+  <rect x="21.675" y="5.675" width="4.65" height="4.65" rx=".95" fill="none" stroke="#203752" stroke-width="1.65"/>
+</svg>

@@ -18,6 +18,13 @@ const status = {
   telemetry: { enabled: false },
 };
 
+type MockOptions = {
+  commercialStatus?: string;
+  cloud?: boolean;
+  settings?: Record<string, unknown>;
+  onSettingsPut?: (body: Record<string, unknown>) => void;
+};
+
 const items = [
   {
     id: "11111111-1111-4111-8111-111111111111",
@@ -51,7 +58,7 @@ const items = [
   },
 ];
 
-async function mockApp(page: Page, options: { commercialStatus?: string } = {}) {
+async function mockApp(page: Page, options: MockOptions = {}) {
   const commercialStatus = options.commercialStatus ?? "active";
 
   await page.route("**/api/v1/**", async route => {
@@ -59,7 +66,7 @@ async function mockApp(page: Page, options: { commercialStatus?: string } = {}) 
     const path = url.pathname;
 
     if (path === "/api/v1/status") {
-      return route.fulfill({ json: status });
+      return route.fulfill({ json: { ...status, cloud: options.cloud ?? false } });
     }
     if (path === "/api/v1/users/self") {
       return route.fulfill({
@@ -74,7 +81,12 @@ async function mockApp(page: Page, options: { commercialStatus?: string } = {}) 
       });
     }
     if (path === "/api/v1/users/self/settings") {
-      return route.fulfill({ json: { item: { language: "ru" } } });
+      if (route.request().method() === "PUT") {
+        const body = (route.request().postDataJSON() ?? {}) as Record<string, unknown>;
+        options.onSettingsPut?.(body);
+        return route.fulfill({ json: { item: body } });
+      }
+      return route.fulfill({ json: { item: { language: "ru", ...options.settings } } });
     }
     if (path === "/api/v1/entities" && url.searchParams.get("isLocation") === "true") {
       return route.fulfill({ json: { items: [] } });
@@ -113,6 +125,60 @@ async function mockApp(page: Page, options: { commercialStatus?: string } = {}) 
 
 async function signIn(page: Page, baseURL: string | undefined) {
   await page.context().addCookies([{ url: baseURL!, name: "hb.auth.session", value: "true" }]);
+}
+
+/**
+ * The deployment mode normally arrives in the SPA response cookie. The local
+ * backend serves this suite in self-hosted mode, so a hosted scenario overrides
+ * only the hint the pre-render bootstrap reads.
+ */
+async function hintHostedDeployment(page: Page, recordThemeClasses = false) {
+  await page.addInitScript(
+    ({ record }) => {
+      const descriptor = Object.getOwnPropertyDescriptor(Document.prototype, "cookie");
+      if (descriptor?.get && descriptor.set) {
+        Object.defineProperty(document, "cookie", {
+          configurable: true,
+          get: () => "thingatlas-deployment=hosted; " + descriptor.get!.call(document),
+          set: (value: string) => descriptor.set!.call(document, value),
+        });
+      }
+
+      if (record) {
+        const applied: string[] = [];
+        (window as unknown as { __appliedThemeClasses: string[] }).__appliedThemeClasses = applied;
+        const capture = () => {
+          const classes = document.documentElement?.className ?? "";
+          if (classes) applied.push(classes);
+        };
+        capture();
+        const root = document.documentElement;
+        if (root) {
+          new MutationObserver(capture).observe(root, { attributes: true, attributeFilter: ["class"] });
+        }
+      }
+    },
+    { record: recordThemeClasses }
+  );
+}
+
+async function seedPreferences(page: Page, preferences: Record<string, unknown>) {
+  // Do not reset the seed on reloads: the scenario itself may save a new pick.
+  await page.addInitScript(
+    ({ key, value }) => {
+      if (!localStorage.getItem(key)) {
+        localStorage.setItem(key, JSON.stringify(value));
+      }
+    },
+    {
+      key: preferencesKey,
+      value: preferences,
+    }
+  );
+}
+
+async function storedTheme(page: Page) {
+  return page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? "{}").theme ?? null, preferencesKey);
 }
 
 test.describe("Atlas theme", () => {
@@ -307,5 +373,193 @@ test.describe("Atlas theme", () => {
     await expect
       .poll(async () => badge.evaluate(el => getComputedStyle(el).backgroundColor))
       .toBe("rgb(251, 232, 232)");
+  });
+
+  test("starts a hosted deployment in Atlas from the first paint", async ({ page, baseURL }) => {
+    await signIn(page, baseURL);
+    await hintHostedDeployment(page, true);
+    await mockApp(page, { cloud: true });
+
+    await page.goto("/search?q=фотоаппарат");
+
+    await expect(page.locator(".item-card").first()).toBeVisible({ timeout: 15000 });
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "atlas");
+    await expect(page.locator("html")).toHaveClass(/theme-atlas/);
+
+    const applied = await page.evaluate(
+      () => (window as unknown as { __appliedThemeClasses: string[] }).__appliedThemeClasses
+    );
+    expect(applied.some(classes => classes.split(/\s+/).includes("theme-homebox"))).toBe(false);
+    expect(await storedTheme(page)).toBeNull();
+  });
+
+  test("keeps a saved theme in a hosted deployment and persists a new pick", async ({ page, baseURL }) => {
+    await signIn(page, baseURL);
+    await hintHostedDeployment(page, true);
+    await seedPreferences(page, { theme: "homebox" });
+    await mockApp(page, { cloud: true });
+
+    await page.goto("/profile");
+    await expect(page.locator("html")).toHaveClass(/theme-homebox/);
+    const applied = await page.evaluate(
+      () => (window as unknown as { __appliedThemeClasses: string[] }).__appliedThemeClasses
+    );
+    expect(applied.some(classes => classes.split(/\s+/).includes("theme-atlas"))).toBe(false);
+
+    await page.locator("[data-set-theme='night']").click();
+    await expect(page.locator("html")).toHaveClass(/theme-night/);
+    expect(await storedTheme(page)).toBe("night");
+
+    await page.reload();
+    await expect(page.locator("html")).toHaveClass(/theme-night/);
+    expect(await storedTheme(page)).toBe("night");
+  });
+
+  test("keeps a theme saved in synchronized settings ahead of the deployment default", async ({ page, baseURL }) => {
+    await signIn(page, baseURL);
+    await hintHostedDeployment(page);
+    await mockApp(page, { cloud: true, settings: { theme: "night" } });
+
+    await page.goto("/profile");
+
+    await expect(page.locator("html")).toHaveClass(/theme-night/, { timeout: 15000 });
+    expect(await storedTheme(page)).toBe("night");
+  });
+
+  test("keeps HomeBox as the self-hosted default", async ({ page, baseURL }) => {
+    await signIn(page, baseURL);
+    await mockApp(page, { cloud: false });
+
+    await page.goto("/search?q=фотоаппарат");
+
+    await expect(page.locator(".item-card").first()).toBeVisible({ timeout: 15000 });
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "homebox");
+    await expect(page.locator("html")).toHaveClass(/theme-homebox/);
+
+    const deployment = (await page.context().cookies()).find(cookie => cookie.name === "thingatlas-deployment");
+    expect(deployment?.value).toBe("self-hosted");
+  });
+
+  test("shows the branded header artwork, sign, and favicon", async ({ page, baseURL }) => {
+    await signIn(page, baseURL);
+    await seedPreferences(page, { theme: "atlas" });
+    await mockApp(page);
+
+    await page.goto("/search?q=фотоаппарат");
+    await expect(page.locator(".app-header")).toBeVisible({ timeout: 15000 });
+
+    const headerLogo = page.locator(".app-header [data-testid='brand-logo']:visible");
+    await expect(headerLogo).toHaveAttribute("src", /\/logo-full-inverse\.svg$/);
+    await expect(headerLogo).toHaveAttribute("alt", "Атлас вещей");
+
+    const sidebarSign = page.locator("[data-sidebar='header'] [data-testid='brand-logo']").first();
+    await expect(sidebarSign).toHaveAttribute("src", /\/mark-color\.svg$/);
+    await expect(sidebarSign).toHaveAttribute("alt", "Атлас вещей");
+
+    await page.getByRole("main").getByRole("button", { name: "Toggle Sidebar" }).click();
+    const collapsedSign = page.getByTestId("collapsed-brand-link").getByTestId("brand-logo");
+    await expect(collapsedSign).toBeVisible();
+    await expect(collapsedSign).toHaveAttribute("src", /\/mark-color\.svg$/);
+    await expect(collapsedSign).toHaveAttribute("alt", "Атлас вещей");
+
+    await expect(page.locator("link[rel='icon']")).toHaveAttribute("href", "/favicon.svg");
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.locator(".app-header [data-testid='brand-logo']:visible")).toHaveAttribute(
+      "src",
+      /\/mark-inverse\.svg$/
+    );
+
+    for (const asset of [
+      "/favicon.svg",
+      "/logo-full.svg",
+      "/logo-full-inverse.svg",
+      "/mark-color.svg",
+      "/mark-inverse.svg",
+      "/card-placeholder.svg",
+      "/card-placeholder-inverse.svg",
+    ]) {
+      const response = await page.request.get(asset);
+      expect(response.status(), asset).toBe(200);
+      expect(response.headers()["content-type"], asset).toContain("image/svg+xml");
+    }
+  });
+
+  test("shows the colour artwork on a light header surface", async ({ page, baseURL }) => {
+    await signIn(page, baseURL);
+    await seedPreferences(page, { theme: "wireframe" });
+    await mockApp(page);
+
+    await page.goto("/search?q=фотоаппарат");
+    await expect(page.locator(".app-header")).toBeVisible({ timeout: 15000 });
+    await expect(page.locator(".app-header [data-testid='brand-logo']:visible")).toHaveAttribute(
+      "src",
+      /\/logo-full\.svg$/
+    );
+  });
+
+  test("uses the branded cover placeholder and keeps the address readable", async ({ page, baseURL }) => {
+    await signIn(page, baseURL);
+    await seedPreferences(page, { theme: "atlas" });
+    await mockApp(page);
+
+    for (const viewport of [
+      { width: 390, height: 844 },
+      { width: 1280, height: 800 },
+    ]) {
+      await page.setViewportSize(viewport);
+      await page.goto("/search?q=фотоаппарат");
+      await expect(page.locator(".item-card").first()).toBeVisible({ timeout: 15000 });
+
+      const photoCard = page
+        .locator(".item-card")
+        .filter({ has: page.getByRole("heading", { name: "Фотоаппарат", exact: true }) });
+      await expect(photoCard.locator("img[src*='/attachments/']").first()).toBeVisible();
+      await expect(photoCard.getByTestId("card-placeholder")).toHaveCount(0);
+
+      const emptyCard = page
+        .locator(".item-card")
+        .filter({ has: page.getByRole("heading", { name: "Фотоаппарат с длинным адресом", exact: true }) });
+      const placeholder = emptyCard.getByTestId("card-placeholder");
+      await expect(placeholder).toBeVisible();
+      await expect(placeholder).toHaveAttribute("src", /\/card-placeholder\.svg$/);
+      await expect(placeholder).toHaveAttribute("alt", "");
+      await expect(placeholder).toHaveAttribute("aria-hidden", "true");
+
+      const address = emptyCard.locator(".item-location-badge");
+      await expect(address).toBeVisible();
+      await expect(address).toContainText("Дом › Шкаф › Верхняя полка › Контейнер с фототехникой");
+
+      const addressInsideCard = await address.evaluate(element => {
+        const addressBox = element.getBoundingClientRect();
+        const cardBox = element.closest(".item-card")?.getBoundingClientRect();
+        if (!cardBox) return false;
+        return (
+          addressBox.left >= cardBox.left &&
+          addressBox.right <= cardBox.right + 1 &&
+          addressBox.top >= cardBox.top &&
+          addressBox.bottom <= cardBox.bottom
+        );
+      });
+      expect(addressInsideCard).toBe(true);
+
+      const noHorizontalOverflow = await page.evaluate(
+        () => document.documentElement.scrollWidth <= document.documentElement.clientWidth
+      );
+      expect(noHorizontalOverflow).toBe(true);
+    }
+  });
+
+  test("uses the inverse cover placeholder on a dark theme", async ({ page, baseURL }) => {
+    await signIn(page, baseURL);
+    await seedPreferences(page, { theme: "night" });
+    await mockApp(page);
+
+    await page.goto("/search?q=фотоаппарат");
+    const emptyCard = page
+      .locator(".item-card")
+      .filter({ has: page.getByRole("heading", { name: "Фотоаппарат с длинным адресом", exact: true }) });
+
+    await expect(emptyCard.getByTestId("card-placeholder")).toHaveAttribute("src", /\/card-placeholder-inverse\.svg$/);
   });
 });

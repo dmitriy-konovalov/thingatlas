@@ -16,7 +16,7 @@ export type LocationViewPreferences = {
   showEmpty: boolean;
   editorAdvancedView: boolean;
   itemDisplayView: ViewType;
-  theme: DaisyTheme;
+  theme: DaisyTheme | null;
   itemsPerTablePage: number;
   tableHeaders?: {
     value: keyof EntitySummary;
@@ -47,7 +47,8 @@ const DEFAULT_PREFERENCES: LocationViewPreferences = {
   showEmpty: true,
   editorAdvancedView: false,
   itemDisplayView: "card",
-  theme: "homebox",
+  // No value means "no explicit choice yet"; the deployment picks the default.
+  theme: null,
   itemsPerTablePage: 12,
   displayLegacyHeader: false,
   legacyImageFit: false,
@@ -87,6 +88,11 @@ function forEachSyncedPreference(callback: (key: keyof LocationViewPreferences) 
 function buildSyncedSettings(preferences: LocationViewPreferences): Record<string, unknown> {
   const payload: Record<string, unknown> = {};
   forEachSyncedPreference(key => {
+    // An absent theme is not a choice to store: the deployment supplies the
+    // default, and another device may already hold an explicit theme.
+    if (key === "theme" && preferences[key] === null) {
+      return;
+    }
     payload[key] = preferences[key];
   });
   return payload;
