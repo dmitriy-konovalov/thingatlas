@@ -562,4 +562,50 @@ test.describe("Atlas theme", () => {
 
     await expect(emptyCard.getByTestId("card-placeholder")).toHaveAttribute("src", /\/card-placeholder-inverse\.svg$/);
   });
+
+  test("replaces the sidebar with a horizontal navigation on the phone", async ({ page, baseURL }) => {
+    await signIn(page, baseURL);
+    await seedPreferences(page, { theme: "atlas" });
+    await mockApp(page);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/search?q=фотоаппарат");
+    const mobileNav = page.getByTestId("mobile-navigation");
+    await expect(mobileNav).toBeVisible({ timeout: 15000 });
+    await expect(mobileNav.getByRole("link", { name: "Главная" })).toBeVisible();
+    await expect(mobileNav.getByRole("link", { name: "Места хранения" })).toBeVisible();
+    await expect(mobileNav.getByRole("link", { name: "Поиск" })).toBeVisible();
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect(mobileNav).toBeHidden();
+  });
+
+  test("keeps the item view toggle inside the phone width", async ({ page, baseURL }) => {
+    await signIn(page, baseURL);
+    await seedPreferences(page, { theme: "atlas" });
+    await mockApp(page);
+
+    for (const viewport of [
+      { width: 390, height: 844 },
+      { width: 1280, height: 800 },
+    ]) {
+      await page.setViewportSize(viewport);
+      await page.goto("/search?q=фотоаппарат");
+      const toggle = page.getByTestId("item-view-toggle");
+      await expect(toggle).toBeVisible({ timeout: 15000 });
+
+      const fits = await toggle.evaluate((element, width) => {
+        const box = element.getBoundingClientRect();
+        const group = element.querySelector("[role='group'], .inline-flex") ?? element;
+        const groupBox = group.getBoundingClientRect();
+        return box.left >= 0 && box.right <= width + 1 && groupBox.right <= width + 1;
+      }, viewport.width);
+      expect(fits).toBe(true);
+
+      const noHorizontalOverflow = await page.evaluate(
+        () => document.documentElement.scrollWidth <= document.documentElement.clientWidth
+      );
+      expect(noHorizontalOverflow).toBe(true);
+    }
+  });
 });
