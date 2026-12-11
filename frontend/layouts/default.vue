@@ -86,7 +86,7 @@
                   <SidebarMenuLink
                     :href="n.to"
                     :class="{
-                      'bg-accent text-accent-foreground': n.active?.value,
+                      'nav-active bg-accent text-accent-foreground': n.active?.value,
                       'text-nowrap': typeof locale === 'string' && locale.startsWith('zh-'),
                     }"
                     :tooltip="n.name.value"
@@ -102,7 +102,7 @@
                       <SidebarMenuLink
                         :href="n.to"
                         :class="{
-                          'bg-accent text-accent-foreground': n.active?.value,
+                          'nav-active bg-accent text-accent-foreground': n.active?.value,
                           'text-nowrap': typeof locale === 'string' && locale.startsWith('zh-'),
                         }"
                         :tooltip="n.name.value"
@@ -124,7 +124,7 @@
                           <SidebarMenuLink
                             :href="c.to"
                             :class="{
-                              'bg-accent text-accent-foreground': c.active?.value,
+                              'nav-active bg-accent text-accent-foreground': c.active?.value,
                               'text-nowrap': typeof locale === 'string' && locale.startsWith('zh-'),
                               'h-min py-0': true,
                             }"
@@ -180,7 +180,7 @@
           </div>
           <!-- IMPORTANT: if you change the height of this div, alter the top value in the item edit page-->
           <div
-            class="sticky top-0 z-20 flex h-[var(--header-height-mobile)] translate-y-[-0.5px] flex-col bg-secondary p-2 shadow-md sm:h-[var(--header-height)] sm:flex-row"
+            class="app-header sticky top-0 z-20 flex h-[var(--header-height-mobile)] translate-y-[-0.5px] flex-col bg-secondary p-2 shadow-md sm:h-[var(--header-height)] sm:flex-row"
             :class="{
               'lg:hidden': preferences.displayLegacyHeader,
             }"
@@ -197,6 +197,7 @@
                 v-model:model-value="search"
                 class="h-9 grow sm:max-w-sm"
                 :placeholder="$t('global.search')"
+                :aria-label="$t('global.search')"
                 type="search"
                 @keyup.enter="triggerSearch"
               />

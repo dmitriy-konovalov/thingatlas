@@ -1,5 +1,6 @@
 export type DaisyTheme =
   | "homebox"
+  | "atlas"
   | "light"
   | "dark"
   | "cupcake"
@@ -39,6 +40,10 @@ export const themes: ThemeOption[] = [
   {
     label: "Homebox",
     value: "homebox",
+  },
+  {
+    label: "Atlas",
+    value: "atlas",
   },
   {
     label: "Garden",

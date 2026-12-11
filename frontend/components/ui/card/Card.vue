@@ -9,6 +9,7 @@ const props = defineProps<{
 
 <template>
   <div
+    data-card
     :class="
       cn(
         'rounded-lg bg-card text-card-foreground shadow',

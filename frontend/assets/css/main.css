@@ -37,6 +37,71 @@
 }
 
   /*
+  * Atlas is the light workspace theme. Values mirror the palette agreed in
+  * issue #88; the --atlas-* roles exist so state styles can reference the
+  * design roles directly while the core still uses the standard tokens.
+  */
+  .theme-atlas {
+    --atlas-canvas: 211.111 62.791% 91.569%;
+    --atlas-surface: 213.333 69.231% 97.451%;
+    --atlas-text: 212.4 43.86% 22.353%;
+    --atlas-header: 212.239 41.104% 31.961%;
+    --atlas-action: 211.927 57.672% 37.059%;
+    --atlas-selection: 210.566 76.812% 86.471%;
+    --atlas-action-hover: 211.277 60.256% 30.588%;
+    --atlas-action-active: 211.139 63.2% 24.51%;
+    --atlas-field-border: 212.368 31.148% 52.157%;
+    --atlas-field-border-hover: 212.113 32.42% 42.941%;
+    --atlas-secondary-hover: 211.304 74.194% 93.922%;
+    --atlas-secondary-active: 210 68% 90.196%;
+    --atlas-card-border: 210 40% 84.314%;
+    --atlas-nav-hover: 212.432 37.755% 38.431%;
+    --atlas-disabled-bg: 212 45.455% 93.529%;
+    --atlas-disabled-border: var(--atlas-card-border);
+    --atlas-disabled-text: 212 20% 44.118%;
+    --atlas-disabled-nav: 210.667 26.316% 66.471%;
+    --atlas-success-text: 150 55.072% 27.059%;
+    --atlas-success-bg: 141.429 33.333% 91.765%;
+    --atlas-warning-text: 36.885 100% 23.922%;
+    --atlas-warning-bg: 42.632 82.609% 90.98%;
+    --atlas-error-text: 0 63.819% 39.02%;
+    --atlas-error-bg: 0 70.37% 94.706%;
+    --atlas-info-text: 211.927 57.672% 37.059%;
+    --atlas-info-bg: 211.304 74.194% 93.922%;
+
+    --background: var(--atlas-surface);
+    --background-accent: var(--atlas-canvas);
+    --foreground: var(--atlas-text);
+    --primary: var(--atlas-action);
+    --primary-foreground: 0 0% 100%;
+    --secondary: var(--atlas-header);
+    --secondary-foreground: var(--atlas-selection);
+    --accent: var(--atlas-selection);
+    --accent-foreground: var(--atlas-text);
+    --muted: var(--atlas-disabled-bg);
+    --muted-foreground: var(--atlas-disabled-text);
+    --card: var(--atlas-surface);
+    --card-foreground: var(--atlas-text);
+    --popover: var(--atlas-surface);
+    --popover-foreground: var(--atlas-text);
+    --destructive: var(--atlas-error-text);
+    --destructive-foreground: 0 0% 100%;
+    --input: var(--atlas-field-border);
+    --border: var(--atlas-card-border);
+    --ring: var(--atlas-action);
+    --sidebar-background: var(--atlas-surface);
+    --sidebar-foreground: var(--atlas-text);
+    --sidebar-primary: var(--atlas-action);
+    --sidebar-primary-foreground: 0 0% 100%;
+    --sidebar-accent: var(--atlas-selection);
+    --sidebar-accent-foreground: var(--atlas-text);
+    --sidebar-border: var(--atlas-card-border);
+    --sidebar-ring: var(--atlas-action);
+
+    --radius: 0.5rem;
+  }
+
+  /*
   * The below themes are based on the daisyUI themes which are licensed under the MIT License.
   * Copyright (c) 2020 Pouya Saadeghi
   * The  license can be found here https://github.com/saadeghi/daisyui/tree/v2
@@ -1076,4 +1141,194 @@ h6 {
   overflow-wrap: anywhere;
   word-break: normal;
   hyphens: auto;
+}
+/*
+ * Atlas state styles. The standard tokens cover resting colors; these rules
+ * keep hover, pressed, selected, disabled, and focus states on the palette
+ * from issue #88 without changing the other themes.
+ */
+.theme-atlas [data-button].bg-primary {
+  background-color: hsl(var(--atlas-action));
+}
+
+.theme-atlas [data-button].bg-primary:hover {
+  background-color: hsl(var(--atlas-action-hover));
+}
+
+.theme-atlas [data-button].bg-primary:active {
+  background-color: hsl(var(--atlas-action-active));
+}
+
+.theme-atlas [data-button].bg-secondary {
+  border: 1px solid hsl(var(--atlas-field-border));
+  background-color: hsl(var(--atlas-surface));
+  color: hsl(var(--atlas-action));
+}
+
+.theme-atlas [data-button].bg-secondary:hover {
+  background-color: hsl(var(--atlas-secondary-hover));
+}
+
+.theme-atlas [data-button].bg-secondary:active {
+  background-color: hsl(var(--atlas-secondary-active));
+}
+
+.theme-atlas [data-button].border-input {
+  border-color: hsl(var(--atlas-field-border));
+  color: hsl(var(--atlas-action));
+  background-color: hsl(var(--atlas-surface));
+}
+
+.theme-atlas [data-button].border-input:hover {
+  background-color: hsl(var(--atlas-secondary-hover));
+}
+
+.theme-atlas [data-button].border-input:active {
+  background-color: hsl(var(--atlas-secondary-active));
+}
+
+.theme-atlas [data-button]:disabled {
+  opacity: 1;
+  border-color: hsl(var(--atlas-disabled-border));
+  background-color: hsl(var(--atlas-disabled-bg));
+  color: hsl(var(--atlas-disabled-text));
+  box-shadow: none;
+}
+
+.theme-atlas :is(input, textarea, [role="combobox"]).border-input {
+  background-color: hsl(var(--atlas-surface));
+  border-color: hsl(var(--atlas-field-border));
+  color: hsl(var(--atlas-text));
+}
+
+.theme-atlas :is(input, textarea, [role="combobox"]).border-input:hover:not(:disabled) {
+  border-color: hsl(var(--atlas-field-border-hover));
+}
+
+.theme-atlas :is(input, textarea, [role="combobox"]).border-input:focus:not(:disabled),
+.theme-atlas :is(input, textarea, [role="combobox"]).border-input:focus-visible:not(:disabled) {
+  border-color: hsl(var(--atlas-action));
+}
+
+.theme-atlas :is(input, textarea, [role="combobox"]).border-input:disabled {
+  opacity: 1;
+  border-color: hsl(var(--atlas-disabled-border));
+  background-color: hsl(var(--atlas-disabled-bg));
+  color: hsl(var(--atlas-disabled-text));
+}
+
+.theme-atlas :is(input, textarea, [role="combobox"]).border-input[aria-invalid="true"]:not(:disabled) {
+  border-color: hsl(var(--atlas-error-text));
+}
+
+.theme-atlas [data-card] {
+  border: 1px solid hsl(var(--atlas-card-border));
+}
+
+.theme-atlas .item-card {
+  transition:
+    border-color 150ms ease,
+    box-shadow 150ms ease;
+}
+
+.theme-atlas .item-card:hover {
+  border-color: hsl(var(--atlas-field-border));
+}
+
+.theme-atlas .item-card-selected,
+.theme-atlas .item-card-selected:hover {
+  border-color: hsl(var(--atlas-action));
+  box-shadow: 0 0 0 2px hsl(var(--atlas-selection));
+}
+
+.theme-atlas .item-location-badge {
+  background-color: hsl(var(--atlas-surface));
+  border: 1px solid hsl(var(--atlas-card-border));
+  color: hsl(var(--atlas-text));
+  white-space: normal;
+}
+
+.theme-atlas .item-location-badge:hover {
+  background-color: hsl(var(--atlas-secondary-hover));
+}
+
+.theme-atlas .app-header {
+  background-color: hsl(var(--atlas-header));
+  color: hsl(var(--atlas-selection));
+}
+
+.theme-atlas .app-header :is(a, button):focus-visible {
+  --tw-ring-color: hsl(var(--atlas-selection));
+}
+
+.theme-atlas .app-header a[aria-disabled="true"],
+.theme-atlas .app-header a.disabled {
+  color: hsl(var(--atlas-disabled-nav));
+}
+
+.theme-atlas .nav-active {
+  border-inline-start: 2px solid hsl(var(--atlas-action));
+}
+
+.theme-atlas [data-sidebar="menu-button"]:not(.nav-active):hover,
+.theme-atlas [data-sidebar="menu-sub-button"]:not(.nav-active):hover {
+  background-color: hsl(var(--atlas-nav-hover));
+  color: hsl(0 0% 100%);
+}
+
+.theme-atlas [data-sidebar="menu-button"]:not(.nav-active):active,
+.theme-atlas [data-sidebar="menu-sub-button"]:not(.nav-active):active {
+  background-color: hsl(var(--atlas-header));
+  color: hsl(0 0% 100%);
+}
+
+.theme-atlas [data-sidebar="menu-button"]:focus-visible,
+.theme-atlas [data-sidebar="menu-sub-button"]:focus-visible {
+  --tw-ring-offset-width: 2px;
+  --tw-ring-offset-color: hsl(var(--atlas-surface));
+}
+
+.theme-atlas [data-sidebar="menu-button"][aria-disabled="true"],
+.theme-atlas [data-sidebar="menu-sub-button"][aria-disabled="true"] {
+  color: hsl(var(--atlas-disabled-nav));
+}
+
+.theme-atlas .status-success {
+  color: hsl(var(--atlas-success-text));
+  background-color: hsl(var(--atlas-success-bg));
+  border-color: hsl(var(--atlas-success-text) / 0.4);
+}
+
+.theme-atlas .status-dot-success {
+  background-color: hsl(var(--atlas-success-text));
+}
+
+.theme-atlas .status-warning {
+  color: hsl(var(--atlas-warning-text));
+  background-color: hsl(var(--atlas-warning-bg));
+  border-color: hsl(var(--atlas-warning-text) / 0.4);
+}
+
+.theme-atlas .status-dot-warning {
+  background-color: hsl(var(--atlas-warning-text));
+}
+
+.theme-atlas .status-error {
+  color: hsl(var(--atlas-error-text));
+  background-color: hsl(var(--atlas-error-bg));
+  border-color: hsl(var(--atlas-error-text) / 0.4);
+}
+
+.theme-atlas .status-dot-error {
+  background-color: hsl(var(--atlas-error-text));
+}
+
+.theme-atlas .status-info {
+  color: hsl(var(--atlas-info-text));
+  background-color: hsl(var(--atlas-info-bg));
+  border-color: hsl(var(--atlas-info-text) / 0.4);
+}
+
+.theme-atlas .status-dot-info {
+  background-color: hsl(var(--atlas-info-text));
 }
