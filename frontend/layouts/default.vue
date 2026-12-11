@@ -222,6 +222,23 @@
             </div>
           </div>
 
+          <nav
+            class="flex gap-1 overflow-x-auto border-b border-border bg-card px-2 py-1 md:hidden"
+            aria-label="Разделы коллекции на телефоне"
+            data-testid="mobile-navigation"
+          >
+            <NuxtLink
+              v-for="n in mobileNav"
+              :key="n.id"
+              :to="n.to"
+              class="flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-sm font-medium text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+              :class="{ 'nav-active bg-accent text-accent-foreground': n.active?.value }"
+            >
+              <component :is="n.icon" class="size-4" />
+              <span>{{ n.name.value }}</span>
+            </NuxtLink>
+          </nav>
+
           <div
             v-if="isCollectionBlocked"
             role="status"
@@ -585,6 +602,8 @@
       collapsible: item.collapsible?.filter(child => child.to !== "/collection/notifiers"),
     }));
   });
+
+  const mobileNav = computed(() => visibleNav.value.filter(item => !item.collapsible));
 
   const quickMenuActions = reactive([
     ...dropdown.map(v => ({

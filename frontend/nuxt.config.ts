@@ -1,4 +1,5 @@
 import { defineNuxtConfig } from "nuxt/config";
+import { pwaManifest } from "./lib/data/pwa-manifest";
 
 // https://v3.nuxtjs.org/api/configuration/nuxt.config
 export default defineNuxtConfig({
@@ -89,11 +90,7 @@ export default defineNuxtConfig({
       enabled: false,
     },
     manifest: {
-      name: "ThingAtlas",
-      short_name: "ThingAtlas",
-      description: "Home Inventory App",
-      theme_color: "#5b7f67",
-      start_url: "/home",
+      ...pwaManifest,
       icons: [
         {
           src: "pwa-192x192.png",
