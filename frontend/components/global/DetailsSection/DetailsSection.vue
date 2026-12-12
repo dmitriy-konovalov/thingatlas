@@ -1,7 +1,13 @@
 <template>
   <div class="border-t px-4 py-5 sm:p-0">
     <dl class="sm:divide-y">
-      <div v-for="detail in details" :key="detail.name" class="group py-4 sm:grid sm:grid-cols-3 sm:gap-4 sm:px-6">
+      <div
+        v-for="detail in details"
+        :key="detail.name"
+        class="group sm:grid sm:grid-cols-3 sm:gap-4 sm:px-6"
+        :class="compact ? 'py-2 sm:py-4' : 'py-4'"
+        data-testid="details-row"
+      >
         <dt class="text-sm font-medium">
           {{ $t(detail.name) }}
         </dt>
@@ -83,6 +89,14 @@
     details: {
       type: Object as () => (Detail | AnyDetail)[],
       required: true,
+    },
+    /**
+     * Tighter vertical rhythm between rows on phones. Desktop keeps the
+     * regular spacing.
+     */
+    compact: {
+      type: Boolean,
+      default: false,
     },
   });
 </script>
