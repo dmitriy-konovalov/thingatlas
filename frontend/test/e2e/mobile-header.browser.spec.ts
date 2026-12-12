@@ -123,17 +123,18 @@ async function seedPreferences(page: Page, preferences: Record<string, unknown>)
 }
 
 // The scanner only needs camera permission to resolve; the decoders are not
-// exercised by these checks. The call is stubbed after load because features
-// imported by the built app can replace the media device methods at startup.
+// exercised by these checks. Replace the whole mediaDevices getter after load:
+// patching the browser's MediaDevices object is not reliable across engines,
+// and a running permission prompt would leave the dialog closed.
 async function stubCamera(page: Page) {
   await page.evaluate(() => {
-    Object.defineProperty(navigator.mediaDevices, "getUserMedia", {
+    const mediaDevices = {
+      getUserMedia: async () => ({ getTracks: () => [] }),
+      enumerateDevices: async () => [],
+    };
+    Object.defineProperty(navigator, "mediaDevices", {
       configurable: true,
-      value: async () => ({ getTracks: () => [] }),
-    });
-    Object.defineProperty(navigator.mediaDevices, "enumerateDevices", {
-      configurable: true,
-      value: async () => [],
+      get: () => mediaDevices,
     });
   });
 }
