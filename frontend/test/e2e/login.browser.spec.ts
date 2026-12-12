@@ -1,5 +1,45 @@
 import { expect, test, type Page } from "@playwright/test";
 
+const upstreamLinks = [
+  "https://github.com/sysadminsmedia/homebox",
+  "https://noc.social/@sysadminszone",
+  "https://discord.gg/aY4DCkpNA9",
+];
+
+const anonymousStatus = {
+  health: true,
+  versions: [],
+  title: "Homebox",
+  message: "",
+  build: { version: "test-version", commit: "test-commit", buildTime: "" },
+  latest: { version: "test-version", date: "" },
+  demo: false,
+  allowRegistration: true,
+  labelPrinting: false,
+  oidc: { enabled: false, allowLocal: true },
+  telemetry: { enabled: false },
+  correspondingSource: {
+    url: "https://example.test/corresponding-source",
+    version: "test-version",
+    commit: "test-commit",
+  },
+};
+
+async function mockAnonymousStatus(page: Page, cloud: boolean) {
+  // The login chrome check is about the rendered screen, not the hosted silent
+  // provider attempt.
+  await page.addInitScript(() => {
+    window.sessionStorage.setItem("hb.auth.silent_login_suppressed", "true");
+  });
+  await page.route("**/api/v1/**", route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/api/v1/status") {
+      return route.fulfill({ json: { ...anonymousStatus, cloud } });
+    }
+    return route.fulfill({ json: [] });
+  });
+}
+
 async function loginAsDemo(page: Page) {
   await page.goto("/home");
   await expect(page).toHaveURL("/");
@@ -108,4 +148,50 @@ test("registration", async ({ page }) => {
   await expect(page).toHaveURL("/");
   await page.waitForTimeout(500);
   await expect(page.locator("div[class*='login-error']").first()).toHaveText("Problem registering user");
+});
+
+test.describe("anonymous login chrome", () => {
+  // The production build registers a PWA service worker. WebKit routes requests
+  // from it past page.route, which would let mocked API calls reach the real
+  // backend.
+  test.use({ serviceWorkers: "block" });
+
+  for (const viewport of [
+    { width: 390, height: 844 },
+    { width: 1280, height: 800 },
+  ]) {
+    test(`hosted login hides upstream links and the build version at ${viewport.width}px`, async ({ page }) => {
+      await page.setViewportSize({ width: viewport.width, height: viewport.height });
+      await mockAnonymousStatus(page, true);
+      await page.goto("/");
+
+      await expect(page.locator("#login-form")).toBeVisible();
+      await expect(page.getByRole("combobox"), "the language selector stays available").toBeVisible();
+      for (const href of upstreamLinks) {
+        await expect(page.locator(`a[href="${href}"]`), `no upstream link to ${href}`).toHaveCount(0);
+      }
+      await expect(page.locator("footer"), "no build footer in hosted mode").toHaveCount(0);
+      await expect(page.getByText(/Version: test-version/)).toHaveCount(0);
+      await expect(page.getByText(/Build: test-commit/)).toHaveCount(0);
+
+      // The source offer keeps working and stays on the sign-in screen.
+      await expect(page.getByTestId("corresponding-source")).toBeVisible();
+      await expect(page.getByTestId("corresponding-source-link")).toHaveAttribute(
+        "href",
+        anonymousStatus.correspondingSource.url
+      );
+    });
+  }
+
+  test("self-hosted login keeps upstream links and the build version", async ({ page }) => {
+    await mockAnonymousStatus(page, false);
+    await page.goto("/");
+
+    await expect(page.locator("#login-form")).toBeVisible();
+    for (const href of upstreamLinks) {
+      await expect(page.locator(`a[href="${href}"]`), `upstream link to ${href}`).toBeVisible();
+    }
+    await expect(page.locator("footer")).toContainText("Version: test-version");
+    await expect(page.locator("footer")).toContainText("Build: test-commit");
+  });
 });

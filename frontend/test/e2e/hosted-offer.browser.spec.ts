@@ -30,4 +30,15 @@ test("the deployed build offers its exact Corresponding Source", async ({ page }
   await page.goto("/");
   await expect(page.getByTestId("corresponding-source")).toBeVisible();
   await expect(page.getByTestId("corresponding-source-link")).toHaveAttribute("href", status.correspondingSource!.url);
+
+  // The anonymous sign-in screen of the client product keeps no upstream
+  // community links or build diagnostics.
+  for (const upstream of [
+    "https://github.com/sysadminsmedia/homebox",
+    "https://noc.social/@sysadminszone",
+    "https://discord.gg/aY4DCkpNA9",
+  ]) {
+    await expect(page.locator(`a[href="${upstream}"]`), `no upstream link to ${upstream}`).toHaveCount(0);
+  }
+  await expect(page.locator("footer"), "no build footer on the hosted sign-in screen").toHaveCount(0);
 });
