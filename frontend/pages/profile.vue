@@ -490,7 +490,7 @@
         <DetailsSection :details="details" />
 
         <div class="p-4">
-          <div class="flex gap-2" data-testid="profile-actions">
+          <div class="flex flex-wrap gap-2" data-testid="profile-actions">
             <Button v-if="isCloud" as-child variant="secondary" size="sm">
               <a data-testid="cabinet-password-link" :href="cabinetPasswordURL">
                 {{ $t("profile.change_password") }}
