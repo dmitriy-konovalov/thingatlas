@@ -53,6 +53,9 @@ export default defineNuxtConfig({
   app: {
     head: {
       script: [{ src: "/set-theme.js" }],
+      // iOS reads the home screen icon from the delivered document before any
+      // client-side code runs, so the SPA shell must already carry the link.
+      link: [{ rel: "apple-touch-icon", sizes: "180x180", href: "/apple-touch-icon.png" }],
     },
   },
 
