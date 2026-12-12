@@ -679,6 +679,7 @@
         :location-flat-tree="locationFlatTree"
         :pagination="pagination"
         disable-sort
+        :quantity-on-cover="true"
         @refresh="async () => search()"
       />
     </section>
