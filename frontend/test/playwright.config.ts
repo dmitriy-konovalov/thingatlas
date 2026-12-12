@@ -1,17 +1,21 @@
 import { defineConfig, devices } from "@playwright/test";
 import { fileURLToPath } from "node:url";
 
+const standaloneStandTests = [
+  "**/hosted-offer.browser.spec.ts",
+  "**/hosted-identity.browser.spec.ts",
+  "**/hosted-restore.browser.spec.ts",
+  "**/pilot-readiness.browser.spec.ts",
+];
+
+const excludedFromDesktopProjects = [...standaloneStandTests, "**/mobile-header.browser.spec.ts"];
+
 export default defineConfig({
   testDir: "./e2e",
   // These checks need their own Compose stands and are run through their
   // dedicated configs: stand/hosted-pilot for the offer and
   // stand/hosted-identity for session revocation.
-  testIgnore: [
-    "**/hosted-offer.browser.spec.ts",
-    "**/hosted-identity.browser.spec.ts",
-    "**/hosted-restore.browser.spec.ts",
-    "**/pilot-readiness.browser.spec.ts",
-  ],
+  testIgnore: standaloneStandTests,
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 1,
@@ -24,15 +28,25 @@ export default defineConfig({
   projects: [
     {
       name: "chromium",
+      testIgnore: excludedFromDesktopProjects,
       use: { ...devices["Desktop Chrome"] },
     },
     {
       name: "firefox",
+      testIgnore: excludedFromDesktopProjects,
       use: { ...devices["Desktop Firefox"] },
     },
     {
       name: "webkit",
+      testIgnore: excludedFromDesktopProjects,
       use: { ...devices["Desktop Safari"] },
+    },
+    {
+      // Phones need the touch viewport, mobile user agent, and WebKit engine
+      // together; a desktop WebKit viewport alone does not reproduce Safari.
+      name: "iphone-webkit",
+      testMatch: "**/mobile-header.browser.spec.ts",
+      use: { ...devices["iPhone 13"] },
     },
   ],
   globalTeardown: fileURLToPath(new URL("./playwright.teardown.ts", import.meta.url)),

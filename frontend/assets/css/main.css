@@ -1112,7 +1112,8 @@
 
 :root {
   --header-height: 4rem;
-  --header-height-mobile: 7rem;
+  /* The header is a single row on phones; pinned edit panels offset by this value. */
+  --header-height-mobile: 4rem;
 }
 
 /* Non-scoped styles for regular text */
