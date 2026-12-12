@@ -20,6 +20,7 @@
     pagination?: Pagination;
     disableSort?: boolean;
     title?: string;
+    quantityOnCover?: boolean;
   }>();
 
   const emit = defineEmits<{
@@ -111,6 +112,7 @@
       :data="items"
       :location-flat-tree="locationFlatTree"
       :external-pagination="pagination"
+      :quantity-on-cover="quantityOnCover"
       @refresh="$emit('refresh')"
     />
   </section>
