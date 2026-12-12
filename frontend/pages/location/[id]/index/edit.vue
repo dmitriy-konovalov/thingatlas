@@ -255,17 +255,24 @@
 
   const editState = reactive({
     loading: false,
-    obj: {},
     id: "",
     title: "",
     type: "",
     primary: false,
   });
 
-  const attachmentOpts = Object.entries(AttachmentTypes).map(([key, value]) => ({
-    text: key[0]!.toUpperCase() + key.slice(1),
-    value,
-  }));
+  const attachmentOpts = computed(() =>
+    Object.values(AttachmentTypes).map(value => ({
+      text: t(`items.${value}`),
+      value,
+    }))
+  );
+
+  // SelectValue snapshots the option text on mount, so feed the closed option
+  // the translated label explicitly to follow locale changes.
+  const selectedAttachmentType = computed(() =>
+    editState.type ? t(`items.${editState.type}`) : t("items.edit.edit_attachment_dialog.select_type")
+  );
 
   function openAttachmentEditDialog(attachment: ItemAttachment) {
     editState.id = attachment.id;
@@ -273,7 +280,6 @@
     editState.type = attachment.type;
     editState.primary = attachment.primary;
     openDialog(DialogID.AttachmentEdit);
-    editState.obj = attachmentOpts.find(o => o.value === attachment.type) || attachmentOpts[0]!;
   }
 
   async function updateAttachment() {
@@ -341,7 +347,9 @@
           <Label for="attachment-type"> {{ $t("items.edit.edit_attachment_dialog.attachment_type") }} </Label>
           <Select id="attachment-type" v-model:model-value="editState.type">
             <SelectTrigger>
-              <SelectValue :placeholder="$t('items.edit.edit_attachment_dialog.select_type')" />
+              <SelectValue :placeholder="$t('items.edit.edit_attachment_dialog.select_type')">
+                {{ selectedAttachmentType }}
+              </SelectValue>
             </SelectTrigger>
             <SelectContent>
               <SelectItem v-for="opt in attachmentOpts" :key="opt.value" :value="opt.value">

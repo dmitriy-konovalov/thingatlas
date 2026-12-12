@@ -61,7 +61,8 @@ run_phase() {
   echo "==> phase $name"
   (
     cd "$REPO_ROOT/frontend"
-    RESTORE_PHASE="$name" \
+    NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--import=./test/support/hosted-stand-dns.mjs" \
+      RESTORE_PHASE="$name" \
       THINGATLAS_IDENTITY_PASSWORD="$THINGATLAS_TEST_USER_PASSWORD" \
       pnpm exec playwright test \
       --config test/playwright.hosted-restore.config.ts \
