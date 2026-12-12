@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { EntityPathType } from "../../lib/api/types/data-contracts";
 import type { EntityPath } from "../../lib/api/types/data-contracts";
 
@@ -33,6 +33,13 @@ const item = {
   attachments: [],
   tags: [],
   children: [],
+  archived: false,
+  insured: false,
+  assetId: "",
+  serialNumber: "",
+  modelNumber: "",
+  manufacturer: "",
+  notes: "",
   createdAt: "2026-12-01T10:00:00Z",
   updatedAt: "2026-12-01T10:00:00Z",
 };
@@ -103,6 +110,69 @@ async function openItem(page: Page, baseURL: string | undefined, fullpath: PathS
   await mockApp(page, fullpath);
   await page.goto(`/item/${itemId}`);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(itemName);
+}
+
+type Box = { x: number; y: number; width: number; height: number };
+
+async function boundingBoxOf(locator: Locator): Promise<Box> {
+  const box = await locator.boundingBox();
+  expect(box, "expected the element to have a layout box").not.toBeNull();
+  return box!;
+}
+
+function boxesOverlap(a: Box, b: Box) {
+  return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+}
+
+async function firstLineBoxOf(locator: Locator): Promise<Box> {
+  const box = await locator.evaluate(element => {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    const rect = Array.from(range.getClientRects()).find(rect => rect.width > 0 && rect.height > 0);
+    return rect ? { x: rect.x, y: rect.y, width: rect.width, height: rect.height } : null;
+  });
+  expect(box, "expected the element to have a text line").not.toBeNull();
+  return box!;
+}
+
+async function expectNoHorizontalOverflow(page: Page) {
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth
+  );
+  expect(overflow).toBeLessThanOrEqual(0);
+}
+
+// Against the pre-fix markup with only these test ids added, this check fails:
+// the text column starts below the icon instead of beside its first line.
+async function expectHeaderKeepsIconBesideFirstLine(page: Page) {
+  const header = page.getByTestId("entity-header");
+  const icon = header.getByTestId("entity-header-icon");
+  await expect(icon).toBeVisible();
+
+  const breadcrumb = header.getByRole("navigation", { name: "breadcrumb" });
+  const firstLine =
+    (await breadcrumb.count()) > 0 ? breadcrumb.getByRole("link").first() : header.getByRole("heading", { level: 1 });
+  await expect(firstLine).toBeVisible();
+
+  const iconBox = await boundingBoxOf(icon);
+  const firstLineBox = await firstLineBoxOf(firstLine);
+
+  expect(iconBox.width, "the icon keeps its size").toBe(48);
+  expect(iconBox.x + iconBox.width, "the icon stays left of the text").toBeLessThanOrEqual(firstLineBox.x);
+  expect(iconBox.y, "the icon starts no lower than the first text line").toBeLessThanOrEqual(firstLineBox.y + 1);
+  expect(iconBox.y + iconBox.height, "the icon covers the first text line").toBeGreaterThanOrEqual(
+    firstLineBox.y + firstLineBox.height - 1
+  );
+
+  const textBox = await boundingBoxOf(textColumnOf(icon));
+  const actionsBox = await boundingBoxOf(header.getByTestId("entity-header-actions"));
+  expect(boxesOverlap(textBox, actionsBox), "the text and the actions do not overlap").toBe(false);
+
+  await expectNoHorizontalOverflow(page);
+}
+
+function textColumnOf(icon: Locator) {
+  return icon.locator("xpath=following-sibling::div[1]");
 }
 
 test.describe("item route above the title", () => {
@@ -176,5 +246,95 @@ test.describe("item route above the title", () => {
     const links = breadcrumb.getByRole("link");
     await expect(links).toHaveText(ancestors.map(ancestor => ancestor.name));
     await expect(links.nth(1)).toHaveAttribute("href", `/location/${ancestors[1]!.id}`);
+  });
+});
+
+const longRoute: PathSegment[] = [
+  { id: "loc-house", name: "Дом", type: EntityPathType.EntityPathTypeLocation },
+  { id: "loc-cabinet", name: "Шкаф", type: EntityPathType.EntityPathTypeLocation },
+  { id: "loc-shelf", name: "Верхняя полка", type: EntityPathType.EntityPathTypeLocation },
+];
+
+const phoneWidths = [320, 390, 430];
+
+test.describe("item header layout", () => {
+  test.use({ serviceWorkers: "block" });
+
+  for (const route of [
+    { name: "a short route", ancestors: longRoute.slice(0, 1) },
+    { name: "a long route", ancestors: longRoute },
+    { name: "no route", ancestors: [] },
+  ]) {
+    test(`keeps the icon beside the first line for ${route.name}`, async ({ page, baseURL }) => {
+      await openItem(page, baseURL, [
+        ...route.ancestors,
+        { id: itemId, name: itemName, type: EntityPathType.EntityPathTypeItem },
+      ]);
+
+      for (const width of phoneWidths) {
+        await page.setViewportSize({ width, height: 844 });
+        await expectHeaderKeepsIconBesideFirstLine(page);
+
+        const breadcrumb = page.getByRole("navigation", { name: "breadcrumb" });
+        if (route.ancestors.length > 0) {
+          const links = breadcrumb.getByRole("link");
+          await expect(links).toHaveCount(route.ancestors.length);
+          for (const [index, ancestor] of route.ancestors.entries()) {
+            await expect(links.nth(index)).toBeVisible();
+            await expect(links.nth(index)).toHaveAttribute("href", `/${ancestor.type}/${ancestor.id}`);
+          }
+        } else {
+          await expect(breadcrumb).toHaveCount(0);
+        }
+      }
+    });
+  }
+
+  test("keeps the shared header beside the route while editing and maintaining", async ({ page, baseURL }) => {
+    await page.context().addCookies([{ url: baseURL!, name: "hb.auth.session", value: "true" }]);
+    await mockApp(page, [...longRoute, { id: itemId, name: itemName, type: EntityPathType.EntityPathTypeItem }]);
+
+    const screens = [
+      { path: `/item/${itemId}`, content: page.getByText("Показывать пустые разделы и поля") },
+      { path: `/item/${itemId}/edit`, content: page.getByText("Изменить данные") },
+      { path: `/item/${itemId}/maintenance`, content: page.getByText("Всего записей") },
+    ];
+
+    for (const width of phoneWidths) {
+      await page.setViewportSize({ width, height: 844 });
+      for (const screen of screens) {
+        await page.goto(screen.path);
+        await expect(page.getByRole("heading", { level: 1 })).toHaveText(itemName);
+        await expect(screen.content, `the page content renders at ${width}px`).toBeVisible();
+        await expectHeaderKeepsIconBesideFirstLine(page);
+      }
+    }
+  });
+
+  test("keeps the desktop header layout", async ({ page, baseURL }) => {
+    await openItem(page, baseURL, [
+      ...longRoute,
+      { id: itemId, name: itemName, type: EntityPathType.EntityPathTypeItem },
+    ]);
+    await page.setViewportSize({ width: 1280, height: 800 });
+
+    const row = page.getByTestId("entity-header").locator("> div");
+    const icon = row.getByTestId("entity-header-icon");
+    const iconBox = await boundingBoxOf(icon);
+    const rowBox = await boundingBoxOf(row);
+    const textBox = await boundingBoxOf(textColumnOf(icon));
+    const actionsBox = await boundingBoxOf(row.getByTestId("entity-header-actions"));
+
+    expect(Math.abs(iconBox.y - rowBox.y), "the icon stays at the top of the header").toBeLessThanOrEqual(1);
+    expect(
+      Math.abs(actionsBox.y + actionsBox.height - (rowBox.y + rowBox.height)),
+      "the actions stay aligned with the header bottom"
+    ).toBeLessThanOrEqual(1);
+    expect(
+      Math.abs(actionsBox.x + actionsBox.width - (rowBox.x + rowBox.width)),
+      "the actions stay on the right"
+    ).toBeLessThanOrEqual(1);
+    expect(boxesOverlap(textBox, actionsBox), "the text and the actions do not overlap").toBe(false);
+    await expectNoHorizontalOverflow(page);
   });
 });
