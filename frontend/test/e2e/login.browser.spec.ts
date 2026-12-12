@@ -1,5 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 
+// The production build registers a PWA service worker. WebKit routes requests
+// from it past page.route, which lets mocked API calls reach the real backend.
+test.use({ serviceWorkers: "block" });
+
 async function loginAsDemo(page: Page) {
   await page.goto("/home");
   await expect(page).toHaveURL("/");
