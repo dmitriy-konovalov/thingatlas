@@ -350,12 +350,12 @@ test.describe("Atlas theme", () => {
     const quantityRow = table.getByRole("row").filter({ hasText: "Фотоаппарат без фото" });
     await expect(quantityRow.getByRole("cell", { name: "2", exact: true })).toBeVisible();
 
-    // A cover click still opens the item details.
+    // The badge sits inside the card link, so clicking it still opens the item.
     await page.getByTestId("item-view-toggle").getByRole("button", { name: "Карточка" }).click();
     const photoCard = page
       .locator(".item-card")
       .filter({ has: page.getByRole("heading", { name: "Фотоаппарат", exact: true }) });
-    await photoCard.locator("img[src*='/attachments/']").first().click();
+    await photoCard.getByTestId("item-quantity-badge").click();
     await expect(page).toHaveURL(/\/item\/11111111-1111-4111-8111-111111111111$/);
   });
 

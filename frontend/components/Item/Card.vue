@@ -38,16 +38,7 @@
         </div>
         <div v-if="quantityOnCover" class="absolute right-1 top-1 z-10">
           <TooltipProvider :delay-duration="0">
-            <Tooltip>
-              <TooltipTrigger>
-                <Badge data-testid="item-quantity-badge">
-                  {{ item.quantity }}
-                </Badge>
-              </TooltipTrigger>
-              <TooltipContent>
-                {{ $t("global.quantity") }}
-              </TooltipContent>
-            </Tooltip>
+            <QuantityBadge :quantity="item.quantity" />
           </TooltipProvider>
         </div>
       </div>
@@ -74,16 +65,7 @@
             </Tooltip>
             <template v-if="!quantityOnCover">
               <div class="grow" />
-              <Tooltip>
-                <TooltipTrigger>
-                  <Badge>
-                    {{ item.quantity }}
-                  </Badge>
-                </TooltipTrigger>
-                <TooltipContent>
-                  {{ $t("global.quantity") }}
-                </TooltipContent>
-              </Tooltip>
+              <QuantityBadge :quantity="item.quantity" />
             </template>
           </div>
         </TooltipProvider>
@@ -105,6 +87,7 @@
   import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
   import { Separator } from "@/components/ui/separator";
   import Markdown from "@/components/global/Markdown.vue";
+  import QuantityBadge from "~/components/Item/QuantityBadge.vue";
   import TagChip from "@/components/Tag/Chip.vue";
   import ItemCoverPlaceholder from "~/components/Item/CoverPlaceholder.vue";
   import type { Row } from "@tanstack/vue-table";
