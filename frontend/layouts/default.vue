@@ -185,40 +185,43 @@
             <AppHeaderDecor class="-mt-10 hidden lg:block" />
             <SidebarTrigger class="absolute left-2 top-2 hidden lg:flex" variant="default" />
           </div>
-          <!-- IMPORTANT: if you change the height of this div, alter the top value in the item edit page-->
+          <!-- Keep this height in sync with --header-height-mobile; the item and location edit toolbars offset from it. -->
           <div
-            class="app-header sticky top-0 z-20 flex h-[var(--header-height-mobile)] translate-y-[-0.5px] flex-col bg-secondary p-2 shadow-md sm:h-[var(--header-height)] sm:flex-row"
+            class="app-header sticky top-0 z-20 flex h-[var(--header-height-mobile)] translate-y-[-0.5px] items-center gap-2 bg-secondary p-2 shadow-md sm:h-[var(--header-height)]"
             :class="{
               'lg:hidden': preferences.displayLegacyHeader,
             }"
           >
-            <div class="flex h-1/2 items-center gap-2 sm:h-auto">
-              <SidebarTrigger variant="default" />
-              <NuxtLink to="/home" class="shrink-0">
-                <AppBrandLogo variant="full" surface="--secondary" class="hidden h-6 w-auto sm:block" />
-                <AppBrandLogo variant="mark" surface="--secondary" class="size-6 sm:hidden" />
-              </NuxtLink>
-            </div>
-            <div class="sm:grow" />
-            <div class="flex h-1/2 grow items-center justify-end gap-2 sm:h-auto">
+            <SidebarTrigger variant="default" class="size-11 shrink-0 sm:size-9" />
+            <NuxtLink to="/home" class="shrink-0">
+              <AppBrandLogo variant="full" surface="--secondary" class="hidden h-6 w-auto sm:block" />
+              <AppBrandLogo variant="mark" surface="--secondary" class="size-6 sm:hidden" />
+            </NuxtLink>
+            <div class="ml-auto flex min-w-0 grow items-center justify-end gap-2">
               <Input
                 v-model:model-value="search"
-                class="h-9 grow sm:max-w-sm"
+                class="h-11 min-w-0 grow sm:h-9 sm:max-w-sm"
                 :placeholder="$t('global.search')"
                 :aria-label="$t('global.search')"
                 type="search"
                 @keyup.enter="triggerSearch"
               />
-              <div>
-                <Button size="icon" @click="triggerSearch">
-                  <MdiMagnify />
-                </Button>
-              </div>
-              <div>
-                <Button size="icon" @click="openScanner">
-                  <MdiQrcodeScan />
-                </Button>
-              </div>
+              <Button
+                size="icon"
+                class="size-11 shrink-0 sm:size-9"
+                :aria-label="$t('global.search')"
+                @click="triggerSearch"
+              >
+                <MdiMagnify />
+              </Button>
+              <Button
+                size="icon"
+                class="size-11 shrink-0 sm:size-9"
+                :aria-label="$t('menu.scanner')"
+                @click="openScanner"
+              >
+                <MdiQrcodeScan />
+              </Button>
             </div>
           </div>
 

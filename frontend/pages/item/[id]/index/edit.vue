@@ -685,7 +685,8 @@
         :class="{
           'top-[calc(var(--header-height-mobile)+0.25rem)] sm:top-[calc(var(--header-height)+0.25rem)]':
             !preferences.displayLegacyHeader,
-          'top-1': preferences.displayLegacyHeader,
+          'top-[calc(var(--header-height-mobile)+0.25rem)] sm:top-[calc(var(--header-height)+0.25rem)] lg:top-1':
+            preferences.displayLegacyHeader,
         }"
       >
         <TooltipProvider :delay-duration="0">
