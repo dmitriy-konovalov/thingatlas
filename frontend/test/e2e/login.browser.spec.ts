@@ -1,7 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 
-// The production build registers a PWA service worker. WebKit routes requests
-// from it past page.route, which lets mocked API calls reach the real backend.
+// The PWA service worker can bypass page.route, letting the real backend sign
+// out the mocked profile. WebKit routes those requests past the mock, so block
+// service workers for this scenario.
 test.use({ serviceWorkers: "block" });
 
 async function loginAsDemo(page: Page) {

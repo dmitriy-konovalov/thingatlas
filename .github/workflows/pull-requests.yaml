@@ -19,6 +19,7 @@ on:
       - 'stand/hosted-restore/**'
       - 'docs/hosted-identity-v1.md'
       - 'docs/hosted-restore.md'
+      - '.github/scripts/go-race.sh'
       - '.github/workflows/partial-backend.yaml'
       - '.github/workflows/partial-frontend.yaml'
       - '.github/workflows/e2e-partial.yaml'

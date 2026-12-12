@@ -8,7 +8,8 @@ and full commit injected at build time and publishes the result as
 `correspondingSource` in the unauthenticated `GET /api/v1/status` response. The
 web client renders the offer on the sign-in and account-recovery screens and on
 the profile page of the signed-in application, independently of collection
-subscription activity. The profile is ordinary core navigation: it stays
+subscription activity. On the profile the offer is the last block, after the
+account deletion action. The profile is ordinary core navigation: it stays
 reachable without a collection, while a collection is closed, and while its
 commercial rights are inactive, so a hosted user who signs in directly to the
 core can find the offer without visiting an external cabinet. The signed-in

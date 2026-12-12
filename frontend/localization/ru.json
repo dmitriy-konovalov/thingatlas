@@ -261,6 +261,7 @@
         "items": "Предметы",
         "location": "Место хранения",
         "locations": "Места хранения",
+        "maintenance": "Обслуживание",
         "results": "Результаты",
         "return_home": "На главную",
         "select": "Выбрать…",
@@ -393,7 +394,8 @@
     "menu": {
         "create_item": "Предмет",
         "create_location": "Место хранения",
-        "locations": "Места хранения"
+        "locations": "Места хранения",
+        "maintenance": "Обслуживание"
     },
     "profile": {
         "api_key_default_expiration": "Если не указать дату, ключ будет действовать 30 дней.",

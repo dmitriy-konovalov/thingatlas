@@ -490,7 +490,7 @@
         <DetailsSection :details="details" />
 
         <div class="p-4">
-          <div class="flex gap-2">
+          <div class="flex flex-wrap gap-2" data-testid="profile-actions">
             <Button v-if="isCloud" as-child variant="secondary" size="sm">
               <a data-testid="cabinet-password-link" :href="cabinetPasswordURL">
                 {{ $t("profile.change_password") }}
@@ -505,21 +505,21 @@
             >
               {{ $t("profile.change_password") }}
             </Button>
-            <Button variant="secondary" size="sm" @click="logoutAllDevices">
+            <Button variant="secondary" size="sm" data-testid="profile-logout-all" @click="logoutAllDevices">
               {{ $t("profile.logout_all_devices") }}
             </Button>
-            <Button variant="secondary" size="sm" @click="openDialog(DialogID.DuplicateSettings)">
+            <Button
+              variant="secondary"
+              size="sm"
+              data-testid="profile-duplicate-settings"
+              @click="openDialog(DialogID.DuplicateSettings)"
+            >
               {{ $t("items.duplicate.title") }}
             </Button>
           </div>
         </div>
         <LanguageSelector />
       </BaseCard>
-
-      <!-- Hosted builds publish their exact Corresponding Source here so every
-      signed-in user can reach it through ordinary navigation, even without a
-      collection or an active subscription. Self-host renders nothing. -->
-      <CorrespondingSourceOffer />
 
       <BaseCard v-if="isCloud">
         <template #title>
@@ -697,11 +697,17 @@
           </BaseSectionHeader>
         </template>
         <div class="border-t-2 p-4 px-6">
-          <Button size="sm" variant="destructive" @click="deleteProfile">
+          <Button size="sm" variant="destructive" data-testid="delete-profile" @click="deleteProfile">
             {{ $t(isCloud ? "profile.delete_hosted_profile" : "profile.delete_account", { product: productName }) }}
           </Button>
         </div>
       </BaseCard>
+
+      <!-- Hosted builds publish their exact Corresponding Source here so every
+      signed-in user can reach it through ordinary navigation, even without a
+      collection or an active subscription. It is the last block of the profile
+      page, after the destructive account action; self-host renders nothing. -->
+      <CorrespondingSourceOffer />
     </BaseContainer>
   </div>
 </template>
