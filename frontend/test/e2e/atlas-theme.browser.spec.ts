@@ -40,6 +40,7 @@ const items = [
     id: "22222222-2222-4222-8222-222222222222",
     name: "Фотоаппарат без фото",
     quantity: 2,
+    insured: true,
     entityType: { id: "type-item", name: "Item", isLocation: false },
     tags: [],
     description: "",
@@ -265,6 +266,97 @@ test.describe("Atlas theme", () => {
       });
       expect(addressInsideCard).toBe(true);
     }
+  });
+
+  test("puts the quantity once on the search card cover", async ({ page, baseURL }) => {
+    await signIn(page, baseURL);
+    await seedPreferences(page, { theme: "atlas" });
+    await mockApp(page);
+
+    for (const viewport of [
+      { width: 390, height: 844 },
+      { width: 1280, height: 800 },
+    ]) {
+      await page.setViewportSize(viewport);
+      await page.goto("/search?q=фотоаппарат");
+
+      const photoCard = page
+        .locator(".item-card")
+        .filter({ has: page.getByRole("heading", { name: "Фотоаппарат", exact: true }) });
+      const placeholderCard = page
+        .locator(".item-card")
+        .filter({ has: page.getByRole("heading", { name: "Фотоаппарат без фото", exact: true }) });
+      const addressCard = page
+        .locator(".item-card")
+        .filter({ has: page.getByRole("heading", { name: "Фотоаппарат с длинным адресом", exact: true }) });
+
+      await expect(photoCard.getByTestId("item-quantity-badge")).toHaveText("1", { timeout: 15000 });
+      await expect(photoCard.getByTestId("card-placeholder")).toHaveCount(0);
+      await expect(placeholderCard.getByTestId("item-quantity-badge")).toHaveText("2");
+      await expect(placeholderCard.getByTestId("card-placeholder")).toBeVisible();
+      await expect(addressCard.getByTestId("item-quantity-badge")).toHaveText("1");
+
+      for (const card of [photoCard, placeholderCard, addressCard]) {
+        const placement = await card.evaluate(element => {
+          const box = (selector: string) => element.querySelector(selector)?.getBoundingClientRect() ?? null;
+          const overlaps = (a: DOMRect | null, b: DOMRect | null) =>
+            !!a && !!b && a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+          const cover = box("[data-testid='item-card-cover']");
+          const badge = box("[data-testid='item-quantity-badge']");
+          return {
+            badgeCount: element.querySelectorAll("[data-testid='item-quantity-badge']").length,
+            badgeInsideCover:
+              !!cover &&
+              !!badge &&
+              badge.left >= cover.left &&
+              badge.right <= cover.right + 1 &&
+              badge.top >= cover.top &&
+              badge.bottom <= cover.bottom + 1,
+            badgeInTopRight: !!cover && !!badge && cover.right - badge.right <= 12 && badge.top - cover.top <= 12,
+            badgeCoversCheckbox: overlaps(badge, box("[role='checkbox']")),
+            badgeCoversAddress: overlaps(badge, box(".item-location-badge")),
+          };
+        });
+
+        expect(placement.badgeCount).toBe(1);
+        expect(placement.badgeInsideCover).toBe(true);
+        expect(placement.badgeInTopRight).toBe(true);
+        expect(placement.badgeCoversCheckbox).toBe(false);
+        expect(placement.badgeCoversAddress).toBe(false);
+      }
+
+      // The status icons stay, and a card without statuses renders no empty row.
+      await expect(placeholderCard.getByTestId("item-card-status")).toBeVisible();
+      await expect(photoCard.getByTestId("item-card-status")).toHaveCount(0);
+      await expect(addressCard.getByTestId("item-card-status")).toHaveCount(0);
+
+      // The badge sits inside the card link, so the card still opens the item.
+      await expect
+        .poll(() =>
+          photoCard
+            .getByTestId("item-quantity-badge")
+            .evaluate(element => element.closest("a")?.getAttribute("href") ?? null)
+        )
+        .toBe("/item/11111111-1111-4111-8111-111111111111");
+    }
+
+    // The table keeps showing the quantity in its own column.
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto("/search?q=фотоаппарат");
+    await page.getByTestId("item-view-toggle").getByRole("button", { name: "Таблица" }).click();
+
+    const table = page.locator("table");
+    await expect(table).toBeVisible({ timeout: 15000 });
+    const quantityRow = table.getByRole("row").filter({ hasText: "Фотоаппарат без фото" });
+    await expect(quantityRow.getByRole("cell", { name: "2", exact: true })).toBeVisible();
+
+    // The badge sits inside the card link, so clicking it still opens the item.
+    await page.getByTestId("item-view-toggle").getByRole("button", { name: "Карточка" }).click();
+    const photoCard = page
+      .locator(".item-card")
+      .filter({ has: page.getByRole("heading", { name: "Фотоаппарат", exact: true }) });
+    await photoCard.getByTestId("item-quantity-badge").click();
+    await expect(page).toHaveURL(/\/item\/11111111-1111-4111-8111-111111111111$/);
   });
 
   test("keeps action, field, focus, error, disabled, and selected states on the Atlas palette", async ({
