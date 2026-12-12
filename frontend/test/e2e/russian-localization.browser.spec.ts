@@ -45,6 +45,13 @@ const item = {
   warrantyExpires: "",
 };
 
+const defaultUsage = {
+  limitsActive: true,
+  collectionPlaces: { used: 0, limit: 2 },
+  items: { used: 0, limit: 100 },
+  attachmentBytes: { used: 0, limit: 1048576 },
+};
+
 type ItemOverrides = Partial<{
   archived: boolean;
   insured: boolean;
@@ -122,6 +129,8 @@ async function mockHostedApp(
     buttonText?: string;
     language?: string;
     currency?: string;
+    usage?: unknown;
+    cabinetHomeUrl?: string;
     apiResponses?: Record<string, unknown>;
   } = {}
 ) {
@@ -149,6 +158,9 @@ async function mockHostedApp(
         cloud: true,
         allowRegistration: false,
         build: { version: "v0.0.0", commit: "test", buildTime: "2026-12-10T00:00:00Z" },
+        cabinet: options.cabinetHomeUrl
+          ? { homeUrl: options.cabinetHomeUrl, passwordUrl: `${options.cabinetHomeUrl}/password` }
+          : undefined,
         demo: false,
         health: true,
         labelPrinting: false,
@@ -165,6 +177,7 @@ async function mockHostedApp(
       },
       "/api/v1/users/self": { item: { name: "Тест", email: "test@example.com", defaultGroupId: groupId } },
       "/api/v1/users/self/settings": { item: { language: options.language ?? "ru" } },
+      "/api/v1/users/self/commercial-usage": { item: options.usage ?? defaultUsage },
       "/api/v1/groups/all": options.withCollection
         ? options.secondCollection
           ? [collection, secondCollection]
@@ -242,8 +255,31 @@ test.describe("signed in to the hosted app", () => {
     await page.goto("/no-collections");
 
     await expect(page.getByText(/попросите владельца коллекции прислать вам приглашение/u)).toBeVisible();
-    await expect(page.getByRole("button", { name: "Создать новую коллекцию" })).toBeVisible();
+    await expect(page.getByText("Места коллекций: занято 0 из 2, свободно 2.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Создать новую коллекцию" })).toBeEnabled();
     await expect(page.getByRole("button", { name: "Присоединиться к существующей коллекции" })).toHaveCount(0);
+  });
+
+  test("explains the exhausted collection limit in Russian", async ({ page }) => {
+    await mockHostedApp(page, {
+      cabinetHomeUrl: "https://cabinet.example.test/account",
+      usage: {
+        limitsActive: true,
+        collectionPlaces: { used: 2, limit: 2 },
+        items: { used: 4, limit: 10 },
+        attachmentBytes: { used: 512, limit: 1024 },
+      },
+    });
+    await page.goto("/no-collections");
+
+    const notice = page.getByTestId("no-collections-places-exhausted");
+    await expect(notice).toContainText("Свободных мест для коллекций нет: занято 2 из 2.");
+    await expect(notice).toContainText("проверьте тариф в личном кабинете");
+    await expect(page.getByTestId("no-collections-cabinet-link")).toHaveAttribute(
+      "href",
+      "https://cabinet.example.test/account"
+    );
+    await expect(page.getByRole("button", { name: "Создать новую коллекцию" })).toBeDisabled();
   });
 
   test("shows localized exports without offering to restore or import", async ({ page }) => {

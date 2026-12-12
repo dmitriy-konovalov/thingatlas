@@ -28,7 +28,7 @@
   import DateTime from "@/components/global/DateTime.vue";
   import PasswordScore from "~/components/global/PasswordScore.vue";
   import { PASSWORD_MIN_LENGTH, PASSWORD_RULES } from "~/lib/passwords";
-  import type { APIKeyOut, CommercialUsageCounter, CommercialUsageSummary } from "~~/lib/api/types/data-contracts";
+  import type { APIKeyOut, CommercialUsageCounter } from "~~/lib/api/types/data-contracts";
   import { useAppStatus } from "~/composables/use-app-status";
 
   const { t } = useI18n();
@@ -157,29 +157,7 @@
   // ---------------------------------------------------------------------------
   // Commercial usage (hosted SaaS only)
 
-  const usage = ref<CommercialUsageSummary | null>(null);
-  const usageLoading = ref(false);
-  const usageFailed = ref(false);
-
-  async function loadUsage() {
-    if (!isCloud.value) {
-      usage.value = null;
-      usageFailed.value = false;
-      return;
-    }
-
-    usageLoading.value = true;
-    usageFailed.value = false;
-    const { data, error } = await api.user.commercialUsage();
-    usageLoading.value = false;
-
-    if (error || !data?.item) {
-      usage.value = null;
-      usageFailed.value = true;
-      return;
-    }
-    usage.value = data.item;
-  }
+  const { usage, loading: usageLoading, failed: usageFailed, load: loadUsage } = useCommercialUsage(isCloud);
 
   type UsageRow = {
     id: string;
@@ -268,10 +246,7 @@
     current => {
       if (current?.cloud) {
         apiKeys.value = [];
-        void loadUsage();
       } else if (current) {
-        usage.value = null;
-        usageFailed.value = false;
         void loadApiKeys();
       }
     },
