@@ -377,6 +377,14 @@ func registerMimes() {
 	if err != nil {
 		panic(err)
 	}
+
+	// Browsers expect the install manifest with the standard web app manifest
+	// media type. Linux images vary in whether their system mime table knows
+	// .webmanifest, so pin it in the process table.
+	err = mime.AddExtensionType(".webmanifest", "application/manifest+json")
+	if err != nil {
+		panic(err)
+	}
 }
 
 // deploymentThemeCookie tells the pre-render bootstrap which deployment mode
