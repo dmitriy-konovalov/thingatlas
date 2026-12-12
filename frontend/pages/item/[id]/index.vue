@@ -786,7 +786,7 @@
               </div>
             </div>
           </template>
-          <DetailsSection :details="itemDetails">
+          <DetailsSection :details="itemDetails" compact>
             <template #quantity="{ detail }">
               <div class="flex items-center">
                 {{ detail.text }}
@@ -855,17 +855,17 @@
 
           <BaseCard v-if="showPurchase" collapsable>
             <template #title> {{ $t("items.purchase_details") }} </template>
-            <DetailsSection :details="purchaseDetails" />
+            <DetailsSection :details="purchaseDetails" compact />
           </BaseCard>
 
           <BaseCard v-if="showWarranty" collapsable>
             <template #title> {{ $t("items.warranty_details") }} </template>
-            <DetailsSection :details="warrantyDetails" />
+            <DetailsSection :details="warrantyDetails" compact />
           </BaseCard>
 
           <BaseCard v-if="showSold" collapsable>
             <template #title> {{ $t("items.sold_details") }} </template>
-            <DetailsSection :details="soldDetails" />
+            <DetailsSection :details="soldDetails" compact />
           </BaseCard>
         </template>
       </div>
