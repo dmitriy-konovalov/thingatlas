@@ -13,6 +13,10 @@ jobs:
   Go:
     runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 30
+    env:
+      # `go test -race` needs cgo. The self-hosted runner's persisted Go env
+      # (GOENV) can drift to CGO_ENABLED=0, so pin it for every step here.
+      CGO_ENABLED: "1"
     services:
       postgres:
         image: postgres:17-alpine
