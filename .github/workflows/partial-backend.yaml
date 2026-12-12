@@ -12,14 +12,14 @@ on:
 jobs:
   Go:
     runs-on: [self-hosted, Linux, X64]
+    # The race detector needs a C toolchain, which is not guaranteed on the runner.
+    container: golang:1.27-bookworm
     timeout-minutes: 30
     services:
       postgres:
         image: postgres:17-alpine
         env:
           POSTGRES_PASSWORD: thingatlas-test
-        ports:
-          - "127.0.0.1::5432"
         options: >-
           --health-cmd="pg_isready -U postgres"
           --health-interval=2s
@@ -27,14 +27,6 @@ jobs:
           --health-retries=20
     steps:
       - uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8
-
-      - name: Set up Go
-        uses: actions/setup-go@4dc6199c7b1a012772edbd06daecab0f50c9053c
-        with:
-          go-version: "1.27"
-          # The self-hosted runner keeps the Go caches between jobs; restoring
-          # the Actions cache just re-extracts them and slows every job down.
-          cache: false
 
       - name: Install Task
         uses: arduino/setup-task@b91d5d2c96a56797b48ac1e0e89220bf64044611
@@ -55,6 +47,8 @@ jobs:
         run: task go:build
 
       - name: Test
+        env:
+          CGO_ENABLED: "1"
         run: task go:coverage
 
       # PostgreSQL-backed tests create their own databases, but the whole set
@@ -63,7 +57,8 @@ jobs:
       - name: Test PostgreSQL revocation paths
         working-directory: backend
         env:
-          TEST_POSTGRES_URL: postgres://postgres:thingatlas-test@127.0.0.1:${{ job.services.postgres.ports[5432] }}/postgres?sslmode=disable
+          CGO_ENABLED: "1"
+          TEST_POSTGRES_URL: postgres://postgres:thingatlas-test@postgres:5432/postgres?sslmode=disable
         run: >-
           go test -race -p 1 -count=1
           ./app/api ./internal/data/revocations ./internal/data/repo ./internal/data/migrations
