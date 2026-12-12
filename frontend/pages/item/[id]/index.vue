@@ -495,6 +495,9 @@
     return resp.data;
   });
 
+  // The full path ends with the open item, which the title already shows.
+  const breadcrumbPath = computed(() => (fullpath.value ?? []).filter(part => part.id !== itemId.value));
+
   const { data: items, refresh: refreshItemList } = useAsyncData(
     () => itemId.value + "_item_list",
     async () => {
@@ -669,22 +672,15 @@
               <MdiPackageVariant class="size-7" />
             </div>
             <div>
-              <Breadcrumb v-if="fullpath && fullpath.length > 0">
+              <Breadcrumb v-if="breadcrumbPath.length > 0">
                 <BreadcrumbList>
-                  <BreadcrumbItem v-for="(part, idx) in fullpath" :key="part.id">
-                    <BreadcrumbLink
-                      v-if="idx < fullpath.length - 1"
-                      as-child
-                      class="text-foreground/70 hover:underline"
-                    >
+                  <BreadcrumbItem v-for="(part, idx) in breadcrumbPath" :key="part.id">
+                    <BreadcrumbLink as-child class="text-foreground/70 hover:underline">
                       <NuxtLink :to="`/${part.type}/${part.id}`">
                         {{ part.name }}
                       </NuxtLink>
                     </BreadcrumbLink>
-                    <template v-else>
-                      {{ part.name }}
-                    </template>
-                    <BreadcrumbSeparator v-if="idx < fullpath.length - 1" :key="`sep-${part.id}`" />
+                    <BreadcrumbSeparator v-if="idx < breadcrumbPath.length - 1" />
                   </BreadcrumbItem>
                 </BreadcrumbList>
               </Breadcrumb>

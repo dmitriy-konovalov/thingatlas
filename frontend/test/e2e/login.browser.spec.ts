@@ -1,5 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 
+// The PWA worker can bypass page.route, letting the real backend sign out the mocked profile.
+test.use({ serviceWorkers: "block" });
+
 async function loginAsDemo(page: Page) {
   await page.goto("/home");
   await expect(page).toHaveURL("/");
