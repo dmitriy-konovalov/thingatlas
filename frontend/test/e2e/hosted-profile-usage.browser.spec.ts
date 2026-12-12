@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Page, Request } from "@playwright/test";
+import { expectCorrespondingSourceLast } from "./profile-source";
 
 const ownCollectionId = "9dfb0f74-932e-4ff7-b575-bf078b096131";
 const foreignCollectionId = "3ac16a4e-75a6-4b4f-8d8e-8d8fc9fbc5fa";
@@ -22,6 +23,7 @@ type MockOptions = {
   usage?: unknown;
   emptyGroups?: boolean;
   failUsageOnce?: boolean;
+  correspondingSource?: { url: string; version: string; commit: string };
 };
 
 async function mockApp(page: Page, options: MockOptions) {
@@ -53,6 +55,7 @@ async function mockApp(page: Page, options: MockOptions) {
           },
           title: "ThingAtlas",
           versions: [],
+          correspondingSource: options.correspondingSource,
         },
       });
       return;
@@ -229,6 +232,34 @@ test.describe("hosted profile usage", () => {
 
     await expect(page.getByText("Looking for notifiers, invites, or currency settings?")).toBeVisible();
     await expect(page.getByText("Plan usage", { exact: true })).toHaveCount(0);
+    await expect(page.getByTestId("corresponding-source")).toHaveCount(0);
     expect(usageRequests).toHaveLength(0);
+  });
+
+  test("closes a hosted profile without a collection with its Corresponding Source", async ({ page }) => {
+    await selectCollection(page, null);
+    const source = {
+      url: "https://example.test/thingatlas/v0.0.0-test.tar.gz",
+      version: "v0.0.0",
+      commit: "test",
+    };
+    await mockApp(page, {
+      cloud: true,
+      emptyGroups: true,
+      correspondingSource: source,
+      usage: {
+        limitsActive: false,
+        collectionPlaces: { used: 0 },
+        items: { used: 0 },
+        attachmentBytes: { used: 0 },
+      },
+    });
+    await page.goto("/profile");
+
+    const offer = page.getByTestId("corresponding-source");
+    await expect(offer).toContainText(source.version);
+    await expect(offer).toContainText(source.commit);
+    await expect(page.getByTestId("corresponding-source-link")).toHaveAttribute("href", source.url);
+    await expectCorrespondingSourceLast(page);
   });
 });

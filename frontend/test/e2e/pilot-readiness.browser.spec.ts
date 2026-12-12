@@ -6,6 +6,7 @@ import {
   type Browser,
   type BrowserContext,
 } from "@playwright/test";
+import { expectCorrespondingSourceLast } from "./profile-source";
 
 // Black-box readiness checks for the public hosted core. They run against the
 // same stand as the hosted identity scenario: real Keycloak, PostgreSQL,
@@ -84,6 +85,7 @@ test("a hosted user finds the exact Corresponding Source in Profile without a co
 
     const block = page.getByTestId("corresponding-source");
     await expect(block, "Profile must show the Corresponding Source offer").toBeVisible();
+    await expectCorrespondingSourceLast(page);
     await expect(block).toContainText(status.correspondingSource!.version);
     await expect(block).toContainText(status.correspondingSource!.commit);
 
@@ -118,6 +120,7 @@ test("a hosted user finds the exact Corresponding Source in Profile without a co
       page.getByTestId("corresponding-source"),
       "the offer stays visible while ordinary access is blocked"
     ).toBeVisible();
+    await expectCorrespondingSourceLast(page);
     await page.close();
   } finally {
     await owner.close();
