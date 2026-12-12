@@ -13,17 +13,11 @@ jobs:
   Go:
     runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 30
-    env:
-      # `go test -race` needs cgo. The self-hosted runner's persisted Go env
-      # (GOENV) can drift to CGO_ENABLED=0, so pin it for every step here.
-      CGO_ENABLED: "1"
     services:
       postgres:
         image: postgres:17-alpine
         env:
           POSTGRES_PASSWORD: thingatlas-test
-        ports:
-          - "127.0.0.1::5432"
         options: >-
           --health-cmd="pg_isready -U postgres"
           --health-interval=2s
@@ -59,16 +53,18 @@ jobs:
         run: task go:build
 
       - name: Test
-        run: task go:coverage
+        env:
+          GO_RACE_NETWORK: ${{ job.services.postgres.network }}
+        run: bash .github/scripts/go-race.sh task --dir /workspace go:coverage
 
       # PostgreSQL-backed tests create their own databases, but the whole set
       # is serialized so a shared test server is never a source of cross-package
       # interference. The ordinary suite runs without TEST_POSTGRES_URL.
       - name: Test PostgreSQL revocation paths
-        working-directory: backend
         env:
-          TEST_POSTGRES_URL: postgres://postgres:thingatlas-test@127.0.0.1:${{ job.services.postgres.ports[5432] }}/postgres?sslmode=disable
+          GO_RACE_NETWORK: ${{ job.services.postgres.network }}
+          TEST_POSTGRES_URL: postgres://postgres:thingatlas-test@postgres:5432/postgres?sslmode=disable
         run: >-
-          go test -race -p 1 -count=1
+          bash .github/scripts/go-race.sh go test -race -p 1 -count=1
           ./app/api ./internal/data/revocations ./internal/data/repo ./internal/data/migrations
           -run '^(TestCloudMembershipRevocation|TestSetupMembershipRevocations|TestStartMembershipRevocations|TestJournal|TestApplyMembershipRevocation|TestSQLiteMembershipRevocationMigration|TestPostgresMembershipRevocationMigration|TestPostgresCollectionClosureMigration|TestPostgresAttachmentQuotaMigration|TestPostgresHostedSessionMigration|TestPostgresCommercialUsageConcurrency)'
