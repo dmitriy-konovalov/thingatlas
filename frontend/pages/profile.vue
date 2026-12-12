@@ -700,8 +700,8 @@
 
       <!-- Hosted builds publish their exact Corresponding Source here so every
       signed-in user can reach it through ordinary navigation, even without a
-      collection or an active subscription. It closes the profile page after the
-      destructive account action; self-host renders nothing. -->
+      collection or an active subscription. It is the last block of the profile
+      page, after the destructive account action; self-host renders nothing. -->
       <CorrespondingSourceOffer />
     </BaseContainer>
   </div>

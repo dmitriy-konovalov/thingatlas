@@ -6,6 +6,7 @@ import {
   type Browser,
   type BrowserContext,
 } from "@playwright/test";
+import type { CorrespondingSource } from "~~/lib/api/types/data-contracts";
 import { expectCorrespondingSourceLast } from "./profile-source";
 
 // Black-box readiness checks for the public hosted core. They run against the
@@ -62,7 +63,7 @@ test("a hosted user finds the exact Corresponding Source in Profile without a co
     const status = (await (await owner.request.get(`${base}/api/v1/status`)).json()) as {
       cloud?: boolean;
       build: { version: string; commit: string };
-      correspondingSource?: { url: string; version: string; commit: string };
+      correspondingSource?: CorrespondingSource;
     };
     expect(status.cloud).toBe(true);
     expect(status.correspondingSource, "a hosted build must publish its Corresponding Source").toBeTruthy();

@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Page, Request } from "@playwright/test";
+import type { CorrespondingSource } from "~~/lib/api/types/data-contracts";
 import { expectCorrespondingSourceLast } from "./profile-source";
 
 const ownCollectionId = "9dfb0f74-932e-4ff7-b575-bf078b096131";
@@ -18,12 +19,20 @@ const foreignCollection = {
   commercialStatus: "active",
 };
 
+// Distinct from the mocked build values so a mix-up with build.version or
+// build.commit cannot pass.
+const correspondingSource: CorrespondingSource = {
+  url: "https://example.test/thingatlas/v9.9.9-abcdef0.tar.gz",
+  version: "v9.9.9",
+  commit: "abcdef0",
+};
+
 type MockOptions = {
   cloud: boolean;
   usage?: unknown;
   emptyGroups?: boolean;
   failUsageOnce?: boolean;
-  correspondingSource?: { url: string; version: string; commit: string };
+  correspondingSource?: CorrespondingSource;
 };
 
 async function mockApp(page: Page, options: MockOptions) {
@@ -164,6 +173,7 @@ test.describe("hosted profile usage", () => {
     await selectCollection(page, ownCollectionId);
     await mockApp(page, {
       cloud: true,
+      correspondingSource,
       usage: {
         limitsActive: false,
         collectionPlaces: { used: 4 },
@@ -177,6 +187,7 @@ test.describe("hosted profile usage", () => {
     await expect(page.getByText("4", { exact: true })).toBeVisible();
     await expect(page.getByText("3 KB", { exact: true })).toBeVisible();
     await expect(page.getByText("Over the limit")).toHaveCount(0);
+    await expectCorrespondingSourceLast(page);
   });
 
   test("flags usage above a lowered limit", async ({ page }) => {
@@ -236,17 +247,12 @@ test.describe("hosted profile usage", () => {
     expect(usageRequests).toHaveLength(0);
   });
 
-  test("closes a hosted profile without a collection with its Corresponding Source", async ({ page }) => {
+  test("places the Corresponding Source offer last, after profile deletion", async ({ page }) => {
     await selectCollection(page, null);
-    const source = {
-      url: "https://example.test/thingatlas/v0.0.0-test.tar.gz",
-      version: "v0.0.0",
-      commit: "test",
-    };
     await mockApp(page, {
       cloud: true,
       emptyGroups: true,
-      correspondingSource: source,
+      correspondingSource,
       usage: {
         limitsActive: false,
         collectionPlaces: { used: 0 },
@@ -257,9 +263,9 @@ test.describe("hosted profile usage", () => {
     await page.goto("/profile");
 
     const offer = page.getByTestId("corresponding-source");
-    await expect(offer).toContainText(source.version);
-    await expect(offer).toContainText(source.commit);
-    await expect(page.getByTestId("corresponding-source-link")).toHaveAttribute("href", source.url);
+    await expect(offer).toContainText(correspondingSource.version);
+    await expect(offer).toContainText(correspondingSource.commit);
+    await expect(page.getByTestId("corresponding-source-link")).toHaveAttribute("href", correspondingSource.url);
     await expectCorrespondingSourceLast(page);
   });
 });
