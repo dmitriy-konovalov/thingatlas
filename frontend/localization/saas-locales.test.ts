@@ -83,6 +83,15 @@ describe("Russian ThingAtlas locale", () => {
     expect(format("collection.lifecycle.deadline", { date: "10 декабря" })).toContain("10 декабря");
   });
 
+  test("names the maintenance section and its item tab «Обслуживание»", () => {
+    expect(i18n.global.t("menu.maintenance")).toBe("Обслуживание");
+    expect(i18n.global.t("global.maintenance")).toBe("Обслуживание");
+
+    const english = createApp({}, "en");
+    expect(english.global.t("menu.maintenance")).toBe("Maintenance");
+    expect(english.global.t("global.maintenance")).toBe("Maintenance");
+  });
+
   test.each([
     [0, "Нет фотографий для загрузки"],
     [1, "Загружается 1 фотография…"],
