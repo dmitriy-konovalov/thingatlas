@@ -71,6 +71,15 @@ async function mockHostedApp(
         },
         title: "ThingAtlas",
         versions: [],
+        ...((options.cloud ?? true)
+          ? {
+              correspondingSource: {
+                url: "https://example.test/corresponding-source/test",
+                version: "v0.0.0",
+                commit: "test",
+              },
+            }
+          : {}),
       },
       "/api/v1/users/self": {
         item: {
@@ -87,6 +96,20 @@ async function mockHostedApp(
   });
 
   return { creates };
+}
+
+// The removed footer separated the build version and the API link with a
+// standalone "~". A tree walk catches it even if the surrounding markup moves.
+async function hasStandaloneTilde(page: Page): Promise<boolean> {
+  return page.evaluate(() => {
+    const root = document.querySelector("#app");
+    if (!root) return false;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      if (walker.currentNode.textContent?.trim() === "~") return true;
+    }
+    return false;
+  });
 }
 
 // The production build registers a PWA service worker. WebKit routes requests
@@ -158,6 +181,47 @@ test.describe("signed in to the hosted app", () => {
 
     await expect(page.getByRole("dialog", { name: "Create Collection" })).toBeVisible();
   });
+
+  for (const mode of [
+    { cloud: true, label: "hosted" },
+    { cloud: false, label: "self-hosted" },
+  ]) {
+    test(`keeps the build version and API link out of the signed-in footer (${mode.label})`, async ({ page }) => {
+      await mockHostedApp(page, { cloud: mode.cloud });
+
+      for (const path of ["/home", "/search", "/profile"]) {
+        const statusResponse = page.waitForResponse(response => new URL(response.url()).pathname === "/api/v1/status");
+        await page.goto(path);
+        expect((await statusResponse).ok(), `${path} needs a successful /status response`).toBe(true);
+        await page.waitForLoadState("networkidle");
+
+        // The shared footer used to repeat the build version and link to the
+        // upstream API. Removing it must not leave an empty footer or a
+        // separator behind on any signed-in screen.
+        await expect(page.locator("footer"), `${path} must not render the shared footer`).toHaveCount(0);
+        await expect(
+          page.getByRole("link", { name: "API", exact: true }),
+          `${path} must not link to the API`
+        ).toHaveCount(0);
+        await expect(
+          page.getByText(/(Version|Версия):\s*0\.0\.0/),
+          `${path} must not show the build version`
+        ).toHaveCount(0);
+        expect(await hasStandaloneTilde(page), `${path} must not leave a standalone ~ separator`).toBe(false);
+
+        if (path === "/profile" && mode.cloud) {
+          const offer = page.getByTestId("corresponding-source");
+          await expect(offer, "the hosted profile keeps the Corresponding Source offer").toBeVisible();
+          await expect(offer).toContainText("v0.0.0");
+          await expect(offer).toContainText("test");
+          await expect(page.getByTestId("corresponding-source-link")).toHaveAttribute(
+            "href",
+            "https://example.test/corresponding-source/test"
+          );
+        }
+      }
+    });
+  }
 
   const refusals = [
     {
