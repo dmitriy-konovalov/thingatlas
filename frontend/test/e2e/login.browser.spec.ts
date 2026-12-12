@@ -1,6 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 
-// The PWA worker can bypass page.route, letting the real backend sign out the mocked profile.
+// The PWA service worker can bypass page.route, letting the real backend sign
+// out the mocked profile. WebKit routes those requests past the mock, so block
+// service workers for this scenario.
 test.use({ serviceWorkers: "block" });
 
 const upstreamLinks = [

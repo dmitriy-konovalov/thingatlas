@@ -465,7 +465,7 @@
     return [
       {
         id: "details",
-        name: "global.details",
+        name: "items.details",
         to: `/item/${itemId.value}`,
       },
       {

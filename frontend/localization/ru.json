@@ -307,6 +307,7 @@
         "custom_fields": "Пользовательские поля",
         "delete_item_confirm": "Удалить этот предмет?",
         "desc": "По убыванию",
+        "details": "Подробности",
         "duplicate": {
             "custom_prefix": "Префикс названия копии",
             "enable_custom_prefix": "Использовать свой префикс",
