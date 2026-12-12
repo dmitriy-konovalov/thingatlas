@@ -26,19 +26,6 @@
             }}</a>
             <template v-else>{{ $t("global.welcome", { username: username }) }}</template>
           </SidebarGroupLabel>
-          <NuxtLink class="group-data-[collapsible=icon]:hidden" to="/home">
-            <div class="flex size-24 items-center justify-center rounded-full bg-background-accent p-4">
-              <AppLogo surface="--background-accent" class="size-12" />
-            </div>
-          </NuxtLink>
-          <NuxtLink
-            class="hidden items-center justify-center group-data-[collapsible=icon]:flex"
-            to="/home"
-            data-testid="collapsed-brand-link"
-          >
-            <AppLogo surface="--sidebar-background" class="size-8" />
-          </NuxtLink>
-
           <CollectionSelector />
 
           <DropdownMenu>
@@ -334,7 +321,6 @@
   import ItemBarcodeModal from "~/components/Item/BarcodeModal.vue";
   import AppQuickMenuModal from "~/components/App/QuickMenuModal.vue";
   import AppScannerModal from "~/components/App/ScannerModal.vue";
-  import AppLogo from "~/components/App/Logo.vue";
   import AppBrandLogo from "~/components/App/BrandLogo.vue";
   import AppHeaderDecor from "~/components/App/HeaderDecor.vue";
   import CollectionSelector from "~/components/Collection/Selector.vue";

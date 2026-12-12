@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 const preferencesKey = "homebox/preferences/location";
 
@@ -180,6 +180,12 @@ async function seedPreferences(page: Page, preferences: Record<string, unknown>)
 
 async function storedTheme(page: Page) {
   return page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? "{}").theme ?? null, preferencesKey);
+}
+
+/** The brand sign belongs to the app header, so no sidebar variant may carry it. */
+async function expectUnbrandedSidebar(sidebar: Locator) {
+  await expect(sidebar.locator("[data-testid='brand-logo']")).toHaveCount(0);
+  await expect(sidebar.getByRole("link", { name: "Главная" })).toHaveAttribute("href", "/home");
 }
 
 test.describe("Atlas theme", () => {
@@ -532,7 +538,7 @@ test.describe("Atlas theme", () => {
     expect(deployment?.value).toBe("self-hosted");
   });
 
-  test("shows the branded header artwork, sign, and favicon", async ({ page, baseURL }) => {
+  test("keeps the branded header artwork and favicon while the sidebar stays unbranded", async ({ page, baseURL }) => {
     await signIn(page, baseURL);
     await seedPreferences(page, { theme: "atlas" });
     await mockApp(page);
@@ -544,15 +550,13 @@ test.describe("Atlas theme", () => {
     await expect(headerLogo).toHaveAttribute("src", /\/logo-full-inverse\.svg$/);
     await expect(headerLogo).toHaveAttribute("alt", "Атлас вещей");
 
-    const sidebarSign = page.locator("[data-sidebar='header'] [data-testid='brand-logo']").first();
-    await expect(sidebarSign).toHaveAttribute("src", /\/mark-color\.svg$/);
-    await expect(sidebarSign).toHaveAttribute("alt", "Атлас вещей");
+    const sidebar = page.locator("[data-sidebar='sidebar']");
+    await expect(sidebar).toBeVisible();
+    await expectUnbrandedSidebar(sidebar);
 
     await page.getByRole("main").getByRole("button", { name: "Toggle Sidebar" }).click();
-    const collapsedSign = page.getByTestId("collapsed-brand-link").getByTestId("brand-logo");
-    await expect(collapsedSign).toBeVisible();
-    await expect(collapsedSign).toHaveAttribute("src", /\/mark-color\.svg$/);
-    await expect(collapsedSign).toHaveAttribute("alt", "Атлас вещей");
+    await expect(page.locator("[data-state='collapsed'] [data-sidebar='sidebar']")).toBeVisible();
+    await expectUnbrandedSidebar(page.locator("[data-sidebar='sidebar']"));
 
     await expect(page.locator("link[rel='icon']")).toHaveAttribute("href", "/favicon.svg");
 
@@ -561,6 +565,31 @@ test.describe("Atlas theme", () => {
       "src",
       /\/mark-inverse\.svg$/
     );
+
+    await page.locator(".app-header").getByRole("button", { name: "Toggle Sidebar" }).click();
+    const mobileSidebar = page.locator("[data-sidebar='sidebar'][data-mobile='true']");
+    await expect(mobileSidebar).toBeVisible();
+    await expectUnbrandedSidebar(mobileSidebar);
+
+    // The sheet must not keep the gap left by the removed logo block.
+    const mobileSidebarHeader = mobileSidebar.locator("[data-sidebar='header']");
+    await expect(mobileSidebarHeader).toBeVisible();
+    const headerGaps = await mobileSidebarHeader.evaluate(element => {
+      const children = [...element.children] as HTMLElement[];
+      const gaps: number[] = [];
+      for (let index = 1; index < children.length; index += 1) {
+        const previous = children[index - 1]!.getBoundingClientRect();
+        const current = children[index]!.getBoundingClientRect();
+        gaps.push(current.top - previous.bottom);
+      }
+      return gaps;
+    });
+    expect(Math.max(...headerGaps)).toBeLessThanOrEqual(8);
+    // No direct child may re-create the removed size-24 (96px) logo block.
+    const tallestChild = await mobileSidebarHeader.evaluate(element =>
+      Math.max(...[...element.children].map(child => child.getBoundingClientRect().height))
+    );
+    expect(tallestChild).toBeLessThan(96);
 
     for (const asset of [
       "/favicon.svg",
