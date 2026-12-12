@@ -71,6 +71,11 @@ describe("Russian ThingAtlas locale", () => {
     }
   });
 
+  test("keeps the item screen details copy distinct from the global label", () => {
+    expect(russianMessages.get("items.details")).toBe("Подробности");
+    expect(russianMessages.get("global.details")).toBe("Подробнее");
+  });
+
   test("uses the agreed terminology in both entity-type dialogs and collection notices", () => {
     expect(russianMessages.get("components.entityTypes.create_dialog.is_container_location_type_label")).toBe(
       "Является местом хранения"
