@@ -516,11 +516,6 @@
         <LanguageSelector />
       </BaseCard>
 
-      <!-- Hosted builds publish their exact Corresponding Source here so every
-      signed-in user can reach it through ordinary navigation, even without a
-      collection or an active subscription. Self-host renders nothing. -->
-      <CorrespondingSourceOffer />
-
       <BaseCard v-if="isCloud">
         <template #title>
           <BaseSectionHeader>
@@ -697,11 +692,17 @@
           </BaseSectionHeader>
         </template>
         <div class="border-t-2 p-4 px-6">
-          <Button size="sm" variant="destructive" @click="deleteProfile">
+          <Button size="sm" variant="destructive" data-testid="delete-profile" @click="deleteProfile">
             {{ $t(isCloud ? "profile.delete_hosted_profile" : "profile.delete_account", { product: productName }) }}
           </Button>
         </div>
       </BaseCard>
+
+      <!-- Hosted builds publish their exact Corresponding Source here so every
+      signed-in user can reach it through ordinary navigation, even without a
+      collection or an active subscription. It is the last block of the profile
+      page, after the destructive account action; self-host renders nothing. -->
+      <CorrespondingSourceOffer />
     </BaseContainer>
   </div>
 </template>
