@@ -17,3 +17,7 @@ Apply the editing and verification rules to every change. Use issue setup for tr
 
 - For issue creation, assignment, dependencies, status, and Wayfinding, see [issue tracker operations](docs/agents/issue-tracker.md).
 - When triaging an issue, use the [triage label mapping](docs/agents/triage-labels.md).
+
+## Upstream reference
+
+- For intake of stable HomeBox releases, see the [proposed release integration process](docs/agents/homebox-release-integration.md). It has not yet been verified on a real merge; confirm its checklist before relying on it.
