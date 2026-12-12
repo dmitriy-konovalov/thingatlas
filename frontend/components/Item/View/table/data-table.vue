@@ -34,6 +34,7 @@
     view: "table" | "card";
     locationFlatTree?: FlatTreeItem[];
     externalPagination?: Pagination;
+    quantityOnCover?: boolean;
   }>();
 
   defineEmits<{
@@ -261,7 +262,12 @@
           :external-pagination="externalPagination"
         />
       </div>
-      <CardView :table="table" :location-flat-tree="locationFlatTree" @refresh="$emit('refresh')" />
+      <CardView
+        :table="table"
+        :location-flat-tree="locationFlatTree"
+        :quantity-on-cover="quantityOnCover"
+        @refresh="$emit('refresh')"
+      />
       <div v-if="!props.disableControls" class="pt-2">
         <DataTableControls
           :table="table"
