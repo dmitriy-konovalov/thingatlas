@@ -1,7 +1,15 @@
 {
     "collection": {
         "no_collections": {
-            "hosted_empty": "Create a collection if your subscription allows it, or ask a collection owner to invite you."
+            "hosted_empty": "Create a collection if your subscription allows it, or ask a collection owner to invite you.",
+            "places_available": "Collection places: {used} of {limit} used, {available} free.",
+            "places_exhausted": "No free collection places: {used} of {limit} used.",
+            "places_exhausted_cabinet": "Check your plan in the account cabinet to add another collection.",
+            "places_exhausted_operator": "Contact the service operator to extend your plan and add another collection.",
+            "open_cabinet": "Check the plan in the cabinet",
+            "places_loading": "Checking collection places…",
+            "places_unknown": "Could not check collection places. Collection creation is not blocked on this screen.",
+            "places_retry": "Retry"
         }
     },
     "components": {
