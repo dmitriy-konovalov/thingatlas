@@ -1,5 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
 
+// The production build registers a PWA service worker. WebKit routes requests
+// from it past page.route, which would let mocked API calls here reach the real
+// backend and sign the mocked profile out to the login screen.
+test.use({ serviceWorkers: "block" });
+
 const upstreamLinks = [
   "https://github.com/sysadminsmedia/homebox",
   "https://noc.social/@sysadminszone",
@@ -151,11 +156,6 @@ test("registration", async ({ page }) => {
 });
 
 test.describe("anonymous login chrome", () => {
-  // The production build registers a PWA service worker. WebKit routes requests
-  // from it past page.route, which would let mocked API calls reach the real
-  // backend.
-  test.use({ serviceWorkers: "block" });
-
   for (const viewport of [
     { width: 390, height: 844 },
     { width: 1280, height: 800 },
