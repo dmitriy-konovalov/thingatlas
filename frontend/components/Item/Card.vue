@@ -9,7 +9,7 @@
       />
     </div>
     <NuxtLink :to="`/${item.entityType?.isLocation ? 'location' : 'item'}/${item.id}`">
-      <div class="relative h-[200px]">
+      <div data-testid="item-card-cover" class="relative h-[200px]">
         <template v-if="imageUrl">
           <img
             v-if="objectContain"
@@ -36,12 +36,17 @@
             </NuxtLink>
           </Badge>
         </div>
+        <div v-if="quantityOnCover" class="absolute right-1 top-1 z-10">
+          <TooltipProvider :delay-duration="0">
+            <QuantityBadge :quantity="item.quantity" />
+          </TooltipProvider>
+        </div>
       </div>
       <div class="col-span-4 flex grow flex-col gap-y-1 p-4 pt-2">
         <h2 class="line-clamp-2 text-ellipsis text-wrap text-lg font-bold">{{ item.name }}</h2>
         <Separator class="mb-1" />
-        <TooltipProvider :delay-duration="0">
-          <div class="flex items-center gap-2">
+        <TooltipProvider v-if="item.insured || item.archived || !quantityOnCover" :delay-duration="0">
+          <div data-testid="item-card-status" class="flex items-center gap-2">
             <Tooltip v-if="item.insured">
               <TooltipTrigger>
                 <MdiShieldCheck class="size-5 text-primary" />
@@ -58,17 +63,10 @@
                 {{ $t("global.archived") }}
               </TooltipContent>
             </Tooltip>
-            <div class="grow" />
-            <Tooltip>
-              <TooltipTrigger>
-                <Badge>
-                  {{ item.quantity }}
-                </Badge>
-              </TooltipTrigger>
-              <TooltipContent>
-                {{ $t("global.quantity") }}
-              </TooltipContent>
-            </Tooltip>
+            <template v-if="!quantityOnCover">
+              <div class="grow" />
+              <QuantityBadge :quantity="item.quantity" />
+            </template>
           </div>
         </TooltipProvider>
         <Markdown class="mb-2 line-clamp-3 text-ellipsis" :source="item.description" />
@@ -89,6 +87,7 @@
   import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
   import { Separator } from "@/components/ui/separator";
   import Markdown from "@/components/global/Markdown.vue";
+  import QuantityBadge from "~/components/Item/QuantityBadge.vue";
   import TagChip from "@/components/Tag/Chip.vue";
   import ItemCoverPlaceholder from "~/components/Item/CoverPlaceholder.vue";
   import type { Row } from "@tanstack/vue-table";
@@ -126,6 +125,11 @@
       type: Object as () => Row<EntitySummary>,
       required: false,
       default: () => null,
+    },
+    quantityOnCover: {
+      type: Boolean,
+      required: false,
+      default: false,
     },
   });
 

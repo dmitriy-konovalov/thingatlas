@@ -11,6 +11,7 @@
   const props = defineProps<{
     table: TableType<EntitySummary>;
     locationFlatTree?: FlatTreeItem[];
+    quantityOnCover?: boolean;
   }>();
 
   defineEmits<{
@@ -61,6 +62,7 @@
       :item="item.original"
       :table-row="preferences.quickActions.enabled ? item : undefined"
       :location-flat-tree="locationFlatTree"
+      :quantity-on-cover="quantityOnCover"
     />
   </div>
 </template>

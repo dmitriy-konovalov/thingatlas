@@ -64,7 +64,7 @@
   const oidcError = ref<string | null>(null);
   const shownErrorMessage = ref(false);
 
-  const { status } = useAppStatus();
+  const { status, isCloud } = useAppStatus();
   const { docsLink } = useDocsLinks();
   const redirectTo = useState("authRedirect");
   const silentLoginBlocked = useState<boolean>("silentLoginBlocked", () => false);
@@ -94,7 +94,6 @@
   const loading = ref(false);
   const loginPassword = ref("");
 
-  const isCloud = computed(() => status.value?.cloud === true);
   const oidcButtonLabel = computed(() => {
     const configuredLabel = status.value?.oidc?.buttonText;
     // Existing servers send this English default even when no custom text was configured.
@@ -377,32 +376,34 @@
         </div>
         <TooltipProvider :delay-duration="0">
           <div class="z-10 ml-auto mt-6 flex items-center gap-4 sm:mt-0">
-            <Tooltip>
-              <TooltipTrigger as-child>
-                <a href="https://github.com/sysadminsmedia/homebox" target="_blank" rel="noopener noreferrer">
-                  <MdiGithub class="size-8" />
-                </a>
-              </TooltipTrigger>
-              <TooltipContent>{{ $t("global.github") }}</TooltipContent>
-            </Tooltip>
+            <template v-if="!isCloud">
+              <Tooltip>
+                <TooltipTrigger as-child>
+                  <a href="https://github.com/sysadminsmedia/homebox" target="_blank" rel="noopener noreferrer">
+                    <MdiGithub class="size-8" />
+                  </a>
+                </TooltipTrigger>
+                <TooltipContent>{{ $t("global.github") }}</TooltipContent>
+              </Tooltip>
 
-            <Tooltip>
-              <TooltipTrigger as-child>
-                <a href="https://noc.social/@sysadminszone" target="_blank" rel="noopener noreferrer">
-                  <MdiMastodon class="size-8" />
-                </a>
-              </TooltipTrigger>
-              <TooltipContent>{{ $t("global.follow_dev") }}</TooltipContent>
-            </Tooltip>
+              <Tooltip>
+                <TooltipTrigger as-child>
+                  <a href="https://noc.social/@sysadminszone" target="_blank" rel="noopener noreferrer">
+                    <MdiMastodon class="size-8" />
+                  </a>
+                </TooltipTrigger>
+                <TooltipContent>{{ $t("global.follow_dev") }}</TooltipContent>
+              </Tooltip>
 
-            <Tooltip>
-              <TooltipTrigger as-child>
-                <a href="https://discord.gg/aY4DCkpNA9" target="_blank" rel="noopener noreferrer">
-                  <MdiDiscord class="size-8" />
-                </a>
-              </TooltipTrigger>
-              <TooltipContent>{{ $t("global.join_discord") }}</TooltipContent>
-            </Tooltip>
+              <Tooltip>
+                <TooltipTrigger as-child>
+                  <a href="https://discord.gg/aY4DCkpNA9" target="_blank" rel="noopener noreferrer">
+                    <MdiDiscord class="size-8" />
+                  </a>
+                </TooltipTrigger>
+                <TooltipContent>{{ $t("global.join_discord") }}</TooltipContent>
+              </Tooltip>
+            </template>
 
             <Tooltip>
               <TooltipTrigger as-child>
@@ -592,7 +593,7 @@
         </div>
       </div>
     </div>
-    <footer v-if="status" class="bottom-0 mt-auto w-full pb-4 text-center">
+    <footer v-if="status && !isCloud" class="bottom-0 mt-auto w-full pb-4 text-center">
       <p class="text-center text-sm">
         {{ $t("global.version", { version: status.build.version }) }} ~
         {{ $t("global.build", { build: status.build.commit }) }}
