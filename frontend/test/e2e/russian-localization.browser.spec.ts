@@ -10,6 +10,40 @@ const secondCollection = {
   commercialStatus: "active",
   role: "owner",
 };
+const itemId = "0d6a5c11-4c7b-4f0e-9a2d-3f8b7e6c5a41";
+const item = {
+  id: itemId,
+  name: "Тестовый предмет",
+  quantity: 1,
+  archived: false,
+  assetId: "",
+  attachments: [],
+  children: [],
+  createdAt: "2026-12-10T12:00:00Z",
+  updatedAt: "2026-12-10T12:00:00Z",
+  description: "",
+  entityType: { id: "type-item", name: "Item", isLocation: false },
+  fields: [],
+  insured: false,
+  itemCount: 0,
+  lifetimeWarranty: false,
+  manufacturer: "",
+  modelNumber: "",
+  notes: "",
+  purchaseDate: "",
+  purchaseFrom: "",
+  purchasePrice: 0,
+  serialNumber: "",
+  soldDate: "",
+  soldNotes: "",
+  soldPrice: 0,
+  soldTo: "",
+  syncChildEntityLocations: false,
+  tags: [],
+  totalPrice: 0,
+  warrantyDetails: "",
+  warrantyExpires: "",
+};
 
 async function mockHostedApp(
   page: Page,
@@ -31,9 +65,15 @@ async function mockHostedApp(
   });
 
   await page.route("**/api/v1/**", async route => {
-    const path = new URL(route.request().url()).pathname;
+    const url = new URL(route.request().url());
+    const path = url.pathname;
     const tenant = route.request().headers()["x-tenant"];
     const group = options.secondCollection && tenant === secondCollectionId ? secondCollection : collection;
+
+    if (path === "/api/v1/entities" && url.searchParams.has("parentIds")) {
+      await route.fulfill({ json: { items: [], total: 0 } });
+      return;
+    }
     const responses: Record<string, unknown> = {
       "/api/v1/status": {
         cloud: true,
@@ -68,6 +108,8 @@ async function mockHostedApp(
         { code: "RUB", name: "Russian Ruble", decimals: 2 },
         { code: "USD", name: "US Dollar", decimals: 2 },
       ],
+      [`/api/v1/entities/${itemId}`]: item,
+      [`/api/v1/entities/${itemId}/path`]: [],
       "/api/v1/group/exports": {
         items: [
           { id: "1", status: "pending", createdAt: "2026-12-10T12:00:00Z" },
@@ -150,6 +192,38 @@ test.describe("signed in to the hosted app", () => {
       page.getByText("Удалить профиль в сервисе «Атлас вещей»? Это действие нельзя отменить.")
     ).toBeVisible();
     await expect(page.getByText(/последний участник/u)).toHaveCount(0);
+  });
+});
+
+test.describe("maintenance section naming", () => {
+  test.beforeEach(async ({ context, baseURL }) => {
+    await context.addCookies([{ url: baseURL!, name: "hb.auth.session", value: "true" }]);
+  });
+
+  test("shows «Обслуживание» in the sidebar, heading, title and mobile navigation", async ({ page }) => {
+    await mockHostedApp(page, { withCollection: true });
+    await page.goto("/maintenance");
+
+    await expect(page.locator('a[href="/maintenance"]:visible').first()).toContainText("Обслуживание");
+    await expect(page.getByRole("heading", { name: "Обслуживание", exact: true })).toBeVisible();
+    await expect(page).toHaveTitle("Атлас вещей | Обслуживание");
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    const mobileNav = page.getByTestId("mobile-navigation");
+    await expect(mobileNav).toBeVisible();
+    await expect(mobileNav.getByRole("link", { name: "Обслуживание", exact: true })).toHaveAttribute(
+      "href",
+      "/maintenance"
+    );
+  });
+
+  test("shows «Обслуживание» on the item tab", async ({ page }) => {
+    await mockHostedApp(page, { withCollection: true });
+    await page.goto(`/item/${itemId}`);
+
+    const tab = page.locator(`a[href="/item/${itemId}/maintenance"]`);
+    await expect(tab).toHaveText("Обслуживание");
+    await expect(tab).toHaveAttribute("href", `/item/${itemId}/maintenance`);
   });
 });
 
