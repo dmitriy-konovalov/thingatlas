@@ -664,45 +664,52 @@
 
     <section>
       <Card class="p-3">
-        <header :class="{ 'mb-2': item.description }">
-          <div class="flex flex-wrap items-end gap-2">
+        <header :class="{ 'mb-2': item.description }" data-testid="entity-header">
+          <div class="flex flex-wrap items-start gap-2 sm:items-end">
+            <!-- Keep the icon and the text column in one row so the text never wraps below the icon. -->
+            <div class="flex min-w-0 basis-full items-start gap-2 sm:basis-auto">
+              <div
+                data-testid="entity-header-icon"
+                class="flex size-12 shrink-0 items-center justify-center rounded-full bg-secondary text-secondary-foreground"
+              >
+                <MdiPackageVariant class="size-7" />
+              </div>
+              <div class="min-w-0 flex-1">
+                <Breadcrumb v-if="breadcrumbPath.length > 0">
+                  <BreadcrumbList>
+                    <BreadcrumbItem v-for="(part, idx) in breadcrumbPath" :key="part.id">
+                      <BreadcrumbLink as-child class="text-foreground/70 hover:underline">
+                        <NuxtLink :to="`/${part.type}/${part.id}`">
+                          {{ part.name }}
+                        </NuxtLink>
+                      </BreadcrumbLink>
+                      <BreadcrumbSeparator v-if="idx < breadcrumbPath.length - 1" />
+                    </BreadcrumbItem>
+                  </BreadcrumbList>
+                </Breadcrumb>
+                <h1 class="text-wrap pb-1 text-2xl">
+                  {{ item ? item.name : "" }}
+                </h1>
+                <div class="flex flex-wrap gap-2 pb-1">
+                  <TagChip v-for="tag in itemTags" :key="tag.id" :tag="tag" size="sm" :ancestors="tag.ancestors" />
+                </div>
+                <div class="flex flex-wrap gap-1 text-wrap text-xs">
+                  <div>
+                    {{ $t("items.created_at") }}
+                    <DateTime :date="item?.createdAt" />
+                  </div>
+                  -
+                  <div>
+                    {{ $t("items.updated_at") }}
+                    <DateTime :date="item?.updatedAt" />
+                  </div>
+                </div>
+              </div>
+            </div>
             <div
-              class="mb-auto flex size-12 items-center justify-center rounded-full bg-secondary text-secondary-foreground"
+              class="ml-auto mt-2 flex flex-wrap items-center justify-between gap-2"
+              data-testid="entity-header-actions"
             >
-              <MdiPackageVariant class="size-7" />
-            </div>
-            <div>
-              <Breadcrumb v-if="breadcrumbPath.length > 0">
-                <BreadcrumbList>
-                  <BreadcrumbItem v-for="(part, idx) in breadcrumbPath" :key="part.id">
-                    <BreadcrumbLink as-child class="text-foreground/70 hover:underline">
-                      <NuxtLink :to="`/${part.type}/${part.id}`">
-                        {{ part.name }}
-                      </NuxtLink>
-                    </BreadcrumbLink>
-                    <BreadcrumbSeparator v-if="idx < breadcrumbPath.length - 1" />
-                  </BreadcrumbItem>
-                </BreadcrumbList>
-              </Breadcrumb>
-              <h1 class="text-wrap pb-1 text-2xl">
-                {{ item ? item.name : "" }}
-              </h1>
-              <div class="flex flex-wrap gap-2 pb-1">
-                <TagChip v-for="tag in itemTags" :key="tag.id" :tag="tag" size="sm" :ancestors="tag.ancestors" />
-              </div>
-              <div class="flex flex-wrap gap-1 text-wrap text-xs">
-                <div>
-                  {{ $t("items.created_at") }}
-                  <DateTime :date="item?.createdAt" />
-                </div>
-                -
-                <div>
-                  {{ $t("items.updated_at") }}
-                  <DateTime :date="item?.updatedAt" />
-                </div>
-              </div>
-            </div>
-            <div class="ml-auto mt-2 flex flex-wrap items-center justify-between gap-2">
               <LabelMaker
                 v-if="typeof item.assetId === 'string' && item.assetId != ''"
                 :id="item.assetId"
