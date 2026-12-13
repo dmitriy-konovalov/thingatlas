@@ -18,19 +18,19 @@ describe("PWA install icons", () => {
   it("declares regular and maskable icons without reusing the same file", () => {
     expect(pwaIcons).toEqual([
       {
-        src: "pwa-192x192.png",
+        src: "pwa-192x192-address.png",
         sizes: "192x192",
         type: "image/png",
         purpose: "any",
       },
       {
-        src: "pwa-512x512.png",
+        src: "pwa-512x512-address.png",
         sizes: "512x512",
         type: "image/png",
         purpose: "any",
       },
       {
-        src: "pwa-maskable-512x512.png",
+        src: "pwa-maskable-512x512-address.png",
         sizes: "512x512",
         type: "image/png",
         purpose: "maskable",
