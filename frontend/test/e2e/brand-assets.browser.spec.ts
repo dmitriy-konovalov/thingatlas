@@ -6,12 +6,12 @@ import { arrivalDot, housePath, oldGrid, oldRoute, wordmarkStart } from "../../s
 // ends in the arrival dot. These strings make sure the served brand files carry
 // the new sign instead of the previous grid mark.
 const svgAssets = [
-  "/favicon.svg",
+  "/favicon-address.svg",
   "/logo-full.svg",
   "/logo-full-inverse.svg",
   "/mark-color.svg",
   "/mark-inverse.svg",
-  "/mask-icon.svg",
+  "/mask-icon-address.svg",
 ];
 
 async function readAsset(request: APIRequestContext, path: string) {
@@ -23,9 +23,9 @@ async function readAsset(request: APIRequestContext, path: string) {
 }
 
 async function analyzeFavicon(page: Page, size: number) {
-  const response = await page.request.get("/favicon.svg");
+  const response = await page.request.get("/favicon-address.svg");
 
-  expect(response.status(), "/favicon.svg").toBe(200);
+  expect(response.status(), "/favicon-address.svg").toBe(200);
 
   const dataUrl = `data:image/svg+xml;base64,${(await response.body()).toString("base64")}`;
 

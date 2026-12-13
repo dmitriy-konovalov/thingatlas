@@ -170,7 +170,7 @@ test.describe("PWA install assets", () => {
       });
     }
 
-    for (const asset of ["/mask-icon.svg"]) {
+    for (const asset of ["/mask-icon-address.svg"]) {
       expect((await request.get(asset)).status(), asset).toBe(200);
     }
 

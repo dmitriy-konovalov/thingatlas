@@ -6,10 +6,8 @@
 
     <NuxtLayout>
       <Html :lang="locale" :data-theme="theme" />
-      <Link rel="icon" type="image/svg+xml" href="/favicon.svg" sizes="any" />
-      <Link rel="mask-icon" href="/mask-icon.svg" :color="pwaManifest.theme_color" />
-      <Meta name="theme-color" :content="pwaManifest.theme_color" />
       <Link rel="manifest" href="/manifest.webmanifest" />
+      <Meta name="theme-color" :content="pwaManifest.theme_color" />
       <NuxtPage />
     </NuxtLayout>
   </DialogProvider>
