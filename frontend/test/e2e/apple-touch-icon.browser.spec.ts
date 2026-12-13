@@ -35,6 +35,17 @@ test.describe("Apple touch icon", () => {
       expect(tags, `apple-touch-icon links in ${route}`).toHaveLength(1);
       expect(tags[0]).toContain('href="/apple-touch-icon.png"');
       expect(tags[0]).toContain('sizes="180x180"');
+
+      // The shell must carry the icon itself: a client-rendered link is too
+      // late to replace a tab icon the browser cached for the same URL.
+      const favicons = html.match(/<link\b[^>]*rel="icon"[^>]*>/gi) ?? [];
+      expect(favicons, `favicon links in ${route}`).toHaveLength(1);
+      expect(favicons[0]).toContain('href="/favicon-address.svg"');
+      expect(favicons[0]).toContain('type="image/svg+xml"');
+
+      const maskIcons = html.match(/<link\b[^>]*rel="mask-icon"[^>]*>/gi) ?? [];
+      expect(maskIcons, `mask-icon links in ${route}`).toHaveLength(1);
+      expect(maskIcons[0]).toContain('href="/mask-icon-address.svg"');
     });
   }
 
@@ -54,9 +65,9 @@ test.describe("Apple touch icon", () => {
   });
 
   test("keeps the favicon available", async ({ request }) => {
-    const response = await request.get("/favicon.svg");
-    expect(response.status(), "/favicon.svg").toBe(200);
-    expect(response.headers()["content-type"], "/favicon.svg").toContain("image/svg+xml");
+    const response = await request.get("/favicon-address.svg");
+    expect(response.status(), "/favicon-address.svg").toBe(200);
+    expect(response.headers()["content-type"], "/favicon-address.svg").toContain("image/svg+xml");
   });
 
   test("paints the home-address sign on the install background", async ({ page }) => {

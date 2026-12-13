@@ -22,7 +22,7 @@ function readAsset(directory: string, name: string) {
 }
 
 describe("Atlas brand artwork", () => {
-  it.each(["mark-color.svg", "mark-inverse.svg", "favicon.svg", "mask-icon.svg"])(
+  it.each(["mark-color.svg", "mark-inverse.svg", "favicon-address.svg", "mask-icon-address.svg"])(
     "%s carries the home-address sign",
     name => {
       const svg = readAsset(publicDir, name);
@@ -78,11 +78,11 @@ describe("Atlas brand artwork", () => {
   });
 
   it("gives the favicon an opaque plate so the sign reads on any tab bar", () => {
-    expect(readAsset(publicDir, "favicon.svg")).toContain(faviconPlate);
+    expect(readAsset(publicDir, "favicon-address.svg")).toContain(faviconPlate);
   });
 
   it("keeps the public documentation favicons in sync with the core", () => {
-    const favicon = readAsset(publicDir, "favicon.svg");
+    const favicon = readAsset(publicDir, "favicon-address.svg");
 
     expect(readAsset(docsPublicDir, "favicon.svg")).toBe(favicon);
     expect(readAsset(docsAssetsDir, "favicon.svg")).toBe(favicon);

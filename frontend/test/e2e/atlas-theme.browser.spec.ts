@@ -558,7 +558,7 @@ test.describe("Atlas theme", () => {
     await expect(page.locator("[data-state='collapsed'] [data-sidebar='sidebar']")).toBeVisible();
     await expectUnbrandedSidebar(page.locator("[data-sidebar='sidebar']"));
 
-    await expect(page.locator("link[rel='icon']")).toHaveAttribute("href", "/favicon.svg");
+    await expect(page.locator("link[rel='icon']")).toHaveAttribute("href", "/favicon-address.svg");
 
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(page.locator(".app-header [data-testid='brand-logo']:visible")).toHaveAttribute(
@@ -592,7 +592,7 @@ test.describe("Atlas theme", () => {
     expect(tallestChild).toBeLessThan(96);
 
     for (const asset of [
-      "/favicon.svg",
+      "/favicon-address.svg",
       "/logo-full.svg",
       "/logo-full-inverse.svg",
       "/mark-color.svg",
