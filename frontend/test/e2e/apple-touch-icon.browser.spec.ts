@@ -58,4 +58,71 @@ test.describe("Apple touch icon", () => {
     expect(response.status(), "/favicon.svg").toBe(200);
     expect(response.headers()["content-type"], "/favicon.svg").toContain("image/svg+xml");
   });
+
+  test("paints the home-address sign on the install background", async ({ page }) => {
+    const response = await page.request.get(iconPath);
+    expect(response.status(), iconPath).toBe(200);
+
+    const dataUrl = `data:image/png;base64,${(await response.body()).toString("base64")}`;
+    const analysis = await page.evaluate(async dataUrl => {
+      const image = new Image();
+      image.src = dataUrl;
+      await image.decode();
+
+      const size = image.naturalWidth;
+      const canvas = document.createElement("canvas");
+      canvas.width = size;
+      canvas.height = size;
+
+      const context = canvas.getContext("2d", { willReadFrequently: true });
+      if (!context) {
+        throw new Error("canvas 2D context is unavailable");
+      }
+
+      context.drawImage(image, 0, 0);
+      const { data } = context.getImageData(0, 0, size, size);
+      let inkPixels = 0;
+      let darkPixels = 0;
+      let arrivalPixels = 0;
+
+      for (let offset = 0; offset < data.length; offset += 4) {
+        const red = data[offset]!;
+        const green = data[offset + 1]!;
+        const blue = data[offset + 2]!;
+
+        // The plate is the manifest background colour #DCE9F7.
+        if (Math.max(Math.abs(red - 0xdc), Math.abs(green - 0xe9), Math.abs(blue - 0xf7)) > 8) {
+          inkPixels++;
+
+          if (red + green + blue < 360) {
+            darkPixels++;
+          }
+
+          if (red < 80 && blue > red + 40 && blue > green + 20) {
+            arrivalPixels++;
+          }
+        }
+      }
+
+      const corners = [
+        [0, 0],
+        [size - 1, 0],
+        [0, size - 1],
+        [size - 1, size - 1],
+      ].map(([x, y]) => {
+        const offset = (y! * size + x!) * 4;
+
+        return [data[offset], data[offset + 1], data[offset + 2]];
+      });
+
+      return { inkPixels, darkPixels, arrivalPixels, corners };
+    }, dataUrl);
+
+    expect(analysis.inkPixels, "home-address sign").toBeGreaterThan(1000);
+    expect(analysis.darkPixels, "route stroke").toBeGreaterThan(200);
+    expect(analysis.arrivalPixels, "arrival dot").toBeGreaterThan(50);
+    for (const corner of analysis.corners) {
+      expect(corner).toEqual([0xdc, 0xe9, 0xf7]);
+    }
+  });
 });

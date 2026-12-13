@@ -31,53 +31,53 @@
   --font-sans: 'Atkinson Hyperlegible Next Variable';
   --font-mono: 'Atkinson Hyperlegible Mono Variable';
 
-  /* HomeBox Theme Colors - Light mode */
-  --color-background: hsl(0 0% 100%);
-  --color-background-accent: hsl(0 0% 81%);
-  --color-foreground: hsl(0 0% 20%);
-  --color-primary: hsl(139 16% 43%);
-  --color-primary-foreground: hsl(139 100% 89%);
-  --color-secondary: hsl(77 8% 17%);
-  --color-secondary-foreground: hsl(76 18% 83%);
-  --color-accent: hsl(97 37% 93%);
-  --color-accent-foreground: hsl(97 31% 19%);
-  --color-muted: hsl(0 0% 90%);
-  --color-muted-foreground: hsl(0 0% 40%);
-  --color-card: hsl(0 0% 100%);
-  --color-card-foreground: hsl(0 0% 20%);
-  --color-popover: hsl(0 0% 100%);
-  --color-popover-foreground: hsl(0 0% 20%);
-  --color-destructive: hsl(0 91% 71%);
-  --color-destructive-foreground: hsl(0 100% 14%);
-  --color-input: hsl(0 0% 81%);
-  --color-border: hsl(0 0% 81%);
-  --color-ring: hsl(139 16% 43%);
-  --color-sidebar: hsl(0 0% 96%);
-  --color-sidebar-foreground: hsl(0 0% 20%);
-  --color-sidebar-primary: hsl(139 16% 43%);
-  --color-sidebar-primary-foreground: hsl(139 100% 89%);
-  --color-sidebar-accent: hsl(0 0% 90%);
-  --color-sidebar-accent-foreground: hsl(0 0% 20%);
-  --color-sidebar-border: hsl(0 0% 81%);
-  --color-sidebar-ring: hsl(0 0% 81%);
-  --color-header: hsl(77 8% 17%);
-  --color-header-foreground: hsl(60 15% 95%);
+  /* Atlas theme colours - light mode */
+  --color-background: hsl(213 69% 97%);
+  --color-background-accent: hsl(211 63% 92%);
+  --color-foreground: hsl(212 44% 22%);
+  --color-primary: hsl(212 58% 37%);
+  --color-primary-foreground: hsl(213 69% 97%);
+  --color-secondary: hsl(212 41% 32%);
+  --color-secondary-foreground: hsl(211 77% 86%);
+  --color-accent: hsl(211 77% 86%);
+  --color-accent-foreground: hsl(212 44% 22%);
+  --color-muted: hsl(212 45% 94%);
+  --color-muted-foreground: hsl(212 20% 44%);
+  --color-card: hsl(213 69% 99%);
+  --color-card-foreground: hsl(212 44% 22%);
+  --color-popover: hsl(213 69% 99%);
+  --color-popover-foreground: hsl(212 44% 22%);
+  --color-destructive: hsl(0 63% 39%);
+  --color-destructive-foreground: hsl(0 70% 95%);
+  --color-input: hsl(210 40% 84%);
+  --color-border: hsl(210 40% 84%);
+  --color-ring: hsl(212 58% 37%);
+  --color-sidebar: hsl(211 63% 96%);
+  --color-sidebar-foreground: hsl(212 44% 22%);
+  --color-sidebar-primary: hsl(212 58% 37%);
+  --color-sidebar-primary-foreground: hsl(213 69% 97%);
+  --color-sidebar-accent: hsl(211 63% 92%);
+  --color-sidebar-accent-foreground: hsl(212 44% 22%);
+  --color-sidebar-border: hsl(210 40% 84%);
+  --color-sidebar-ring: hsl(210 40% 84%);
+  --color-header: hsl(212 41% 32%);
+  --color-header-foreground: hsl(213 69% 97%);
 
-  /* Starlight gray palette - aligned with frontend */
-  --color-gray-100: hsl(60 3% 96%);
-  --color-gray-200: hsl(60 4% 93%);
-  --color-gray-300: hsl(70 4% 75%);
-  --color-gray-400: hsl(72 5% 53%);
-  --color-gray-500: hsl(75 6% 34%);
-  --color-gray-700: hsl(75 10% 21%);
-  --color-gray-800: hsl(75 14% 14%);
-  --color-gray-900: hsl(75 18% 8%);
+  /* Starlight gray palette - cool blue-gray */
+  --color-gray-100: hsl(210 40% 96%);
+  --color-gray-200: hsl(210 35% 93%);
+  --color-gray-300: hsl(210 25% 80%);
+  --color-gray-400: hsl(211 15% 55%);
+  --color-gray-500: hsl(212 20% 38%);
+  --color-gray-700: hsl(212 35% 24%);
+  --color-gray-800: hsl(213 45% 16%);
+  --color-gray-900: hsl(213 55% 9%);
 
-  /* Starlight accent palette - using primary green */
-  --color-accent-200: hsl(139 16% 75%);
-  --color-accent-600: hsl(139 16% 43%);
-  --color-accent-900: hsl(139 16% 25%);
-  --color-accent-950: hsl(139 16% 15%);
+  /* Starlight accent palette - Atlas action blue */
+  --color-accent-200: hsl(211 60% 75%);
+  --color-accent-600: hsl(212 58% 37%);
+  --color-accent-900: hsl(212 50% 25%);
+  --color-accent-950: hsl(213 55% 15%);
 
   --radius: 0.5rem;
 }
@@ -93,7 +93,7 @@
 
 :root,
 :root[data-theme='light'] {
-  --sl-color-bg-nav: hsl(77 8% 17%);
+  --sl-color-bg-nav: hsl(212 41% 32%);
 }
 
 :root[data-theme="light"] .nova-search-button:hover {
@@ -118,45 +118,45 @@
 
 /* Dark mode */
 :root[data-theme="dark"] {
-  --color-background: hsl(75 14% 10%);
-  --color-background-accent: hsl(75 10% 18%);
-  --color-foreground: hsl(60 20% 95%);
-  --color-primary: hsl(139 25% 60%);
-  --color-primary-foreground: hsl(139 16% 10%);
-  --color-secondary: hsl(76 18% 90%);
-  --color-secondary-foreground: hsl(77 8% 17%);
-  --color-accent: hsl(97 20% 25%);
-  --color-accent-foreground: hsl(97 30% 90%);
-  --color-muted: hsl(75 10% 18%);
-  --color-muted-foreground: hsl(60 10% 80%);
-  --color-card: hsl(75 14% 12%);
-  --color-card-foreground: hsl(60 20% 95%);
-  --color-popover: hsl(75 14% 12%);
-  --color-popover-foreground: hsl(60 20% 95%);
+  --color-background: hsl(213 45% 10%);
+  --color-background-accent: hsl(213 40% 14%);
+  --color-foreground: hsl(210 40% 95%);
+  --color-primary: hsl(211 60% 70%);
+  --color-primary-foreground: hsl(213 45% 10%);
+  --color-secondary: hsl(211 77% 86%);
+  --color-secondary-foreground: hsl(212 44% 22%);
+  --color-accent: hsl(211 40% 24%);
+  --color-accent-foreground: hsl(210 40% 92%);
+  --color-muted: hsl(213 30% 17%);
+  --color-muted-foreground: hsl(210 20% 78%);
+  --color-card: hsl(213 42% 12%);
+  --color-card-foreground: hsl(210 40% 95%);
+  --color-popover: hsl(213 42% 12%);
+  --color-popover-foreground: hsl(210 40% 95%);
   --color-destructive: hsl(0 72% 51%);
   --color-destructive-foreground: hsl(0 100% 95%);
-  --color-input: hsl(75 10% 25%);
-  --color-border: hsl(75 10% 25%);
-  --color-ring: hsl(139 25% 60%);
-  --color-sidebar: hsl(75 14% 8%);
-  --color-sidebar-foreground: hsl(60 20% 95%);
-  --color-sidebar-primary: hsl(139 25% 60%);
-  --color-sidebar-primary-foreground: hsl(139 16% 10%);
-  --color-sidebar-accent: hsl(75 10% 18%);
-  --color-sidebar-accent-foreground: hsl(60 20% 95%);
-  --color-sidebar-border: hsl(75 10% 25%);
-  --color-sidebar-ring: hsl(75 10% 25%);
-  --color-header: hsl(75 14% 8%);
-  --color-header-foreground: hsl(60 20% 95%);
+  --color-input: hsl(213 25% 25%);
+  --color-border: hsl(213 25% 25%);
+  --color-ring: hsl(211 60% 70%);
+  --color-sidebar: hsl(213 50% 8%);
+  --color-sidebar-foreground: hsl(210 40% 95%);
+  --color-sidebar-primary: hsl(211 60% 70%);
+  --color-sidebar-primary-foreground: hsl(213 45% 10%);
+  --color-sidebar-accent: hsl(213 30% 17%);
+  --color-sidebar-accent-foreground: hsl(210 40% 95%);
+  --color-sidebar-border: hsl(213 25% 25%);
+  --color-sidebar-ring: hsl(213 25% 25%);
+  --color-header: hsl(213 55% 7%);
+  --color-header-foreground: hsl(210 40% 95%);
 
-  --color-gray-100: hsl(75 18% 8%);
-  --color-gray-200: hsl(75 14% 14%);
-  --color-gray-300: hsl(75 10% 21%);
-  --color-gray-400: hsl(75 6% 45%);
-  --color-gray-500: hsl(72 5% 65%);
-  --color-gray-700: hsl(70 6% 85%);
-  --color-gray-800: hsl(60 10% 92%);
-  --color-gray-900: hsl(60 15% 97%);
+  --color-gray-100: hsl(213 55% 8%);
+  --color-gray-200: hsl(213 45% 14%);
+  --color-gray-300: hsl(213 35% 21%);
+  --color-gray-400: hsl(211 20% 45%);
+  --color-gray-500: hsl(211 18% 65%);
+  --color-gray-700: hsl(210 30% 85%);
+  --color-gray-800: hsl(210 35% 92%);
+  --color-gray-900: hsl(210 40% 97%);
 }
 
 /* HEADER TEXT STYLING (for both modes) */
@@ -167,14 +167,14 @@
 .header select,
 .header svg,
 .header label {
-  color: hsl(60 15% 95%) !important;
+  color: hsl(210 15% 95%) !important;
 }
 
 .header select,
 .header starlight-theme-select select {
   background-color: rgba(255 255 255 / 0.12) !important;
   border-color: rgba(255 255 255 / 0.2) !important;
-  color: hsl(60 15% 95%) !important;
+  color: hsl(210 15% 95%) !important;
 }
 
 .header select:hover,
@@ -184,14 +184,14 @@
 
 .header site-search kbd {
   background-color: rgba(255 255 255 / 0.2) !important;
-  color: hsl(60 15% 95%) !important;
+  color: hsl(210 15% 95%) !important;
   border-color: rgba(255 255 255 / 0.3) !important;
 }
 
 /* Dark mode - better contrast for search kbd */
 :root[data-theme="dark"] site-search kbd {
   background-color: rgba(0 0 0 / 0.3) !important;
-  color: hsl(60 20% 95%) !important;
+  color: hsl(210 20% 95%) !important;
 }
 
 /* Light mode - theme select needs better visibility on dark header */
@@ -213,13 +213,13 @@
 
 /* Sidebar links hover */
 :root:not([data-theme="dark"]) .sidebar-content a:hover {
-  background-color: hsl(139 16% 90%) !important;
-  color: hsl(139 16% 30%) !important;
+  background-color: hsl(211 77% 90%) !important;
+  color: hsl(212 58% 30%) !important;
 }
 
 /* Sidebar group buttons (like "Getting Started") - solid hover background */
 :root:not([data-theme="dark"]) .sidebar-content details > summary:hover {
-  background-color: hsl(139 16% 90%) !important;
+  background-color: hsl(211 77% 90%) !important;
 }
 
 /* Header theme switcher */
@@ -238,148 +238,148 @@ astro-theme-toggle {
 
 :root[data-theme="dark"] {
   /* Override Starlight dark mode colors */
-  --sl-color-bg: hsl(75 14% 10%);
-  --sl-color-bg-nav: hsl(75 14% 8%);
-  --sl-color-bg-sidebar: hsl(75 14% 8%);
-  --sl-color-bg-inline-code: hsl(75 14% 18%);
+  --sl-color-bg: hsl(213 45% 10%);
+  --sl-color-bg-nav: hsl(213 55% 7%);
+  --sl-color-bg-sidebar: hsl(213 55% 7%);
+  --sl-color-bg-inline-code: hsl(213 40% 16%);
 
-  --sl-color-hairline: hsl(75 10% 22%);
-  --sl-color-hairline-light: hsl(75 10% 18%);
-  --sl-color-hairline-shade: hsl(75 10% 15%);
+  --sl-color-hairline: hsl(213 28% 22%);
+  --sl-color-hairline-light: hsl(213 30% 18%);
+  --sl-color-hairline-shade: hsl(213 32% 14%);
 
-  --sl-color-text: hsl(60 20% 95%);
-  --sl-color-text-accent: hsl(139 25% 70%);
+  --sl-color-text: hsl(210 40% 95%);
+  --sl-color-text-accent: hsl(211 60% 75%);
 
-  --sl-color-white: hsl(60 20% 95%);
-  --sl-color-black: hsl(75 14% 8%);
+  --sl-color-white: hsl(210 40% 97%);
+  --sl-color-black: hsl(213 55% 7%);
 
-  --sl-color-accent-low: hsl(139 20% 18%);
-  --sl-color-accent: hsl(139 25% 55%);
-  --sl-color-accent-high: hsl(139 30% 80%);
+  --sl-color-accent-low: hsl(211 40% 20%);
+  --sl-color-accent: hsl(211 60% 65%);
+  --sl-color-accent-high: hsl(211 70% 85%);
 
   /* Starlight gray scale. We can't inherit Nova's defaults because Nova maps
      these from --color-gray-*, and our --color-gray-* is inverted in dark mode
      to keep Tailwind utility classes semantically consistent (e.g., bg-gray-200
      stays "subtle" in both themes). Setting these explicitly restores
      Starlight's expected scale (gray-1 = text, gray-6/7 = subtle bg). */
-  --sl-color-gray-1: hsl(60 20% 95%);
-  --sl-color-gray-2: hsl(70 6% 85%);
-  --sl-color-gray-3: hsl(72 5% 65%);
-  --sl-color-gray-4: hsl(75 6% 45%);
-  --sl-color-gray-5: hsl(75 10% 21%);
-  --sl-color-gray-6: hsl(75 14% 14%);
-  --sl-color-gray-7: hsl(75 18% 10%);
+  --sl-color-gray-1: hsl(210 40% 95%);
+  --sl-color-gray-2: hsl(210 30% 85%);
+  --sl-color-gray-3: hsl(211 18% 65%);
+  --sl-color-gray-4: hsl(211 20% 45%);
+  --sl-color-gray-5: hsl(213 35% 21%);
+  --sl-color-gray-6: hsl(213 45% 14%);
+  --sl-color-gray-7: hsl(213 55% 9%);
 }
 
 /* DARK MODE - SIDEBAR */
 
 :root[data-theme="dark"] .sidebar-pane {
-  background-color: hsl(75 14% 8%) !important;
+  background-color: hsl(213 14% 8%) !important;
 }
 
 :root[data-theme="dark"] #starlight__sidebar {
-  background-color: hsl(75 14% 8%) !important;
+  background-color: hsl(213 14% 8%) !important;
 }
 
 :root[data-theme="dark"] .sidebar-content {
-  background-color: hsl(75 14% 8%) !important;
+  background-color: hsl(213 14% 8%) !important;
 }
 
 /* Sidebar text in dark mode - make it lighter */
 :root[data-theme="dark"] .sidebar-content a {
-  color: hsl(60 10% 75%) !important;
+  color: hsl(210 10% 75%) !important;
 }
 
 /* Active page in sidebar - accent text, NO background change to avoid same-color issue */
 :root[data-theme="dark"] .sidebar-content a[aria-current="page"] {
-  color: hsl(139 30% 65%) !important;
+  color: hsl(212 30% 65%) !important;
   font-weight: 600;
   background-color: transparent !important;
 }
 
 /* Sidebar links hover in dark mode */
 :root[data-theme="dark"] .sidebar-content a:hover {
-  background-color: hsl(75 10% 15%) !important;
-  color: hsl(60 15% 90%) !important;
+  background-color: hsl(213 10% 15%) !important;
+  color: hsl(210 15% 90%) !important;
 }
 
 /* Sidebar group buttons hover in dark mode */
 :root[data-theme="dark"] .sidebar-content details > summary:hover {
-  background-color: hsl(75 10% 15%) !important;
+  background-color: hsl(213 10% 15%) !important;
 }
 
 /* DARK MODE - CODE BLOCKS */
 
 :root[data-theme="dark"] .expressive-code,
 :root[data-theme="dark"] .expressive-code .frame {
-  background-color: hsl(75 14% 12%) !important;
-  border-color: hsl(75 10% 18%) !important;
+  background-color: hsl(213 14% 12%) !important;
+  border-color: hsl(213 10% 18%) !important;
 }
 
 :root[data-theme="dark"] .expressive-code pre {
-  background-color: hsl(75 14% 12%) !important;
+  background-color: hsl(213 14% 12%) !important;
 }
 
 :root[data-theme="dark"] .expressive-code .header,
 :root[data-theme="dark"] .expressive-code figcaption {
-  background-color: hsl(75 14% 14%) !important;
-  border-color: hsl(75 10% 20%) !important;
-  color: hsl(60 15% 85%) !important;
+  background-color: hsl(213 14% 14%) !important;
+  border-color: hsl(213 10% 20%) !important;
+  color: hsl(210 15% 85%) !important;
 }
 
 :root[data-theme="dark"] .expressive-code .title {
-  color: hsl(60 15% 85%) !important;
-  background-color: hsl(75 14% 12%);
+  color: hsl(210 15% 85%) !important;
+  background-color: hsl(213 14% 12%);
 }
 
 :root[data-theme="dark"] div.copy > button{
-  color: hsl(60 15% 85%) !important;
-  background-color: hsl(75 14% 12%) !important;
+  color: hsl(210 15% 85%) !important;
+  background-color: hsl(213 14% 12%) !important;
 }
 
 /* Inline code */
 :root[data-theme="dark"] :not(pre) > code {
-  background-color: hsl(75 14% 18%) !important;
+  background-color: hsl(213 14% 18%) !important;
 }
 
 /* DARK MODE - STEPS COMPONENT */
 
 :root[data-theme="dark"] .sl-steps > li::before {
-  background-color: hsl(139 25% 50%) !important;
-  color: hsl(75 14% 8%) !important;
+  background-color: hsl(212 25% 50%) !important;
+  color: hsl(213 14% 8%) !important;
 }
 
 /* DARK MODE - MOBILE TOC */
 
 :root[data-theme="dark"] mobile-starlight-toc {
-  background-color: hsl(75 14% 10%) !important;
+  background-color: hsl(213 14% 10%) !important;
 }
 
 :root[data-theme="dark"] mobile-starlight-toc > summary {
-  background-color: hsl(75 14% 10%) !important;
-  border-color: hsl(75 10% 20%) !important;
+  background-color: hsl(213 14% 10%) !important;
+  border-color: hsl(213 10% 20%) !important;
 }
 
 :root[data-theme="dark"] mobile-starlight-toc .toggle {
-  background-color: hsl(75 14% 8%) !important;
-  color: hsl(60 20% 95%) !important;
-  border-color: hsl(75 10% 25%) !important;
+  background-color: hsl(213 14% 8%) !important;
+  color: hsl(210 20% 95%) !important;
+  border-color: hsl(213 10% 25%) !important;
 }
 
 :root[data-theme="dark"] mobile-starlight-toc > nav {
-  background-color: hsl(75 14% 10%) !important;
-  border-color: hsl(75 10% 30%) !important;
+  background-color: hsl(213 14% 10%) !important;
+  border-color: hsl(213 10% 30%) !important;
 }
 
 :root[data-theme="dark"] mobile-starlight-toc .dropdown {
-  background-color: hsl(75 14% 8%) !important;
-  border-color: hsl(75 10% 35%) !important;
+  background-color: hsl(213 14% 8%) !important;
+  border-color: hsl(213 10% 35%) !important;
 }
 
 /* DARK MODE - RIGHT SIDEBAR / TOC */
 
 :root[data-theme="dark"] .right-sidebar {
-  background-color: hsl(75 14% 10%) !important;
+  background-color: hsl(213 14% 10%) !important;
 }
 
 /* DARK MODE - Changelog */
@@ -389,7 +389,7 @@ astro-theme-toggle {
 }
 
 :root[data-theme="dark"] starlight-changelogs-versions-list > form > input {
-  background-color: hsl(75 14% 10%) !important;
+  background-color: hsl(213 14% 10%) !important;
 }
 :root[data-theme="dark"] starlight-changelogs-versions-list > form > input::placeholder {
   color: var(--sl-color-gray-3) !important;

@@ -41,20 +41,16 @@ export default defineConfig({
                 Hero: './src/components/theme/Hero.astro',
             },
             logo: {
-                src: './src/assets/lilbox.svg',
+                src: './src/assets/atlas-mark.svg',
             },
             editLink: {
-                baseUrl: 'https://github.com/sysadminsmedia/homebox/edit/main/docs/',
+                baseUrl: 'https://github.com/dmitriy-konovalov/thingatlas/edit/main/docs/',
             },
             lastUpdated: true,
             // 404 page comes from src/content/docs/404.md via the regular docs route.
             disable404Route: true,
             plugins: [
                 starlightThemeNova({
-                    // nav: [
-                    //     { label: 'Demos', href: 'https://demo.homebox.software' },
-                    //     { label: 'API Docs', href: '/api' },
-                    // ],
                 }),
                 starlightGitHubAlerts(),
                 starlightChangelogs(),
@@ -174,16 +170,6 @@ export default defineConfig({
                             icon: 'forward-slash',
                             items: [...openAPISidebarGroups],
                         },
-                        {
-                            label: { en: 'Demo' },
-                            link: 'https://demo.homebox.software',
-                            icon: 'puzzle',
-                        },
-                        {
-                            label: { en: 'Blog' },
-                            link: 'https://blog.homebox.software',
-                            icon: 'document',
-                        },
                     ],
                     {
                         topics: {
@@ -194,7 +180,7 @@ export default defineConfig({
                     }
                 ),
             ],
-            title: 'Homebox',
+            title: 'ThingAtlas',
             defaultLocale: 'en',
             locales: {
                 en: {
@@ -216,7 +202,7 @@ export default defineConfig({
         icon({
             include: { // Specify which icons to include in the final bundle (reduce bundle size)
                 'material-symbols': ['home-work', 'edit-document', 'family-group', 'settings', 'book-5', 'flash-on', 'lock', 'package', 'folder-open', 'label'],
-                'simple-icons': ['discord', 'github', 'lemmy', 'reddit', 'mastodon'],
+                'simple-icons': ['github'],
                 'fluent-emoji-flat': ['label'],
             }
         }),

@@ -16,22 +16,26 @@ export interface PwaIcon {
  * Android installs use the regular icons as-is, while the maskable variant is
  * cropped to the launcher shape. Keep the maskable mark inside the W3C safe
  * circle (40% of the icon width) so no meaningful part is cut off.
+ *
+ * The PNG names carry the artwork suffix so a browser or launcher that cached
+ * the previous install images fetches the current sign instead of reusing the
+ * stale file at the same URL.
  */
 export const pwaIcons: PwaIcon[] = [
   {
-    src: "pwa-192x192.png",
+    src: "pwa-192x192-address.png",
     sizes: "192x192",
     type: "image/png",
     purpose: "any",
   },
   {
-    src: "pwa-512x512.png",
+    src: "pwa-512x512-address.png",
     sizes: "512x512",
     type: "image/png",
     purpose: "any",
   },
   {
-    src: "pwa-maskable-512x512.png",
+    src: "pwa-maskable-512x512-address.png",
     sizes: "512x512",
     type: "image/png",
     purpose: "maskable",

@@ -77,6 +77,8 @@ async function analyzeIcon(page: Page, request: APIRequestContext, src: string, 
       const safeRadius = size * 0.4;
       let safeZoneViolations = 0;
       let bluePixels = 0;
+      let darkPixels = 0;
+      let arrivalPixels = 0;
 
       for (let y = 0; y < size; y++) {
         for (let x = 0; x < size; x++) {
@@ -101,6 +103,17 @@ async function analyzeIcon(page: Page, request: APIRequestContext, src: string, 
             if (blue > red + 20 && blue > green + 20 && blue > 60) {
               bluePixels++;
             }
+
+            // The route stroke is the darkest part of the sign.
+            if (red + green + blue < 360) {
+              darkPixels++;
+            }
+
+            // The arrival dot is the saturated middle blue, unlike the pale
+            // house fill and the navy stroke.
+            if (red < 80 && blue > red + 40 && blue > green + 20) {
+              arrivalPixels++;
+            }
           }
         }
       }
@@ -121,7 +134,7 @@ async function analyzeIcon(page: Page, request: APIRequestContext, src: string, 
         };
       });
 
-      return { size, corners, safeZoneViolations, bluePixels };
+      return { size, corners, safeZoneViolations, bluePixels, darkPixels, arrivalPixels };
     },
     { dataUrl, background }
   );
@@ -202,12 +215,16 @@ test.describe("PWA install assets", () => {
 
       expect(analysis.size).toBe(Number(iconSizes(icon)[0]!.split("x")[0]));
       expect(analysis.bluePixels, `${icon.src} should contain the Atlas mark`).toBeGreaterThan(100);
+      expect(analysis.darkPixels, `${icon.src} should keep the route stroke`).toBeGreaterThan(100);
+      expect(analysis.arrivalPixels, `${icon.src} should keep the arrival dot`).toBeGreaterThan(20);
     }
 
     const analysis = await analyzeIcon(page, request, maskable!.src, background);
 
     expect(analysis.size).toBe(512);
     expect(analysis.bluePixels).toBeGreaterThan(100);
+    expect(analysis.darkPixels).toBeGreaterThan(500);
+    expect(analysis.arrivalPixels).toBeGreaterThan(100);
     expect(analysis.safeZoneViolations).toBe(0);
 
     for (const corner of analysis.corners) {
