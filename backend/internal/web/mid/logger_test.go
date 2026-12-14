@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-chi/chi/v5/middleware"
 	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -53,7 +52,7 @@ func serveSlowBody(t *testing.T, clearDeadline bool) (int64, error) {
 		WriteTimeout: writeTimeout,
 		// Mirror the production order: RequestID then Logger, which is the
 		// middleware that wraps the ResponseWriter.
-		Handler: middleware.RequestID(Logger(zerolog.Nop())(handler)),
+		Handler: RequestID(Logger(zerolog.Nop())(handler)),
 	}
 	go func() { _ = srv.Serve(ln) }()
 	t.Cleanup(func() { _ = srv.Close() })
@@ -89,19 +88,4 @@ func TestWriteTimeoutTruncatesWithoutClearing(t *testing.T) {
 	if err == nil && n == int64(want) {
 		t.Fatal("expected the response to be truncated by WriteTimeout, but it completed")
 	}
-}
-
-func TestRedactInvitationPath(t *testing.T) {
-	token := "AYQ4W4K5MT4CZOPB2PZRCZ4PTY"
-	assert.Equal(t, "/api/v1/groups/invitations/[invitation-redacted]",
-		redactInvitationPath("/api/v1/groups/invitations/"+token))
-	assert.Equal(t, "/api/v1/groups/invitations/[invitation-redacted]/accept",
-		redactInvitationPath("/api/v1/groups/invitations/"+token+"/accept"))
-	assert.Equal(t, "/api/v1/groups/invitations/resume",
-		redactInvitationPath("/api/v1/groups/invitations/resume"))
-	assert.Equal(t, "/api/v1/groups/invitations/continue",
-		redactInvitationPath("/api/v1/groups/invitations/continue"))
-	assert.Equal(t, "/api/v1/groups/invitations/7a1d5f8e-0000-4000-8000-000000000000",
-		redactInvitationPath("/api/v1/groups/invitations/7a1d5f8e-0000-4000-8000-000000000000"))
-	assert.Equal(t, "/api/v1/entities", redactInvitationPath("/api/v1/entities"))
 }

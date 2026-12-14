@@ -22,6 +22,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/sysadminsmedia/homebox/backend/internal/core/services"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/config"
+	"github.com/sysadminsmedia/homebox/backend/internal/sys/oplog"
 	"golang.org/x/oauth2"
 )
 
@@ -261,13 +262,16 @@ func (p *OIDCProvider) authenticateWithInvitation(baseURL, expectedNonce, pkceVe
 
 	token, err := oauth2Config.Exchange(ctx, code, oauth2.SetAuthURLParam("code_verifier", pkceVerifier))
 	if err != nil {
-		log.Err(err).Msg("failed to exchange OIDC code for token")
+		oplog.Warn(r.Context(), oplog.EventHostedOIDC).Str("code", "code_exchange_failed").
+			Msg("OIDC code exchange failed")
 		return services.UserAuthTokenDetail{}, fmt.Errorf("failed to exchange code for token")
 	}
 
 	// Extract ID token
 	idToken, ok := token.Extra("id_token").(string)
 	if !ok {
+		oplog.Warn(r.Context(), oplog.EventHostedOIDC).Str("code", "missing_id_token").
+			Msg("OIDC response has no id_token")
 		return services.UserAuthTokenDetail{}, fmt.Errorf("no id_token in response")
 	}
 
@@ -277,26 +281,29 @@ func (p *OIDCProvider) authenticateWithInvitation(baseURL, expectedNonce, pkceVe
 
 	idTokenStruct, err := p.verifier.Verify(verifyCtx, idToken)
 	if err != nil {
-		log.Err(err).Msg("failed to verify ID token")
+		oplog.Warn(r.Context(), oplog.EventHostedOIDC).Str("code", "id_token_verify_failed").
+			Msg("OIDC id_token verification failed")
 		return services.UserAuthTokenDetail{}, fmt.Errorf("failed to verify ID token")
 	}
 
 	// Extract claims from the verified token using dynamic parsing
 	var rawClaims map[string]interface{}
 	if err := idTokenStruct.Claims(&rawClaims); err != nil {
-		log.Err(err).Msg("failed to extract claims from ID token")
+		oplog.Warn(r.Context(), oplog.EventHostedOIDC).Str("code", "claims_extract_failed").
+			Msg("OIDC id_token claims could not be read")
 		return services.UserAuthTokenDetail{}, fmt.Errorf("failed to extract claims from ID token")
 	}
 
 	// The nonce is only meaningful when it comes from the ID token itself.
-	if err := verifyOIDCNonce(rawClaims, expectedNonce); err != nil {
+	if err := verifyOIDCNonce(r.Context(), rawClaims, expectedNonce); err != nil {
 		return services.UserAuthTokenDetail{}, err
 	}
 
 	if p.hostedIdentity {
 		claims, err := p.parseHostedClaims(rawClaims, idTokenStruct)
 		if err != nil {
-			log.Err(err).Msg("hosted OIDC claims rejected")
+			oplog.Warn(r.Context(), oplog.EventHostedOIDC).Str("code", "claims_rejected").
+				Msg("hosted OIDC claims rejected")
 			return services.UserAuthTokenDetail{}, err
 		}
 
@@ -317,7 +324,8 @@ func (p *OIDCProvider) authenticateWithInvitation(baseURL, expectedNonce, pkceVe
 			expiresAt,
 		)
 		if err != nil {
-			log.Err(err).Str("issuer", claims.Issuer).Msg("hosted OIDC login failed")
+			oplog.Warn(r.Context(), oplog.EventHostedOIDC).Str("code", "login_failed").
+				Msg("hosted OIDC login failed")
 			return services.UserAuthTokenDetail{}, fmt.Errorf("hosted OIDC login failed: %w", err)
 		}
 		if invitationID != uuid.Nil && sessionToken.HostedSessionID != uuid.Nil {
@@ -325,15 +333,17 @@ func (p *OIDCProvider) authenticateWithInvitation(baseURL, expectedNonce, pkceVe
 			if bindErr := p.bindInvitation(r.Context(), sessionToken.HostedSessionID, invitationID, claims.Email, emailVerified); bindErr != nil {
 				// The user is already signed in. Do not turn a failed binding
 				// into a sign-in failure; acceptance will simply be refused.
-				log.Warn().Err(bindErr).
-					Str("session.id", sessionToken.HostedSessionID.String()).
-					Str("invitation.id", invitationID.String()).
+				oplog.Warn(r.Context(), oplog.EventHostedInvitation).Str("code", "binding_failed").
 					Msg("hosted invitation could not be bound to the session")
 				sessionToken.InvitationBindingFailed = true
 			} else {
+				oplog.Info(r.Context(), oplog.EventHostedInvitation).Str("code", "bound").
+					Msg("hosted invitation bound to the session")
 				sessionToken.InvitationID = invitationID
 			}
 		}
+		oplog.Info(r.Context(), oplog.EventHostedOIDC).Str("code", "success").
+			Msg("hosted OIDC sign-in completed")
 		return sessionToken, nil
 	}
 
@@ -344,21 +354,26 @@ func (p *OIDCProvider) authenticateWithInvitation(baseURL, expectedNonce, pkceVe
 
 	userInfo, uiErr := p.provider.UserInfo(userInfoCtx, oauth2.StaticTokenSource(token))
 	if uiErr != nil {
-		log.Debug().Err(uiErr).Msg("OIDC UserInfo fetch failed; falling back to ID token claims")
+		oplog.Debug(r.Context(), oplog.EventHostedOIDC).Str("code", "userinfo_fallback").
+			Msg("OIDC UserInfo fetch failed; falling back to ID token claims")
 	} else {
 		var uiClaims map[string]interface{}
 		if err := userInfo.Claims(&uiClaims); err != nil {
-			log.Debug().Err(err).Msg("failed to decode UserInfo claims; falling back to ID token claims")
+			oplog.Debug(r.Context(), oplog.EventHostedOIDC).Str("code", "userinfo_decode_fallback").
+				Msg("failed to decode UserInfo claims; falling back to ID token claims")
 		} else {
 			finalClaims = mergeOIDCClaims(uiClaims, rawClaims) // UserInfo first, then fill gaps from ID token
-			log.Debug().Int("userinfo_claims", len(uiClaims)).Int("id_token_claims", len(rawClaims)).Int("merged_claims", len(finalClaims)).Msg("merged UserInfo and ID token claims")
+			oplog.Debug(r.Context(), oplog.EventHostedOIDC).Str("code", "claims_merged").
+				Int("userinfo_claims", len(uiClaims)).Int("id_token_claims", len(rawClaims)).Int("merged_claims", len(finalClaims)).
+				Msg("merged UserInfo and ID token claims")
 		}
 	}
 
 	// Parse claims using configurable claim names (after merge)
 	claims, err := p.parseOIDCClaims(finalClaims)
 	if err != nil {
-		log.Err(err).Msg("failed to parse OIDC claims")
+		oplog.Warn(r.Context(), oplog.EventHostedOIDC).Str("code", "claims_parse_failed").
+			Msg("failed to parse OIDC claims")
 		return services.UserAuthTokenDetail{}, fmt.Errorf("failed to parse OIDC claims: %w", err)
 	}
 
@@ -377,11 +392,8 @@ func (p *OIDCProvider) authenticateWithInvitation(baseURL, expectedNonce, pkceVe
 	if p.config.AllowedGroups != "" {
 		allowedGroups := strings.Split(p.config.AllowedGroups, ",")
 		if !p.hasAllowedGroup(claims.Groups, allowedGroups) {
-			log.Warn().
-				Strs("user_groups", claims.Groups).
-				Strs("allowed_groups", allowedGroups).
-				Str("user", claims.Email).
-				Msg("user not in allowed groups")
+			oplog.Warn(r.Context(), oplog.EventHostedOIDC).Str("code", "not_in_allowed_groups").
+				Msg("OIDC user is not in the allowed groups")
 			return services.UserAuthTokenDetail{}, fmt.Errorf("user not in allowed groups")
 		}
 	}
@@ -401,10 +413,13 @@ func (p *OIDCProvider) authenticateWithInvitation(baseURL, expectedNonce, pkceVe
 	// Use the dedicated OIDC login method (issuer + subject identity)
 	sessionToken, err := p.service.LoginOIDC(r.Context(), claims.Issuer, claims.Subject, email, claims.Name)
 	if err != nil {
-		log.Err(err).Str("email", email).Str("issuer", claims.Issuer).Str("subject", claims.Subject).Msg("OIDC login failed")
+		oplog.Warn(r.Context(), oplog.EventHostedOIDC).Str("code", "login_failed").
+			Msg("OIDC login failed")
 		return services.UserAuthTokenDetail{}, fmt.Errorf("OIDC login failed: %w", err)
 	}
 
+	oplog.Info(r.Context(), oplog.EventHostedOIDC).Str("code", "success").
+		Msg("OIDC sign-in completed")
 	return sessionToken, nil
 }
 
@@ -569,21 +584,24 @@ func stringSliceClaim(value interface{}) ([]string, bool) {
 	}
 }
 
-func verifyOIDCNonce(rawClaims map[string]interface{}, expectedNonce string) error {
+func verifyOIDCNonce(ctx context.Context, rawClaims map[string]interface{}, expectedNonce string) error {
 	tokenNonce, exists := rawClaims["nonce"]
 	if !exists {
-		log.Warn().Msg("nonce claim missing from ID token - possible replay attack")
+		oplog.Warn(ctx, oplog.EventHostedOIDC).Str("code", "nonce_missing").
+			Msg("nonce claim missing from ID token - possible replay attack")
 		return fmt.Errorf("nonce claim missing from token")
 	}
 
 	tokenNonceStr, ok := tokenNonce.(string)
 	if !ok {
-		log.Warn().Msg("nonce claim is not a string in ID token")
+		oplog.Warn(ctx, oplog.EventHostedOIDC).Str("code", "nonce_malformed").
+			Msg("nonce claim is not a string in ID token")
 		return fmt.Errorf("invalid nonce claim format")
 	}
 
 	if tokenNonceStr != expectedNonce {
-		log.Warn().Str("received", tokenNonceStr).Str("expected", expectedNonce).Msg("OIDC nonce mismatch - possible replay attack")
+		oplog.Warn(ctx, oplog.EventHostedOIDC).Str("code", "nonce_mismatch").
+			Msg("OIDC nonce mismatch - possible replay attack")
 		return fmt.Errorf("nonce parameter mismatch")
 	}
 	return nil
@@ -758,29 +776,34 @@ func (p *OIDCProvider) handleCallback(w http.ResponseWriter, r *http.Request) (s
 
 	// Check for OAuth error responses first
 	if errCode := r.URL.Query().Get("error"); errCode != "" {
-		errDesc := r.URL.Query().Get("error_description")
-		log.Warn().Str("error", errCode).Str("description", errDesc).Msg("OIDC provider returned error")
+		// The provider's error_description is free text and can echo request
+		// data; only the fixed error code is safe to record.
+		oplog.Warn(r.Context(), oplog.EventHostedOIDC).Str("code", "provider_error").
+			Str("provider_code", errCode).Msg("OIDC provider returned an error")
 		clearCookies()
-		return services.UserAuthTokenDetail{}, fmt.Errorf("OIDC provider error: %s - %s", errCode, errDesc)
+		return services.UserAuthTokenDetail{}, fmt.Errorf("OIDC provider error: %s", errCode)
 	}
 
 	// Verify state parameter
 	stateCookie, err := r.Cookie("oidc_state")
 	if err != nil {
-		log.Warn().Err(err).Msg("OIDC state cookie not found - possible CSRF attack or expired session")
+		oplog.Warn(r.Context(), oplog.EventHostedOIDC).Str("code", "state_cookie_missing").
+			Msg("OIDC state cookie not found - possible CSRF attack or expired session")
 		clearCookies()
 		return services.UserAuthTokenDetail{}, fmt.Errorf("state cookie not found")
 	}
 
 	stateParam := r.URL.Query().Get("state")
 	if stateParam == "" {
-		log.Warn().Msg("OIDC state parameter missing from callback")
+		oplog.Warn(r.Context(), oplog.EventHostedOIDC).Str("code", "state_missing").
+			Msg("OIDC state parameter missing from callback")
 		clearCookies()
 		return services.UserAuthTokenDetail{}, fmt.Errorf("state parameter missing")
 	}
 
 	if stateParam != stateCookie.Value {
-		log.Warn().Str("received", stateParam).Str("expected", stateCookie.Value).Msg("OIDC state mismatch - possible CSRF attack")
+		oplog.Warn(r.Context(), oplog.EventHostedOIDC).Str("code", "state_mismatch").
+			Msg("OIDC state mismatch - possible CSRF attack")
 		clearCookies()
 		return services.UserAuthTokenDetail{}, fmt.Errorf("state parameter mismatch")
 	}
@@ -788,7 +811,8 @@ func (p *OIDCProvider) handleCallback(w http.ResponseWriter, r *http.Request) (s
 	// Verify nonce parameter
 	nonceCookie, err := r.Cookie("oidc_nonce")
 	if err != nil {
-		log.Warn().Err(err).Msg("OIDC nonce cookie not found - possible replay attack or expired session")
+		oplog.Warn(r.Context(), oplog.EventHostedOIDC).Str("code", "nonce_cookie_missing").
+			Msg("OIDC nonce cookie not found - possible replay attack or expired session")
 		clearCookies()
 		return services.UserAuthTokenDetail{}, fmt.Errorf("nonce cookie not found")
 	}
@@ -796,7 +820,8 @@ func (p *OIDCProvider) handleCallback(w http.ResponseWriter, r *http.Request) (s
 	// Verify PKCE verifier parameter
 	pkceCookie, err := r.Cookie("oidc_pkce_verifier")
 	if err != nil {
-		log.Warn().Err(err).Msg("OIDC PKCE verifier cookie not found - possible code interception attack or expired session")
+		oplog.Warn(r.Context(), oplog.EventHostedOIDC).Str("code", "pkce_cookie_missing").
+			Msg("OIDC PKCE verifier cookie not found - possible code interception attack or expired session")
 		clearCookies()
 		return services.UserAuthTokenDetail{}, fmt.Errorf("PKCE verifier cookie not found")
 	}

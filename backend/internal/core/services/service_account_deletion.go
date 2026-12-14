@@ -7,9 +7,9 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/rs/zerolog/log"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
+	"github.com/sysadminsmedia/homebox/backend/internal/sys/oplog"
 )
 
 // HostedAccountDeletionRequest is one operator step in an account deletion.
@@ -100,7 +100,7 @@ func (svc *GroupService) DeleteHostedIdentityAccount(ctx context.Context, in Hos
 	if err != nil {
 		return repo.AccountDeletionOut{}, err
 	}
-	log.Info().Str("issuer", in.Issuer).Str("subject", in.Subject).
+	oplog.Info(ctx, oplog.EventHostedAccountDeletion).Str("code", "completed").
 		Str("operation_id", in.OperationID.String()).
 		Msg("hosted account deletion completed")
 	return record, nil

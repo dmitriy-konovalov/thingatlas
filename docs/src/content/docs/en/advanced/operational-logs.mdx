@@ -1,0 +1,73 @@
+---
+title: Operational logs
+---
+
+ThingAtlas keeps human-readable logs by default. Set `HBOX_LOG_FORMAT=json` to
+switch the container output to one JSON object per line on stderr, for example
+for Loki, Elasticsearch or `jq`. `HBOX_LOG_LEVEL` still controls verbosity, and
+no separate log destination is introduced.
+
+## JSON fields
+
+| Field         | Meaning                                                                 |
+| ------------- | ----------------------------------------------------------------------- |
+| `time`        | RFC 3339 timestamp of the record.                                       |
+| `level`       | `trace` through `panic`, as before.                                     |
+| `service`     | Always `core` for this process.                                         |
+| `event`       | Stable event name, such as `http.request` or `hosted.oidc`.             |
+| `request_id`  | One opaque ID shared by every record produced while handling a request. |
+| `message`     | Human-readable summary. Do not filter on it.                            |
+| `method`      | HTTP method on `http.request` events.                                   |
+| `route`       | Safe route template, such as `/api/v1/entities/{id}`.                   |
+| `status`      | HTTP status on `http.request` and `http.error` events.                  |
+| `duration_ms` | Whole-request duration on `http.request`.                               |
+| `code`        | Stable result code on diagnostic events.                                |
+
+Events never include query strings, raw headers, request bodies, invitation or
+attachment tokens, passwords, cookies, OIDC codes, state or nonce values, email
+addresses, client IPs or external identity IDs. An unmatched route is logged
+with the fixed label `unmatched`, never with the requested path. A record that
+is not one of the named operations below carries the fallback event `app.log`,
+so every JSON line has a stable event.
+
+Earlier builds used `rid` on the access line and `req_id` on handler errors.
+Both are now `request_id`; update dashboards or log filters that used the old
+names.
+
+## Finding one request
+
+Each request gets a server-assigned `X-Request-ID`, which is also returned to
+the client. A trusted hosted service hop may pass its own ID in
+`X-Request-ID`; the core keeps it only after the service credential has been
+verified, and forwards it on the cabinet consent check.
+
+Search the container output for one correlation ID:
+
+```bash
+docker logs thingatlas 2>&1 | jq -c 'select(.request_id == "7a1d5f8e-0000-4000-8000-000000000000")'
+```
+
+Without `jq`, a plain `grep` works because the whole record is one line:
+
+```bash
+docker logs thingatlas 2>&1 | grep '"request_id":"7a1d5f8e-0000-4000-8000-000000000000"'
+```
+
+The result includes the single final `http.request` line, any `http.error` or
+`http.panic` line, and the operation event that explains the outcome, such as
+`hosted.oidc` with `code: "nonce_mismatch"` or
+`hosted.commercial_snapshot` with `code: "revision_conflict"`.
+
+## Diagnostic events and codes
+
+| Event                         | Typical `code` values                                                                              |
+| ----------------------------- | -------------------------------------------------------------------------------------------------- |
+| `auth.local_login`            | `success`, `invalid_credentials`, `local_disabled`, `no_password_hash`                             |
+| `attachment.access`           | `allowed`, `not_found`, `lookup_failed`, `transfer_stopped`                                        |
+| `hosted.oidc`                 | `success`, `provider_error`, `state_mismatch`, `nonce_mismatch`, `claims_rejected`, `login_failed` |
+| `hosted.invitation`           | `bound`, `binding_failed`, `accepted`, `bound_accepted`, `accept_failed`                           |
+| `hosted.consent`              | `allowed`, `required`, `unavailable`                                                               |
+| `hosted.commercial_snapshot`  | `accepted`, `invalid_snapshot`, `unsupported_version`, `forbidden`, `revision_conflict`           |
+| `hosted.account_deletion`     | `completed`, `unavailable`                                                                         |
+
+Use `code` for dashboards and alerts instead of matching `message`.

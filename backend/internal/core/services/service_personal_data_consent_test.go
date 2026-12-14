@@ -11,6 +11,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/sysadminsmedia/homebox/backend/internal/sys/oplog"
 )
 
 const testPersonalDataConsentToken = "consent-service-token"
@@ -51,6 +52,25 @@ func TestPersonalDataConsentStatusAsksTheCabinetForOneIdentity(t *testing.T) {
 	assert.Equal(t, "https://identity.example.test/realms/user", issuer)
 	assert.Equal(t, "user-1", subject)
 	assert.Equal(t, "Bearer "+testPersonalDataConsentToken, authorization)
+}
+
+func TestPersonalDataConsentForwardsRequestIDToCabinet(t *testing.T) {
+	var got string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.Header.Get(oplog.RequestIDHeader)
+		_, _ = w.Write([]byte(`{"restricted":false}`))
+	}))
+	t.Cleanup(server.Close)
+
+	service := NewPersonalDataConsentService(PersonalDataConsentSettings{
+		StatusURL: server.URL + "/status",
+		Token:     testPersonalDataConsentToken,
+	})
+	ctx, _ := oplog.NewContext(context.Background())
+
+	_, err := service.Status(ctx, "https://identity.example.test/realms/user", "user-1")
+	require.NoError(t, err)
+	assert.Equal(t, oplog.RequestID(ctx), got)
 }
 
 func TestPersonalDataConsentStatusReportsTheRequiredRevision(t *testing.T) {

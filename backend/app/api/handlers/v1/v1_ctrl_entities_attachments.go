@@ -15,8 +15,10 @@ import (
 	"github.com/hay-kot/httpkit/server"
 	"github.com/rs/zerolog/log"
 	"github.com/sysadminsmedia/homebox/backend/internal/core/services"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/attachment"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
+	"github.com/sysadminsmedia/homebox/backend/internal/sys/oplog"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/validate"
 	"go.opentelemetry.io/otel/attribute"
 
@@ -272,8 +274,19 @@ func (ctrl *V1Controller) handleEntityAttachmentsHandler(w http.ResponseWriter, 
 
 	doc, err := ctrl.svc.Entities.AttachmentPath(spanCtx, ctx.GID, ID, attachmentID)
 	if err != nil {
+		code := "lookup_failed"
+		if ent.IsNotFound(err) {
+			code = "not_found"
+		}
+		oplog.Warn(r.Context(), oplog.EventAttachmentAccess).Str("code", code).
+			Msg("attachment access refused")
 		recordCtrlSpanError(span, err)
 		return err
+	}
+
+	if r.Method == http.MethodGet {
+		oplog.Info(r.Context(), oplog.EventAttachmentAccess).Str("code", "allowed").
+			Msg("attachment access authorized")
 	}
 
 	switch r.Method {
@@ -357,7 +370,6 @@ func (ctrl *V1Controller) handleEntityAttachmentsHandler(w http.ResponseWriter, 
 			attribute.String("attachment.disposition", disposition))
 		var content io.ReadSeeker = file
 		if ctrl.config.Cloud.Enabled {
-			gid := ctx.GID
 			content = &guardedReadSeeker{
 				file:     file,
 				interval: AttachmentAccessCheckInterval,
@@ -367,9 +379,7 @@ func (ctrl *V1Controller) handleEntityAttachmentsHandler(w http.ResponseWriter, 
 					check := ctx
 					check.Context = checkCtx
 					if !ctrl.svc.Group.CanReceiveHostedCollectionEvents(check) {
-						log.Warn().
-							Str("collection_id", gid.String()).
-							Str("attachment_id", attachmentID.String()).
+						oplog.Warn(r.Context(), oplog.EventAttachmentAccess).Str("code", "transfer_stopped").
 							Msg("attachment transfer stopped after ordinary access closed")
 						return repo.ErrCollectionUnavailable
 					}

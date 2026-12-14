@@ -12,6 +12,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/authroles"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
+	"github.com/sysadminsmedia/homebox/backend/internal/sys/oplog"
 	"github.com/sysadminsmedia/homebox/backend/pkgs/hasher"
 	"github.com/sysadminsmedia/homebox/backend/pkgs/mailer"
 	"go.opentelemetry.io/otel/attribute"
@@ -116,8 +117,6 @@ func (svc *UserService) RegisterUser(ctx context.Context, data UserRegistration,
 	// grants group membership and is replayable from log aggregators until it
 	// expires. The boolean is enough for diagnostics.
 	log.Debug().
-		Str("name", data.Name).
-		Str("email", data.Email).
 		Bool("hasGroupToken", data.GroupToken != "").
 		Msg("Registering new user")
 
@@ -430,7 +429,8 @@ func (svc *UserService) Login(ctx context.Context, username, password string, ex
 
 	// SECURITY: Deny login for users with null or empty password (OIDC users)
 	if usr.PasswordHash == "" {
-		log.Warn().Str("email", username).Msg("Login attempt blocked for user with null password (likely OIDC user)")
+		oplog.Warn(ctx, oplog.EventLocalLogin).Str("code", "no_password_hash").
+			Msg("Login attempt blocked for user with null password")
 		span.SetAttributes(attribute.String("login.outcome", "blocked_no_password_hash"))
 		_, dummySpan := entityServiceTracer().Start(ctx, "service.UserService.Login.timingDummy",
 			trace.WithAttributes(attribute.String("reason", "no_password_hash")))
@@ -498,7 +498,8 @@ func (svc *UserService) LoginOIDC(ctx context.Context, issuer, subject, email, n
 	name = strings.TrimSpace(name)
 
 	if issuer == "" || subject == "" {
-		log.Warn().Str("issuer", issuer).Str("subject", subject).Msg("OIDC login missing issuer or subject")
+		oplog.Warn(ctx, oplog.EventHostedOIDC).Str("code", "missing_issuer_or_subject").
+			Msg("OIDC login missing issuer or subject")
 		span.SetAttributes(attribute.String("oidc.outcome", "missing_issuer_or_subject"))
 		return UserAuthTokenDetail{}, ErrorInvalidLogin
 	}
@@ -508,7 +509,8 @@ func (svc *UserService) LoginOIDC(ctx context.Context, issuer, subject, email, n
 	if err != nil {
 		if !ent.IsNotFound(err) {
 			recordServiceSpanError(span, err)
-			log.Err(err).Str("issuer", issuer).Str("subject", subject).Msg("failed to lookup user by OIDC identity")
+			oplog.Warn(ctx, oplog.EventHostedOIDC).Err(err).Str("code", "identity_lookup_failed").
+				Msg("failed to look up user by OIDC identity")
 			return UserAuthTokenDetail{}, err
 		}
 		// Not found: attempt migration path by email (legacy) if email provided
@@ -516,7 +518,8 @@ func (svc *UserService) LoginOIDC(ctx context.Context, issuer, subject, email, n
 			migrationCtx, migrationSpan := entityServiceTracer().Start(ctx, "service.UserService.LoginOIDC.legacyEmailMigration")
 			legacyUsr, lerr := svc.repos.Users.GetOneEmail(migrationCtx, email)
 			if lerr == nil {
-				log.Info().Str("email", email).Str("issuer", issuer).Str("subject", subject).Msg("migrating legacy email-based OIDC user to issuer+subject")
+				oplog.Info(ctx, oplog.EventHostedOIDC).Str("code", "legacy_email_migration").
+					Msg("migrating legacy email-based OIDC user to issuer and subject")
 				if uerr := svc.repos.Users.SetOIDCIdentity(migrationCtx, legacyUsr.ID, issuer, subject); uerr == nil {
 					usr = legacyUsr
 					migrationSpan.SetAttributes(
@@ -526,7 +529,8 @@ func (svc *UserService) LoginOIDC(ctx context.Context, issuer, subject, email, n
 				} else {
 					migrationSpan.SetAttributes(attribute.String("oidc.migration.outcome", "set_identity_failed"))
 					recordServiceSpanError(migrationSpan, uerr)
-					log.Err(uerr).Str("email", email).Msg("failed to set OIDC identity on legacy user")
+					oplog.Warn(ctx, oplog.EventHostedOIDC).Err(uerr).Str("code", "legacy_email_migration_failed").
+						Msg("failed to set OIDC identity on legacy user")
 				}
 			} else {
 				migrationSpan.SetAttributes(attribute.String("oidc.migration.outcome", "no_legacy_user"))
@@ -537,23 +541,27 @@ func (svc *UserService) LoginOIDC(ctx context.Context, issuer, subject, email, n
 
 	// Create user if still not resolved
 	if usr.ID == uuid.Nil {
-		log.Debug().Str("issuer", issuer).Str("subject", subject).Msg("OIDC user not found, creating new user")
+		oplog.Debug(ctx, oplog.EventHostedOIDC).Str("code", "creating_user").
+			Msg("OIDC user not found, creating new user")
 		span.SetAttributes(attribute.String("oidc.outcome", "creating_user"))
 		usr, err = svc.registerOIDCUser(ctx, issuer, subject, email, name)
 		if err != nil {
 			if ent.IsConstraintError(err) {
 				if usr2, gerr := svc.repos.Users.GetOneOIDC(ctx, issuer, subject); gerr == nil {
-					log.Info().Str("issuer", issuer).Str("subject", subject).Msg("OIDC user created concurrently; proceeding")
+					oplog.Info(ctx, oplog.EventHostedOIDC).Str("code", "concurrent_create_resolved").
+						Msg("OIDC user created concurrently; proceeding")
 					usr = usr2
 					span.SetAttributes(attribute.String("oidc.outcome", "concurrent_create_resolved"))
 				} else {
 					recordServiceSpanError(span, gerr)
-					log.Err(gerr).Str("issuer", issuer).Str("subject", subject).Msg("failed to fetch user after constraint error")
+					oplog.Warn(ctx, oplog.EventHostedOIDC).Err(gerr).Str("code", "constraint_lookup_failed").
+						Msg("failed to fetch user after constraint error")
 					return UserAuthTokenDetail{}, gerr
 				}
 			} else {
 				recordServiceSpanError(span, err)
-				log.Err(err).Str("issuer", issuer).Str("subject", subject).Msg("failed to create OIDC user")
+				oplog.Warn(ctx, oplog.EventHostedOIDC).Err(err).Str("code", "create_user_failed").
+					Msg("failed to create OIDC user")
 				return UserAuthTokenDetail{}, err
 			}
 		}
@@ -799,7 +807,8 @@ func (svc *UserService) registerOIDCUser(ctx context.Context, issuer, subject, e
 	span.SetAttributes(attribute.String("user.id", entUser.ID.String()))
 
 	bootstrapCtx, bootstrapSpan := entityServiceTracer().Start(ctx, "service.UserService.registerOIDCUser.bootstrap")
-	log.Debug().Str("issuer", issuer).Str("subject", subject).Msg("creating default tags for OIDC user")
+	oplog.Debug(ctx, oplog.EventHostedOIDC).Str("code", "creating_default_tags").
+		Msg("creating default tags for OIDC user")
 	tagsCreated := 0
 	for _, tag := range defaultTags() {
 		_, err := svc.repos.Tags.Create(bootstrapCtx, group.ID, tag)
@@ -811,7 +820,8 @@ func (svc *UserService) registerOIDCUser(ctx context.Context, issuer, subject, e
 		tagsCreated++
 	}
 
-	log.Debug().Str("issuer", issuer).Str("subject", subject).Msg("creating default locations for OIDC user")
+	oplog.Debug(ctx, oplog.EventHostedOIDC).Str("code", "creating_default_locations").
+		Msg("creating default locations for OIDC user")
 	locsCreated := 0
 	for _, loc := range defaultLocations() {
 		_, err := svc.repos.Entities.CreateContainer(bootstrapCtx, group.ID, loc)

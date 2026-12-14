@@ -19,11 +19,13 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/app/api/providers"
 	"github.com/sysadminsmedia/homebox/backend/internal/core/services"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
+	"github.com/sysadminsmedia/homebox/backend/internal/sys/oplog"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/validate"
 	"go.opentelemetry.io/otel/attribute"
 )
 
 const (
+	authProviderLocal  = "local"
 	cookieNameToken    = "hb.auth.token"
 	cookieNameRemember = "hb.auth.remember"
 	cookieNameSession  = "hb.auth.session"
@@ -121,18 +123,24 @@ func (ctrl *V1Controller) HandleAuthLogin(ps ...AuthProvider) errchain.HandlerFu
 
 		provider := r.URL.Query().Get("provider")
 		if provider == "" {
-			provider = "local"
+			provider = authProviderLocal
 		}
 		span.SetAttributes(attribute.String("auth.provider", provider))
 
-		if provider == "local" && !ctrl.config.Options.AllowLocalLogin {
+		if provider == authProviderLocal && !ctrl.config.Options.AllowLocalLogin {
 			span.SetAttributes(attribute.String("auth.outcome", "local_disabled"))
+			oplog.Warn(r.Context(), oplog.EventLocalLogin).Str("code", "local_disabled").
+				Msg("local login refused")
 			return validate.NewRequestError(fmt.Errorf("local login is not enabled"), http.StatusForbidden)
 		}
 
 		p, ok := providers[provider]
 		if !ok {
 			span.SetAttributes(attribute.String("auth.outcome", "unknown_provider"))
+			if provider == authProviderLocal {
+				oplog.Warn(r.Context(), oplog.EventLocalLogin).Str("code", "unknown_provider").
+					Msg("local login refused")
+			}
 			return validate.NewRequestError(errors.New("invalid auth provider"), http.StatusBadRequest)
 		}
 
@@ -140,13 +148,20 @@ func (ctrl *V1Controller) HandleAuthLogin(ps ...AuthProvider) errchain.HandlerFu
 		if err != nil {
 			recordCtrlSpanError(span, err)
 			span.SetAttributes(attribute.String("auth.outcome", "authenticate_failed"))
-			log.Warn().Err(err).Msg("authentication failed")
+			if provider == authProviderLocal {
+				oplog.Warn(r.Context(), oplog.EventLocalLogin).Str("code", "invalid_credentials").
+					Msg("local login failed")
+			}
 			return validate.NewUnauthorizedError()
 		}
 		span.SetAttributes(
 			attribute.String("auth.outcome", "success"),
 			attribute.String("auth.session.expires_at", newToken.ExpiresAt.Format(time.RFC3339)),
 		)
+		if provider == authProviderLocal {
+			oplog.Info(r.Context(), oplog.EventLocalLogin).Str("code", "success").
+				Msg("local login succeeded")
+		}
 
 		ctrl.setCookies(w, noPort(r.Host), newToken.Raw, newToken.ExpiresAt, true, newToken.AttachmentToken)
 		return server.JSON(w, http.StatusOK, TokenResponse{
@@ -741,7 +756,8 @@ func (ctrl *V1Controller) HandleOIDCCallback() errchain.HandlerFunc {
 				attribute.String("oidc.outcome", "callback_failed"),
 				attribute.Bool("oidc.silent", silent),
 			)
-			log.Err(err).Msg("OIDC callback failed")
+			oplog.Warn(r.Context(), oplog.EventHostedOIDC).Str("code", "callback_failed").
+				Bool("silent", silent).Msg("OIDC callback failed")
 			// A silent attempt that needs interaction or fails leads back to
 			// the page that started it. The login screen then waits for the
 			// user instead of retrying or showing a provider error.
