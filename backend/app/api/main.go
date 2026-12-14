@@ -256,7 +256,7 @@ func run(cfg *config.Config) error {
 	}
 
 	router.Use(
-		middleware.RequestID,
+		mid.RequestID,
 		// middleware.RealIP is intentionally omitted: it unconditionally rewrites
 		// r.RemoteAddr from X-Forwarded-For / X-Real-IP / True-Client-IP headers,
 		// which is spoofable and bypasses our trustProxy gate. Client IP is
@@ -271,7 +271,7 @@ func run(cfg *config.Config) error {
 		mid.MaxBodySizeByPath(cfg.Web.MaxUploadSize+1, map[string]int64{
 			"/api/v1/group/import": cfg.Web.MaxImportSize + 1,
 		}),
-		middleware.Recoverer,
+		mid.Recoverer(logger),
 		middleware.StripSlashes,
 	)
 

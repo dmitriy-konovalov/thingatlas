@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"sync"
 	"time"
+
+	"github.com/sysadminsmedia/homebox/backend/internal/sys/oplog"
 )
 
 // ErrPersonalDataConsentUnavailable means the cabinet could not answer whether
@@ -138,6 +140,11 @@ func (s *PersonalDataConsentService) fetch(ctx context.Context, issuer, subject 
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Accept", "application/json")
 	request.Header.Set("Authorization", "Bearer "+s.settings.Token)
+	// The cabinet is a trusted service hop: forward the request correlation so
+	// both sides of one consent check can be joined by request_id.
+	if id := oplog.RequestID(ctx); id != "" {
+		request.Header.Set(oplog.RequestIDHeader, id)
+	}
 
 	response, err := s.client.Do(request)
 	if err != nil {

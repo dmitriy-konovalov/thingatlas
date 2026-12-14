@@ -4,8 +4,8 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/rs/zerolog/log"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
+	"github.com/sysadminsmedia/homebox/backend/internal/sys/oplog"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/validate"
 )
 
@@ -50,17 +50,21 @@ func (a *app) personalDataConsentGate(w http.ResponseWriter, r *http.Request, us
 
 	status, err := a.services.PersonalDataConsent.Status(r.Context(), *user.OidcIssuer, *user.OidcSubject)
 	if err != nil {
-		log.Warn().Err(err).Str("user.id", user.ID.String()).
+		oplog.Warn(r.Context(), oplog.EventHostedConsent).
+			Str("code", "unavailable").
 			Msg("personal-data consent status unavailable; keeping hosted work closed")
 		return a.personalDataConsentRefusal(w, personalDataConsentUnavailableCode,
 			"personal-data consent status is unavailable")
 	}
 	if status.Restricted {
-		log.Info().Str("user.id", user.ID.String()).Int64("revision", status.Revision).
+		oplog.Info(r.Context(), oplog.EventHostedConsent).
+			Str("code", "required").
+			Int64("revision", status.Revision).
 			Msg("hosted work closed until personal-data consent is repeated")
 		return a.personalDataConsentRefusal(w, personalDataConsentRequiredCode,
 			"repeat personal-data consent is required")
 	}
+	oplog.Debug(r.Context(), oplog.EventHostedConsent).Str("code", "allowed").Msg("personal-data consent satisfied")
 	return nil
 }
 

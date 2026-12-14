@@ -19,7 +19,9 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/core/services"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
+	"github.com/sysadminsmedia/homebox/backend/internal/sys/oplog"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/validate"
+	"github.com/sysadminsmedia/homebox/backend/internal/web/mid"
 )
 
 func (a *app) mountCloudRoutes(r chi.Router, chain *errchain.ErrChain) {
@@ -134,6 +136,10 @@ func (a *app) mwCloudServiceAuth(next errchain.Handler) errchain.Handler {
 		if !a.matchesCloudToken(r, a.conf.Cloud.ServiceToken) {
 			return validate.NewUnauthorizedError()
 		}
+		// Only after the service credential is verified may the caller choose
+		// its correlation ID. The cabinet forwards it so an operator can join
+		// both sides of one hosted operation.
+		r = mid.AdoptServiceRequestID(w, r)
 		return next.ServeHTTP(w, r)
 	})
 }
@@ -165,6 +171,7 @@ func (a *app) mwCloudCredentialAuth(expected string, next errchain.Handler) errc
 		if !a.matchesCloudToken(r, expected) {
 			return server.JSON(w, http.StatusUnauthorized, cloudErrorResponse{Code: "invalidCredential"})
 		}
+		r = mid.AdoptServiceRequestID(w, r)
 		return next.ServeHTTP(w, r)
 	})
 }
@@ -313,6 +320,8 @@ func (a *app) reconcileRestore(w http.ResponseWriter, r *http.Request) error {
 func (a *app) putCommercialSnapshot(w http.ResponseWriter, r *http.Request) error {
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
 	if err != nil {
+		oplog.Warn(r.Context(), oplog.EventCommercialSnap).Str("code", "invalid_snapshot").
+			Msg("commercial snapshot body rejected")
 		return server.JSON(w, http.StatusBadRequest, cloudErrorResponse{Code: "invalidSnapshot"})
 	}
 	ack, err := a.services.Commercial.DeliverCommercialSnapshot(
@@ -320,7 +329,8 @@ func (a *app) putCommercialSnapshot(w http.ResponseWriter, r *http.Request) erro
 	)
 	switch {
 	case err == nil:
-		log.Info().
+		oplog.Info(r.Context(), oplog.EventCommercialSnap).
+			Str("code", "accepted").
 			Str("instance_id", ack.InstanceID).
 			Int64("revision", ack.Revision).
 			Str("delivery", ack.Delivery).
@@ -329,16 +339,24 @@ func (a *app) putCommercialSnapshot(w http.ResponseWriter, r *http.Request) erro
 			Msg("commercial snapshot acknowledged")
 		return server.JSON(w, http.StatusOK, ack)
 	case errors.Is(err, services.ErrCommercialInvalidSnapshot):
+		oplog.Warn(r.Context(), oplog.EventCommercialSnap).Str("code", "invalid_snapshot").
+			Msg("commercial snapshot rejected")
 		return server.JSON(w, http.StatusBadRequest, cloudErrorResponse{Code: "invalidSnapshot"})
 	case errors.Is(err, services.ErrCommercialUnsupportedVersion):
+		oplog.Warn(r.Context(), oplog.EventCommercialSnap).Str("code", "unsupported_version").
+			Msg("commercial snapshot rejected")
 		return server.JSON(w, http.StatusUnprocessableEntity, cloudErrorResponse{Code: "unsupportedVersion"})
 	case errors.Is(err, services.ErrCommercialForbidden):
-		log.Warn().Str("instance_id", a.conf.Cloud.InstanceID).Msg("commercial snapshot rejected for another instance")
+		oplog.Warn(r.Context(), oplog.EventCommercialSnap).Str("code", "forbidden").
+			Msg("commercial snapshot rejected for another instance")
 		return server.JSON(w, http.StatusForbidden, cloudErrorResponse{Code: "forbidden"})
 	case errors.Is(err, repo.ErrCommercialRevisionConflict):
+		oplog.Warn(r.Context(), oplog.EventCommercialSnap).Str("code", "revision_conflict").
+			Msg("commercial snapshot rejected")
 		return server.JSON(w, http.StatusConflict, cloudErrorResponse{Code: "revisionConflict"})
 	default:
-		log.Warn().Err(err).Msg("commercial snapshot could not be recorded")
+		oplog.Warn(r.Context(), oplog.EventCommercialSnap).Str("code", "unavailable").
+			Msg("commercial snapshot could not be recorded")
 		return server.JSON(w, http.StatusServiceUnavailable, cloudErrorResponse{Code: cloudCodeUnavailable})
 	}
 }
@@ -580,9 +598,8 @@ func (a *app) deleteHostedAccount(w http.ResponseWriter, r *http.Request) error 
 	}
 	switch {
 	case err == nil:
-		log.Info().Str("operation_id", body.OperationID.String()).Str("issuer", body.Identity.Iss).
-			Str("subject", body.Identity.Sub).Str("state", record.Status).
-			Msg("hosted account deletion acknowledged")
+		oplog.Info(r.Context(), oplog.EventHostedAccountDeletion).Str("operation_id", body.OperationID.String()).
+			Str("state", record.Status).Msg("hosted account deletion acknowledged")
 		return server.JSON(w, http.StatusOK, response)
 	case errors.Is(err, repo.ErrPreparationIdentity):
 		return server.JSON(w, http.StatusBadRequest, cloudErrorResponse{Code: "invalidIdentity"})
@@ -591,8 +608,8 @@ func (a *app) deleteHostedAccount(w http.ResponseWriter, r *http.Request) error 
 	case errors.Is(err, repo.ErrAccountDeletionOrder):
 		return server.JSON(w, http.StatusConflict, cloudErrorResponse{Code: "collectionsPending"})
 	default:
-		log.Warn().Err(err).Str("operation_id", body.OperationID.String()).
-			Str("issuer", body.Identity.Iss).Str("subject", body.Identity.Sub).
+		oplog.Warn(r.Context(), oplog.EventHostedAccountDeletion).Str("code", "unavailable").
+			Str("operation_id", body.OperationID.String()).
 			Msg("hosted account deletion failed")
 		return server.JSON(w, http.StatusServiceUnavailable, hostedAccountDeletionResponse{
 			Identity: body.Identity,

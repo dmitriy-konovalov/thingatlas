@@ -13,6 +13,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/sysadminsmedia/homebox/backend/internal/core/services"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
+	"github.com/sysadminsmedia/homebox/backend/internal/sys/oplog"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/validate"
 	"github.com/sysadminsmedia/homebox/backend/internal/web/adapters"
 	"github.com/sysadminsmedia/homebox/backend/internal/web/mid"
@@ -379,6 +380,8 @@ func (ctrl *V1Controller) HandleGroupInvitationsAccept() errchain.HandlerFunc {
 		auth := services.NewContext(r.Context())
 		group, err := ctrl.svc.Group.AcceptInvitation(auth, token, ctrl.config.Cloud.Enabled)
 		if err != nil {
+			oplog.Warn(r.Context(), oplog.EventHostedInvitation).Str("code", "accept_failed").
+				Msg("addressed invitation was not accepted")
 			if ctrl.config.Cloud.Enabled {
 				return GroupAcceptInvitationResponse{}, hostedInvitationError(err)
 			}
@@ -387,6 +390,8 @@ func (ctrl *V1Controller) HandleGroupInvitationsAccept() errchain.HandlerFunc {
 			}
 			return GroupAcceptInvitationResponse{}, err
 		}
+		oplog.Info(r.Context(), oplog.EventHostedInvitation).Str("code", "accepted").
+			Msg("addressed invitation accepted")
 
 		return GroupAcceptInvitationResponse{ID: group.ID, Name: group.Name}, nil
 	}
@@ -515,8 +520,12 @@ func (ctrl *V1Controller) HandleGroupInvitationConfirmPreparation() errchain.Han
 		auth := services.NewContext(r.Context())
 		group, err := ctrl.svc.Group.ConfirmPreparation(auth, id)
 		if err != nil {
+			oplog.Warn(r.Context(), oplog.EventHostedInvitation).Str("code", "preparation_confirmation_failed").
+				Msg("owner preparation was not confirmed")
 			return GroupAcceptInvitationResponse{}, hostedInvitationError(err)
 		}
+		oplog.Info(r.Context(), oplog.EventHostedInvitation).Str("code", "preparation_confirmed").
+			Msg("owner preparation confirmed")
 		return GroupAcceptInvitationResponse{ID: group.ID, Name: group.Name}, nil
 	}
 	return adapters.Command(fn, http.StatusOK)
@@ -545,8 +554,12 @@ func (ctrl *V1Controller) HandleGroupInvitationAcceptBound() errchain.HandlerFun
 		auth := services.NewContext(r.Context())
 		group, err := ctrl.svc.Group.AcceptBoundInvitation(auth, id)
 		if err != nil {
+			oplog.Warn(r.Context(), oplog.EventHostedInvitation).Str("code", "bound_accept_failed").
+				Msg("bound invitation was not accepted")
 			return GroupAcceptInvitationResponse{}, hostedInvitationError(err)
 		}
+		oplog.Info(r.Context(), oplog.EventHostedInvitation).Str("code", "bound_accepted").
+			Msg("bound invitation accepted")
 		return GroupAcceptInvitationResponse{ID: group.ID, Name: group.Name}, nil
 	}
 	return adapters.Command(fn, http.StatusOK)

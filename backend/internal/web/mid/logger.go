@@ -5,10 +5,11 @@ import (
 	"errors"
 	"net"
 	"net/http"
-	"strings"
+	"time"
 
-	"github.com/go-chi/chi/v5/middleware"
+	"github.com/go-chi/chi/v5"
 	"github.com/rs/zerolog"
+	"github.com/sysadminsmedia/homebox/backend/internal/sys/oplog"
 )
 
 type spy struct {
@@ -41,6 +42,11 @@ func (s *spy) Unwrap() http.ResponseWriter {
 	return s.ResponseWriter
 }
 
+// Status reports the status code written so far, or zero before the header.
+func (s *spy) Status() int {
+	return s.status
+}
+
 func (s *spy) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 	hj, ok := s.ResponseWriter.(http.Hijacker)
 	if !ok {
@@ -49,38 +55,37 @@ func (s *spy) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 	return hj.Hijack()
 }
 
+// Logger emits exactly one final line per request with the method, the safe
+// route template, the status and the duration. The handler's route pattern
+// never contains URL values, so an invitation credential in a path is not
+// copied into the log. A request that matched no route gets a fixed label.
 func Logger(l zerolog.Logger) func(http.Handler) http.Handler {
 	return func(h http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			reqID, _ := r.Context().Value(middleware.RequestIDKey).(string)
-
-			path := redactInvitationPath(r.URL.Path)
-			l.Info().Ctx(r.Context()).Str("method", r.Method).Str("path", path).Str("rid", reqID).Msg("request received")
+			start := time.Now()
 
 			s := &spy{ResponseWriter: w}
 			h.ServeHTTP(s, r)
 
-			l.Info().Ctx(r.Context()).Str("method", r.Method).Str("path", path).Int("status", s.status).Str("rid", reqID).Msg("request finished")
+			status := s.status
+			if status == 0 {
+				status = http.StatusOK
+			}
+
+			route := "unmatched"
+			if rctx := chi.RouteContext(r.Context()); rctx != nil {
+				if pattern := rctx.RoutePattern(); pattern != "" {
+					route = pattern
+				}
+			}
+
+			event := l.Info().
+				Str("event", oplog.EventHTTPRequest).
+				Str("method", r.Method).
+				Str("route", route).
+				Int("status", status).
+				Int64("duration_ms", time.Since(start).Milliseconds())
+			oplog.Attach(event, r.Context()).Msg("request finished")
 		})
 	}
-}
-
-// redactInvitationPath removes a raw member-invitation credential from the
-// logged path. Invitation tokens are 26-character base32 strings; collection
-// and invitation IDs in the same routes are UUIDs. The credential must not be
-// recoverable from request logs.
-func redactInvitationPath(path string) string {
-	const prefix = "/api/v1/groups/invitations/"
-	if !strings.HasPrefix(path, prefix) {
-		return path
-	}
-	rest := strings.TrimPrefix(path, prefix)
-	segment, tail, _ := strings.Cut(rest, "/")
-	if len(segment) != 26 || segment == "continue" || segment == "resume" {
-		return path
-	}
-	if tail == "" {
-		return prefix + "[invitation-redacted]"
-	}
-	return prefix + "[invitation-redacted]/" + tail
 }

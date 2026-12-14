@@ -2,13 +2,14 @@ package mid
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 
-	"github.com/go-chi/chi/v5/middleware"
 	"github.com/hay-kot/httpkit/errchain"
 	"github.com/hay-kot/httpkit/server"
 	"github.com/rs/zerolog"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent"
+	"github.com/sysadminsmedia/homebox/backend/internal/sys/oplog"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/validate"
 )
 
@@ -25,27 +26,24 @@ func Errors(log zerolog.Logger) errchain.ErrorHandler {
 			if err != nil {
 				var resp ErrorResponse
 				var code int
-
-				traceID, _ := r.Context().Value(middleware.RequestIDKey).(string)
-				log.Err(err).
-					Ctx(r.Context()).
-					Stack().
-					Str("req_id", traceID).
-					Msg("ERROR occurred")
+				var eventCode string
 
 				switch {
 				case validate.IsUnauthorizedError(err):
 					code = http.StatusUnauthorized
+					eventCode = "unauthorized"
 					resp = ErrorResponse{
 						Error: "unauthorized",
 					}
 				case validate.IsInvalidRouteKeyError(err):
 					code = http.StatusBadRequest
+					eventCode = "invalid_route_key"
 					resp = ErrorResponse{
 						Error: err.Error(),
 					}
 				case validate.IsFieldError(err):
 					code = http.StatusUnprocessableEntity
+					eventCode = "validation"
 
 					var fieldErrors validate.FieldErrors
 					errors.As(err, &fieldErrors) // nolint
@@ -60,6 +58,10 @@ func Errors(log zerolog.Logger) errchain.ErrorHandler {
 					errors.As(err, &requestError) // nolint
 					resp.Error = requestError.Error()
 					resp.Code = requestError.Code
+					eventCode = requestError.Code
+					if eventCode == "" {
+						eventCode = "request_error"
+					}
 
 					if requestError.Status == 0 {
 						code = http.StatusBadRequest
@@ -69,13 +71,31 @@ func Errors(log zerolog.Logger) errchain.ErrorHandler {
 				case ent.IsNotFound(err):
 					resp.Error = "Not Found"
 					code = http.StatusNotFound
+					eventCode = "not_found"
 				default:
 					resp.Error = "Unknown Error"
 					code = http.StatusInternalServerError
+					eventCode = "internal"
 				}
 
+				// The request and its outcome share one request_id with the
+				// final HTTP line. Client-facing request errors carry their own
+				// safe message; anything unexpected is identified by type only,
+				// so a dependency's raw message cannot leak request data.
+				event := oplog.Attach(log.Warn().Str("event", oplog.EventHTTPError), r.Context())
+				if code >= http.StatusInternalServerError {
+					event = oplog.Attach(log.Error().Str("event", oplog.EventHTTPError), r.Context())
+				}
+				event = event.Int("status", code).Str("code", eventCode)
+				if code >= http.StatusInternalServerError {
+					event = event.Str("error_type", fmt.Sprintf("%T", err))
+				}
+				event.Msg("request failed")
+
 				if err := server.JSON(w, code, resp); err != nil {
-					log.Err(err).Ctx(r.Context()).Msg("failed to write response")
+					oplog.Attach(log.Error().Str("event", oplog.EventHTTPError), r.Context()).
+						Str("code", "response_write_failed").
+						Msg("failed to write response")
 				}
 			}
 		})
