@@ -25,8 +25,7 @@ func recordServiceSpanError(span trace.Span, err error) {
 	if err == nil {
 		return
 	}
-	span.RecordError(err)
-	span.SetStatus(codes.Error, err.Error())
+	span.SetStatus(codes.Error, "")
 }
 
 var (
@@ -46,7 +45,6 @@ func (svc *EntityService) Create(ctx Context, entity repo.EntityCreate) (repo.En
 	spanCtx, span := entityServiceTracer().Start(ctx.Context, "service.EntityService.Create",
 		trace.WithAttributes(
 			attribute.String("group.id", ctx.GID.String()),
-			attribute.String("entity.name", entity.Name),
 			attribute.Bool("svc.auto_increment_asset_id", svc.autoIncrementAssetID),
 		))
 	defer span.End()
@@ -281,8 +279,6 @@ func (svc *EntityService) CsvImport(ctx context.Context, gid uuid.UUID, data io.
 		rowCtx, rowSpan := entityServiceTracer().Start(importCtx, "service.EntityService.CsvImport.row",
 			trace.WithAttributes(
 				attribute.Int("row.index", i),
-				attribute.String("row.name", row.Name),
-				attribute.String("row.import_ref", row.ImportRef),
 				attribute.Int("row.tags.count", len(row.TagStr)),
 				attribute.Int("row.location.depth", len(row.Location)),
 			))

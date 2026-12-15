@@ -21,6 +21,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/group"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/predicate"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/config"
+	"github.com/sysadminsmedia/homebox/backend/internal/sys/oplog"
 )
 
 const (
@@ -179,7 +180,7 @@ func NewMeilisearchEngine(cfg config.MeilisearchConf, db *ent.Client, bus *event
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 		defer cancel()
 		if err := e.ReindexAll(ctx); err != nil {
-			log.Error().Err(err).Msg("meilisearch: initial reindex failed; results may be incomplete until entities are modified or the server restarts")
+			log.Error().Str("event", oplog.EventSearch).Str("error_type", oplog.ErrorType(err)).Msg("meilisearch: initial reindex failed; results may be incomplete until entities are modified or the server restarts")
 		}
 	}()
 
@@ -217,7 +218,7 @@ func (e *MeilisearchEngine) Predicate(ctx context.Context, gid uuid.UUID, query 
 		}
 		id, err := uuid.Parse(doc.ID)
 		if err != nil {
-			log.Warn().Str("id", doc.ID).Msg("meilisearch: skipping hit with non-uuid id")
+			log.Warn().Str("event", oplog.EventSearch).Str("code", "non_uuid_document_id").Msg("meilisearch: skipping hit with non-uuid id")
 			continue
 		}
 		ids = append(ids, id)
@@ -524,7 +525,7 @@ func (e *MeilisearchEngine) flushPending() {
 
 	for _, gid := range gids {
 		if err := e.ReindexGroup(ctx, gid); err != nil {
-			log.Error().Err(err).Str("group_id", gid.String()).Msg("meilisearch: group reindex failed")
+			log.Error().Str("event", oplog.EventSearch).Str("error_type", oplog.ErrorType(err)).Str("group_id", gid.String()).Msg("meilisearch: group reindex failed")
 		}
 	}
 }

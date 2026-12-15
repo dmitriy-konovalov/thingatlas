@@ -16,6 +16,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entityfield"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/predicate"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/tag"
+	"github.com/sysadminsmedia/homebox/backend/internal/sys/oplog"
 	"github.com/sysadminsmedia/homebox/backend/pkgs/textutils"
 )
 
@@ -144,7 +145,7 @@ func (e *DatabaseEngine) unaccentAvailable(ctx context.Context) bool {
 	}
 
 	if _, err := e.db.Sql().ExecContext(ctx, "CREATE EXTENSION IF NOT EXISTS unaccent"); err != nil {
-		log.Debug().Err(err).Msg("could not create unaccent extension (insufficient privileges?), checking if it already exists")
+		log.Debug().Str("event", oplog.EventSearch).Str("error_type", oplog.ErrorType(err)).Msg("could not create unaccent extension (insufficient privileges?), checking if it already exists")
 	}
 
 	var count int
@@ -154,11 +155,11 @@ func (e *DatabaseEngine) unaccentAvailable(ctx context.Context) bool {
 		// probe unmarked so a later call retries, rather than permanently
 		// caching accent-sensitive search from a one-off timeout.
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-			log.Debug().Err(err).Msg("unaccent probe interrupted by context; will retry on next search")
+			log.Debug().Str("event", oplog.EventSearch).Str("error_type", oplog.ErrorType(err)).Msg("unaccent probe interrupted by context; will retry on next search")
 			return false
 		}
 		// Any other failure is treated as a definitive negative result.
-		log.Warn().Err(err).Msg("failed to check for unaccent extension; search will be accent-sensitive")
+		log.Warn().Str("event", oplog.EventSearch).Str("error_type", oplog.ErrorType(err)).Msg("failed to check for unaccent extension; search will be accent-sensitive")
 		e.unaccentChecked = true
 		return false
 	}
@@ -166,9 +167,9 @@ func (e *DatabaseEngine) unaccentAvailable(ctx context.Context) bool {
 	e.unaccent = count > 0
 	e.unaccentChecked = true
 	if e.unaccent {
-		log.Info().Msg("postgres unaccent extension available; search is accent-insensitive")
+		log.Info().Str("event", oplog.EventSearch).Msg("postgres unaccent extension available; search is accent-insensitive")
 	} else {
-		log.Info().Msg("postgres unaccent extension not available; search will be accent-sensitive (install it with: CREATE EXTENSION unaccent)")
+		log.Info().Str("event", oplog.EventSearch).Msg("postgres unaccent extension not available; search will be accent-sensitive (install it with: CREATE EXTENSION unaccent)")
 	}
 	return e.unaccent
 }

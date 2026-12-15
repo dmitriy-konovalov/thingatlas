@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/rs/zerolog/log"
+	"github.com/sysadminsmedia/homebox/backend/internal/sys/oplog"
 	collogspb "go.opentelemetry.io/proto/otlp/collector/trace/v1"
 	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
 	resourcepb "go.opentelemetry.io/proto/otlp/resource/v1"
@@ -99,7 +100,7 @@ func (p *Provider) ProxyHandler() http.HandlerFunc {
 		defer func(Body io.ReadCloser) {
 			err := Body.Close()
 			if err != nil {
-				log.Error().Err(err).Msg("failed to close telemetry payload body")
+				log.Error().Str("event", oplog.EventTelemetry).Str("error_type", oplog.ErrorType(err)).Msg("failed to close telemetry payload body")
 			}
 		}(r.Body)
 
@@ -109,14 +110,14 @@ func (p *Provider) ProxyHandler() http.HandlerFunc {
 				http.Error(w, "Request body too large", http.StatusRequestEntityTooLarge)
 				return
 			}
-			log.Error().Err(err).Msg("failed to read telemetry payload")
+			log.Error().Str("event", oplog.EventTelemetry).Str("error_type", oplog.ErrorType(err)).Msg("failed to read telemetry payload")
 			http.Error(w, "Failed to read request body", http.StatusBadRequest)
 			return
 		}
 
 		var payload TelemetryPayload
 		if err := json.Unmarshal(body, &payload); err != nil {
-			log.Error().Err(err).Msg("failed to parse telemetry payload")
+			log.Error().Str("event", oplog.EventTelemetry).Str("error_type", oplog.ErrorType(err)).Msg("failed to parse telemetry payload")
 			http.Error(w, "Invalid JSON payload", http.StatusBadRequest)
 			return
 		}
@@ -128,7 +129,7 @@ func (p *Provider) ProxyHandler() http.HandlerFunc {
 				return
 			}
 
-			log.Error().Err(err).Msg("failed to forward telemetry to OTLP endpoint")
+			log.Error().Str("event", oplog.EventTelemetry).Str("error_type", oplog.ErrorType(err)).Msg("failed to forward telemetry to OTLP endpoint")
 			http.Error(w, "Failed to forward telemetry", http.StatusInternalServerError)
 			return
 		}
@@ -152,7 +153,7 @@ func (p *Provider) forwardToOTLP(ctx context.Context, payload TelemetryPayload) 
 	}
 	defer func() {
 		if shutdownErr := client.Shutdown(ctx); shutdownErr != nil {
-			log.Warn().Err(shutdownErr).Msg("failed to shutdown OTLP client")
+			log.Warn().Str("event", oplog.EventTelemetry).Str("error_type", oplog.ErrorType(shutdownErr)).Msg("failed to shutdown OTLP client")
 		}
 	}()
 
@@ -311,10 +312,6 @@ func (p *Provider) convertToOTLPSpans(payload TelemetryPayload) ([]*tracepb.Reso
 		Value: &commonpb.AnyValue{Value: &commonpb.AnyValue_StringValue{StringValue: serviceName}},
 	})
 
-	for k, v := range payload.ResourceAttributes {
-		resourceAttrs = append(resourceAttrs, convertAttributeToProto(k, v))
-	}
-
 	// Convert all spans
 	otlpSpans := make([]*tracepb.Span, 0, len(payload.Spans))
 	for i, frontendSpan := range payload.Spans {
@@ -396,43 +393,15 @@ func convertSpanToProto(frontendSpan FrontendSpan) (*tracepb.Span, error) {
 		spanKind = tracepb.Span_SPAN_KIND_CONSUMER
 	}
 
-	// Convert attributes
-	attrs := make([]*commonpb.KeyValue, 0, len(frontendSpan.Attributes))
-	for k, v := range frontendSpan.Attributes {
-		attrs = append(attrs, convertAttributeToProto(k, v))
-	}
-
-	// Convert events
-	events := make([]*tracepb.Span_Event, 0, len(frontendSpan.Events))
-	for _, event := range frontendSpan.Events {
-		eventTimeUnixNano, err := millisToNanos(event.Time, "event.time")
-		if err != nil {
-			return nil, err
-		}
-
-		eventAttrs := make([]*commonpb.KeyValue, 0, len(event.Attributes))
-		for k, v := range event.Attributes {
-			eventAttrs = append(eventAttrs, convertAttributeToProto(k, v))
-		}
-		events = append(events, &tracepb.Span_Event{
-			TimeUnixNano: eventTimeUnixNano,
-			Name:         event.Name,
-			Attributes:   eventAttrs,
-		})
-	}
-
-	// Convert status
-	status := &tracepb.Status{
-		Code: tracepb.Status_STATUS_CODE_UNSET,
-	}
+	// Frontend-supplied attributes, events and status text can carry raw paths,
+	// identifiers and errors. The proxy keeps only timing and correlation IDs.
+	status := &tracepb.Status{Code: tracepb.Status_STATUS_CODE_UNSET}
 	if frontendSpan.Status != nil {
 		switch strings.ToLower(frontendSpan.Status.Code) {
 		case "ok":
 			status.Code = tracepb.Status_STATUS_CODE_OK
-			status.Message = frontendSpan.Status.Message
 		case "error":
 			status.Code = tracepb.Status_STATUS_CODE_ERROR
-			status.Message = frontendSpan.Status.Message
 		}
 	}
 
@@ -440,12 +409,10 @@ func convertSpanToProto(frontendSpan FrontendSpan) (*tracepb.Span, error) {
 		TraceId:           traceID,
 		SpanId:            spanID,
 		ParentSpanId:      parentSpanID,
-		Name:              frontendSpan.Name,
+		Name:              "frontend.span",
 		Kind:              spanKind,
 		StartTimeUnixNano: startTimeUnixNano,
 		EndTimeUnixNano:   endTimeUnixNano,
-		Attributes:        attrs,
-		Events:            events,
 		Status:            status,
 	}, nil
 }
@@ -469,29 +436,4 @@ func millisToNanos(ms int64, field string) (uint64, error) {
 		return 0, fmt.Errorf("invalid %s: value overflows nanosecond conversion", field)
 	}
 	return uint64(ms * nanosPerMilli), nil
-}
-
-// convertAttributeToProto converts an attribute to OTLP protobuf format
-func convertAttributeToProto(key string, value interface{}) *commonpb.KeyValue {
-	var anyValue *commonpb.AnyValue
-
-	switch v := value.(type) {
-	case string:
-		anyValue = &commonpb.AnyValue{Value: &commonpb.AnyValue_StringValue{StringValue: v}}
-	case int:
-		anyValue = &commonpb.AnyValue{Value: &commonpb.AnyValue_IntValue{IntValue: int64(v)}}
-	case int64:
-		anyValue = &commonpb.AnyValue{Value: &commonpb.AnyValue_IntValue{IntValue: v}}
-	case float64:
-		anyValue = &commonpb.AnyValue{Value: &commonpb.AnyValue_DoubleValue{DoubleValue: v}}
-	case bool:
-		anyValue = &commonpb.AnyValue{Value: &commonpb.AnyValue_BoolValue{BoolValue: v}}
-	default:
-		anyValue = &commonpb.AnyValue{Value: &commonpb.AnyValue_StringValue{StringValue: fmt.Sprintf("%v", v)}}
-	}
-
-	return &commonpb.KeyValue{
-		Key:   key,
-		Value: anyValue,
-	}
 }

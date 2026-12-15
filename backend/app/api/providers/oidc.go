@@ -154,7 +154,7 @@ func NewOIDCProvider(service *services.UserService, hostedSessions *services.Hos
 		if err == nil {
 			// Success on this attempt
 			if attempt > 1 {
-				log.Info().Int("attempt", attempt).Msg("OIDC provider initialized successfully after retry")
+				log.Info().Str("event", oplog.EventHostedOIDC).Int("attempt", attempt).Msg("OIDC provider initialized successfully after retry")
 			}
 			break
 		}
@@ -162,10 +162,10 @@ func NewOIDCProvider(service *services.UserService, hostedSessions *services.Hos
 		// Log the error and prepare for retry if we have more attempts
 		if attempt < maxRetries {
 			delay := delays[attempt-1]
-			log.Warn().
-				Err(err).
+			log.Warn().Str("event", oplog.EventHostedOIDC).
+				Str("error_type", oplog.ErrorType(err)).
 				Int("attempt", attempt).
-				Dur("retrying_in", delay).
+				Str("code", "discovery_retry").
 				Msg("failed to create OIDC provider, retrying...")
 			time.Sleep(delay)
 		}
@@ -180,10 +180,8 @@ func NewOIDCProvider(service *services.UserService, hostedSessions *services.Hos
 		ClientID: config.ClientID,
 	})
 
-	log.Info().
-		Str("issuer", config.IssuerURL).
-		Str("client_id", config.ClientID).
-		Str("scope", config.Scope).
+	log.Info().Str("event", oplog.EventHostedOIDC).
+		Str("code", "initialized").
 		Msg("OIDC provider initialized successfully with discovery")
 
 	p := &OIDCProvider{
@@ -213,17 +211,16 @@ func NewOIDCProvider(service *services.UserService, hostedSessions *services.Hos
 		hostedSessions.SetRefresher(p)
 		hostedSessions.SetLease(config.SessionLease)
 		if p.introspectionEndpoint == "" {
-			log.Warn().Msg("hosted identity: provider discovery has no introspection_endpoint; hosted sessions cannot be verified")
+			log.Warn().Str("event", oplog.EventHostedOIDC).Msg("hosted identity: provider discovery has no introspection_endpoint; hosted sessions cannot be verified")
 		}
 		if p.endSessionEndpoint == "" {
-			log.Warn().Msg("hosted identity: provider discovery has no end_session_endpoint; RP-initiated logout cannot end the provider session")
+			log.Warn().Str("event", oplog.EventHostedOIDC).Msg("hosted identity: provider discovery has no end_session_endpoint; RP-initiated logout cannot end the provider session")
 		}
 	}
 
-	log.Info().
+	log.Info().Str("event", oplog.EventHostedOIDC).
 		Bool("hosted", hostedIdentity).
-		Bool("introspection", p.introspectionEndpoint != "").
-		Bool("end_session", p.endSessionEndpoint != "").
+		Str("code", "metadata_loaded").
 		Msg("OIDC provider metadata loaded")
 
 	return p, nil
@@ -638,11 +635,29 @@ func (p *OIDCProvider) GetAuthURL(baseURL, state, nonce, pkceVerifier string, si
 	return oauth2Config.AuthCodeURL(state, params...)
 }
 
+func safeProviderCode(code string) string {
+	if len(code) < 1 || len(code) > 64 {
+		return "unknown"
+	}
+	for i := 0; i < len(code); i++ {
+		c := code[i]
+		switch {
+		case c >= 'a' && c <= 'z':
+		case c >= 'A' && c <= 'Z':
+		case c >= '0' && c <= '9':
+		case c == '.', c == '_', c == '-':
+		default:
+			return "unknown"
+		}
+	}
+	return code
+}
+
 func (p *OIDCProvider) getOAuth2Config(baseURL string) oauth2.Config {
 	// Construct full redirect URL with dedicated callback endpoint
 	redirectURL, err := url.JoinPath(baseURL, "/api/v1/users/login/oidc/callback")
 	if err != nil {
-		log.Err(err).Msg("failed to construct redirect URL")
+		log.Error().Str("event", oplog.EventHostedOIDC).Str("error_type", oplog.ErrorType(err)).Msg("failed to construct redirect URL")
 		return oauth2.Config{}
 	}
 
@@ -660,21 +675,21 @@ func (p *OIDCProvider) initiateOIDCFlow(w http.ResponseWriter, r *http.Request, 
 	// Generate state parameter for CSRF protection
 	state, err := generateSecureToken()
 	if err != nil {
-		log.Err(err).Msg("failed to generate OIDC state parameter")
+		log.Error().Str("event", oplog.EventHostedOIDC).Str("error_type", oplog.ErrorType(err)).Msg("failed to generate OIDC state parameter")
 		return services.UserAuthTokenDetail{}, fmt.Errorf("internal server error")
 	}
 
 	// Generate nonce parameter for replay attack protection
 	nonce, err := generateSecureToken()
 	if err != nil {
-		log.Err(err).Msg("failed to generate OIDC nonce parameter")
+		log.Error().Str("event", oplog.EventHostedOIDC).Str("error_type", oplog.ErrorType(err)).Msg("failed to generate OIDC nonce parameter")
 		return services.UserAuthTokenDetail{}, fmt.Errorf("internal server error")
 	}
 
 	// Generate PKCE verifier for code interception protection
 	pkceVerifier, err := generatePKCEVerifier()
 	if err != nil {
-		log.Err(err).Msg("failed to generate OIDC PKCE verifier")
+		log.Error().Str("event", oplog.EventHostedOIDC).Str("error_type", oplog.ErrorType(err)).Msg("failed to generate OIDC PKCE verifier")
 		return services.UserAuthTokenDetail{}, fmt.Errorf("internal server error")
 	}
 
@@ -779,7 +794,7 @@ func (p *OIDCProvider) handleCallback(w http.ResponseWriter, r *http.Request) (s
 		// The provider's error_description is free text and can echo request
 		// data; only the fixed error code is safe to record.
 		oplog.Warn(r.Context(), oplog.EventHostedOIDC).Str("code", "provider_error").
-			Str("provider_code", errCode).Msg("OIDC provider returned an error")
+			Str("provider_code", safeProviderCode(errCode)).Msg("OIDC provider returned an error")
 		clearCookies()
 		return services.UserAuthTokenDetail{}, fmt.Errorf("OIDC provider error: %s", errCode)
 	}

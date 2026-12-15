@@ -174,3 +174,6 @@ Use of a hosted collection for work such as inventory, search and invitations. I
 A right of the acting user, separate from the terms of a collection they use. It does not grant collection membership or extend a role.
 
 _See also_: [ADR 0007](docs/adr/0007-owner-commercial-snapshots.md).
+
+**Operational log contract**:
+The core's runtime-enforced JSON record shape: one object per line with `time`, `level`, `service`, `event` and only allowlisted fields and event names. Business entity IDs and correlation IDs remain visible; raw dependency errors (replaced by `error_type`), free-text messages, secrets, paths and user content are dropped. The same field-shape policy as the shared `@thingatlas/logging` contract used by the SaaS surfaces and the logs gateway.

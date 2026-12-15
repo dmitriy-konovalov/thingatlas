@@ -5,9 +5,27 @@ import (
 	"embed"
 	"fmt"
 
+	"github.com/pressly/goose/v3"
 	"github.com/rs/zerolog/log"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/config"
+	"github.com/sysadminsmedia/homebox/backend/internal/sys/oplog"
 )
+
+type safeGooseLogger struct{}
+
+func (safeGooseLogger) Printf(string, ...any) {
+	log.Info().Str("event", oplog.EventDatabaseMigration).Str("code", "progress").Msg("database migration progress")
+}
+
+func (safeGooseLogger) Fatalf(string, ...any) {
+	log.Error().Str("event", oplog.EventDatabaseMigration).Str("code", "migration_failed").Msg("database migration failed")
+}
+
+// ConfigureGooseLogger routes goose output through the structured logger so
+// migration progress cannot bypass the JSON stream with stdlib log lines.
+func ConfigureGooseLogger() {
+	goose.SetLogger(safeGooseLogger{})
+}
 
 //go:embed all:postgres
 var postgresFiles embed.FS
@@ -27,7 +45,7 @@ func Migrations(dialect string) (embed.FS, error) {
 	case config.DriverSqlite3:
 		return sqliteFiles, nil
 	default:
-		log.Error().Str("dialect", dialect).Msg("unknown sql dialect")
+		log.Error().Str("event", oplog.EventDatabaseMigration).Str("dialect", dialect).Msg("unknown sql dialect")
 		return embed.FS{}, fmt.Errorf("unknown sql dialect: %s", dialect)
 	}
 	// This should never get hit, but just in case

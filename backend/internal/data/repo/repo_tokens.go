@@ -88,7 +88,7 @@ func (r *TokenRepository) GetUserFromTokenWithSession(ctx context.Context, token
 	out := mapUserOut(user)
 	span.SetAttributes(attribute.Bool("user.found", true))
 	span.SetAttributes(userSpanAttrs(out)...)
-	span.SetAttributes(attribute.String("session.id", sessionID.String()))
+	span.SetAttributes()
 	return out, sessionID, nil
 }
 
@@ -122,7 +122,6 @@ func (r *TokenRepository) GetRoles(ctx context.Context, token string) (*set.Set[
 func (r *TokenRepository) CreateToken(ctx context.Context, createToken UserAuthTokenCreate, roles ...authroles.Role) (UserAuthToken, error) {
 	ctx, span := entityTracer().Start(ctx, "repo.TokenRepository.CreateToken",
 		trace.WithAttributes(
-			attribute.String("user.id", createToken.UserID.String()),
 			attribute.String("token.expires_at", createToken.ExpiresAt.Format(time.RFC3339)),
 			attribute.Int("token.roles.count", len(roles)),
 		))
@@ -179,7 +178,7 @@ func (r *TokenRepository) CreateToken(ctx context.Context, createToken UserAuthT
 // shared device) is killed at the same moment the password changes.
 func (r *TokenRepository) DeleteAllByUser(ctx context.Context, userID uuid.UUID) (int, error) {
 	ctx, span := entityTracer().Start(ctx, "repo.TokenRepository.DeleteAllByUser",
-		trace.WithAttributes(attribute.String("user.id", userID.String())))
+		trace.WithAttributes())
 	defer span.End()
 
 	deleted, err := r.db.AuthTokens.Delete().
@@ -199,7 +198,7 @@ func (r *TokenRepository) DeleteAllByUser(ctx context.Context, userID uuid.UUID)
 // (laptop, phone, attacker-held cookie) is invalidated immediately.
 func (r *TokenRepository) DeleteAllByUserExceptToken(ctx context.Context, userID uuid.UUID, exceptHash []byte) (int, error) {
 	ctx, span := entityTracer().Start(ctx, "repo.TokenRepository.DeleteAllByUserExceptToken",
-		trace.WithAttributes(attribute.String("user.id", userID.String())))
+		trace.WithAttributes())
 	defer span.End()
 
 	deleted, err := r.db.AuthTokens.Delete().
@@ -235,7 +234,7 @@ func (r *TokenRepository) DeleteToken(ctx context.Context, token []byte) error {
 // user session token, its attachment token and any refreshed replacement.
 func (r *TokenRepository) DeleteBySession(ctx context.Context, sessionID uuid.UUID) (int, error) {
 	ctx, span := entityTracer().Start(ctx, "repo.TokenRepository.DeleteBySession",
-		trace.WithAttributes(attribute.String("session.id", sessionID.String())))
+		trace.WithAttributes())
 	defer span.End()
 
 	deleted, err := r.db.AuthTokens.Delete().

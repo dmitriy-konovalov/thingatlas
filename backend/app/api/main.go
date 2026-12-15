@@ -32,9 +32,7 @@ import (
 	"github.com/hay-kot/httpkit/graceful"
 	"github.com/riandyrn/otelchi"
 	otelchimetric "github.com/riandyrn/otelchi/metric"
-	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
-	"github.com/rs/zerolog/pkgerrors"
 	"go.balki.me/anyhttp"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
@@ -42,6 +40,7 @@ import (
 	_ "github.com/sysadminsmedia/homebox/backend/internal/data/migrations/sqlite3"
 	_ "github.com/sysadminsmedia/homebox/backend/pkgs/cgofreesqlite"
 
+	"github.com/sysadminsmedia/homebox/backend/internal/sys/oplog"
 	_ "gocloud.dev/pubsub/awssnssqs"
 	_ "gocloud.dev/pubsub/azuresb"
 	_ "gocloud.dev/pubsub/gcppubsub"
@@ -93,7 +92,11 @@ func validatePostgresSSLMode(sslMode string) bool {
 //	@externalDocs.url			https://homebox.software/en/api
 
 func main() {
-	zerolog.ErrorStackMarshaler = pkgerrors.MarshalStack
+	startup := bootstrapLogger()
+	if hasher.ProtectionDisabled() {
+		startup.Warn().Str("event", oplog.EventConfig).Str("code", "password_projection_disabled").
+			Msg("WARNING: Password protection is disabled. This is unsafe in production.")
+	}
 
 	// Subcommand dispatch happens before config.New so the conf package never
 	// sees positional args (which it would treat as an error).
@@ -103,11 +106,15 @@ func main() {
 
 	cfg, err := config.New(build(), "Homebox inventory management system")
 	if err != nil {
-		panic(err)
+		startup.Error().Str("event", oplog.EventConfig).Str("code", "load_failed").
+			Str("error_type", oplog.ErrorType(err)).Msg("failed to load configuration")
+		os.Exit(1)
 	}
 
 	if err := run(cfg); err != nil {
-		panic(err)
+		startup.Error().Str("event", oplog.EventServiceLifecycle).Str("code", "startup_failed").
+			Str("error_type", oplog.ErrorType(err)).Msg("startup failed")
+		os.Exit(1)
 	}
 }
 
@@ -151,13 +158,10 @@ func run(cfg *config.Config) error {
 	// Initialize OpenTelemetry
 	otelProvider, err := otel.NewProvider(context.Background(), &cfg.Otel, version)
 	if err != nil {
-		log.Error().Err(err).Msg("failed to initialize OpenTelemetry")
+		log.Error().Str("event", oplog.EventServiceLifecycle).Str("error_type", oplog.ErrorType(err)).Msg("failed to initialize OpenTelemetry")
 		return fmt.Errorf("failed to initialize OpenTelemetry: %w", err)
 	}
 	app.otel = otelProvider
-
-	// Wire zerolog to OTel logs if enabled
-	app.setupOtelZerologBridge()
 
 	// =========================================================================
 	// Initialize Database & Repos
@@ -168,7 +172,7 @@ func run(cfg *config.Config) error {
 	defer func(c *ent.Client) {
 		err := c.Close()
 		if err != nil {
-			log.Error().Err(err).Msg("failed to close database connection")
+			log.Error().Str("event", oplog.EventServiceLifecycle).Str("error_type", oplog.ErrorType(err)).Msg("failed to close database connection")
 		}
 	}(c)
 
@@ -179,8 +183,8 @@ func run(cfg *config.Config) error {
 
 	currencyData, err := currencies.CollectionCurrencies(collectFuncs...)
 	if err != nil {
-		log.Error().
-			Err(err).
+		log.Error().Str("event", oplog.EventServiceLifecycle).
+			Str("error_type", oplog.ErrorType(err)).
 			Msg("failed to collect currencies")
 		return err
 	}
@@ -190,7 +194,7 @@ func run(cfg *config.Config) error {
 
 	searchEngine, err := search.NewEngine(cfg.Search, c, app.bus)
 	if err != nil {
-		log.Error().Err(err).Str("driver", cfg.Search.Driver).Msg("failed to create search engine")
+		log.Error().Str("event", oplog.EventServiceLifecycle).Str("error_type", oplog.ErrorType(err)).Str("driver", cfg.Search.Driver).Msg("failed to create search engine")
 		return err
 	}
 	app.repos = repo.New(c, app.bus, cfg.Storage, cfg.Database.PubSubConnString, cfg.Thumbnail, searchEngine)
@@ -201,7 +205,7 @@ func run(cfg *config.Config) error {
 		// One database serves one logical instance. Keep only snapshots for the
 		// configured instance ID so a changed ID cannot leave old rights in force.
 		if _, err := app.repos.Commercial.PurgeOtherInstances(context.Background(), cfg.Cloud.InstanceID); err != nil {
-			log.Error().Err(err).Msg("failed to remove commercial snapshots for another instance")
+			log.Error().Str("event", oplog.EventServiceLifecycle).Str("error_type", oplog.ErrorType(err)).Msg("failed to remove commercial snapshots for another instance")
 			return err
 		}
 	}
@@ -211,7 +215,7 @@ func run(cfg *config.Config) error {
 	// only concern; skip the disk scan everywhere else.
 	if runtime.GOOS == "windows" {
 		if err := app.repos.Attachments.MigrateLegacyFlatPaths(); err != nil {
-			log.Error().Err(err).Msg("failed to migrate legacy attachment file paths")
+			log.Error().Str("event", oplog.EventServiceLifecycle).Str("error_type", oplog.ErrorType(err)).Msg("failed to migrate legacy attachment file paths")
 		}
 	}
 
@@ -307,6 +311,7 @@ func run(cfg *config.Config) error {
 			ReadTimeout:  cfg.Web.ReadTimeout,
 			WriteTimeout: cfg.Web.WriteTimeout,
 			IdleTimeout:  cfg.Web.IdleTimeout,
+			ErrorLog:     serverErrorLogger(),
 		}
 
 		go func() {
@@ -321,13 +326,13 @@ func run(cfg *config.Config) error {
 		if listener != nil {
 			defer func() {
 				if err := listener.Close(); err != nil {
-					log.Error().Err(err).Msg("failed to close listener")
+					log.Error().Str("event", oplog.EventServiceLifecycle).Str("error_type", oplog.ErrorType(err)).Msg("failed to close listener")
 				}
 			}()
-			log.Info().Msgf("Server is running on %s", cfg.Web.Host)
+			log.Info().Str("event", oplog.EventServiceLifecycle).Str("code", "server_started").Msg("server started on activation listener")
 			return httpserver.Serve(listener)
 		}
-		log.Info().Msgf("Server is running on %s:%s", cfg.Web.Host, cfg.Web.Port)
+		log.Info().Str("event", oplog.EventServiceLifecycle).Str("code", "server_started").Msg("server started")
 		return httpserver.ListenAndServe()
 	})
 
@@ -347,10 +352,10 @@ func run(cfg *config.Config) error {
 				case <-ctx.Done():
 					return
 				case <-time.After(dur):
-					log.Debug().Msg("running send analytics")
+					log.Debug().Str("event", oplog.EventServiceLifecycle).Msg("running send analytics")
 					err := analytics.Send(version, build())
 					if err != nil {
-						log.Error().Err(err).Msg("failed to send analytics")
+						log.Error().Str("event", oplog.EventServiceLifecycle).Str("error_type", oplog.ErrorType(err)).Msg("failed to send analytics")
 					}
 				}
 			}
@@ -397,7 +402,7 @@ func activationListener(host string) (net.Listener, error) {
 	if err != nil {
 		// A malformed unix/sysd address falls back to binding Web.Host:Web.Port,
 		// matching how this behaved before.
-		log.Debug().Msgf("anyhttp error: %v", err)
+		log.Debug().Str("event", oplog.EventServiceLifecycle).Str("code", "activation_listener_fallback").Str("error_type", oplog.ErrorType(err)).Msg("anyhttp listener fallback")
 		return nil, nil
 	}
 
@@ -406,7 +411,7 @@ func activationListener(host string) (net.Listener, error) {
 		sysdCfg := addrCfg.(*anyhttp.SysdConfig)
 		if sysdCfg.IdleTimeout != nil {
 			closeUnusedListener(listener)
-			log.Error().Msg("idle timeout not yet supported. Please remove and try again")
+			log.Error().Str("event", oplog.EventServiceLifecycle).Msg("idle timeout not yet supported. Please remove and try again")
 			return nil, errors.New("idle timeout not yet supported. Please remove and try again")
 		}
 		return listener, nil
@@ -422,7 +427,7 @@ func activationListener(host string) (net.Listener, error) {
 
 func closeUnusedListener(listener net.Listener) {
 	if err := listener.Close(); err != nil {
-		log.Error().Err(err).Msg("failed to close unused listener")
+		log.Error().Str("event", oplog.EventServiceLifecycle).Str("error_type", oplog.ErrorType(err)).Msg("failed to close unused listener")
 	}
 }
 
@@ -449,16 +454,16 @@ func startInstanceRestore(cfg *config.Config, app *app) error {
 func ensureAssetIDs(app *app) {
 	groups, err := app.repos.Groups.GetAllGroups(context.Background(), uuid.Nil)
 	if err != nil {
-		log.Warn().Err(err).Msg("failed to get groups for asset ID assignment")
+		log.Warn().Str("event", oplog.EventServiceLifecycle).Str("error_type", oplog.ErrorType(err)).Msg("failed to get groups for asset ID assignment")
 		return
 	}
 
 	for _, g := range groups {
 		n, err := app.services.Entities.EnsureAssetID(context.Background(), g.ID)
 		if err != nil {
-			log.Warn().Err(err).Str("group", g.Name).Msg("failed to ensure asset IDs")
+			log.Warn().Str("event", oplog.EventServiceLifecycle).Str("error_type", oplog.ErrorType(err)).Str("group_id", g.ID.String()).Msg("failed to ensure asset IDs")
 		} else if n > 0 {
-			log.Info().Int("count", n).Str("group", g.Name).Msg("assigned asset IDs to entities")
+			log.Info().Str("event", oplog.EventServiceLifecycle).Int("count", n).Str("group_id", g.ID.String()).Msg("assigned asset IDs to entities")
 		}
 	}
 }

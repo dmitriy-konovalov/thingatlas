@@ -10,6 +10,7 @@ import (
 	"github.com/rs/zerolog/log"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/config"
+	"github.com/sysadminsmedia/homebox/backend/internal/sys/oplog"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/validate"
 )
 
@@ -76,8 +77,7 @@ func mapGrowthError(err error) error {
 // breadcrumb back to this comment.
 func allowSlowResponse(w http.ResponseWriter, r *http.Request) {
 	if err := http.NewResponseController(w).SetWriteDeadline(time.Time{}); err != nil {
-		log.Warn().Err(err).
-			Str("path", r.URL.Path).
+		log.Warn().Str("event", oplog.EventHTTPError).Str("error_type", oplog.ErrorType(err)).
 			Msg("could not clear write deadline; large downloads may be truncated by web.write_timeout")
 	}
 }
@@ -222,13 +222,13 @@ func SecureBaseURL(r *http.Request, options *config.Options) string {
 func stripPathFromURL(rawURL string) string {
 	// Validate that the URL has a scheme; if not, return empty string
 	if !strings.Contains(rawURL, "://") {
-		log.Warn().Str("url", rawURL).Msg("URL missing scheme")
+		log.Warn().Str("event", oplog.EventHTTPError).Str("code", "missing_scheme").Msg("URL missing scheme")
 		return ""
 	}
 
 	parsedURL, err := url.Parse(rawURL)
 	if err != nil {
-		log.Err(err).Msg("failed to parse URL")
+		log.Error().Str("event", oplog.EventHTTPError).Str("error_type", oplog.ErrorType(err)).Msg("failed to parse URL")
 		return ""
 	}
 

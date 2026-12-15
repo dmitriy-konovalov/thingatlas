@@ -113,7 +113,7 @@ func (ctrl *V1Controller) HandleAuthLogin(ps ...AuthProvider) errchain.HandlerFu
 	}
 
 	providers := lo.SliceToMap(ps, func(p AuthProvider) (string, AuthProvider) {
-		log.Info().Str("name", p.Name()).Msg("registering auth provider")
+		log.Info().Str("event", oplog.EventServiceLifecycle).Str("provider", p.Name()).Msg("registering auth provider")
 		return p.Name(), p
 	})
 
@@ -251,7 +251,7 @@ func (ctrl *V1Controller) HandleForgotPassword() errchain.HandlerFunc {
 		// withhold. Operators discover these via server logs instead.
 		if !ctrl.svc.User.MailerReady() {
 			span.SetAttributes(attribute.String("forgot.outcome", "mailer_not_configured"))
-			log.Warn().Msg("forgot-password requested but SMTP mailer is not configured; no email will be sent")
+			log.Warn().Str("event", oplog.EventPasswordReset).Str("code", "mailer_not_configured").Msg("forgot-password requested but SMTP mailer is not configured; no email will be sent")
 			return server.JSON(w, http.StatusNoContent, nil)
 		}
 
@@ -260,14 +260,14 @@ func (ctrl *V1Controller) HandleForgotPassword() errchain.HandlerFunc {
 		baseURL := SecureBaseURL(r, &ctrl.config.Options)
 		if baseURL == "" {
 			span.SetAttributes(attribute.String("forgot.outcome", "no_safe_base_url"))
-			log.Warn().Msg("forgot-password requested but no safe base URL is available; set HBOX_OPTIONS_HOSTNAME to enable")
+			log.Warn().Str("event", oplog.EventPasswordReset).Str("code", "base_url_unavailable").Msg("forgot-password requested but no safe base URL is available; set HBOX_OPTIONS_HOSTNAME to enable")
 			return server.JSON(w, http.StatusNoContent, nil)
 		}
 
 		if err := ctrl.svc.User.RequestPasswordReset(spanCtx, body.Email, baseURL); err != nil {
 			recordCtrlSpanError(span, err)
 			span.SetAttributes(attribute.String("forgot.outcome", "service_failed"))
-			log.Err(err).Msg("password reset request failed")
+			log.Error().Str("event", oplog.EventPasswordReset).Str("error_type", oplog.ErrorType(err)).Msg("password reset request failed")
 			// Don't leak the underlying error to the client; respond with 500
 			// but no details.
 			return validate.NewRequestError(errors.New("internal error"), http.StatusInternalServerError)
@@ -335,7 +335,7 @@ func (ctrl *V1Controller) HandleResetPassword() errchain.HandlerFunc {
 			}
 			recordCtrlSpanError(span, err)
 			span.SetAttributes(attribute.String("reset.outcome", "service_failed"))
-			log.Err(err).Msg("password reset failed")
+			log.Error().Str("event", oplog.EventPasswordReset).Str("error_type", oplog.ErrorType(err)).Msg("password reset failed")
 			return validate.NewRequestError(errors.New("internal error"), http.StatusInternalServerError)
 		}
 
@@ -440,7 +440,7 @@ func (ctrl *V1Controller) HandleAuthLogoutAll() errchain.HandlerFunc {
 		defer span.End()
 
 		auth := services.NewContext(spanCtx)
-		span.SetAttributes(attribute.String("user.id", auth.UID.String()))
+		span.SetAttributes()
 
 		revoked, err := ctrl.svc.User.LogoutAll(spanCtx, auth.UID)
 		if err != nil {
@@ -673,7 +673,7 @@ func (ctrl *V1Controller) HandleOIDCLogin() errchain.HandlerFunc {
 
 		if ctrl.oidcProvider == nil {
 			span.SetAttributes(attribute.String("oidc.outcome", "provider_unavailable"))
-			log.Error().Msg("OIDC provider not initialized")
+			log.Error().Str("event", oplog.EventHostedOIDC).Str("code", "provider_not_initialized").Msg("OIDC provider not initialized")
 			return validate.NewRequestError(errors.New("OIDC provider not available"), http.StatusInternalServerError)
 		}
 
@@ -742,7 +742,7 @@ func (ctrl *V1Controller) HandleOIDCCallback() errchain.HandlerFunc {
 
 		if ctrl.oidcProvider == nil {
 			span.SetAttributes(attribute.String("oidc.outcome", "provider_unavailable"))
-			log.Error().Msg("OIDC provider not initialized")
+			log.Error().Str("event", oplog.EventHostedOIDC).Str("code", "provider_not_initialized").Msg("OIDC provider not initialized")
 			return validate.NewRequestError(errors.New("OIDC provider not available"), http.StatusInternalServerError)
 		}
 

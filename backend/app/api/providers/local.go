@@ -28,14 +28,12 @@ func (p *LocalProvider) Authenticate(w http.ResponseWriter, r *http.Request) (se
 	ctx, span := otel.Tracer("provider").Start(r.Context(), "provider.LocalProvider.Authenticate",
 		trace.WithAttributes(
 			attribute.String("http.method", r.Method),
-			attribute.String("http.content_type", r.Header.Get("Content-Type")),
 		))
 	defer span.End()
 
 	loginForm, err := getLoginForm(r)
 	if err != nil {
-		span.RecordError(err)
-		span.SetStatus(codes.Error, err.Error())
+		span.SetStatus(codes.Error, "")
 		span.SetAttributes(attribute.String("login.outcome", "form_decode_failed"))
 		return services.UserAuthTokenDetail{}, err
 	}
@@ -48,8 +46,7 @@ func (p *LocalProvider) Authenticate(w http.ResponseWriter, r *http.Request) (se
 	out, err := p.service.Login(ctx, loginForm.Username, loginForm.Password, loginForm.StayLoggedIn)
 	if err != nil {
 		span.SetAttributes(attribute.String("login.outcome", "service_login_failed"))
-		span.RecordError(err)
-		span.SetStatus(codes.Error, err.Error())
+		span.SetStatus(codes.Error, "")
 		return out, err
 	}
 	span.SetAttributes(attribute.String("login.outcome", "success"))

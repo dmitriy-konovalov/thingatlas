@@ -18,6 +18,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/core/services"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
+	"github.com/sysadminsmedia/homebox/backend/internal/sys/oplog"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/validate"
 	"github.com/sysadminsmedia/homebox/backend/internal/web/adapters"
 )
@@ -75,7 +76,7 @@ func (ctrl *V1Controller) HandleExportsCreate() errchain.HandlerFunc {
 			case errors.Is(err, services.ErrExportWindowEnded):
 				return validate.NewRequestError(err, http.StatusGone)
 			default:
-				log.Err(err).Msg("failed to enqueue export")
+				log.Error().Str("event", oplog.EventBackgroundExport).Str("error_type", oplog.ErrorType(err)).Msg("failed to enqueue export")
 				return validate.NewRequestError(err, http.StatusInternalServerError)
 			}
 		}
@@ -150,14 +151,14 @@ func (ctrl *V1Controller) HandleExportDownload() errchain.HandlerFunc {
 
 		bucket, err := blob.OpenBucket(r.Context(), ctrl.repo.Attachments.GetConnString())
 		if err != nil {
-			log.Err(err).Msg("export download: open bucket")
+			log.Error().Str("event", oplog.EventBackgroundExport).Str("error_type", oplog.ErrorType(err)).Msg("export download: open bucket")
 			return validate.NewRequestError(err, http.StatusInternalServerError)
 		}
 		defer func() { _ = bucket.Close() }()
 
 		reader, err := bucket.NewReader(r.Context(), ctrl.repo.Attachments.GetFullPath(out.ArtifactPath), nil)
 		if err != nil {
-			log.Err(err).Str("artifact_path", out.ArtifactPath).Msg("export download: open reader")
+			log.Error().Str("event", oplog.EventBackgroundExport).Str("error_type", oplog.ErrorType(err)).Msg("export download: open reader")
 			return validate.NewRequestError(err, http.StatusInternalServerError)
 		}
 		defer func() { _ = reader.Close() }()
@@ -275,7 +276,7 @@ func (ctrl *V1Controller) HandleCollectionImport() errchain.HandlerFunc {
 		// path-aware middleware; here we pass `maxParseMemory` to ParseMultipartForm
 		// as the memory-vs-disk threshold so larger archives spool gracefully.
 		if err := r.ParseMultipartForm(ctrl.maxParseMemory << 20); err != nil {
-			log.Err(err).Msg("import: parse multipart")
+			log.Error().Str("event", oplog.EventBackgroundExport).Str("error_type", oplog.ErrorType(err)).Msg("import: parse multipart")
 			return multipartFormError(err)
 		}
 		// Remove any spooled temp files the multipart parser may have created.
@@ -300,7 +301,7 @@ func (ctrl *V1Controller) HandleCollectionImport() errchain.HandlerFunc {
 
 		bucket, err := blob.OpenBucket(r.Context(), ctrl.repo.Attachments.GetConnString())
 		if err != nil {
-			log.Err(err).Msg("import: open bucket")
+			log.Error().Str("event", oplog.EventBackgroundExport).Str("error_type", oplog.ErrorType(err)).Msg("import: open bucket")
 			return validate.NewRequestError(err, http.StatusInternalServerError)
 		}
 		defer func() { _ = bucket.Close() }()
@@ -308,7 +309,7 @@ func (ctrl *V1Controller) HandleCollectionImport() errchain.HandlerFunc {
 		bw, err := bucket.NewWriter(r.Context(), ctrl.repo.Attachments.GetFullPath(uploadKey),
 			&blob.WriterOptions{ContentType: "application/zip"})
 		if err != nil {
-			log.Err(err).Msg("import: open writer")
+			log.Error().Str("event", oplog.EventBackgroundExport).Str("error_type", oplog.ErrorType(err)).Msg("import: open writer")
 			return validate.NewRequestError(err, http.StatusInternalServerError)
 		}
 		// io.Copy returns the staged byte count; we record it on the import

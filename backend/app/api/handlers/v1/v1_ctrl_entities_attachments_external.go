@@ -12,6 +12,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/core/services"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/attachment"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
+	"github.com/sysadminsmedia/homebox/backend/internal/sys/oplog"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/validate"
 	"github.com/sysadminsmedia/homebox/backend/internal/web/adapters"
 	"go.opentelemetry.io/otel/attribute"
@@ -135,7 +136,7 @@ func (ctrl *V1Controller) HandleEntityAttachmentExternalCreate() errchain.Handle
 		item, err := ctrl.svc.Entities.AttachmentAddExternalLink(ctx, id, body.SourceType, body.ExternalID, title, attType)
 		if err != nil {
 			recordCtrlSpanError(span, err)
-			log.Err(err).Msg("failed to add external link attachment")
+			log.Error().Str("event", oplog.EventAttachmentLifecycle).Str("error_type", oplog.ErrorType(err)).Msg("failed to add external link attachment")
 			return repo.EntityOut{}, validate.NewRequestError(err, http.StatusInternalServerError)
 		}
 

@@ -11,6 +11,7 @@ import (
 	"github.com/rs/zerolog/log"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
+	"github.com/sysadminsmedia/homebox/backend/internal/sys/oplog"
 	"github.com/sysadminsmedia/homebox/backend/pkgs/hasher"
 	"github.com/sysadminsmedia/homebox/backend/pkgs/mailer"
 	"go.opentelemetry.io/otel/attribute"
@@ -74,17 +75,17 @@ func (svc *UserService) processResetRequest(email, baseURL string) {
 		default:
 			recordServiceSpanError(span, err)
 			span.SetAttributes(attribute.String("reset.outcome", "create_failed"))
-			log.Err(err).Msg("failed to create password reset token")
+			log.Error().Str("event", oplog.EventPasswordReset).Str("error_type", oplog.ErrorType(err)).Msg("failed to create password reset token")
 		}
 		return
 	}
-	span.SetAttributes(attribute.String("user.id", usr.ID.String()))
+	span.SetAttributes()
 
 	link := buildResetLink(baseURL, rawToken)
 	if err := svc.sendResetEmail(usr, link); err != nil {
 		recordServiceSpanError(span, err)
 		span.SetAttributes(attribute.String("reset.outcome", "email_send_failed"))
-		log.Err(err).Str("user.id", usr.ID.String()).Msg("failed to send password reset email")
+		log.Error().Str("event", oplog.EventPasswordReset).Str("error_type", oplog.ErrorType(err)).Msg("failed to send password reset email")
 		return
 	}
 	span.SetAttributes(attribute.String("reset.outcome", "sent"))
@@ -104,14 +105,14 @@ func (svc *UserService) GenerateResetLink(ctx context.Context, email, baseURL st
 		))
 	defer span.End()
 
-	rawToken, usr, err := svc.createResetToken(ctx, email)
+	rawToken, _, err := svc.createResetToken(ctx, email)
 	if err != nil {
 		if !ent.IsNotFound(err) && !errors.Is(err, errResetUserHasNoPassword) {
 			recordServiceSpanError(span, err)
 		}
 		return "", err
 	}
-	span.SetAttributes(attribute.String("user.id", usr.ID.String()))
+	span.SetAttributes()
 
 	return buildResetLink(baseURL, rawToken), nil
 }
@@ -154,7 +155,6 @@ func (svc *UserService) ResetPassword(ctx context.Context, rawToken, newPassword
 		return err
 	}
 	span.SetAttributes(
-		attribute.String("user.id", tok.UserID.String()),
 		attribute.String("token.id", tok.ID.String()),
 	)
 
@@ -187,7 +187,7 @@ func (svc *UserService) ResetPassword(ctx context.Context, rawToken, newPassword
 		// The password is already changed and the token consumed; logging the
 		// session-revocation failure is more useful than failing the whole
 		// reset and leaving the user unable to log in with their new password.
-		log.Err(err).Str("user.id", tok.UserID.String()).Msg("failed to revoke sessions after password reset")
+		log.Error().Str("event", oplog.EventPasswordReset).Str("error_type", oplog.ErrorType(err)).Msg("failed to revoke sessions after password reset")
 		span.SetAttributes(attribute.String("reset.outcome", "success_revoke_failed"))
 		return nil
 	}
@@ -216,7 +216,6 @@ func (svc *UserService) createResetToken(ctx context.Context, email string) (str
 	}
 	span.SetAttributes(
 		attribute.Bool("user.found", true),
-		attribute.String("user.id", usr.ID.String()),
 		attribute.Bool("user.has_password_hash", usr.PasswordHash != ""),
 	)
 

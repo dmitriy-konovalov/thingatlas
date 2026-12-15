@@ -62,7 +62,6 @@ type (
 func (r *APIKeyRepository) Create(ctx context.Context, userID uuid.UUID, name string, tokenHash []byte, expiresAt *time.Time) (APIKeyOut, error) {
 	ctx, span := entityTracer().Start(ctx, "repo.APIKeyRepository.Create",
 		trace.WithAttributes(
-			attribute.String("user.id", userID.String()),
 			attribute.Int("api_key.name.length", len(name)),
 			attribute.Bool("api_key.has_expiration", expiresAt != nil),
 		))
@@ -144,7 +143,7 @@ func (r *APIKeyRepository) TouchLastUsed(ctx context.Context, id uuid.UUID, at t
 
 func (r *APIKeyRepository) GetByUser(ctx context.Context, userID uuid.UUID) ([]APIKeyOut, error) {
 	ctx, span := entityTracer().Start(ctx, "repo.APIKeyRepository.GetByUser",
-		trace.WithAttributes(attribute.String("user.id", userID.String())))
+		trace.WithAttributes())
 	defer span.End()
 
 	keys, err := r.db.APIKey.Query().
@@ -164,7 +163,6 @@ func (r *APIKeyRepository) GetByUser(ctx context.Context, userID uuid.UUID) ([]A
 func (r *APIKeyRepository) Delete(ctx context.Context, userID, id uuid.UUID) error {
 	ctx, span := entityTracer().Start(ctx, "repo.APIKeyRepository.Delete",
 		trace.WithAttributes(
-			attribute.String("user.id", userID.String()),
 			attribute.String("api_key.id", id.String()),
 		))
 	defer span.End()

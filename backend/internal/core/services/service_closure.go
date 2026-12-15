@@ -11,6 +11,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/revocations"
+	"github.com/sysadminsmedia/homebox/backend/internal/sys/oplog"
 )
 
 // errNoLifecycleJournal distinguishes a self-hosted or journal-less service
@@ -250,7 +251,7 @@ func (svc *GroupService) recordAndApplyLifecycle(ctx context.Context, request re
 	defer cancel()
 	if err := scope.issuance.Acquire(journalCtx, exclusiveIssuanceFence); err != nil {
 		// Nothing was written, so the collection can reopen.
-		log.Warn().Err(err).Str("collection_id", request.Collection.String()).
+		log.Warn().Str("event", oplog.EventHostedCollectionClosure).Str("error_type", oplog.ErrorType(err)).Str("collection_id", request.Collection.String()).
 			Msg("lifecycle operation could not take the issuance fence")
 		scope.blocked.Store(false)
 		return revocationUnavailable()
@@ -269,14 +270,14 @@ func (svc *GroupService) recordAndApplyLifecycle(ctx context.Context, request re
 		return err
 	}
 	if err := apply(operation, replay); err != nil {
-		log.Error().Err(err).Str("collection_id", request.Collection.String()).
+		log.Error().Str("event", oplog.EventHostedCollectionClosure).Str("error_type", oplog.ErrorType(err)).Str("collection_id", request.Collection.String()).
 			Str("kind", string(request.Kind)).Int64("position", operation.Position).
 			Msg("lifecycle operation callback failed")
 		scope.needsReplay.Store(true)
 		return revocationUnavailable()
 	}
 	if err := svc.applyLifecycleOperation(journalCtx, operation); err != nil {
-		log.Error().Err(err).Str("collection_id", request.Collection.String()).
+		log.Error().Str("event", oplog.EventHostedCollectionClosure).Str("error_type", oplog.ErrorType(err)).Str("collection_id", request.Collection.String()).
 			Str("kind", string(request.Kind)).Int64("position", operation.Position).
 			Msg("lifecycle operation could not be applied locally")
 		scope.needsReplay.Store(true)

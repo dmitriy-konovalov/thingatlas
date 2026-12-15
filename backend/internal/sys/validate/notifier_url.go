@@ -9,6 +9,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/config"
+	"github.com/sysadminsmedia/homebox/backend/internal/sys/oplog"
 )
 
 // genericScheme is the shoutrrr service name for the generic webhook service.
@@ -244,11 +245,7 @@ func checkAllowNets(ips []net.IP, allowNets []string) error {
 		for _, allowNet := range allowNets {
 			_, ipNet, err := net.ParseCIDR(allowNet)
 			if err != nil {
-				log.Warn().
-					Err(err).
-					Str("cidr", allowNet).
-					Str("config", "AllowNets").
-					Msg("invalid CIDR in notifier AllowNets configuration, skipping")
+				log.Warn().Str("event", oplog.EventNotifierConfig).Str("error_type", oplog.ErrorType(err)).Str("code", "invalid_cidr").Msg("invalid CIDR configuration, skipping")
 				continue // Skip invalid CIDR
 			}
 			if ipNet.Contains(ip) {
@@ -269,11 +266,7 @@ func checkBlockNets(ips []net.IP, blockNets []string) error {
 		for _, blockNet := range blockNets {
 			_, ipNet, err := net.ParseCIDR(blockNet)
 			if err != nil {
-				log.Warn().
-					Err(err).
-					Str("cidr", blockNet).
-					Str("config", "BlockNets").
-					Msg("invalid CIDR in notifier BlockNets configuration, skipping")
+				log.Warn().Str("event", oplog.EventNotifierConfig).Str("error_type", oplog.ErrorType(err)).Str("code", "invalid_cidr").Msg("invalid CIDR configuration, skipping")
 				continue // Skip invalid CIDR
 			}
 			if ipNet.Contains(ip) {
@@ -432,11 +425,7 @@ func dns64EmbeddedIPv4s(ip net.IP, dns64Nets []string) ([]net.IP, bool) {
 	for _, dns64Net := range dns64Nets {
 		_, ipNet, err := net.ParseCIDR(dns64Net)
 		if err != nil {
-			log.Warn().
-				Err(err).
-				Str("cidr", dns64Net).
-				Str("config", "Dns64Nets").
-				Msg("invalid CIDR in notifier Dns64Nets configuration, skipping")
+			log.Warn().Str("event", oplog.EventNotifierConfig).Str("error_type", oplog.ErrorType(err)).Str("code", "invalid_cidr").Msg("invalid CIDR configuration, skipping")
 			continue
 		}
 		if !ipNet.Contains(ip) {
@@ -508,11 +497,7 @@ func isBogonNetwork(ip net.IP) bool {
 		for _, cidr := range ipv4BogonNetworks {
 			_, ipNet, err := net.ParseCIDR(cidr)
 			if err != nil {
-				log.Warn().
-					Err(err).
-					Str("cidr", cidr).
-					Str("check", "IPv4BogonNetworks").
-					Msg("invalid CIDR in hardcoded bogon networks")
+				log.Warn().Str("event", oplog.EventNotifierConfig).Str("error_type", oplog.ErrorType(err)).Str("code", "invalid_cidr").Msg("invalid CIDR configuration, skipping")
 				continue
 			}
 			if ipNet.Contains(ip) {
@@ -524,11 +509,7 @@ func isBogonNetwork(ip net.IP) bool {
 		for _, cidr := range ipv6BogonNetworks {
 			_, ipNet, err := net.ParseCIDR(cidr)
 			if err != nil {
-				log.Warn().
-					Err(err).
-					Str("cidr", cidr).
-					Str("check", "IPv6BogonNetworks").
-					Msg("invalid CIDR in hardcoded bogon networks")
+				log.Warn().Str("event", oplog.EventNotifierConfig).Str("error_type", oplog.ErrorType(err)).Str("code", "invalid_cidr").Msg("invalid CIDR configuration, skipping")
 				continue
 			}
 			if ipNet.Contains(ip) {
@@ -551,11 +532,7 @@ func isCloudMetadata(ip net.IP) bool {
 	for _, cidr := range metadataAddresses {
 		_, ipNet, err := net.ParseCIDR(cidr)
 		if err != nil {
-			log.Warn().
-				Err(err).
-				Str("cidr", cidr).
-				Str("check", "CloudMetadata").
-				Msg("invalid CIDR in hardcoded cloud metadata addresses")
+			log.Warn().Str("event", oplog.EventNotifierConfig).Str("error_type", oplog.ErrorType(err)).Str("code", "invalid_cidr").Msg("invalid CIDR configuration, skipping")
 			continue
 		}
 		if ipNet.Contains(ip) {

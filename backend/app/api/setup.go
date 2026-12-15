@@ -15,6 +15,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/migrations"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/config"
+	"github.com/sysadminsmedia/homebox/backend/internal/sys/oplog"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/otel"
 )
 
@@ -31,7 +32,7 @@ func setupDatabase(cfg *config.Config, otelProvider *otel.Provider) (*ent.Client
 	driver := strings.ToLower(cfg.Database.Driver)
 	if driver == config.DriverPostgres {
 		if !validatePostgresSSLMode(cfg.Database.SslMode) {
-			log.Error().Str("sslmode", cfg.Database.SslMode).Msg("invalid sslmode")
+			log.Error().Str("event", oplog.EventServiceLifecycle).Str("code", "invalid_sslmode").Msg("invalid sslmode")
 			return nil, "", fmt.Errorf("invalid sslmode: %s", cfg.Database.SslMode)
 		}
 	}
@@ -48,13 +49,10 @@ func setupDatabase(cfg *config.Config, otelProvider *otel.Provider) (*ent.Client
 
 	db, err := otelProvider.OpenDatabase(driverName, databaseURL)
 	if err != nil {
-		log.Error().
-			Err(err).
+		log.Error().Str("event", oplog.EventServiceLifecycle).
+			Str("error_type", oplog.ErrorType(err)).
 			Str("driver", driver).
-			Str("host", cfg.Database.Host).
-			Str("port", cfg.Database.Port).
-			Str("database", cfg.Database.Database).
-			Msg("failed opening connection to {driver} database at {host}:{port}/{database}")
+			Msg("failed opening database connection")
 		return nil, "", fmt.Errorf("failed opening connection to %s database at %s:%s/%s: %w",
 			driver, cfg.Database.Host, cfg.Database.Port, cfg.Database.Database, err)
 	}
@@ -87,13 +85,14 @@ func runMigrations(c *ent.Client, driver string) error {
 	if err != nil {
 		return fmt.Errorf("failed to get migrations for %s: %w", driver, err)
 	}
+	migrations.ConfigureGooseLogger()
 	goose.SetBaseFS(migrationsFs)
 	if err := goose.SetDialect(driver); err != nil {
-		log.Error().Str("driver", driver).Msg("unsupported database driver")
+		log.Error().Str("event", oplog.EventServiceLifecycle).Str("driver", driver).Msg("unsupported database driver")
 		return fmt.Errorf("unsupported database driver: %s", driver)
 	}
 	if err := goose.Up(c.Sql(), driver); err != nil {
-		log.Error().Err(err).Msg("failed to migrate database")
+		log.Error().Str("event", oplog.EventServiceLifecycle).Str("error_type", oplog.ErrorType(err)).Msg("failed to migrate database")
 		return err
 	}
 	return nil
@@ -106,18 +105,18 @@ func setupStorageDir(cfg *config.Config) error {
 		clean := filepath.Clean(raw)
 		absBase, err := filepath.Abs(clean)
 		if err != nil {
-			log.Error().Err(err).Msg("failed to get absolute path for storage connection string")
+			log.Error().Str("event", oplog.EventServiceLifecycle).Str("error_type", oplog.ErrorType(err)).Msg("failed to get absolute path for storage connection string")
 			return fmt.Errorf("failed to get absolute path for storage connection string: %w", err)
 		}
 		absBase = strings.ReplaceAll(absBase, "\\", "/")
 		storageDir := filepath.Join(absBase, cfg.Storage.PrefixPath)
 		storageDir = strings.ReplaceAll(storageDir, "\\", "/")
 		if !strings.HasPrefix(storageDir, absBase+"/") && storageDir != absBase {
-			log.Error().Str("path", storageDir).Msg("invalid storage path: you tried to use a prefix that is not a subdirectory of the base path")
+			log.Error().Str("event", oplog.EventServiceLifecycle).Str("code", "invalid_storage_path").Msg("invalid storage path")
 			return fmt.Errorf("invalid storage path: you tried to use a prefix that is not a subdirectory of the base path")
 		}
 		if err := os.MkdirAll(storageDir, 0o750); err != nil {
-			log.Error().Err(err).Msg("failed to create data directory")
+			log.Error().Str("event", oplog.EventServiceLifecycle).Str("error_type", oplog.ErrorType(err)).Msg("failed to create data directory")
 			return fmt.Errorf("failed to create data directory: %w", err)
 		}
 	}
@@ -133,7 +132,7 @@ func setupDatabaseURL(cfg *config.Config) (string, error) {
 		dbFilePath := strings.Split(cfg.Database.SqlitePath, "?")[0]
 		dbDir := filepath.Dir(dbFilePath)
 		if err := os.MkdirAll(dbDir, 0o755); err != nil {
-			log.Error().Err(err).Str("path", dbDir).Msg("failed to create SQLite database directory")
+			log.Error().Str("event", oplog.EventServiceLifecycle).Str("error_type", oplog.ErrorType(err)).Msg("failed to create SQLite database directory")
 			return "", fmt.Errorf("failed to create SQLite database directory: %w", err)
 		}
 	case config.DriverPostgres:
@@ -146,27 +145,27 @@ func setupDatabaseURL(cfg *config.Config) (string, error) {
 		}
 		if cfg.Database.SslRootCert != "" {
 			if _, err := os.Stat(cfg.Database.SslRootCert); err != nil {
-				log.Error().Err(err).Str("path", cfg.Database.SslRootCert).Msg("SSL root certificate file is not accessible")
+				log.Error().Str("event", oplog.EventServiceLifecycle).Str("error_type", oplog.ErrorType(err)).Msg("SSL root certificate file is not accessible")
 				return "", fmt.Errorf("SSL root certificate file is not accessible: %w", err)
 			}
 			databaseURL += fmt.Sprintf(" sslrootcert=%s", cfg.Database.SslRootCert)
 		}
 		if cfg.Database.SslCert != "" {
 			if _, err := os.Stat(cfg.Database.SslCert); err != nil {
-				log.Error().Err(err).Str("path", cfg.Database.SslCert).Msg("SSL certificate file is not accessible")
+				log.Error().Str("event", oplog.EventServiceLifecycle).Str("error_type", oplog.ErrorType(err)).Msg("SSL certificate file is not accessible")
 				return "", fmt.Errorf("SSL certificate file is not accessible: %w", err)
 			}
 			databaseURL += fmt.Sprintf(" sslcert=%s", cfg.Database.SslCert)
 		}
 		if cfg.Database.SslKey != "" {
 			if _, err := os.Stat(cfg.Database.SslKey); err != nil {
-				log.Error().Err(err).Str("path", cfg.Database.SslKey).Msg("SSL key file is not accessible")
+				log.Error().Str("event", oplog.EventServiceLifecycle).Str("error_type", oplog.ErrorType(err)).Msg("SSL key file is not accessible")
 				return "", fmt.Errorf("SSL key file is not accessible: %w", err)
 			}
 			databaseURL += fmt.Sprintf(" sslkey=%s", cfg.Database.SslKey)
 		}
 	default:
-		log.Error().Str("driver", cfg.Database.Driver).Msg("unsupported database driver")
+		log.Error().Str("event", oplog.EventServiceLifecycle).Str("driver", cfg.Database.Driver).Msg("unsupported database driver")
 		return "", fmt.Errorf("unsupported database driver: %s", cfg.Database.Driver)
 	}
 	return databaseURL, nil
@@ -178,10 +177,10 @@ func loadCurrencies(cfg *config.Config) ([]currencies.CollectorFunc, error) {
 		currencies.CollectDefaults(),
 	}
 	if cfg.Options.CurrencyConfig != "" {
-		log.Info().Str("path", cfg.Options.CurrencyConfig).Msg("loading currency config file")
+		log.Info().Str("event", oplog.EventServiceLifecycle).Str("code", "currency_config_loading").Msg("loading currency config file")
 		content, err := os.ReadFile(cfg.Options.CurrencyConfig)
 		if err != nil {
-			log.Error().Err(err).Str("path", cfg.Options.CurrencyConfig).Msg("failed to read currency config file")
+			log.Error().Str("event", oplog.EventServiceLifecycle).Str("error_type", oplog.ErrorType(err)).Msg("failed to read currency config file")
 			return nil, err
 		}
 		collectFuncs = append(collectFuncs, currencies.CollectJSON(bytes.NewReader(content)))

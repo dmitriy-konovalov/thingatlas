@@ -6,6 +6,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
+	"github.com/sysadminsmedia/homebox/backend/internal/sys/oplog"
 	"github.com/sysadminsmedia/homebox/backend/pkgs/hasher"
 )
 
@@ -28,7 +29,7 @@ func (svc *GroupService) CreateHostedCollection(ctx Context, name string) (repo.
 func (svc *GroupService) CanReceiveHostedCollectionEvents(ctx Context) bool {
 	ok, err := svc.repos.Groups.HostedMemberCanUseCollection(ctx, ctx.UID, ctx.GID)
 	if err != nil {
-		log.Warn().Err(err).Str("collection_id", ctx.GID.String()).Msg("could not authorize hosted collection event")
+		log.Warn().Str("event", oplog.EventHostedCollection).Str("error_type", oplog.ErrorType(err)).Str("collection_id", ctx.GID.String()).Msg("could not authorize hosted collection event")
 		return false
 	}
 	return ok

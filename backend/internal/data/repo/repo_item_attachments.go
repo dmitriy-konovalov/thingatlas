@@ -44,6 +44,7 @@ import (
 	_ "gocloud.dev/blob/s3blob"
 	"gocloud.dev/gcerrors"
 
+	"github.com/sysadminsmedia/homebox/backend/internal/sys/oplog"
 	"gocloud.dev/pubsub"
 	_ "gocloud.dev/pubsub/awssnssqs"
 	_ "gocloud.dev/pubsub/azuresb"
@@ -186,7 +187,7 @@ func (r *AttachmentRepo) releaseBytes(ctx context.Context, gid uuid.UUID, size i
 // deleteBlob removes a blob written by an upload that did not become a row.
 func (r *AttachmentRepo) deleteBlob(ctx context.Context, relativePath string) {
 	if err := r.DeleteBlob(ctx, relativePath); err != nil {
-		log.Err(err).Str("path", relativePath).Msg("failed to remove orphaned attachment blob")
+		log.Error().Str("event", oplog.EventAttachmentLifecycle).Str("error_type", oplog.ErrorType(err)).Msg("failed to remove orphaned attachment blob")
 	}
 }
 
@@ -298,10 +299,9 @@ func ToItemAttachment(attachment *ent.Attachment, gid uuid.UUID) ItemAttachment 
 
 	path, ok := attachmentPathInCollection(gid, attachment)
 	if !ok {
-		log.Warn().
+		log.Warn().Str("event", oplog.EventAttachmentLifecycle).
 			Str("attachment_id", attachment.ID.String()).
 			Str("group_id", gid.String()).
-			Str("path", attachment.Path).
 			Msg("hiding an attachment path outside the requested collection")
 		path = ""
 	}
@@ -401,23 +401,23 @@ func (r *AttachmentRepo) MigrateLegacyFlatPaths() error {
 		newPath := filepath.Join(root, decoded)
 
 		if _, statErr := os.Stat(newPath); statErr == nil {
-			log.Warn().Str("source", oldPath).Str("target", newPath).
+			log.Warn().Str("event", oplog.EventAttachmentLifecycle).
 				Msg("legacy attachment migration: target already exists, leaving source in place")
 			skipped++
 			continue
 		} else if !os.IsNotExist(statErr) {
-			log.Err(statErr).Str("target", newPath).Msg("legacy attachment migration: failed to stat target")
+			log.Error().Str("event", oplog.EventAttachmentLifecycle).Str("error_type", oplog.ErrorType(statErr)).Msg("legacy attachment migration: failed to stat target")
 			skipped++
 			continue
 		}
 
 		if err := os.MkdirAll(filepath.Dir(newPath), 0o755); err != nil {
-			log.Err(err).Str("dir", filepath.Dir(newPath)).Msg("legacy attachment migration: failed to create parent directory")
+			log.Error().Str("event", oplog.EventAttachmentLifecycle).Str("error_type", oplog.ErrorType(err)).Msg("legacy attachment migration: failed to create parent directory")
 			skipped++
 			continue
 		}
 		if err := os.Rename(oldPath, newPath); err != nil {
-			log.Err(err).Str("source", oldPath).Str("target", newPath).Msg("legacy attachment migration: failed to rename file")
+			log.Error().Str("event", oplog.EventAttachmentLifecycle).Str("error_type", oplog.ErrorType(err)).Msg("legacy attachment migration: failed to rename file")
 			skipped++
 			continue
 		}
@@ -425,7 +425,7 @@ func (r *AttachmentRepo) MigrateLegacyFlatPaths() error {
 	}
 
 	if moved > 0 || skipped > 0 {
-		log.Info().Int("moved", moved).Int("skipped", skipped).
+		log.Info().Str("event", oplog.EventAttachmentLifecycle).Int("moved", moved).Int("skipped", skipped).
 			Msg("migrated legacy flat-encoded attachment files")
 	}
 	return nil
@@ -487,7 +487,7 @@ func (r *AttachmentRepo) GetConnString() string {
 			dir = fmt.Sprintf("/%s", dir)
 		}
 		if err != nil {
-			log.Err(err).Msg("failed to get absolute path for attachment directory")
+			log.Error().Str("event", oplog.EventAttachmentLifecycle).Str("error_type", oplog.ErrorType(err)).Msg("failed to get absolute path for attachment directory")
 			return r.storage.ConnString
 		}
 		return strings.ReplaceAll(fmt.Sprintf("file://%s?no_tmp_dir=true", dir), "\\", "/")
@@ -546,7 +546,7 @@ func (r *AttachmentRepo) Create(ctx context.Context, itemID uuid.UUID, doc ItemC
 			SetPrimary(false).
 			Exec(ctx)
 		if err != nil {
-			log.Err(err).Msg("failed to remove primary from other attachments")
+			log.Error().Str("event", oplog.EventAttachmentLifecycle).Str("error_type", oplog.ErrorType(err)).Msg("failed to remove primary from other attachments")
 			err := tx.Rollback()
 			if err != nil {
 				return nil, err
@@ -563,7 +563,7 @@ func (r *AttachmentRepo) Create(ctx context.Context, itemID uuid.UUID, doc ItemC
 			).
 			Count(ctx)
 		if err != nil {
-			log.Err(err).Msg("failed to count attachments")
+			log.Error().Str("event", oplog.EventAttachmentLifecycle).Str("error_type", oplog.ErrorType(err)).Msg("failed to count attachments")
 			err := tx.Rollback()
 			if err != nil {
 				return nil, err
@@ -579,7 +579,7 @@ func (r *AttachmentRepo) Create(ctx context.Context, itemID uuid.UUID, doc ItemC
 	// Get the group ID for the item the attachment is being created for
 	itemGroup, err := tx.Entity.Query().QueryGroup().Where(group.HasEntitiesWith(entity.ID(itemID))).First(ctx)
 	if err != nil {
-		log.Err(err).Msg("failed to get item group")
+		log.Error().Str("event", oplog.EventAttachmentLifecycle).Str("error_type", oplog.ErrorType(err)).Msg("failed to get item group")
 		err := tx.Rollback()
 		if err != nil {
 			return nil, err
@@ -589,7 +589,7 @@ func (r *AttachmentRepo) Create(ctx context.Context, itemID uuid.UUID, doc ItemC
 
 	content, err := io.ReadAll(doc.Content)
 	if err != nil {
-		log.Err(err).Msg("failed to read file content")
+		log.Error().Str("event", oplog.EventAttachmentLifecycle).Str("error_type", oplog.ErrorType(err)).Msg("failed to read file content")
 		if rollbackErr := tx.Rollback(); rollbackErr != nil {
 			return nil, rollbackErr
 		}
@@ -636,7 +636,7 @@ func (r *AttachmentRepo) Create(ctx context.Context, itemID uuid.UUID, doc ItemC
 
 	attachmentDb, err := bldr.Save(ctx)
 	if err != nil {
-		log.Err(err).Msg("failed to save attachment to database")
+		log.Error().Str("event", oplog.EventAttachmentLifecycle).Str("error_type", oplog.ErrorType(err)).Msg("failed to save attachment to database")
 		cleanupBlob()
 		err = tx.Rollback()
 		if err != nil {
@@ -648,19 +648,19 @@ func (r *AttachmentRepo) Create(ctx context.Context, itemID uuid.UUID, doc ItemC
 	if err := tx.Commit(); err != nil {
 		// A commit error is ambiguous: the transaction may have committed. Do
 		// not delete a blob that a committed row might now reference.
-		log.Err(err).Msg("failed to commit transaction")
+		log.Error().Str("event", oplog.EventAttachmentLifecycle).Str("error_type", oplog.ErrorType(err)).Msg("failed to commit transaction")
 		return nil, err
 	}
 
 	if r.thumbnail.Enabled {
 		pubsubString, err := utils.GenerateSubPubConn(r.pubSubConn, "thumbnails")
 		if err != nil {
-			log.Err(err).Msg("failed to generate pubsub connection string")
+			log.Error().Str("event", oplog.EventAttachmentLifecycle).Str("error_type", oplog.ErrorType(err)).Msg("failed to generate pubsub connection string")
 			return nil, err
 		}
 		topic, err := pubsub.OpenTopic(ctx, pubsubString)
 		if err != nil {
-			log.Err(err).Msg("failed to open pubsub topic")
+			log.Error().Str("event", oplog.EventAttachmentLifecycle).Str("error_type", oplog.ErrorType(err)).Msg("failed to open pubsub topic")
 			return nil, err
 		}
 
@@ -674,7 +674,7 @@ func (r *AttachmentRepo) Create(ctx context.Context, itemID uuid.UUID, doc ItemC
 			},
 		})
 		if err != nil {
-			log.Err(err).Msg("failed to send message to topic")
+			log.Error().Str("event", oplog.EventAttachmentLifecycle).Str("error_type", oplog.ErrorType(err)).Msg("failed to send message to topic")
 			return nil, err
 		}
 	}
@@ -749,10 +749,9 @@ func (r *AttachmentRepo) getScoped(ctx context.Context, gid uuid.UUID, id uuid.U
 	}
 	canonical, ok := canonicalCollectionPath(gid, att.Path)
 	if !ok {
-		log.Warn().
+		log.Warn().Str("event", oplog.EventAttachmentLifecycle).
 			Str("attachment_id", id.String()).
 			Str("group_id", gid.String()).
-			Str("path", att.Path).
 			Msg("attachment path is outside the requested collection")
 		return nil, &ent.NotFoundError{}
 	}
@@ -875,10 +874,9 @@ func (r *AttachmentRepo) deleteWithin(ctx context.Context, gid uuid.UUID, id uui
 
 	canonical, ok := canonicalCollectionPath(gid, doc.Path)
 	if !ok {
-		log.Warn().
+		log.Warn().Str("event", oplog.EventAttachmentLifecycle).
 			Str("attachment_id", id.String()).
 			Str("group_id", gid.String()).
-			Str("path", doc.Path).
 			Msg("refusing to delete an attachment outside the requested collection")
 		return &ent.NotFoundError{}
 	}
@@ -899,17 +897,16 @@ func (r *AttachmentRepo) deleteWithin(ctx context.Context, gid uuid.UUID, id uui
 		// import) must not be able to delete that group's blob or row.
 		thumb, err := doc.QueryThumbnail().First(ctx)
 		if err != nil && !ent.IsNotFound(err) {
-			log.Err(err).Msg("failed to query thumbnail for attachment")
+			log.Error().Str("event", oplog.EventAttachmentLifecycle).Str("error_type", oplog.ErrorType(err)).Msg("failed to query thumbnail for attachment")
 			return err
 		}
 		var thumbCanonical string
 		if thumb != nil {
 			thumbCanonical, ok = canonicalCollectionPath(gid, thumb.Path)
 			if !ok {
-				log.Warn().
+				log.Warn().Str("event", oplog.EventAttachmentLifecycle).
 					Str("attachment_id", id.String()).
 					Str("thumbnail_id", thumb.ID.String()).
-					Str("path", thumb.Path).
 					Msg("refusing to delete a thumbnail outside the requested collection")
 				thumb = nil
 			}
@@ -946,7 +943,7 @@ func (r *AttachmentRepo) deleteWithin(ctx context.Context, gid uuid.UUID, id uui
 			}
 			thumbBucket, err := blob.OpenBucket(ctx, r.GetConnString())
 			if err != nil {
-				log.Err(err).Msg("failed to open bucket for thumbnail deletion")
+				log.Error().Str("event", oplog.EventAttachmentLifecycle).Str("error_type", oplog.ErrorType(err)).Msg("failed to open bucket for thumbnail deletion")
 				return err
 			}
 			err = thumbBucket.Delete(ctx, r.fullPath(thumbCanonical))
@@ -967,13 +964,13 @@ func (r *AttachmentRepo) deleteWithin(ctx context.Context, gid uuid.UUID, id uui
 		}
 		bucket, err := blob.OpenBucket(ctx, r.GetConnString())
 		if err != nil {
-			log.Err(err).Msg("failed to open bucket")
+			log.Error().Str("event", oplog.EventAttachmentLifecycle).Str("error_type", oplog.ErrorType(err)).Msg("failed to open bucket")
 			return err
 		}
 		defer func(bucket *blob.Bucket) {
 			err := bucket.Close()
 			if err != nil {
-				log.Err(err).Msg("failed to close bucket")
+				log.Error().Str("event", oplog.EventAttachmentLifecycle).Str("error_type", oplog.ErrorType(err)).Msg("failed to close bucket")
 			}
 		}(bucket)
 		err = bucket.Delete(ctx, r.fullPath(canonical))
@@ -1011,7 +1008,7 @@ func (r *AttachmentRepo) CreateThumbnail(ctx context.Context, groupId, attachmen
 	ctx, span := otel.Tracer("data").Start(ctx, "repo.AttachmentRepo.CreateThumbnail")
 	defer span.End()
 
-	log.Debug().Msg("starting thumbnail creation")
+	log.Debug().Str("event", oplog.EventAttachmentLifecycle).Msg("starting thumbnail creation")
 	tx, err := r.db.Tx(ctx)
 	if err != nil {
 		return err
@@ -1029,7 +1026,7 @@ func (r *AttachmentRepo) CreateThumbnail(ctx context.Context, groupId, attachmen
 		}
 	}()
 
-	log.Debug().Msg("resolving authoritative attachment")
+	log.Debug().Str("event", oplog.EventAttachmentLifecycle).Msg("resolving authoritative attachment")
 	parent, err := tx.Attachment.
 		Query().
 		Where(
@@ -1047,10 +1044,9 @@ func (r *AttachmentRepo) CreateThumbnail(ctx context.Context, groupId, attachmen
 	}
 	canonicalPath, ok := canonicalCollectionPath(groupId, parent.Path)
 	if !ok {
-		log.Warn().
+		log.Warn().Str("event", oplog.EventAttachmentLifecycle).
 			Str("attachment_id", attachmentId.String()).
 			Str("group_id", groupId.String()).
-			Str("path", parent.Path).
 			Msg("refusing to create a thumbnail outside the requested collection")
 		return fmt.Errorf("attachment %s path is outside collection %s", attachmentId, groupId)
 	}
@@ -1068,16 +1064,16 @@ func (r *AttachmentRepo) CreateThumbnail(ctx context.Context, groupId, attachmen
 	title := parent.Title
 	path := canonicalPath
 
-	log.Debug().Msg("set initial database transaction")
+	log.Debug().Str("event", oplog.EventAttachmentLifecycle).Msg("set initial database transaction")
 	att := tx.Attachment.Create().
 		SetID(uuid.New()).
 		SetTitle(fmt.Sprintf("%s-thumb", title)).
 		SetType("thumbnail")
 
-	log.Debug().Msg("opening original file")
+	log.Debug().Str("event", oplog.EventAttachmentLifecycle).Msg("opening original file")
 	bucket, err := blob.OpenBucket(ctx, r.GetConnString())
 	if err != nil {
-		log.Err(err).Msg("failed to open bucket")
+		log.Error().Str("event", oplog.EventAttachmentLifecycle).Str("error_type", oplog.ErrorType(err)).Msg("failed to open bucket")
 		err := tx.Rollback()
 		if err != nil {
 			return err
@@ -1091,7 +1087,7 @@ func (r *AttachmentRepo) CreateThumbnail(ctx context.Context, groupId, attachmen
 			if err != nil {
 				return
 			}
-			log.Err(err).Msg("failed to close bucket")
+			log.Error().Str("event", oplog.EventAttachmentLifecycle).Str("error_type", oplog.ErrorType(err)).Msg("failed to close bucket")
 		}
 	}(bucket)
 
@@ -1110,18 +1106,18 @@ func (r *AttachmentRepo) CreateThumbnail(ctx context.Context, groupId, attachmen
 			if err != nil {
 				return
 			}
-			log.Err(err).Msg("failed to close file")
+			log.Error().Str("event", oplog.EventAttachmentLifecycle).Str("error_type", oplog.ErrorType(err)).Msg("failed to close file")
 		}
 	}(origFile)
 
-	log.Debug().Msg("stat original file for file size")
+	log.Debug().Str("event", oplog.EventAttachmentLifecycle).Msg("stat original file for file size")
 	stats, err := origFile.Stat()
 	if err != nil {
 		err := tx.Rollback()
 		if err != nil {
 			return err
 		}
-		log.Err(err).Msg("failed to stat original file")
+		log.Error().Str("event", oplog.EventAttachmentLifecycle).Str("error_type", oplog.ErrorType(err)).Msg("failed to stat original file")
 		return err
 	}
 
@@ -1129,7 +1125,7 @@ func (r *AttachmentRepo) CreateThumbnail(ctx context.Context, groupId, attachmen
 		return fmt.Errorf("original file %s is too large to create a thumbnail", title)
 	}
 
-	log.Debug().Msg("reading original file content")
+	log.Debug().Str("event", oplog.EventAttachmentLifecycle).Msg("reading original file content")
 	// Use LimitReader as a safety measure to prevent reading more than 100MB
 	// even if the stat size is incorrect or tampered
 	limitedReader := io.LimitReader(origFile, 100*1024*1024)
@@ -1139,11 +1135,11 @@ func (r *AttachmentRepo) CreateThumbnail(ctx context.Context, groupId, attachmen
 		if err != nil {
 			return err
 		}
-		log.Err(err).Msg("failed to read original file content")
+		log.Error().Str("event", oplog.EventAttachmentLifecycle).Str("error_type", oplog.ErrorType(err)).Msg("failed to read original file content")
 		return err
 	}
 
-	log.Debug().Msg("detecting content type of original file")
+	log.Debug().Str("event", oplog.EventAttachmentLifecycle).Msg("detecting content type of original file")
 	contentType := http.DetectContentType(contentBytes[:min(512, len(contentBytes))])
 
 	if contentType == "application/octet-stream" {
@@ -1173,13 +1169,13 @@ func (r *AttachmentRepo) CreateThumbnail(ctx context.Context, groupId, attachmen
 	var uploadResult UploadResult
 	switch {
 	case isImageFile(contentType):
-		log.Debug().Msg("creating thumbnail for image file")
+		log.Debug().Str("event", oplog.EventAttachmentLifecycle).Msg("creating thumbnail for image file")
 		img, _, err := image.Decode(bytes.NewReader(contentBytes))
 		if err != nil {
-			log.Err(err).Msg("failed to decode image file")
+			log.Error().Str("event", oplog.EventAttachmentLifecycle).Str("error_type", oplog.ErrorType(err)).Msg("failed to decode image file")
 			err := tx.Rollback()
 			if err != nil {
-				log.Err(err).Msg("failed to rollback transaction")
+				log.Error().Str("event", oplog.EventAttachmentLifecycle).Str("error_type", oplog.ErrorType(err)).Msg("failed to rollback transaction")
 				return err
 			}
 			return err
@@ -1193,10 +1189,10 @@ func (r *AttachmentRepo) CreateThumbnail(ctx context.Context, groupId, attachmen
 			return err
 		}
 	case contentType == "image/webp":
-		log.Debug().Msg("creating thumbnail for webp file")
+		log.Debug().Str("event", oplog.EventAttachmentLifecycle).Msg("creating thumbnail for webp file")
 		img, err := webp.Decode(bytes.NewReader(contentBytes))
 		if err != nil {
-			log.Err(err).Msg("failed to decode webp image")
+			log.Error().Str("event", oplog.EventAttachmentLifecycle).Str("error_type", oplog.ErrorType(err)).Msg("failed to decode webp image")
 			err := tx.Rollback()
 			if err != nil {
 				return err
@@ -1212,10 +1208,10 @@ func (r *AttachmentRepo) CreateThumbnail(ctx context.Context, groupId, attachmen
 			return err
 		}
 	case contentType == "image/avif":
-		log.Debug().Msg("creating thumbnail for avif file")
+		log.Debug().Str("event", oplog.EventAttachmentLifecycle).Msg("creating thumbnail for avif file")
 		img, err := avif.Decode(bytes.NewReader(contentBytes))
 		if err != nil {
-			log.Err(err).Msg("failed to decode avif image")
+			log.Error().Str("event", oplog.EventAttachmentLifecycle).Str("error_type", oplog.ErrorType(err)).Msg("failed to decode avif image")
 			err := tx.Rollback()
 			if err != nil {
 				return err
@@ -1231,10 +1227,10 @@ func (r *AttachmentRepo) CreateThumbnail(ctx context.Context, groupId, attachmen
 			return err
 		}
 	case contentType == "image/heic" || contentType == "image/heif":
-		log.Debug().Msg("creating thumbnail for heic file")
+		log.Debug().Str("event", oplog.EventAttachmentLifecycle).Msg("creating thumbnail for heic file")
 		img, err := heic.Decode(bytes.NewReader(contentBytes))
 		if err != nil {
-			log.Err(err).Msg("failed to decode avif image")
+			log.Error().Str("event", oplog.EventAttachmentLifecycle).Str("error_type", oplog.ErrorType(err)).Msg("failed to decode avif image")
 			err := tx.Rollback()
 			if err != nil {
 				return err
@@ -1250,10 +1246,10 @@ func (r *AttachmentRepo) CreateThumbnail(ctx context.Context, groupId, attachmen
 			return err
 		}
 	case contentType == "image/jxl":
-		log.Debug().Msg("creating thumbnail for jpegxl file")
+		log.Debug().Str("event", oplog.EventAttachmentLifecycle).Msg("creating thumbnail for jpegxl file")
 		img, err := jpegxl.Decode(bytes.NewReader(contentBytes))
 		if err != nil {
-			log.Err(err).Msg("failed to decode avif image")
+			log.Error().Str("event", oplog.EventAttachmentLifecycle).Str("error_type", oplog.ErrorType(err)).Msg("failed to decode avif image")
 			err := tx.Rollback()
 			if err != nil {
 				return err
@@ -1286,7 +1282,7 @@ func (r *AttachmentRepo) CreateThumbnail(ctx context.Context, groupId, attachmen
 		SetMimeType("image/webp").
 		SetSizeBytes(rowBytes)
 
-	log.Debug().Msg("saving thumbnail attachment to database")
+	log.Debug().Str("event", oplog.EventAttachmentLifecycle).Msg("saving thumbnail attachment to database")
 	thumbnail, err := att.Save(ctx)
 	if err != nil {
 		return err
@@ -1315,9 +1311,9 @@ func (r *AttachmentRepo) CreateThumbnail(ctx context.Context, groupId, attachmen
 		return fmt.Errorf("attachment %s changed before its thumbnail could be linked", attachmentId)
 	}
 
-	log.Debug().Msg("finishing thumbnail creation transaction")
+	log.Debug().Str("event", oplog.EventAttachmentLifecycle).Msg("finishing thumbnail creation transaction")
 	if err := tx.Commit(); err != nil {
-		log.Err(err).Msg("failed to commit transaction")
+		log.Error().Str("event", oplog.EventAttachmentLifecycle).Str("error_type", oplog.ErrorType(err)).Msg("failed to commit transaction")
 		return err
 	}
 	return nil
@@ -1340,12 +1336,12 @@ func (r *AttachmentRepo) CreateMissingThumbnails(ctx context.Context, groupId uu
 
 	pubsubString, err := utils.GenerateSubPubConn(r.pubSubConn, "thumbnails")
 	if err != nil {
-		log.Err(err).Msg("failed to generate pubsub connection string")
+		log.Error().Str("event", oplog.EventAttachmentLifecycle).Str("error_type", oplog.ErrorType(err)).Msg("failed to generate pubsub connection string")
 		return 0, fmt.Errorf("generate thumbnail topic connection: %w", err)
 	}
 	topic, err := pubsub.OpenTopic(ctx, pubsubString)
 	if err != nil {
-		log.Err(err).Msg("failed to open pubsub topic")
+		log.Error().Str("event", oplog.EventAttachmentLifecycle).Str("error_type", oplog.ErrorType(err)).Msg("failed to open pubsub topic")
 		return 0, fmt.Errorf("open thumbnail topic: %w", err)
 	}
 
@@ -1366,7 +1362,7 @@ func (r *AttachmentRepo) CreateMissingThumbnails(ctx context.Context, groupId uu
 					},
 				})
 				if err != nil {
-					log.Err(err).Msg("failed to send message to topic")
+					log.Error().Str("event", oplog.EventAttachmentLifecycle).Str("error_type", oplog.ErrorType(err)).Msg("failed to send message to topic")
 					continue
 				} else {
 					count++
@@ -1405,13 +1401,13 @@ func (r *AttachmentRepo) describeUpload(groupID uuid.UUID, content []byte) (Uplo
 func (r *AttachmentRepo) writeUpload(ctx context.Context, upload UploadResult, content, contentMD5 []byte) error {
 	bucket, err := blob.OpenBucket(ctx, r.GetConnString())
 	if err != nil {
-		log.Err(err).Msg("failed to open bucket")
+		log.Error().Str("event", oplog.EventAttachmentLifecycle).Str("error_type", oplog.ErrorType(err)).Msg("failed to open bucket")
 		return err
 	}
 	defer func(bucket *blob.Bucket) {
 		err := bucket.Close()
 		if err != nil {
-			log.Err(err).Msg("failed to close bucket")
+			log.Error().Str("event", oplog.EventAttachmentLifecycle).Str("error_type", oplog.ErrorType(err)).Msg("failed to close bucket")
 		}
 	}(bucket)
 
@@ -1420,7 +1416,7 @@ func (r *AttachmentRepo) writeUpload(ctx context.Context, upload UploadResult, c
 		ContentMD5:  contentMD5,
 	}
 	if err := bucket.WriteAll(ctx, r.fullPath(upload.Path), content, options); err != nil {
-		log.Err(err).Msg("failed to write file to bucket")
+		log.Error().Str("event", oplog.EventAttachmentLifecycle).Str("error_type", oplog.ErrorType(err)).Msg("failed to write file to bucket")
 		return err
 	}
 	return nil
@@ -1432,7 +1428,7 @@ func (r *AttachmentRepo) UploadFile(ctx context.Context, itemGroup *ent.Group, d
 
 	content, err := io.ReadAll(doc.Content)
 	if err != nil {
-		log.Err(err).Msg("failed to read file content")
+		log.Error().Str("event", oplog.EventAttachmentLifecycle).Str("error_type", oplog.ErrorType(err)).Msg("failed to read file content")
 		return UploadResult{}, err
 	}
 
@@ -1510,7 +1506,7 @@ func (r *AttachmentRepo) processThumbnailFromImage(ctx context.Context, groupId 
 	contentBytes := buf.Bytes()
 	encodeSpan.End()
 
-	log.Debug().Msg("uploading thumbnail file")
+	log.Debug().Str("event", oplog.EventAttachmentLifecycle).Msg("uploading thumbnail file")
 	// Get the group for uploading the thumbnail
 	group, err := r.db.Group.Get(ctx, groupId)
 	if err != nil {
@@ -1522,7 +1518,7 @@ func (r *AttachmentRepo) processThumbnailFromImage(ctx context.Context, groupId 
 		Content: bytes.NewReader(contentBytes),
 	})
 	if err != nil {
-		log.Err(err).Msg("failed to upload thumbnail file")
+		log.Error().Str("event", oplog.EventAttachmentLifecycle).Str("error_type", oplog.ErrorType(err)).Msg("failed to upload thumbnail file")
 		return UploadResult{}, err
 	}
 

@@ -54,17 +54,17 @@ func runResetPasswordCLI(args []string) (handled bool, exitCode int) {
 
 	cfg, err := config.New(build(), "Homebox inventory management system")
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "failed to load config: %v\n", err)
+		fmt.Fprintln(os.Stderr, "failed to load configuration")
 		return true, 1
 	}
 
 	link, err := generateResetLinkOffline(cfg, trimmedEmail)
 	if err != nil {
 		if ent.IsNotFound(err) {
-			fmt.Fprintf(os.Stderr, "no account found for %s\n", trimmedEmail)
+			fmt.Fprintln(os.Stderr, "no account found")
 			return true, 1
 		}
-		fmt.Fprintf(os.Stderr, "failed to generate reset link: %v\n", err)
+		fmt.Fprintln(os.Stderr, "failed to generate reset link")
 		return true, 1
 	}
 
@@ -109,6 +109,7 @@ func generateResetLinkOffline(cfg *config.Config, email string) (string, error) 
 	if err != nil {
 		return "", fmt.Errorf("load migrations: %w", err)
 	}
+	migrations.ConfigureGooseLogger()
 	goose.SetBaseFS(migrationsFs)
 	if err := goose.SetDialect(driver); err != nil {
 		return "", fmt.Errorf("set dialect: %w", err)

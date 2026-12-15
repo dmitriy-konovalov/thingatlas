@@ -6,6 +6,7 @@ import (
 
 	"github.com/hay-kot/httpkit/server"
 	"github.com/rs/zerolog/log"
+	"github.com/sysadminsmedia/homebox/backend/internal/sys/oplog"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/validate"
 )
 
@@ -31,7 +32,7 @@ func getLoginForm(r *http.Request) (LoginForm, error) {
 	case "application/json":
 		err := server.Decode(r, &loginForm)
 		if err != nil {
-			log.Err(err).Msg("failed to decode login form")
+			log.Error().Str("event", oplog.EventLocalLogin).Str("error_type", oplog.ErrorType(err)).Msg("failed to decode login form")
 			return loginForm, errors.New("failed to decode login form")
 		}
 	default:

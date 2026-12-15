@@ -10,6 +10,7 @@ import (
 	"github.com/rs/zerolog/log"
 	"github.com/sysadminsmedia/homebox/backend/internal/core/services"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent"
+	"github.com/sysadminsmedia/homebox/backend/internal/sys/oplog"
 )
 
 const (
@@ -49,43 +50,43 @@ func (a *app) SetupDemo() error {
 
 	// If demo user already exists, skip all demo seeding tasks
 	if a.services.User.ExistsByEmail(ctx, registration.Email) {
-		log.Info().Msg("Demo user already exists; skipping demo seeding")
+		log.Info().Str("event", oplog.EventDemo).Msg("Demo user already exists; skipping demo seeding")
 		return nil
 	}
 
 	// Otherwise, register the demo user. Skip PasswordMinLength so operators
 	// can use any HBOX_DEMO_PASSWORD; public registration still enforces it.
-	log.Debug().Msg("Registering demo user")
+	log.Debug().Str("event", oplog.EventDemo).Msg("Registering demo user")
 	_, err := a.services.User.RegisterUser(ctx, registration, services.SkipPasswordValidation())
 	if err != nil {
 		if ent.IsConstraintError(err) {
 			// Concurrent creation race: treat as exists and skip
-			log.Info().Msg("Demo user concurrently created; skipping seeding")
+			log.Info().Str("event", oplog.EventDemo).Msg("Demo user concurrently created; skipping seeding")
 			return nil
 		}
-		log.Err(err).Msg("Failed to register demo user")
+		log.Error().Str("event", oplog.EventDemo).Str("error_type", oplog.ErrorType(err)).Msg("Failed to register demo user")
 		return errors.New("failed to setup demo")
 	}
 
 	// Login the demo user to get a token
 	token, err := a.services.User.Login(ctx, registration.Email, registration.Password, false)
 	if err != nil {
-		log.Err(err).Msg("Failed to login demo user")
+		log.Error().Str("event", oplog.EventDemo).Str("error_type", oplog.ErrorType(err)).Msg("Failed to login demo user")
 		return errors.New("failed to setup demo")
 	}
 	self, err := a.services.User.GetSelf(ctx, token.Raw)
 	if err != nil {
-		log.Err(err).Msg("Failed to get self")
+		log.Error().Str("event", oplog.EventDemo).Str("error_type", oplog.ErrorType(err)).Msg("Failed to get self")
 		return errors.New("failed to setup demo")
 	}
 
 	_, err = a.services.Entities.CsvImport(ctx, self.DefaultGroupID, strings.NewReader(csvText))
 	if err != nil {
-		log.Err(err).Msg("Failed to import CSV")
+		log.Error().Str("event", oplog.EventDemo).Str("error_type", oplog.ErrorType(err)).Msg("Failed to import CSV")
 		return errors.New("failed to setup demo")
 	}
 
-	log.Info().Msg("Demo setup complete")
+	log.Info().Str("event", oplog.EventDemo).Msg("Demo setup complete")
 
 	return nil
 }

@@ -7,12 +7,13 @@ import (
 	_ "embed"
 	"encoding/json"
 	"io"
-	"log"
 	"slices"
 	"strings"
 	"sync"
 
+	"github.com/rs/zerolog/log"
 	"github.com/samber/lo"
+	"github.com/sysadminsmedia/homebox/backend/internal/sys/oplog"
 )
 
 //go:embed currencies.json
@@ -24,14 +25,13 @@ const (
 )
 
 // clampDecimals ensures the decimals value is within a safe range [0, 18]
-func clampDecimals(decimals int, code string) int {
-	original := decimals
+func clampDecimals(decimals int, _ string) int {
 	if decimals < MinDecimals {
 		decimals = MinDecimals
-		log.Printf("WARNING: Currency %s had negative decimals (%d), normalized to %d", code, original, decimals)
+		log.Warn().Str("event", oplog.EventCurrencies).Str("code", "negative_decimals_normalized").Msg("currency decimals normalized")
 	} else if decimals > MaxDecimals {
 		decimals = MaxDecimals
-		log.Printf("WARNING: Currency %s had excessive decimals (%d), normalized to %d", code, original, decimals)
+		log.Warn().Str("event", oplog.EventCurrencies).Str("code", "excessive_decimals_normalized").Msg("currency decimals normalized")
 	}
 	return decimals
 }

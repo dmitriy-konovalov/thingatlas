@@ -20,6 +20,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/tag"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/user"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/usergroup"
+	"github.com/sysadminsmedia/homebox/backend/internal/sys/oplog"
 )
 
 var (
@@ -491,7 +492,7 @@ func (r *GroupRepository) GroupDelete(ctx context.Context, id uuid.UUID) error {
 		All(ctx)
 	if err != nil {
 		if rerr := tx.Rollback(); rerr != nil {
-			log.Error().Err(rerr).Msg("failed to rollback transaction")
+			log.Error().Str("event", oplog.EventRepo).Str("error_type", oplog.ErrorType(rerr)).Msg("failed to rollback transaction")
 		}
 		return err
 	}
@@ -505,7 +506,7 @@ func (r *GroupRepository) GroupDelete(ctx context.Context, id uuid.UUID) error {
 	for _, it := range itm {
 		for _, att := range it.Edges.Attachments {
 			if err := attachments.Delete(ctx, id, att.ID); err != nil {
-				log.Err(err).Str("attachment_id", att.ID.String()).Msg("failed to delete attachment during group deletion")
+				log.Error().Str("event", oplog.EventRepo).Str("error_type", oplog.ErrorType(err)).Str("attachment_id", att.ID.String()).Msg("failed to delete attachment during group deletion")
 				// Continue with other attachments even if one fails.
 			}
 		}
@@ -516,7 +517,7 @@ func (r *GroupRepository) GroupDelete(ctx context.Context, id uuid.UUID) error {
 		Where(entity.HasGroupWith(group.ID(id))).
 		Exec(ctx); err != nil {
 		if rerr := tx.Rollback(); rerr != nil {
-			log.Error().Err(rerr).Msg("failed to rollback transaction")
+			log.Error().Str("event", oplog.EventRepo).Str("error_type", oplog.ErrorType(rerr)).Msg("failed to rollback transaction")
 		}
 		return err
 	}
@@ -526,7 +527,7 @@ func (r *GroupRepository) GroupDelete(ctx context.Context, id uuid.UUID) error {
 		Where(notifier.HasGroupWith(group.ID(id))).
 		Exec(ctx); err != nil {
 		if rerr := tx.Rollback(); rerr != nil {
-			log.Error().Err(rerr).Msg("failed to rollback transaction")
+			log.Error().Str("event", oplog.EventRepo).Str("error_type", oplog.ErrorType(rerr)).Msg("failed to rollback transaction")
 		}
 		return err
 	}
@@ -534,7 +535,7 @@ func (r *GroupRepository) GroupDelete(ctx context.Context, id uuid.UUID) error {
 	// Delete the group
 	if err := tx.Group.DeleteOneID(id).Exec(ctx); err != nil {
 		if rerr := tx.Rollback(); rerr != nil {
-			log.Error().Err(rerr).Msg("failed to rollback transaction")
+			log.Error().Str("event", oplog.EventRepo).Str("error_type", oplog.ErrorType(rerr)).Msg("failed to rollback transaction")
 		}
 		return err
 	}

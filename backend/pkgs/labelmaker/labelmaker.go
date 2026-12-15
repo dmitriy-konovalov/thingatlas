@@ -8,7 +8,6 @@ import (
 	"image/draw"
 	"image/png"
 	"io"
-	"log"
 	"net/http"
 	"net/url"
 	"os"
@@ -21,8 +20,10 @@ import (
 
 	"github.com/golang/freetype"
 	"github.com/golang/freetype/truetype"
+	"github.com/rs/zerolog/log"
 	"github.com/skip2/go-qrcode"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/config"
+	"github.com/sysadminsmedia/homebox/backend/internal/sys/oplog"
 	"golang.org/x/image/font"
 	"golang.org/x/image/font/gofont/gobold"
 	"golang.org/x/image/font/gofont/gomedium"
@@ -170,13 +171,13 @@ func loadFont(cfg *config.Config, fontType FontType) (*truetype.Font, error) {
 	if fontPath != nil && *fontPath != "" {
 		data, err := os.ReadFile(*fontPath)
 		if err != nil {
-			log.Printf("Failed to load font from %s: %v, using fallback font", *fontPath, err)
+			log.Warn().Str("event", oplog.EventLabelmaker).Str("code", "font_load_failed").Str("error_type", oplog.ErrorType(err)).Msg("failed to load font, using fallback font")
 		} else {
 			font, err := truetype.Parse(data)
 			if err != nil {
-				log.Printf("Failed to parse font from %s: %v, using fallback font", *fontPath, err)
+				log.Warn().Str("event", oplog.EventLabelmaker).Str("code", "font_parse_failed").Str("error_type", oplog.ErrorType(err)).Msg("failed to parse font, using fallback font")
 			} else {
-				log.Printf("Successfully loaded font from %s", *fontPath)
+				log.Info().Str("event", oplog.EventLabelmaker).Str("code", "font_loaded").Msg("successfully loaded font")
 				return font, nil
 			}
 		}
@@ -197,7 +198,7 @@ func GenerateLabel(w io.Writer, params *GenerateParameters, cfg *config.Config) 
 
 	// If LabelServiceUrl is configured, fetch the label from the URL instead of generating it
 	if cfg != nil && cfg.LabelMaker.LabelServiceUrl != nil && *cfg.LabelMaker.LabelServiceUrl != "" {
-		log.Printf("LabelServiceUrl configured: %s", *cfg.LabelMaker.LabelServiceUrl)
+		log.Info().Str("event", oplog.EventLabelmaker).Str("code", "label_service_configured").Msg("label service configured")
 
 		return fetchLabelFromURL(w, *cfg.LabelMaker.LabelServiceUrl, params, cfg)
 	}
@@ -343,7 +344,7 @@ func fetchLabelFromURL(w io.Writer, serviceURL string, params *GenerateParameter
 	// Parse the base URL
 	baseURL, err := url.Parse(serviceURL)
 	if err != nil {
-		return fmt.Errorf("failed to parse service URL %s: %w", serviceURL, err)
+		return fmt.Errorf("failed to parse label service URL")
 	}
 
 	// Build query parameters with the same attributes passed to print command
@@ -370,7 +371,7 @@ func fetchLabelFromURL(w io.Writer, serviceURL string, params *GenerateParameter
 	baseURL.RawQuery = query.Encode()
 	finalServiceURL := baseURL.String()
 
-	log.Printf("Fetching label from URL: %s", finalServiceURL)
+	log.Info().Str("event", oplog.EventLabelmaker).Str("code", "label_fetch_started").Msg("fetching label from service")
 
 	// Use configured timeout or default to 30 seconds
 	timeout := 30 * time.Second
@@ -386,7 +387,7 @@ func fetchLabelFromURL(w io.Writer, serviceURL string, params *GenerateParameter
 	// Create HTTP request with custom headers
 	req, err := http.NewRequest("GET", finalServiceURL, nil)
 	if err != nil {
-		return fmt.Errorf("failed to create request for URL %s: %w", finalServiceURL, err)
+		return fmt.Errorf("failed to create label service request")
 	}
 
 	// Set custom headers
@@ -396,18 +397,18 @@ func fetchLabelFromURL(w io.Writer, serviceURL string, params *GenerateParameter
 	// Make HTTP request to the label service
 	resp, err := client.Do(req)
 	if err != nil {
-		return fmt.Errorf("failed to fetch label from URL %s: %w", finalServiceURL, err)
+		return fmt.Errorf("failed to fetch label from service")
 	}
 
 	// Check if the response status is OK
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("label service returned status %d for URL %s", resp.StatusCode, finalServiceURL)
+		return fmt.Errorf("label service returned status %d", resp.StatusCode)
 	}
 
 	// Check if the response is an image
 	contentType := resp.Header.Get("Content-Type")
 	if !strings.HasPrefix(contentType, "image/") {
-		return fmt.Errorf("label service returned invalid content type %s, expected image/*", contentType)
+		return fmt.Errorf("label service returned invalid content type")
 	}
 
 	// Set default max response size (10MB)
@@ -424,7 +425,7 @@ func fetchLabelFromURL(w io.Writer, serviceURL string, params *GenerateParameter
 	}
 
 	if err := resp.Body.Close(); err != nil {
-		log.Printf("failed to close response body: %v", err)
+		log.Warn().Str("event", oplog.EventLabelmaker).Str("code", "response_close_failed").Str("error_type", oplog.ErrorType(err)).Msg("failed to close response body")
 	}
 
 	return nil
@@ -478,7 +479,7 @@ func PrintLabel(cfg *config.Config, params *GenerateParameters) error {
 	defer func() {
 		_ = f.Close()
 		if err := os.Remove(f.Name()); err != nil {
-			log.Printf("failed to remove temporary label file: %v", err)
+			log.Warn().Str("event", oplog.EventLabelmaker).Str("code", "temp_file_remove_failed").Str("error_type", oplog.ErrorType(err)).Msg("failed to remove temporary label file")
 		}
 	}()
 

@@ -272,7 +272,7 @@ func restoreStateResponse(run repo.RestoreRunOut, found bool) restoreResponse {
 func (a *app) getRestoreState(w http.ResponseWriter, r *http.Request) error {
 	run, found, err := a.services.Restore.Status(r.Context())
 	if err != nil {
-		log.Warn().Err(err).Msg("could not read the instance restore state")
+		log.Warn().Str("event", oplog.EventHostedCollection).Str("error_type", oplog.ErrorType(err)).Msg("could not read the instance restore state")
 		return server.JSON(w, http.StatusServiceUnavailable, cloudErrorResponse{Code: cloudCodeUnavailable})
 	}
 	return server.JSON(w, http.StatusOK, restoreStateResponse(run, found))
@@ -295,7 +295,7 @@ func (a *app) reconcileRestore(w http.ResponseWriter, r *http.Request) error {
 	run, err := a.services.Restore.Reconcile(r.Context(), backupID)
 	switch {
 	case err == nil:
-		log.Info().Str("backup_id", run.BackupID).Msg("instance restore reconciliation confirmed")
+		log.Info().Str("event", oplog.EventHostedCollection).Str("backup_id", run.BackupID).Msg("instance restore reconciliation confirmed")
 		return server.JSON(w, http.StatusOK, restoreStateResponse(run, true))
 	case errors.Is(err, services.ErrRestoreMissing):
 		return server.JSON(w, http.StatusNotFound, cloudErrorResponse{Code: "notFound"})
@@ -309,7 +309,7 @@ func (a *app) reconcileRestore(w http.ResponseWriter, r *http.Request) error {
 	case errors.Is(err, repo.ErrRestoreNotPrepared):
 		return server.JSON(w, http.StatusConflict, cloudErrorResponse{Code: "notPrepared"})
 	default:
-		log.Warn().Err(err).Msg("instance restore reconciliation failed")
+		log.Warn().Str("event", oplog.EventHostedCollection).Str("error_type", oplog.ErrorType(err)).Msg("instance restore reconciliation failed")
 		return server.JSON(w, http.StatusServiceUnavailable, cloudErrorResponse{Code: cloudCodeUnavailable})
 	}
 }
@@ -388,7 +388,7 @@ func (a *app) getCommercialUsage(w http.ResponseWriter, r *http.Request) error {
 	case ent.IsNotFound(err):
 		return server.JSON(w, http.StatusNotFound, cloudErrorResponse{Code: "profile_not_created"})
 	default:
-		log.Warn().Err(err).Msg("commercial usage could not be read")
+		log.Warn().Str("event", oplog.EventHostedCollection).Str("error_type", oplog.ErrorType(err)).Msg("commercial usage could not be read")
 		return server.JSON(w, http.StatusServiceUnavailable, cloudErrorResponse{Code: cloudCodeUnavailable})
 	}
 }
@@ -540,7 +540,7 @@ func (a *app) deleteHostedCollection(w http.ResponseWriter, r *http.Request) err
 	switch {
 	case err == nil:
 	case errors.Is(err, services.ErrCollectionCleanupPending):
-		log.Warn().Err(err).Str("collection_id", id.String()).
+		log.Warn().Str("event", oplog.EventHostedCollection).Str("error_type", oplog.ErrorType(err)).Str("collection_id", id.String()).
 			Str("operation_id", body.OperationID.String()).Msg("hosted collection deletion cleanup is pending")
 		return server.JSON(w, http.StatusAccepted, hostedCollectionDeletionResponse{CollectionID: id, Deletion: record})
 	case errors.Is(err, services.ErrCollectionDeletionRequest):
@@ -552,15 +552,15 @@ func (a *app) deleteHostedCollection(w http.ResponseWriter, r *http.Request) err
 	case ent.IsNotFound(err):
 		return server.JSON(w, http.StatusNotFound, cloudErrorResponse{Code: "notFound"})
 	default:
-		log.Warn().Err(err).Str("collection_id", id.String()).Msg("hosted collection deletion failed")
+		log.Warn().Str("event", oplog.EventHostedCollection).Str("error_type", oplog.ErrorType(err)).Str("collection_id", id.String()).Msg("hosted collection deletion failed")
 		return server.JSON(w, http.StatusServiceUnavailable, cloudErrorResponse{Code: cloudCodeUnavailable})
 	}
 	status := http.StatusAccepted
 	if record.Status == repo.CollectionDeletionCompleted {
 		status = http.StatusOK
 	}
-	log.Info().Str("collection_id", id.String()).Str("operation_id", body.OperationID.String()).
-		Str("reason", record.Reason).Str("state", record.Status).
+	log.Info().Str("event", oplog.EventHostedCollection).Str("collection_id", id.String()).Str("operation_id", body.OperationID.String()).
+		Str("reason_code", record.Reason).Str("state", record.Status).
 		Msg("hosted collection deletion acknowledged")
 	return server.JSON(w, status, hostedCollectionDeletionResponse{CollectionID: id, Deletion: record})
 }
@@ -625,8 +625,8 @@ func (a *app) deleteHostedAccount(w http.ResponseWriter, r *http.Request) error 
 func (a *app) setHostedClosure(w http.ResponseWriter, r *http.Request) error {
 	id, err := uuid.Parse(chi.URLParam(r, "id"))
 	if err != nil || id == uuid.Nil {
-		log.Warn().Str("action", "close").Str("outcome", "invalid_collection_id").
-			Str("collection_id", chi.URLParam(r, "id")).Msg("hosted collection closure rejected")
+		log.Warn().Str("event", oplog.EventHostedCollection).Str("action", "close").Str("outcome", "invalid_collection_id").
+			Msg("hosted collection closure rejected")
 		return validate.NewRequestError(errors.New("valid collection UUID required"), http.StatusBadRequest)
 	}
 	var body struct {
@@ -634,54 +634,51 @@ func (a *app) setHostedClosure(w http.ResponseWriter, r *http.Request) error {
 		NotifiedAt string `json:"notifiedAt"`
 	}
 	if err := decodeCloudRequest(w, r, &body); err != nil {
-		log.Warn().Str("collection_id", id.String()).Str("action", "close").
+		log.Warn().Str("event", oplog.EventHostedCollection).Str("collection_id", id.String()).Str("action", "close").
 			Str("outcome", "invalid_request").Msg("hosted collection closure rejected")
 		return err
 	}
 	if body.Revision < 1 {
-		log.Warn().Str("collection_id", id.String()).Str("action", "close").
+		log.Warn().Str("event", oplog.EventHostedCollection).Str("collection_id", id.String()).Str("action", "close").
 			Str("outcome", "invalid_revision").Int64("revision", body.Revision).
 			Msg("hosted collection closure rejected")
 		return validate.NewRequestError(errors.New("positive revision required"), http.StatusBadRequest)
 	}
 	notifiedAt, err := time.Parse(time.RFC3339, strings.TrimSpace(body.NotifiedAt))
 	if err != nil {
-		log.Warn().Str("collection_id", id.String()).Str("action", "close").
+		log.Warn().Str("event", oplog.EventHostedCollection).Str("collection_id", id.String()).Str("action", "close").
 			Int64("revision", body.Revision).Str("outcome", "invalid_notified_at").
 			Msg("hosted collection closure rejected")
 		return validate.NewRequestError(errors.New("notifiedAt must be an RFC 3339 timestamp"), http.StatusBadRequest)
 	}
 	if notifiedAt.After(time.Now().Add(time.Minute)) {
-		log.Warn().Str("collection_id", id.String()).Str("action", "close").
-			Int64("revision", body.Revision).Time("notified_at", notifiedAt).
+		log.Warn().Str("event", oplog.EventHostedCollection).Str("collection_id", id.String()).Str("action", "close").
+			Int64("revision", body.Revision).
 			Str("outcome", "future_notified_at").Msg("hosted collection closure rejected")
 		return validate.NewRequestError(errors.New("notifiedAt must not be in the future"), http.StatusBadRequest)
 	}
 	closure, err := a.services.Group.SetHostedClosure(r.Context(), id, body.Revision, notifiedAt)
 	if errors.Is(err, repo.ErrCollectionDeletionNotEligible) {
-		log.Warn().Str("collection_id", id.String()).Str("action", "close").
+		log.Warn().Str("event", oplog.EventHostedCollection).Str("collection_id", id.String()).Str("action", "close").
 			Int64("revision", body.Revision).Msg("hosted collection closure refused during final deletion")
 		return validate.NewRequestError(err, http.StatusConflict)
 	}
 	if errors.Is(err, repo.ErrClosureWindowEnded) {
-		log.Warn().Str("collection_id", id.String()).Str("action", "close").
+		log.Warn().Str("event", oplog.EventHostedCollection).Str("collection_id", id.String()).Str("action", "close").
 			Int64("revision", body.Revision).Msg("hosted collection closure refused after export window")
 		return validate.NewRequestError(err, http.StatusConflict)
 	}
 	if errors.Is(err, repo.ErrClosureConflict) {
-		log.Warn().Str("collection_id", id.String()).Str("action", "close").
-			Int64("revision", body.Revision).Time("notified_at", notifiedAt).
+		log.Warn().Str("event", oplog.EventHostedCollection).Str("collection_id", id.String()).Str("action", "close").
+			Int64("revision", body.Revision).
 			Msg("hosted collection closure conflict")
 		return validate.NewRequestError(err, http.StatusConflict)
 	}
 	if err != nil {
 		return err
 	}
-	event := log.Info().Str("collection_id", id.String()).Str("action", "close").
-		Int64("revision", body.Revision).Time("notified_at", notifiedAt)
-	if closure.DeadlineAt != nil {
-		event = event.Time("deadline_at", *closure.DeadlineAt)
-	}
+	event := log.Info().Str("event", oplog.EventHostedCollection).Str("collection_id", id.String()).Str("action", "close").
+		Int64("revision", body.Revision)
 	event.Msg("hosted collection closure acknowledged")
 	return server.JSON(w, http.StatusOK, hostedClosureResponse{CollectionID: id, Closure: closure})
 }
@@ -691,44 +688,44 @@ func (a *app) setHostedClosure(w http.ResponseWriter, r *http.Request) error {
 func (a *app) cancelHostedClosure(w http.ResponseWriter, r *http.Request) error {
 	id, err := uuid.Parse(chi.URLParam(r, "id"))
 	if err != nil || id == uuid.Nil {
-		log.Warn().Str("action", "cancel").Str("outcome", "invalid_collection_id").
-			Str("collection_id", chi.URLParam(r, "id")).Msg("hosted collection cancellation rejected")
+		log.Warn().Str("event", oplog.EventHostedCollection).Str("action", "cancel").Str("outcome", "invalid_collection_id").
+			Msg("hosted collection cancellation rejected")
 		return validate.NewRequestError(errors.New("valid collection UUID required"), http.StatusBadRequest)
 	}
 	var body struct {
 		Revision int64 `json:"revision"`
 	}
 	if err := decodeCloudRequest(w, r, &body); err != nil {
-		log.Warn().Str("collection_id", id.String()).Str("action", "cancel").
+		log.Warn().Str("event", oplog.EventHostedCollection).Str("collection_id", id.String()).Str("action", "cancel").
 			Str("outcome", "invalid_request").Msg("hosted collection cancellation rejected")
 		return err
 	}
 	if body.Revision < 1 {
-		log.Warn().Str("collection_id", id.String()).Str("action", "cancel").
+		log.Warn().Str("event", oplog.EventHostedCollection).Str("collection_id", id.String()).Str("action", "cancel").
 			Str("outcome", "invalid_revision").Int64("revision", body.Revision).
 			Msg("hosted collection cancellation rejected")
 		return validate.NewRequestError(errors.New("positive revision required"), http.StatusBadRequest)
 	}
 	closure, err := a.services.Group.CancelHostedClosure(r.Context(), id, body.Revision)
 	if errors.Is(err, repo.ErrCollectionDeletionNotEligible) {
-		log.Warn().Str("collection_id", id.String()).Str("action", "cancel").
+		log.Warn().Str("event", oplog.EventHostedCollection).Str("collection_id", id.String()).Str("action", "cancel").
 			Int64("revision", body.Revision).Msg("hosted collection cancellation refused during final deletion")
 		return validate.NewRequestError(err, http.StatusConflict)
 	}
 	if errors.Is(err, repo.ErrClosureWindowEnded) {
-		log.Warn().Str("collection_id", id.String()).Str("action", "cancel").
+		log.Warn().Str("event", oplog.EventHostedCollection).Str("collection_id", id.String()).Str("action", "cancel").
 			Int64("revision", body.Revision).Msg("hosted collection cancellation refused after export window")
 		return validate.NewRequestError(err, http.StatusConflict)
 	}
 	if errors.Is(err, repo.ErrClosureConflict) {
-		log.Warn().Str("collection_id", id.String()).Str("action", "cancel").
+		log.Warn().Str("event", oplog.EventHostedCollection).Str("collection_id", id.String()).Str("action", "cancel").
 			Int64("revision", body.Revision).Msg("hosted collection cancellation conflict")
 		return validate.NewRequestError(err, http.StatusConflict)
 	}
 	if err != nil {
 		return err
 	}
-	event := log.Info().Str("collection_id", id.String()).Str("action", "cancel").
+	event := log.Info().Str("event", oplog.EventHostedCollection).Str("collection_id", id.String()).Str("action", "cancel").
 		Int64("revision", body.Revision)
 	if closure != nil {
 		event = event.Str("state", string(closure.State))

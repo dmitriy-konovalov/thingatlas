@@ -8,6 +8,7 @@ import (
 	entsql "entgo.io/ent/dialect/sql"
 	"github.com/XSAM/otelsql"
 	"github.com/rs/zerolog/log"
+	"github.com/sysadminsmedia/homebox/backend/internal/sys/oplog"
 	semconv "go.opentelemetry.io/otel/semconv/v1.24.0"
 )
 
@@ -38,9 +39,9 @@ func (p *Provider) OpenDatabase(driverName, dataSourceName string) (*sql.DB, err
 			semconv.ServiceName(p.cfg.ServiceName),
 		),
 		otelsql.WithTracerProvider(p.TracerProvider()),
-		otelsql.WithSQLCommenter(true),
+		otelsql.WithSQLCommenter(false),
 		otelsql.WithSpanOptions(otelsql.SpanOptions{
-			DisableQuery: false, // Include SQL queries in spans
+			DisableQuery: true, // Never put raw SQL text into spans
 		}),
 	)
 	if err != nil {
@@ -56,7 +57,7 @@ func (p *Provider) OpenDatabase(driverName, dataSourceName string) (*sql.DB, err
 			otelsql.WithMeterProvider(p.MeterProvider()),
 		)
 		if metricsErr != nil {
-			log.Warn().Err(metricsErr).Str("driver", driverName).Msg("failed to register database stats metrics")
+			log.Warn().Str("event", oplog.EventOTel).Str("error_type", oplog.ErrorType(metricsErr)).Str("driver", driverName).Msg("failed to register database stats metrics")
 		}
 	}
 

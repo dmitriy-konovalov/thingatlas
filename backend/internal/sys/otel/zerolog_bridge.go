@@ -23,7 +23,7 @@ func NewZerologOTelHook(lp otellog.LoggerProvider, name string) *ZerologOTelHook
 }
 
 // Run implements zerolog.Hook and emits an OTel log Record with severity and message.
-func (h *ZerologOTelHook) Run(e *zerolog.Event, level zerolog.Level, msg string) {
+func (h *ZerologOTelHook) Run(e *zerolog.Event, level zerolog.Level, _ string) {
 	if h == nil || h.logger == nil {
 		return
 	}
@@ -35,7 +35,7 @@ func (h *ZerologOTelHook) Run(e *zerolog.Event, level zerolog.Level, msg string)
 	rec.SetSeverityText(level.String())
 	// otel/log now models bodies and attributes as attribute.Value rather than
 	// carrying its own Value type.
-	rec.SetBody(attribute.StringValue(msg))
+	rec.SetBody(attribute.StringValue("log record"))
 
 	ctx := context.Background()
 	if e != nil {

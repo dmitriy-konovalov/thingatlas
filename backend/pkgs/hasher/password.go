@@ -41,15 +41,14 @@ func init() { // nolint: gochecknoinits
 	disableHas := os.Getenv("UNSAFE_DISABLE_PASSWORD_PROJECTION") == "yes_i_am_sure"
 
 	if disableHas {
-		// Print a big ol warning in red
-		fmt.Println("\\[\\033[0;31m\\]", "=======================================================================")
-		fmt.Println("\\[\\033[0;31m\\]", "WARNING: Password protection is disabled. This is unsafe in production.")
-		fmt.Println("\\[\\033[0;31m\\]", "You should never, ever use this in production. It is only for development and testing purposes.")
-		fmt.Println("\\[\\033[0;31m\\]", "DO NOT USE THIS IN PRODUCTION!")
-		fmt.Println("\\[\\033[0;31m\\]", "Remove UNSAFE_DISABLE_PASSWORD_PROJECTION to disable this warning.")
-		fmt.Println("\\[\\033[0;31m\\]", "=======================================================================")
 		enabled = false
 	}
+}
+
+// ProtectionDisabled reports whether UNSAFE_DISABLE_PASSWORD_PROJECTION was set
+// at process start.
+func ProtectionDisabled() bool {
+	return !enabled
 }
 
 func hasherTracer() trace.Tracer {
@@ -60,8 +59,7 @@ func recordSpanError(span trace.Span, err error) {
 	if err == nil {
 		return
 	}
-	span.RecordError(err)
-	span.SetStatus(codes.Error, err.Error())
+	span.SetStatus(codes.Error, "")
 }
 
 func GenerateRandomBytes(n uint32) ([]byte, error) {
@@ -228,10 +226,10 @@ func CheckPasswordHashCtx(ctx context.Context, password, hash string) (bool, boo
 
 	switch {
 	case decodeErr != nil:
-		span.SetAttributes(attribute.String("password.argon2.decode_error", decodeErr.Error()))
+		span.SetAttributes()
 		recordSpanError(span, fmt.Errorf("argon2 decode failed: %w", decodeErr))
 	case compareErr != nil:
-		span.SetAttributes(attribute.String("password.argon2.compare_error", compareErr.Error()))
+		span.SetAttributes()
 		recordSpanError(span, fmt.Errorf("argon2 compare failed: %w", compareErr))
 	}
 
@@ -250,7 +248,6 @@ func CheckPasswordHashCtx(ctx context.Context, password, hash string) (bool, boo
 	bcryptErr := bcrypt.CompareHashAndPassword([]byte(hash), []byte(password))
 	bcryptSpan.SetAttributes(
 		attribute.Bool("password.bcrypt.match", bcryptErr == nil),
-		attribute.String("password.bcrypt.error", errString(bcryptErr)),
 		attribute.String("password.bcrypt.error_kind", bcryptErrorKind(bcryptErr)),
 	)
 	if bcryptErr != nil {
@@ -301,7 +298,6 @@ func comparePasswordAndHash(ctx context.Context, password, encodedHash string) (
 	storedParams, salt, hash, err := decodeHash(encodedHash)
 	if err != nil {
 		decodeSpan.SetAttributes(
-			attribute.String("decode.error", err.Error()),
 			attribute.String("decode.error_kind", classifyDecodeError(err)),
 		)
 		recordSpanError(decodeSpan, err)
@@ -438,13 +434,6 @@ func bcryptErrorKind(err error) string {
 		}
 		return "other"
 	}
-}
-
-func errString(err error) string {
-	if err == nil {
-		return ""
-	}
-	return err.Error()
 }
 
 func outcomeForMatch(match bool, algorithm string) string {

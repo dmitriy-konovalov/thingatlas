@@ -10,6 +10,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/attachment"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
+	"github.com/sysadminsmedia/homebox/backend/internal/sys/oplog"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 )
@@ -39,7 +40,6 @@ func (svc *EntityService) AttachmentUpdate(ctx Context, gid uuid.UUID, entityID 
 			attribute.String("entity.id", entityID.String()),
 			attribute.String("attachment.id", data.ID.String()),
 			attribute.String("attachment.type", data.Type),
-			attribute.String("attachment.title", data.Title),
 			attribute.Bool("attachment.primary", data.Primary),
 		))
 	defer span.End()
@@ -80,7 +80,6 @@ func (svc *EntityService) AttachmentAdd(ctx Context, entityID uuid.UUID, filenam
 		trace.WithAttributes(
 			attribute.String("group.id", ctx.GID.String()),
 			attribute.String("entity.id", entityID.String()),
-			attribute.String("attachment.filename", filename),
 			attribute.String("attachment.type", attachmentType.String()),
 			attribute.Bool("attachment.primary", primary),
 		))
@@ -103,7 +102,7 @@ func (svc *EntityService) AttachmentAdd(ctx Context, entityID uuid.UUID, filenam
 		recordServiceSpanError(createSpan, err)
 		createSpan.End()
 		recordServiceSpanError(span, err)
-		log.Err(err).Msg("failed to create attachment")
+		log.Error().Str("event", oplog.EventAttachmentLifecycle).Str("error_type", oplog.ErrorType(err)).Msg("failed to create attachment")
 		return repo.EntityOut{}, err
 	}
 	createSpan.End()
@@ -149,7 +148,7 @@ func (svc *EntityService) AttachmentAddExternalLink(ctx Context, entityID uuid.U
 		recordServiceSpanError(createSpan, err)
 		createSpan.End()
 		recordServiceSpanError(span, err)
-		log.Err(err).Msg("failed to create external link attachment")
+		log.Error().Str("event", oplog.EventAttachmentLifecycle).Str("error_type", oplog.ErrorType(err)).Msg("failed to create external link attachment")
 		return repo.EntityOut{}, err
 	}
 	createSpan.End()

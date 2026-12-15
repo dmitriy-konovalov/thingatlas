@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/ardanlabs/conf/v3"
+	"github.com/rs/zerolog/log"
+	"github.com/sysadminsmedia/homebox/backend/internal/sys/oplog"
 )
 
 // redactedValue is the sentinel substituted for any sensitive field when the
@@ -325,15 +327,12 @@ func New(buildstr string, description string) (*Config, error) {
 	return &cfg, nil
 }
 
-// Print prints the configuration to stdout as an indented JSON document.
-// Sensitive fields (secrets, tokens, passwords, embedded URL credentials) are
-// redacted via each sub-struct's MarshalJSON. Useful for debugging operator
-// configuration without leaking credentials to logs.
+// Print emits a safe summary event instead of dumping configuration values to
+// stdout, which would break the one-JSON-object-per-line log contract.
 func (c *Config) Print() {
-	res, err := json.MarshalIndent(c, "", "  ")
-	if err != nil {
-		panic(err)
-	}
-
-	fmt.Println(string(res))
+	log.Info().Str("event", oplog.EventConfig).Str("code", "configuration_loaded").
+		Bool("hosted", c.Cloud.Enabled).
+		Str("driver", c.Database.Driver).
+		Str("exporter", c.Otel.Exporter).
+		Msg("configuration loaded")
 }
