@@ -26,7 +26,6 @@ type PasswordResetToken struct {
 func (r *PasswordResetTokenRepository) Create(ctx context.Context, userID uuid.UUID, tokenHash []byte, expiresAt time.Time) (PasswordResetToken, error) {
 	ctx, span := entityTracer().Start(ctx, "repo.PasswordResetTokenRepository.Create",
 		trace.WithAttributes(
-			attribute.String("user.id", userID.String()),
 			attribute.String("token.expires_at", expiresAt.Format(time.RFC3339)),
 		))
 	defer span.End()
@@ -134,7 +133,6 @@ func (r *PasswordResetTokenRepository) ConsumeAndChangePassword(ctx context.Cont
 	ctx, span := entityTracer().Start(ctx, "repo.PasswordResetTokenRepository.ConsumeAndChangePassword",
 		trace.WithAttributes(
 			attribute.String("token.id", tokenID.String()),
-			attribute.String("user.id", userID.String()),
 		))
 	defer span.End()
 

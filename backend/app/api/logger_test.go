@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
@@ -60,4 +61,32 @@ func TestBuildLoggerTextStaysHumanReadable(t *testing.T) {
 	assert.False(t, strings.HasPrefix(strings.TrimSpace(output), "{"))
 	assert.NotContains(t, output, `"service"`)
 	assert.Regexp(t, `\d{1,2}:\d{2}(AM|PM)`, output, "text mode keeps the timestamp")
+}
+
+func TestBuildLoggerJSONEnforcesSafeContract(t *testing.T) {
+	const secret = "control-secret-2b8e"
+	var buf bytes.Buffer
+	logger := buildLogger(config.LogFormatJSON, &buf)
+
+	logger.Error().
+		Str("event", oplog.EventDatabase).
+		Err(errors.New("dsn="+secret+" user@example.test")).
+		Interface("payload", map[string]string{"email": secret + "@example.test"}).
+		Str("path", "/srv/"+secret).
+		Str("collection_id", "7a1d5f8e-0000-4000-8000-000000000000").
+		Msgf("failed for %s at https://example.test/?token=%s", secret, secret)
+
+	lines := strings.Split(strings.TrimSpace(buf.String()), "\n")
+	require.Len(t, lines, 1)
+	var record map[string]any
+	require.NoError(t, json.Unmarshal([]byte(lines[0]), &record))
+	assert.Equal(t, oplog.EventDatabase, record["event"])
+	assert.Equal(t, "7a1d5f8e-0000-4000-8000-000000000000", record["collection_id"])
+	assert.NotContains(t, record, "error")
+	assert.NotContains(t, record, "stack")
+	assert.NotContains(t, record, "message")
+	assert.NotContains(t, record, "payload")
+	assert.NotContains(t, record, "path")
+	assert.NotContains(t, buf.String(), secret)
+	assert.NotContains(t, buf.String(), "user@example.test")
 }

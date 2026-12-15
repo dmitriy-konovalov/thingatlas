@@ -14,6 +14,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/types"
+	"github.com/sysadminsmedia/homebox/backend/internal/sys/oplog"
 )
 
 // IOSheet is the representation of a CSV/TSV sheet that is used for importing/exporting
@@ -166,15 +167,9 @@ func (s *IOSheet) Read(data io.Reader) error {
 				v = parseTagString(restoreCSVCell(val))
 			}
 
-			log.Debug().
-				Str("tag", tag).
-				Interface("val", v).
-				Str("type", fmt.Sprintf("%T", v)).
-				Msg("parsed value")
-
 			// Nil values are not allowed at the moment. This may change.
 			if v == nil {
-				return fmt.Errorf("could not convert %q to %s", val, field.Type)
+				return fmt.Errorf("could not convert CSV value to %s", field.Type)
 			}
 
 			ptrField := reflect.ValueOf(&rowData).Elem().Field(i)
@@ -228,7 +223,7 @@ func (s *IOSheet) ReadItems(ctx context.Context, entities []repo.EntityOut, gid 
 			if locationParentID != uuid.Nil {
 				locPaths, err := repos.Entities.PathForEntity(ctx, gid, locationParentID)
 				if err != nil {
-					log.Error().Err(err).Msg("could not get entity path")
+					log.Error().Str("event", oplog.EventBackgroundExport).Str("error_type", oplog.ErrorType(err)).Msg("could not get entity path")
 					return err
 				}
 
@@ -373,7 +368,7 @@ func (s *IOSheet) CSV() ([][]string, error) {
 			case reflect.TypeOf(TagString{}):
 				v = neutralizeCSVCell(val.Interface().(TagString).String())
 			default:
-				log.Debug().Str("type", field.Type.String()).Msg("unknown type")
+				log.Debug().Str("event", oplog.EventBackgroundExport).Str("code", "unknown_field_type").Msg("unknown type")
 			}
 
 			memcsv[rowIdx][col] = v

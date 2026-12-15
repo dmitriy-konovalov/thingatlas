@@ -10,6 +10,7 @@ import (
 	"github.com/rs/zerolog/log"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
+	"github.com/sysadminsmedia/homebox/backend/internal/sys/oplog"
 )
 
 // MaxHostedSessionLease is the upper bound the hosted identity contract allows
@@ -197,7 +198,7 @@ func (svc *HostedSessionService) Authorize(ctx context.Context, sessionID uuid.U
 	// session or block) revokes immediately; an outage stays indeterminate.
 	if !now.Before(session.AccessExpiresAt) {
 		if svc.refresher == nil {
-			log.Warn().Str("session.id", sessionID.String()).Msg("hosted session refresher unavailable")
+			log.Warn().Str("event", oplog.EventHostedSession).Msg("hosted session refresher unavailable")
 			return ErrHostedSessionUnverified
 		}
 		if session.RefreshToken == "" {
@@ -210,7 +211,7 @@ func (svc *HostedSessionService) Authorize(ctx context.Context, sessionID uuid.U
 				_ = svc.revokeSession(context.WithoutCancel(ctx), session.ID, "refresh_rejected")
 				return ErrHostedSessionRevoked
 			}
-			log.Warn().Err(refreshErr).Str("session.id", sessionID.String()).Msg("hosted session refresh unavailable")
+			log.Warn().Str("event", oplog.EventHostedSession).Str("error_type", oplog.ErrorType(refreshErr)).Msg("hosted session refresh unavailable")
 			return ErrHostedSessionUnverified
 		}
 		if idToken == "" {
@@ -243,7 +244,7 @@ func (svc *HostedSessionService) Authorize(ctx context.Context, sessionID uuid.U
 	checkedAt := now
 	active, err := svc.introspector.IntrospectToken(ctx, session.AccessToken)
 	if err != nil {
-		log.Warn().Err(err).Str("session.id", sessionID.String()).Msg("hosted session introspection unavailable")
+		log.Warn().Str("event", oplog.EventHostedSession).Str("error_type", oplog.ErrorType(err)).Msg("hosted session introspection unavailable")
 		return ErrHostedSessionUnverified
 	}
 	if !active {
@@ -289,7 +290,7 @@ func (svc *HostedSessionService) revokeSession(ctx context.Context, sessionID uu
 		return err
 	}
 	if changed {
-		log.Info().Str("session.id", sessionID.String()).Str("reason", reason).Msg("hosted session revoked")
+		log.Info().Str("event", oplog.EventHostedSession).Str("reason_code", reason).Msg("hosted session revoked")
 	}
 	return nil
 }

@@ -14,6 +14,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/group"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/tag"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/templatefield"
+	"github.com/sysadminsmedia/homebox/backend/internal/sys/oplog"
 )
 
 type EntityTemplatesRepository struct {
@@ -309,7 +310,7 @@ func (r *EntityTemplatesRepository) Create(ctx context.Context, gid uuid.UUID, d
 			Save(ctx)
 
 		if err != nil {
-			log.Err(err).Msg("failed to create template field")
+			log.Error().Str("event", oplog.EventRepo).Str("error_type", oplog.ErrorType(err)).Msg("failed to create template field")
 			return EntityTemplateOut{}, err
 		}
 	}
@@ -401,7 +402,7 @@ func (r *EntityTemplatesRepository) Update(ctx context.Context, gid uuid.UUID, d
 				Save(ctx)
 
 			if err != nil {
-				log.Err(err).Msg("failed to create template field")
+				log.Error().Str("event", oplog.EventRepo).Str("error_type", oplog.ErrorType(err)).Msg("failed to create template field")
 				return EntityTemplateOut{}, err
 			}
 		} else {
@@ -418,7 +419,7 @@ func (r *EntityTemplatesRepository) Update(ctx context.Context, gid uuid.UUID, d
 				Save(ctx)
 
 			if err != nil {
-				log.Err(err).Msg("failed to update template field")
+				log.Error().Str("event", oplog.EventRepo).Str("error_type", oplog.ErrorType(err)).Msg("failed to update template field")
 				return EntityTemplateOut{}, err
 			}
 		}
@@ -429,7 +430,7 @@ func (r *EntityTemplatesRepository) Update(ctx context.Context, gid uuid.UUID, d
 		if !updatedFieldIDs[field.ID] {
 			err = r.db.TemplateField.DeleteOne(field).Exec(ctx)
 			if err != nil {
-				log.Err(err).Msg("failed to delete template field")
+				log.Error().Str("event", oplog.EventRepo).Str("error_type", oplog.ErrorType(err)).Msg("failed to delete template field")
 			}
 		}
 	}

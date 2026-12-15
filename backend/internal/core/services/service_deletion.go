@@ -11,6 +11,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/revocations"
+	"github.com/sysadminsmedia/homebox/backend/internal/sys/oplog"
 )
 
 var (
@@ -209,9 +210,9 @@ func (svc *GroupService) retryCollectionCleanup(ctx context.Context, record repo
 	completed := time.Now().UTC()
 	record.CompletedAt = &completed
 	record.LastError = ""
-	log.Info().Str("collection_id", record.CollectionID.String()).
+	log.Info().Str("event", oplog.EventHostedCollection).Str("collection_id", record.CollectionID.String()).
 		Str("operation_id", record.OperationID.String()).
-		Str("reason", record.Reason).Msg("hosted collection deletion completed")
+		Str("reason_code", record.Reason).Msg("hosted collection deletion completed")
 	return record, nil
 }
 

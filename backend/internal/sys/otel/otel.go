@@ -9,16 +9,14 @@ import (
 
 	"github.com/rs/zerolog/log"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/config"
+	"github.com/sysadminsmedia/homebox/backend/internal/sys/oplog"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
-	"go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploggrpc"
-	"go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp"
 	"go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetricgrpc"
 	"go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp"
-	"go.opentelemetry.io/otel/exporters/stdout/stdoutlog"
 	"go.opentelemetry.io/otel/exporters/stdout/stdoutmetric"
 	"go.opentelemetry.io/otel/exporters/stdout/stdouttrace"
 	otellog "go.opentelemetry.io/otel/log"
@@ -108,7 +106,7 @@ func (p *Provider) Config() *config.OTelConfig {
 // If OTel is disabled, returns a no-op provider that can still be used safely.
 func NewProvider(ctx context.Context, cfg *config.OTelConfig, buildVersion string) (*Provider, error) {
 	if cfg == nil || !cfg.Enabled {
-		log.Debug().Msg("OpenTelemetry is disabled")
+		log.Debug().Str("event", oplog.EventOTel).Str("code", "disabled").Msg("OpenTelemetry is disabled")
 		return &Provider{cfg: cfg}, nil
 	}
 
@@ -136,16 +134,11 @@ func NewProvider(ctx context.Context, cfg *config.OTelConfig, buildVersion strin
 		return nil, fmt.Errorf("failed to create trace exporter: %w", err)
 	}
 
-	// Configure sampler
-	var sampler sdktrace.Sampler
-	switch {
-	case cfg.SampleRate >= 1.0:
-		sampler = sdktrace.AlwaysSample()
-	case cfg.SampleRate <= 0:
-		sampler = sdktrace.NeverSample()
-	default:
-		sampler = sdktrace.TraceIDRatioBased(cfg.SampleRate)
-	}
+	// Raw span export is temporarily disabled: existing instrumentation still
+	// sets attributes that are outside the operational log contract. Keep the
+	// provider and metrics alive, but sample no spans until the span contract
+	// is enforced at the SDK boundary.
+	sampler := sdktrace.NeverSample()
 
 	// Create batch processor with span filtering
 	batchProcessor := sdktrace.NewBatchSpanProcessor(traceExporter)
@@ -171,13 +164,8 @@ func NewProvider(ctx context.Context, cfg *config.OTelConfig, buildVersion strin
 		propagation.Baggage{},
 	))
 
-	log.Info().
-		Str("service", cfg.ServiceName).
-		Str("version", serviceVersion).
-		Str("exporter", cfg.Exporter).
-		Str("endpoint", cfg.Endpoint).
-		Float64("sample_rate", cfg.SampleRate).
-		Msg("OpenTelemetry tracing initialized")
+	log.Info().Str("event", oplog.EventOTel).Str("code", "tracing_disabled").Str("exporter", cfg.Exporter).
+		Float64("sample_rate", cfg.SampleRate).Msg("raw OpenTelemetry trace export is disabled")
 
 	// Create metrics provider if enabled
 	if cfg.EnableMetrics {
@@ -204,35 +192,15 @@ func NewProvider(ctx context.Context, cfg *config.OTelConfig, buildVersion strin
 		// Set as global meter provider
 		otel.SetMeterProvider(mp)
 
-		log.Info().
-			Str("exporter", cfg.Exporter).
-			Str("interval", metricsInterval.String()).
-			Msg("OpenTelemetry metrics initialized")
+		log.Info().Str("event", oplog.EventOTel).Str("code", "metrics_initialized").
+			Str("exporter", cfg.Exporter).Msg("OpenTelemetry metrics initialized")
 	}
 
-	// Create logging provider if enabled
+	// Raw OTel log export is temporarily disabled until the log contract is
+	// enforced at the SDK boundary; the zerolog bridge is not attached.
 	if cfg.EnableLogging {
-		logExporter, err := createLogExporter(ctx, cfg)
-		if err != nil {
-			// Shutdown previous providers before returning error
-			_ = tp.Shutdown(ctx)
-			if mp != nil {
-				_ = mp.Shutdown(ctx)
-			}
-			return nil, fmt.Errorf("failed to create log exporter: %w", err)
-		}
-
-		lp = sdklog.NewLoggerProvider(
-			sdklog.WithResource(res),
-			sdklog.WithProcessor(sdklog.NewBatchProcessor(logExporter)),
-		)
-
-		// Set as global logger provider
-		otel.SetLoggerProvider(lp)
-
-		log.Info().
-			Str("exporter", cfg.Exporter).
-			Msg("OpenTelemetry logging initialized")
+		log.Info().Str("event", oplog.EventOTel).Str("code", "log_export_disabled").
+			Msg("raw OpenTelemetry log export is disabled")
 	}
 
 	return &Provider{
@@ -384,62 +352,6 @@ func createOTLPMetricExporter(ctx context.Context, cfg *config.OTelConfig) (sdkm
 	}
 }
 
-// createLogExporter creates the appropriate log exporter based on configuration.
-func createLogExporter(ctx context.Context, cfg *config.OTelConfig) (sdklog.Exporter, error) {
-	switch strings.ToLower(cfg.Exporter) {
-	case "stdout":
-		return stdoutlog.New(stdoutlog.WithPrettyPrint())
-
-	case "none", "":
-		return &noopLogExporter{}, nil
-
-	case "otlp":
-		return createOTLPLogExporter(ctx, cfg)
-
-	default:
-		return nil, fmt.Errorf("unsupported log exporter type: %s", cfg.Exporter)
-	}
-}
-
-// createOTLPLogExporter creates an OTLP log exporter based on the protocol configuration.
-func createOTLPLogExporter(ctx context.Context, cfg *config.OTelConfig) (sdklog.Exporter, error) {
-	headers := parseHeaders(cfg.Headers)
-
-	switch strings.ToLower(cfg.Protocol) {
-	case "http":
-		opts := []otlploghttp.Option{}
-		if cfg.Endpoint != "" {
-			opts = append(opts, otlploghttp.WithEndpoint(cfg.Endpoint))
-			opts = append(opts, otlploghttp.WithURLPath(cfg.PathPrefix+"/v1/logs"))
-		}
-		if cfg.Insecure {
-			opts = append(opts, otlploghttp.WithInsecure())
-		}
-		if len(headers) > 0 {
-			opts = append(opts, otlploghttp.WithHeaders(headers))
-		}
-		return otlploghttp.New(ctx, opts...)
-
-	case "grpc", "":
-		opts := []otlploggrpc.Option{}
-		if cfg.Endpoint != "" {
-			opts = append(opts, otlploggrpc.WithEndpoint(cfg.Endpoint))
-		}
-		if cfg.Insecure {
-			// Insecure mode disables TLS; use only for dev/testing or trusted networks.
-			opts = append(opts, otlploggrpc.WithInsecure())
-			opts = append(opts, otlploggrpc.WithDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
-		}
-		if len(headers) > 0 {
-			opts = append(opts, otlploggrpc.WithHeaders(headers))
-		}
-		return otlploggrpc.New(ctx, opts...)
-
-	default:
-		return nil, fmt.Errorf("unsupported OTLP log protocol: %s", cfg.Protocol)
-	}
-}
-
 // parseHeaders parses a comma-separated list of key=value pairs into a map.
 func parseHeaders(headerStr string) map[string]string {
 	headers := make(map[string]string)
@@ -499,21 +411,6 @@ func (e *noopMetricExporter) ForceFlush(_ context.Context) error {
 }
 
 func (e *noopMetricExporter) Shutdown(_ context.Context) error {
-	return nil
-}
-
-// noopLogExporter is a no-op log exporter for when logging is disabled.
-type noopLogExporter struct{}
-
-func (e *noopLogExporter) Export(_ context.Context, _ []sdklog.Record) error {
-	return nil
-}
-
-func (e *noopLogExporter) ForceFlush(_ context.Context) error {
-	return nil
-}
-
-func (e *noopLogExporter) Shutdown(_ context.Context) error {
 	return nil
 }
 

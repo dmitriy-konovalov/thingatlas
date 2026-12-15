@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-14
-- Issue: [#138](https://github.com/dmitriy-konovalov/thingatlas/issues/138)
+- Issue: [#138](https://github.com/dmitriy-konovalov/thingatlas/issues/138), follow-up [#140](https://github.com/dmitriy-konovalov/thingatlas/issues/140)
 
 ## Context
 
@@ -39,12 +39,46 @@ personal-data consent and commercial snapshot delivery.
 7. Diagnostic events use stable `event` and `code` values. They do not include
    query strings, raw headers, payloads, tokens, passwords, cookies, OIDC code,
    state or nonce values, email addresses, client IPs or external identity IDs.
+8. The JSON writer enforces the contract at runtime. Only allowlisted events and
+   declared fields with validated shapes reach the line. A missing event falls
+   back to `app.log`, an unknown event to `log.unexpected`, and unknown fields,
+   `message`, raw `error`/`stack`, caller paths and arbitrary `Interface` or
+   `Msgf` values are dropped. A malformed or non-JSON line becomes one fixed
+   `log.unexpected` record, so every line is one JSON object with `time`,
+   `level`, `service`, `event` and contract fields. Human-readable `message`
+   remains a text-mode convenience only.
+9. Raw dependency errors are replaced with `error_type` (`oplog.ErrorType`), a
+   bounded error class without the error text. Legacy `ErrorStackMarshaler` is
+   not installed. `Msgf` and dynamic message concatenation are removed from
+   production logging paths.
+10. Internal domain IDs stay visible for correlation: `request_id`,
+    `operation_id`, collection/group/entity/attachment/thumbnail and template
+    IDs, export/import/backup IDs, `notifier_id` and `instance_id`. No secret,
+    token, cookie, header, request body, query string, URL, filesystem or blob
+    path, file or display name, email address, IP address, external `iss`/`sub`
+    or arbitrary user content has an allowed field.
+11. Production stdlib and unstructured logs are removed: goose uses a safe
+    logger adapter, `http.Server.ErrorLog` emits a fixed structured event,
+    startup failures log through the safe logger and exit without a panic,
+    `Config.Print` emits a safe configuration event, and currencies,
+    background jobs and labelmaker use zerolog events. The reset-password CLI
+    prints only its command result and never includes the address in an error.
+12. OpenTelemetry is aligned conservatively until an SDK-level sanitizer
+    exists: span error recording and status messages are removed, raw
+    attributes such as `http.path`, `user.id`, `tenant.id`, `session.id` and
+    `oidc.issuer` plus user-content attributes are removed, database query
+    capture is disabled, the frontend telemetry proxy drops attributes, events,
+    status text and span names, and raw span/log export is disabled (metrics
+    remain).
 
 ## Consequences
 
 Operators filter on `event`, `code` and `request_id` rather than on messages,
 and can join a commercial snapshot delivery or a consent check with the
-cabinet's side by the same ID. Message text is no longer a contract and may
-change. The field renaming (`rid`/`req_id` to `request_id`) breaks any existing
-filter that used the old names; the operator documentation names the
-replacement fields.
+cabinet's side by the same ID. Message text is no longer a contract, is absent
+from JSON records, and may change. The field renaming (`rid`/`req_id` to
+`request_id`) breaks any existing filter that used the old names; the operator
+documentation names the replacement fields. The writer's field and event
+allowlist mirrors the `@thingatlas/logging` record contract used by the
+cabinet, billing, landing and logs gateway, so unknown fields cannot cross the
+core boundary either.

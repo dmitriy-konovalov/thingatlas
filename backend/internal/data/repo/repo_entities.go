@@ -24,6 +24,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/tag"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/search"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/types"
+	"github.com/sysadminsmedia/homebox/backend/internal/sys/oplog"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
@@ -38,8 +39,7 @@ func recordSpanError(span trace.Span, err error) {
 	if err == nil {
 		return
 	}
-	span.RecordError(err)
-	span.SetStatus(codes.Error, err.Error())
+	span.SetStatus(codes.Error, "")
 }
 
 type EntityRepository struct {
@@ -415,7 +415,7 @@ func (r *EntityRepository) resolveDefaultEntityType(ctx context.Context, gid uui
 				name = "Location"
 			}
 			createCtx, createSpan := entityTracer().Start(ctx, "repo.EntityRepository.resolveDefaultEntityType.create",
-				trace.WithAttributes(attribute.String("entity_type.name", name)))
+				trace.WithAttributes())
 			created, err := r.db.EntityType.Create().
 				SetName(name).
 				SetDescription("").
@@ -562,7 +562,6 @@ func (r *EntityRepository) CheckRef(ctx context.Context, gid uuid.UUID, ref stri
 	ctx, span := entityTracer().Start(ctx, "repo.EntityRepository.CheckRef",
 		trace.WithAttributes(
 			attribute.String("group.id", gid.String()),
-			attribute.String("entity.import_ref", ref),
 		))
 	defer span.End()
 
@@ -580,7 +579,6 @@ func (r *EntityRepository) GetByRef(ctx context.Context, gid uuid.UUID, ref stri
 	ctx, span := entityTracer().Start(ctx, "repo.EntityRepository.GetByRef",
 		trace.WithAttributes(
 			attribute.String("group.id", gid.String()),
-			attribute.String("entity.import_ref", ref),
 		))
 	defer span.End()
 
@@ -613,7 +611,6 @@ func entityQuerySpanAttrs(gid uuid.UUID, q EntityQuery) []attribute.KeyValue {
 		attribute.String("group.id", gid.String()),
 		attribute.Int("query.page", q.Page),
 		attribute.Int("query.page_size", q.PageSize),
-		attribute.String("query.search", q.Search),
 		attribute.Int("query.tag_ids.count", len(q.TagIDs)),
 		attribute.Bool("query.negate_tags", q.NegateTags),
 		attribute.Bool("query.match_all_tags", q.MatchAllTags),
@@ -648,7 +645,7 @@ func (r *EntityRepository) tagPredicates(ctx context.Context, q EntityQuery) []p
 		descendants, err := tagRepo.GetDescendantTagIDs(ctxDescendants, ids)
 		if err != nil {
 			recordSpanError(descSpan, err)
-			log.Warn().Err(err).Msg("failed to get descendant tags, using only direct tags")
+			log.Warn().Str("event", oplog.EventRepo).Str("error_type", oplog.ErrorType(err)).Msg("failed to get descendant tags, using only direct tags")
 			return ids
 		}
 		if len(descendants) == 0 {
@@ -951,9 +948,9 @@ func (r *EntityRepository) QueryByGroup(ctx context.Context, gid uuid.UUID, q En
 	qb, orderBy = applyEntityOrder(qb, gid, q)
 
 	// log order direction
-	log.Debug().
-		Str("orderBy", orderBy).
-		Str("orderDirection", q.OrderDirection).
+	log.Debug().Str("event", oplog.EventRepo).
+		Str("order_by", orderBy).
+		Str("order_direction", q.OrderDirection).
 		Msg("QueryByGroup order")
 
 	qb = qb.
@@ -1255,7 +1252,6 @@ func (r *EntityRepository) Create(ctx context.Context, gid uuid.UUID, data Entit
 	ctx, span := entityTracer().Start(ctx, "repo.EntityRepository.Create",
 		trace.WithAttributes(
 			attribute.String("group.id", gid.String()),
-			attribute.String("entity.name", data.Name),
 			attribute.Float64("entity.quantity", data.Quantity),
 			attribute.Bool("entity.parent_id.set", data.ParentID != uuid.Nil),
 			attribute.Bool("entity.entity_type_id.set", data.EntityTypeID != uuid.Nil),
@@ -1454,7 +1450,6 @@ func (r *EntityRepository) CreateFromTemplate(ctx context.Context, gid uuid.UUID
 	ctx, span := entityTracer().Start(ctx, "repo.EntityRepository.CreateFromTemplate",
 		trace.WithAttributes(
 			attribute.String("group.id", gid.String()),
-			attribute.String("entity.name", data.Name),
 			attribute.Float64("entity.quantity", data.Quantity),
 			attribute.Bool("entity.parent_id.set", data.ParentID != uuid.Nil),
 			attribute.Bool("entity.entity_type_id.set", data.EntityTypeID != uuid.Nil),
@@ -1515,7 +1510,7 @@ func (r *EntityRepository) CreateFromTemplate(ctx context.Context, gid uuid.UUID
 	defer func() {
 		if !committed {
 			if err := tx.Rollback(); err != nil {
-				log.Warn().Err(err).Msg("failed to rollback transaction during template entity creation")
+				log.Warn().Str("event", oplog.EventRepo).Str("error_type", oplog.ErrorType(err)).Msg("failed to rollback transaction during template entity creation")
 			}
 		}
 	}()
@@ -1651,7 +1646,7 @@ func (r *EntityRepository) Delete(ctx context.Context, id uuid.UUID) error {
 				recordSpanError(attSpan, err)
 				attSpan.End()
 				recordSpanError(span, err)
-				log.Err(err).Str("attachment_id", att.ID.String()).Msg("failed to delete attachment during entity deletion")
+				log.Error().Str("event", oplog.EventRepo).Str("error_type", oplog.ErrorType(err)).Str("attachment_id", att.ID.String()).Msg("failed to delete attachment during entity deletion")
 				return err
 			}
 		}
@@ -1706,7 +1701,7 @@ func (r *EntityRepository) DeleteByGroup(ctx context.Context, gid, id uuid.UUID)
 				recordSpanError(attSpan, err)
 				attSpan.End()
 				recordSpanError(span, err)
-				log.Err(err).Str("attachment_id", att.ID.String()).Msg("failed to delete attachment during entity deletion")
+				log.Error().Str("event", oplog.EventRepo).Str("error_type", oplog.ErrorType(err)).Str("attachment_id", att.ID.String()).Msg("failed to delete attachment during entity deletion")
 				return err
 			}
 		}
@@ -1753,10 +1748,10 @@ func (r *EntityRepository) WipeInventory(ctx context.Context, gid uuid.UUID, wip
 			Exec(maintCtx)
 		if err != nil {
 			recordSpanError(maintSpan, err)
-			log.Err(err).Msg("failed to delete maintenance entries during wipe inventory")
+			log.Error().Str("event", oplog.EventRepo).Str("error_type", oplog.ErrorType(err)).Msg("failed to delete maintenance entries during wipe inventory")
 		} else {
 			maintSpan.SetAttributes(attribute.Int("deleted.count", maintenanceCount))
-			log.Info().Int("count", maintenanceCount).Msg("deleted maintenance entries during wipe inventory")
+			log.Info().Str("event", oplog.EventRepo).Int("count", maintenanceCount).Msg("deleted maintenance entries during wipe inventory")
 			deleted += maintenanceCount
 		}
 		maintSpan.End()
@@ -1785,7 +1780,7 @@ func (r *EntityRepository) WipeInventory(ctx context.Context, gid uuid.UUID, wip
 		for _, att := range e.Edges.Attachments {
 			if err := r.attachments.Delete(entCtx, gid, att.ID); err != nil {
 				recordSpanError(entSpan, err)
-				log.Err(err).Str("attachment_id", att.ID.String()).Msg("failed to delete attachment during wipe inventory")
+				log.Error().Str("event", oplog.EventRepo).Str("error_type", oplog.ErrorType(err)).Str("attachment_id", att.ID.String()).Msg("failed to delete attachment during wipe inventory")
 				attachmentsOK = false
 				break
 			}
@@ -1805,7 +1800,7 @@ func (r *EntityRepository) WipeInventory(ctx context.Context, gid uuid.UUID, wip
 			).Exec(entCtx)
 		if err != nil {
 			recordSpanError(entSpan, err)
-			log.Err(err).Str("entity_id", e.ID.String()).Msg("failed to delete entity during wipe inventory")
+			log.Error().Str("event", oplog.EventRepo).Str("error_type", oplog.ErrorType(err)).Str("entity_id", e.ID.String()).Msg("failed to delete entity during wipe inventory")
 			continue
 		}
 
@@ -1824,10 +1819,10 @@ func (r *EntityRepository) WipeInventory(ctx context.Context, gid uuid.UUID, wip
 		tagCount, err := r.db.Tag.Delete().Where(tag.HasGroupWith(group.ID(gid))).Exec(tagCtx)
 		if err != nil {
 			recordSpanError(tagSpan, err)
-			log.Err(err).Msg("failed to delete tags during wipe inventory")
+			log.Error().Str("event", oplog.EventRepo).Str("error_type", oplog.ErrorType(err)).Msg("failed to delete tags during wipe inventory")
 		} else {
 			tagSpan.SetAttributes(attribute.Int("deleted.count", tagCount))
-			log.Info().Int("count", tagCount).Msg("deleted tags during wipe inventory")
+			log.Info().Str("event", oplog.EventRepo).Int("count", tagCount).Msg("deleted tags during wipe inventory")
 			deleted += tagCount
 		}
 		tagSpan.End()
@@ -1843,10 +1838,10 @@ func (r *EntityRepository) WipeInventory(ctx context.Context, gid uuid.UUID, wip
 			).Exec(containerCtx)
 		if err != nil {
 			recordSpanError(containerSpan, err)
-			log.Err(err).Msg("failed to delete containers during wipe inventory")
+			log.Error().Str("event", oplog.EventRepo).Str("error_type", oplog.ErrorType(err)).Msg("failed to delete containers during wipe inventory")
 		} else {
 			containerSpan.SetAttributes(attribute.Int("deleted.count", containerCount))
-			log.Info().Int("count", containerCount).Msg("deleted containers during wipe inventory")
+			log.Info().Str("event", oplog.EventRepo).Int("count", containerCount).Msg("deleted containers during wipe inventory")
 			deleted += containerCount
 		}
 		containerSpan.End()
@@ -1883,7 +1878,6 @@ func (r *EntityRepository) UpdateByGroup(ctx context.Context, gid uuid.UUID, dat
 		trace.WithAttributes(
 			attribute.String("group.id", gid.String()),
 			attribute.String("entity.id", data.ID.String()),
-			attribute.String("entity.name", data.Name),
 			attribute.Float64("entity.quantity", data.Quantity),
 			attribute.Bool("entity.archived", data.Archived),
 			attribute.Bool("entity.parent_id.set", data.ParentID != uuid.Nil),
@@ -2267,7 +2261,7 @@ func (r *EntityRepository) Patch(ctx context.Context, gid, id uuid.UUID, data En
 	defer func() {
 		if !committed {
 			if err := tx.Rollback(); err != nil {
-				log.Warn().Err(err).Msg("failed to rollback transaction during entity patch")
+				log.Warn().Str("event", oplog.EventRepo).Str("error_type", oplog.ErrorType(err)).Msg("failed to rollback transaction during entity patch")
 			}
 		}
 	}()
@@ -2394,7 +2388,6 @@ func (r *EntityRepository) GetAllCustomFieldValues(ctx context.Context, gid uuid
 	ctx, span := entityTracer().Start(ctx, "repo.EntityRepository.GetAllCustomFieldValues",
 		trace.WithAttributes(
 			attribute.String("group.id", gid.String()),
-			attribute.String("field.name", name),
 		))
 	defer span.End()
 
@@ -2634,7 +2627,6 @@ func (r *EntityRepository) Duplicate(ctx context.Context, gid, id uuid.UUID, opt
 			attribute.Bool("options.copy_maintenance", options.CopyMaintenance),
 			attribute.Bool("options.copy_attachments", options.CopyAttachments),
 			attribute.Bool("options.copy_custom_fields", options.CopyCustomFields),
-			attribute.String("options.copy_prefix", options.CopyPrefix),
 		))
 	defer span.End()
 
@@ -2647,7 +2639,7 @@ func (r *EntityRepository) Duplicate(ctx context.Context, gid, id uuid.UUID, opt
 	defer func() {
 		if !committed {
 			if err := tx.Rollback(); err != nil {
-				log.Warn().Err(err).Msg("failed to rollback transaction during entity duplication")
+				log.Warn().Str("event", oplog.EventRepo).Str("error_type", oplog.ErrorType(err)).Msg("failed to rollback transaction during entity duplication")
 			}
 		}
 	}()
@@ -2767,7 +2759,7 @@ func (r *EntityRepository) Duplicate(ctx context.Context, gid, id uuid.UUID, opt
 				Save(fieldsCtx)
 			if err != nil {
 				recordSpanError(fieldsSpan, err)
-				log.Warn().Err(err).Str("field_name", field.Name).Msg("failed to copy custom field during duplication")
+				log.Warn().Str("event", oplog.EventRepo).Str("error_type", oplog.ErrorType(err)).Msg("failed to copy custom field during duplication")
 				continue
 			}
 			copied++
@@ -2787,7 +2779,7 @@ func (r *EntityRepository) Duplicate(ctx context.Context, gid, id uuid.UUID, opt
 				Only(attCtx)
 			if err != nil {
 				recordSpanError(attSpan, err)
-				log.Warn().Err(err).Str("attachment_id", att.ID.String()).Msg("failed to find attachment during duplication")
+				log.Warn().Str("event", oplog.EventRepo).Str("error_type", oplog.ErrorType(err)).Str("attachment_id", att.ID.String()).Msg("failed to find attachment during duplication")
 				continue
 			}
 
@@ -2802,7 +2794,7 @@ func (r *EntityRepository) Duplicate(ctx context.Context, gid, id uuid.UUID, opt
 				Save(attCtx)
 			if err != nil {
 				recordSpanError(attSpan, err)
-				log.Warn().Err(err).Str("original_attachment_id", att.ID.String()).Msg("failed to copy attachment during duplication")
+				log.Warn().Str("event", oplog.EventRepo).Str("error_type", oplog.ErrorType(err)).Str("original_attachment_id", att.ID.String()).Msg("failed to copy attachment during duplication")
 				continue
 			}
 			copied++
@@ -2833,7 +2825,7 @@ func (r *EntityRepository) Duplicate(ctx context.Context, gid, id uuid.UUID, opt
 					Save(maintCtx)
 				if err != nil {
 					recordSpanError(maintSpan, err)
-					log.Warn().Err(err).Str("maintenance_entry_id", entry.ID.String()).Msg("failed to copy maintenance entry during duplication")
+					log.Warn().Str("event", oplog.EventRepo).Str("error_type", oplog.ErrorType(err)).Str("maintenance_entry_id", entry.ID.String()).Msg("failed to copy maintenance entry during duplication")
 					continue
 				}
 				copied++
@@ -2981,7 +2973,6 @@ func (r *EntityRepository) CreateContainer(ctx context.Context, gid uuid.UUID, d
 	ctx, span := entityTracer().Start(ctx, "repo.EntityRepository.CreateContainer",
 		trace.WithAttributes(
 			attribute.String("group.id", gid.String()),
-			attribute.String("entity.name", data.Name),
 			attribute.Bool("entity.parent_id.set", data.ParentID != uuid.Nil),
 			attribute.Bool("entity.entity_type_id.set", data.EntityTypeID != uuid.Nil),
 		))
@@ -3057,7 +3048,6 @@ func (r *EntityRepository) UpdateContainer(ctx context.Context, gid, id uuid.UUI
 		trace.WithAttributes(
 			attribute.String("group.id", gid.String()),
 			attribute.String("entity.id", id.String()),
-			attribute.String("entity.name", data.Name),
 			attribute.Bool("entity.parent_id.set", data.ParentID != uuid.Nil),
 		))
 	defer span.End()

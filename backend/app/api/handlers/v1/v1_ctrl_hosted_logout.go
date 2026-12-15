@@ -7,6 +7,7 @@ import (
 	"github.com/hay-kot/httpkit/errchain"
 	"github.com/hay-kot/httpkit/server"
 	"github.com/rs/zerolog/log"
+	"github.com/sysadminsmedia/homebox/backend/internal/sys/oplog"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/validate"
 )
 
@@ -42,7 +43,7 @@ func (ctrl *V1Controller) HandleOIDCBackchannelLogout() errchain.HandlerFunc {
 
 		claims, err := ctrl.oidcProvider.ValidateLogoutToken(spanCtx, raw)
 		if err != nil {
-			log.Warn().Err(err).Msg("rejected OIDC back-channel logout token")
+			log.Warn().Str("event", oplog.EventHostedOIDC).Str("error_type", oplog.ErrorType(err)).Msg("rejected OIDC back-channel logout token")
 			return validate.NewRequestError(errors.New("invalid logout token"), http.StatusBadRequest)
 		}
 
@@ -71,7 +72,7 @@ func (ctrl *V1Controller) HandleOIDCBackchannelLogout() errchain.HandlerFunc {
 			return server.JSON(w, http.StatusOK, map[string]bool{"ok": true})
 		}
 
-		log.Info().
+		log.Info().Str("event", oplog.EventHostedOIDC).
 			Bool("sid_scoped", claims.SessionID != "").
 			Int("sessions_revoked", affected).
 			Msg("applied OIDC back-channel logout")

@@ -64,6 +64,23 @@ func TestOIDCCallbackDoesNotLogControlValues(t *testing.T) {
 		assert.Equal(t, "access_denied", records[0]["provider_code"])
 	})
 
+	t.Run("malicious provider code", func(t *testing.T) {
+		buf := captureProviderLog(t)
+		provider := &OIDCProvider{options: &config.Options{}}
+		request := httptest.NewRequest(http.MethodGet,
+			"/api/v1/users/login/oidc/callback?error="+secret+"%2Fuser@example.test", nil)
+
+		_, err := provider.handleCallback(httptest.NewRecorder(), request)
+
+		require.Error(t, err)
+		assert.NotContains(t, buf.String(), secret)
+		assert.NotContains(t, buf.String(), "example.test")
+		records := providerLogRecords(t, buf)
+		require.Len(t, records, 1)
+		assert.Equal(t, "provider_error", records[0]["code"])
+		assert.Equal(t, "unknown", records[0]["provider_code"])
+	})
+
 	t.Run("state mismatch", func(t *testing.T) {
 		buf := captureProviderLog(t)
 		provider := &OIDCProvider{options: &config.Options{}}

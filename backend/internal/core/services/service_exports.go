@@ -32,6 +32,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/tag"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/config"
+	"github.com/sysadminsmedia/homebox/backend/internal/sys/oplog"
 	"github.com/sysadminsmedia/homebox/backend/pkgs/utils"
 )
 
@@ -451,12 +452,12 @@ func (s *ExportService) writesAllowed() bool {
 func (s *ExportService) RunWorker(ctx context.Context) error {
 	if s.writesAllowed() {
 		if n, err := s.recoverInterrupted(ctx); err != nil {
-			log.Err(err).Msg("export worker: failed to recover interrupted exports")
+			log.Error().Str("event", oplog.EventBackgroundExport).Str("error_type", oplog.ErrorType(err)).Msg("export worker: failed to recover interrupted exports")
 		} else if n > 0 {
-			log.Warn().Int("count", n).Msg("export worker: marked interrupted exports as failed")
+			log.Warn().Str("event", oplog.EventBackgroundExport).Int("count", n).Msg("export worker: marked interrupted exports as failed")
 		}
 	} else {
-		log.Warn().Msg("export worker: instance restore is not reconciled; queue stays paused")
+		log.Warn().Str("event", oplog.EventBackgroundExport).Msg("export worker: instance restore is not reconciled; queue stays paused")
 	}
 
 	workers := s.queue.Running
@@ -494,14 +495,14 @@ func (s *ExportService) recoveryLoop(ctx context.Context) {
 				continue
 			}
 			if n, err := s.recoverInterrupted(ctx); err != nil {
-				log.Err(err).Msg("export worker: failed to recover interrupted exports")
+				log.Error().Str("event", oplog.EventBackgroundExport).Str("error_type", oplog.ErrorType(err)).Msg("export worker: failed to recover interrupted exports")
 			} else if n > 0 {
-				log.Warn().Int("count", n).Msg("export worker: marked interrupted exports as failed")
+				log.Warn().Str("event", oplog.EventBackgroundExport).Int("count", n).Msg("export worker: marked interrupted exports as failed")
 			}
 			if n, err := s.recoverStalePending(ctx); err != nil {
-				log.Err(err).Msg("export worker: failed to recover stale queued exports")
+				log.Error().Str("event", oplog.EventBackgroundExport).Str("error_type", oplog.ErrorType(err)).Msg("export worker: failed to recover stale queued exports")
 			} else if n > 0 {
-				log.Warn().Int("count", n).Msg("export worker: marked stale queued exports as failed")
+				log.Warn().Str("event", oplog.EventBackgroundExport).Int("count", n).Msg("export worker: marked stale queued exports as failed")
 			}
 		}
 	}
@@ -577,7 +578,7 @@ func (s *ExportService) processPending(ctx context.Context) {
 		}
 		job, ok, err := s.repos.Exports.NextPending(ctx)
 		if err != nil {
-			log.Err(err).Msg("export worker: failed to load next pending export")
+			log.Error().Str("event", oplog.EventBackgroundExport).Str("error_type", oplog.ErrorType(err)).Msg("export worker: failed to load next pending export")
 			return
 		}
 		if !ok {
@@ -585,7 +586,7 @@ func (s *ExportService) processPending(ctx context.Context) {
 		}
 		claimed, err := s.repos.Exports.ClaimAnyPending(ctx, job.ID)
 		if err != nil {
-			log.Err(err).Stringer("export_id", job.ID).Msg("export worker: failed to claim export")
+			log.Error().Str("event", oplog.EventBackgroundExport).Str("error_type", oplog.ErrorType(err)).Stringer("export_id", job.ID).Msg("export worker: failed to claim export")
 			return
 		}
 		if !claimed {
@@ -614,7 +615,7 @@ func (s *ExportService) runClaimedExport(ctx context.Context, gid, exportID uuid
 
 	defer func() {
 		if r := recover(); r != nil {
-			log.Error().Interface("panic", r).Stringer("export_id", exportID).Msg("export worker: panic")
+			log.Error().Str("event", oplog.EventBackgroundExport).Str("panic_type", oplog.TypeName(r)).Stringer("export_id", exportID).Msg("export worker: panic")
 			_, _ = s.repos.Exports.FailRunning(statusCtx, gid, exportID,
 				fmt.Sprintf("export worker panic: %v", r))
 			s.publishMutation(gid)
@@ -629,14 +630,14 @@ func (s *ExportService) runClaimedExport(ctx context.Context, gid, exportID uuid
 		// A shutdown is not a job failure. Leave the row running so the
 		// recovery sweep reports it as interrupted after the process stops.
 		if ctx.Err() != nil {
-			log.Warn().Stringer("export_id", exportID).Msg("export job: interrupted by shutdown")
+			log.Warn().Str("event", oplog.EventBackgroundExport).Stringer("export_id", exportID).Msg("export job: interrupted by shutdown")
 			return
 		}
 		message := err.Error()
 		if errors.Is(buildCtx.Err(), context.DeadlineExceeded) {
 			message = "export timed out; retry"
 		}
-		log.Err(err).Stringer("export_id", exportID).Msg("export job: failed")
+		log.Error().Str("event", oplog.EventBackgroundExport).Str("error_type", oplog.ErrorType(err)).Stringer("export_id", exportID).Msg("export job: failed")
 		_, _ = s.repos.Exports.FailRunning(statusCtx, gid, exportID, message)
 		s.publishMutation(gid)
 		return
@@ -660,11 +661,11 @@ func (s *ExportService) runClaimedExport(ctx context.Context, gid, exportID uuid
 
 	completed, err := s.repos.Exports.CompleteRunning(statusCtx, gid, exportID, artifactPath, sizeBytes)
 	if err != nil {
-		log.Err(err).Msg("export job: failed to mark completed")
+		log.Error().Str("event", oplog.EventBackgroundExport).Str("error_type", oplog.ErrorType(err)).Msg("export job: failed to mark completed")
 	} else if !completed {
 		// A stale-recovery sweep won the race and already failed the row.
 		// Remove the orphaned artifact rather than leaving it unreferenced.
-		log.Warn().Stringer("export_id", exportID).Msg("export job: recovered as stale before completion; deleting artifact")
+		log.Warn().Str("event", oplog.EventBackgroundExport).Stringer("export_id", exportID).Msg("export job: recovered as stale before completion; deleting artifact")
 		s.deleteArtifact(statusCtx, artifactPath)
 	}
 	s.publishMutation(gid)
@@ -704,13 +705,13 @@ func (s *ExportService) exportAccessError(ctx context.Context, gid, sessionID uu
 func (s *ExportService) deleteArtifact(ctx context.Context, artifactPath string) {
 	bucket, err := blob.OpenBucket(ctx, s.repos.Attachments.GetConnString())
 	if err != nil {
-		log.Warn().Err(err).Str("artifact_path", artifactPath).Msg("export cleanup: failed to open bucket")
+		log.Warn().Str("event", oplog.EventBackgroundExport).Str("error_type", oplog.ErrorType(err)).Msg("export cleanup: failed to open bucket")
 		return
 	}
 	defer func() { _ = bucket.Close() }()
 	if err := bucket.Delete(ctx, s.repos.Attachments.GetFullPath(artifactPath)); err != nil &&
 		gcerrors.Code(err) != gcerrors.NotFound {
-		log.Warn().Err(err).Str("artifact_path", artifactPath).Msg("export cleanup: failed to delete orphaned artifact")
+		log.Warn().Str("event", oplog.EventBackgroundExport).Str("error_type", oplog.ErrorType(err)).Msg("export cleanup: failed to delete orphaned artifact")
 	}
 }
 
@@ -727,7 +728,7 @@ func (s *ExportService) startHeartbeat(ctx context.Context, gid, exportID uuid.U
 				return
 			case <-ticker.C:
 				if err := s.repos.Exports.TouchRunning(heartbeatCtx, gid, exportID); err != nil && !ent.IsNotFound(err) {
-					log.Warn().Err(err).Stringer("export_id", exportID).Msg("export worker: heartbeat failed")
+					log.Warn().Str("event", oplog.EventBackgroundExport).Str("error_type", oplog.ErrorType(err)).Stringer("export_id", exportID).Msg("export worker: heartbeat failed")
 				}
 			}
 		}
@@ -905,7 +906,7 @@ func (s *ExportService) copyAttachmentBlobs(ctx context.Context, zw *zip.Writer,
 			// Don't fail the whole export for one missing blob; just skip it.
 			// On import the attachment row will exist but the blob won't —
 			// same end state as a thumbnail-generation failure today.
-			log.Warn().Err(err).Str("path", ref.path).Msg("export: attachment blob missing, skipping")
+			log.Warn().Str("event", oplog.EventBackgroundExport).Str("error_type", oplog.ErrorType(err)).Msg("export: attachment blob missing, skipping")
 			continue
 		}
 		w, err := zw.Create(attachmentsDir + ref.id)
@@ -1079,15 +1080,15 @@ func (s *ExportService) RunImport(ctx context.Context, gid, userID, importID uui
 
 	row, err := s.repos.Exports.Get(ctx, gid, importID)
 	if err != nil {
-		log.Err(err).Stringer("import_id", importID).Stringer("gid", gid).Msg("import job: row not found or wrong group")
+		log.Error().Str("event", oplog.EventBackgroundExport).Str("error_type", oplog.ErrorType(err)).Stringer("import_id", importID).Stringer("gid", gid).Msg("import job: row not found or wrong group")
 		return
 	}
 	if row.Kind != "import" {
-		log.Error().Stringer("import_id", importID).Str("kind", row.Kind).Msg("import job: row is not an import, refusing")
+		log.Error().Str("event", oplog.EventBackgroundExport).Stringer("import_id", importID).Str("kind", row.Kind).Msg("import job: row is not an import, refusing")
 		return
 	}
 	if row.Status != "pending" {
-		log.Warn().Stringer("import_id", importID).Str("status", row.Status).Msg("import job: not pending, skipping")
+		log.Warn().Str("event", oplog.EventBackgroundExport).Stringer("import_id", importID).Str("status", row.Status).Msg("import job: not pending, skipping")
 		return
 	}
 	uploadKey := row.ArtifactPath
@@ -1096,33 +1097,33 @@ func (s *ExportService) RunImport(ctx context.Context, gid, userID, importID uui
 	// group prefix. Defence in depth — the handler already enforced this.
 	prefix := gid.String() + "/imports/"
 	if !strings.HasPrefix(uploadKey, prefix) {
-		log.Error().Str("upload_key", uploadKey).Stringer("gid", gid).Msg("import job: upload key outside group prefix, refusing")
+		log.Error().Str("event", oplog.EventBackgroundExport).Stringer("gid", gid).Str("code", "upload_key_outside_prefix").Msg("import job: upload key outside group prefix, refusing")
 		_ = s.repos.Exports.SetFailed(ctx, gid, importID, "upload outside group prefix")
 		s.publishImportFinished(gid)
 		return
 	}
 
 	if err := s.repos.Exports.SetRunning(ctx, gid, importID); err != nil {
-		log.Err(err).Stringer("import_id", importID).Msg("import job: failed to mark running")
+		log.Error().Str("event", oplog.EventBackgroundExport).Str("error_type", oplog.ErrorType(err)).Stringer("import_id", importID).Msg("import job: failed to mark running")
 		return
 	}
 	s.publishImportFinished(gid)
 
 	if err := s.runImport(ctx, gid, userID, importID, uploadKey); err != nil {
-		log.Err(err).Stringer("gid", gid).Msg("import job: failed")
+		log.Error().Str("event", oplog.EventBackgroundExport).Str("error_type", oplog.ErrorType(err)).Stringer("gid", gid).Msg("import job: failed")
 		_ = s.repos.Exports.SetFailed(ctx, gid, importID, err.Error())
 	} else {
 		// On success the upload zip has been fully restored; keep the row
 		// size_bytes (set when the upload was staged) and just flip status.
 		if err := s.repos.Exports.SetCompleted(ctx, gid, importID, uploadKey, row.SizeBytes); err != nil {
-			log.Err(err).Stringer("import_id", importID).Msg("import job: failed to mark completed")
+			log.Error().Str("event", oplog.EventBackgroundExport).Str("error_type", oplog.ErrorType(err)).Stringer("import_id", importID).Msg("import job: failed to mark completed")
 		}
 	}
 
 	// Cleanup the staging blob whether the import succeeded or not — keeping
 	// it around just lets a second delivery race against the populated DB.
 	if err := s.deleteUpload(ctx, uploadKey); err != nil {
-		log.Warn().Err(err).Str("upload_key", uploadKey).Msg("import job: failed to clean staging upload")
+		log.Warn().Str("event", oplog.EventBackgroundExport).Str("error_type", oplog.ErrorType(err)).Msg("import job: failed to clean staging upload")
 	}
 
 	s.publishImportFinished(gid)
@@ -1133,7 +1134,7 @@ func (s *ExportService) runImport(ctx context.Context, gid, userID, importID uui
 	// aborts the import itself — progress is observability, not correctness.
 	setProgress := func(pct int) {
 		if err := s.repos.Exports.SetProgress(ctx, gid, importID, pct); err != nil {
-			log.Warn().Err(err).Stringer("import_id", importID).Int("pct", pct).Msg("import job: failed to update progress")
+			log.Warn().Str("event", oplog.EventBackgroundExport).Str("error_type", oplog.ErrorType(err)).Stringer("import_id", importID).Int("pct", pct).Msg("import job: failed to update progress")
 		}
 		s.publishImportFinished(gid)
 	}
@@ -1248,7 +1249,7 @@ func (s *ExportService) runImport(ctx context.Context, gid, userID, importID uui
 		// pre-import (empty) state. Successfully uploaded blobs are left on
 		// disk; on retry the same content hashes will write to the same paths.
 		if werr := wipeGroup(ctx, s.db.Sql(), s.dialect, gid); werr != nil {
-			log.Err(werr).Stringer("gid", gid).Msg("import job: blob restore failed and rollback wipe also failed; group left in partially imported state")
+			log.Error().Str("event", oplog.EventBackgroundExport).Str("error_type", oplog.ErrorType(werr)).Stringer("gid", gid).Msg("import job: blob restore failed and rollback wipe also failed; group left in partially imported state")
 		}
 		return fmt.Errorf("restore attachments: %w", err)
 	}
@@ -1292,17 +1293,17 @@ func (s *ExportService) restoreAttachmentBlobs(ctx context.Context, zr *zip.Read
 		oldIDStr := strings.TrimPrefix(f.Name, attachmentsDir)
 		newIDStr, ok := idMap[oldIDStr]
 		if !ok {
-			log.Warn().Str("name", f.Name).Msg("import: no attachment row matches blob, skipping")
+			log.Warn().Str("event", oplog.EventBackgroundExport).Str("code", "attachment_missing_for_blob").Msg("import: no attachment row matches blob, skipping")
 			continue
 		}
 		id, err := uuid.Parse(newIDStr)
 		if err != nil {
-			log.Warn().Str("name", f.Name).Msg("import: remapped attachment id is not a uuid")
+			log.Warn().Str("event", oplog.EventBackgroundExport).Str("code", "invalid_attachment_id").Msg("import: remapped attachment id is not a uuid")
 			continue
 		}
 		att, err := s.db.Attachment.Get(ctx, id)
 		if err != nil {
-			log.Warn().Err(err).Stringer("attachment_id", id).Msg("import: attachment row missing for blob")
+			log.Warn().Str("event", oplog.EventBackgroundExport).Str("error_type", oplog.ErrorType(err)).Stringer("attachment_id", id).Msg("import: attachment row missing for blob")
 			continue
 		}
 		zf, err := f.Open()

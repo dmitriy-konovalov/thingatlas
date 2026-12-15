@@ -25,6 +25,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/hay-kot/httpkit/errchain"
+	"github.com/sysadminsmedia/homebox/backend/internal/sys/oplog"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
@@ -39,8 +40,7 @@ func recordMwSpanError(span trace.Span, err error) {
 	if err == nil {
 		return
 	}
-	span.RecordError(err)
-	span.SetStatus(codes.Error, err.Error())
+	span.SetStatus(codes.Error, "")
 }
 
 type tokenHasKey struct {
@@ -200,7 +200,6 @@ func (a *app) mwAuthToken(next errchain.Handler) errchain.Handler {
 		spanCtx, span := mwTracer().Start(r.Context(), "middleware.mwAuthToken",
 			trace.WithAttributes(
 				attribute.String("http.method", r.Method),
-				attribute.String("http.path", r.URL.Path),
 			))
 		defer span.End()
 
@@ -307,14 +306,13 @@ func (a *app) mwAuthToken(next errchain.Handler) errchain.Handler {
 			// Best-effort last_used_at update; failure must not break the
 			// request, but we want it surfaced in logs.
 			if touchErr := a.repos.APIKeys.TouchLastUsed(r.Context(), keyID, time.Now()); touchErr != nil {
-				log.Warn().Err(touchErr).Str("api_key.id", keyID.String()).Msg("failed to update api key last_used_at")
+				log.Warn().Str("event", oplog.EventUserAccount).Str("error_type", oplog.ErrorType(touchErr)).Str("api_key_id", keyID.String()).Msg("failed to update api key last_used_at")
 			}
 		}
 
 		span.SetAttributes(
 			attribute.String("auth.outcome", "authenticated"),
 			attribute.String("auth.method", map[bool]string{true: "api_key", false: "session"}[isAPIKey]),
-			attribute.String("user.id", usr.ID.String()),
 			attribute.String("user.default_group_id", usr.DefaultGroupID.String()),
 			attribute.Int("user.groups.count", len(usr.GroupIDs)),
 			attribute.Bool("user.is_superuser", usr.IsSuperuser),
@@ -332,7 +330,6 @@ func (a *app) mwAuthToken(next errchain.Handler) errchain.Handler {
 				recordMwSpanError(span, err)
 				span.SetAttributes(
 					attribute.String("auth.outcome", "hosted_session_denied"),
-					attribute.String("session.id", hostedSessionID.String()),
 				)
 				return validate.NewRequestError(errors.New("hosted session is no longer authorized"), http.StatusUnauthorized)
 			}
@@ -400,8 +397,6 @@ func (a *app) mwTenant(next errchain.Handler) errchain.Handler {
 		}
 
 		span.SetAttributes(
-			attribute.String("user.id", user.ID.String()),
-			attribute.String("tenant.id", tenantID.String()),
 			attribute.String("tenant.source", tenantSource),
 			attribute.Int("user.groups.count", len(user.GroupIDs)),
 			attribute.Bool("tenant.has_access", hasAccess),
@@ -481,8 +476,6 @@ func (a *app) mwGroupOwner(next errchain.Handler) errchain.Handler {
 		}
 
 		span.SetAttributes(
-			attribute.String("user.id", auth.UID.String()),
-			attribute.String("tenant.id", auth.GID.String()),
 			attribute.Bool("group.is_owner", isOwner),
 		)
 

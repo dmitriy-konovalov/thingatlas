@@ -116,8 +116,8 @@ func (svc *UserService) RegisterUser(ctx context.Context, data UserRegistration,
 	// Don't log the raw invitation token — it's a single-use credential that
 	// grants group membership and is replayable from log aggregators until it
 	// expires. The boolean is enough for diagnostics.
-	log.Debug().
-		Bool("hasGroupToken", data.GroupToken != "").
+	log.Debug().Str("event", oplog.EventUserAccount).
+		Bool("has_group_token", data.GroupToken != "").
 		Msg("Registering new user")
 
 	var (
@@ -132,27 +132,27 @@ func (svc *UserService) RegisterUser(ctx context.Context, data UserRegistration,
 	switch data.GroupToken {
 	case "":
 		groupCtx, groupSpan := entityServiceTracer().Start(ctx, "service.UserService.RegisterUser.createGroup")
-		log.Debug().Msg("creating new group")
+		log.Debug().Str("event", oplog.EventUserAccount).Msg("creating new group")
 		creatingGroup = true
 		group, err = svc.repos.Groups.GroupCreate(groupCtx, fmt.Sprintf("%s's Home", data.Name), uuid.Nil)
 		if err != nil {
 			recordServiceSpanError(groupSpan, err)
 			groupSpan.End()
 			recordServiceSpanError(span, err)
-			log.Err(err).Msg("Failed to create group")
+			log.Error().Str("event", oplog.EventUserAccount).Str("error_type", oplog.ErrorType(err)).Msg("Failed to create group")
 			return repo.UserOut{}, err
 		}
 		groupSpan.SetAttributes(attribute.String("group.id", group.ID.String()))
 		groupSpan.End()
 	default:
 		joinCtx, joinSpan := entityServiceTracer().Start(ctx, "service.UserService.RegisterUser.joinGroup")
-		log.Debug().Msg("joining existing group")
+		log.Debug().Str("event", oplog.EventUserAccount).Msg("joining existing group")
 		token, err = svc.repos.Groups.InvitationGet(joinCtx, hasher.HashToken(data.GroupToken))
 		if err != nil {
 			recordServiceSpanError(joinSpan, err)
 			joinSpan.End()
 			recordServiceSpanError(span, err)
-			log.Err(err).Msg("Failed to get invitation token")
+			log.Error().Str("event", oplog.EventUserAccount).Str("error_type", oplog.ErrorType(err)).Msg("Failed to get invitation token")
 			return repo.UserOut{}, err
 		}
 
@@ -189,7 +189,7 @@ func (svc *UserService) RegisterUser(ctx context.Context, data UserRegistration,
 	hashed, err := hasher.HashPasswordCtx(ctx, data.Password)
 	if err != nil {
 		recordServiceSpanError(span, err)
-		log.Err(err).Msg("Failed to hash password")
+		log.Error().Str("event", oplog.EventUserAccount).Str("error_type", oplog.ErrorType(err)).Msg("Failed to hash password")
 		return repo.UserOut{}, err
 	}
 	usrCreate := repo.UserCreate{
@@ -207,13 +207,13 @@ func (svc *UserService) RegisterUser(ctx context.Context, data UserRegistration,
 	// here without creating anything. The use is handed back if creation fails.
 	if token.ID != uuid.Nil {
 		decCtx, decSpan := entityServiceTracer().Start(ctx, "service.UserService.RegisterUser.decrementInvitation")
-		log.Debug().Msg("decrementing invitation token")
+		log.Debug().Str("event", oplog.EventUserAccount).Msg("decrementing invitation token")
 		err = svc.repos.Groups.InvitationDecrement(decCtx, token.ID)
 		if err != nil {
 			recordServiceSpanError(decSpan, err)
 			decSpan.End()
 			recordServiceSpanError(span, err)
-			log.Err(err).Msg("Failed to update invitation token")
+			log.Error().Str("event", oplog.EventUserAccount).Str("error_type", oplog.ErrorType(err)).Msg("Failed to update invitation token")
 			return repo.UserOut{}, err
 		}
 		decSpan.End()
@@ -224,18 +224,18 @@ func (svc *UserService) RegisterUser(ctx context.Context, data UserRegistration,
 		recordServiceSpanError(span, err)
 		if token.ID != uuid.Nil {
 			if refundErr := svc.repos.Groups.InvitationRefund(context.WithoutCancel(ctx), token.ID); refundErr != nil {
-				log.Err(refundErr).Msg("Failed to refund invitation token use")
+				log.Error().Str("event", oplog.EventUserAccount).Str("error_type", oplog.ErrorType(refundErr)).Msg("Failed to refund invitation token use")
 			}
 		}
 		return repo.UserOut{}, err
 	}
-	span.SetAttributes(attribute.String("user.id", usr.ID.String()))
-	log.Debug().Msg("user created")
+	span.SetAttributes()
+	log.Debug().Str("event", oplog.EventUserAccount).Msg("user created")
 
 	// Create the default tags and locations for the group.
 	if creatingGroup {
 		bootstrapCtx, bootstrapSpan := entityServiceTracer().Start(ctx, "service.UserService.RegisterUser.bootstrap")
-		log.Debug().Msg("creating default tags")
+		log.Debug().Str("event", oplog.EventUserAccount).Msg("creating default tags")
 		tagsCreated := 0
 		for _, tag := range defaultTags() {
 			_, err := svc.repos.Tags.Create(bootstrapCtx, usr.DefaultGroupID, tag)
@@ -248,7 +248,7 @@ func (svc *UserService) RegisterUser(ctx context.Context, data UserRegistration,
 			tagsCreated++
 		}
 
-		log.Debug().Msg("creating default locations")
+		log.Debug().Str("event", oplog.EventUserAccount).Msg("creating default locations")
 		locsCreated := 0
 		for _, loc := range defaultLocations() {
 			_, err := svc.repos.Entities.CreateContainer(bootstrapCtx, usr.DefaultGroupID, loc)
@@ -298,14 +298,13 @@ func (svc *UserService) GetSelf(ctx context.Context, requestToken string) (repo.
 	}
 	span.SetAttributes(
 		attribute.Bool("user.found", true),
-		attribute.String("user.id", out.ID.String()),
 	)
 	return out, nil
 }
 
 func (svc *UserService) UpdateSelf(ctx context.Context, id uuid.UUID, data repo.UserUpdate) (repo.UserOut, error) {
 	ctx, span := entityServiceTracer().Start(ctx, "service.UserService.UpdateSelf",
-		trace.WithAttributes(attribute.String("user.id", id.String())))
+		trace.WithAttributes())
 	defer span.End()
 
 	err := svc.repos.Users.Update(ctx, id, data)
@@ -331,9 +330,7 @@ func (svc *UserService) createSessionToken(ctx context.Context, userID uuid.UUID
 func (svc *UserService) createSessionTokenWithSession(ctx context.Context, userID uuid.UUID, extendedSession bool, hostedSessionID uuid.UUID) (UserAuthTokenDetail, error) {
 	ctx, span := entityServiceTracer().Start(ctx, "service.UserService.createSessionToken",
 		trace.WithAttributes(
-			attribute.String("user.id", userID.String()),
 			attribute.Bool("session.extended", extendedSession),
-			attribute.String("session.id", hostedSessionID.String()),
 		))
 	defer span.End()
 
@@ -422,7 +419,6 @@ func (svc *UserService) Login(ctx context.Context, username, password string, ex
 	}
 	span.SetAttributes(
 		attribute.Bool("user.found", true),
-		attribute.String("user.id", usr.ID.String()),
 		attribute.Bool("user.has_password_hash", usr.PasswordHash != ""),
 		attribute.Bool("user.has_oidc", usr.OidcIssuer != nil && usr.OidcSubject != nil),
 	)
@@ -452,13 +448,13 @@ func (svc *UserService) Login(ctx context.Context, username, password string, ex
 
 	if rehash {
 		rehashCtx, rehashSpan := entityServiceTracer().Start(ctx, "service.UserService.Login.rehash",
-			trace.WithAttributes(attribute.String("user.id", usr.ID.String())))
+			trace.WithAttributes())
 		hash, err := hasher.HashPasswordCtx(rehashCtx, password)
 		if err != nil {
 			recordServiceSpanError(rehashSpan, err)
 			rehashSpan.End()
 			recordServiceSpanError(span, err)
-			log.Err(err).Msg("Failed to hash password")
+			log.Error().Str("event", oplog.EventUserAccount).Str("error_type", oplog.ErrorType(err)).Msg("Failed to hash password")
 			return UserAuthTokenDetail{}, err
 		}
 		err = svc.repos.Users.ChangePassword(rehashCtx, usr.ID, hash)
@@ -485,7 +481,6 @@ func (svc *UserService) Login(ctx context.Context, username, password string, ex
 func (svc *UserService) LoginOIDC(ctx context.Context, issuer, subject, email, name string) (UserAuthTokenDetail, error) {
 	ctx, span := entityServiceTracer().Start(ctx, "service.UserService.LoginOIDC",
 		trace.WithAttributes(
-			attribute.String("oidc.issuer", issuer),
 			attribute.Int("oidc.subject.length", len(subject)),
 			attribute.Int("oidc.email.length", len(email)),
 			attribute.Int("oidc.name.length", len(name)),
@@ -509,7 +504,7 @@ func (svc *UserService) LoginOIDC(ctx context.Context, issuer, subject, email, n
 	if err != nil {
 		if !ent.IsNotFound(err) {
 			recordServiceSpanError(span, err)
-			oplog.Warn(ctx, oplog.EventHostedOIDC).Err(err).Str("code", "identity_lookup_failed").
+			oplog.Warn(ctx, oplog.EventHostedOIDC).Str("error_type", oplog.ErrorType(err)).Str("code", "identity_lookup_failed").
 				Msg("failed to look up user by OIDC identity")
 			return UserAuthTokenDetail{}, err
 		}
@@ -524,12 +519,11 @@ func (svc *UserService) LoginOIDC(ctx context.Context, issuer, subject, email, n
 					usr = legacyUsr
 					migrationSpan.SetAttributes(
 						attribute.String("oidc.migration.outcome", "migrated"),
-						attribute.String("user.id", legacyUsr.ID.String()),
 					)
 				} else {
 					migrationSpan.SetAttributes(attribute.String("oidc.migration.outcome", "set_identity_failed"))
 					recordServiceSpanError(migrationSpan, uerr)
-					oplog.Warn(ctx, oplog.EventHostedOIDC).Err(uerr).Str("code", "legacy_email_migration_failed").
+					oplog.Warn(ctx, oplog.EventHostedOIDC).Str("error_type", oplog.ErrorType(uerr)).Str("code", "legacy_email_migration_failed").
 						Msg("failed to set OIDC identity on legacy user")
 				}
 			} else {
@@ -554,13 +548,13 @@ func (svc *UserService) LoginOIDC(ctx context.Context, issuer, subject, email, n
 					span.SetAttributes(attribute.String("oidc.outcome", "concurrent_create_resolved"))
 				} else {
 					recordServiceSpanError(span, gerr)
-					oplog.Warn(ctx, oplog.EventHostedOIDC).Err(gerr).Str("code", "constraint_lookup_failed").
+					oplog.Warn(ctx, oplog.EventHostedOIDC).Str("error_type", oplog.ErrorType(gerr)).Str("code", "constraint_lookup_failed").
 						Msg("failed to fetch user after constraint error")
 					return UserAuthTokenDetail{}, gerr
 				}
 			} else {
 				recordServiceSpanError(span, err)
-				oplog.Warn(ctx, oplog.EventHostedOIDC).Err(err).Str("code", "create_user_failed").
+				oplog.Warn(ctx, oplog.EventHostedOIDC).Str("error_type", oplog.ErrorType(err)).Str("code", "create_user_failed").
 					Msg("failed to create OIDC user")
 				return UserAuthTokenDetail{}, err
 			}
@@ -569,7 +563,7 @@ func (svc *UserService) LoginOIDC(ctx context.Context, issuer, subject, email, n
 		span.SetAttributes(attribute.String("oidc.outcome", "existing_user"))
 	}
 
-	span.SetAttributes(attribute.String("user.id", usr.ID.String()))
+	span.SetAttributes()
 	out, err := svc.createSessionToken(ctx, usr.ID, true)
 	if err != nil {
 		recordServiceSpanError(span, err)
@@ -585,7 +579,6 @@ func (svc *UserService) LoginOIDC(ctx context.Context, issuer, subject, email, n
 func (svc *UserService) LoginHostedIdentity(ctx context.Context, issuer, subject, email, name string) (UserAuthTokenDetail, error) {
 	ctx, span := entityServiceTracer().Start(ctx, "service.UserService.LoginHostedIdentity",
 		trace.WithAttributes(
-			attribute.String("oidc.issuer", issuer),
 			attribute.Int("oidc.subject.length", len(subject)),
 			attribute.Int("oidc.email.length", len(email)),
 		))
@@ -656,7 +649,7 @@ func (svc *UserService) LoginHostedIdentity(ctx context.Context, issuer, subject
 		span.SetAttributes(attribute.String("hosted.email_update", "updated"))
 	}
 
-	span.SetAttributes(attribute.String("user.id", usr.ID.String()))
+	span.SetAttributes()
 	out, err := svc.createSessionToken(ctx, usr.ID, true)
 	if err != nil {
 		recordServiceSpanError(span, err)
@@ -675,7 +668,6 @@ func (svc *UserService) LoginHostedIdentityWithSession(
 ) (UserAuthTokenDetail, error) {
 	ctx, span := entityServiceTracer().Start(ctx, "service.UserService.LoginHostedIdentityWithSession",
 		trace.WithAttributes(
-			attribute.String("oidc.issuer", issuer),
 			attribute.Int("oidc.subject.length", len(subject)),
 			attribute.Bool("oidc.has_sid", sid != ""),
 		))
@@ -759,13 +751,13 @@ func (svc *UserService) LoginHostedIdentityWithSession(
 		recordServiceSpanError(span, err)
 		return UserAuthTokenDetail{}, err
 	}
-	span.SetAttributes(attribute.String("hosted.session_id", sessionID.String()))
+	span.SetAttributes()
 
 	out, err := svc.createSessionTokenWithSession(ctx, usr.ID, true, sessionID)
 	if err != nil {
 		// A token-issuance failure must not leave a live session behind.
 		if revokeErr := svc.hostedSessions.Revoke(context.WithoutCancel(ctx), sessionID, "token_issue_failed"); revokeErr != nil {
-			log.Err(revokeErr).Str("session.id", sessionID.String()).Msg("failed to revoke hosted session after token issuance failure")
+			log.Error().Str("event", oplog.EventUserAccount).Str("error_type", oplog.ErrorType(revokeErr)).Msg("failed to revoke hosted session after token issuance failure")
 		}
 		recordServiceSpanError(span, err)
 		return UserAuthTokenDetail{}, err
@@ -777,7 +769,6 @@ func (svc *UserService) LoginHostedIdentityWithSession(
 func (svc *UserService) registerOIDCUser(ctx context.Context, issuer, subject, email, name string) (repo.UserOut, error) {
 	ctx, span := entityServiceTracer().Start(ctx, "service.UserService.registerOIDCUser",
 		trace.WithAttributes(
-			attribute.String("oidc.issuer", issuer),
 			attribute.Int("oidc.subject.length", len(subject)),
 		))
 	defer span.End()
@@ -785,7 +776,7 @@ func (svc *UserService) registerOIDCUser(ctx context.Context, issuer, subject, e
 	group, err := svc.repos.Groups.GroupCreate(ctx, "Home", uuid.Nil)
 	if err != nil {
 		recordServiceSpanError(span, err)
-		log.Err(err).Msg("Failed to create group for OIDC user")
+		log.Error().Str("event", oplog.EventUserAccount).Str("error_type", oplog.ErrorType(err)).Msg("Failed to create group for OIDC user")
 		return repo.UserOut{}, err
 	}
 	span.SetAttributes(attribute.String("group.id", group.ID.String()))
@@ -804,7 +795,7 @@ func (svc *UserService) registerOIDCUser(ctx context.Context, issuer, subject, e
 		recordServiceSpanError(span, err)
 		return repo.UserOut{}, err
 	}
-	span.SetAttributes(attribute.String("user.id", entUser.ID.String()))
+	span.SetAttributes()
 
 	bootstrapCtx, bootstrapSpan := entityServiceTracer().Start(ctx, "service.UserService.registerOIDCUser.bootstrap")
 	oplog.Debug(ctx, oplog.EventHostedOIDC).Str("code", "creating_default_tags").
@@ -814,7 +805,7 @@ func (svc *UserService) registerOIDCUser(ctx context.Context, issuer, subject, e
 		_, err := svc.repos.Tags.Create(bootstrapCtx, group.ID, tag)
 		if err != nil {
 			recordServiceSpanError(bootstrapSpan, err)
-			log.Err(err).Msg("Failed to create default tag")
+			log.Error().Str("event", oplog.EventUserAccount).Str("error_type", oplog.ErrorType(err)).Msg("Failed to create default tag")
 			continue
 		}
 		tagsCreated++
@@ -827,7 +818,7 @@ func (svc *UserService) registerOIDCUser(ctx context.Context, issuer, subject, e
 		_, err := svc.repos.Entities.CreateContainer(bootstrapCtx, group.ID, loc)
 		if err != nil {
 			recordServiceSpanError(bootstrapSpan, err)
-			log.Err(err).Msg("Failed to create default location")
+			log.Error().Str("event", oplog.EventUserAccount).Str("error_type", oplog.ErrorType(err)).Msg("Failed to create default location")
 			continue
 		}
 		locsCreated++
@@ -839,7 +830,7 @@ func (svc *UserService) registerOIDCUser(ctx context.Context, issuer, subject, e
 		recordServiceSpanError(bootstrapSpan, err)
 		bootstrapSpan.End()
 		recordServiceSpanError(span, err)
-		log.Err(err).Msg("Failed to ensure default entity types")
+		log.Error().Str("event", oplog.EventUserAccount).Str("error_type", oplog.ErrorType(err)).Msg("Failed to ensure default entity types")
 		return repo.UserOut{}, err
 	}
 
@@ -873,7 +864,7 @@ func (svc *UserService) Logout(ctx context.Context, token string) error {
 // Returns the number of session tokens revoked.
 func (svc *UserService) LogoutAll(ctx context.Context, userID uuid.UUID) (int, error) {
 	ctx, span := entityServiceTracer().Start(ctx, "service.UserService.LogoutAll",
-		trace.WithAttributes(attribute.String("user.id", userID.String())))
+		trace.WithAttributes())
 	defer span.End()
 
 	revoked, err := svc.repos.AuthTokens.DeleteAllByUser(ctx, userID)
@@ -905,7 +896,6 @@ func (svc *UserService) RenewToken(ctx context.Context, token string) (UserAuthT
 	}
 	span.SetAttributes(
 		attribute.Bool("user.found", true),
-		attribute.String("user.id", dbToken.ID.String()),
 	)
 
 	// A hosted refresh must recheck the lease on this path as well: the
@@ -935,7 +925,7 @@ func (svc *UserService) RenewToken(ctx context.Context, token string) (UserAuthT
 	// already valid, and the old hash will expire on its own.
 	if delErr := svc.repos.AuthTokens.DeleteToken(ctx, hash); delErr != nil {
 		recordServiceSpanError(span, delErr)
-		log.Warn().Err(delErr).Msg("RenewToken: failed to delete prior session token")
+		log.Warn().Str("event", oplog.EventUserAccount).Str("error_type", oplog.ErrorType(delErr)).Msg("RenewToken: failed to delete prior session token")
 	}
 	return out, nil
 }
@@ -945,7 +935,7 @@ func (svc *UserService) RenewToken(ctx context.Context, token string) (UserAuthT
 // be used when the identify of the user has been confirmed.
 func (svc *UserService) DeleteSelf(ctx context.Context, id uuid.UUID) error {
 	ctx, span := entityServiceTracer().Start(ctx, "service.UserService.DeleteSelf",
-		trace.WithAttributes(attribute.String("user.id", id.String())))
+		trace.WithAttributes())
 	defer span.End()
 
 	err := svc.repos.Users.Delete(ctx, id)
@@ -956,7 +946,6 @@ func (svc *UserService) DeleteSelf(ctx context.Context, id uuid.UUID) error {
 func (svc *UserService) ChangePassword(ctx Context, current string, new string) (ok bool) {
 	spanCtx, span := entityServiceTracer().Start(ctx.Context, "service.UserService.ChangePassword",
 		trace.WithAttributes(
-			attribute.String("user.id", ctx.UID.String()),
 			attribute.Int("password.current.length", len(current)),
 			attribute.Int("password.new.length", len(new)),
 		))
@@ -974,7 +963,7 @@ func (svc *UserService) ChangePassword(ctx Context, current string, new string) 
 	span.SetAttributes(attribute.Bool("password.current.match", match))
 	if !match {
 		span.SetAttributes(attribute.String("change_password.outcome", "current_password_incorrect"))
-		log.Err(errors.New("current password is incorrect")).Msg("Failed to change password")
+		log.Error().Str("event", oplog.EventUserAccount).Str("code", "current_password_incorrect").Msg("failed to change password")
 		return false
 	}
 
@@ -982,7 +971,7 @@ func (svc *UserService) ChangePassword(ctx Context, current string, new string) 
 	if err != nil {
 		recordServiceSpanError(span, err)
 		span.SetAttributes(attribute.String("change_password.outcome", "hash_failed"))
-		log.Err(err).Msg("Failed to hash password")
+		log.Error().Str("event", oplog.EventUserAccount).Str("error_type", oplog.ErrorType(err)).Msg("Failed to hash password")
 		return false
 	}
 
@@ -990,7 +979,7 @@ func (svc *UserService) ChangePassword(ctx Context, current string, new string) 
 	if err != nil {
 		recordServiceSpanError(span, err)
 		span.SetAttributes(attribute.String("change_password.outcome", "persist_failed"))
-		log.Err(err).Msg("Failed to change password")
+		log.Error().Str("event", oplog.EventUserAccount).Str("error_type", oplog.ErrorType(err)).Msg("Failed to change password")
 		return false
 	}
 
@@ -1013,7 +1002,7 @@ func (svc *UserService) ChangePassword(ctx Context, current string, new string) 
 		// password is updated; other sessions will expire on their own.
 		recordServiceSpanError(span, revokeErr)
 		span.SetAttributes(attribute.String("change_password.outcome", "revoke_failed"))
-		log.Warn().Err(revokeErr).Msg("password changed but failed to revoke other sessions")
+		log.Warn().Str("event", oplog.EventUserAccount).Str("error_type", oplog.ErrorType(revokeErr)).Msg("password changed but failed to revoke other sessions")
 	}
 	span.SetAttributes(attribute.Int("change_password.sessions_revoked", revoked))
 
@@ -1023,7 +1012,7 @@ func (svc *UserService) ChangePassword(ctx Context, current string, new string) 
 
 func (svc *UserService) GetSettings(ctx context.Context, uid uuid.UUID) (map[string]interface{}, error) {
 	ctx, span := entityServiceTracer().Start(ctx, "service.UserService.GetSettings",
-		trace.WithAttributes(attribute.String("user.id", uid.String())))
+		trace.WithAttributes())
 	defer span.End()
 
 	out, err := svc.repos.Users.GetSettings(ctx, uid)
@@ -1038,7 +1027,6 @@ func (svc *UserService) GetSettings(ctx context.Context, uid uuid.UUID) (map[str
 func (svc *UserService) SetSettings(ctx context.Context, uid uuid.UUID, settings map[string]interface{}) error {
 	ctx, span := entityServiceTracer().Start(ctx, "service.UserService.SetSettings",
 		trace.WithAttributes(
-			attribute.String("user.id", uid.String()),
 			attribute.Int("settings.keys.count", len(settings)),
 		))
 	defer span.End()
@@ -1066,7 +1054,7 @@ func (svc *UserService) EnsureUserPassword(ctx context.Context, email, password 
 		span.SetAttributes(attribute.String("ensure.outcome", "user_not_found"))
 		return err
 	}
-	span.SetAttributes(attribute.String("user.id", usr.ID.String()))
+	span.SetAttributes()
 
 	match := false
 	if usr.PasswordHash != "" {
@@ -1101,7 +1089,6 @@ func (svc *UserService) EnsureUserPassword(ctx context.Context, email, password 
 func (svc *UserService) CreateAPIKey(ctx context.Context, userID uuid.UUID, in repo.APIKeyCreate) (repo.APIKeyCreatedOut, error) {
 	ctx, span := entityServiceTracer().Start(ctx, "service.UserService.CreateAPIKey",
 		trace.WithAttributes(
-			attribute.String("user.id", userID.String()),
 			attribute.Int("api_key.name.length", len(in.Name)),
 			attribute.Bool("api_key.has_expiration", in.ExpiresAt != nil),
 		))
@@ -1133,7 +1120,7 @@ func (svc *UserService) CreateAPIKey(ctx context.Context, userID uuid.UUID, in r
 
 func (svc *UserService) ListAPIKeys(ctx context.Context, userID uuid.UUID) ([]repo.APIKeyOut, error) {
 	ctx, span := entityServiceTracer().Start(ctx, "service.UserService.ListAPIKeys",
-		trace.WithAttributes(attribute.String("user.id", userID.String())))
+		trace.WithAttributes())
 	defer span.End()
 
 	out, err := svc.repos.APIKeys.GetByUser(ctx, userID)
@@ -1148,7 +1135,6 @@ func (svc *UserService) ListAPIKeys(ctx context.Context, userID uuid.UUID) ([]re
 func (svc *UserService) DeleteAPIKey(ctx context.Context, userID, id uuid.UUID) error {
 	ctx, span := entityServiceTracer().Start(ctx, "service.UserService.DeleteAPIKey",
 		trace.WithAttributes(
-			attribute.String("user.id", userID.String()),
 			attribute.String("api_key.id", id.String()),
 		))
 	defer span.End()

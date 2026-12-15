@@ -18,6 +18,7 @@ import (
 	"github.com/rs/zerolog/log"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/config"
+	"github.com/sysadminsmedia/homebox/backend/internal/sys/oplog"
 	"github.com/sysadminsmedia/homebox/backend/internal/web/adapters"
 )
 
@@ -202,7 +203,7 @@ func lookupUPCItemDB(iEan string) ([]repo.BarcodeProduct, error) {
 
 	var result UPCITEMDBResponse
 	if err := decodeBarcodeResponse(resp.Body, &result); err != nil {
-		log.Error().Msg("Can not unmarshal JSON from upcitemdb.com")
+		log.Error().Str("event", oplog.EventProductSearch).Str("code", "response_decode_failed").Msg("can not unmarshal provider JSON")
 		return nil, err
 	}
 
@@ -257,7 +258,7 @@ func lookupBarcodespider(tokenAPI string, iEan string) ([]repo.BarcodeProduct, e
 
 	var result BARCODESPIDER_COMResponse
 	if err := decodeBarcodeResponse(resp.Body, &result); err != nil {
-		log.Error().Msg("Can not unmarshal JSON from barcodespider.com")
+		log.Error().Str("event", oplog.EventProductSearch).Str("code", "response_decode_failed").Msg("can not unmarshal provider JSON")
 		return nil, err
 	}
 
@@ -395,7 +396,7 @@ func lookupOpenFacts(contact string, source openFactsSource, iEan string) ([]rep
 
 	var result OpenFactsResponse
 	if err := decodeBarcodeResponse(resp.Body, &result); err != nil {
-		log.Error().Msg("Can not unmarshal " + source.Name + " JSON")
+		log.Error().Str("event", oplog.EventProductSearch).Str("code", "response_decode_failed").Msg("can not unmarshal provider JSON")
 		return nil, err
 	}
 
@@ -477,7 +478,7 @@ func (ctrl *V1Controller) HandleProductSearchFromBarcode(conf config.BarcodeAPIC
 			return err
 		}
 
-		log.Info().Msg("Processing barcode lookup request on: " + q.EAN)
+		log.Info().Str("event", oplog.EventProductSearch).Str("code", "lookup_requested").Msg("processing barcode lookup request")
 		// A provider timeout must not consume the server's write deadline and
 		// prevent already available results from reaching the client.
 		allowSlowResponse(w, r)
@@ -520,7 +521,7 @@ func (ctrl *V1Controller) HandleProductSearchFromBarcode(conf config.BarcodeAPIC
 				defer wg.Done()
 				ps, err := lookup.run()
 				if err != nil {
-					log.Error().Msg("Can not retrieve product from " + lookup.name + ": " + err.Error())
+					log.Error().Str("event", oplog.EventProductSearch).Str("code", "lookup_failed").Str("error_type", oplog.ErrorType(err)).Msg("can not retrieve product from provider")
 				}
 				results[i] = ps
 			}()
@@ -543,13 +544,13 @@ func (ctrl *V1Controller) HandleProductSearchFromBarcode(conf config.BarcodeAPIC
 			// Validate URL is HTTPS
 			u, err := url.Parse(p.ImageURL)
 			if err != nil || u.Scheme != schemeHTTPS {
-				log.Warn().Msg("Skipping non-HTTPS image URL: " + p.ImageURL)
+				log.Warn().Str("event", oplog.EventProductSearch).Str("code", "non_https_image_url").Msg("skipping non-HTTPS image URL")
 				continue
 			}
 
 			base64Img, err := fetchImageBase64(p.ImageURL)
 			if err != nil {
-				log.Warn().Msg("Cannot fetch image for URL: " + p.ImageURL + ": " + err.Error())
+				log.Warn().Str("event", oplog.EventProductSearch).Str("code", "image_fetch_failed").Str("error_type", oplog.ErrorType(err)).Msg("cannot fetch product image")
 				continue
 			}
 			p.ImageBase64 = base64Img

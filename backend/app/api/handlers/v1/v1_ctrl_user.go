@@ -12,6 +12,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/core/services"
 	"github.com/sysadminsmedia/homebox/backend/internal/core/services/reporting/eventbus"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
+	"github.com/sysadminsmedia/homebox/backend/internal/sys/oplog"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/validate"
 	"github.com/sysadminsmedia/homebox/backend/internal/web/mid"
 	"go.opentelemetry.io/otel/attribute"
@@ -42,7 +43,7 @@ func (ctrl *V1Controller) HandleUserRegistration() errchain.HandlerFunc {
 		if err := server.Decode(r, &regData); err != nil {
 			recordCtrlSpanError(span, err)
 			span.SetAttributes(attribute.String("registration.outcome", "decode_failed"))
-			log.Err(err).Msg("failed to decode user registration data")
+			log.Error().Str("event", oplog.EventUserAccount).Str("error_type", oplog.ErrorType(err)).Msg("failed to decode user registration data")
 			return validate.NewRequestError(err, http.StatusInternalServerError)
 		}
 		span.SetAttributes(
@@ -68,12 +69,11 @@ func (ctrl *V1Controller) HandleUserRegistration() errchain.HandlerFunc {
 		if err != nil {
 			recordCtrlSpanError(span, err)
 			span.SetAttributes(attribute.String("registration.outcome", "register_failed"))
-			log.Err(err).Msg("failed to register user")
+			log.Error().Str("event", oplog.EventUserAccount).Str("error_type", oplog.ErrorType(err)).Msg("failed to register user")
 			return validate.NewRequestError(err, http.StatusInternalServerError)
 		}
 		span.SetAttributes(
 			attribute.String("registration.outcome", "success"),
-			attribute.String("user.id", usr.ID.String()),
 			attribute.String("group.id", usr.DefaultGroupID.String()),
 		)
 
@@ -99,10 +99,10 @@ func (ctrl *V1Controller) HandleUserSelf() errchain.HandlerFunc {
 		usr := services.UseUserCtx(spanCtx)
 		if usr == nil || usr.ID == uuid.Nil {
 			span.SetAttributes(attribute.String("self.outcome", "lookup_failed"))
-			log.Err(errors.New("user context not found")).Msg("failed to get user")
+			log.Error().Str("event", oplog.EventUserAccount).Str("code", "user_context_missing").Msg("failed to get user")
 			return validate.NewRequestError(errors.New("user not found in context"), http.StatusInternalServerError)
 		}
-		span.SetAttributes(attribute.String("user.id", usr.ID.String()))
+		span.SetAttributes()
 
 		return server.JSON(w, http.StatusOK, Wrap(*usr))
 	}
@@ -126,7 +126,7 @@ func (ctrl *V1Controller) HandleUserSelfCommercialUsage() errchain.HandlerFunc {
 			recordCtrlSpanError(span, errors.New("user context not found"))
 			return validate.NewRequestError(errors.New("user not found in context"), http.StatusInternalServerError)
 		}
-		span.SetAttributes(attribute.String("user.id", actor.ID.String()))
+		span.SetAttributes()
 
 		usage, err := ctrl.repo.Commercial.UsageSummary(spanCtx, actor.ID)
 		if err != nil {
@@ -163,12 +163,12 @@ func (ctrl *V1Controller) HandleUserSelfUpdate() errchain.HandlerFunc {
 		if err := server.Decode(r, &updateData); err != nil {
 			recordCtrlSpanError(span, err)
 			span.SetAttributes(attribute.String("update.outcome", "decode_failed"))
-			log.Err(err).Msg("failed to decode user update data")
+			log.Error().Str("event", oplog.EventUserAccount).Str("error_type", oplog.ErrorType(err)).Msg("failed to decode user update data")
 			return validate.NewRequestError(err, http.StatusBadRequest)
 		}
 
 		actor := services.UseUserCtx(spanCtx)
-		span.SetAttributes(attribute.String("user.id", actor.ID.String()))
+		span.SetAttributes()
 		newData, err := ctrl.svc.User.UpdateSelf(spanCtx, actor.ID, updateData)
 		if err != nil {
 			recordCtrlSpanError(span, err)
@@ -206,7 +206,7 @@ func (ctrl *V1Controller) HandleUserSelfDelete() errchain.HandlerFunc {
 		}
 
 		actor := services.UseUserCtx(spanCtx)
-		span.SetAttributes(attribute.String("user.id", actor.ID.String()))
+		span.SetAttributes()
 		var err error
 		if ctrl.config.Cloud.Enabled {
 			err = ctrl.svc.User.DeleteHostedAccount(services.NewContext(spanCtx))
@@ -242,7 +242,7 @@ func (ctrl *V1Controller) HandleUserSelfSettingsGet() errchain.HandlerFunc {
 		defer span.End()
 
 		actor := services.UseUserCtx(spanCtx)
-		span.SetAttributes(attribute.String("user.id", actor.ID.String()))
+		span.SetAttributes()
 		settings, err := ctrl.svc.User.GetSettings(spanCtx, actor.ID)
 		if err != nil {
 			recordCtrlSpanError(span, err)
@@ -274,13 +274,13 @@ func (ctrl *V1Controller) HandleUserSelfSettingsUpdate() errchain.HandlerFunc {
 		if err := server.Decode(r, &settings); err != nil {
 			recordCtrlSpanError(span, err)
 			span.SetAttributes(attribute.String("settings.outcome", "decode_failed"))
-			log.Err(err).Msg("failed to decode user settings data")
+			log.Error().Str("event", oplog.EventUserAccount).Str("error_type", oplog.ErrorType(err)).Msg("failed to decode user settings data")
 			return validate.NewRequestError(err, http.StatusBadRequest)
 		}
 		span.SetAttributes(attribute.Int("settings.keys.count", len(settings)))
 
 		actor := services.UseUserCtx(spanCtx)
-		span.SetAttributes(attribute.String("user.id", actor.ID.String()))
+		span.SetAttributes()
 		if err := ctrl.svc.User.SetSettings(spanCtx, actor.ID, settings); err != nil {
 			recordCtrlSpanError(span, err)
 			span.SetAttributes(attribute.String("settings.outcome", "set_failed"))
@@ -333,7 +333,7 @@ func (ctrl *V1Controller) HandleUserSelfChangePassword() errchain.HandlerFunc {
 		if err != nil {
 			recordCtrlSpanError(span, err)
 			span.SetAttributes(attribute.String("change_password.outcome", "decode_failed"))
-			log.Err(err).Msg("user failed to change password")
+			log.Error().Str("event", oplog.EventUserAccount).Str("error_type", oplog.ErrorType(err)).Msg("user failed to change password")
 		}
 		span.SetAttributes(
 			attribute.Int("password.current.length", len(cp.Current)),
@@ -341,7 +341,7 @@ func (ctrl *V1Controller) HandleUserSelfChangePassword() errchain.HandlerFunc {
 		)
 
 		ctx := services.NewContext(spanCtx)
-		span.SetAttributes(attribute.String("user.id", ctx.UID.String()))
+		span.SetAttributes()
 
 		ok := ctrl.svc.User.ChangePassword(ctx, cp.Current, cp.New)
 		span.SetAttributes(attribute.Bool("change_password.ok", ok))

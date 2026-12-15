@@ -12,6 +12,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/usergroup"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/revocations"
+	"github.com/sysadminsmedia/homebox/backend/internal/sys/oplog"
 	"github.com/sysadminsmedia/homebox/backend/pkgs/hasher"
 )
 
@@ -123,7 +124,7 @@ func (svc *GroupService) CancelHostedPreparation(ctx context.Context, collection
 	// preparation already claimed by its owner is a definite rejection.
 	if _, err := svc.repos.Groups.PreparationByID(ctx, collectionID); err != nil {
 		if errors.Is(err, repo.ErrPreparationNotPending) || ent.IsNotFound(err) {
-			log.Warn().Str("collection_id", collectionID.String()).
+			log.Warn().Str("event", oplog.EventHostedCollection).Str("collection_id", collectionID.String()).
 				Msg("prepared collection cancellation refused")
 		}
 		return err

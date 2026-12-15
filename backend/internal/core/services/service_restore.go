@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/rs/zerolog/log"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
+	"github.com/sysadminsmedia/homebox/backend/internal/sys/oplog"
 )
 
 var (
@@ -74,8 +75,7 @@ func (svc *RestoreService) Start(ctx context.Context, backupID string, consisten
 		}
 		svc.activate(*latest)
 		if latest.ReconciledAt == nil {
-			log.Warn().Str("backup_id", latest.BackupID).
-				Time("started_at", latest.StartedAt).
+			log.Warn().Str("event", oplog.EventHostedRestore).Str("backup_id", latest.BackupID).
 				Msg("instance restore is still waiting for reconciliation; writes stay closed")
 		}
 		return nil
@@ -87,10 +87,10 @@ func (svc *RestoreService) Start(ctx context.Context, backupID string, consisten
 		}
 		svc.activate(*latest)
 		if latest.ReconciledAt == nil {
-			log.Warn().Str("backup_id", backupID).
+			log.Warn().Str("event", oplog.EventHostedRestore).Str("backup_id", backupID).
 				Msg("instance restore already prepared; writes stay closed until reconciliation")
 		} else {
-			log.Info().Str("backup_id", backupID).Msg("instance restore was already reconciled")
+			log.Info().Str("event", oplog.EventHostedRestore).Str("backup_id", backupID).Msg("instance restore was already reconciled")
 		}
 		return nil
 	}
@@ -132,7 +132,7 @@ func (svc *RestoreService) prepare(ctx context.Context, run repo.RestoreRunOut) 
 	for _, id := range collections {
 		reason, verifyErr := svc.repos.Attachments.VerifyCollectionAttachments(ctx, id)
 		if verifyErr != nil {
-			log.Error().Err(verifyErr).Str("collection_id", id.String()).
+			log.Error().Str("event", oplog.EventHostedRestore).Str("error_type", oplog.ErrorType(verifyErr)).Str("collection_id", id.String()).
 				Msg("restored collection files could not be verified")
 			reason = "file storage could not be verified"
 		}
@@ -154,11 +154,10 @@ func (svc *RestoreService) prepare(ctx context.Context, run repo.RestoreRunOut) 
 	run.BlockingReasons = blocking
 	run.QueueFailed = queueFailed
 	svc.activate(run)
-	log.Info().
+	log.Info().Str("event", oplog.EventHostedRestore).
 		Str("backup_id", run.BackupID).
-		Int("collections", len(collections)).
-		Int("queue_failed", queueFailed).
-		Strs("blocking_reasons", blocking).
+		Int("count", len(collections)).
+		Int("failed", queueFailed).
 		Msg("instance restore prepared; writes stay closed until reconciliation")
 	return nil
 }
@@ -229,12 +228,12 @@ func (svc *RestoreService) FilesAllowed(ctx context.Context, collectionID uuid.U
 	}
 	reason, err := svc.repos.Attachments.VerifyCollectionAttachments(ctx, collectionID)
 	if err != nil {
-		log.Warn().Err(err).Str("collection_id", collectionID.String()).
+		log.Warn().Str("event", oplog.EventHostedRestore).Str("error_type", oplog.ErrorType(err)).Str("collection_id", collectionID.String()).
 			Msg("restored collection files are still unverified")
 		return false, nil
 	}
 	if reason != "" {
-		log.Warn().Str("collection_id", collectionID.String()).Str("reason", reason).
+		log.Warn().Str("event", oplog.EventHostedRestore).Str("collection_id", collectionID.String()).
 			Msg("restored collection files are still unverified")
 		return false, nil
 	}
@@ -264,7 +263,7 @@ func (svc *RestoreService) recordFileVerified(ctx context.Context, collectionID 
 	run.AttachmentChecks = checks
 	svc.state.Store(&restoreState{run: run, files: files, writesOpen: current.writesOpen})
 	if err := svc.repos.Restore.SetAttachmentChecks(ctx, current.run.ID, checks); err != nil {
-		log.Warn().Err(err).Str("collection_id", collectionID.String()).
+		log.Warn().Str("event", oplog.EventHostedRestore).Str("error_type", oplog.ErrorType(err)).Str("collection_id", collectionID.String()).
 			Msg("could not store verified file state")
 	}
 }
@@ -355,6 +354,6 @@ func (svc *RestoreService) recheck(ctx context.Context, backupID string) (repo.R
 	latest.BlockingReasons = nil
 	latest.ReconciledAt = &reconciledAt
 	svc.activate(*latest)
-	log.Info().Str("backup_id", latest.BackupID).Msg("instance restore reconciled; writes are open")
+	log.Info().Str("event", oplog.EventHostedRestore).Str("backup_id", latest.BackupID).Msg("instance restore reconciled; writes are open")
 	return *latest, true, nil
 }

@@ -102,7 +102,7 @@ func (ctrl *V1Controller) HandleEntityAttachmentCreate() errchain.HandlerFunc {
 			recordCtrlSpanError(parseSpan, err)
 			parseSpan.End()
 			recordCtrlSpanError(span, err)
-			log.Err(err).Msg("failed to parse multipart form")
+			log.Error().Str("event", oplog.EventAttachmentLifecycle).Str("error_type", oplog.ErrorType(err)).Msg("failed to parse multipart form")
 			return multipartFormError(err)
 		}
 
@@ -112,20 +112,20 @@ func (ctrl *V1Controller) HandleEntityAttachmentCreate() errchain.HandlerFunc {
 		if err != nil {
 			switch {
 			case errors.Is(err, http.ErrMissingFile):
-				log.Debug().Msg("file for attachment is missing")
+				log.Debug().Str("event", oplog.EventAttachmentLifecycle).Msg("file for attachment is missing")
 				errs = errs.Append("file", "file is required")
 			default:
 				recordCtrlSpanError(parseSpan, err)
 				parseSpan.End()
 				recordCtrlSpanError(span, err)
-				log.Err(err).Msg("failed to get file from form")
+				log.Error().Str("event", oplog.EventAttachmentLifecycle).Str("error_type", oplog.ErrorType(err)).Msg("failed to get file from form")
 				return validate.NewRequestError(err, http.StatusInternalServerError)
 			}
 		}
 
 		attachmentName := r.FormValue("name")
 		if attachmentName == "" {
-			log.Debug().Msg("failed to get name from form")
+			log.Debug().Str("event", oplog.EventAttachmentLifecycle).Msg("failed to get name from form")
 			errs = errs.Append("name", "name is required")
 		}
 		parseSpan.End()
@@ -157,7 +157,7 @@ func (ctrl *V1Controller) HandleEntityAttachmentCreate() errchain.HandlerFunc {
 
 		primary, err := strconv.ParseBool(r.FormValue("primary"))
 		if err != nil {
-			log.Debug().Msg("failed to parse primary from form")
+			log.Debug().Str("event", oplog.EventAttachmentLifecycle).Msg("failed to parse primary from form")
 			primary = false
 		}
 
@@ -169,7 +169,6 @@ func (ctrl *V1Controller) HandleEntityAttachmentCreate() errchain.HandlerFunc {
 
 		span.SetAttributes(
 			attribute.String("entity.id", id.String()),
-			attribute.String("attachment.name", attachmentName),
 			attribute.String("attachment.type", attachmentType),
 			attribute.Bool("attachment.primary", primary),
 		)
@@ -187,7 +186,7 @@ func (ctrl *V1Controller) HandleEntityAttachmentCreate() errchain.HandlerFunc {
 		)
 		if err != nil {
 			recordCtrlSpanError(span, err)
-			log.Err(err).Msg("failed to add attachment")
+			log.Error().Str("event", oplog.EventAttachmentLifecycle).Str("error_type", oplog.ErrorType(err)).Msg("failed to add attachment")
 			switch {
 			case errors.Is(err, repo.ErrAttachmentQuotaExceeded):
 				return validate.NewRequestError(err, http.StatusInsufficientStorage)
@@ -295,9 +294,7 @@ func (ctrl *V1Controller) handleEntityAttachmentsHandler(w http.ResponseWriter, 
 		defer getSpan.End()
 
 		getSpan.SetAttributes(
-			attribute.String("attachment.path", doc.Path),
 			attribute.String("attachment.mime_type", doc.MimeType),
-			attribute.String("attachment.title", doc.Title),
 		)
 
 		if doc.MimeType == repo.MimeTypeLinkURL {
@@ -320,7 +317,7 @@ func (ctrl *V1Controller) handleEntityAttachmentsHandler(w http.ResponseWriter, 
 			bucketSpan.End()
 			recordCtrlSpanError(getSpan, err)
 			recordCtrlSpanError(span, err)
-			log.Err(err).Msg("failed to open bucket")
+			log.Error().Str("event", oplog.EventAttachmentLifecycle).Str("error_type", oplog.ErrorType(err)).Msg("failed to open bucket")
 			return validate.NewRequestError(err, http.StatusInternalServerError)
 		}
 		bucketSpan.End()
@@ -332,7 +329,7 @@ func (ctrl *V1Controller) handleEntityAttachmentsHandler(w http.ResponseWriter, 
 			readerSpan.End()
 			recordCtrlSpanError(getSpan, err)
 			recordCtrlSpanError(span, err)
-			log.Err(err).Msg("failed to open file")
+			log.Error().Str("event", oplog.EventAttachmentLifecycle).Str("error_type", oplog.ErrorType(err)).Msg("failed to open file")
 			return validate.NewRequestError(err, http.StatusInternalServerError)
 		}
 		readerSpan.End()
@@ -340,13 +337,13 @@ func (ctrl *V1Controller) handleEntityAttachmentsHandler(w http.ResponseWriter, 
 		defer func(file *blob.Reader) {
 			err := file.Close()
 			if err != nil {
-				log.Err(err).Msg("failed to close file")
+				log.Error().Str("event", oplog.EventAttachmentLifecycle).Str("error_type", oplog.ErrorType(err)).Msg("failed to close file")
 			}
 		}(file)
 		defer func(bucket *blob.Bucket) {
 			err := bucket.Close()
 			if err != nil {
-				log.Err(err).Msg("failed to close bucket")
+				log.Error().Str("event", oplog.EventAttachmentLifecycle).Str("error_type", oplog.ErrorType(err)).Msg("failed to close bucket")
 			}
 		}(bucket)
 
@@ -395,7 +392,7 @@ func (ctrl *V1Controller) handleEntityAttachmentsHandler(w http.ResponseWriter, 
 		err = ctrl.svc.Entities.AttachmentDelete(spanCtx, ctx.GID, attachmentID)
 		if err != nil {
 			recordCtrlSpanError(span, err)
-			log.Err(err).Msg("failed to delete attachment")
+			log.Error().Str("event", oplog.EventAttachmentLifecycle).Str("error_type", oplog.ErrorType(err)).Msg("failed to delete attachment")
 			return err
 		}
 
@@ -410,7 +407,7 @@ func (ctrl *V1Controller) handleEntityAttachmentsHandler(w http.ResponseWriter, 
 		err = server.Decode(r, &update)
 		if err != nil {
 			recordCtrlSpanError(span, err)
-			log.Err(err).Msg("failed to decode attachment")
+			log.Error().Str("event", oplog.EventAttachmentLifecycle).Str("error_type", oplog.ErrorType(err)).Msg("failed to decode attachment")
 			return validate.NewRequestError(err, http.StatusBadRequest)
 		}
 		if update.Type == attachment.TypeThumbnail.String() {
@@ -421,14 +418,13 @@ func (ctrl *V1Controller) handleEntityAttachmentsHandler(w http.ResponseWriter, 
 		update.ID = attachmentID
 		span.SetAttributes(
 			attribute.String("attachment.type", update.Type),
-			attribute.String("attachment.title", update.Title),
 			attribute.Bool("attachment.primary", update.Primary),
 		)
 
 		val, err := ctrl.svc.Entities.AttachmentUpdate(ctx, ctx.GID, ID, &update)
 		if err != nil {
 			recordCtrlSpanError(span, err)
-			log.Err(err).Msg("failed to update attachment")
+			log.Error().Str("event", oplog.EventAttachmentLifecycle).Str("error_type", oplog.ErrorType(err)).Msg("failed to update attachment")
 			return err
 		}
 

@@ -14,21 +14,29 @@ no separate log destination is introduced.
 | `time`        | RFC 3339 timestamp of the record.                                       |
 | `level`       | `trace` through `panic`, as before.                                     |
 | `service`     | Always `core` for this process.                                         |
-| `event`       | Stable event name, such as `http.request` or `hosted.oidc`.             |
+| `event`       | Stable allowlisted event name, such as `http.request` or `hosted.oidc`. |
 | `request_id`  | One opaque ID shared by every record produced while handling a request. |
-| `message`     | Human-readable summary. Do not filter on it.                            |
 | `method`      | HTTP method on `http.request` events.                                   |
 | `route`       | Safe route template, such as `/api/v1/entities/{id}`.                   |
 | `status`      | HTTP status on `http.request` and `http.error` events.                  |
 | `duration_ms` | Whole-request duration on `http.request`.                               |
 | `code`        | Stable result code on diagnostic events.                                |
+| `error_type`  | Bounded error class without the dependency message.                     |
+
+Only allowlisted fields with valid shapes reach a JSON line. Business IDs for
+correlation (`collection_id`, `group_id`, `entity_id`, `attachment_id`,
+`export_id`, `import_id`, `backup_id`, `operation_id`, `request_id`) are kept
+as is. Unknown fields, `message`, raw `error` and `stack`, caller paths and
+arbitrary object or format values are dropped by the writer; `message` is only
+a text-mode convenience. A missing event falls back to `app.log`, an unknown
+event to `log.unexpected`, and a non-JSON line becomes one fixed
+`log.unexpected` record so every output line is one valid JSON object.
 
 Events never include query strings, raw headers, request bodies, invitation or
 attachment tokens, passwords, cookies, OIDC codes, state or nonce values, email
-addresses, client IPs or external identity IDs. An unmatched route is logged
-with the fixed label `unmatched`, never with the requested path. A record that
-is not one of the named operations below carries the fallback event `app.log`,
-so every JSON line has a stable event.
+addresses, client IPs, filesystem or blob paths, file or display names,
+external identity IDs or arbitrary user content. An unmatched route is logged
+with the fixed label `unmatched`, never with the requested path.
 
 Earlier builds used `rid` on the access line and `req_id` on handler errors.
 Both are now `request_id`; update dashboards or log filters that used the old
@@ -71,3 +79,11 @@ The result includes the single final `http.request` line, any `http.error` or
 | `hosted.account_deletion`     | `completed`, `unavailable`                                                                         |
 
 Use `code` for dashboards and alerts instead of matching `message`.
+
+## OpenTelemetry
+
+Raw OpenTelemetry trace and log export is temporarily disabled: spans and log
+records are not exported until an SDK-level sanitizer can enforce the same
+field contract. Metrics export remains available. Span error messages and raw
+attributes are not recorded, database query text is not captured, and the
+frontend telemetry proxy strips attributes, events and status text.

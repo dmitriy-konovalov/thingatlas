@@ -102,7 +102,6 @@ func mapUserSummary(user *ent.User) UserSummary {
 
 func userSpanAttrs(out UserOut) []attribute.KeyValue {
 	return []attribute.KeyValue{
-		attribute.String("user.id", out.ID.String()),
 		attribute.String("user.default_group_id", out.DefaultGroupID.String()),
 		attribute.Int("user.groups.count", len(out.GroupIDs)),
 		attribute.Bool("user.is_superuser", out.IsSuperuser),
@@ -113,7 +112,7 @@ func userSpanAttrs(out UserOut) []attribute.KeyValue {
 
 func (r *UserRepository) GetOneID(ctx context.Context, id uuid.UUID) (UserOut, error) {
 	ctx, span := entityTracer().Start(ctx, "repo.UserRepository.GetOneID",
-		trace.WithAttributes(attribute.String("user.id", id.String())))
+		trace.WithAttributes())
 	defer span.End()
 
 	out, err := mapUserOutErr(r.db.User.Query().
@@ -143,7 +142,6 @@ func (r *UserRepository) GetOneEmail(ctx context.Context, email string) (UserOut
 		// it as an error status so dashboards aren't flooded with red.
 		span.SetAttributes(
 			attribute.Bool("user.found", false),
-			attribute.String("user.lookup.error", err.Error()),
 			attribute.Bool("user.lookup.not_found", ent.IsNotFound(err)),
 		)
 		if !ent.IsNotFound(err) {
@@ -276,7 +274,7 @@ func (r *UserRepository) Create(ctx context.Context, usr UserCreate) (UserOut, e
 		recordSpanError(span, err)
 		return UserOut{}, err
 	}
-	span.SetAttributes(attribute.String("user.id", id.String()))
+	span.SetAttributes()
 
 	out, err := r.GetOneID(ctx, id)
 	if err != nil {
@@ -293,7 +291,6 @@ func (r *UserRepository) Create(ctx context.Context, usr UserCreate) (UserOut, e
 func (r *UserRepository) CreateHostedProfile(ctx context.Context, name, email, issuer, subject string) (UserOut, error) {
 	ctx, span := entityTracer().Start(ctx, "repo.UserRepository.CreateHostedProfile",
 		trace.WithAttributes(
-			attribute.String("oidc.issuer", issuer),
 			attribute.Int("oidc.subject.length", len(subject)),
 		))
 	defer span.End()
@@ -309,7 +306,7 @@ func (r *UserRepository) CreateHostedProfile(ctx context.Context, name, email, i
 		recordSpanError(span, err)
 		return UserOut{}, err
 	}
-	span.SetAttributes(attribute.String("user.id", entUser.ID.String()))
+	span.SetAttributes()
 
 	out, err := r.GetOneID(ctx, entUser.ID)
 	if err != nil {
@@ -325,7 +322,6 @@ func (r *UserRepository) CreateWithOIDC(ctx context.Context, usr UserCreate, iss
 			attribute.Bool("user.is_superuser", usr.IsSuperuser),
 			attribute.Bool("user.is_owner", usr.IsOwner),
 			attribute.Bool("user.has_password", usr.Password != nil),
-			attribute.String("oidc.issuer", issuer),
 			attribute.Int("oidc.subject.length", len(subject)),
 		))
 	defer span.End()
@@ -337,7 +333,7 @@ func (r *UserRepository) CreateWithOIDC(ctx context.Context, usr UserCreate, iss
 		recordSpanError(span, err)
 		return UserOut{}, err
 	}
-	span.SetAttributes(attribute.String("user.id", id.String()))
+	span.SetAttributes()
 
 	out, err := r.GetOneID(ctx, id)
 	if err != nil {
@@ -348,7 +344,7 @@ func (r *UserRepository) CreateWithOIDC(ctx context.Context, usr UserCreate, iss
 
 func (r *UserRepository) Update(ctx context.Context, id uuid.UUID, data UserUpdate) error {
 	ctx, span := entityTracer().Start(ctx, "repo.UserRepository.Update",
-		trace.WithAttributes(attribute.String("user.id", id.String())))
+		trace.WithAttributes())
 	defer span.End()
 
 	q := r.db.User.Update().
@@ -364,7 +360,6 @@ func (r *UserRepository) Update(ctx context.Context, id uuid.UUID, data UserUpda
 func (r *UserRepository) UpdateDefaultGroup(ctx context.Context, id uuid.UUID, groupID uuid.UUID) error {
 	ctx, span := entityTracer().Start(ctx, "repo.UserRepository.UpdateDefaultGroup",
 		trace.WithAttributes(
-			attribute.String("user.id", id.String()),
 			attribute.String("group.id", groupID.String()),
 		))
 	defer span.End()
@@ -376,7 +371,7 @@ func (r *UserRepository) UpdateDefaultGroup(ctx context.Context, id uuid.UUID, g
 
 func (r *UserRepository) Delete(ctx context.Context, id uuid.UUID) error {
 	ctx, span := entityTracer().Start(ctx, "repo.UserRepository.Delete",
-		trace.WithAttributes(attribute.String("user.id", id.String())))
+		trace.WithAttributes())
 	defer span.End()
 
 	_, err := r.db.User.Delete().Where(user.ID(id)).Exec(ctx)
@@ -440,7 +435,6 @@ func (r *UserRepository) GetSuperusers(ctx context.Context) ([]*ent.User, error)
 func (r *UserRepository) ChangePassword(ctx context.Context, uid uuid.UUID, pw string) error {
 	ctx, span := entityTracer().Start(ctx, "repo.UserRepository.ChangePassword",
 		trace.WithAttributes(
-			attribute.String("user.id", uid.String()),
 			attribute.Int("password.hash.length", len(pw)),
 		))
 	defer span.End()
@@ -453,7 +447,6 @@ func (r *UserRepository) ChangePassword(ctx context.Context, uid uuid.UUID, pw s
 func (r *UserRepository) SetSettings(ctx context.Context, uid uuid.UUID, settings map[string]interface{}) error {
 	ctx, span := entityTracer().Start(ctx, "repo.UserRepository.SetSettings",
 		trace.WithAttributes(
-			attribute.String("user.id", uid.String()),
 			attribute.Int("settings.keys.count", len(settings)),
 		))
 	defer span.End()
@@ -465,7 +458,7 @@ func (r *UserRepository) SetSettings(ctx context.Context, uid uuid.UUID, setting
 
 func (r *UserRepository) GetSettings(ctx context.Context, uid uuid.UUID) (map[string]interface{}, error) {
 	ctx, span := entityTracer().Start(ctx, "repo.UserRepository.GetSettings",
-		trace.WithAttributes(attribute.String("user.id", uid.String())))
+		trace.WithAttributes())
 	defer span.End()
 
 	usr, err := r.db.User.Get(ctx, uid)
@@ -480,8 +473,6 @@ func (r *UserRepository) GetSettings(ctx context.Context, uid uuid.UUID) (map[st
 func (r *UserRepository) SetOIDCIdentity(ctx context.Context, uid uuid.UUID, issuer, subject string) error {
 	ctx, span := entityTracer().Start(ctx, "repo.UserRepository.SetOIDCIdentity",
 		trace.WithAttributes(
-			attribute.String("user.id", uid.String()),
-			attribute.String("oidc.issuer", issuer),
 			attribute.Int("oidc.subject.length", len(subject)),
 		))
 	defer span.End()
@@ -494,7 +485,6 @@ func (r *UserRepository) SetOIDCIdentity(ctx context.Context, uid uuid.UUID, iss
 func (r *UserRepository) GetOneOIDC(ctx context.Context, issuer, subject string) (UserOut, error) {
 	ctx, span := entityTracer().Start(ctx, "repo.UserRepository.GetOneOIDC",
 		trace.WithAttributes(
-			attribute.String("oidc.issuer", issuer),
 			attribute.Int("oidc.subject.length", len(subject)),
 		))
 	defer span.End()

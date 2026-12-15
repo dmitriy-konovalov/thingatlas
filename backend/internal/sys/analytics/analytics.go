@@ -10,6 +10,7 @@ import (
 	"github.com/shirou/gopsutil/v4/host"
 
 	"github.com/rs/zerolog/log"
+	"github.com/sysadminsmedia/homebox/backend/internal/sys/oplog"
 )
 
 var startTime = time.Now()
@@ -40,13 +41,13 @@ func Send(version, buildInfo string) error {
 	}
 	jsonBody, err := json.Marshal(analytics)
 	if err != nil {
-		log.Error().Err(err).Msg("failed to marshal analytics data")
+		log.Error().Str("event", oplog.EventAnalytics).Str("error_type", oplog.ErrorType(err)).Msg("failed to marshal analytics data")
 		return err
 	}
 	bodyReader := bytes.NewReader(jsonBody)
 	req, err := http.NewRequest("POST", "https://a.sysadmins.zone/api/event", bodyReader)
 	if err != nil {
-		log.Error().Err(err).Msg("failed to create analytics request")
+		log.Error().Str("event", oplog.EventAnalytics).Str("error_type", oplog.ErrorType(err)).Msg("failed to create analytics request")
 		return err
 	}
 
@@ -59,14 +60,14 @@ func Send(version, buildInfo string) error {
 
 	res, err := client.Do(req)
 	if err != nil {
-		log.Error().Err(err).Msg("failed to send analytics request")
+		log.Error().Str("event", oplog.EventAnalytics).Str("error_type", oplog.ErrorType(err)).Msg("failed to send analytics request")
 		return err
 	}
 
 	defer func() {
 		err := res.Body.Close()
 		if err != nil {
-			log.Error().Err(err).Msg("failed to close response body")
+			log.Error().Str("event", oplog.EventAnalytics).Str("error_type", oplog.ErrorType(err)).Msg("failed to close response body")
 		}
 	}()
 	return nil

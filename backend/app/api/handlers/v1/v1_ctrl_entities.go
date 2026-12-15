@@ -19,6 +19,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/sysadminsmedia/homebox/backend/internal/core/services"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
+	"github.com/sysadminsmedia/homebox/backend/internal/sys/oplog"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/validate"
 	"github.com/sysadminsmedia/homebox/backend/internal/web/adapters"
 	"go.opentelemetry.io/otel"
@@ -35,8 +36,7 @@ func recordCtrlSpanError(span trace.Span, err error) {
 	if err == nil {
 		return
 	}
-	span.RecordError(err)
-	span.SetStatus(codes.Error, err.Error())
+	span.SetStatus(codes.Error, "")
 }
 
 func startEntityCtrlSpan(ctx context.Context, name string, attrs ...attribute.KeyValue) (context.Context, trace.Span) {
@@ -118,7 +118,6 @@ func (ctrl *V1Controller) HandleEntitiesGetAll() errchain.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) error {
 		query := extractQuery(r)
 		spanCtx, span := startEntityCtrlSpan(r.Context(), "controller.V1.HandleEntitiesGetAll",
-			attribute.String("query.search", query.Search),
 			attribute.Int("query.page", query.Page),
 			attribute.Int("query.page_size", query.PageSize),
 			attribute.Int("query.tag_ids.count", len(query.TagIDs)),
@@ -149,7 +148,7 @@ func (ctrl *V1Controller) HandleEntitiesGetAll() errchain.HandlerFunc {
 				})
 			}
 			recordCtrlSpanError(span, err)
-			log.Err(err).Msg("failed to get entities")
+			log.Error().Str("event", oplog.EventHTTPError).Str("error_type", oplog.ErrorType(err)).Msg("failed to get entities")
 			return validate.NewRequestError(err, http.StatusInternalServerError)
 		}
 
@@ -222,7 +221,6 @@ func (ctrl *V1Controller) HandleEntityFullPath() errchain.HandlerFunc {
 func (ctrl *V1Controller) HandleEntitiesCreate() errchain.HandlerFunc {
 	fn := func(r *http.Request, body repo.EntityCreate) (repo.EntityOut, error) {
 		spanCtx, span := startEntityCtrlSpan(r.Context(), "controller.V1.HandleEntitiesCreate",
-			attribute.String("entity.name", body.Name),
 			attribute.Float64("entity.quantity", body.Quantity),
 			attribute.Bool("entity.parent_id.set", body.ParentID != uuid.Nil),
 			attribute.Bool("entity.entity_type_id.set", body.EntityTypeID != uuid.Nil),
@@ -313,7 +311,6 @@ func (ctrl *V1Controller) HandleEntityUpdate() errchain.HandlerFunc {
 	fn := func(r *http.Request, ID uuid.UUID, body repo.EntityUpdate) (repo.EntityOut, error) {
 		spanCtx, span := startEntityCtrlSpan(r.Context(), "controller.V1.HandleEntityUpdate",
 			attribute.String("entity.id", ID.String()),
-			attribute.String("entity.name", body.Name),
 			attribute.Float64("entity.quantity", body.Quantity),
 			attribute.Bool("entity.archived", body.Archived),
 			attribute.Bool("entity.parent_id.set", body.ParentID != uuid.Nil),
@@ -458,8 +455,7 @@ func (ctrl *V1Controller) HandleGetAllCustomFieldValues() errchain.HandlerFunc {
 	}
 
 	fn := func(r *http.Request, q query) ([]string, error) {
-		spanCtx, span := startEntityCtrlSpan(r.Context(), "controller.V1.HandleGetAllCustomFieldValues",
-			attribute.String("field.name", q.Field))
+		spanCtx, span := startEntityCtrlSpan(r.Context(), "controller.V1.HandleGetAllCustomFieldValues")
 		defer span.End()
 
 		auth := services.NewContext(spanCtx)
@@ -497,7 +493,7 @@ func (ctrl *V1Controller) HandleEntitiesImport() errchain.HandlerFunc {
 			recordCtrlSpanError(parseSpan, err)
 			parseSpan.End()
 			recordCtrlSpanError(span, err)
-			log.Err(err).Msg("failed to parse multipart form")
+			log.Error().Str("event", oplog.EventHTTPError).Str("error_type", oplog.ErrorType(err)).Msg("failed to parse multipart form")
 			return multipartFormError(err)
 		}
 
@@ -506,7 +502,7 @@ func (ctrl *V1Controller) HandleEntitiesImport() errchain.HandlerFunc {
 			recordCtrlSpanError(parseSpan, err)
 			parseSpan.End()
 			recordCtrlSpanError(span, err)
-			log.Err(err).Msg("failed to get file from form")
+			log.Error().Str("event", oplog.EventHTTPError).Str("error_type", oplog.ErrorType(err)).Msg("failed to get file from form")
 			return validate.NewRequestError(err, http.StatusInternalServerError)
 		}
 		parseSpan.End()
@@ -518,7 +514,7 @@ func (ctrl *V1Controller) HandleEntitiesImport() errchain.HandlerFunc {
 		count, err := ctrl.svc.Entities.CsvImport(spanCtx, auth.GID, file)
 		if err != nil {
 			recordCtrlSpanError(span, err)
-			log.Err(err).Msg("failed to import entities")
+			log.Error().Str("event", oplog.EventHTTPError).Str("error_type", oplog.ErrorType(err)).Msg("failed to import entities")
 			if isGrowthError(err) {
 				return mapGrowthError(err)
 			}
@@ -578,7 +574,7 @@ func (ctrl *V1Controller) HandleEntitiesExport() errchain.HandlerFunc {
 		csvData, err := ctrl.svc.Entities.ExportCSV(spanCtx, ctx.GID, GetHBURL(r, &ctrl.config.Options, ctrl.url))
 		if err != nil {
 			recordCtrlSpanError(span, err)
-			log.Err(err).Msg("failed to export entities")
+			log.Error().Str("event", oplog.EventHTTPError).Str("error_type", oplog.ErrorType(err)).Msg("failed to export entities")
 			return validate.NewRequestError(err, http.StatusInternalServerError)
 		}
 		span.SetAttributes(attribute.Int("csv.rows.count", len(csvData)))
@@ -595,7 +591,7 @@ func (ctrl *V1Controller) HandleEntitiesExport() errchain.HandlerFunc {
 		writer := csv.NewWriter(w)
 		if err := writer.WriteAll(csvData); err != nil {
 			recordCtrlSpanError(writeSpan, err)
-			log.Err(err).Msg("failed to write CSV export response")
+			log.Error().Str("event", oplog.EventHTTPError).Str("error_type", oplog.ErrorType(err)).Msg("failed to write CSV export response")
 		}
 		return nil
 	}

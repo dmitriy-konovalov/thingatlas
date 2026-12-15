@@ -11,6 +11,7 @@ import (
 	"github.com/rs/zerolog/log"
 	"github.com/sysadminsmedia/homebox/backend/internal/core/services"
 	"github.com/sysadminsmedia/homebox/backend/internal/core/services/reporting/eventbus"
+	"github.com/sysadminsmedia/homebox/backend/internal/sys/oplog"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/validate"
 )
 
@@ -24,7 +25,7 @@ func actionHandlerFactory(ref string, fn func(context.Context, uuid.UUID) (int, 
 
 		totalCompleted, err := fn(ctx, ctx.GID)
 		if err != nil {
-			log.Err(err).Str("action_ref", ref).Msg("failed to run action")
+			log.Error().Str("event", oplog.EventHostedCollection).Str("error_type", oplog.ErrorType(err)).Str("code", "action_failed").Msg("failed to run action")
 			return validate.NewRequestError(err, http.StatusInternalServerError)
 		}
 
@@ -143,7 +144,7 @@ func (ctrl *V1Controller) HandleWipeInventory() errchain.HandlerFunc {
 
 		totalCompleted, err := ctrl.repo.Entities.WipeInventory(ctx, ctx.GID, options.WipeTags, options.WipeLocations, options.WipeMaintenance)
 		if err != nil {
-			log.Err(err).Str("action_ref", "wipe inventory").Msg("failed to run action")
+			log.Error().Str("event", oplog.EventHostedCollection).Str("error_type", oplog.ErrorType(err)).Str("code", "wipe_inventory_failed").Msg("failed to run action")
 			return validate.NewRequestError(err, http.StatusInternalServerError)
 		}
 

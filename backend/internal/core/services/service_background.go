@@ -13,6 +13,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/types"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/config"
+	"github.com/sysadminsmedia/homebox/backend/internal/sys/oplog"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/validate"
 )
 
@@ -44,8 +45,7 @@ func (svc *BackgroundService) SendNotifiersToday(ctx context.Context) error {
 		}
 
 		if len(entries) == 0 {
-			log.Debug().
-				Str("group_name", group.Name).
+			log.Debug().Str("event", oplog.EventBackground).
 				Str("group_id", group.ID.String()).
 				Msg("No scheduled maintenance for today")
 			continue
@@ -57,8 +57,7 @@ func (svc *BackgroundService) SendNotifiersToday(ctx context.Context) error {
 		}
 
 		if len(notifiers) == 0 {
-			log.Debug().
-				Str("group_name", group.Name).
+			log.Debug().Str("event", oplog.EventBackground).
 				Str("group_id", group.ID.String()).
 				Msg("No active notifiers configured")
 			continue
@@ -81,10 +80,9 @@ func (svc *BackgroundService) SendNotifiersToday(ctx context.Context) error {
 		for i := range notifiers {
 			// Validate notifier URL before sending
 			if err := validate.ValidateNotifierURL(notifiers[i].URL, svc.notifierConfig); err != nil {
-				log.Error().
-					Err(err).
+				log.Error().Str("event", oplog.EventBackgroundNotifier).
+					Str("error_type", oplog.ErrorType(err)).
 					Str("notifier_id", notifiers[i].ID.String()).
-					Str("notifier_name", notifiers[i].Name).
 					Msg("notifier URL failed validation, skipping")
 				sendErrs = append(sendErrs, fmt.Errorf("notifier %s failed validation: %w", notifiers[i].Name, err))
 				continue
@@ -123,7 +121,7 @@ func (svc *BackgroundService) GetLatestGithubRelease(ctx context.Context) error 
 	defer func() {
 		err := resp.Body.Close()
 		if err != nil {
-			log.Printf("error closing latest version response body: %v", err)
+			log.Warn().Str("event", oplog.EventBackground).Str("error_type", oplog.ErrorType(err)).Msg("error closing latest version response body")
 		}
 	}()
 

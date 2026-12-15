@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"github.com/rs/zerolog/log"
+	"github.com/sysadminsmedia/homebox/backend/internal/sys/oplog"
 )
 
 // FlushCollectionResponse sends buffered response data before the handler
@@ -13,7 +14,7 @@ func FlushCollectionResponse(w http.ResponseWriter, serveErr error) error {
 		return serveErr
 	}
 	if err := http.NewResponseController(w).Flush(); err != nil {
-		log.Debug().Err(err).Msg("could not flush protected collection response")
+		log.Debug().Str("event", oplog.EventHTTPError).Str("error_type", oplog.ErrorType(err)).Msg("could not flush protected collection response")
 	}
 	return nil
 }

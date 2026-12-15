@@ -21,6 +21,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/validate"
 
 	"github.com/olahol/melody"
+	"github.com/sysadminsmedia/homebox/backend/internal/sys/oplog"
 )
 
 // multipartFormError translates a ParseMultipartForm failure into a
@@ -212,10 +213,10 @@ func (ctrl *V1Controller) initOIDCProvider() {
 		ctrl.config.Cloud.Enabled,
 	)
 	if err != nil {
-		log.Err(err).Msg("failed to initialize OIDC provider at startup")
+		log.Error().Str("event", oplog.EventHostedOIDC).Str("error_type", oplog.ErrorType(err)).Msg("failed to initialize OIDC provider at startup")
 	} else {
 		ctrl.oidcProvider = oidcProvider
-		log.Info().Bool("hosted", ctrl.config.Cloud.Enabled).Msg("OIDC provider initialized successfully at startup")
+		log.Info().Str("event", oplog.EventHostedOIDC).Bool("hosted", ctrl.config.Cloud.Enabled).Msg("OIDC provider initialized successfully at startup")
 	}
 }
 
@@ -387,14 +388,14 @@ func (ctrl *V1Controller) subscribeCacheEvents(send func(uuid.UUID, []byte)) {
 		// subscription time instead of on every dispatch.
 		jsonBytes, err := json.Marshal(cacheEvent{Event: e})
 		if err != nil {
-			log.Log().Msgf("error marshaling event %q: %v", e, err)
+			log.Error().Str("event", oplog.EventBackground).Str("code", "event_marshal_failed").Str("error_type", oplog.ErrorType(err)).Msg("error marshaling cache event")
 			return func(any) {}
 		}
 
 		return func(data any) {
 			eventData, ok := data.(eventbus.GroupMutationEvent)
 			if !ok {
-				log.Log().Msgf("invalid event data: %v", data)
+				log.Warn().Str("event", oplog.EventBackground).Str("code", "invalid_event_data").Msg("invalid cache event data")
 				return
 			}
 

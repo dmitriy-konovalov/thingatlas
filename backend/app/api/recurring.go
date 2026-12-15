@@ -11,6 +11,7 @@ import (
 	"github.com/rs/zerolog/log"
 	"github.com/sysadminsmedia/homebox/backend/internal/core/services"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/config"
+	"github.com/sysadminsmedia/homebox/backend/internal/sys/oplog"
 	"github.com/sysadminsmedia/homebox/backend/pkgs/utils"
 	"gocloud.dev/blob"
 	"gocloud.dev/gcerrors"
@@ -23,10 +24,10 @@ func registerRecurringTasks(app *app, cfg *config.Config, runner *graceful.Runne
 
 	runner.AddFunc("seed_database", func(ctx context.Context) error {
 		if cfg.Demo {
-			log.Info().Msg("Running in demo mode, creating demo data")
+			log.Info().Str("event", oplog.EventBackground).Msg("Running in demo mode, creating demo data")
 			err := app.SetupDemo()
 			if err != nil {
-				log.Error().Err(err).Msg("failed to setup demo data")
+				log.Error().Str("event", oplog.EventBackground).Str("error_type", oplog.ErrorType(err)).Msg("failed to setup demo data")
 				return fmt.Errorf("failed to setup demo data: %w", err)
 			}
 		}
@@ -36,21 +37,21 @@ func registerRecurringTasks(app *app, cfg *config.Config, runner *graceful.Runne
 	runner.AddPlugin(NewTask("purge-tokens", 24*time.Hour, func(ctx context.Context) {
 		_, err := app.repos.AuthTokens.PurgeExpiredTokens(ctx)
 		if err != nil {
-			log.Error().Err(err).Msg("failed to purge expired tokens")
+			log.Error().Str("event", oplog.EventBackground).Str("error_type", oplog.ErrorType(err)).Msg("failed to purge expired tokens")
 		}
 	}))
 
 	runner.AddPlugin(NewTask("purge-password-reset-tokens", 24*time.Hour, func(ctx context.Context) {
 		_, err := app.repos.PasswordResetTokens.PurgeExpired(ctx)
 		if err != nil {
-			log.Error().Err(err).Msg("failed to purge expired password reset tokens")
+			log.Error().Str("event", oplog.EventBackground).Str("error_type", oplog.ErrorType(err)).Msg("failed to purge expired password reset tokens")
 		}
 	}))
 
 	runner.AddPlugin(NewTask("purge-invitations", 24*time.Hour, func(ctx context.Context) {
 		_, err := app.repos.Groups.InvitationPurge(ctx)
 		if err != nil {
-			log.Error().Err(err).Msg("failed to purge expired invitations")
+			log.Error().Str("event", oplog.EventBackground).Str("error_type", oplog.ErrorType(err)).Msg("failed to purge expired invitations")
 		}
 	}))
 
@@ -63,7 +64,7 @@ func registerRecurringTasks(app *app, cfg *config.Config, runner *graceful.Runne
 	if cfg.Cloud.Enabled {
 		runner.AddPlugin(NewTask("purge-deleted-collections", time.Hour, func(ctx context.Context) {
 			if err := app.services.Group.RunCollectionDeletionSweep(ctx); err != nil {
-				log.Warn().Err(err).Msg("collection deletion cleanup is still pending")
+				log.Warn().Str("event", oplog.EventBackground).Str("error_type", oplog.ErrorType(err)).Msg("collection deletion cleanup is still pending")
 			}
 		}))
 	}
@@ -74,10 +75,10 @@ func registerRecurringTasks(app *app, cfg *config.Config, runner *graceful.Runne
 		runner.AddPlugin(NewTask("send-notifications", time.Hour, func(ctx context.Context) {
 			now := time.Now()
 			if now.Hour() == 8 {
-				fmt.Println("run notifiers")
+				log.Debug().Str("event", oplog.EventBackgroundNotifier).Str("code", "send_started").Msg("running notifier delivery")
 				err := app.services.BackgroundService.SendNotifiersToday(context.Background())
 				if err != nil {
-					log.Error().Err(err).Msg("failed to send notifiers")
+					log.Error().Str("event", oplog.EventBackground).Str("error_type", oplog.ErrorType(err)).Msg("failed to send notifiers")
 				}
 			}
 		}))
@@ -96,17 +97,17 @@ func registerRecurringTasks(app *app, cfg *config.Config, runner *graceful.Runne
 			return runJobSubscription(ctx, cfg, "collection_import", func(ctx context.Context, msg *pubsub.Message) {
 				gid, err := uuid.Parse(msg.Metadata["group_id"])
 				if err != nil {
-					log.Err(err).Str("group_id", msg.Metadata["group_id"]).Msg("import job: bad group_id")
+					log.Error().Str("event", oplog.EventBackground).Str("error_type", oplog.ErrorType(err)).Str("code", "invalid_group_id").Msg("import job: bad group_id")
 					return
 				}
 				userID, err := uuid.Parse(msg.Metadata["user_id"])
 				if err != nil {
-					log.Err(err).Str("user_id", msg.Metadata["user_id"]).Msg("import job: bad user_id")
+					log.Error().Str("event", oplog.EventBackground).Str("error_type", oplog.ErrorType(err)).Str("code", "invalid_user_id").Msg("import job: bad user_id")
 					return
 				}
 				importID, err := uuid.Parse(msg.Metadata["import_id"])
 				if err != nil {
-					log.Err(err).Str("import_id", msg.Metadata["import_id"]).Msg("import job: bad import_id")
+					log.Error().Str("event", oplog.EventBackground).Str("error_type", oplog.ErrorType(err)).Str("code", "invalid_import_id").Msg("import job: bad import_id")
 					return
 				}
 				app.services.Exports.RunImport(ctx, gid, userID, importID)
@@ -118,7 +119,7 @@ func registerRecurringTasks(app *app, cfg *config.Config, runner *graceful.Runne
 		runner.AddFunc("create-thumbnails-subscription", func(ctx context.Context) error {
 			pubsubString, err := utils.GenerateSubPubConn(cfg.Database.PubSubConnString, "thumbnails")
 			if err != nil {
-				log.Error().Err(err).Msg("failed to generate pubsub connection string")
+				log.Error().Str("event", oplog.EventBackground).Str("error_type", oplog.ErrorType(err)).Msg("failed to generate pubsub connection string")
 				return err
 			}
 			topic, err := pubsub.OpenTopic(ctx, pubsubString)
@@ -128,19 +129,19 @@ func registerRecurringTasks(app *app, cfg *config.Config, runner *graceful.Runne
 			defer func(topic *pubsub.Topic, ctx context.Context) {
 				err := topic.Shutdown(ctx)
 				if err != nil {
-					log.Err(err).Msg("fail to shutdown pubsub topic")
+					log.Error().Str("event", oplog.EventBackground).Str("error_type", oplog.ErrorType(err)).Msg("fail to shutdown pubsub topic")
 				}
 			}(topic, ctx)
 
 			subscription, err := pubsub.OpenSubscription(ctx, pubsubString)
 			if err != nil {
-				log.Err(err).Msg("failed to open pubsub topic")
+				log.Error().Str("event", oplog.EventBackground).Str("error_type", oplog.ErrorType(err)).Msg("failed to open pubsub topic")
 				return err
 			}
 			defer func(topic *pubsub.Subscription, ctx context.Context) {
 				err := topic.Shutdown(ctx)
 				if err != nil {
-					log.Err(err).Msg("fail to shutdown pubsub topic")
+					log.Error().Str("event", oplog.EventBackground).Str("error_type", oplog.ErrorType(err)).Msg("fail to shutdown pubsub topic")
 				}
 			}(subscription, ctx)
 
@@ -150,13 +151,13 @@ func registerRecurringTasks(app *app, cfg *config.Config, runner *graceful.Runne
 					return ctx.Err()
 				default:
 					msg, err := subscription.Receive(ctx)
-					log.Debug().Msg("received thumbnail generation request from pubsub topic")
+					log.Debug().Str("event", oplog.EventBackground).Msg("received thumbnail generation request from pubsub topic")
 					if err != nil {
-						log.Err(err).Msg("failed to receive message from pubsub topic")
+						log.Error().Str("event", oplog.EventBackground).Str("error_type", oplog.ErrorType(err)).Msg("failed to receive message from pubsub topic")
 						continue
 					}
 					if msg == nil {
-						log.Warn().Msg("received nil message from pubsub topic")
+						log.Warn().Str("event", oplog.EventBackground).Msg("received nil message from pubsub topic")
 						continue
 					}
 					if !app.services.Restore.WritesOpen() {
@@ -164,7 +165,7 @@ func registerRecurringTasks(app *app, cfg *config.Config, runner *graceful.Runne
 						// shared reconciliation; the message is from the lost
 						// working copy and must not produce a result.
 						msg.Ack()
-						log.Warn().Msg("thumbnail generation is paused until the instance restore is reconciled")
+						log.Warn().Str("event", oplog.EventBackground).Msg("thumbnail generation is paused until the instance restore is reconciled")
 						continue
 					}
 					handleThumbnailMessage(ctx, msg.Metadata, msg.Ack, app.repos.Attachments.CreateThumbnail)
@@ -175,10 +176,10 @@ func registerRecurringTasks(app *app, cfg *config.Config, runner *graceful.Runne
 
 	if cfg.Options.GithubReleaseCheck {
 		runner.AddPlugin(NewTask("get-latest-github-release", time.Hour, func(ctx context.Context) {
-			log.Debug().Msg("running get latest github release")
+			log.Debug().Str("event", oplog.EventBackground).Msg("running get latest github release")
 			err := app.services.BackgroundService.GetLatestGithubRelease(context.Background())
 			if err != nil {
-				log.Error().Err(err).Msg("failed to get latest github release")
+				log.Error().Str("event", oplog.EventBackground).Str("error_type", oplog.ErrorType(err)).Msg("failed to get latest github release")
 			}
 		}))
 	}
@@ -201,18 +202,18 @@ func handleThumbnailMessage(ctx context.Context, metadata map[string]string, ack
 
 	groupID, err := uuid.Parse(metadata["group_id"])
 	if err != nil {
-		log.Err(err).Str("group_id", metadata["group_id"]).Msg("thumbnail job: skipping message with invalid group_id")
+		log.Error().Str("event", oplog.EventBackground).Str("error_type", oplog.ErrorType(err)).Str("code", "invalid_group_id").Msg("thumbnail job: skipping message with invalid group_id")
 		return
 	}
 
 	attachmentID, err := uuid.Parse(metadata["attachment_id"])
 	if err != nil {
-		log.Err(err).Str("attachment_id", metadata["attachment_id"]).Msg("thumbnail job: skipping message with invalid attachment_id")
+		log.Error().Str("event", oplog.EventBackground).Str("error_type", oplog.ErrorType(err)).Str("code", "invalid_attachment_id").Msg("thumbnail job: skipping message with invalid attachment_id")
 		return
 	}
 
 	if err := createThumbnail(ctx, groupID, attachmentID); err != nil {
-		log.Err(err).Msg("failed to create thumbnail")
+		log.Error().Str("event", oplog.EventBackground).Str("error_type", oplog.ErrorType(err)).Msg("failed to create thumbnail")
 	}
 }
 
@@ -231,6 +232,7 @@ func registerDebugServer(app *app, cfg *config.Config, runner *graceful.Runner) 
 			ReadTimeout:  cfg.Web.ReadTimeout,
 			WriteTimeout: cfg.Web.WriteTimeout,
 			IdleTimeout:  cfg.Web.IdleTimeout,
+			ErrorLog:     serverErrorLogger(),
 		}
 
 		go func() {
@@ -238,7 +240,7 @@ func registerDebugServer(app *app, cfg *config.Config, runner *graceful.Runner) 
 			_ = debugserver.Shutdown(context.Background())
 		}()
 
-		log.Info().Msgf("Debug server is running on %s (loopback only)", addr)
+		log.Info().Str("event", oplog.EventBackground).Str("code", "debug_server_started").Msg("debug server started")
 		return debugserver.ListenAndServe()
 	})
 	// Print the configuration to the console
@@ -252,7 +254,7 @@ func registerDebugServer(app *app, cfg *config.Config, runner *graceful.Runner) 
 func runJobSubscription(ctx context.Context, cfg *config.Config, topicName string, handler func(context.Context, *pubsub.Message)) error {
 	conn, err := utils.GenerateSubPubConn(cfg.Database.PubSubConnString, topicName)
 	if err != nil {
-		log.Err(err).Str("topic", topicName).Msg("failed to generate pubsub connection string")
+		log.Error().Str("event", oplog.EventBackground).Str("error_type", oplog.ErrorType(err)).Msg("failed to generate pubsub connection string")
 		return err
 	}
 	topic, err := pubsub.OpenTopic(ctx, conn)
@@ -261,18 +263,18 @@ func runJobSubscription(ctx context.Context, cfg *config.Config, topicName strin
 	}
 	defer func() {
 		if err := topic.Shutdown(ctx); err != nil {
-			log.Err(err).Str("topic", topicName).Msg("failed to shutdown pubsub topic")
+			log.Error().Str("event", oplog.EventBackground).Str("error_type", oplog.ErrorType(err)).Msg("failed to shutdown pubsub topic")
 		}
 	}()
 
 	sub, err := pubsub.OpenSubscription(ctx, conn)
 	if err != nil {
-		log.Err(err).Str("topic", topicName).Msg("failed to open pubsub subscription")
+		log.Error().Str("event", oplog.EventBackground).Str("error_type", oplog.ErrorType(err)).Msg("failed to open pubsub subscription")
 		return err
 	}
 	defer func() {
 		if err := sub.Shutdown(ctx); err != nil {
-			log.Err(err).Str("topic", topicName).Msg("failed to shutdown pubsub subscription")
+			log.Error().Str("event", oplog.EventBackground).Str("error_type", oplog.ErrorType(err)).Msg("failed to shutdown pubsub subscription")
 		}
 	}()
 
@@ -283,7 +285,7 @@ func runJobSubscription(ctx context.Context, cfg *config.Config, topicName strin
 		default:
 			msg, err := sub.Receive(ctx)
 			if err != nil {
-				log.Err(err).Str("topic", topicName).Msg("failed to receive message from pubsub topic")
+				log.Error().Str("event", oplog.EventBackground).Str("error_type", oplog.ErrorType(err)).Msg("failed to receive message from pubsub topic")
 				continue
 			}
 			if msg == nil {
@@ -304,7 +306,7 @@ func purgeStaleExports(ctx context.Context, app *app) {
 	cutoff := time.Now().Add(-services.CollectionExportRetention)
 	candidates, err := app.repos.Exports.ListOlderThan(ctx, cutoff)
 	if err != nil {
-		log.Err(err).Msg("failed to list stale exports")
+		log.Error().Str("event", oplog.EventBackground).Str("error_type", oplog.ErrorType(err)).Msg("failed to list stale exports")
 		return
 	}
 	if len(candidates) == 0 {
@@ -312,7 +314,7 @@ func purgeStaleExports(ctx context.Context, app *app) {
 	}
 	bucket, err := blob.OpenBucket(ctx, app.repos.Attachments.GetConnString())
 	if err != nil {
-		log.Err(err).Msg("export cleanup: failed to open bucket; deferring purge to next sweep")
+		log.Error().Str("event", oplog.EventBackground).Str("error_type", oplog.ErrorType(err)).Msg("export cleanup: failed to open bucket; deferring purge to next sweep")
 		return
 	}
 	defer func() { _ = bucket.Close() }()
@@ -321,22 +323,21 @@ func purgeStaleExports(ctx context.Context, app *app) {
 		if e.ArtifactPath != "" {
 			err := bucket.Delete(ctx, app.repos.Attachments.GetFullPath(e.ArtifactPath))
 			if err != nil && gcerrors.Code(err) != gcerrors.NotFound {
-				log.Warn().Err(err).
+				log.Warn().Str("event", oplog.EventBackground).Str("error_type", oplog.ErrorType(err)).
 					Str("export_id", e.ID.String()).
-					Str("artifact_path", e.ArtifactPath).
 					Msg("export cleanup: blob delete failed; leaving row for next sweep")
 				continue
 			}
 		}
 		if _, err := app.repos.Exports.Delete(ctx, e.GroupID, e.ID); err != nil {
-			log.Warn().Err(err).
+			log.Warn().Str("event", oplog.EventBackground).Str("error_type", oplog.ErrorType(err)).
 				Str("export_id", e.ID.String()).
 				Msg("export cleanup: row delete failed; leaving for next sweep")
 			continue
 		}
 		purged++
 	}
-	log.Info().
+	log.Info().Str("event", oplog.EventBackground).
 		Int("purged", purged).
 		Int("candidates", len(candidates)).
 		Msg("purged stale collection exports")

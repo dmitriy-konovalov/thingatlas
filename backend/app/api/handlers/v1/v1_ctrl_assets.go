@@ -13,6 +13,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/validate"
 
 	"github.com/rs/zerolog/log"
+	"github.com/sysadminsmedia/homebox/backend/internal/sys/oplog"
 )
 
 // HandleAssetGet godocs
@@ -54,7 +55,7 @@ func (ctrl *V1Controller) HandleAssetGet() errchain.HandlerFunc {
 
 		items, err := ctrl.repo.Entities.QueryByAssetID(r.Context(), ctx.GID, repo.AssetID(assetID), int(page), int(pageSize))
 		if err != nil {
-			log.Err(err).Msg("failed to get item")
+			log.Error().Str("event", oplog.EventHTTPError).Str("error_type", oplog.ErrorType(err)).Msg("failed to get item")
 			return validate.NewRequestError(err, http.StatusInternalServerError)
 		}
 		return server.JSON(w, http.StatusOK, items)

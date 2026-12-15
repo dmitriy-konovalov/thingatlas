@@ -15,6 +15,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/usergroup"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/revocations"
+	"github.com/sysadminsmedia/homebox/backend/internal/sys/oplog"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/validate"
 	"golang.org/x/sync/semaphore"
 )
@@ -84,14 +85,14 @@ func (svc *GroupService) StartMembershipRevocations(ctx context.Context, journal
 			scope := r.scope(id)
 			scope.blocked.Store(true)
 			scope.needsReplay.Store(true)
-			log.Error().Err(err).Str("collection_id", id.String()).Msg("membership revocation replay left the collection closed")
+			log.Error().Str("event", oplog.EventHostedMembershipRevocation).Str("error_type", oplog.ErrorType(err)).Str("collection_id", id.String()).Msg("membership revocation replay left the collection closed")
 		}
 	}
 	svc.revocations = r
 	// Finish cleanups that were already durable before the restart. Failure
 	// leaves the collection closed and pending, never serving data.
 	if err := svc.RunCollectionDeletionSweep(ctx); err != nil {
-		log.Warn().Err(err).Msg("collection deletion cleanup is still pending")
+		log.Warn().Str("event", oplog.EventHostedMembershipRevocation).Str("error_type", oplog.ErrorType(err)).Msg("collection deletion cleanup is still pending")
 	}
 	return nil
 }
@@ -229,7 +230,7 @@ func (svc *GroupService) RevokeMembership(ctx Context, member, operationID uuid.
 		return validate.NewRequestError(err, revocationRejectionStatus(err))
 	}
 	if err != nil {
-		log.Error().Err(err).Str("collection_id", ctx.GID.String()).Str("operation_id", operationID.String()).
+		log.Error().Str("event", oplog.EventHostedMembershipRevocation).Str("error_type", oplog.ErrorType(err)).Str("collection_id", ctx.GID.String()).Str("operation_id", operationID.String()).
 			Msg("membership revocation is unconfirmed; the next access retries the same operation")
 		return revocationUnavailable()
 	}
@@ -238,7 +239,7 @@ func (svc *GroupService) RevokeMembership(ctx Context, member, operationID uuid.
 	scope.clearPending()
 	if err = svc.applyCollectionRevocations(journalCtx, r, ctx.GID); err != nil {
 		scope.needsReplay.Store(true)
-		log.Error().Err(err).Str("collection_id", ctx.GID.String()).Str("operation_id", operationID.String()).
+		log.Error().Str("event", oplog.EventHostedMembershipRevocation).Str("error_type", oplog.ErrorType(err)).Str("collection_id", ctx.GID.String()).Str("operation_id", operationID.String()).
 			Msg("membership revocation applied too late; retry or wait for repair")
 		return revocationUnavailable()
 	}
@@ -250,7 +251,7 @@ func (svc *GroupService) RevokeMembership(ctx Context, member, operationID uuid.
 			return validate.NewRequestError(ErrMembershipRegranted, http.StatusConflict)
 		}
 		if lookupErr != nil && !ent.IsNotFound(lookupErr) {
-			log.Warn().Err(lookupErr).Str("collection_id", ctx.GID.String()).
+			log.Warn().Str("event", oplog.EventHostedMembershipRevocation).Str("error_type", oplog.ErrorType(lookupErr)).Str("collection_id", ctx.GID.String()).
 				Msg("could not check for a membership granted after the replayed revocation")
 		}
 	}
@@ -296,11 +297,11 @@ func (svc *GroupService) readVerifiedCollections(ctx context.Context, ids []uuid
 	for _, id := range ids {
 		scope := r.scope(id)
 		if scope.blocked.Load() {
-			log.Warn().Str("collection_id", id.String()).Msg("collection is closed by an unapplied journal operation")
+			log.Warn().Str("event", oplog.EventHostedMembershipRevocation).Str("collection_id", id.String()).Msg("collection is closed by an unapplied journal operation")
 			continue
 		}
 		if !scope.issuance.TryAcquire(1) {
-			log.Warn().Str("collection_id", id.String()).Msg("collection issuance is in progress during verification")
+			log.Warn().Str("event", oplog.EventHostedMembershipRevocation).Str("collection_id", id.String()).Msg("collection issuance is in progress during verification")
 			continue
 		}
 		defer scope.issuance.Release(1)
@@ -317,7 +318,7 @@ func (svc *GroupService) readVerifiedCollections(ctx context.Context, ids []uuid
 				scope.lifecycle.Load() == position.Lifecycle
 			verified[id] = ok
 			if !ok {
-				log.Warn().Str("collection_id", id.String()).
+				log.Warn().Str("event", oplog.EventHostedMembershipRevocation).Str("collection_id", id.String()).
 					Bool("blocked", scope.blocked.Load()).
 					Int64("applied_revocation", scope.position.Load()).
 					Int64("journal_revocation", position.Revocation).
@@ -329,7 +330,7 @@ func (svc *GroupService) readVerifiedCollections(ctx context.Context, ids []uuid
 		return serve(verified)
 	})
 	if err != nil && !entered {
-		log.Error().Err(err).Msg("collection access could not be verified")
+		log.Error().Str("event", oplog.EventHostedMembershipRevocation).Str("error_type", oplog.ErrorType(err)).Msg("collection access could not be verified")
 		return revocationUnavailable()
 	}
 	return err
@@ -369,7 +370,7 @@ func (svc *GroupService) repairScopes(ctx context.Context, r *membershipRevocati
 		}
 		cancel()
 		if err != nil {
-			log.Warn().Err(err).Str("collection_id", id.String()).Msg("membership revocation repair is still pending")
+			log.Warn().Str("event", oplog.EventHostedMembershipRevocation).Str("error_type", oplog.ErrorType(err)).Str("collection_id", id.String()).Msg("membership revocation repair is still pending")
 		} else if !scope.needsReplay.Load() && !scope.unconfirmed.Load() {
 			scope.blocked.Store(false)
 		}
@@ -415,11 +416,11 @@ func (svc *GroupService) repairPending(ctx context.Context, r *membershipRevocat
 	if replayed {
 		current, lookupErr := svc.repos.Groups.RevocableMembership(ctx, request.Collection, request.Member)
 		if lookupErr == nil && current != operation.Membership {
-			log.Warn().Str("collection_id", request.Collection.String()).
+			log.Warn().Str("event", oplog.EventHostedMembershipRevocation).Str("collection_id", request.Collection.String()).
 				Msg("an earlier revocation was resolved after a newer membership was granted; the newer membership stays")
 		}
 		if lookupErr != nil && !ent.IsNotFound(lookupErr) {
-			log.Warn().Err(lookupErr).Str("collection_id", request.Collection.String()).
+			log.Warn().Str("event", oplog.EventHostedMembershipRevocation).Str("error_type", oplog.ErrorType(lookupErr)).Str("collection_id", request.Collection.String()).
 				Msg("could not check for a membership granted after the replayed revocation")
 		}
 	}

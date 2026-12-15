@@ -1,7 +1,10 @@
 package labelmaker
 
 import (
+	"bytes"
 	"image"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -9,6 +12,8 @@ import (
 	"testing"
 
 	"github.com/golang/freetype/truetype"
+	"github.com/rs/zerolog"
+	"github.com/rs/zerolog/log"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/config"
@@ -277,4 +282,36 @@ func TestWrapText_TrailingEmptyLineAtHeightLimit(t *testing.T) {
 
 	assert.Equal(t, []string{"Widget A"}, lines)
 	assert.Empty(t, remaining)
+}
+
+func TestFetchLabelDoesNotLogServiceURLOrContent(t *testing.T) {
+	const control = "control-label-secret-9f2b"
+	var buf bytes.Buffer
+	previous := log.Logger
+	log.Logger = zerolog.New(&buf)
+	t.Cleanup(func() { log.Logger = previous })
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "image/png")
+		_, _ = w.Write([]byte("label"))
+	}))
+	defer server.Close()
+
+	cfg := &config.Config{}
+	cfg.Web.MaxUploadSize = 1
+	params := GenerateParameters{
+		Width: 100, Height: 100, QrSize: 10, Margin: 1, ComponentPadding: 1,
+		TitleText: "Title " + control, DescriptionText: "Desc " + control,
+		TitleFontSize: 10, DescriptionFontSize: 10, Dpi: 72,
+		URL: "https://example.test/item?token=" + control,
+	}
+	var out bytes.Buffer
+	err := fetchLabelFromURL(&out, server.URL+"/label?secret="+control, &params, cfg)
+	require.NoError(t, err)
+	assert.NotContains(t, buf.String(), control)
+	assert.NotContains(t, buf.String(), server.URL)
+
+	err = fetchLabelFromURL(&out, "://"+control, &params, cfg)
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), control)
 }
