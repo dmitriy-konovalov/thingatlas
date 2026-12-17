@@ -22,6 +22,7 @@ import (
 	docs "github.com/sysadminsmedia/homebox/backend/app/api/static/docs"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/authroles"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
+	"github.com/sysadminsmedia/homebox/backend/internal/sys/analyticsconsent"
 )
 
 const prefix = "/api"
@@ -364,7 +365,7 @@ func (a *app) mountRoutes(r *chi.Mux, chain *errchain.ErrChain, repos *repo.AllR
 		r.NotFound(http.NotFound)
 	})
 
-	r.NotFound(chain.ToHandlerFunc(notFoundHandler(public, a.conf.Cloud.Enabled)))
+	r.NotFound(chain.ToHandlerFunc(notFoundHandlerWithAnalytics(public, a.conf.Cloud.Enabled, a.hostedAnalyticsHandler())))
 }
 
 func registerMimes() {
@@ -422,6 +423,13 @@ func servesSPADocument(staticFS fs.FS, requestedPath string) bool {
 // notFoundHandler perform the main logic around handling the internal SPA embed and ensuring that
 // the client side routing is handled correctly.
 func notFoundHandler(staticFS fs.FS, hosted bool) errchain.HandlerFunc {
+	return notFoundHandlerWithAnalytics(staticFS, hosted, nil)
+}
+
+// notFoundHandlerWithAnalytics additionally resolves the hosted analytics
+// consent into the SPA document. Standalone mode and a nil resolver leave the
+// document unchanged.
+func notFoundHandlerWithAnalytics(staticFS fs.FS, hosted bool, analytics *analyticsconsent.Handler) errchain.HandlerFunc {
 	tryRead := func(fs fs.FS, prefix, requestedPath string, w http.ResponseWriter) error {
 		f, err := fs.Open(path.Join(prefix, requestedPath))
 		if err != nil {
@@ -439,6 +447,14 @@ func notFoundHandler(staticFS fs.FS, hosted bool) errchain.HandlerFunc {
 		_, err = io.Copy(w, f)
 		return err
 	}
+	readDocument := func(fs fs.FS) ([]byte, error) {
+		file, err := fs.Open(path.Join("static/public", "index.html"))
+		if err != nil {
+			return nil, err
+		}
+		defer func() { _ = file.Close() }()
+		return io.ReadAll(file)
+	}
 
 	return func(w http.ResponseWriter, r *http.Request) error {
 		if servesSPADocument(staticFS, r.URL.Path) {
@@ -448,17 +464,27 @@ func notFoundHandler(staticFS fs.FS, hosted bool) errchain.HandlerFunc {
 				Path:     "/",
 				SameSite: http.SameSiteLaxMode,
 			})
-		}
-
-		err := tryRead(staticFS, "static/public", r.URL.Path, w)
-		if err != nil {
-			// Fallback to the index.html file.
-			// should succeed in all cases.
-			err = tryRead(staticFS, "static/public", "index.html", w)
+			resolution := analyticsconsent.Resolution{}
+			if analytics != nil {
+				resolution = analytics.Resolve(r)
+			}
+			if resolution.NoStore {
+				w.Header().Set("Cache-Control", "no-store")
+				w.Header().Add("Vary", "Cookie")
+			}
+			for _, cookie := range resolution.ClearCookies {
+				w.Header().Add("Set-Cookie", cookie)
+			}
+			document, err := readDocument(staticFS)
 			if err != nil {
 				return err
 			}
+			document = analyticsconsent.InjectDocument(document, resolution)
+			w.Header().Set("Content-Type", mime.TypeByExtension(".html"))
+			_, err = w.Write(document)
+			return err
 		}
-		return nil
+
+		return tryRead(staticFS, "static/public", r.URL.Path, w)
 	}
 }

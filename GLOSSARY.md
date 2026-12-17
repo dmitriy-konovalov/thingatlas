@@ -132,6 +132,15 @@ The restore phases. Verified collections are readable and their verified files a
 **Corresponding Source offer**:
 The free, public link from a hosted deployment to the source of the exact build it is running, including hosted integration code and build and installation material. Its availability does not depend on commercial rights.
 
+**Analytics consent**:
+A visitor's voluntary agreement to analytics for the published revision shown on the landing, the cabinet, the Russian help and the hosted core. Every published revision is a new choice: an answer for an older text never applies to a newer one. The choice is made for the browser and does not depend on having an account or on any account consent; declining or not answering never blocks a page. The landing accepts the choice centrally, records it in the billing journal and only then writes the shared cookie. The core verifies the shared choice on the server and keeps no consent journal of its own.
+
+**Visitor analytics choice**:
+An explicit grant or decline of the published analytics consent, kept in one shared signed cookie on the deployment's parent domain: `analytics-consent` over HTTP and `__Secure-analytics-consent` over HTTPS, `Path=/`, `HttpOnly`, `SameSite=Lax`, `Secure` on HTTPS, with the configured `Domain` (host-only on localhost). The value is `v1.<base64url(payload)>.<HMAC-SHA256 signature>` with the random browser identifier, the decision and the shown revision. It has server evidence in the billing journal and is never linked to an account that the visitor creates later.
+
+**Analytics connection point**:
+The shared Yandex Metrika counter on a non-sensitive page of the landing, the cabinet, the Russian help or the hosted core. It is emitted only for a grant of the exact current published revision on a non-sensitive route when the deployment has configured the shared counter; a decline, no answer, a newer text, an unavailable registry or contract, a failed evidence write or a sensitive route leaves it out while the page stays available. Webvisor, form recording, the `<noscript>` pixel, preload/preconnect and UserID/visitor parameters/ecommerce are not used; SPA route changes send only a normalized path without query, hash or identifiers. On refusal or withdrawal the site removes accessible `_ym_*` cookies on its own and the parent domain plus Metrika storage keys; cookies on Yandex's own domains (`yandexuid` and others) are not accessible to the site and cannot be removed by it.
+
 ## SaaS commercial rights
 
 **Hosted SaaS**:

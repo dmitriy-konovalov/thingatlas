@@ -1,4 +1,23 @@
 {
+    "analytics": {
+        "banner": {
+            "allow": "Accept",
+            "decline": "Decline",
+            "description": "Allow us to measure traffic? It is optional, and pages work either way.",
+            "hide": "Hide",
+            "hide_aria": "Hide offer",
+            "revision": "Analytics consent, revision {revision}",
+            "title": "Analytics helps us improve the site"
+        },
+        "notice": {
+            "changed": "The consent revision has changed. Read the new revision and make your choice again.",
+            "invalid": "Could not read your choice. Refresh the page and try again.",
+            "saved": "Your choice has been saved.",
+            "unavailable": "Analytics consent is temporarily unavailable, so analytics is not loaded.",
+            "writeFailed": "Could not save your choice, so analytics is not loaded. Try again."
+        },
+        "settings_link": "Analytics settings"
+    },
     "collection": {
         "no_collections": {
             "hosted_empty": "Create a collection if your subscription allows it, or ask a collection owner to invite you.",

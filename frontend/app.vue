@@ -10,6 +10,7 @@
       <Meta name="theme-color" :content="pwaManifest.theme_color" />
       <NuxtPage />
     </NuxtLayout>
+    <AppAnalyticsConsent />
   </DialogProvider>
 </template>
 
@@ -17,6 +18,7 @@
   import { useI18n } from "vue-i18n";
   import { DialogProvider } from "@/components/ui/dialog-provider";
   import { Toaster } from "@/components/ui/sonner";
+  import AppAnalyticsConsent from "~/components/App/AnalyticsConsent.vue";
   import { pwaManifest } from "~/lib/data/pwa-manifest";
 
   const { theme } = useTheme();

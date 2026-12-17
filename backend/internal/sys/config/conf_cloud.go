@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"os"
 	"regexp"
 	"strings"
 	"time"
@@ -68,6 +69,16 @@ type CloudConfig struct {
 	// reconciles the restored instance.
 	RestoreBackupID        string `yaml:"restore_backup_id"`
 	RestoreConsistentPoint string `yaml:"restore_consistent_point"`
+	// Visitor analytics consent and the shared Yandex Metrika counter are
+	// shared with the landing. Every setting is optional; the feature stays off
+	// (fail closed) unless the whole group is present and valid, and self-hosted
+	// mode never uses it. AnalyticsConsentSecretFile is an alternative source for
+	// the signing secret, loaded at startup.
+	YandexMetrikaCounterID       string `yaml:"yandex_metrika_counter_id"`
+	AnalyticsConsentSecret       string `yaml:"analytics_consent_secret"         conf:"mask"`
+	AnalyticsConsentSecretFile   string `yaml:"analytics_consent_secret_file"`
+	AnalyticsConsentCookieDomain string `yaml:"analytics_consent_cookie_domain"`
+	AnalyticsLandingURL          string `yaml:"analytics_landing_url"`
 }
 
 const (
@@ -102,6 +113,9 @@ func (c CloudConfig) MarshalJSON() ([]byte, error) {
 	}
 	if a.PersonalDataConsentToken != "" {
 		a.PersonalDataConsentToken = redactedValue
+	}
+	if a.AnalyticsConsentSecret != "" {
+		a.AnalyticsConsentSecret = redactedValue
 	}
 	if a.RevocationJournalURL != "" {
 		a.RevocationJournalURL = redactedValue
@@ -358,6 +372,63 @@ func (c CloudConfig) PersonalDataConsentEnabled() bool {
 		c.PersonalDataConsentStatusURL != "" &&
 		c.PersonalDataConsentToken != "" &&
 		c.PersonalDataConsentURL != ""
+}
+
+var (
+	analyticsCounterPattern = regexp.MustCompile(`^[1-9][0-9]*$`)
+	analyticsCookieDomain   = regexp.MustCompile(`^\.?[a-z0-9-]+(?:\.[a-z0-9-]+)*$`)
+)
+
+// AnalyticsConsentEnabled reports whether the hosted core advertises the
+// shared analytics consent and may load Yandex Metrika. Missing or invalid
+// values keep it fail-closed; self-hosted mode always returns false.
+func (c CloudConfig) AnalyticsConsentEnabled() bool {
+	if !c.Enabled {
+		return false
+	}
+	counter := strings.TrimSpace(c.YandexMetrikaCounterID)
+	if !analyticsCounterPattern.MatchString(counter) {
+		return false
+	}
+	secret := strings.TrimSpace(c.AnalyticsConsentSecret)
+	if len(secret) < cloudServiceTokenMinLength {
+		return false
+	}
+	domain := strings.TrimSpace(c.AnalyticsConsentCookieDomain)
+	if len(domain) > 253 || !analyticsCookieDomain.MatchString(domain) {
+		return false
+	}
+	landing := strings.TrimSpace(c.AnalyticsLandingURL)
+	if landing == "" || strings.ContainsAny(landing, " \t\r\n") {
+		return false
+	}
+	u, err := url.Parse(landing)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" ||
+		u.User != nil || u.ForceQuery || u.RawQuery != "" || u.Fragment != "" {
+		return false
+	}
+	return true
+}
+
+// resolveAnalyticsConsentSecret loads the signing secret from
+// HBOX_CLOUD_ANALYTICS_CONSENT_SECRET_FILE when the direct value is empty.
+// A missing or unreadable file leaves the secret empty, so analytics stays
+// fail-closed instead of preventing the instance from starting.
+func resolveAnalyticsConsentSecret(c *CloudConfig) {
+	secret := strings.TrimSpace(c.AnalyticsConsentSecret)
+	if secret != "" {
+		c.AnalyticsConsentSecret = secret
+		return
+	}
+	path := strings.TrimSpace(c.AnalyticsConsentSecretFile)
+	if path == "" {
+		return
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return
+	}
+	c.AnalyticsConsentSecret = strings.TrimSpace(string(data))
 }
 
 // validateCloudPersonalDataConsent accepts either an absent gate or the whole
