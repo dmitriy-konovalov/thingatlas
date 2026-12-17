@@ -106,6 +106,7 @@ describe("Yandex Metrika browser runtime", () => {
         12345678,
         "init",
         {
+          defer: true,
           clickmap: true,
           trackLinks: true,
           accurateTrackBounce: true,
@@ -137,6 +138,7 @@ describe("Yandex Metrika browser runtime", () => {
       12345678,
       "init",
       {
+        defer: true,
         clickmap: true,
         trackLinks: true,
         accurateTrackBounce: true,

@@ -3,7 +3,6 @@
   import { useRoute } from "#imports";
   import AnalyticsBanner from "~/components/App/AnalyticsBanner.vue";
   import AnalyticsNotice from "~/components/App/AnalyticsNotice.vue";
-  import AnalyticsSettingsLink from "~/components/App/AnalyticsSettingsLink.vue";
   import {
     analyticsNoticeFor,
     analyticsReturnToFromUrl,
@@ -126,6 +125,5 @@
       :settings-url="settingsUrl"
       @dismiss="dismissed = true"
     />
-    <AnalyticsSettingsLink v-else-if="settingsUrl" :href="settingsUrl" />
   </div>
 </template>

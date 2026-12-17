@@ -50,6 +50,7 @@ export function ensureYandexMetrika(counterId: number, revisionId?: string, init
       document.head.appendChild(script);
     }
     window.ym?.(counterId, "init", {
+      defer: true,
       clickmap: true,
       trackLinks: true,
       accurateTrackBounce: true,

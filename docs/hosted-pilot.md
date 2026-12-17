@@ -251,14 +251,16 @@ The core consumes the landing public contract:
   records the choice in billing, writes the shared cookie only after a
   confirmed write, and redirects back with the `analytics` notice
   (`saved`, `changed`, `unavailable`, `writeFailed`, `invalid`). The core
-  shows the matching Russian notice and links «Настройки аналитики» to
-  `<LANDING_URL>/analytics/?returnTo=<encoded current page>`. Closing the
-  banner hides it only in the current page; it writes no cookie or storage.
+  shows the matching Russian notice. The profile page links «Настройки
+  аналитики» to `<LANDING_URL>/analytics/?returnTo=<encoded profile URL>`.
+  Closing the banner hides it only in the current page; it writes no cookie or
+  storage.
 
 When the server verifies a current `granted` choice it passes the consent state
 into the SPA shell. Only on a non-sensitive route does it also inject the
 Yandex Metrika loader and the counter number. The tag initializes with
-`{clickmap: true, trackLinks: true, accurateTrackBounce: true, webvisor: false}`.
+`{defer: true, clickmap: true, trackLinks: true, accurateTrackBounce: true,
+webvisor: false}`.
 The core never emits the `<noscript>` `/watch/` pixel, `preload`, `preconnect`
 or `dns-prefetch` to `mc.yandex.ru`, and never enables Webvisor, form recording,
 `UserID`, visitor parameters or ecommerce. SPA route changes send `hit` with a

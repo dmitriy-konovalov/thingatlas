@@ -15,6 +15,7 @@
   import { useDialog } from "@/components/ui/dialog-provider";
   import LanguageSelector from "~/components/App/LanguageSelector.vue";
   import CorrespondingSourceOffer from "~/components/App/CorrespondingSourceOffer.vue";
+  import AnalyticsSettingsLink from "~/components/App/AnalyticsSettingsLink.vue";
   import { DialogID } from "~/components/ui/dialog-provider/utils";
   import ThemePicker from "~/components/App/ThemePicker.vue";
   import ItemDuplicateSettings from "~/components/Item/DuplicateSettings.vue";
@@ -30,7 +31,9 @@
   import { PASSWORD_MIN_LENGTH, PASSWORD_RULES } from "~/lib/passwords";
   import type { APIKeyOut, CommercialUsageCounter } from "~~/lib/api/types/data-contracts";
   import { useAppStatus } from "~/composables/use-app-status";
+  import { analyticsReturnToFromUrl, analyticsSettingsUrl, parseAnalyticsShellState } from "~/lib/analytics";
 
+  const route = useRoute();
   const { t } = useI18n();
   const { status, isCloud } = useAppStatus();
   const productName = useProductName();
@@ -39,6 +42,23 @@
   // through the core would always fail. The cabinet owns hosted credentials
   // and exposes its password screen at a deployment-configured address.
   const cabinetPasswordURL = computed(() => status.value?.cabinet?.passwordUrl ?? "");
+
+  const analyticsSettingsHref = ref<string | null>(null);
+  onMounted(() => {
+    const landingUrl = parseAnalyticsShellState(window.__thingatlasAnalyticsConsent)?.landingUrl;
+    if (!landingUrl) {
+      return;
+    }
+    try {
+      const returnTo = analyticsReturnToFromUrl(
+        new URL(route.fullPath, window.location.origin),
+        window.location.origin
+      );
+      analyticsSettingsHref.value = analyticsSettingsUrl(landingUrl, returnTo);
+    } catch {
+      analyticsSettingsHref.value = null;
+    }
+  });
 
   definePageMeta({
     middleware: ["auth"],
@@ -491,6 +511,7 @@
             >
               {{ $t("items.duplicate.title") }}
             </Button>
+            <AnalyticsSettingsLink v-if="analyticsSettingsHref" :href="analyticsSettingsHref" />
           </div>
         </div>
         <LanguageSelector />

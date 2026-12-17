@@ -344,7 +344,7 @@ func TestMetrikaInitScriptAndInjection(t *testing.T) {
 	assert.Contains(t, script, "trackLinks:true")
 	assert.Contains(t, script, "accurateTrackBounce:true")
 	assert.Contains(t, script, "webvisor:false")
-	assert.NotContains(t, script, "defer")
+	assert.Contains(t, script, "defer:true")
 	assert.Contains(t, script, `ym(12345678,"hit","/collections/:id"`)
 	assert.NotContains(t, script, "UserID")
 	assert.NotContains(t, script, "ecommerce")
@@ -352,7 +352,7 @@ func TestMetrikaInitScriptAndInjection(t *testing.T) {
 	assert.NotContains(t, script, "preconnect")
 	assert.NotContains(t, script, "dns-prefetch")
 	assert.Contains(t, script, testRevision)
-	assert.Contains(t, script, "data-analytics")
+	assert.NotContains(t, script, "document.documentElement.setAttribute")
 }
 
 func TestInjectDocumentBeforeGrantAndOnSensitiveRoutes(t *testing.T) {
