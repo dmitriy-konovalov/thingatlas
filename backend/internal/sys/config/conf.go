@@ -316,6 +316,8 @@ func New(buildstr string, description string) (*Config, error) {
 		return &cfg, fmt.Errorf("parsing config: %w", err)
 	}
 
+	resolveAnalyticsConsentSecret(&cfg.Cloud)
+
 	// Only enforce Meilisearch transport rules when that driver is selected;
 	// the unused default host is otherwise irrelevant.
 	if cfg.Search.Driver == "meilisearch" {

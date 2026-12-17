@@ -129,6 +129,7 @@ func Test_Config_FullMarshalRedactsAllSecrets(t *testing.T) {
 			CommercialToken:          "cloud-commercial-secret",
 			UsageToken:               "cloud-usage-secret",
 			PersonalDataConsentToken: "cloud-consent-secret",
+			AnalyticsConsentSecret:   "cloud-analytics-secret",
 		},
 	}
 
@@ -148,6 +149,7 @@ func Test_Config_FullMarshalRedactsAllSecrets(t *testing.T) {
 		"cloud-commercial-secret",
 		"cloud-usage-secret",
 		"cloud-consent-secret",
+		"cloud-analytics-secret",
 	} {
 		assert.NotContainsf(t, string(out), secret, "expected %q to be redacted in output", secret)
 	}

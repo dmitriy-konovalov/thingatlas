@@ -208,6 +208,84 @@ self-hosted installations have no hosted identity key and are never gated. Set
 all three values together, or none. The token is a separate credential and must
 differ from the lifecycle, commercial and usage tokens.
 
+## Shared visitor analytics consent and Yandex Metrika
+
+In hosted mode the core joins the landing's shared visitor analytics choice.
+The landing, cabinet, Russian help and core use one signed cookie on the
+deployment's parent domain and one Yandex Metrika counter. The landing remains
+the only writer of the choice and the only owner of the consent journal; the
+core only verifies the cookie and the current published revision on the server.
+
+Set all four values to turn the feature on, and use the same counter and secret
+as the SaaS deployment:
+
+| Variable | Purpose |
+| --- | --- |
+| `HBOX_CLOUD_YANDEX_METRIKA_COUNTER_ID` | The one shared Yandex Metrika counter number (not a secret) |
+| `HBOX_CLOUD_ANALYTICS_CONSENT_SECRET` (or `HBOX_CLOUD_ANALYTICS_CONSENT_SECRET_FILE`) | Shared cookie signing secret, at least 32 characters. The `_FILE` variant reads the trimmed secret from a mounted file and is used only when the direct value is empty |
+| `HBOX_CLOUD_ANALYTICS_CONSENT_COOKIE_DOMAIN` | Parent-domain cookie `Domain` used for verification and cleanup, for example `.thingatlas.ru` |
+| `HBOX_CLOUD_ANALYTICS_LANDING_URL` | Base URL of the landing for the current-revision contract, consent action and settings page |
+
+Missing or invalid values never stop the core: they leave analytics and the
+banner off (fail closed), and without a valid landing URL the interface shows
+no analytics controls at all. Standalone mode ignores these settings and leaves
+the SPA document unchanged. The secret is never logged or placed in the served
+shell.
+
+The core consumes the landing public contract:
+
+- `GET <LANDING_URL>/analytics/consent/current` without caching returns
+  `{revisionId, revision, publishedAt, legalRevisionPath}` for the current
+  published `analytics-consent` revision. `404` (nothing published), `503`
+  (registry unavailable), a timeout or a malformed answer keeps the banner and
+  analytics off.
+- The shared cookie is `__Secure-analytics-consent` on HTTPS and
+  `analytics-consent` over HTTP, with value
+  `v1.<base64url(payload)>.<HMAC-SHA256 signature>` and payload
+  `{v:1, visitorId, decision, revisionId}`. The core accepts it only when the
+  signature verifies, the fields are valid, `decision` is `granted` and
+  `revisionId` matches the current published revision. On HTTPS only the
+  `__Secure-` name is accepted.
+- The SPA banner form posts `decision`, `revisionId` and the absolute current
+  core page as `returnTo` to `<LANDING_URL>/analytics/consent`. The landing
+  records the choice in billing, writes the shared cookie only after a
+  confirmed write, and redirects back with the `analytics` notice
+  (`saved`, `changed`, `unavailable`, `writeFailed`, `invalid`). The core
+  shows the matching Russian notice and links «Настройки аналитики» to
+  `<LANDING_URL>/analytics/?returnTo=<encoded current page>`. Closing the
+  banner hides it only in the current page; it writes no cookie or storage.
+
+When the server verifies a current `granted` choice it passes the consent state
+into the SPA shell. Only on a non-sensitive route does it also inject the
+Yandex Metrika loader and the counter number. The tag initializes with
+`{clickmap: true, trackLinks: true, accurateTrackBounce: true, webvisor: false}`.
+The core never emits the `<noscript>` `/watch/` pixel, `preload`, `preconnect`
+or `dns-prefetch` to `mc.yandex.ru`, and never enables Webvisor, form recording,
+`UserID`, visitor parameters or ecommerce. SPA route changes send `hit` with a
+normalized path only: query, hash, emails, UUIDs, numeric ids and long hex ids
+are removed or replaced by `:email` / `:id`.
+
+Sensitive routes are fixed in code and tests: `/` (sign-in),
+`/forgot-password`, `/reset-password`, `/consent`, `/personal-data-consent`,
+`/profile` (account deletion and settings), `/collection/members`,
+`/collection/invites`, `/auth`, `/maintenance`, `/api`, `/ws`, `/swagger`,
+`/healthz` and `/readyz`. The tag is not loaded and `init`/`hit` are not called
+there even with a valid grant. A sensitive initial document contains no tag or
+counter parameters; if the SPA moves from a tracked page to a sensitive route,
+it pauses the counter with `destruct` and sends no hit until returning to a
+non-sensitive route.
+
+When there is no current grant (declined, absent, stale, invalid or unavailable
+revision), the core sends `Set-Cookie` expirations for accessible `_ym_*`
+cookies on its own host and on the configured parent domain, injects no tag,
+and the interface also clears Metrika keys from `localStorage` and
+`sessionStorage` and any accessible `_ym_*` cookies. Cookies that Yandex sets on
+its own domains (`yandexuid` and others) are not accessible to the site and
+cannot be removed by the core; this limitation is documented for users and
+operators. The owner must publish an `analytics-consent` revision mentioning
+Yandex Metrika and all components (and the privacy policy) before deploying,
+and add the core address to the counter's additional addresses.
+
 ## Help site
 
 A hosted deployment can point the interface help link at its own documentation
@@ -831,6 +909,23 @@ scope and its expiry.
 The hosted stand's browser check keeps the public `correspondingSource` offer
 verified over the TLS boundary. Run `stand/hosted-pilot/up.sh`, then
 `stand/hosted-pilot/run-browser-check.sh`.
+
+Shared analytics consent is covered by focused Go and frontend checks:
+
+```bash
+cd backend && go test ./internal/sys/config ./internal/sys/analyticsconsent ./app/api -run 'Analytics|Consent|SPAHandler' -count=1
+cd frontend && pnpm exec vitest --run --config ./test/vitest.config.ts lib/analytics components/App localization/saas-locales.test.ts
+```
+
+The browser scenario in `frontend/test/e2e/hosted-analytics.browser.spec.ts`
+checks no `mc.yandex.ru` requests before consent or after a decline, the
+non-blocking banner and exact revision/settings links, the central landing form,
+the tagged counter with Webvisor off, normalized SPA hits, stopping hits on
+sensitive routes, cleanup of `_ym_*` cookies and Metrika storage, and the
+disabled incomplete/standalone state. It runs in the regular Playwright E2E
+suite against the mocked API and a simulated hosted shell state; the server
+shell injection, cookie verification and Set-Cookie cleanup are verified by the
+Go handler tests against a mock landing contract.
 
 For the whole pilot profile in one reproducible run, use
 [`stand/hosted-readiness`](../stand/hosted-readiness/README.md). It covers the
