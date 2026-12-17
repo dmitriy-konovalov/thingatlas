@@ -15,11 +15,13 @@ import (
 )
 
 const (
-	testSecret    = "shared-analytics-consent-test-secret-0123456789"
-	testVisitorID = "33333333-3333-4333-8333-333333333333"
-	testRevision  = "11111111-1111-4111-8111-111111111111"
-	nextRevision  = "22222222-2222-4222-8222-222222222222"
-	testCounter   = "12345678"
+	testSecret       = "shared-analytics-consent-test-secret-0123456789"
+	testVisitorID    = "33333333-3333-4333-8333-333333333333"
+	testRevision     = "11111111-1111-4111-8111-111111111111"
+	nextRevision     = "22222222-2222-4222-8222-222222222222"
+	testCounter      = "12345678"
+	testCookieDomain = ".thingatlas.example"
+	testLandingURL   = "https://landing.example.test"
 )
 
 func testSettings() Options {
@@ -27,8 +29,8 @@ func testSettings() Options {
 		CloudEnabled:  true,
 		CounterID:     testCounter,
 		ConsentSecret: testSecret,
-		CookieDomain:  ".thingatlas.example",
-		LandingURL:    "https://landing.example.test",
+		CookieDomain:  testCookieDomain,
+		LandingURL:    testLandingURL,
 		TrustProxy:    true,
 		Hostname:      "https://core.example.test",
 		Timeout:       time.Second,
@@ -49,8 +51,12 @@ func signedChoice(t *testing.T, decision Decision, revisionID string) string {
 func revisionServer(t *testing.T, body string, status int) *httptest.Server {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		require.Equal(t, "/analytics/consent/current", r.URL.Path)
-		require.Equal(t, http.MethodGet, r.Method)
+		if r.URL.Path != "/analytics/consent/current" {
+			t.Errorf("unexpected contract path %q", r.URL.Path)
+		}
+		if r.Method != http.MethodGet {
+			t.Errorf("unexpected contract method %q", r.Method)
+		}
 		assert.Equal(t, "no-store", r.Header.Get("Cache-Control"))
 		assert.Contains(t, r.Header.Get("Accept"), "application/json")
 		w.Header().Set("Content-Type", "application/json")
@@ -132,18 +138,18 @@ func TestCookieNamesAndDecoding(t *testing.T) {
 }
 
 func TestNormalizeSettingsFailsClosed(t *testing.T) {
-	valid, ok := normalizeSettings(testCounter, testSecret, ".thingatlas.example", "https://landing.example.test/")
+	valid, ok := normalizeSettings(testCounter, testSecret, testCookieDomain, "https://landing.example.test/")
 	require.True(t, ok)
 	assert.Equal(t, int64(12345678), valid.counterID)
-	assert.Equal(t, "https://landing.example.test", valid.landingURL)
+	assert.Equal(t, testLandingURL, valid.landingURL)
 
 	for name, values := range map[string][4]string{
-		"missing counter": {"", testSecret, ".thingatlas.example", "https://landing.example.test"},
-		"bad counter":     {"abc", testSecret, ".thingatlas.example", "https://landing.example.test"},
-		"short secret":    {testCounter, "short", ".thingatlas.example", "https://landing.example.test"},
-		"missing domain":  {testCounter, testSecret, "", "https://landing.example.test"},
-		"bad domain":      {testCounter, testSecret, "bad domain", "https://landing.example.test"},
-		"bad landing":     {testCounter, testSecret, ".thingatlas.example", "landing.example.test"},
+		"missing counter": {"", testSecret, testCookieDomain, testLandingURL},
+		"bad counter":     {"abc", testSecret, testCookieDomain, testLandingURL},
+		"short secret":    {testCounter, "short", testCookieDomain, testLandingURL},
+		"missing domain":  {testCounter, testSecret, "", testLandingURL},
+		"bad domain":      {testCounter, testSecret, "bad domain", testLandingURL},
+		"bad landing":     {testCounter, testSecret, testCookieDomain, "landing.example.test"},
 	} {
 		_, ok := normalizeSettings(values[0], values[1], values[2], values[3])
 		assert.False(t, ok, name)
@@ -395,7 +401,7 @@ func TestInjectDocumentBeforeGrantAndOnSensitiveRoutes(t *testing.T) {
 }
 
 func TestClearMetrikaCookiesRemovesHostAndParentDomain(t *testing.T) {
-	cookies := ClearMetrikaCookies("_ym_uid=old; _ym_d=123; other=1", true, ".thingatlas.example", false)
+	cookies := ClearMetrikaCookies("_ym_uid=old; _ym_d=123; other=1", true, testCookieDomain, false)
 	require.Len(t, cookies, 4)
 	assert.Contains(t, cookies, "_ym_uid=; Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax; Secure")
 	assert.Contains(t, cookies, "_ym_uid=; Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax; Domain=.thingatlas.example; Secure")
@@ -405,6 +411,6 @@ func TestClearMetrikaCookiesRemovesHostAndParentDomain(t *testing.T) {
 		assert.NotContains(t, cookie, "other=")
 	}
 
-	known := ClearMetrikaCookies("", false, ".thingatlas.example", true)
+	known := ClearMetrikaCookies("", false, testCookieDomain, true)
 	assert.Len(t, known, len(KnownMetrikaCookies)*2)
 }

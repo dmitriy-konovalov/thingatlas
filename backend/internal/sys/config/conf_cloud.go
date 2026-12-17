@@ -75,7 +75,7 @@ type CloudConfig struct {
 	// mode never uses it. AnalyticsConsentSecretFile is an alternative source for
 	// the signing secret, loaded at startup.
 	YandexMetrikaCounterID       string `yaml:"yandex_metrika_counter_id"`
-	AnalyticsConsentSecret       string `yaml:"analytics_consent_secret"         conf:"mask"`
+	AnalyticsConsentSecret       string `yaml:"analytics_consent_secret"        conf:"mask"`
 	AnalyticsConsentSecretFile   string `yaml:"analytics_consent_secret_file"`
 	AnalyticsConsentCookieDomain string `yaml:"analytics_consent_cookie_domain"`
 	AnalyticsLandingURL          string `yaml:"analytics_landing_url"`

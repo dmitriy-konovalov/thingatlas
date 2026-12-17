@@ -45,7 +45,6 @@ func analyticsLandingServer(t *testing.T, status int, body string) *httptest.Ser
 const analyticsRevisionContract = `{"revisionId":"` + analyticsTestRevision +
 	`","revision":3,"publishedAt":"2027-01-01T00:00:00.000Z","legalRevisionPath":"/legal/analytics-consent/` + analyticsTestRevision + `/"}`
 
-
 func analyticsHandlerFor(landingURL, secret, counter string) *analyticsconsent.Handler {
 	return analyticsconsent.NewHandler(analyticsconsent.Options{
 		CloudEnabled:  true,
@@ -198,8 +197,7 @@ func TestSPAHandlerFailsClosedWhenRevisionContractFails(t *testing.T) {
 func TestSPAHandlerStandaloneAndIncompleteConfigurationStayOff(t *testing.T) {
 	landing := analyticsLandingServer(t, http.StatusOK, analyticsRevisionContract)
 
-	standalone := analyticsHandlerFor(landing.URL, analyticsTestSecret, "12345678")
-	standalone = analyticsconsent.NewHandler(analyticsconsent.Options{
+	standalone := analyticsconsent.NewHandler(analyticsconsent.Options{
 		CloudEnabled:  false,
 		CounterID:     "12345678",
 		ConsentSecret: analyticsTestSecret,
