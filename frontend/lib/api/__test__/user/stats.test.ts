@@ -35,13 +35,15 @@ function toCsv(data: ImportObj[]): string {
   return [headers, ...rows].join("\n");
 }
 
+// Fixed fixture names keep totals deterministic and avoid colliding with
+// the default tags and locations seeded for every new group.
+const IMPORT_TAGS = ["Camping", "Cycling", "Photography", "Travel", "Workshop"];
+const IMPORT_LOCATIONS = ["Garden", "Garage Annex", "Storage Room"];
+
 function importFileGenerator(entries: number): ImportObj[] {
   const imports: Partial<ImportObj>[] = [];
 
-  const pick = (arr: string[]) => arr[Math.floor(Math.random() * arr.length)];
-
-  const tags = faker.word.words(5).split(" ").join(";");
-  const locations = faker.word.words(3).split(" ");
+  const tags = IMPORT_TAGS.join(";");
 
   const half = Math.floor(entries / 2);
 
@@ -51,7 +53,7 @@ function importFileGenerator(entries: number): ImportObj[] {
   for (let i = 0; i < entries; i++) {
     imports.push({
       [`HB.import_ref`]: faker.database.mongodbObjectId(),
-      [`HB.location`]: pick(locations),
+      [`HB.location`]: IMPORT_LOCATIONS[i % IMPORT_LOCATIONS.length]!,
       [`HB.tags`]: tags,
       [`HB.quantity`]: Number(faker.number.int(2)),
       [`HB.name`]: faker.word.words(3),
@@ -126,8 +128,8 @@ describe("group related statistics tests", () => {
     expect(status).toBe(200);
 
     expect(data.totalItems).toEqual(TOTAL_ITEMS);
-    expect(data.totalTags).toEqual(11); // default + new
-    expect(data.totalLocations).toEqual(11); // default + new
+    expect(data.totalTags).toEqual(11); // 6 default + 5 imported
+    expect(data.totalLocations).toEqual(11); // 8 default + 3 imported
     expect(data.totalUsers).toEqual(1);
     expect(data.totalWithWarranty).toEqual(Math.floor(TOTAL_ITEMS / 2));
   });
