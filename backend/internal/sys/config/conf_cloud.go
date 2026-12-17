@@ -391,7 +391,7 @@ func (c CloudConfig) AnalyticsConsentEnabled() bool {
 		return false
 	}
 	secret := strings.TrimSpace(c.AnalyticsConsentSecret)
-	if len(secret) < cloudServiceTokenMinLength {
+	if utf8.RuneCountInString(secret) < cloudServiceTokenMinLength {
 		return false
 	}
 	domain := strings.TrimSpace(c.AnalyticsConsentCookieDomain)

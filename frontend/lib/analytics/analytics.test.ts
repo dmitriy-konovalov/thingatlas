@@ -6,6 +6,7 @@ import {
   analyticsNoticeFor,
   analyticsReturnToFromUrl,
   analyticsSettingsUrl,
+  hasSensitiveAnalyticsQuery,
   isAnalyticsPathSensitive,
   normalizeAnalyticsCookieDomain,
   normalizeAnalyticsPath,
@@ -172,6 +173,20 @@ describe("sensitive hosted core routes", () => {
       "/collection/settings",
     ]) {
       expect(isAnalyticsPathSensitive(path), path).toBe(false);
+    }
+  });
+
+  test("treats invitation and preparation continuation queries as sensitive", () => {
+    for (const query of [
+      { token: "invite-secret" },
+      { preparation: "prepared-id" },
+      { invitation: "invitation-id" },
+      { token: ["a", "b"] },
+    ]) {
+      expect(hasSensitiveAnalyticsQuery(query), JSON.stringify(query)).toBe(true);
+    }
+    for (const query of [{}, { token: "" }, { plan: "pro" }, { analytics: "saved" }]) {
+      expect(hasSensitiveAnalyticsQuery(query), JSON.stringify(query)).toBe(false);
     }
   });
 });

@@ -8,6 +8,7 @@
     analyticsNoticeFor,
     analyticsReturnToFromUrl,
     analyticsSettingsUrl,
+    hasSensitiveAnalyticsQuery,
     isAnalyticsPathSensitive,
     parseAnalyticsShellState,
     type AnalyticsShellState,
@@ -52,6 +53,11 @@
   );
 
   let previousPath: string | null = null;
+  let reloadingForCounter = false;
+
+  function hasInvitationContinuation(): boolean {
+    return hasSensitiveAnalyticsQuery(route.query);
+  }
 
   function applyAnalyticsRoute() {
     const current = state.value;
@@ -67,10 +73,7 @@
     }
 
     const path = route.path;
-    const invitationContinuation = ["token", "preparation", "invitation"].some(
-      key => typeof route.query[key] === "string" && route.query[key] !== ""
-    );
-    if (isAnalyticsPathSensitive(path) || invitationContinuation) {
+    if (isAnalyticsPathSensitive(path) || hasInvitationContinuation()) {
       pauseYandexMetrika();
       previousPath = path;
       return;
@@ -78,6 +81,14 @@
 
     const counterId = current.counterId;
     if (!counterId) {
+      if (current.sensitive && import.meta.client && typeof window !== "undefined" && !reloadingForCounter) {
+        // The sensitive initial shell deliberately carries no counter
+        // parameters; load a fresh non-sensitive shell with the verified
+        // counter state instead of keeping analytics off after leaving it.
+        reloadingForCounter = true;
+        window.location.assign(route.fullPath);
+        return;
+      }
       previousPath = path;
       return;
     }
@@ -97,7 +108,7 @@
   });
 
   watch(
-    () => route.path,
+    () => route.fullPath,
     () => {
       applyAnalyticsRoute();
     }

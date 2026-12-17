@@ -106,7 +106,6 @@ describe("Yandex Metrika browser runtime", () => {
         12345678,
         "init",
         {
-          defer: true,
           clickmap: true,
           trackLinks: true,
           accurateTrackBounce: true,
@@ -138,7 +137,6 @@ describe("Yandex Metrika browser runtime", () => {
       12345678,
       "init",
       {
-        defer: true,
         clickmap: true,
         trackLinks: true,
         accurateTrackBounce: true,
@@ -152,7 +150,7 @@ describe("Yandex Metrika browser runtime", () => {
     const { cookieAssignments, localStorage, sessionStorage, attributes } = installBrowser();
     cleanupYandexMetrikaBrowser(".thingatlas.ru");
     expect(localStorage.getItem("_ym_uid")).toBeNull();
-    expect(localStorage.getItem("yandex_shared")).toBeNull();
+    expect(localStorage.getItem("yandex_shared")).toBe("old");
     expect(localStorage.getItem("unrelated")).toBe("keep");
     expect(sessionStorage.getItem("_ym_d")).toBeNull();
     expect(sessionStorage.getItem("unrelated_session")).toBe("keep");

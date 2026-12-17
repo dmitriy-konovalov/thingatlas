@@ -258,7 +258,7 @@ The core consumes the landing public contract:
 When the server verifies a current `granted` choice it passes the consent state
 into the SPA shell. Only on a non-sensitive route does it also inject the
 Yandex Metrika loader and the counter number. The tag initializes with
-`{defer: true, clickmap: true, trackLinks: true, accurateTrackBounce: true, webvisor: false}`.
+`{clickmap: true, trackLinks: true, accurateTrackBounce: true, webvisor: false}`.
 The core never emits the `<noscript>` `/watch/` pixel, `preload`, `preconnect`
 or `dns-prefetch` to `mc.yandex.ru`, and never enables Webvisor, form recording,
 `UserID`, visitor parameters or ecommerce. SPA route changes send `hit` with a

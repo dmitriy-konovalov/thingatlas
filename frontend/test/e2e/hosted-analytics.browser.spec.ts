@@ -323,7 +323,7 @@ test.describe("hosted analytics consent and Yandex Metrika", () => {
     expect(initialQueue).toContainEqual([
       99999999,
       "init",
-      { defer: true, clickmap: true, trackLinks: true, accurateTrackBounce: true, webvisor: false },
+      { clickmap: true, trackLinks: true, accurateTrackBounce: true, webvisor: false },
     ]);
     expect(initialQueue).toContainEqual([99999999, "hit", "/home"]);
 
@@ -376,6 +376,15 @@ test.describe("hosted analytics consent and Yandex Metrika", () => {
     expect(await sensitivePage.evaluate(() => (window as unknown as { ym?: { a?: unknown[][] } }).ym?.a ?? [])).toEqual(
       []
     );
+
+    // Leaving the sensitive initial route loads a non-sensitive shell with the
+    // verified counter instead of leaving analytics disabled for the session.
+    await Promise.all([sensitivePage.waitForURL(/\/home$/), sensitivePage.locator('a[href="/home"]').first().click()]);
+    await sensitivePage.locator('script[src="https://mc.yandex.ru/metrika/tag.js"]').waitFor({ state: "attached" });
+    await expect
+      .poll(async () => (await metrikaQueue(sensitivePage)).some(call => call[1] === "hit" && call[2] === "/home"))
+      .toBe(true);
+    await expect.poll(() => yandexRequests.filter(url => url.includes("/metrika/tag.js")).length).toBeGreaterThan(1);
     await sensitivePage.close();
   });
 
@@ -412,7 +421,7 @@ test.describe("hosted analytics consent and Yandex Metrika", () => {
     const cookies = await context.cookies();
     expect(cookies.filter(cookie => cookie.name.startsWith("_ym_"))).toEqual([]);
     expect(await page.evaluate(() => localStorage.getItem("_ym_uid"))).toBeNull();
-    expect(await page.evaluate(() => localStorage.getItem("yandex_shared"))).toBeNull();
+    expect(await page.evaluate(() => localStorage.getItem("yandex_shared"))).toBe("old");
     expect(await page.evaluate(() => localStorage.getItem("unrelated"))).toBe("keep");
     expect(await page.evaluate(() => sessionStorage.getItem("_ym_d"))).toBeNull();
     expect(await page.evaluate(() => sessionStorage.getItem("unrelated_session"))).toBe("keep");

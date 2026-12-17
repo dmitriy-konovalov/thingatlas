@@ -280,6 +280,18 @@ export function isAnalyticsPathSensitive(pathname: string): boolean {
   return CORE_SENSITIVE_ANALYTICS_PATHS.some(prefix => isWithinPath(clean, prefix));
 }
 
+/** Invitation and preparation continuation markers are sensitive on any page
+ * with the same query structure as the Go handler's check. */
+export function hasSensitiveAnalyticsQuery(query: Record<string, unknown>): boolean {
+  return ["token", "preparation", "invitation"].some(key => {
+    const value = query[key];
+    return (
+      (typeof value === "string" && value !== "") ||
+      (Array.isArray(value) && value.some(item => typeof item === "string" && item !== ""))
+    );
+  });
+}
+
 /** Accessible Metrika cookies the core removes when no current grant exists. */
 export const KNOWN_METRIKA_COOKIES = [
   "_ym_uid",

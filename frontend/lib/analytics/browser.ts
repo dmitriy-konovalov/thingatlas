@@ -50,7 +50,6 @@ export function ensureYandexMetrika(counterId: number, revisionId?: string, init
       document.head.appendChild(script);
     }
     window.ym?.(counterId, "init", {
-      defer: true,
       clickmap: true,
       trackLinks: true,
       accurateTrackBounce: true,
@@ -126,7 +125,7 @@ export function cleanupYandexMetrikaBrowser(cookieDomain?: string): void {
       }
       for (let index = storage.length - 1; index >= 0; index -= 1) {
         const key = storage.key(index);
-        if (key && /^(_ym_|yandex_)/i.test(key)) {
+        if (key && /^_ym_/i.test(key)) {
           storage.removeItem(key);
         }
       }

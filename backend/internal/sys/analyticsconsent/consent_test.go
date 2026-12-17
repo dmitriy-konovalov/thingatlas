@@ -338,6 +338,7 @@ func TestMetrikaInitScriptAndInjection(t *testing.T) {
 	assert.Contains(t, script, "trackLinks:true")
 	assert.Contains(t, script, "accurateTrackBounce:true")
 	assert.Contains(t, script, "webvisor:false")
+	assert.NotContains(t, script, "defer")
 	assert.Contains(t, script, `ym(12345678,"hit","/collections/:id"`)
 	assert.NotContains(t, script, "UserID")
 	assert.NotContains(t, script, "ecommerce")
