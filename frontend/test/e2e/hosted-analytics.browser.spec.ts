@@ -257,7 +257,8 @@ test.describe("hosted analytics consent and Yandex Metrika", () => {
 
     await banner.getByRole("button", { name: "Скрыть предложение" }).click();
     await expect(banner).toBeHidden();
-    await expect(page.getByTestId("analytics-settings-link")).toBeVisible();
+    await expect(page.getByTestId("analytics-settings-link")).toHaveCount(0);
+    await expect(page.locator("header").getByTestId("analytics-settings-link")).toHaveCount(0);
     expect((await context.cookies()).map(cookie => cookie.name).sort()).toEqual(
       cookiesBefore.map(cookie => cookie.name).sort()
     );
@@ -266,6 +267,17 @@ test.describe("hosted analytics consent and Yandex Metrika", () => {
         Object.keys(localStorage).filter(key => key.includes("analytics") || key.includes("_ym_"))
       )
     ).toEqual([]);
+
+    await page.locator('a[href="/profile"]').first().click();
+    await expect(page).toHaveURL(/\/profile$/);
+    const profileSettingsLink = page.getByTestId("profile-actions").getByTestId("analytics-settings-link");
+    await expect(profileSettingsLink).toBeVisible();
+    await expect(profileSettingsLink).toHaveText("Настройки аналитики");
+    await expect(profileSettingsLink).toHaveAttribute(
+      "href",
+      `${landingUrl}/analytics/?returnTo=${encodeURIComponent(`${baseURL}/profile`)}`
+    );
+    await expect(page.locator("header").getByTestId("analytics-settings-link")).toHaveCount(0);
 
     await page.goto("/items");
     expect(yandexRequests).toEqual([]);
@@ -323,7 +335,7 @@ test.describe("hosted analytics consent and Yandex Metrika", () => {
     expect(initialQueue).toContainEqual([
       99999999,
       "init",
-      { clickmap: true, trackLinks: true, accurateTrackBounce: true, webvisor: false },
+      { defer: true, clickmap: true, trackLinks: true, accurateTrackBounce: true, webvisor: false },
     ]);
     expect(initialQueue).toContainEqual([99999999, "hit", "/home"]);
 

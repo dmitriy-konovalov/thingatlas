@@ -152,8 +152,8 @@ func MetrikaInitScript(counterID int64, revisionID, initialPath string) string {
 	}
 	encodedPath, _ := json.Marshal(NormalizePath(initialPath))
 	pathValue := string(encodedPath)
-	return fmt.Sprintf(`(function(m,e,t,r,i,k,a){m[i]=m[i]||function(){(m[i].a=m[i].a||[]).push(arguments)};m[i].l=1*new Date();for(var j=0;j<e.scripts.length;j++){if(e.scripts[j].src===r){return}}k=e.createElement(t);a=e.getElementsByTagName(t)[0];k.async=1;k.src=r;a.parentNode.insertBefore(k,a)})(window,document,"script","https://mc.yandex.ru/metrika/tag.js","ym");ym(%d,"init",{clickmap:true,trackLinks:true,accurateTrackBounce:true,webvisor:false});ym(%d,"hit",%s);window.__thingatlasAnalytics={loaded:true,counterId:%d,revisionId:%s};document.documentElement.setAttribute("data-analytics","loaded");document.documentElement.setAttribute("data-analytics-counter","%d");`,
-		safeID, safeID, pathValue, safeID, revision, safeID)
+	return fmt.Sprintf(`(function(m,e,t,r,i,k,a){m[i]=m[i]||function(){(m[i].a=m[i].a||[]).push(arguments)};m[i].l=1*new Date();for(var j=0;j<e.scripts.length;j++){if(e.scripts[j].src===r){return}}k=e.createElement(t);a=e.getElementsByTagName(t)[0];k.async=1;k.src=r;a.parentNode.insertBefore(k,a)})(window,document,"script","https://mc.yandex.ru/metrika/tag.js","ym");ym(%d,"init",{defer:true,clickmap:true,trackLinks:true,accurateTrackBounce:true,webvisor:false});ym(%d,"hit",%s);window.__thingatlasAnalytics={loaded:true,counterId:%d,revisionId:%s};`,
+		safeID, safeID, pathValue, safeID, revision)
 }
 
 // ClearMetrikaCookies returns Set-Cookie header values that remove accessible

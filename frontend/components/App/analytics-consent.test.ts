@@ -78,13 +78,15 @@ describe("hosted analytics consent components", () => {
     expect(await render(AnalyticsNotice, { notice: null })).not.toContain('role="status"');
   });
 
-  test("renders the common analytics settings link", async () => {
+  test("renders the analytics settings link as a profile action rather than a global floating link", async () => {
     const html = await render(AnalyticsSettingsLink, {
-      href: "https://landing.example.test/analytics/?returnTo=https%3A%2F%2Fcore.example.test%2Fhome",
+      href: "https://landing.example.test/analytics/?returnTo=https%3A%2F%2Fcore.example.test%2Fprofile",
     });
     expect(html).toContain(
-      'href="https://landing.example.test/analytics/?returnTo=https%3A%2F%2Fcore.example.test%2Fhome"'
+      'href="https://landing.example.test/analytics/?returnTo=https%3A%2F%2Fcore.example.test%2Fprofile"'
     );
     expect(html).toContain("Настройки аналитики");
+    expect(html).not.toContain("fixed");
+    expect(html).not.toContain("bottom-2");
   });
 });

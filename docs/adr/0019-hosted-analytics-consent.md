@@ -47,13 +47,13 @@ unchanged.
    `tag.js`, `ym`, `init`, `mc.yandex.ru`, `<noscript>` pixel or preconnect
    hints. Standalone mode leaves the document byte-for-byte unchanged.
 4. **One counter, privacy-limited.** The single configured counter initializes
-   with `clickmap: true`, `trackLinks: true`, `accurateTrackBounce: true` and
-   `webvisor: false`. The core never enables Webvisor, form recording or form
-   analysis, `UserID`, visitor parameters, ecommerce, goals or experiments;
-   there is no `<noscript>` pixel, `preload`, `preconnect` or `dns-prefetch` to
-   `mc.yandex.ru`. SPA route changes send `hit` with a normalized path only:
-   query, hash, emails, UUIDs, numeric and long hex identifiers are removed or
-   replaced by `:email` / `:id`.
+   with `defer: true`, `clickmap: true`, `trackLinks: true`,
+   `accurateTrackBounce: true` and `webvisor: false`. The core never enables
+   Webvisor, form recording or form analysis, `UserID`, visitor parameters,
+   ecommerce, goals or experiments; there is no `<noscript>` pixel, `preload`,
+   `preconnect` or `dns-prefetch` to `mc.yandex.ru`. SPA route changes send
+   `hit` with a normalized path only: query, hash, emails, UUIDs, numeric and
+   long hex identifiers are removed or replaced by `:email` / `:id`.
 5. **Fixed sensitive route list.** The core never loads the tag or sends `init`
    or `hit` on `/` (sign-in), password recovery/reset, OIDC and registration API
    routes, invitation continuation, the repeat personal-data consent route,
