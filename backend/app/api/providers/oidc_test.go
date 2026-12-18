@@ -2,9 +2,11 @@ package providers
 
 import (
 	"net/http/httptest"
+	"net/url"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/config"
 )
 
@@ -20,6 +22,36 @@ func TestGetBaseURLKeepsLegacyBareHostname(t *testing.T) {
 	request := httptest.NewRequest("GET", "http://internal.example.test:7745/api/v1/users/login/oidc", nil)
 
 	assert.Equal(t, "http://inventory.example.test", provider.getBaseURL(request))
+}
+
+func TestEndSessionURLUsesConfiguredPostLogoutRedirect(t *testing.T) {
+	provider := &OIDCProvider{
+		config: &config.OIDCConf{
+			ClientID:              "thingatlas",
+			PostLogoutRedirectURL: "https://landing.example.test/",
+		},
+		endSessionEndpoint: "https://identity.example.test/realms/user/protocol/openid-connect/logout",
+	}
+
+	raw := provider.EndSessionURL("https://inventory.example.test", "id-token", "sid-1")
+	parsed, err := url.Parse(raw)
+	require.NoError(t, err)
+	assert.Equal(t, "https://landing.example.test/", parsed.Query().Get("post_logout_redirect_uri"))
+	assert.Equal(t, "id-token", parsed.Query().Get("id_token_hint"))
+	assert.Equal(t, "thingatlas", parsed.Query().Get("client_id"))
+}
+
+func TestEndSessionURLFallsBackToOriginRoot(t *testing.T) {
+	provider := &OIDCProvider{
+		config:             &config.OIDCConf{ClientID: "thingatlas"},
+		endSessionEndpoint: "https://identity.example.test/realms/user/protocol/openid-connect/logout",
+	}
+
+	raw := provider.EndSessionURL("https://inventory.example.test/", "", "sid-1")
+	parsed, err := url.Parse(raw)
+	require.NoError(t, err)
+	assert.Equal(t, "https://inventory.example.test/", parsed.Query().Get("post_logout_redirect_uri"))
+	assert.Equal(t, "sid-1", parsed.Query().Get("logout_hint"))
 }
 
 func TestCookieDomain(t *testing.T) {
