@@ -14,6 +14,8 @@ import (
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/accountdeletion"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/apikey"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/appkey"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/appkeycollection"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/attachment"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/authroles"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/authtokens"
@@ -100,6 +102,8 @@ func checkColumn(t, c string) error {
 		columnCheck = sql.NewColumnCheck(map[string]func(string) bool{
 			apikey.Table:                       apikey.ValidColumn,
 			accountdeletion.Table:              accountdeletion.ValidColumn,
+			appkey.Table:                       appkey.ValidColumn,
+			appkeycollection.Table:             appkeycollection.ValidColumn,
 			attachment.Table:                   attachment.ValidColumn,
 			authroles.Table:                    authroles.ValidColumn,
 			authtokens.Table:                   authtokens.ValidColumn,

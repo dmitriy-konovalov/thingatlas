@@ -29,7 +29,12 @@
   import DateTime from "@/components/global/DateTime.vue";
   import PasswordScore from "~/components/global/PasswordScore.vue";
   import { PASSWORD_MIN_LENGTH, PASSWORD_RULES } from "~/lib/passwords";
-  import type { APIKeyOut, CommercialUsageCounter } from "~~/lib/api/types/data-contracts";
+  import type {
+    APIKeyOut,
+    AppKeyCreatePayload,
+    AppKeyOut,
+    CommercialUsageCounter,
+  } from "~~/lib/api/types/data-contracts";
   import { useAppStatus } from "~/composables/use-app-status";
   import { analyticsReturnToFromUrl, analyticsSettingsUrl, parseAnalyticsShellState } from "~/lib/analytics";
 
@@ -261,18 +266,6 @@
     apiKeys.value = data ?? [];
   }
 
-  watch(
-    status,
-    current => {
-      if (current?.cloud) {
-        apiKeys.value = [];
-      } else if (current) {
-        void loadApiKeys();
-      }
-    },
-    { immediate: true }
-  );
-
   const apiKeyForm = reactive({
     name: "",
     setExpiration: false,
@@ -348,6 +341,156 @@
     toast.success(t("profile.toast.api_key_deleted"));
     await loadApiKeys();
   }
+
+  // ---------------------------------------------------------------------------
+  // Hosted App keys (SaaS only)
+
+  type AppKeyCollectionOption = { id: string; name: string };
+  type AppKeyFormCollection = AppKeyCollectionOption & {
+    selected: boolean;
+    access: "read" | "write";
+  };
+
+  const appKeys = ref<AppKeyOut[]>([]);
+  const appKeysLoading = ref(false);
+  const appKeyCollections = ref<AppKeyCollectionOption[]>([]);
+
+  async function loadAppKeys() {
+    if (!isCloud.value) {
+      appKeys.value = [];
+      return;
+    }
+    appKeysLoading.value = true;
+    const { data, error } = await api.user.listAppKeys();
+    appKeysLoading.value = false;
+    if (error) {
+      toast.error(t("errors.api_failure") + String(error));
+      return;
+    }
+    appKeys.value = data ?? [];
+  }
+
+  async function loadAppKeyCollections() {
+    if (!isCloud.value) {
+      appKeyCollections.value = [];
+      return;
+    }
+    const { data, error } = await api.group.getAll();
+    if (error || !Array.isArray(data)) {
+      return;
+    }
+    appKeyCollections.value = data.map(group => ({ id: group.id, name: group.name }));
+  }
+
+  const appKeyForm = reactive({
+    name: "",
+    noExpiration: false,
+    setExpiration: false,
+    expiresAt: "",
+    submitting: false,
+    collections: [] as AppKeyFormCollection[],
+  });
+
+  watch(
+    () => appKeyForm.noExpiration,
+    value => {
+      if (value) appKeyForm.setExpiration = false;
+    }
+  );
+  watch(
+    () => appKeyForm.setExpiration,
+    value => {
+      if (value) appKeyForm.noExpiration = false;
+    }
+  );
+
+  const canSubmitAppKey = computed(() => {
+    if (!appKeyForm.name.trim()) return false;
+    if (appKeyForm.setExpiration && !appKeyForm.expiresAt) return false;
+    return appKeyForm.collections.some(collection => collection.selected);
+  });
+
+  async function openCreateAppKey() {
+    appKeyForm.name = "";
+    appKeyForm.noExpiration = false;
+    appKeyForm.setExpiration = false;
+    appKeyForm.expiresAt = "";
+    appKeyForm.submitting = false;
+    appKeyForm.collections = [];
+    openDialog(DialogID.CreateAppKey);
+    await loadAppKeyCollections();
+    appKeyForm.collections = appKeyCollections.value.map(collection => ({
+      ...collection,
+      selected: false,
+      access: "read",
+    }));
+  }
+
+  async function submitCreateAppKey() {
+    if (!canSubmitAppKey.value) return;
+    appKeyForm.submitting = true;
+
+    const payload: AppKeyCreatePayload = {
+      name: appKeyForm.name.trim(),
+      noExpiration: appKeyForm.noExpiration,
+      collections: appKeyForm.collections
+        .filter(collection => collection.selected)
+        .map(collection => ({
+          collectionId: collection.id,
+          groupId: collection.id,
+          access: collection.access,
+        })),
+    };
+    if (appKeyForm.setExpiration && appKeyForm.expiresAt) {
+      payload.expiresAt = new Date(appKeyForm.expiresAt + "T23:59:59Z").toISOString();
+    }
+
+    const { data, error } = await api.user.createAppKey(payload);
+    appKeyForm.submitting = false;
+
+    if (error || !data) {
+      toast.error(t("profile.toast.failed_app_key_create"));
+      return;
+    }
+
+    closeDialog(DialogID.CreateAppKey);
+    newApiKeyToken.value = data.token;
+    openDialog(DialogID.CreateApiKeyResult);
+    toast.success(t("profile.toast.app_key_created"));
+    await loadAppKeys();
+  }
+
+  async function revokeAppKey(key: AppKeyOut) {
+    const result = await confirm.open(t("profile.app_key_delete_confirm"));
+    if (result.isCanceled) return;
+
+    const { error } = await api.user.deleteAppKey(key.id);
+    if (error) {
+      toast.error(t("profile.toast.failed_app_key_delete"));
+      return;
+    }
+    toast.success(t("profile.toast.app_key_deleted"));
+    await loadAppKeys();
+  }
+
+  function appKeyCollectionName(collectionId: string): string {
+    return appKeyCollections.value.find(collection => collection.id === collectionId)?.name ?? collectionId;
+  }
+
+  watch(
+    status,
+    current => {
+      if (current?.cloud) {
+        apiKeys.value = [];
+        void loadAppKeys();
+        void loadAppKeyCollections();
+      } else if (current) {
+        appKeys.value = [];
+        void loadApiKeys();
+      }
+    },
+    { immediate: true }
+  );
 </script>
 
 <template>
@@ -397,6 +540,71 @@
           <DialogFooter>
             <Button :disabled="apiKeyForm.submitting || !apiKeyForm.name.trim()" type="submit">
               <MdiLoading v-if="apiKeyForm.submitting" class="animate-spin" />
+              {{ $t("global.create") }}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+
+    <Dialog :dialog-id="DialogID.CreateAppKey">
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{{ $t("profile.app_key_create") }}</DialogTitle>
+        </DialogHeader>
+
+        <form @submit.prevent="submitCreateAppKey">
+          <FormTextField
+            v-model="appKeyForm.name"
+            :label="$t('profile.app_key_name')"
+            :placeholder="$t('profile.app_key_name_placeholder')"
+            :required="true"
+            class="mb-2"
+          />
+          <div class="mb-2 space-y-1">
+            <FormCheckbox v-model="appKeyForm.noExpiration" :label="$t('profile.app_key_no_expiration')" />
+            <FormCheckbox v-model="appKeyForm.setExpiration" :label="$t('profile.app_key_set_expiration')" />
+          </div>
+          <p v-if="!appKeyForm.noExpiration && !appKeyForm.setExpiration" class="mb-2 text-sm text-muted-foreground">
+            {{ $t("profile.api_key_default_expiration") }}
+          </p>
+          <div v-if="appKeyForm.setExpiration" class="mb-2">
+            <label class="mb-1 block text-sm font-medium">{{ $t("profile.app_key_expires_at") }}</label>
+            <input
+              v-model="appKeyForm.expiresAt"
+              type="date"
+              class="w-full rounded-md border bg-background px-3 py-2 text-sm"
+              :required="appKeyForm.setExpiration"
+            />
+          </div>
+
+          <div class="mb-3">
+            <p class="mb-1 text-sm font-medium">{{ $t("profile.app_key_collections") }}</p>
+            <p class="mb-2 text-sm text-muted-foreground">{{ $t("profile.app_key_collections_hint") }}</p>
+            <div v-if="appKeyForm.collections.length" class="space-y-2">
+              <div
+                v-for="collection in appKeyForm.collections"
+                :key="collection.id"
+                class="flex flex-wrap items-center gap-2 rounded-md border p-2"
+              >
+                <FormCheckbox v-model="collection.selected" :label="collection.name" class="mr-auto" />
+                <select
+                  v-model="collection.access"
+                  class="rounded-md border bg-background px-2 py-1 text-sm"
+                  :disabled="!collection.selected"
+                  :aria-label="$t('profile.app_key_access')"
+                >
+                  <option value="read">{{ $t("profile.app_key_access_read") }}</option>
+                  <option value="write">{{ $t("profile.app_key_access_write") }}</option>
+                </select>
+              </div>
+            </div>
+            <p v-else class="text-sm text-muted-foreground">{{ $t("profile.app_key_no_collections") }}</p>
+          </div>
+
+          <DialogFooter>
+            <Button :disabled="appKeyForm.submitting || !canSubmitAppKey" type="submit">
+              <MdiLoading v-if="appKeyForm.submitting" class="animate-spin" />
               {{ $t("global.create") }}
             </Button>
           </DialogFooter>
@@ -565,6 +773,74 @@
               </div>
             </div>
           </template>
+        </div>
+      </BaseCard>
+
+      <BaseCard v-if="isCloud">
+        <template #title>
+          <BaseSectionHeader>
+            <MdiKeyVariant class="-mt-1 mr-2" />
+            <span>{{ $t("profile.app_keys") }}</span>
+            <template #description>{{ $t("profile.app_keys_sub") }}</template>
+          </BaseSectionHeader>
+        </template>
+
+        <div class="px-4 pb-4">
+          <div class="mx-1 divide-y rounded-md border">
+            <p v-if="!appKeysLoading && appKeys.length === 0" class="p-2 text-center text-sm">
+              {{ $t("profile.no_app_keys") }}
+            </p>
+            <article v-for="k in appKeys" :key="k.id" class="p-2" :data-testid="`app-key-${k.id}`">
+              <div class="flex flex-wrap items-center gap-2">
+                <p class="mr-auto text-lg">{{ k.name }}</p>
+                <Button
+                  variant="destructive"
+                  size="icon"
+                  :aria-label="$t('global.delete')"
+                  :data-testid="`revoke-app-key-${k.id}`"
+                  @click="revokeAppKey(k)"
+                >
+                  <MdiDelete />
+                </Button>
+              </div>
+              <div class="flex flex-wrap justify-between gap-x-4 gap-y-1 py-1 text-sm text-muted-foreground">
+                <p>
+                  {{ $t("profile.api_key_created") }}:
+                  <DateTime format="relative" datetime-type="time" :date="k.createdAt" />
+                </p>
+                <p>
+                  {{ $t("profile.api_key_last_used") }}:
+                  <template v-if="k.lastUsedAt">
+                    <DateTime format="relative" datetime-type="time" :date="k.lastUsedAt" />
+                  </template>
+                  <template v-else>{{ $t("profile.api_key_never_used") }}</template>
+                </p>
+                <p>
+                  {{ $t("profile.api_key_expires_at") }}:
+                  <template v-if="k.expiresAt">
+                    <DateTime format="human" datetime-type="date" :date="k.expiresAt" />
+                  </template>
+                  <template v-else>{{ $t("profile.api_key_no_expiration") }}</template>
+                </p>
+              </div>
+              <div class="flex flex-wrap gap-1 py-1">
+                <Badge
+                  v-for="c in k.collections"
+                  :key="c.collectionId"
+                  variant="secondary"
+                  :data-collection-id="c.collectionId"
+                >
+                  {{ appKeyCollectionName(c.collectionId) }} · {{ $t(`profile.app_key_access_${c.access}`) }}
+                </Badge>
+              </div>
+            </article>
+          </div>
+
+          <div class="mt-4">
+            <Button variant="secondary" size="sm" data-testid="create-app-key" @click="openCreateAppKey">
+              {{ $t("profile.app_key_create") }}
+            </Button>
+          </div>
         </div>
       </BaseCard>
 

@@ -123,6 +123,9 @@ func (svc *RestoreService) prepare(ctx context.Context, run repo.RestoreRunOut) 
 	if _, err := svc.repos.HostedSessions.DeleteAllLogoutReceipts(ctx); err != nil {
 		return fmt.Errorf("clear restored logout receipts: %w", err)
 	}
+	if _, err := svc.repos.AppKeys.DeleteAll(ctx); err != nil {
+		return fmt.Errorf("delete restored hosted app keys: %w", err)
+	}
 
 	collections, err := svc.repos.Restore.HostedCollections(ctx)
 	if err != nil {

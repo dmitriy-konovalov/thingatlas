@@ -45,12 +45,33 @@ func (svc *GroupService) requireOwner(ctx Context) error {
 // stale session cannot list a collection whose membership was revoked.
 func (svc *GroupService) GetAllGroups(ctx Context) ([]repo.Group, error) {
 	groups, err := svc.repos.Groups.GetAllGroups(ctx, ctx.UID)
-	if err != nil || !svc.HasMembershipJournal() {
-		return groups, err
+	if err != nil {
+		return nil, err
 	}
-	return slices.DeleteFunc(groups, func(group repo.Group) bool {
-		return !slices.Contains(ctx.User.GroupIDs, group.ID)
-	}), nil
+	if svc.HasMembershipJournal() {
+		groups = slices.DeleteFunc(groups, func(group repo.Group) bool {
+			return !slices.Contains(ctx.User.GroupIDs, group.ID)
+		})
+	}
+	if key := UseAppKeyCtx(ctx); key != nil {
+		// App keys see only collections in their fixed permission set to which
+		// the owner currently retains ordinary access.
+		accessible := make([]repo.Group, 0, len(groups))
+		for _, group := range groups {
+			if _, permitted := key.Permissions[group.ID]; !permitted {
+				continue
+			}
+			usable, err := svc.repos.Groups.HostedMemberCanUseCollection(ctx, ctx.UID, group.ID)
+			if err != nil {
+				return nil, err
+			}
+			if usable {
+				accessible = append(accessible, group)
+			}
+		}
+		groups = accessible
+	}
+	return groups, nil
 }
 
 func (svc *GroupService) UpdateGroup(ctx Context, data repo.GroupUpdate) (repo.Group, error) {

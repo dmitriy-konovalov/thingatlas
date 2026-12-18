@@ -13,9 +13,10 @@ prepares the recovery gate before the server accepts traffic.
 
 - **Sessions and derived credentials.** The restored copy contains sessions and
   attachment tokens that may have been revoked after the backup. The first
-  start deletes every hosted session, every token row and the delivered
-  back-channel logout receipts. A restored cookie returns `401`; the user signs
-  in again and the provider answers the new session's introspection.
+  start deletes every hosted session, every token row, every hosted App key and
+  the delivered back-channel logout receipts. A restored cookie or App key
+  returns `401`; the user signs in again and the provider answers the new
+  session's introspection. Self-hosted API keys keep their own restore rules.
 - **Commercial rights.** A snapshot row copied from the backup proves what the
   producer said at the backup point, not what it says now. A snapshot is usable
   only when its `received_at` is not before the restore's `started_at`. An exact

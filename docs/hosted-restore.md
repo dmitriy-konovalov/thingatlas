@@ -53,9 +53,10 @@ Both restore fields are required together; a partial pair stops startup. The
 core applies the journal tail, claims the higher writer generation (which fences
 the old process), and prepares the recovery gate before it listens:
 
-- every restored hosted session, token, attachment credential and logout
-  receipt is deleted, so a restored cookie returns `401` and the user signs in
-  again;
+- every restored hosted session, token, attachment credential, hosted App key
+  and logout receipt is deleted, so a restored cookie or App key returns `401`
+  and the user signs in again; self-hosted API keys keep their own restore
+  rules;
 - every pending or running export is failed, and the export worker stays paused;
 - each collection's originals and thumbnails are checked for existence, size and
   collection ownership;

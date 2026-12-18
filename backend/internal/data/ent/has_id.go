@@ -12,6 +12,14 @@ func (_m *AccountDeletion) GetID() uuid.UUID {
 	return _m.ID
 }
 
+func (_m *AppKey) GetID() uuid.UUID {
+	return _m.ID
+}
+
+func (_m *AppKeyCollection) GetID() uuid.UUID {
+	return _m.ID
+}
+
 func (_m *Attachment) GetID() uuid.UUID {
 	return _m.ID
 }

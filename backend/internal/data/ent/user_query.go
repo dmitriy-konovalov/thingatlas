@@ -14,6 +14,7 @@ import (
 	"entgo.io/ent/schema/field"
 	"github.com/google/uuid"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/apikey"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/appkey"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/authtokens"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/group"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/hostedsession"
@@ -37,6 +38,7 @@ type UserQuery struct {
 	withAPIKeys             *APIKeyQuery
 	withNotifiers           *NotifierQuery
 	withHostedSessions      *HostedSessionQuery
+	withAppKeys             *AppKeyQuery
 	withUserGroups          *UserGroupQuery
 	// intermediate query (i.e. traversal path).
 	sql  *sql.Selector
@@ -199,6 +201,28 @@ func (_q *UserQuery) QueryHostedSessions() *HostedSessionQuery {
 			sqlgraph.From(user.Table, user.FieldID, selector),
 			sqlgraph.To(hostedsession.Table, hostedsession.FieldID),
 			sqlgraph.Edge(sqlgraph.O2M, false, user.HostedSessionsTable, user.HostedSessionsColumn),
+		)
+		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
+		return fromU, nil
+	}
+	return query
+}
+
+// QueryAppKeys chains the current query on the "app_keys" edge.
+func (_q *UserQuery) QueryAppKeys() *AppKeyQuery {
+	query := (&AppKeyClient{config: _q.config}).Query()
+	query.path = func(ctx context.Context) (fromU *sql.Selector, err error) {
+		if err := _q.prepareQuery(ctx); err != nil {
+			return nil, err
+		}
+		selector := _q.sqlQuery(ctx)
+		if err := selector.Err(); err != nil {
+			return nil, err
+		}
+		step := sqlgraph.NewStep(
+			sqlgraph.From(user.Table, user.FieldID, selector),
+			sqlgraph.To(appkey.Table, appkey.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, user.AppKeysTable, user.AppKeysColumn),
 		)
 		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
 		return fromU, nil
@@ -426,6 +450,7 @@ func (_q *UserQuery) Clone() *UserQuery {
 		withAPIKeys:             _q.withAPIKeys.Clone(),
 		withNotifiers:           _q.withNotifiers.Clone(),
 		withHostedSessions:      _q.withHostedSessions.Clone(),
+		withAppKeys:             _q.withAppKeys.Clone(),
 		withUserGroups:          _q.withUserGroups.Clone(),
 		// clone intermediate query.
 		sql:  _q.sql.Clone(),
@@ -496,6 +521,17 @@ func (_q *UserQuery) WithHostedSessions(opts ...func(*HostedSessionQuery)) *User
 		opt(query)
 	}
 	_q.withHostedSessions = query
+	return _q
+}
+
+// WithAppKeys tells the query-builder to eager-load the nodes that are connected to
+// the "app_keys" edge. The optional arguments are used to configure the query builder of the edge.
+func (_q *UserQuery) WithAppKeys(opts ...func(*AppKeyQuery)) *UserQuery {
+	query := (&AppKeyClient{config: _q.config}).Query()
+	for _, opt := range opts {
+		opt(query)
+	}
+	_q.withAppKeys = query
 	return _q
 }
 
@@ -588,13 +624,14 @@ func (_q *UserQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*User, e
 	var (
 		nodes       = []*User{}
 		_spec       = _q.querySpec()
-		loadedTypes = [7]bool{
+		loadedTypes = [8]bool{
 			_q.withGroups != nil,
 			_q.withAuthTokens != nil,
 			_q.withPasswordResetTokens != nil,
 			_q.withAPIKeys != nil,
 			_q.withNotifiers != nil,
 			_q.withHostedSessions != nil,
+			_q.withAppKeys != nil,
 			_q.withUserGroups != nil,
 		}
 	)
@@ -657,6 +694,13 @@ func (_q *UserQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*User, e
 		if err := _q.loadHostedSessions(ctx, query, nodes,
 			func(n *User) { n.Edges.HostedSessions = []*HostedSession{} },
 			func(n *User, e *HostedSession) { n.Edges.HostedSessions = append(n.Edges.HostedSessions, e) }); err != nil {
+			return nil, err
+		}
+	}
+	if query := _q.withAppKeys; query != nil {
+		if err := _q.loadAppKeys(ctx, query, nodes,
+			func(n *User) { n.Edges.AppKeys = []*AppKey{} },
+			func(n *User, e *AppKey) { n.Edges.AppKeys = append(n.Edges.AppKeys, e) }); err != nil {
 			return nil, err
 		}
 	}
@@ -867,6 +911,36 @@ func (_q *UserQuery) loadHostedSessions(ctx context.Context, query *HostedSessio
 	}
 	query.Where(predicate.HostedSession(func(s *sql.Selector) {
 		s.Where(sql.InValues(s.C(user.HostedSessionsColumn), fks...))
+	}))
+	neighbors, err := query.All(ctx)
+	if err != nil {
+		return err
+	}
+	for _, n := range neighbors {
+		fk := n.UserID
+		node, ok := nodeids[fk]
+		if !ok {
+			return fmt.Errorf(`unexpected referenced foreign-key "user_id" returned %v for node %v`, fk, n.ID)
+		}
+		assign(node, n)
+	}
+	return nil
+}
+func (_q *UserQuery) loadAppKeys(ctx context.Context, query *AppKeyQuery, nodes []*User, init func(*User), assign func(*User, *AppKey)) error {
+	fks := make([]driver.Value, 0, len(nodes))
+	nodeids := make(map[uuid.UUID]*User)
+	for i := range nodes {
+		fks = append(fks, nodes[i].ID)
+		nodeids[nodes[i].ID] = nodes[i]
+		if init != nil {
+			init(nodes[i])
+		}
+	}
+	if len(query.ctx.Fields) > 0 {
+		query.ctx.AppendFieldOnce(appkey.FieldUserID)
+	}
+	query.Where(predicate.AppKey(func(s *sql.Selector) {
+		s.Where(sql.InValues(s.C(user.AppKeysColumn), fks...))
 	}))
 	neighbors, err := query.All(ctx)
 	if err != nil {

@@ -29,12 +29,16 @@ lives in the cabinet.
    This bounds how long an open session can outlive a newly effective request
    and how long a grant takes to restore access. A failed call is never cached.
 3. **Refuse work, keep the session.** Every authenticated API route except
-   sign-out and session renewal answers `403` with the ordinary error
-   envelope and the stable code `personal_data_consent_required` or
-   `personal_data_consent_unavailable`. The cabinet screen is in the
-   `X-ThingAtlas-Consent-URL` response header. The interface redirects the
-   browser; a direct API client receives the code. No session, profile,
-   collection, membership or commercial state changes.
+   sign-out, session renewal and the interactive revocation of a known hosted
+   App key by ID (`DELETE /api/v1/users/self/app-keys/{id}`) answers `403` with
+   the ordinary error envelope and the stable code
+   `personal_data_consent_required` or
+   `personal_data_consent_unavailable`. The narrow App-key revocation
+   exception lets a user always withdraw a known credential; App-key issuance
+   and all working App-key routes keep the ordinary consent check. The cabinet
+   screen is in the `X-ThingAtlas-Consent-URL` response header. The interface
+   redirects the browser; a direct API client receives the code. No session,
+   profile, collection, membership or commercial state changes.
 4. **Local and self-hosted accounts are out of scope.** The gate applies only
    to a profile carrying a hosted identity key. A deployment without the whole
    configuration keeps its previous behaviour, and self-hosted mode never

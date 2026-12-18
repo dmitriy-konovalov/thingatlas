@@ -94,14 +94,15 @@ func (a *app) mwRoles(rm RoleMode, required ...string) errchain.Middleware {
 
 			token := maybeToken.(string)
 
-			// API keys grant the same access as the owning user. They live
-			// outside the auth_roles table, so we synthesize the "user" role
-			// here rather than querying the DB.
+			// API keys grant the same access as the owning user. Hosted App
+			// keys also live outside the auth_roles table, so we synthesize the
+			// "user" role here rather than querying the DB.
 			var roles *set.Set[string]
-			if services.IsAPIKeyAuth(spanCtx) {
+			if services.IsAPIKeyAuth(spanCtx) || services.IsAppKeyAuth(spanCtx) {
 				s := set.New("user")
 				roles = &s
-				span.SetAttributes(attribute.Bool("roles.api_key", true))
+				span.SetAttributes(attribute.Bool("roles.api_key", services.IsAPIKeyAuth(spanCtx)))
+				span.SetAttributes(attribute.Bool("roles.app_key", services.IsAppKeyAuth(spanCtx)))
 			} else {
 				r, err := a.repos.AuthTokens.GetRoles(spanCtx, token)
 				if err != nil {
@@ -279,48 +280,155 @@ func (a *app) mwAuthToken(next errchain.Handler) errchain.Handler {
 		}
 
 		isAPIKey := false
+		isAppKey := false
+		var appKeyAuth *services.AppKeyAuth
+		var appKeyTenantID uuid.UUID
 		if err != nil {
-			// Session-token lookup missed. API keys are only accepted via the
-			// Authorization header — never via cookies or query params, since
-			// those paths leak credentials into logs, browser history, and
-			// referer headers. Reject without consulting the api_keys table.
-			if a.conf.Cloud.Enabled || tokenSource != "bearer" {
+			// Session-token lookup missed. Static user API keys are only
+			// accepted via the Authorization header in self-hosted mode. In
+			// hosted mode they are disabled; hosted App keys use the same
+			// header over HTTPS and are checked against their own table.
+			if tokenSource != "bearer" {
 				span.SetAttributes(attribute.String("auth.outcome", "token_not_found"))
 				return validate.NewRequestError(errors.New("valid authorization token is required"), http.StatusUnauthorized)
 			}
+			if !a.conf.Cloud.Enabled {
+				tokenHash := hasher.HashAPIKey(requestToken)
+				keyUsr, keyID, keyErr := a.repos.APIKeys.GetUserFromToken(r.Context(), tokenHash)
+				if keyErr != nil {
+					if ent.IsNotFound(keyErr) {
+						span.SetAttributes(attribute.String("auth.outcome", "token_not_found"))
+						return validate.NewRequestError(errors.New("valid authorization token is required"), http.StatusUnauthorized)
+					}
+					recordMwSpanError(span, keyErr)
+					span.SetAttributes(attribute.String("auth.outcome", "lookup_error"))
+					return keyErr
+				}
+				usr = keyUsr
+				isAPIKey = true
 
-			tokenHash := hasher.HashAPIKey(requestToken)
-			keyUsr, keyID, keyErr := a.repos.APIKeys.GetUserFromToken(r.Context(), tokenHash)
-			if keyErr != nil {
-				if ent.IsNotFound(keyErr) {
-					span.SetAttributes(attribute.String("auth.outcome", "token_not_found"))
+				// Best-effort last_used_at update; failure must not break the
+				// request, but we want it surfaced in logs.
+				if touchErr := a.repos.APIKeys.TouchLastUsed(r.Context(), keyID, time.Now()); touchErr != nil {
+					log.Warn().Str("event", oplog.EventUserAccount).Str("error_type", oplog.ErrorType(touchErr)).Str("api_key_id", keyID.String()).Msg("failed to update api key last_used_at")
+				}
+			} else {
+				if !a.requestIsHTTPS(r) || a.services.AppKeys == nil {
+					if a.services.AppKeys == nil {
+						return appKeyError(services.ErrAppKeyUnavailable)
+					}
+					logAppKeyAuth(r, "insecure_transport", uuid.Nil, nil)
+					span.SetAttributes(attribute.String("auth.outcome", "app_key_insecure"))
 					return validate.NewRequestError(errors.New("valid authorization token is required"), http.StatusUnauthorized)
 				}
-				recordMwSpanError(span, keyErr)
-				span.SetAttributes(attribute.String("auth.outcome", "lookup_error"))
-				return keyErr
-			}
-			usr = keyUsr
-			isAPIKey = true
+				key, keyErr := a.services.AppKeys.Lookup(r.Context(), requestToken)
+				if keyErr != nil {
+					switch {
+					case errors.Is(keyErr, services.ErrAppKeyInvalid):
+						logAppKeyAuth(r, "invalid", uuid.Nil, nil)
+					case errors.Is(keyErr, services.ErrAppKeyRevoked):
+						logAppKeyAuth(r, "revoked", uuid.Nil, nil)
+					case errors.Is(keyErr, services.ErrAppKeyExpired):
+						logAppKeyAuth(r, "expired", uuid.Nil, nil)
+					case errors.Is(keyErr, services.ErrAppKeyUnavailable):
+						logAppKeyAuth(r, "unavailable", uuid.Nil, nil)
+					default:
+						recordMwSpanError(span, keyErr)
+					}
+					span.SetAttributes(attribute.String("auth.outcome", "app_key_refused"))
+					return appKeyError(keyErr)
+				}
 
-			// Best-effort last_used_at update; failure must not break the
-			// request, but we want it surfaced in logs.
-			if touchErr := a.repos.APIKeys.TouchLastUsed(r.Context(), keyID, time.Now()); touchErr != nil {
-				log.Warn().Str("event", oplog.EventUserAccount).Str("error_type", oplog.ErrorType(touchErr)).Str("api_key_id", keyID.String()).Msg("failed to update api key last_used_at")
+				policy, allowed := appKeyPolicyFor(r.Method, r.URL.Path)
+				if !allowed {
+					logAppKeyAuth(r, "route_forbidden", key.ID, nil)
+					span.SetAttributes(attribute.String("auth.outcome", "app_key_route_forbidden"))
+					return appKeyError(services.ErrAppKeyForbidden)
+				}
+				if policy.labelmaker && appKeyQueryBool(r.URL.Query().Get("print")) {
+					logAppKeyAuth(r, "print_forbidden", key.ID, nil)
+					span.SetAttributes(attribute.String("auth.outcome", "app_key_print_forbidden"))
+					return appKeyError(services.ErrAppKeyForbidden)
+				}
+				if policy.collectionScoped {
+					if r.URL.Query().Get("tenant") != "" {
+						span.SetAttributes(attribute.String("auth.outcome", "app_key_tenant_query_forbidden"))
+						return validate.NewRequestError(errors.New("tenant query is not accepted for app keys"), http.StatusBadRequest)
+					}
+					tenantHeader := r.Header.Get("X-Tenant")
+					if tenantHeader == "" {
+						span.SetAttributes(attribute.String("auth.outcome", "app_key_tenant_missing"))
+						return validate.NewRequestError(errors.New("X-Tenant header is required for app keys"), http.StatusBadRequest)
+					}
+					parsedTenant, parseErr := uuid.Parse(tenantHeader)
+					if parseErr != nil || parsedTenant == uuid.Nil {
+						span.SetAttributes(attribute.String("auth.outcome", "app_key_tenant_invalid"))
+						return validate.NewRequestError(errors.New("invalid X-Tenant header format"), http.StatusBadRequest)
+					}
+					appKeyTenantID = parsedTenant
+					if accessErr := a.services.AppKeys.CollectionAccess(r.Context(), key, appKeyTenantID, policy.access); accessErr != nil {
+						if errors.Is(accessErr, services.ErrAppKeyForbidden) {
+							logAppKeyAuth(r, "collection_forbidden", key.ID, nil)
+						} else {
+							recordMwSpanError(span, accessErr)
+						}
+						span.SetAttributes(attribute.String("auth.outcome", "app_key_collection_refused"))
+						return appKeyError(accessErr)
+					}
+				}
+
+				profile, profileErr := a.services.AppKeys.LoadProfile(r.Context(), key)
+				if profileErr != nil {
+					recordMwSpanError(span, profileErr)
+					span.SetAttributes(attribute.String("auth.outcome", "app_key_profile_refused"))
+					return appKeyError(profileErr)
+				}
+				if statusErr := a.services.AppKeys.CheckAccount(r.Context(), key.Issuer, key.Subject, false); statusErr != nil {
+					code := "account_unavailable"
+					if errors.Is(statusErr, services.ErrAppKeyAccountDenied) {
+						code = "account_denied"
+					}
+					logAppKeyAuth(r, code, key.ID, nil)
+					span.SetAttributes(attribute.String("auth.outcome", "app_key_account_refused"))
+					return appKeyError(statusErr)
+				}
+				if touchErr := a.repos.AppKeys.TouchLastUsed(r.Context(), key.ID, time.Now()); touchErr != nil {
+					log.Warn().Str("event", oplog.EventHostedAppKey).Str("error_type", oplog.ErrorType(touchErr)).Str("app_key_id", key.ID.String()).Msg("failed to update app key last_used_at")
+				}
+				usr = profile
+				appKeyAuth = appKeyAuthFromKey(key)
+				isAppKey = true
 			}
 		}
 
+		authMethod := "session"
+		if isAPIKey {
+			authMethod = "api_key"
+		} else if isAppKey {
+			authMethod = "app_key"
+		}
 		span.SetAttributes(
 			attribute.String("auth.outcome", "authenticated"),
-			attribute.String("auth.method", map[bool]string{true: "api_key", false: "session"}[isAPIKey]),
+			attribute.String("auth.method", authMethod),
 			attribute.String("user.default_group_id", usr.DefaultGroupID.String()),
 			attribute.Int("user.groups.count", len(usr.GroupIDs)),
 			attribute.Bool("user.is_superuser", usr.IsSuperuser),
 		)
 
-		ctxOut := services.SetUserCtx(r.Context(), &usr, requestToken)
+		ctxToken := requestToken
+		if isAppKey {
+			// The raw App-key secret is not a session token and must not be
+			// carried into handlers as one.
+			ctxToken = ""
+		}
+		ctxOut := services.SetUserCtx(r.Context(), &usr, ctxToken)
 		if isAPIKey {
 			ctxOut = services.SetAPIKeyAuth(ctxOut)
+		} else if isAppKey {
+			ctxOut = services.SetAppKeyCtx(ctxOut, appKeyAuth)
+			if appKeyTenantID != uuid.Nil {
+				ctxOut = services.SetTenantCtx(ctxOut, appKeyTenantID)
+			}
 		} else if hostedSessionID != uuid.Nil {
 			if a.services.HostedSessions == nil {
 				span.SetAttributes(attribute.String("auth.outcome", "hosted_session_unavailable"))

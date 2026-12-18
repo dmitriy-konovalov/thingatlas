@@ -284,6 +284,101 @@ test("block denies sign-in until unblock and never revives an old session", asyn
   await browserB.close();
 });
 
+test("an App key reads its scoped data, survives sign-out and closes until the account is unblocked", async ({
+  browser,
+}) => {
+  const owner = await newContext(browser);
+  await loginCore(owner);
+  await deliverOwnedSnapshot(userID);
+  const collection = await createCollection(owner, `App key household ${Date.now()}`);
+
+  const created = await owner.request.post(`${base}/api/v1/users/self/app-keys`, {
+    data: {
+      name: "Stand automation",
+      noExpiration: true,
+      collections: [{ collectionId: collection, access: "read" }],
+    },
+  });
+  expect(created.status(), await created.text()).toBe(201);
+  const key = (await created.json()) as { id: string; token: string };
+  expect(key.token).toBeTruthy();
+
+  const appContext = await playwrightRequest.newContext({
+    ignoreHTTPSErrors: true,
+    extraHTTPHeaders: { authorization: `Bearer ${key.token}`, "x-tenant": collection },
+  });
+  try {
+    const self = await appContext.get(`${base}/api/v1/users/self`, { failOnStatusCode: false });
+    expect(self.status(), await self.text()).toBe(200);
+    const profile = (await self.json()) as { item: Record<string, unknown> };
+    expect(Object.keys(profile.item).sort()).toEqual(["email", "id", "name"]);
+
+    const subscription = await appContext.get(`${base}/api/v1/users/self/subscription`, {
+      failOnStatusCode: false,
+    });
+    expect(subscription.status(), await subscription.text()).toBe(200);
+    const plan = (await subscription.json()) as { item: { plan: { name: string }; state: string } };
+    expect(plan.item.plan.name).toBe("Stand plan");
+    expect(plan.item.state).toBe("active");
+
+    expect(await appKeyEntityStatus(appContext, "", collection)).toBe(200);
+    expect(await appKeyEntityStatus(appContext, "", uuid())).toBe(403);
+    // App keys cannot manage themselves or mutate a read-only collection.
+    const manage = await appContext.get(`${base}/api/v1/users/self/app-keys`, { failOnStatusCode: false });
+    expect(manage.status()).toBe(403);
+    const write = await appContext.post(`${base}/api/v1/entities`, {
+      data: { name: "Denied" },
+      failOnStatusCode: false,
+    });
+    expect(write.status()).toBe(403);
+  } finally {
+    await appContext.dispose();
+  }
+
+  // Browser sign-out does not revoke the App key.
+  await logoutCore(owner);
+  await waitForStatus(() => appKeySelfWithToken(key.token), 200, 10_000);
+
+  // Blocking the account closes the App key until a fresh positive check after unblock.
+  await setUserEnabled(false);
+  await waitForStatus(() => appKeySelfWithToken(key.token), 403, 20_000);
+  await setUserEnabled(true);
+  await waitForStatus(() => appKeySelfWithToken(key.token), 200, 20_000);
+
+  // A fresh interactive session revokes the key, ending access permanently.
+  await loginCore(owner);
+  const revoked = await owner.request.delete(`${base}/api/v1/users/self/app-keys/${key.id}`, {
+    failOnStatusCode: false,
+  });
+  expect(revoked.status(), await revoked.text()).toBe(204);
+  expect(await appKeySelfWithToken(key.token)).toBe(401);
+  await owner.close();
+});
+
+async function appKeySelfWithToken(token: string): Promise<number> {
+  const context = await playwrightRequest.newContext({
+    ignoreHTTPSErrors: true,
+    extraHTTPHeaders: { authorization: `Bearer ${token}` },
+  });
+  try {
+    return statusOf(await context.get(`${base}/api/v1/users/self`, { failOnStatusCode: false }));
+  } finally {
+    await context.dispose();
+  }
+}
+
+async function appKeyEntityStatus(context: APIRequestContext, path: string, collection: string): Promise<number> {
+  const response = await context.get(`${base}/api/v1/entities${path}`, {
+    headers: { "x-tenant": collection },
+    failOnStatusCode: false,
+  });
+  return statusOf(response);
+}
+
+function uuid(): string {
+  return "00000000-0000-4000-8000-000000000000";
+}
+
 test("a commercial pause is explained in an already open tab without a reload", async ({ browser }) => {
   const context = await newContext(browser);
   await loginCore(context);

@@ -69,6 +69,14 @@ func HashToken(plainTextToken string) []byte {
 	return hash[:]
 }
 
+// APIKeyPepperConfigured reports whether the startup pepper was installed.
+// Cloud mode uses it for hosted App keys too, so callers must fail closed
+// instead of letting HashAPIKey panic when the deployment is incomplete.
+func APIKeyPepperConfigured() bool {
+	p := apiKeyPepper.Load()
+	return p != nil && len(*p) > 0
+}
+
 // HashAPIKey returns HMAC-SHA256(pepper, plain). Indexed equality lookups stay
 // O(1) while a DB-only leak — without the pepper held in app config — yields
 // no usable hashes. Panics if SetAPIKeyPepper has not been called: missing it

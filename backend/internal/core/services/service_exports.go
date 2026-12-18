@@ -241,6 +241,7 @@ type Manifest struct {
 // operate on data that does not belong to that group.
 type ExportService struct {
 	hostedSessions *HostedSessionService
+	appKeys        *AppKeyService
 	restore        *RestoreService
 	db             *ent.Client
 	repos          *repo.AllRepos
@@ -315,11 +316,15 @@ func (s *ExportService) Enqueue(ctx context.Context, gid uuid.UUID) (repo.Export
 		return repo.ExportOut{}, ErrExportQueueFull
 	}
 
-	var sessionID *uuid.UUID
+	var sessionID, appKeyID *uuid.UUID
 	if id := UseHostedSessionCtx(ctx); id != uuid.Nil {
 		sessionID = &id
 	}
-	out, err := s.repos.Exports.CreateForSession(ctx, gid, sessionID)
+	if key := UseAppKeyCtx(ctx); key != nil && key.ID != uuid.Nil {
+		id := key.ID
+		appKeyID = &id
+	}
+	out, err := s.repos.Exports.CreateForOrigin(ctx, gid, sessionID, appKeyID)
 	if err != nil {
 		// A concurrent request from another process may have won the race
 		// between the count above and this insert. Re-check to distinguish
@@ -622,6 +627,17 @@ func (s *ExportService) runClaimedExport(ctx context.Context, gid, exportID uuid
 		}
 	}()
 
+	// Check the recorded hosted origin before doing any build work. The same
+	// check runs again immediately before the artifact is published.
+	if row, getErr := s.repos.Exports.Get(statusCtx, gid, exportID); getErr == nil {
+		if accessErr := s.exportOriginAccessError(statusCtx, gid, row.SessionID, row.AppKeyID); accessErr != nil {
+			log.Warn().Str("event", oplog.EventBackgroundExport).Str("error_type", oplog.ErrorType(accessErr)).Stringer("export_id", exportID).Msg("export job: origin no longer authorized")
+			_, _ = s.repos.Exports.FailRunning(statusCtx, gid, exportID, accessErr.Error())
+			s.publishMutation(gid)
+			return
+		}
+	}
+
 	buildCtx, cancel := context.WithTimeout(ctx, exportBuildTimeout)
 	defer cancel()
 
@@ -643,19 +659,16 @@ func (s *ExportService) runClaimedExport(ctx context.Context, gid, exportID uuid
 		return
 	}
 
-	// A hosted session that has ended or whose lease expired must not commit
-	// the artifact or publish its result. The check runs after the build so a
-	// revocation during a long build is still observed, and the guard is
-	// authoritative rather than a cached lease.
-	if s.hostedSessions != nil {
-		row, getErr := s.repos.Exports.Get(statusCtx, gid, exportID)
-		if getErr == nil && row.SessionID != nil && *row.SessionID != uuid.Nil {
-			if accessErr := s.exportAccessError(statusCtx, gid, *row.SessionID); accessErr != nil {
-				s.deleteArtifact(statusCtx, artifactPath)
-				_, _ = s.repos.Exports.FailRunning(statusCtx, gid, exportID, accessErr.Error())
-				s.publishMutation(gid)
-				return
-			}
+	// A hosted session or App key that has ended, or whose collection access
+	// has closed, must not commit the artifact or publish its result. The
+	// check runs after the build so a revocation during a long build is still
+	// observed, and the guard is authoritative rather than a cached lease.
+	if row, getErr := s.repos.Exports.Get(statusCtx, gid, exportID); getErr == nil {
+		if accessErr := s.exportOriginAccessError(statusCtx, gid, row.SessionID, row.AppKeyID); accessErr != nil {
+			s.deleteArtifact(statusCtx, artifactPath)
+			_, _ = s.repos.Exports.FailRunning(statusCtx, gid, exportID, accessErr.Error())
+			s.publishMutation(gid)
+			return
 		}
 	}
 
@@ -671,32 +684,48 @@ func (s *ExportService) runClaimedExport(ctx context.Context, gid, exportID uuid
 	s.publishMutation(gid)
 }
 
-// exportAccessError rechecks the rights a queued hosted export needs before
-// its artifact is published. The session must still be authorized. A member
-// also needs ordinary collection access at that moment; the owner's basic
-// export is the documented exception and keeps only the session and export
-// window checks.
-func (s *ExportService) exportAccessError(ctx context.Context, gid, sessionID uuid.UUID) error {
-	if err := s.hostedSessions.Authorize(ctx, sessionID); err != nil {
-		return fmt.Errorf("session no longer authorized: %w", err)
+// exportOriginAccessError rechecks the rights a queued hosted export needs
+// before it is built and again before its artifact is published. A session
+// must still be authorized; a member also needs ordinary collection access at
+// that moment while the owner's basic export keeps its documented exception.
+// An App key must still be active with its collection permission and current
+// account/membership admission, and the collection export window must be open.
+func (s *ExportService) exportOriginAccessError(ctx context.Context, gid uuid.UUID, sessionID, appKeyID *uuid.UUID) error {
+	if sessionID != nil && *sessionID != uuid.Nil {
+		if s.hostedSessions == nil {
+			return fmt.Errorf("session status could not be verified: %w", ErrHostedSessionUnverified)
+		}
+		if err := s.hostedSessions.Authorize(ctx, *sessionID); err != nil {
+			return fmt.Errorf("session no longer authorized: %w", err)
+		}
+		session, err := s.repos.HostedSessions.Get(ctx, *sessionID)
+		if err != nil {
+			return fmt.Errorf("session status could not be verified: %w", err)
+		}
+		allowed, err := s.repos.Groups.HostedOwnerOrUsable(ctx, session.UserID, gid)
+		if err != nil {
+			return fmt.Errorf("collection access could not be verified: %w", err)
+		}
+		if !allowed {
+			return fmt.Errorf("collection is no longer available for ordinary use: %w", repo.ErrCollectionUnavailable)
+		}
 	}
-	session, err := s.repos.HostedSessions.Get(ctx, sessionID)
-	if err != nil {
-		return fmt.Errorf("session status could not be verified: %w", err)
+	if appKeyID != nil && *appKeyID != uuid.Nil {
+		if s.appKeys == nil {
+			return fmt.Errorf("app key status could not be verified: %w", ErrAppKeyUnavailable)
+		}
+		if _, err := s.appKeys.AuthorizeActive(ctx, *appKeyID, &gid, repo.AppKeyAccessRead, true); err != nil {
+			return fmt.Errorf("app key is no longer authorized: %w", err)
+		}
 	}
-	allowed, err := s.repos.Groups.HostedOwnerOrUsable(ctx, session.UserID, gid)
-	if err != nil {
-		return fmt.Errorf("collection access could not be verified: %w", err)
-	}
-	if !allowed {
-		return fmt.Errorf("collection is no longer available for ordinary use: %w", repo.ErrCollectionUnavailable)
-	}
-	open, err := s.repos.Groups.ExportWindowOpen(ctx, gid, time.Now())
-	if err != nil {
-		return fmt.Errorf("collection export window could not be verified: %w", err)
-	}
-	if !open {
-		return fmt.Errorf("collection export window has ended: %w", ErrExportWindowEnded)
+	if (sessionID != nil && *sessionID != uuid.Nil) || (appKeyID != nil && *appKeyID != uuid.Nil) {
+		open, err := s.repos.Groups.ExportWindowOpen(ctx, gid, time.Now())
+		if err != nil {
+			return fmt.Errorf("collection export window could not be verified: %w", err)
+		}
+		if !open {
+			return fmt.Errorf("collection export window has ended: %w", ErrExportWindowEnded)
+		}
 	}
 	return nil
 }

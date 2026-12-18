@@ -3,6 +3,9 @@ import type {
   APIKeyCreate,
   APIKeyCreatedOut,
   APIKeyOut,
+  AppKeyCreatePayload,
+  AppKeyCreatedOut,
+  AppKeyOut,
   ChangePassword,
   CommercialUsageSummary,
   UserOut,
@@ -77,5 +80,21 @@ export class UserApi extends BaseAPI {
 
   public deleteApiKey(id: string) {
     return this.http.delete<void>({ url: route(`/users/self/api-keys/${id}`) });
+  }
+
+  /** Hosted App keys are managed by the interactive hosted session only. */
+  public listAppKeys() {
+    return this.http.get<AppKeyOut[]>({ url: route("/users/self/app-keys") });
+  }
+
+  public createAppKey(body: AppKeyCreatePayload) {
+    return this.http.post<AppKeyCreatePayload, AppKeyCreatedOut>({
+      url: route("/users/self/app-keys"),
+      body,
+    });
+  }
+
+  public deleteAppKey(id: string) {
+    return this.http.delete<void>({ url: route(`/users/self/app-keys/${id}`) });
   }
 }

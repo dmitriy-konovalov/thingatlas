@@ -104,7 +104,69 @@ func (ctrl *V1Controller) HandleUserSelf() errchain.HandlerFunc {
 		}
 		span.SetAttributes()
 
+		// A hosted App key receives only the owner's basic profile fields.
+		// Collection IDs, roles, default collection and IdP identifiers stay
+		// private to the interactive session profile.
+		if services.IsAppKeyAuth(spanCtx) {
+			return server.JSON(w, http.StatusOK, Wrap(AppKeySelfProfile{
+				ID:    usr.ID,
+				Name:  usr.Name,
+				Email: usr.Email,
+			}))
+		}
 		return server.JSON(w, http.StatusOK, Wrap(*usr))
+	}
+}
+
+type AppKeySelfProfile struct {
+	ID    uuid.UUID `json:"id"`
+	Name  string    `json:"name"`
+	Email string    `json:"email"`
+}
+
+// HandleUserSelfSubscription godoc
+//
+//	@Summary		Get Current Subscription
+//	@Description	Returns the owner's current plan, effective state and current period end from the commercial source. Available in hosted mode; the period end is not a rights-snapshot expiry.
+//	@Tags			User
+//	@Produce		json
+//	@Success		200	{object}	Wrapped{item=services.SubscriptionOut}
+//	@Failure		403	{object}	validate.ErrorResponse
+//	@Failure		404	{object}	validate.ErrorResponse	"The owner has no assigned plan"
+//	@Failure		503	{object}	validate.ErrorResponse	"The commercial source is unavailable or not configured"
+//	@Router			/v1/users/self/subscription [GET]
+//	@Security		Bearer
+func (ctrl *V1Controller) HandleUserSelfSubscription() errchain.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) error {
+		spanCtx, span := startEntityCtrlSpan(r.Context(), "controller.V1.HandleUserSelfSubscription")
+		defer span.End()
+
+		actor := services.UseUserCtx(spanCtx)
+		if actor == nil || actor.ID == uuid.Nil {
+			return validate.NewRequestError(errors.New("user not found in context"), http.StatusInternalServerError)
+		}
+		if actor.OidcIssuer == nil || actor.OidcSubject == nil || *actor.OidcIssuer == "" || *actor.OidcSubject == "" {
+			return validate.NewRequestError(errors.New("a hosted identity is required"), http.StatusForbidden)
+		}
+		if ctrl.svc.Subscription == nil {
+			return validate.NewRequestErrorCode(errors.New("subscription is unavailable"), http.StatusServiceUnavailable, "subscription_unavailable")
+		}
+		subscription, err := ctrl.svc.Subscription.Current(spanCtx, *actor.OidcIssuer, *actor.OidcSubject)
+		if err != nil {
+			switch {
+			case errors.Is(err, services.ErrSubscriptionNotFound):
+				return validate.NewRequestErrorCode(errors.New("subscription not found"), http.StatusNotFound, "subscription_not_found")
+			case errors.Is(err, services.ErrSubscriptionUnavailable):
+				oplog.Warn(spanCtx, oplog.EventCommercialUsage).Str("code", "subscription_unavailable").Msg("current subscription could not be read")
+				return validate.NewRequestErrorCode(errors.New("subscription is unavailable"), http.StatusServiceUnavailable, "subscription_unavailable")
+			default:
+				recordCtrlSpanError(span, err)
+				oplog.Warn(spanCtx, oplog.EventCommercialUsage).Str("code", "subscription_read_failed").Msg("current subscription read failed")
+				return validate.NewRequestErrorCode(errors.New("subscription is unavailable"), http.StatusServiceUnavailable, "subscription_unavailable")
+			}
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		return server.JSON(w, http.StatusOK, Wrap(subscription))
 	}
 }
 

@@ -33,6 +33,30 @@ func (f AccountDeletionFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Va
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.AccountDeletionMutation", m)
 }
 
+// The AppKeyFunc type is an adapter to allow the use of ordinary
+// function as AppKey mutator.
+type AppKeyFunc func(context.Context, *ent.AppKeyMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f AppKeyFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.AppKeyMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.AppKeyMutation", m)
+}
+
+// The AppKeyCollectionFunc type is an adapter to allow the use of ordinary
+// function as AppKeyCollection mutator.
+type AppKeyCollectionFunc func(context.Context, *ent.AppKeyCollectionMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f AppKeyCollectionFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.AppKeyCollectionMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.AppKeyCollectionMutation", m)
+}
+
 // The AttachmentFunc type is an adapter to allow the use of ordinary
 // function as Attachment mutator.
 type AttachmentFunc func(context.Context, *ent.AttachmentMutation) (ent.Value, error)

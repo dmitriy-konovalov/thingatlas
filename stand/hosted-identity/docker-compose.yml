@@ -124,6 +124,11 @@ services:
       CLIENT_SECRET: ${THINGATLAS_TEST_CLIENT_SECRET}
       COOKIE_NAME: thingatlas_test_session
       RESUME_URL: ${E2E_BASE_URL}/api/v1/groups/invitations/resume
+      KEYCLOAK_ADMIN_USER: admin
+      KEYCLOAK_ADMIN_PASSWORD: ${THINGATLAS_KEYCLOAK_ADMIN_PASSWORD}
+      ACCOUNT_STATUS_SERVICE_TOKEN: stand-account-status-token-0123456789abcdef0123456789
+      SUBSCRIPTION_SERVICE_TOKEN: stand-subscription-token-0123456789abcdef0123456789ab
+      ACCOUNT_STATUS_INSTANCE_ID: 11111111-1111-4111-8111-111111111111
       SSL_CERT_FILE: /certs/root.crt
     volumes:
       - ./.data/certs/root.crt:/certs/root.crt:ro
@@ -158,6 +163,11 @@ services:
       HBOX_CLOUD_SERVICE_TOKEN: stand-service-token-0123456789abcdef0123456789abcdef
       HBOX_CLOUD_COMMERCIAL_TOKEN: stand-commercial-token-0123456789abcdef0123456789abcdef
       HBOX_CLOUD_USAGE_TOKEN: stand-usage-token-0123456789abcdef0123456789abcdef0123
+      HBOX_CLOUD_HOSTED_ACCOUNT_STATUS_URL: https://client.localhost:9443/api/service/v1/hosted-account/status
+      HBOX_CLOUD_HOSTED_ACCOUNT_STATUS_TOKEN: stand-account-status-token-0123456789abcdef0123456789
+      HBOX_CLOUD_HOSTED_ACCOUNT_STATUS_LEASE_SECONDS: "5"
+      HBOX_CLOUD_SUBSCRIPTION_URL: https://client.localhost:9443/api/service/v1/current-subscription
+      HBOX_CLOUD_SUBSCRIPTION_TOKEN: stand-subscription-token-0123456789abcdef0123456789ab
       HBOX_CLOUD_CORRESPONDING_SOURCE_URL: https://source.example.test/thingatlas/tree/{commit}
       HBOX_CLOUD_CABINET_HOME_URL: ${THINGATLAS_TEST_CLIENT_URL}/account
       HBOX_CLOUD_CABINET_PASSWORD_URL: ${THINGATLAS_TEST_CLIENT_URL}/account/password
@@ -230,6 +240,7 @@ services:
       default:
         aliases:
           - keycloak.localhost
+          - client.localhost
 
 volumes:
   postgres-data:

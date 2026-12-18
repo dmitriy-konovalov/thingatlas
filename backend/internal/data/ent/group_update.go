@@ -12,6 +12,7 @@ import (
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/google/uuid"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/appkeycollection"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entity"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entitytemplate"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entitytype"
@@ -447,6 +448,21 @@ func (_u *GroupUpdate) AddExports(v ...*Export) *GroupUpdate {
 	return _u.AddExportIDs(ids...)
 }
 
+// AddAppKeyCollectionIDs adds the "app_key_collections" edge to the AppKeyCollection entity by IDs.
+func (_u *GroupUpdate) AddAppKeyCollectionIDs(ids ...uuid.UUID) *GroupUpdate {
+	_u.mutation.AddAppKeyCollectionIDs(ids...)
+	return _u
+}
+
+// AddAppKeyCollections adds the "app_key_collections" edges to the AppKeyCollection entity.
+func (_u *GroupUpdate) AddAppKeyCollections(v ...*AppKeyCollection) *GroupUpdate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddAppKeyCollectionIDs(ids...)
+}
+
 // Mutation returns the GroupMutation object of the builder.
 func (_u *GroupUpdate) Mutation() *GroupMutation {
 	return _u.mutation
@@ -618,6 +634,27 @@ func (_u *GroupUpdate) RemoveExports(v ...*Export) *GroupUpdate {
 		ids[i] = v[i].ID
 	}
 	return _u.RemoveExportIDs(ids...)
+}
+
+// ClearAppKeyCollections clears all "app_key_collections" edges to the AppKeyCollection entity.
+func (_u *GroupUpdate) ClearAppKeyCollections() *GroupUpdate {
+	_u.mutation.ClearAppKeyCollections()
+	return _u
+}
+
+// RemoveAppKeyCollectionIDs removes the "app_key_collections" edge to AppKeyCollection entities by IDs.
+func (_u *GroupUpdate) RemoveAppKeyCollectionIDs(ids ...uuid.UUID) *GroupUpdate {
+	_u.mutation.RemoveAppKeyCollectionIDs(ids...)
+	return _u
+}
+
+// RemoveAppKeyCollections removes "app_key_collections" edges to AppKeyCollection entities.
+func (_u *GroupUpdate) RemoveAppKeyCollections(v ...*AppKeyCollection) *GroupUpdate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveAppKeyCollectionIDs(ids...)
 }
 
 // Save executes the query and returns the number of nodes affected by the update operation.
@@ -1144,6 +1181,51 @@ func (_u *GroupUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 		}
 		_spec.Edges.Add = append(_spec.Edges.Add, edge)
 	}
+	if _u.mutation.AppKeyCollectionsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   group.AppKeyCollectionsTable,
+			Columns: []string{group.AppKeyCollectionsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(appkeycollection.FieldID, field.TypeUUID),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedAppKeyCollectionsIDs(); len(nodes) > 0 && !_u.mutation.AppKeyCollectionsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   group.AppKeyCollectionsTable,
+			Columns: []string{group.AppKeyCollectionsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(appkeycollection.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.AppKeyCollectionsIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   group.AppKeyCollectionsTable,
+			Columns: []string{group.AppKeyCollectionsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(appkeycollection.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
 			err = &NotFoundError{group.Label}
@@ -1574,6 +1656,21 @@ func (_u *GroupUpdateOne) AddExports(v ...*Export) *GroupUpdateOne {
 	return _u.AddExportIDs(ids...)
 }
 
+// AddAppKeyCollectionIDs adds the "app_key_collections" edge to the AppKeyCollection entity by IDs.
+func (_u *GroupUpdateOne) AddAppKeyCollectionIDs(ids ...uuid.UUID) *GroupUpdateOne {
+	_u.mutation.AddAppKeyCollectionIDs(ids...)
+	return _u
+}
+
+// AddAppKeyCollections adds the "app_key_collections" edges to the AppKeyCollection entity.
+func (_u *GroupUpdateOne) AddAppKeyCollections(v ...*AppKeyCollection) *GroupUpdateOne {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddAppKeyCollectionIDs(ids...)
+}
+
 // Mutation returns the GroupMutation object of the builder.
 func (_u *GroupUpdateOne) Mutation() *GroupMutation {
 	return _u.mutation
@@ -1745,6 +1842,27 @@ func (_u *GroupUpdateOne) RemoveExports(v ...*Export) *GroupUpdateOne {
 		ids[i] = v[i].ID
 	}
 	return _u.RemoveExportIDs(ids...)
+}
+
+// ClearAppKeyCollections clears all "app_key_collections" edges to the AppKeyCollection entity.
+func (_u *GroupUpdateOne) ClearAppKeyCollections() *GroupUpdateOne {
+	_u.mutation.ClearAppKeyCollections()
+	return _u
+}
+
+// RemoveAppKeyCollectionIDs removes the "app_key_collections" edge to AppKeyCollection entities by IDs.
+func (_u *GroupUpdateOne) RemoveAppKeyCollectionIDs(ids ...uuid.UUID) *GroupUpdateOne {
+	_u.mutation.RemoveAppKeyCollectionIDs(ids...)
+	return _u
+}
+
+// RemoveAppKeyCollections removes "app_key_collections" edges to AppKeyCollection entities.
+func (_u *GroupUpdateOne) RemoveAppKeyCollections(v ...*AppKeyCollection) *GroupUpdateOne {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveAppKeyCollectionIDs(ids...)
 }
 
 // Where appends a list predicates to the GroupUpdate builder.
@@ -2294,6 +2412,51 @@ func (_u *GroupUpdateOne) sqlSave(ctx context.Context) (_node *Group, err error)
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
 				IDSpec: sqlgraph.NewFieldSpec(export.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
+	if _u.mutation.AppKeyCollectionsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   group.AppKeyCollectionsTable,
+			Columns: []string{group.AppKeyCollectionsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(appkeycollection.FieldID, field.TypeUUID),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedAppKeyCollectionsIDs(); len(nodes) > 0 && !_u.mutation.AppKeyCollectionsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   group.AppKeyCollectionsTable,
+			Columns: []string{group.AppKeyCollectionsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(appkeycollection.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.AppKeyCollectionsIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   group.AppKeyCollectionsTable,
+			Columns: []string{group.AppKeyCollectionsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(appkeycollection.FieldID, field.TypeUUID),
 			},
 		}
 		for _, k := range nodes {

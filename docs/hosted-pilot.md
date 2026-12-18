@@ -29,6 +29,15 @@ HBOX_CLOUD_INSTANCE_ID=<stable lowercase UUID for this logical instance>
 HBOX_CLOUD_SERVICE_TOKEN=<unique random lifecycle token for this instance>
 HBOX_CLOUD_COMMERCIAL_TOKEN=<unique random commercial delivery token>
 HBOX_CLOUD_USAGE_TOKEN=<unique random read-only usage token>
+# Hosted App-key account admission and current subscription reads. Both token
+# values must differ from every other cloud credential. App-key working access
+# fails closed when the account-status source is not configured; a partial
+# subscription pair leaves the subscription read unavailable (503).
+HBOX_CLOUD_HOSTED_ACCOUNT_STATUS_URL=https://cabinet.example.com/api/service/v1/hosted-account/status
+HBOX_CLOUD_HOSTED_ACCOUNT_STATUS_TOKEN=<unique read-only account-status credential>
+HBOX_CLOUD_HOSTED_ACCOUNT_STATUS_LEASE_SECONDS=60
+HBOX_CLOUD_SUBSCRIPTION_URL=https://billing.example.com/api/service/v1/current-subscription
+HBOX_CLOUD_SUBSCRIPTION_TOKEN=<unique read-only subscription credential>
 HBOX_CLOUD_CORRESPONDING_SOURCE_URL=https://github.com/dmitriy-konovalov/thingatlas/tree/{commit}
 # Cabinet account screens. Signed-in hosted users open their email in the
 # sidebar to reach the cabinet home and use the profile password action to open
@@ -113,12 +122,13 @@ HBOX_MAILER_FROM=invites@example.com
   instance; snapshots delivered for another instance are rejected.
 
 Cloud mode disables unaided registration, bulk import, external search
-(including barcode lookup), user API keys, and third-party user notifications.
-User sign-in uses the hosted identity admission rules below; optional local
-login remains available for migrating existing accounts. Existing user API keys
-are not accepted in this mode. Direct self-service collection deletion is
-disabled; the owner closes the collection and may confirm early deletion through
-the closure endpoints instead.
+(including barcode lookup), self-hosted user API keys, and third-party user
+notifications. Hosted SaaS owners use separate hosted App keys described
+below. User sign-in uses the hosted identity admission rules below; optional
+local login remains available for migrating existing accounts. Existing
+self-hosted user API keys are not accepted in this mode. Direct self-service
+collection deletion is disabled; the owner closes the collection and may
+confirm early deletion through the closure endpoints instead.
 Members who do not own collections can delete their accounts from their profile.
 Owners must have their collections closed first (`DELETE /api/v1/users/self`
 returns `409` while they still own a collection).
@@ -203,9 +213,12 @@ Authorization: Bearer <consent-status credential>
 The cabinet answers `{"restricted":false}` or
 `{"restricted":true,"revision":7,"effectiveAt":"..."}`. While restricted, every
 authenticated API call except `POST /api/v1/users/logout`,
-`POST /api/v1/users/logout/all` and `GET /api/v1/users/refresh` answers `403`
-with the ordinary error envelope and a stable `code`
-`personal_data_consent_required` (or `personal_data_consent_unavailable`). The
+`POST /api/v1/users/logout/all`, `GET /api/v1/users/refresh` and the
+interactive revocation of a known hosted App key
+(`DELETE /api/v1/users/self/app-keys/{id}`) answers `403` with the ordinary
+error envelope and a stable `code` `personal_data_consent_required` (or
+`personal_data_consent_unavailable`). App-key issuance and all working App-key
+routes keep the ordinary consent check. The
 cabinet's single consent screen is in the `X-ThingAtlas-Consent-URL` response
 header, and the interface sends the browser there. The core never revokes the session, changes a
 collection or touches the commercial state for a pending or declined choice.
@@ -218,6 +231,55 @@ keeps hosted work closed, matching the cabinet's own rule. Local accounts and
 self-hosted installations have no hosted identity key and are never gated. Set
 all three values together, or none. The token is a separate credential and must
 differ from the lifecycle, commercial and usage tokens.
+
+## Hosted App keys
+
+A signed-in hosted profile with an interactive session manages named App keys
+for scripts and automations through the profile screen or directly through
+`GET`/`POST /api/v1/users/self/app-keys` and
+`DELETE /api/v1/users/self/app-keys/{id}`. Management routes accept only the
+interactive session, never an App key. Creation names the key, chooses an
+expiration (30 days by default, a future date, or `noExpiration: true`) and
+lists at least one collection with `read` or `write` access; `write` includes
+`read`. The core freshly rechecks the cabinet account status and every selected
+collection's current membership and ordinary access before issuing the key,
+and rejects the whole request if any selection is inaccessible. Collections and
+access are fixed and cannot be edited later.
+
+The secret is shown once at creation and only its keyed hash is stored. Send it
+only as `Authorization: Bearer <secret>` over HTTPS. Single-collection routes
+require the explicit `X-Tenant` UUID; there is no default collection or
+`tenant` query switching. Only the documented method/path allowlist is
+available: read inventory, statistics, label images (never `print=true`),
+reports, exports and file downloads; write adds the listed inventory
+mutations. Key/profile/session/membership/invitation/collection administration,
+import, bulk actions, notifiers, WebSocket, service API and MCP are refused.
+`GET /api/v1/users/self` returns only the owner's ID, name and email for an App
+key; `GET /api/v1/users/self/commercial-usage` and the new
+`GET /api/v1/users/self/subscription` return the owner-wide usage and the
+billing-backed plan, state and current paid period end without a selected
+collection.
+
+Working App-key requests require the cabinet's read-only account status answer
+for the exact `(iss, sub)` identity. A positive answer can be reused for at
+most `HBOX_CLOUD_HOSTED_ACCOUNT_STATUS_LEASE_SECONDS` (default and maximum 60)
+seconds from the start of the check; a confirmed denial replaces it immediately
+and failures are never cached. Timeout, malformed or unavailable answers close
+access without revoking the key. Revoked and expired keys are rejected before
+any IdP check. Browser sign-out, logout-all and global session revocation do
+not revoke App keys; blocking the account closes them until a fresh positive
+check after unblock. Deleting the profile removes its keys. A restored instance
+deletes every App key from the backup, including indefinite ones.
+
+Exports started by an App key remember the key ID and collection, recheck
+access before building and before publishing, and delete an unpublished archive
+when access is lost. In-flight attachment and archive downloads recheck access
+and stop delivery when the key, account, membership or collection closes. The
+configuration requires `HBOX_CLOUD_HOSTED_ACCOUNT_STATUS_URL` and
+`HBOX_CLOUD_HOSTED_ACCOUNT_STATUS_TOKEN`; an unconfigured status source fails
+closed. `HBOX_CLOUD_SUBSCRIPTION_URL` and `HBOX_CLOUD_SUBSCRIPTION_TOKEN`
+enable the current-subscription read; a partial pair leaves it unavailable.
+Each token is dedicated and must differ from every other cloud credential.
 
 ## Shared visitor analytics consent and Yandex Metrika
 

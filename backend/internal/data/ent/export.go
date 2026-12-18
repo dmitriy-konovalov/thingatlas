@@ -39,6 +39,8 @@ type Export struct {
 	Error string `json:"error,omitempty"`
 	// SessionID holds the value of the "session_id" field.
 	SessionID *uuid.UUID `json:"session_id,omitempty"`
+	// AppKeyID holds the value of the "app_key_id" field.
+	AppKeyID *uuid.UUID `json:"app_key_id,omitempty"`
 	// Edges holds the relations/edges for other nodes in the graph.
 	// The values are being populated by the ExportQuery when eager-loading is set.
 	Edges        ExportEdges `json:"edges"`
@@ -70,7 +72,7 @@ func (*Export) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case export.FieldSessionID:
+		case export.FieldSessionID, export.FieldAppKeyID:
 			values[i] = &sql.NullScanner{S: new(uuid.UUID)}
 		case export.FieldProgress, export.FieldSizeBytes:
 			values[i] = new(sql.NullInt64)
@@ -162,6 +164,13 @@ func (_m *Export) assignValues(columns []string, values []any) error {
 				_m.SessionID = new(uuid.UUID)
 				*_m.SessionID = *value.S.(*uuid.UUID)
 			}
+		case export.FieldAppKeyID:
+			if value, ok := values[i].(*sql.NullScanner); !ok {
+				return fmt.Errorf("unexpected type %T for field app_key_id", values[i])
+			} else if value.Valid {
+				_m.AppKeyID = new(uuid.UUID)
+				*_m.AppKeyID = *value.S.(*uuid.UUID)
+			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
 		}
@@ -232,6 +241,11 @@ func (_m *Export) String() string {
 	builder.WriteString(", ")
 	if v := _m.SessionID; v != nil {
 		builder.WriteString("session_id=")
+		builder.WriteString(fmt.Sprintf("%v", *v))
+	}
+	builder.WriteString(", ")
+	if v := _m.AppKeyID; v != nil {
+		builder.WriteString("app_key_id=")
 		builder.WriteString(fmt.Sprintf("%v", *v))
 	}
 	builder.WriteByte(')')

@@ -9,9 +9,11 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html"
 	"io"
@@ -36,6 +38,12 @@ type config struct {
 	resumeURL    string
 	cookieName   string
 	port         string
+
+	keycloakAdminUser     string
+	keycloakAdminPassword string
+	accountStatusToken    string
+	subscriptionToken     string
+	instanceID            string
 }
 
 type discovery struct {
@@ -88,6 +96,10 @@ type app struct {
 
 	jwksMu sync.Mutex
 	keys   map[string]*rsa.PublicKey
+
+	kcMu      sync.Mutex
+	kcToken   string
+	kcExpires time.Time
 }
 
 func main() {
@@ -98,6 +110,12 @@ func main() {
 		publicURL:    strings.TrimSuffix(mustEnv("PUBLIC_URL"), "/"),
 		cookieName:   env("COOKIE_NAME", "thingatlas_test_session"),
 		port:         env("PORT", "8080"),
+
+		keycloakAdminUser:     env("KEYCLOAK_ADMIN_USER", "admin"),
+		keycloakAdminPassword: os.Getenv("KEYCLOAK_ADMIN_PASSWORD"),
+		accountStatusToken:    os.Getenv("ACCOUNT_STATUS_SERVICE_TOKEN"),
+		subscriptionToken:     os.Getenv("SUBSCRIPTION_SERVICE_TOKEN"),
+		instanceID:            os.Getenv("ACCOUNT_STATUS_INSTANCE_ID"),
 	}
 	cfg.redirectURI = env("REDIRECT_URI", cfg.publicURL+"/callback")
 	cfg.resumeURL = mustEnv("RESUME_URL")
@@ -142,6 +160,8 @@ func main() {
 	mux.HandleFunc("/refresh", a.handleRefresh)
 	mux.HandleFunc("/test/state", a.handleState)
 	mux.HandleFunc("/test/delivery", a.handleDelivery)
+	mux.HandleFunc("/api/service/v1/hosted-account/status", a.handleAccountStatus)
+	mux.HandleFunc("/api/service/v1/current-subscription", a.handleCurrentSubscription)
 
 	log.Printf("test OIDC client listening on :%s (issuer %s)", cfg.port, cfg.issuer)
 	if err := http.ListenAndServe(":"+cfg.port, mux); err != nil {
@@ -556,6 +576,247 @@ func (a *app) handleDelivery(w http.ResponseWriter, r *http.Request) {
 	a.drop = *body.Drop
 	a.mu.Unlock()
 	a.handleState(w, r)
+}
+
+func bearerMatches(header, expected string) bool {
+	token, ok := strings.CutPrefix(header, "Bearer ")
+	if !ok || expected == "" {
+		return false
+	}
+	gotHash := sha256.Sum256([]byte(token))
+	wantHash := sha256.Sum256([]byte(expected))
+	return subtle.ConstantTimeCompare(gotHash[:], wantHash[:]) == 1
+}
+
+func decodeServiceIdentity(r *http.Request) (string, string, bool) {
+	var body struct {
+		Iss string `json:"iss"`
+		Sub string `json:"sub"`
+	}
+	decoder := json.NewDecoder(io.LimitReader(r.Body, 64<<10))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&body); err != nil {
+		return "", "", false
+	}
+	var trailing any
+	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
+		return "", "", false
+	}
+	if body.Iss == "" || body.Sub == "" {
+		return "", "", false
+	}
+	return body.Iss, body.Sub, true
+}
+
+func (a *app) setServiceHeaders(w http.ResponseWriter) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+}
+
+func (a *app) keycloakAdminBase() (string, string, error) {
+	parsed, err := url.Parse(a.cfg.issuer)
+	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
+		return "", "", fmt.Errorf("invalid issuer")
+	}
+	parts := strings.Split(strings.Trim(parsed.Path, "/"), "/")
+	if len(parts) < 2 || parts[0] != "realms" || parts[1] == "" {
+		return "", "", fmt.Errorf("issuer has no realm")
+	}
+	return parsed.Scheme + "://" + parsed.Host, parts[1], nil
+}
+
+func (a *app) keycloakAdminToken() (string, error) {
+	a.kcMu.Lock()
+	defer a.kcMu.Unlock()
+	if a.kcToken != "" && time.Now().Before(a.kcExpires) {
+		return a.kcToken, nil
+	}
+	if a.cfg.keycloakAdminPassword == "" {
+		return "", errors.New("admin credential is not configured")
+	}
+	base, _, err := a.keycloakAdminBase()
+	if err != nil {
+		return "", err
+	}
+	tokenEndpoint := base + "/realms/master/protocol/openid-connect/token"
+	form := url.Values{
+		"grant_type": {"password"},
+		"client_id":  {"admin-cli"},
+		"username":   {a.cfg.keycloakAdminUser},
+		"password":   {a.cfg.keycloakAdminPassword},
+	}
+	var payload struct {
+		AccessToken string `json:"access_token"`
+		ExpiresIn   int64  `json:"expires_in"`
+	}
+	if err := postFormJSON(tokenEndpoint, form, &payload); err != nil {
+		return "", err
+	}
+	if payload.AccessToken == "" {
+		return "", errors.New("admin token response is empty")
+	}
+	ttl := payload.ExpiresIn - 30
+	if ttl < 30 {
+		ttl = 30
+	}
+	a.kcToken = payload.AccessToken
+	a.kcExpires = time.Now().Add(time.Duration(ttl) * time.Second)
+	return a.kcToken, nil
+}
+
+func (a *app) keycloakGet(url string) (int, []byte, error) {
+	token, err := a.keycloakAdminToken()
+	if err != nil {
+		return 0, nil, err
+	}
+	request, err := http.NewRequest(http.MethodGet, url, nil)
+	if err != nil {
+		return 0, nil, err
+	}
+	request.Header.Set("Authorization", "Bearer "+token)
+	client := &http.Client{Timeout: 10 * time.Second}
+	response, err := client.Do(request)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer response.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(response.Body, 1<<20))
+	if err != nil {
+		return response.StatusCode, nil, err
+	}
+	return response.StatusCode, body, nil
+}
+
+func (a *app) keycloakAccountAllowed(subject string) (bool, error) {
+	base, realm, err := a.keycloakAdminBase()
+	if err != nil {
+		return false, err
+	}
+	usersBase := base + "/admin/realms/" + url.PathEscape(realm) + "/users/" + url.PathEscape(subject)
+	status, body, err := a.keycloakGet(usersBase)
+	if err != nil {
+		return false, err
+	}
+	if status == http.StatusNotFound {
+		return false, nil
+	}
+	if status != http.StatusOK {
+		return false, fmt.Errorf("user lookup status %d", status)
+	}
+	var profile struct {
+		ID            string `json:"id"`
+		Enabled       *bool  `json:"enabled"`
+		Email         string `json:"email"`
+		EmailVerified *bool  `json:"emailVerified"`
+	}
+	if err := json.Unmarshal(body, &profile); err != nil {
+		return false, err
+	}
+	if profile.ID == "" || profile.ID != subject || profile.Enabled == nil ||
+		profile.EmailVerified == nil || strings.TrimSpace(profile.Email) == "" {
+		return false, errors.New("incomplete account representation")
+	}
+
+	status, body, err = a.keycloakGet(usersBase + "/role-mappings/realm")
+	if err != nil {
+		return false, err
+	}
+	if status != http.StatusOK {
+		return false, fmt.Errorf("role mapping status %d", status)
+	}
+	var roles []struct {
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal(body, &roles); err != nil {
+		return false, err
+	}
+	registered := false
+	for _, role := range roles {
+		if role.Name == "registration_complete" {
+			registered = true
+			break
+		}
+	}
+	return *profile.Enabled && *profile.EmailVerified && registered, nil
+}
+
+func (a *app) handleAccountStatus(w http.ResponseWriter, r *http.Request) {
+	a.setServiceHeaders(w)
+	if a.cfg.accountStatusToken == "" {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not_found"})
+		return
+	}
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method_not_allowed"})
+		return
+	}
+	if !bearerMatches(r.Header.Get("Authorization"), a.cfg.accountStatusToken) {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+		return
+	}
+	issuer, subject, ok := decodeServiceIdentity(r)
+	if !ok {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_request"})
+		return
+	}
+	if issuer != a.cfg.issuer {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "forbidden"})
+		return
+	}
+	allowed, err := a.keycloakAccountAllowed(subject)
+	if err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "account_status_unavailable"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"allowed": allowed})
+}
+
+func (a *app) handleCurrentSubscription(w http.ResponseWriter, r *http.Request) {
+	a.setServiceHeaders(w)
+	if a.cfg.subscriptionToken == "" {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not_found"})
+		return
+	}
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method_not_allowed"})
+		return
+	}
+	if !bearerMatches(r.Header.Get("Authorization"), a.cfg.subscriptionToken) {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+		return
+	}
+	issuer, _, ok := decodeServiceIdentity(r)
+	if !ok {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_customer_key"})
+		return
+	}
+	if issuer != a.cfg.issuer || a.cfg.instanceID == "" {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "subscription_not_found"})
+		return
+	}
+	periodEnd := time.Now().UTC().Add(30 * 24 * time.Hour).Format("2006-01-02T15:04:05.000Z")
+	writeJSON(w, http.StatusOK, map[string]any{
+		"instanceId": a.cfg.instanceID,
+		"plan": map[string]any{
+			"planId":        "11111111-1111-4111-8111-111111111111",
+			"planVersionId": "22222222-2222-4222-8222-222222222222",
+			"revision":      1,
+			"name":          "Stand plan",
+			"description":   "Test-only plan for the hosted stand",
+			"priceKopecks":  0,
+			"limits": map[string]any{
+				"items":           5000,
+				"attachmentBytes": 3221225472,
+				"collectionSlots": 10,
+				"guests":          nil,
+			},
+			"trial": false,
+		},
+		"state":               "active",
+		"currentPeriodEndsAt": periodEnd,
+	})
 }
 
 func (a *app) currentSession(r *http.Request) *session {

@@ -12,6 +12,12 @@ type APIKey func(*sql.Selector)
 // AccountDeletion is the predicate function for accountdeletion builders.
 type AccountDeletion func(*sql.Selector)
 
+// AppKey is the predicate function for appkey builders.
+type AppKey func(*sql.Selector)
+
+// AppKeyCollection is the predicate function for appkeycollection builders.
+type AppKeyCollection func(*sql.Selector)
+
 // Attachment is the predicate function for attachment builders.
 type Attachment func(*sql.Selector)
 

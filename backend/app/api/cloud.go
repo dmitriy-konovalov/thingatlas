@@ -67,7 +67,17 @@ func (a *app) mwActiveCollectionOrOwner(next errchain.Handler) errchain.Handler 
 	}
 	return errchain.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
 		auth := services.NewContext(r.Context())
-		ok, err := a.repos.Groups.HostedOwnerOrUsable(auth, auth.UID, auth.GID)
+		var (
+			ok  bool
+			err error
+		)
+		if services.IsAppKeyAuth(r.Context()) {
+			// App keys never inherit the owner's closed-collection exception:
+			// they use only collections open for ordinary use.
+			ok, err = a.repos.Groups.HostedMemberCanUseCollection(auth, auth.UID, auth.GID)
+		} else {
+			ok, err = a.repos.Groups.HostedOwnerOrUsable(auth, auth.UID, auth.GID)
+		}
 		if err != nil {
 			return err
 		}

@@ -41,11 +41,24 @@ import (
 // in cloud mode, help links point at it instead of the upstream HomeBox site.
 // Unset keeps the upstream addresses, and self-hosted mode ignores it.
 type CloudConfig struct {
-	Enabled                    bool   `yaml:"enabled"                      conf:"default:false"`
-	InstanceID                 string `yaml:"instance_id"`
-	ServiceToken               string `yaml:"service_token"                conf:"mask"`
-	CommercialToken            string `yaml:"commercial_token"             conf:"mask"`
-	UsageToken                 string `yaml:"usage_token"                  conf:"mask"`
+	Enabled         bool   `yaml:"enabled"                      conf:"default:false"`
+	InstanceID      string `yaml:"instance_id"`
+	ServiceToken    string `yaml:"service_token"                conf:"mask"`
+	CommercialToken string `yaml:"commercial_token"             conf:"mask"`
+	UsageToken      string `yaml:"usage_token"                  conf:"mask"`
+	// HostedAccountStatusURL, HostedAccountStatusToken and
+	// HostedAccountStatusLeaseSeconds configure the cabinet's read-only
+	// admission check for hosted App-key owners. Working App-key access fails
+	// closed when this source is not configured. A positive answer is shared
+	// for at most 60 seconds from the start of the check.
+	HostedAccountStatusURL          string `yaml:"hosted_account_status_url"`
+	HostedAccountStatusToken        string `yaml:"hosted_account_status_token"         conf:"mask"`
+	HostedAccountStatusLeaseSeconds int    `yaml:"hosted_account_status_lease_seconds" conf:"default:60"`
+	// SubscriptionURL and SubscriptionToken configure the read-only current
+	// subscription projection for the owner's own plan, state and period end.
+	// Both must be set to enable the read; a partial pair leaves it unavailable.
+	SubscriptionURL            string `yaml:"subscription_url"`
+	SubscriptionToken          string `yaml:"subscription_token"          conf:"mask"`
 	CorrespondingSourceURL     string `yaml:"corresponding_source_url"`
 	CabinetHomeURL             string `yaml:"cabinet_home_url"`
 	CabinetPasswordURL         string `yaml:"cabinet_password_url"`
@@ -110,6 +123,12 @@ func (c CloudConfig) MarshalJSON() ([]byte, error) {
 	}
 	if a.UsageToken != "" {
 		a.UsageToken = redactedValue
+	}
+	if a.HostedAccountStatusToken != "" {
+		a.HostedAccountStatusToken = redactedValue
+	}
+	if a.SubscriptionToken != "" {
+		a.SubscriptionToken = redactedValue
 	}
 	if a.PersonalDataConsentToken != "" {
 		a.PersonalDataConsentToken = redactedValue
@@ -216,6 +235,12 @@ func (c *Config) ValidateCloud() error {
 		return err
 	}
 	if err := validateCloudPersonalDataConsent(c); err != nil {
+		return err
+	}
+	if err := validateCloudHostedAccountStatus(c); err != nil {
+		return err
+	}
+	if err := validateCloudSubscription(c); err != nil {
 		return err
 	}
 	journalURL, err := url.Parse(c.Cloud.RevocationJournalURL)
@@ -471,6 +496,8 @@ func validateCloudPersonalDataConsent(c *Config) error {
 		{"service_token", c.Cloud.ServiceToken},
 		{"commercial_token", c.Cloud.CommercialToken},
 		{"usage_token", c.Cloud.UsageToken},
+		{"hosted_account_status_token", c.Cloud.HostedAccountStatusToken},
+		{"subscription_token", c.Cloud.SubscriptionToken},
 	} {
 		if token == other.token {
 			return fmt.Errorf("cloud mode: cloud.personal_data_consent_token must be different from cloud.%s", other.name)
@@ -478,6 +505,86 @@ func validateCloudPersonalDataConsent(c *Config) error {
 	}
 	if c.Cloud.PersonalDataConsentLeaseSeconds < 1 || c.Cloud.PersonalDataConsentLeaseSeconds > 300 {
 		return errors.New("cloud mode: cloud.personal_data_consent_lease_seconds must be between 1 and 300")
+	}
+	return nil
+}
+
+// validateCloudHostedAccountStatus accepts either an absent status source or
+// the whole group. The route must be the cabinet's read-only account-status
+// endpoint, the token must differ from every other cloud credential, and the
+// lease must stay within the 60-second contract ceiling.
+func validateCloudHostedAccountStatus(c *Config) error {
+	statusURL := strings.TrimSpace(c.Cloud.HostedAccountStatusURL)
+	token := strings.TrimSpace(c.Cloud.HostedAccountStatusToken)
+	if statusURL == "" && token == "" {
+		return nil
+	}
+	if statusURL == "" || token == "" {
+		return errors.New("cloud mode: cloud.hosted_account_status_url and cloud.hosted_account_status_token must be set together")
+	}
+	if err := validateHTTPSConfigURL("cloud.hosted_account_status_url", statusURL); err != nil {
+		return err
+	}
+	parsed, err := url.Parse(statusURL)
+	if err != nil || parsed.Path != "/api/service/v1/hosted-account/status" {
+		return errors.New("cloud mode: cloud.hosted_account_status_url must point at the /api/service/v1/hosted-account/status route")
+	}
+	if parsed.RawQuery != "" || parsed.ForceQuery {
+		return errors.New("cloud mode: cloud.hosted_account_status_url must not contain a query")
+	}
+	if err := validateCloudToken("hosted_account_status_token", token, c.Auth.APIKeyPepper); err != nil {
+		return err
+	}
+	for _, other := range []struct{ name, token string }{
+		{"service_token", c.Cloud.ServiceToken},
+		{"commercial_token", c.Cloud.CommercialToken},
+		{"usage_token", c.Cloud.UsageToken},
+		{"personal_data_consent_token", c.Cloud.PersonalDataConsentToken},
+		{"subscription_token", c.Cloud.SubscriptionToken},
+	} {
+		if token == other.token {
+			return fmt.Errorf("cloud mode: cloud.hosted_account_status_token must be different from cloud.%s", other.name)
+		}
+	}
+	if c.Cloud.HostedAccountStatusLeaseSeconds < 1 || c.Cloud.HostedAccountStatusLeaseSeconds > 60 {
+		return errors.New("cloud mode: cloud.hosted_account_status_lease_seconds must be between 1 and 60")
+	}
+	return nil
+}
+
+// validateCloudSubscription checks the optional read-only current-subscription
+// configuration. A partial pair leaves the read unavailable instead of
+// failing startup; when both values are present they must be a safe HTTPS
+// route and a dedicated credential.
+func validateCloudSubscription(c *Config) error {
+	subscriptionURL := strings.TrimSpace(c.Cloud.SubscriptionURL)
+	token := strings.TrimSpace(c.Cloud.SubscriptionToken)
+	if subscriptionURL == "" || token == "" {
+		return nil
+	}
+	if err := validateHTTPSConfigURL("cloud.subscription_url", subscriptionURL); err != nil {
+		return err
+	}
+	parsed, err := url.Parse(subscriptionURL)
+	if err != nil || parsed.Path != "/api/service/v1/current-subscription" {
+		return errors.New("cloud mode: cloud.subscription_url must point at the /api/service/v1/current-subscription route")
+	}
+	if parsed.RawQuery != "" || parsed.ForceQuery {
+		return errors.New("cloud mode: cloud.subscription_url must not contain a query")
+	}
+	if err := validateCloudToken("subscription_token", token, c.Auth.APIKeyPepper); err != nil {
+		return err
+	}
+	for _, other := range []struct{ name, token string }{
+		{"service_token", c.Cloud.ServiceToken},
+		{"commercial_token", c.Cloud.CommercialToken},
+		{"usage_token", c.Cloud.UsageToken},
+		{"personal_data_consent_token", c.Cloud.PersonalDataConsentToken},
+		{"hosted_account_status_token", c.Cloud.HostedAccountStatusToken},
+	} {
+		if token == other.token {
+			return fmt.Errorf("cloud mode: cloud.subscription_token must be different from cloud.%s", other.name)
+		}
 	}
 	return nil
 }

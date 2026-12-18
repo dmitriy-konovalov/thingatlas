@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/hay-kot/httpkit/errchain"
 	"github.com/hay-kot/httpkit/server"
 	"github.com/rs/zerolog/log"
@@ -64,6 +65,57 @@ func (g *guardedReadSeeker) Read(p []byte) (int, error) {
 
 func (g *guardedReadSeeker) Seek(offset int64, whence int) (int64, error) {
 	return g.file.Seek(offset, whence)
+}
+
+// guardedReader rechecks access between reads of a streamed archive so a
+// revoked App key, ended session or closed collection stops delivery even
+// after the response has started.
+type guardedReader struct {
+	reader   io.Reader
+	check    func() error
+	interval time.Duration
+	last     time.Time
+}
+
+func (g *guardedReader) Read(p []byte) (int, error) {
+	now := time.Now()
+	if g.last.IsZero() || now.Sub(g.last) >= g.interval {
+		if err := g.check(); err != nil {
+			return 0, err
+		}
+		g.last = now
+	}
+	return g.reader.Read(p)
+}
+
+// streamAccessError repeats the effective transfer checks for a file or
+// archive already being delivered. App-key revocation, expiry, membership or
+// account loss and collection closure all stop the transfer; session-backed
+// transfers also recheck the hosted session.
+func (ctrl *V1Controller) streamAccessError(r *http.Request, gid uuid.UUID) error {
+	checkCtx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), attachmentAccessCheckTimeout)
+	defer cancel()
+	check := services.NewContext(r.Context())
+	check.Context = checkCtx
+	check.GID = gid
+	if appKey := services.UseAppKeyCtx(check.Context); appKey != nil {
+		if ctrl.svc.AppKeys == nil {
+			return services.ErrAppKeyUnavailable
+		}
+		if _, err := ctrl.svc.AppKeys.AuthorizeActive(checkCtx, appKey.ID, &gid, repo.AppKeyAccessRead, true); err != nil {
+			return err
+		}
+		return nil
+	}
+	if check.HostedSessionID != uuid.Nil && ctrl.svc.HostedSessions != nil {
+		if err := ctrl.svc.HostedSessions.Authorize(checkCtx, check.HostedSessionID); err != nil {
+			return err
+		}
+	}
+	if ctrl.config.Cloud.Enabled && !ctrl.svc.Group.CanReceiveHostedCollectionEvents(check) {
+		return repo.ErrCollectionUnavailable
+	}
+	return nil
 }
 
 func sanitizeAttachmentName(name string) string {
@@ -371,14 +423,11 @@ func (ctrl *V1Controller) handleEntityAttachmentsHandler(w http.ResponseWriter, 
 				file:     file,
 				interval: AttachmentAccessCheckInterval,
 				check: func() error {
-					checkCtx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), attachmentAccessCheckTimeout)
-					defer cancel()
-					check := ctx
-					check.Context = checkCtx
-					if !ctrl.svc.Group.CanReceiveHostedCollectionEvents(check) {
+					if err := ctrl.streamAccessError(r, ctx.GID); err != nil {
 						oplog.Warn(r.Context(), oplog.EventAttachmentAccess).Str("code", "transfer_stopped").
-							Msg("attachment transfer stopped after ordinary access closed")
-						return repo.ErrCollectionUnavailable
+							Str("error_type", oplog.ErrorType(err)).
+							Msg("attachment transfer stopped after access closed")
+						return err
 					}
 					return nil
 				},

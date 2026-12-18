@@ -1175,6 +1175,29 @@ func HasExportsWith(preds ...predicate.Export) predicate.Group {
 	})
 }
 
+// HasAppKeyCollections applies the HasEdge predicate on the "app_key_collections" edge.
+func HasAppKeyCollections() predicate.Group {
+	return predicate.Group(func(s *sql.Selector) {
+		step := sqlgraph.NewStep(
+			sqlgraph.From(Table, FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, AppKeyCollectionsTable, AppKeyCollectionsColumn),
+		)
+		sqlgraph.HasNeighbors(s, step)
+	})
+}
+
+// HasAppKeyCollectionsWith applies the HasEdge predicate on the "app_key_collections" edge with a given conditions (other predicates).
+func HasAppKeyCollectionsWith(preds ...predicate.AppKeyCollection) predicate.Group {
+	return predicate.Group(func(s *sql.Selector) {
+		step := newAppKeyCollectionsStep()
+		sqlgraph.HasNeighborsWith(s, step, func(s *sql.Selector) {
+			for _, p := range preds {
+				p(s)
+			}
+		})
+	})
+}
+
 // HasUserGroups applies the HasEdge predicate on the "user_groups" edge.
 func HasUserGroups() predicate.Group {
 	return predicate.Group(func(s *sql.Selector) {

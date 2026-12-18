@@ -47,6 +47,11 @@ export enum ClosureState {
   ClosureCancelled = "cancelled",
 }
 
+export enum AppKeyAccess {
+  AppKeyAccessRead = "read",
+  AppKeyAccessWrite = "write",
+}
+
 export enum ExportStatus {
   DefaultStatus = "pending",
   StatusPending = "pending",
@@ -85,6 +90,11 @@ export enum AttachmentType {
   TypeThumbnail = "thumbnail",
 }
 
+export enum AppkeycollectionAccess {
+  AccessRead = "read",
+  AccessWrite = "write",
+}
+
 export interface CurrenciesCurrency {
   code: string;
   decimals: number;
@@ -116,6 +126,70 @@ export interface EntAPIKey {
 }
 
 export interface EntAPIKeyEdges {
+  /** User holds the value of the user edge. */
+  user: EntUser;
+}
+
+export interface EntAppKey {
+  /** CreatedAt holds the value of the "created_at" field. */
+  created_at: string;
+  /**
+   * Edges holds the relations/edges for other nodes in the graph.
+   * The values are being populated by the AppKeyQuery when eager-loading is set.
+   */
+  edges: EntAppKeyEdges;
+  /** ExpiresAt holds the value of the "expires_at" field. */
+  expires_at: string;
+  /** ID of the ent. */
+  id: string;
+  /** Issuer holds the value of the "issuer" field. */
+  issuer: string;
+  /** LastUsedAt holds the value of the "last_used_at" field. */
+  last_used_at: string;
+  /** Name holds the value of the "name" field. */
+  name: string;
+  /** RevokedAt holds the value of the "revoked_at" field. */
+  revoked_at: string;
+  /** RevokedReason holds the value of the "revoked_reason" field. */
+  revoked_reason: string;
+  /** Subject holds the value of the "subject" field. */
+  subject: string;
+  /** UpdatedAt holds the value of the "updated_at" field. */
+  updated_at: string;
+  /** UserID holds the value of the "user_id" field. */
+  user_id: string;
+}
+
+export interface EntAppKeyCollection {
+  /** Access holds the value of the "access" field. */
+  access: AppkeycollectionAccess;
+  /** AppKeyID holds the value of the "app_key_id" field. */
+  app_key_id: string;
+  /** CreatedAt holds the value of the "created_at" field. */
+  created_at: string;
+  /**
+   * Edges holds the relations/edges for other nodes in the graph.
+   * The values are being populated by the AppKeyCollectionQuery when eager-loading is set.
+   */
+  edges: EntAppKeyCollectionEdges;
+  /** GroupID holds the value of the "group_id" field. */
+  group_id: string;
+  /** ID of the ent. */
+  id: string;
+  /** UpdatedAt holds the value of the "updated_at" field. */
+  updated_at: string;
+}
+
+export interface EntAppKeyCollectionEdges {
+  /** AppKey holds the value of the app_key edge. */
+  app_key: EntAppKey;
+  /** Group holds the value of the group edge. */
+  group: EntGroup;
+}
+
+export interface EntAppKeyEdges {
+  /** Collections holds the value of the collections edge. */
+  collections: EntAppKeyCollection[];
   /** User holds the value of the user edge. */
   user: EntUser;
 }
@@ -394,6 +468,8 @@ export interface EntEntityTypeEdges {
 }
 
 export interface EntExport {
+  /** AppKeyID holds the value of the "app_key_id" field. */
+  app_key_id: string;
   /** ArtifactPath holds the value of the "artifact_path" field. */
   artifact_path: string;
   /** CreatedAt holds the value of the "created_at" field. */
@@ -447,6 +523,8 @@ export interface EntGroup {
 }
 
 export interface EntGroupEdges {
+  /** AppKeyCollections holds the value of the app_key_collections edge. */
+  app_key_collections: EntAppKeyCollection[];
   /** Entities holds the value of the entities edge. */
   entities: EntEntity[];
   /** EntityTemplates holds the value of the entity_templates edge. */
@@ -729,6 +807,8 @@ export interface EntUser {
 export interface EntUserEdges {
   /** APIKeys holds the value of the api_keys edge. */
   api_keys: EntAPIKey[];
+  /** AppKeys holds the value of the app_keys edge. */
+  app_keys: EntAppKey[];
   /** AuthTokens holds the value of the auth_tokens edge. */
   auth_tokens: EntAuthTokens[];
   /** Groups holds the value of the groups edge. */
@@ -784,6 +864,32 @@ export interface APIKeyCreatedOut {
 }
 
 export interface APIKeyOut {
+  createdAt: Date | string;
+  expiresAt?: string | null;
+  id: string;
+  lastUsedAt?: string | null;
+  name: string;
+  userId: string;
+}
+
+export interface AppKeyCollectionOut {
+  access: "read" | "write";
+  collectionId: string;
+}
+
+export interface AppKeyCreatedOut {
+  collections: AppKeyCollectionOut[];
+  createdAt: Date | string;
+  expiresAt?: string | null;
+  id: string;
+  lastUsedAt?: string | null;
+  name: string;
+  token: string;
+  userId: string;
+}
+
+export interface AppKeyOut {
+  collections: AppKeyCollectionOut[];
   createdAt: Date | string;
   expiresAt?: string | null;
   id: string;
@@ -1148,6 +1254,7 @@ export interface EntityUpdate {
 }
 
 export interface ExportOut {
+  appKeyId: string;
   artifactPath: string;
   createdAt: Date | string;
   error: string;
@@ -1440,6 +1547,30 @@ export interface Latest {
   version: string;
 }
 
+export interface SubscriptionLimits {
+  attachmentBytes: number;
+  collectionSlots: number;
+  guests?: number | null;
+  items: number;
+}
+
+export interface SubscriptionOut {
+  currentPeriodEndsAt: string;
+  plan: SubscriptionPlan;
+  state: "active" | "paused" | "cancelled";
+}
+
+export interface SubscriptionPlan {
+  description: string;
+  limits: SubscriptionLimits;
+  name: string;
+  planId: string;
+  planVersionId: string;
+  priceKopecks: number;
+  revision: number;
+  trial: boolean;
+}
+
 export interface UserRegistration {
   email: string;
   name: string;
@@ -1483,6 +1614,23 @@ export interface APISummary {
 
 export interface ActionAmountResult {
   completed: number;
+}
+
+export interface AppKeyCollectionPayload {
+  access: "read" | "write";
+  collectionId: string;
+  groupId: string;
+}
+
+export interface AppKeyCreatePayload {
+  collections: AppKeyCollectionPayload[];
+  expiresAt?: string | null;
+  /**
+   * @minLength 1
+   * @maxLength 255
+   */
+  name: string;
+  noExpiration: boolean;
 }
 
 export interface Build {

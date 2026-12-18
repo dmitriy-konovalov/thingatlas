@@ -18,6 +18,8 @@ type AllServices struct {
 	BackgroundService *BackgroundService
 	Exports           *ExportService
 	HostedSessions    *HostedSessionService
+	AppKeys           *AppKeyService
+	Subscription      *SubscriptionService
 	Restore           *RestoreService
 	// PersonalDataConsent asks the cabinet's repeat-consent status endpoint.
 	// It is nil unless the hosted gate is configured.
@@ -144,9 +146,12 @@ func New(repos *repo.AllRepos, opts ...OptionsFunc) *AllServices {
 		personalDataConsent = NewPersonalDataConsentService(*options.personalDataConsent)
 	}
 
+	group := &GroupService{repos: repos, hostedSessions: hostedSessions}
+	appKeys := newAppKeyService(repos, group)
+
 	return &AllServices{
 		User:       &UserService{repos: repos, mailer: options.mailer, hostedSessions: hostedSessions},
-		Group:      &GroupService{repos: repos, hostedSessions: hostedSessions},
+		Group:      group,
 		Commercial: &CommercialService{repos: repos},
 		Entities: &EntityService{
 			repo:                 repos,
@@ -158,10 +163,12 @@ func New(repos *repo.AllRepos, opts ...OptionsFunc) *AllServices {
 			notifierConfig: options.notifierConfig,
 		},
 		HostedSessions:      hostedSessions,
+		AppKeys:             appKeys,
 		Restore:             restore,
 		PersonalDataConsent: personalDataConsent,
 		Exports: &ExportService{
 			hostedSessions: hostedSessions,
+			appKeys:        appKeys,
 			restore:        restore,
 			db:             options.db,
 			repos:          repos,

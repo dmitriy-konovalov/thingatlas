@@ -19,6 +19,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/usergroup"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
 	"github.com/sysadminsmedia/homebox/backend/internal/web/mid"
+	"github.com/sysadminsmedia/homebox/backend/pkgs/hasher"
 )
 
 const (
@@ -31,6 +32,9 @@ const (
 
 func newCloudTestApp(t *testing.T) (*app, *chi.Mux, services.UserAuthTokenDetail) {
 	t.Helper()
+	if !hasher.APIKeyPepperConfigured() {
+		hasher.SetAPIKeyPepper([]byte("test-api-key-pepper-0123456789abcdef"))
+	}
 	a, session := newAuthTestApp(t)
 	a.conf.Cloud.Enabled = true
 	a.conf.Cloud.InstanceID = testCloudInstanceID
