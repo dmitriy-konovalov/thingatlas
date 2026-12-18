@@ -2,6 +2,9 @@
 
 Status: Accepted for external test deployments
 
+Update 2026-12-18: The automatic publish builds `linux/amd64` only. The
+hardened and rootless variant workflows are manual-dispatch only.
+
 External test deployments need the ThingAtlas core server without cloning the
 repository or building it locally. The `Docker publish` workflow therefore
 publishes one multi-architecture image to the user-scoped GitHub Container

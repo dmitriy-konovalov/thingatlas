@@ -1,31 +1,8 @@
 name: Docker publish rootless
 
+# Manual-only: automatic publishing of the rootless image is disabled.
 on:
-  schedule:
-    - cron: '00 0 * * *'
-  push:
-    branches: [ "main" ]
-    paths:
-      - 'backend/**'
-      - 'frontend/**'
-      - 'Dockerfile.rootless'
-      - 'LICENSE'
-      - 'NOTICE'
-      - '.dockerignore'
-      - '.github/scripts/verify-license-notices.sh'
-      - '.github/workflows/docker-publish-rootless.yaml'
-    tags: [ 'v*.*.*' ]
-  pull_request:
-    branches: [ "main" ]
-    paths:
-      - 'backend/**'
-      - 'frontend/**'
-      - 'Dockerfile.rootless'
-      - 'LICENSE'
-      - 'NOTICE'
-      - '.dockerignore'
-      - '.github/scripts/verify-license-notices.sh'
-      - '.github/workflows/docker-publish-rootless.yaml'
+  workflow_dispatch:
 
 permissions:
   contents: read        # Access to repository contents
@@ -52,8 +29,6 @@ jobs:
         include:
           - platform: linux/amd64
             runner: ubuntu-latest
-          - platform: linux/arm64
-            runner: ubuntu-24.04-arm
 
     steps:
       - name: Enable Debug Logs

@@ -1,8 +1,8 @@
 # ThingAtlas container image
 
-The core ThingAtlas server is published as a multi-architecture OCI image in
-GitHub Container Registry. Test deployments pull the image by digest; they do
-not clone this repository or build it locally.
+The core ThingAtlas server is published as an OCI image in GitHub Container
+Registry. Test deployments pull the image by digest; they do not clone this
+repository or build it locally.
 
 ## Registry and access
 
@@ -10,8 +10,8 @@ not clone this repository or build it locally.
 | --- | --- |
 | Image | `ghcr.io/dmitriy-konovalov/thingatlas` |
 | Visibility | Private GitHub package |
-| Platforms | `linux/amd64`, `linux/arm64` |
-| Manifest | One multi-architecture manifest list |
+| Platforms | `linux/amd64` |
+| Manifest | One manifest list |
 | Default mode | Self-hosted; hosted mode is enabled with `HBOX_CLOUD_ENABLED=true` |
 
 The publish workflow derives the package from `github.repository`; in this
@@ -116,8 +116,9 @@ docker rm thingatlas-notices
 
 The publish workflows pull the published image by digest and run
 `./.github/scripts/verify-license-notices.sh --image-only` against the default,
-rootless, and hardened variants. A run fails if either file is missing or its
-content no longer carries the required notice. The repository check
+rootless, and hardened variants. The rootless and hardened workflows are
+manual-dispatch only. A run fails if either file is missing or its content no
+longer carries the required notice. The repository check
 `./.github/scripts/verify-license-notices.sh` verifies that every Dockerfile and
 GoReleaser configuration carries the notices before a build starts.
 
@@ -181,8 +182,8 @@ published image is required rather than a local `go run`.
 
 Every publish also runs an automated verification in a fresh runner with no
 repository checkout. It logs in with read-only package access, checks that the
-anonymous pull is denied, pulls the image by digest, checks that both platforms
-are present, starts the image with the hosted configuration against throwaway
+anonymous pull is denied, pulls the image by digest, checks that the platform
+is present, starts the image with the hosted configuration against throwaway
 PostgreSQL, revocation-journal and SMTP services, and checks
 `GET /api/v1/status` for the build commit and the expanded `correspondingSource`
 offer. The digest, commit, ref, check time and hosted status response are
@@ -237,20 +238,26 @@ The [Docker publish workflow](../.github/workflows/docker-publish.yaml) runs on
 pushes to `main`, on `v*.*.*` tags, on a daily schedule, and on manual
 dispatch. It:
 
-1. Builds `linux/amd64` and `linux/arm64` images by digest with the commit,
-   version, and commit timestamp embedded.
-2. Merges both digests into one manifest list and pushes the tags listed above.
-3. Signs provenance for each platform image and the manifest list, and emits an
+1. Builds a `linux/amd64` image by digest with the commit, version, and commit
+   timestamp embedded.
+2. Publishes the platform digest as the image manifest under the tags listed
+   above.
+3. Signs provenance for the platform image and the manifest list, and emits an
    SBOM.
 4. Verifies the published result in a fresh runner without a repository
    checkout: the anonymous pull must be denied, the image is pulled by digest
-   with read-only package access, both platforms must be present, the embedded
+   with read-only package access, the platform must be present, the embedded
    revision must match the source commit, and the hosted configuration must
    return a healthy `GET /api/v1/status` with the expected `correspondingSource`
    offer and provenance attestation.
 5. Uploads the `image@digest` reference as the `container-image-reference`
    artifact, the verification evidence as `container-image-verification`, and
    writes both to the job summary.
+
+The hardened and rootless publish workflows
+(`docker-publish-hardened.yaml` and `docker-publish-rootless.yaml`) can only be
+started with `workflow_dispatch`; they do not run automatically on pushes,
+pull requests, tags, or a schedule.
 
 Pull requests build the image without pushing it and without the verification
 job.
