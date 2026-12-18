@@ -60,6 +60,9 @@ HBOX_OIDC_ISSUER_URL=https://identity.example.com
 HBOX_OIDC_CLIENT_ID=thingatlas
 HBOX_OIDC_CLIENT_SECRET=<OIDC client secret>
 HBOX_OIDC_SCOPE="openid email"
+# Optional post-logout destination followed by the browser after the provider
+# ends the SSO session. Unset keeps the core origin root.
+HBOX_OIDC_POST_LOGOUT_REDIRECT_URL=https://landing.example.com/
 # Optional addressed-invitation round trip. Set both or neither. The cabinet
 # entry point receives only an opaque continuation handle; the resume URL is
 # this instance's own HTTPS endpoint.
@@ -156,6 +159,14 @@ collection.
 Set `HBOX_OPTIONS_ALLOW_LOCAL_LOGIN=false` for hosted identity-only sign-in.
 Leaving it enabled keeps local accounts usable during a migration, but it is
 not the hosted identity path.
+
+When `HBOX_OIDC_POST_LOGOUT_REDIRECT_URL` is set, RP-initiated logout asks the
+provider to return the browser there after ending the SSO session. The hosted
+deployment points it at the public landing so signing out of the core returns
+to the landing instead of the core sign-in screen. The value must be an
+absolute HTTPS URL without credentials, a fragment or whitespace; when unset,
+logout keeps using the core origin root `/`, so self-hosted installations keep
+their existing behavior.
 
 ## Cabinet account screens
 

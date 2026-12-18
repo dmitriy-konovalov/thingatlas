@@ -321,6 +321,11 @@ func validateCloudOIDC(oidc OIDCConf) error {
 			return err
 		}
 	}
+	if oidc.PostLogoutRedirectURL != "" {
+		if err := validateHTTPSConfigURL("oidc.post_logout_redirect_url", oidc.PostLogoutRedirectURL); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 

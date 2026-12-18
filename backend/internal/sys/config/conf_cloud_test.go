@@ -239,6 +239,44 @@ func TestValidateCloudRejectsIncompleteHostedOIDC(t *testing.T) {
 	require.ErrorContains(t, c.ValidateCloud(), "client_secret")
 }
 
+func TestValidateCloudHostedOIDCLogoutRedirect(t *testing.T) {
+	c := cloudConfigForValidation()
+	c.OIDC.Enabled = true
+	c.OIDC.IssuerURL = "https://identity.example.test"
+	c.OIDC.ClientID = "thingatlas"
+	c.OIDC.ClientSecret = "secret"
+	c.OIDC.Scope = "openid email"
+	c.OIDC.PostLogoutRedirectURL = "https://landing.example.test/"
+	require.NoError(t, c.ValidateCloud())
+
+	c.OIDC.PostLogoutRedirectURL = ""
+	require.NoError(t, c.ValidateCloud(), "the logout destination stays optional")
+
+	for _, tc := range []struct {
+		name      string
+		url       string
+		wantError string
+	}{
+		{name: "plain http", url: "http://landing.example.test/", wantError: "oidc.post_logout_redirect_url"},
+		{name: "credentials", url: "https://user:pass@landing.example.test/", wantError: "without credentials"},
+		{name: "fragment", url: "https://landing.example.test/#top", wantError: "without credentials or a fragment"},
+		{name: "whitespace", url: "https://landing.example.test/ ", wantError: whitespaceErrorText},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := cloudConfigForValidation()
+			c.OIDC.Enabled = true
+			c.OIDC.IssuerURL = "https://identity.example.test"
+			c.OIDC.ClientID = "thingatlas"
+			c.OIDC.ClientSecret = "secret"
+			c.OIDC.Scope = "openid email"
+			c.OIDC.PostLogoutRedirectURL = tc.url
+			err := c.ValidateCloud()
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tc.wantError)
+		})
+	}
+}
+
 func TestValidateCloudRequiresAtLeastOneLoginMethod(t *testing.T) {
 	c := cloudConfigForValidation()
 	c.Options.AllowLocalLogin = false

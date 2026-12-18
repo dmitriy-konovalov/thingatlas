@@ -1220,6 +1220,17 @@ func (p *OIDCProvider) ValidateLogoutToken(ctx context.Context, raw string) (Log
 	}, nil
 }
 
+// logoutRedirectURL selects the configured browser destination after logout,
+// falling back to the app origin root when none is configured.
+func (p *OIDCProvider) logoutRedirectURL(baseURL string) string {
+	if p.config != nil {
+		if configured := strings.TrimSpace(p.config.PostLogoutRedirectURL); configured != "" {
+			return configured
+		}
+	}
+	return strings.TrimSuffix(baseURL, "/") + "/"
+}
+
 // EndSessionURL builds the RP-initiated logout request for one browser
 // session. The browser must follow it so its provider cookie participates; a
 // server-side request would not end the right SSO session.
@@ -1233,7 +1244,7 @@ func (p *OIDCProvider) EndSessionURL(baseURL, idToken, sid string) string {
 	}
 	q := u.Query()
 	q.Set("client_id", p.config.ClientID)
-	q.Set("post_logout_redirect_uri", strings.TrimSuffix(baseURL, "/")+"/")
+	q.Set("post_logout_redirect_uri", p.logoutRedirectURL(baseURL))
 	if idToken != "" {
 		q.Set("id_token_hint", idToken)
 	} else if sid != "" {

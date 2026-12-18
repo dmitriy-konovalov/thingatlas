@@ -237,6 +237,10 @@ type OIDCConf struct {
 	// cabinet returns the same continuation handle to this address by a
 	// top-level navigation.
 	InvitationResumeURL string `yaml:"invitation_resume_url"`
+	// PostLogoutRedirectURL is the browser destination after RP-initiated
+	// logout. When empty the core keeps redirecting to its own origin root,
+	// which preserves the self-hosted behavior.
+	PostLogoutRedirectURL string `yaml:"post_logout_redirect_url"`
 	// SessionLease bounds how long a hosted session may keep granting access
 	// after its last authoritative status check. The hosted identity contract
 	// caps it at 300 seconds; the service clamps larger values.

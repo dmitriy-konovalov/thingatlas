@@ -107,6 +107,23 @@ func (h *hostedOIDCTestApp) waitForEndSession(t *testing.T, endSessionURL string
 	require.Equal(t, http.StatusFound, response.StatusCode)
 }
 
+func TestHostedLogoutReturnsConfiguredPostLogoutRedirect(t *testing.T) {
+	h := newHostedOIDCTestApp(t)
+	h.app.conf.OIDC.PostLogoutRedirectURL = "https://landing.example.test/"
+
+	token := h.loginBrowser(t, browserA)
+	response := h.logout(token)
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	var body struct {
+		EndSessionURL string `json:"endSessionUrl"`
+	}
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &body))
+
+	parsed, err := url.Parse(body.EndSessionURL)
+	require.NoError(t, err)
+	assert.Equal(t, "https://landing.example.test/", parsed.Query().Get("post_logout_redirect_uri"))
+}
+
 func TestHostedLogoutEndsOnlyBrowserA(t *testing.T) {
 	h := newHostedOIDCTestApp(t)
 
