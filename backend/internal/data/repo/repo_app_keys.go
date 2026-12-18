@@ -30,12 +30,12 @@ func (a AppKeyAccess) Allows(required AppKeyAccess) bool {
 
 type AppKeyCollectionOut struct {
 	CollectionID uuid.UUID    `json:"collectionId"`
-	Access       AppKeyAccess `json:"access" enums:"read,write"`
+	Access       AppKeyAccess `json:"access"       enums:"read,write"`
 }
 
 type AppKeyCollectionCreate struct {
 	CollectionID uuid.UUID    `json:"collectionId"`
-	Access       AppKeyAccess `json:"access" enums:"read,write"`
+	Access       AppKeyAccess `json:"access"       enums:"read,write"`
 }
 
 // AppKeyOut is the metadata of a hosted App key. The raw secret is never
@@ -45,8 +45,8 @@ type AppKeyOut struct {
 	UserID        uuid.UUID             `json:"userId"`
 	Name          string                `json:"name"`
 	CreatedAt     time.Time             `json:"createdAt"`
-	ExpiresAt     *time.Time            `json:"expiresAt" extensions:"x-nullable"`
-	LastUsedAt    *time.Time            `json:"lastUsedAt" extensions:"x-nullable"`
+	ExpiresAt     *time.Time            `json:"expiresAt"   extensions:"x-nullable"`
+	LastUsedAt    *time.Time            `json:"lastUsedAt"  extensions:"x-nullable"`
 	Collections   []AppKeyCollectionOut `json:"collections"`
 	Issuer        string                `json:"-"`
 	Subject       string                `json:"-"`

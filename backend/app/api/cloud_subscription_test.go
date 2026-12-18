@@ -55,7 +55,10 @@ func TestCloudAppKeySubscriptionReadAndDependencyErrors(t *testing.T) {
 		gotPath = r.URL.Path
 		gotAuth = r.Header.Get("Authorization")
 		var body map[string]any
-		require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
 		extraMember = len(body) != 2
 		gotIss, _ = body["iss"].(string)
 		gotSub, _ = body["sub"].(string)

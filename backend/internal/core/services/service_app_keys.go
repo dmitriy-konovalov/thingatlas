@@ -82,14 +82,15 @@ func (svc *AppKeyService) Create(ctx Context, req AppKeyCreateRequest) (repo.App
 
 	now := svc.now().UTC()
 	var expiresAt *time.Time
-	if req.NoExpiration {
+	switch {
+	case req.NoExpiration:
 		if req.ExpiresAt != nil {
 			return repo.AppKeyCreatedOut{}, ErrAppKeyExpiryConflict
 		}
-	} else if req.ExpiresAt == nil {
+	case req.ExpiresAt == nil:
 		expires := now.Add(defaultAppKeyTTL)
 		expiresAt = &expires
-	} else {
+	default:
 		expires := req.ExpiresAt.UTC()
 		if !expires.After(now) {
 			return repo.AppKeyCreatedOut{}, ErrAppKeyExpiryInvalid

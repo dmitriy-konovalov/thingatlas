@@ -41,11 +41,11 @@ import (
 // in cloud mode, help links point at it instead of the upstream HomeBox site.
 // Unset keeps the upstream addresses, and self-hosted mode ignores it.
 type CloudConfig struct {
-	Enabled         bool   `yaml:"enabled"                      conf:"default:false"`
+	Enabled         bool   `yaml:"enabled"          conf:"default:false"`
 	InstanceID      string `yaml:"instance_id"`
-	ServiceToken    string `yaml:"service_token"                conf:"mask"`
-	CommercialToken string `yaml:"commercial_token"             conf:"mask"`
-	UsageToken      string `yaml:"usage_token"                  conf:"mask"`
+	ServiceToken    string `yaml:"service_token"    conf:"mask"`
+	CommercialToken string `yaml:"commercial_token" conf:"mask"`
+	UsageToken      string `yaml:"usage_token"      conf:"mask"`
 	// HostedAccountStatusURL, HostedAccountStatusToken and
 	// HostedAccountStatusLeaseSeconds configure the cabinet's read-only
 	// admission check for hosted App-key owners. Working App-key access fails
@@ -58,7 +58,7 @@ type CloudConfig struct {
 	// subscription projection for the owner's own plan, state and period end.
 	// Both must be set to enable the read; a partial pair leaves it unavailable.
 	SubscriptionURL            string `yaml:"subscription_url"`
-	SubscriptionToken          string `yaml:"subscription_token"          conf:"mask"`
+	SubscriptionToken          string `yaml:"subscription_token"           conf:"mask"`
 	CorrespondingSourceURL     string `yaml:"corresponding_source_url"`
 	CabinetHomeURL             string `yaml:"cabinet_home_url"`
 	CabinetPasswordURL         string `yaml:"cabinet_password_url"`
@@ -243,6 +243,17 @@ func (c *Config) ValidateCloud() error {
 	if err := validateCloudSubscription(c); err != nil {
 		return err
 	}
+	if err := validateCloudJournal(c); err != nil {
+		return err
+	}
+	if err := validateCloudRestore(c.Cloud); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func validateCloudJournal(c *Config) error {
 	journalURL, err := url.Parse(c.Cloud.RevocationJournalURL)
 	if err != nil || (journalURL.Scheme != "postgres" && journalURL.Scheme != "postgresql") ||
 		journalURL.Hostname() == "" || journalURL.Path == "" || journalURL.Path == "/" {
@@ -254,10 +265,6 @@ func (c *Config) ValidateCloud() error {
 	if c.Cloud.RevocationWriterGeneration <= 0 {
 		return errors.New("cloud mode: cloud.revocation_writer_generation must be positive")
 	}
-	if err := validateCloudRestore(c.Cloud); err != nil {
-		return err
-	}
-
 	return nil
 }
 

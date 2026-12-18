@@ -313,90 +313,13 @@ func (a *app) mwAuthToken(next errchain.Handler) errchain.Handler {
 					log.Warn().Str("event", oplog.EventUserAccount).Str("error_type", oplog.ErrorType(touchErr)).Str("api_key_id", keyID.String()).Msg("failed to update api key last_used_at")
 				}
 			} else {
-				if !a.requestIsHTTPS(r) || a.services.AppKeys == nil {
-					if a.services.AppKeys == nil {
-						return appKeyError(services.ErrAppKeyUnavailable)
-					}
-					logAppKeyAuth(r, "insecure_transport", uuid.Nil, nil)
-					span.SetAttributes(attribute.String("auth.outcome", "app_key_insecure"))
-					return validate.NewRequestError(errors.New("valid authorization token is required"), http.StatusUnauthorized)
-				}
-				key, keyErr := a.services.AppKeys.Lookup(r.Context(), requestToken)
+				profile, auth, tenantID, keyErr := a.authenticateAppKey(r, requestToken, span)
 				if keyErr != nil {
-					switch {
-					case errors.Is(keyErr, services.ErrAppKeyInvalid):
-						logAppKeyAuth(r, "invalid", uuid.Nil, nil)
-					case errors.Is(keyErr, services.ErrAppKeyRevoked):
-						logAppKeyAuth(r, "revoked", uuid.Nil, nil)
-					case errors.Is(keyErr, services.ErrAppKeyExpired):
-						logAppKeyAuth(r, "expired", uuid.Nil, nil)
-					case errors.Is(keyErr, services.ErrAppKeyUnavailable):
-						logAppKeyAuth(r, "unavailable", uuid.Nil, nil)
-					default:
-						recordMwSpanError(span, keyErr)
-					}
-					span.SetAttributes(attribute.String("auth.outcome", "app_key_refused"))
-					return appKeyError(keyErr)
-				}
-
-				policy, allowed := appKeyPolicyFor(r.Method, r.URL.Path)
-				if !allowed {
-					logAppKeyAuth(r, "route_forbidden", key.ID, nil)
-					span.SetAttributes(attribute.String("auth.outcome", "app_key_route_forbidden"))
-					return appKeyError(services.ErrAppKeyForbidden)
-				}
-				if policy.labelmaker && appKeyQueryBool(r.URL.Query().Get("print")) {
-					logAppKeyAuth(r, "print_forbidden", key.ID, nil)
-					span.SetAttributes(attribute.String("auth.outcome", "app_key_print_forbidden"))
-					return appKeyError(services.ErrAppKeyForbidden)
-				}
-				if policy.collectionScoped {
-					if r.URL.Query().Get("tenant") != "" {
-						span.SetAttributes(attribute.String("auth.outcome", "app_key_tenant_query_forbidden"))
-						return validate.NewRequestError(errors.New("tenant query is not accepted for app keys"), http.StatusBadRequest)
-					}
-					tenantHeader := r.Header.Get("X-Tenant")
-					if tenantHeader == "" {
-						span.SetAttributes(attribute.String("auth.outcome", "app_key_tenant_missing"))
-						return validate.NewRequestError(errors.New("X-Tenant header is required for app keys"), http.StatusBadRequest)
-					}
-					parsedTenant, parseErr := uuid.Parse(tenantHeader)
-					if parseErr != nil || parsedTenant == uuid.Nil {
-						span.SetAttributes(attribute.String("auth.outcome", "app_key_tenant_invalid"))
-						return validate.NewRequestError(errors.New("invalid X-Tenant header format"), http.StatusBadRequest)
-					}
-					appKeyTenantID = parsedTenant
-					if accessErr := a.services.AppKeys.CollectionAccess(r.Context(), key, appKeyTenantID, policy.access); accessErr != nil {
-						if errors.Is(accessErr, services.ErrAppKeyForbidden) {
-							logAppKeyAuth(r, "collection_forbidden", key.ID, nil)
-						} else {
-							recordMwSpanError(span, accessErr)
-						}
-						span.SetAttributes(attribute.String("auth.outcome", "app_key_collection_refused"))
-						return appKeyError(accessErr)
-					}
-				}
-
-				profile, profileErr := a.services.AppKeys.LoadProfile(r.Context(), key)
-				if profileErr != nil {
-					recordMwSpanError(span, profileErr)
-					span.SetAttributes(attribute.String("auth.outcome", "app_key_profile_refused"))
-					return appKeyError(profileErr)
-				}
-				if statusErr := a.services.AppKeys.CheckAccount(r.Context(), key.Issuer, key.Subject, false); statusErr != nil {
-					code := "account_unavailable"
-					if errors.Is(statusErr, services.ErrAppKeyAccountDenied) {
-						code = "account_denied"
-					}
-					logAppKeyAuth(r, code, key.ID, nil)
-					span.SetAttributes(attribute.String("auth.outcome", "app_key_account_refused"))
-					return appKeyError(statusErr)
-				}
-				if touchErr := a.repos.AppKeys.TouchLastUsed(r.Context(), key.ID, time.Now()); touchErr != nil {
-					oplog.Warn(r.Context(), oplog.EventHostedAppKey).Str("error_type", oplog.ErrorType(touchErr)).Str("app_key_id", key.ID.String()).Msg("failed to update app key last_used_at")
+					return keyErr
 				}
 				usr = profile
-				appKeyAuth = appKeyAuthFromKey(key)
+				appKeyAuth = auth
+				appKeyTenantID = tenantID
 				isAppKey = true
 			}
 		}
@@ -422,14 +345,15 @@ func (a *app) mwAuthToken(next errchain.Handler) errchain.Handler {
 			ctxToken = ""
 		}
 		ctxOut := services.SetUserCtx(r.Context(), &usr, ctxToken)
-		if isAPIKey {
+		switch {
+		case isAPIKey:
 			ctxOut = services.SetAPIKeyAuth(ctxOut)
-		} else if isAppKey {
+		case isAppKey:
 			ctxOut = services.SetAppKeyCtx(ctxOut, appKeyAuth)
 			if appKeyTenantID != uuid.Nil {
 				ctxOut = services.SetTenantCtx(ctxOut, appKeyTenantID)
 			}
-		} else if hostedSessionID != uuid.Nil {
+		case hostedSessionID != uuid.Nil:
 			if a.services.HostedSessions == nil {
 				span.SetAttributes(attribute.String("auth.outcome", "hosted_session_unavailable"))
 				return validate.NewRequestError(errors.New("hosted session cannot be verified"), http.StatusUnauthorized)

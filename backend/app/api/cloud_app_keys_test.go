@@ -19,6 +19,11 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
 )
 
+const (
+	appKeyManagementPath = "/api/v1/users/self/app-keys"
+	groupsCollectionPath = "/api/v1/groups"
+)
+
 type appKeyStatusFixture struct {
 	allowed atomic.Bool
 	calls   atomic.Int64
@@ -95,7 +100,7 @@ type createdAppKey struct {
 
 func createAppKey(t *testing.T, router http.Handler, token, body string, status int) createdAppKey {
 	t.Helper()
-	response := cloudJSONRequest(t, router, http.MethodPost, "/api/v1/users/self/app-keys", token, uuid.Nil, body, status)
+	response := cloudJSONRequest(t, router, http.MethodPost, appKeyManagementPath, token, uuid.Nil, body, status)
 	if status != http.StatusCreated {
 		return createdAppKey{}
 	}
@@ -104,18 +109,6 @@ func createAppKey(t *testing.T, router http.Handler, token, body string, status 
 	require.NotEqual(t, uuid.Nil, created.ID)
 	require.NotEmpty(t, created.Token)
 	return created
-}
-
-func appKeyCollectionsBody(ids ...uuid.UUID) string {
-	parts := make([]string, 0, len(ids))
-	for i, id := range ids {
-		access := "read"
-		if i > 0 && i%2 == 0 {
-			access = "write"
-		}
-		parts = append(parts, fmt.Sprintf(`{"collectionId":%q,"access":%q}`, id, access))
-	}
-	return "[" + strings.Join(parts, ",") + "]"
 }
 
 func TestCloudAppKeyLifecycleAndCollectionScopes(t *testing.T) {
@@ -138,7 +131,7 @@ func TestCloudAppKeyLifecycleAndCollectionScopes(t *testing.T) {
 	require.WithinDuration(t, clock.Now().Add(30*24*time.Hour), *created.ExpiresAt, time.Minute)
 	require.Len(t, created.Collections, 2)
 
-	list := cloudJSONRequest(t, router, http.MethodGet, "/api/v1/users/self/app-keys", session.Raw, uuid.Nil, "", http.StatusOK)
+	list := cloudJSONRequest(t, router, http.MethodGet, appKeyManagementPath, session.Raw, uuid.Nil, "", http.StatusOK)
 	assert.NotContains(t, list.Body.String(), created.Token, "the secret is shown only at creation")
 	var listed []repo.AppKeyOut
 	require.NoError(t, json.Unmarshal(list.Body.Bytes(), &listed))
@@ -152,7 +145,7 @@ func TestCloudAppKeyLifecycleAndCollectionScopes(t *testing.T) {
 		cloudJSONRequest(t, router, method, "/api/v1/users/self/app-keys/"+created.ID.String(), session.Raw, uuid.Nil,
 			fmt.Sprintf(`{"collections":[{"collectionId":%q,"access":"write"}]}`, first), http.StatusMethodNotAllowed)
 	}
-	unchanged := cloudJSONRequest(t, router, http.MethodGet, "/api/v1/users/self/app-keys", session.Raw, uuid.Nil, "", http.StatusOK)
+	unchanged := cloudJSONRequest(t, router, http.MethodGet, appKeyManagementPath, session.Raw, uuid.Nil, "", http.StatusOK)
 	var afterEditAttempt []repo.AppKeyOut
 	require.NoError(t, json.Unmarshal(unchanged.Body.Bytes(), &afterEditAttempt))
 	require.Len(t, afterEditAttempt, 1)
@@ -197,13 +190,13 @@ func TestCloudAppKeyLifecycleAndCollectionScopes(t *testing.T) {
 		method, path string
 		tenant       uuid.UUID
 	}{
-		{http.MethodGet, "/api/v1/users/self/app-keys", uuid.Nil},
-		{http.MethodPost, "/api/v1/users/self/app-keys", uuid.Nil},
+		{http.MethodGet, appKeyManagementPath, uuid.Nil},
+		{http.MethodPost, appKeyManagementPath, uuid.Nil},
 		{http.MethodGet, "/api/v1/users/self/settings", uuid.Nil},
 		{http.MethodPost, "/api/v1/users/logout", uuid.Nil},
 		{http.MethodGet, "/api/v1/groups/members", first},
-		{http.MethodPost, "/api/v1/groups", first},
-		{http.MethodPut, "/api/v1/groups", first},
+		{http.MethodPost, groupsCollectionPath, first},
+		{http.MethodPut, groupsCollectionPath, first},
 		{http.MethodPost, "/api/v1/actions/ensure-asset-ids", first},
 		{http.MethodGet, "/api/v1/labelmaker/entity/" + uuid.NewString() + "?print=true", first},
 		{http.MethodGet, "/api/v1/ws/events", first},
@@ -235,7 +228,7 @@ func TestCloudAppKeyLifecycleAndCollectionScopes(t *testing.T) {
 	cloudJSONRequest(t, router, http.MethodDelete, "/api/v1/users/self/app-keys/"+created.ID.String(), session.Raw, uuid.Nil, "", http.StatusNoContent)
 	cloudJSONRequest(t, router, http.MethodGet, "/api/v1/users/self", created.Token, uuid.Nil, "", http.StatusUnauthorized)
 	require.Equal(t, beforeCalls, status.calls.Load(), "a revoked key must not initiate an IdP check")
-	emptyList := cloudJSONRequest(t, router, http.MethodGet, "/api/v1/users/self/app-keys", session.Raw, uuid.Nil, "", http.StatusOK)
+	emptyList := cloudJSONRequest(t, router, http.MethodGet, appKeyManagementPath, session.Raw, uuid.Nil, "", http.StatusOK)
 	require.JSONEq(t, `[]`, emptyList.Body.String())
 }
 
@@ -267,7 +260,7 @@ func TestCloudAppKeyIssuanceRejectsPartialAccessAndRechecksAccount(t *testing.T)
 	createAppKey(t, router, session.Raw, fmt.Sprintf(
 		`{"name":"Partial","collections":[{"collectionId":%q,"access":"read"},{"collectionId":%q,"access":"read"}]}`,
 		first, foreign), http.StatusForbidden)
-	list := cloudJSONRequest(t, router, http.MethodGet, "/api/v1/users/self/app-keys", session.Raw, uuid.Nil, "", http.StatusOK)
+	list := cloudJSONRequest(t, router, http.MethodGet, appKeyManagementPath, session.Raw, uuid.Nil, "", http.StatusOK)
 	require.JSONEq(t, `[]`, list.Body.String())
 	require.Zero(t, status.calls.Load(), "collection validation fails before issue")
 
@@ -279,7 +272,7 @@ func TestCloudAppKeyIssuanceRejectsPartialAccessAndRechecksAccount(t *testing.T)
 		"conflicting expiry": fmt.Sprintf(`{"name":"Bad","expiresAt":%q,"noExpiration":true,"collections":[{"collectionId":%q,"access":"read"}]}`, clock.Now().Add(time.Hour).Format(time.RFC3339), first),
 	} {
 		t.Run(name, func(t *testing.T) {
-			cloudJSONRequest(t, router, http.MethodPost, "/api/v1/users/self/app-keys", session.Raw, uuid.Nil, body, http.StatusBadRequest)
+			cloudJSONRequest(t, router, http.MethodPost, appKeyManagementPath, session.Raw, uuid.Nil, body, http.StatusBadRequest)
 		})
 	}
 
@@ -291,7 +284,7 @@ func TestCloudAppKeyIssuanceRejectsPartialAccessAndRechecksAccount(t *testing.T)
 	status.allowed.Store(false)
 	createAppKey(t, router, session.Raw, goodBody, http.StatusForbidden)
 	require.Equal(t, int64(2), status.calls.Load(), "issuance must recheck the authoritative account status")
-	keyList := cloudJSONRequest(t, router, http.MethodGet, "/api/v1/users/self/app-keys", session.Raw, uuid.Nil, "", http.StatusOK)
+	keyList := cloudJSONRequest(t, router, http.MethodGet, appKeyManagementPath, session.Raw, uuid.Nil, "", http.StatusOK)
 	var afterDenied []repo.AppKeyOut
 	require.NoError(t, json.Unmarshal(keyList.Body.Bytes(), &afterDenied))
 	require.Len(t, afterDenied, 1, "a denied attempt must not issue a key")
@@ -316,7 +309,7 @@ func TestCloudAppKeyIssuanceRejectsPartialAccessAndRechecksAccount(t *testing.T)
 	// An unavailable status dependency refuses issuance without creating a key.
 	status.mode.Store(1)
 	createAppKey(t, router, session.Raw, goodBody, http.StatusServiceUnavailable)
-	keyList = cloudJSONRequest(t, router, http.MethodGet, "/api/v1/users/self/app-keys", session.Raw, uuid.Nil, "", http.StatusOK)
+	keyList = cloudJSONRequest(t, router, http.MethodGet, appKeyManagementPath, session.Raw, uuid.Nil, "", http.StatusOK)
 	require.NoError(t, json.Unmarshal(keyList.Body.Bytes(), &afterDenied))
 	require.Len(t, afterDenied, 4)
 }
@@ -340,7 +333,7 @@ func TestCloudAppKeyAccountDenialAndOutageKeepKey(t *testing.T) {
 	status.allowed.Store(false)
 	clock.Advance(61 * time.Second)
 	cloudJSONRequest(t, router, http.MethodGet, "/api/v1/entities", key.Token, collection, "", http.StatusForbidden)
-	list := cloudJSONRequest(t, router, http.MethodGet, "/api/v1/users/self/app-keys", session.Raw, uuid.Nil, "", http.StatusOK)
+	list := cloudJSONRequest(t, router, http.MethodGet, appKeyManagementPath, session.Raw, uuid.Nil, "", http.StatusOK)
 	require.Contains(t, list.Body.String(), key.ID.String(), "denial must not revoke the key")
 	require.Equal(t, int64(2), status.calls.Load())
 
@@ -353,7 +346,7 @@ func TestCloudAppKeyAccountDenialAndOutageKeepKey(t *testing.T) {
 	status.mode.Store(1)
 	clock.Advance(61 * time.Second)
 	cloudJSONRequest(t, router, http.MethodGet, "/api/v1/entities", key.Token, collection, "", http.StatusServiceUnavailable)
-	list = cloudJSONRequest(t, router, http.MethodGet, "/api/v1/users/self/app-keys", session.Raw, uuid.Nil, "", http.StatusOK)
+	list = cloudJSONRequest(t, router, http.MethodGet, appKeyManagementPath, session.Raw, uuid.Nil, "", http.StatusOK)
 	require.Contains(t, list.Body.String(), key.ID.String())
 	status.mode.Store(0)
 	cloudJSONRequest(t, router, http.MethodGet, "/api/v1/entities", key.Token, collection, "", http.StatusOK)
@@ -448,8 +441,8 @@ func TestCloudAppKeyConsentGateAllowsOnlyInteractiveRevoke(t *testing.T) {
 		method, path, token string
 		tenant              uuid.UUID
 	}{
-		{http.MethodGet, "/api/v1/users/self/app-keys", session.Raw, uuid.Nil},
-		{http.MethodPost, "/api/v1/users/self/app-keys", session.Raw, uuid.Nil},
+		{http.MethodGet, appKeyManagementPath, session.Raw, uuid.Nil},
+		{http.MethodPost, appKeyManagementPath, session.Raw, uuid.Nil},
 		{http.MethodGet, "/api/v1/entities", key.Token, collection},
 	} {
 		response := cloudJSONRequest(t, router, route.method, route.path, route.token, route.tenant,

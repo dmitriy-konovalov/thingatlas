@@ -15,6 +15,8 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/oplog"
 )
 
+const accountStatusTestToken = "account-status-token"
+
 type statusTestClock struct {
 	mu  sync.Mutex
 	now time.Time
@@ -47,7 +49,10 @@ func TestHostedAccountStatusRequestsExactIdentityAndSharesPositiveAnswer(t *test
 			Iss string `json:"iss"`
 			Sub string `json:"sub"`
 		}
-		require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
 		gotIss, gotSub = body.Iss, body.Sub
 		_, _ = w.Write([]byte(`{"allowed":true}`))
 	}))
@@ -56,7 +61,7 @@ func TestHostedAccountStatusRequestsExactIdentityAndSharesPositiveAnswer(t *test
 	clock := &statusTestClock{now: time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)}
 	service := NewHostedAccountStatusService(HostedAccountStatusSettings{
 		StatusURL: server.URL + "/api/service/v1/hosted-account/status",
-		Token:     "account-status-token",
+		Token:     accountStatusTestToken,
 		Lease:     60 * time.Second,
 		Now:       clock.Now,
 	})
@@ -68,7 +73,7 @@ func TestHostedAccountStatusRequestsExactIdentityAndSharesPositiveAnswer(t *test
 	assert.Equal(t, http.MethodPost, gotMethod)
 	assert.Equal(t, "/api/service/v1/hosted-account/status", gotPath)
 	assert.Equal(t, "application/json", gotContentType)
-	assert.Equal(t, "Bearer account-status-token", gotAuth)
+	assert.Equal(t, "Bearer "+accountStatusTestToken, gotAuth)
 	assert.Equal(t, "https://identity.example.test/realms/user", gotIss)
 	assert.Equal(t, "user-1", gotSub)
 	assert.Equal(t, oplog.RequestID(ctx), gotRequestID)
@@ -119,7 +124,7 @@ func TestHostedAccountStatusDenialReplacesPositiveAndIsNotCached(t *testing.T) {
 	clock := &statusTestClock{now: time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)}
 	service := NewHostedAccountStatusService(HostedAccountStatusSettings{
 		StatusURL: server.URL,
-		Token:     "account-status-token",
+		Token:     accountStatusTestToken,
 		Lease:     60 * time.Second,
 		Now:       clock.Now,
 	})
@@ -188,7 +193,7 @@ func TestHostedAccountStatusLateAndMalformedAnswersFailClosed(t *testing.T) {
 
 	service := NewHostedAccountStatusService(HostedAccountStatusSettings{
 		StatusURL: server.URL,
-		Token:     "account-status-token",
+		Token:     accountStatusTestToken,
 		Lease:     time.Second,
 		Now:       clock.Now,
 	})

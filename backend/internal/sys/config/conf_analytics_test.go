@@ -38,7 +38,7 @@ func TestHostedAnalyticsConsentRequiresWholeValidGroup(t *testing.T) {
 		{name: "counter not numeric", mutate: func(c *CloudConfig) { c.YandexMetrikaCounterID = "abc" }},
 		{name: "counter zero", mutate: func(c *CloudConfig) { c.YandexMetrikaCounterID = "0" }},
 		{name: "secret missing", mutate: func(c *CloudConfig) { c.AnalyticsConsentSecret = "" }},
-		{name: "secret too short", mutate: func(c *CloudConfig) { c.AnalyticsConsentSecret = "short" }},
+		{name: "secret too short", mutate: func(c *CloudConfig) { c.AnalyticsConsentSecret = shortTestValue }},
 		{name: "negative secret length", mutate: func(c *CloudConfig) { c.AnalyticsConsentSecret = "1234567890123456789012345678901" }},
 		{name: "domain missing", mutate: func(c *CloudConfig) { c.AnalyticsConsentCookieDomain = "" }},
 		{name: "domain invalid", mutate: func(c *CloudConfig) { c.AnalyticsConsentCookieDomain = "bad domain" }},

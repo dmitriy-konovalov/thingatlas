@@ -27,7 +27,7 @@ func TestAppKeyRouteAllowlistExactPairs(t *testing.T) {
 		{http.MethodGet, "/api/v1/users/self/commercial-usage", "", false, false},
 		{http.MethodGet, "/api/v1/users/self/subscription", "", false, false},
 
-		{http.MethodGet, "/api/v1/groups", repo.AppKeyAccessRead, true, false},
+		{http.MethodGet, groupsCollectionPath, repo.AppKeyAccessRead, true, false},
 		{http.MethodGet, "/api/v1/groups/statistics", repo.AppKeyAccessRead, true, false},
 		{http.MethodGet, "/api/v1/groups/statistics/purchase-price", repo.AppKeyAccessRead, true, false},
 		{http.MethodGet, "/api/v1/groups/statistics/locations", repo.AppKeyAccessRead, true, false},
@@ -92,8 +92,8 @@ func TestAppKeyRouteAllowlistExactPairs(t *testing.T) {
 	}
 
 	denied := []struct{ method, path string }{
-		{http.MethodGet, "/api/v1/users/self/app-keys"},
-		{http.MethodPost, "/api/v1/users/self/app-keys"},
+		{http.MethodGet, appKeyManagementPath},
+		{http.MethodPost, appKeyManagementPath},
 		{http.MethodDelete, "/api/v1/users/self/app-keys/" + id},
 		{http.MethodGet, "/api/v1/users/self/api-keys"},
 		{http.MethodPost, "/api/v1/users/self/api-keys"},
@@ -105,9 +105,9 @@ func TestAppKeyRouteAllowlistExactPairs(t *testing.T) {
 		{http.MethodPost, "/api/v1/users/logout"},
 		{http.MethodPost, "/api/v1/users/logout/all"},
 		{http.MethodGet, "/api/v1/users/refresh"},
-		{http.MethodPut, "/api/v1/groups"},
-		{http.MethodPost, "/api/v1/groups"},
-		{http.MethodDelete, "/api/v1/groups"},
+		{http.MethodPut, groupsCollectionPath},
+		{http.MethodPost, groupsCollectionPath},
+		{http.MethodDelete, groupsCollectionPath},
 		{http.MethodPost, "/api/v1/groups/closure"},
 		{http.MethodDelete, "/api/v1/groups/closure"},
 		{http.MethodPost, "/api/v1/groups/deletion-confirmation"},

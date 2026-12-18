@@ -52,7 +52,7 @@ func TestAppKeyExportRecordsOriginAndChecksAccessBeforePublishing(t *testing.T) 
 	t.Cleanup(status.Close)
 	statusSvc := NewHostedAccountStatusService(HostedAccountStatusSettings{
 		StatusURL: status.URL,
-		Token:     "account-status-token",
+		Token:     accountStatusTestToken,
 		Lease:     time.Hour,
 	})
 	svc := New(tRepos,
@@ -114,7 +114,7 @@ func TestAppKeyExportRecordsOriginAndChecksAccessBeforePublishing(t *testing.T) 
 	base := time.Now()
 	svc.AppKeys.AccountStatus = NewHostedAccountStatusService(HostedAccountStatusSettings{
 		StatusURL: status2.URL,
-		Token:     "account-status-token",
+		Token:     accountStatusTestToken,
 		Lease:     time.Hour,
 		Now: func() time.Time {
 			// The pre-check uses the base time and succeeds/caches. The

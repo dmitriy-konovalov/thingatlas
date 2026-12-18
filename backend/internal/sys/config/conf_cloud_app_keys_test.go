@@ -40,7 +40,7 @@ func TestValidateCloudHostedAccountStatus(t *testing.T) {
 			wantError: "must be set together",
 		},
 		{
-			name: "plain http",
+			name: plainHTTPTestName,
 			mutate: func(c *CloudConfig) {
 				c.HostedAccountStatusURL = "http://portal.example.test/api/service/v1/hosted-account/status"
 			},
@@ -53,7 +53,7 @@ func TestValidateCloudHostedAccountStatus(t *testing.T) {
 		},
 		{
 			name:      "short token",
-			mutate:    func(c *CloudConfig) { c.HostedAccountStatusToken = "short" },
+			mutate:    func(c *CloudConfig) { c.HostedAccountStatusToken = shortTestValue },
 			wantError: "at least",
 		},
 		{
@@ -121,7 +121,7 @@ func TestValidateCloudSubscription(t *testing.T) {
 		wantError string
 	}{
 		{
-			name: "plain http",
+			name: plainHTTPTestName,
 			mutate: func(c *CloudConfig) {
 				c.SubscriptionURL = "http://billing.example.test/api/service/v1/current-subscription"
 			},
@@ -141,7 +141,7 @@ func TestValidateCloudSubscription(t *testing.T) {
 		},
 		{
 			name:      "short token",
-			mutate:    func(c *CloudConfig) { c.SubscriptionToken = "short" },
+			mutate:    func(c *CloudConfig) { c.SubscriptionToken = shortTestValue },
 			wantError: "at least",
 		},
 		{

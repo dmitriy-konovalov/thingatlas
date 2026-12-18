@@ -17,7 +17,7 @@ import (
 
 type AppKeyCollectionPayload struct {
 	CollectionID uuid.UUID `json:"collectionId"`
-	Access       string    `json:"access" enums:"read,write"`
+	Access       string    `json:"access"       enums:"read,write"`
 }
 
 // AppKeyExpiration distinguishes an omitted expiresAt (default TTL), an
@@ -52,8 +52,8 @@ func (e AppKeyExpiration) MarshalJSON() ([]byte, error) {
 }
 
 type AppKeyCreatePayload struct {
-	Name         string                    `json:"name" validate:"required,min=1,max=255"`
-	ExpiresAt    AppKeyExpiration          `json:"expiresAt,omitempty" swaggertype:"string" extensions:"x-nullable"`
+	Name         string                    `json:"name"                   validate:"required,min=1,max=255"`
+	ExpiresAt    AppKeyExpiration          `json:"expiresAt,omitempty"    extensions:"x-nullable"           swaggertype:"string"`
 	NoExpiration *bool                     `json:"noExpiration,omitempty"`
 	Collections  []AppKeyCollectionPayload `json:"collections"`
 }
@@ -84,12 +84,12 @@ func appKeyCreateError(err error) error {
 
 // HandleUserAppKeysList godoc
 //
-//	@Summary		List Hosted App Keys
-//	@Tags			User
-//	@Produce		json
-//	@Success		200	{object}	[]repo.AppKeyOut
-//	@Router			/v1/users/self/app-keys [GET]
-//	@Security		Bearer
+//	@Summary	List Hosted App Keys
+//	@Tags		User
+//	@Produce	json
+//	@Success	200	{object}	[]repo.AppKeyOut
+//	@Router		/v1/users/self/app-keys [GET]
+//	@Security	Bearer
 func (ctrl *V1Controller) HandleUserAppKeysList() errchain.HandlerFunc {
 	fn := func(r *http.Request) ([]repo.AppKeyOut, error) {
 		actor := services.UseUserCtx(r.Context())
@@ -103,16 +103,16 @@ func (ctrl *V1Controller) HandleUserAppKeysList() errchain.HandlerFunc {
 
 // HandleUserAppKeyCreate godoc
 //
-//	@Summary		Create Hosted App Key
-//	@Tags			User
-//	@Produce		json
-//	@Param			payload	body		AppKeyCreatePayload	true	"App key name, optional expiration and fixed collection permissions"
-//	@Success		201		{object}	repo.AppKeyCreatedOut
-//	@Failure		400		{object}	validate.ErrorResponse
-//	@Failure		403		{object}	validate.ErrorResponse	"Hosted account or a selected collection is not available"
-//	@Failure		503		{object}	validate.ErrorResponse	"Account status or key hashing is unavailable"
-//	@Router			/v1/users/self/app-keys [POST]
-//	@Security		Bearer
+//	@Summary	Create Hosted App Key
+//	@Tags		User
+//	@Produce	json
+//	@Param		payload	body		AppKeyCreatePayload	true	"App key name, optional expiration and fixed collection permissions"
+//	@Success	201		{object}	repo.AppKeyCreatedOut
+//	@Failure	400		{object}	validate.ErrorResponse
+//	@Failure	403		{object}	validate.ErrorResponse	"Hosted account or a selected collection is not available"
+//	@Failure	503		{object}	validate.ErrorResponse	"Account status or key hashing is unavailable"
+//	@Router		/v1/users/self/app-keys [POST]
+//	@Security	Bearer
 func (ctrl *V1Controller) HandleUserAppKeyCreate() errchain.HandlerFunc {
 	fn := func(r *http.Request, payload AppKeyCreatePayload) (repo.AppKeyCreatedOut, error) {
 		noExpiration := payload.NoExpiration != nil && *payload.NoExpiration
@@ -142,13 +142,13 @@ func (ctrl *V1Controller) HandleUserAppKeyCreate() errchain.HandlerFunc {
 
 // HandleUserAppKeyDelete godoc
 //
-//	@Summary		Revoke Hosted App Key
-//	@Tags			User
-//	@Param			id	path	string	true	"App Key ID"
-//	@Success		204
-//	@Failure		404	{object}	validate.ErrorResponse
-//	@Router			/v1/users/self/app-keys/{id} [DELETE]
-//	@Security		Bearer
+//	@Summary	Revoke Hosted App Key
+//	@Tags		User
+//	@Param		id	path	string	true	"App Key ID"
+//	@Success	204
+//	@Failure	404	{object}	validate.ErrorResponse
+//	@Router		/v1/users/self/app-keys/{id} [DELETE]
+//	@Security	Bearer
 func (ctrl *V1Controller) HandleUserAppKeyDelete() errchain.HandlerFunc {
 	fn := func(r *http.Request, id uuid.UUID) (any, error) {
 		actor := services.UseUserCtx(r.Context())
