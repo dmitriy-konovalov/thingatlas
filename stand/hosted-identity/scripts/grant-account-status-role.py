@@ -68,6 +68,19 @@ def main():
         data=roles,
         token=token,
     )
+    # Keycloak creates the built-in kc-admin-api scope after the realm import,
+    # so the imported client cannot reference it directly. Assign it now.
+    scopes = request("GET", f"{api}/client-scopes", token=token)
+    admin_api_scope = next((scope for scope in scopes if scope["name"] == "kc-admin-api"), None)
+    if admin_api_scope is None:
+        raise SystemExit("kc-admin-api client scope is missing")
+    assigned = request("GET", f"{api}/clients/{client_id}/default-client-scopes", token=token)
+    if not any(scope["name"] == "kc-admin-api" for scope in assigned):
+        request(
+            "PUT",
+            f"{api}/clients/{client_id}/default-client-scopes/{admin_api_scope['id']}",
+            token=token,
+        )
 
 
 if __name__ == "__main__":
