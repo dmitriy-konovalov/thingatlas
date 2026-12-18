@@ -146,6 +146,18 @@ func TestCloudAppKeyLifecycleAndCollectionScopes(t *testing.T) {
 	require.Equal(t, created.ID, listed[0].ID)
 	require.Len(t, listed[0].Collections, 2)
 
+	// Fixed collection permissions cannot be edited: there is no update route,
+	// and a direct edit attempt leaves the stored scope unchanged.
+	for _, method := range []string{http.MethodPut, http.MethodPatch} {
+		cloudJSONRequest(t, router, method, "/api/v1/users/self/app-keys/"+created.ID.String(), session.Raw, uuid.Nil,
+			fmt.Sprintf(`{"collections":[{"collectionId":%q,"access":"write"}]}`, first), http.StatusMethodNotAllowed)
+	}
+	unchanged := cloudJSONRequest(t, router, http.MethodGet, "/api/v1/users/self/app-keys", session.Raw, uuid.Nil, "", http.StatusOK)
+	var afterEditAttempt []repo.AppKeyOut
+	require.NoError(t, json.Unmarshal(unchanged.Body.Bytes(), &afterEditAttempt))
+	require.Len(t, afterEditAttempt, 1)
+	require.Equal(t, listed[0].Collections, afterEditAttempt[0].Collections)
+
 	// App key can read its projected profile without collection identifiers.
 	self := cloudJSONRequest(t, router, http.MethodGet, "/api/v1/users/self", created.Token, uuid.Nil, "", http.StatusOK)
 	var selfBody struct {
@@ -290,6 +302,10 @@ func TestCloudAppKeyIssuanceRejectsPartialAccessAndRechecksAccount(t *testing.T)
 		fmt.Sprintf(`{"name":"Forever","noExpiration":true,"collections":[{"collectionId":%q,"access":"write"}]}`, first),
 		http.StatusCreated)
 	require.Nil(t, noExpiry.ExpiresAt)
+	nullExpiry := createAppKey(t, router, session.Raw,
+		fmt.Sprintf(`{"name":"Null expiry","expiresAt":null,"collections":[{"collectionId":%q,"access":"read"}]}`, first),
+		http.StatusCreated)
+	require.Nil(t, nullExpiry.ExpiresAt)
 	customExpiry := clock.Now().Add(48 * time.Hour).Truncate(time.Second)
 	explicit := createAppKey(t, router, session.Raw,
 		fmt.Sprintf(`{"name":"Timed","expiresAt":%q,"collections":[{"collectionId":%q,"access":"read"}]}`, customExpiry.Format(time.RFC3339), first),
@@ -302,7 +318,7 @@ func TestCloudAppKeyIssuanceRejectsPartialAccessAndRechecksAccount(t *testing.T)
 	createAppKey(t, router, session.Raw, goodBody, http.StatusServiceUnavailable)
 	keyList = cloudJSONRequest(t, router, http.MethodGet, "/api/v1/users/self/app-keys", session.Raw, uuid.Nil, "", http.StatusOK)
 	require.NoError(t, json.Unmarshal(keyList.Body.Bytes(), &afterDenied))
-	require.Len(t, afterDenied, 3)
+	require.Len(t, afterDenied, 4)
 }
 
 func TestCloudAppKeyAccountDenialAndOutageKeepKey(t *testing.T) {
@@ -383,6 +399,13 @@ func TestCloudAppKeyExpiryLogoutAndMembershipChanges(t *testing.T) {
 	cloudJSONRequest(t, f.router, http.MethodGet, "/api/v1/entities", key.Token, collection, "", http.StatusOK)
 	guestToken = loginHosted(t, f.app, guest)
 	cloudJSONRequest(t, f.router, http.MethodPost, "/api/v1/users/logout/all", guestToken, uuid.Nil, "", http.StatusNoContent)
+	cloudJSONRequest(t, f.router, http.MethodGet, "/api/v1/entities", key.Token, collection, "", http.StatusOK)
+
+	// Provider-wide session revocation closes browser sessions but is not a
+	// revocation of the App key.
+	_, err = f.app.services.HostedSessions.RevokeBySubject(context.Background(), testCloudIssuer, guestSubject,
+		time.Now().Add(time.Second), "provider_global_logout")
+	require.NoError(t, err)
 	cloudJSONRequest(t, f.router, http.MethodGet, "/api/v1/entities", key.Token, collection, "", http.StatusOK)
 
 	// Expiry is irreversible and an expired key does not initiate an IdP check.

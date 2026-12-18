@@ -18,10 +18,6 @@ type appKeyRoutePolicy struct {
 	access           repo.AppKeyAccess
 	collectionScoped bool
 	labelmaker       bool
-	groupsAll        bool
-	profileSelf      bool
-	commercialUsage  bool
-	subscription     bool
 }
 
 func appKeyAPIParts(path string) ([]string, bool) {
@@ -63,14 +59,8 @@ func appKeyPolicyFor(method, path string) (appKeyRoutePolicy, bool) {
 	case http.MethodGet:
 		joined := strings.Join(parts, "/")
 		switch joined {
-		case "groups/all":
-			return appKeyRoutePolicy{groupsAll: true}, true
-		case "users/self":
-			return appKeyRoutePolicy{profileSelf: true}, true
-		case "users/self/commercial-usage":
-			return appKeyRoutePolicy{commercialUsage: true}, true
-		case "users/self/subscription":
-			return appKeyRoutePolicy{subscription: true}, true
+		case "groups/all", "users/self", "users/self/commercial-usage", "users/self/subscription":
+			return appKeyRoutePolicy{}, true
 		case "groups", "entities", "tags", "entity-types", "templates", "maintenance",
 			"qrcode", "groups/statistics", "entities/export", "entities/fields",
 			"entities/tree", "reporting/bill-of-materials", "group/exports",

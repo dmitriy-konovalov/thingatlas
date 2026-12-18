@@ -179,14 +179,15 @@ func (ctrl *V1Controller) HandleExportDownload() errchain.HandlerFunc {
 			content = &guardedReader{
 				reader:   reader,
 				interval: AttachmentAccessCheckInterval,
-				check: func() error {
-					if err := ctrl.streamAccessError(r, ctx.GID); err != nil {
+				check: func() (time.Time, error) {
+					next, err := ctrl.streamAccessError(r, ctx.GID)
+					if err != nil {
 						oplog.Warn(r.Context(), oplog.EventBackgroundExport).Str("code", "download_stopped").
 							Str("error_type", oplog.ErrorType(err)).Stringer("export_id", out.ID).
 							Msg("export download stopped after access closed")
-						return err
+						return time.Time{}, err
 					}
-					return nil
+					return next, nil
 				},
 			}
 		}

@@ -2,8 +2,12 @@ package main
 
 import (
 	"net/http"
+	"regexp"
+	"strings"
 	"testing"
 
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
 )
@@ -134,5 +138,38 @@ func TestAppKeyRouteAllowlistExactPairs(t *testing.T) {
 	for _, tc := range denied {
 		_, ok := appKeyPolicyFor(tc.method, tc.path)
 		require.False(t, ok, "%s %s must be refused", tc.method, tc.path)
+	}
+
+	// Compare the policy against the routes actually mounted by the hosted
+	// router: any mounted pair the policy allows must be in the explicit list,
+	// and every listed pair must be mounted. This catches a newly added route
+	// silently becoming available to App keys.
+	_, router, _ := newCloudTestApp(t)
+	normalize := func(path string) string {
+		path = regexp.MustCompile(`\{[^}]+\}`).ReplaceAllString(path, "{}")
+		return regexp.MustCompile(`[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}`).ReplaceAllString(path, "{}")
+	}
+	expected := make(map[string]bool, len(allowed))
+	for _, tc := range allowed {
+		expected[tc.method+" "+normalize(tc.path)] = true
+	}
+	mounted := make(map[string]bool)
+	sample := uuid.NewString()
+	err := chi.Walk(router, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
+		if !strings.HasPrefix(route, "/api/v1/") {
+			return nil
+		}
+		key := method + " " + normalize(route)
+		mounted[key] = true
+		concrete := regexp.MustCompile(`\{[^}]+\}`).ReplaceAllString(route, sample)
+		concrete = strings.ReplaceAll(concrete, "*", sample)
+		if _, ok := appKeyPolicyFor(method, concrete); ok {
+			require.True(t, expected[key], "%s %s is mounted and allowed but missing from the explicit allowlist test", method, route)
+		}
+		return nil
+	})
+	require.NoError(t, err)
+	for key := range expected {
+		require.True(t, mounted[key], "explicitly allowed route %s is not mounted", key)
 	}
 }

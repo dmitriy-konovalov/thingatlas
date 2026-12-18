@@ -7793,9 +7793,6 @@
                 },
                 "collectionId": {
                     "type": "string"
-                },
-                "groupId": {
-                    "type": "string"
                 }
             }
         },

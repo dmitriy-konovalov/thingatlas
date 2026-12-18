@@ -39,11 +39,11 @@ type config struct {
 	cookieName   string
 	port         string
 
-	keycloakAdminUser     string
-	keycloakAdminPassword string
-	accountStatusToken    string
-	subscriptionToken     string
-	instanceID            string
+	keycloakClientID     string
+	keycloakClientSecret string
+	accountStatusToken   string
+	subscriptionToken    string
+	instanceID           string
 }
 
 type discovery struct {
@@ -111,11 +111,11 @@ func main() {
 		cookieName:   env("COOKIE_NAME", "thingatlas_test_session"),
 		port:         env("PORT", "8080"),
 
-		keycloakAdminUser:     env("KEYCLOAK_ADMIN_USER", "admin"),
-		keycloakAdminPassword: os.Getenv("KEYCLOAK_ADMIN_PASSWORD"),
-		accountStatusToken:    os.Getenv("ACCOUNT_STATUS_SERVICE_TOKEN"),
-		subscriptionToken:     os.Getenv("SUBSCRIPTION_SERVICE_TOKEN"),
-		instanceID:            os.Getenv("ACCOUNT_STATUS_INSTANCE_ID"),
+		keycloakClientID:     os.Getenv("KEYCLOAK_CLIENT_ID"),
+		keycloakClientSecret: os.Getenv("KEYCLOAK_CLIENT_SECRET"),
+		accountStatusToken:   os.Getenv("ACCOUNT_STATUS_SERVICE_TOKEN"),
+		subscriptionToken:    os.Getenv("SUBSCRIPTION_SERVICE_TOKEN"),
+		instanceID:           os.Getenv("ACCOUNT_STATUS_INSTANCE_ID"),
 	}
 	cfg.redirectURI = env("REDIRECT_URI", cfg.publicURL+"/callback")
 	cfg.resumeURL = mustEnv("RESUME_URL")
@@ -631,19 +631,14 @@ func (a *app) keycloakAdminToken() (string, error) {
 	if a.kcToken != "" && time.Now().Before(a.kcExpires) {
 		return a.kcToken, nil
 	}
-	if a.cfg.keycloakAdminPassword == "" {
-		return "", errors.New("admin credential is not configured")
+	if a.cfg.keycloakClientID == "" || a.cfg.keycloakClientSecret == "" {
+		return "", errors.New("read-only service account credential is not configured")
 	}
-	base, _, err := a.keycloakAdminBase()
-	if err != nil {
-		return "", err
-	}
-	tokenEndpoint := base + "/realms/master/protocol/openid-connect/token"
+	tokenEndpoint := a.cfg.issuer + "/protocol/openid-connect/token"
 	form := url.Values{
-		"grant_type": {"password"},
-		"client_id":  {"admin-cli"},
-		"username":   {a.cfg.keycloakAdminUser},
-		"password":   {a.cfg.keycloakAdminPassword},
+		"grant_type":    {"client_credentials"},
+		"client_id":     {a.cfg.keycloakClientID},
+		"client_secret": {a.cfg.keycloakClientSecret},
 	}
 	var payload struct {
 		AccessToken string `json:"access_token"`

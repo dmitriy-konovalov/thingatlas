@@ -289,7 +289,7 @@ test("an App key reads its scoped data, survives sign-out and closes until the a
 }) => {
   const owner = await newContext(browser);
   await loginCore(owner);
-  await deliverOwnedSnapshot(userID);
+  await deliverSnapshot("enabled", Date.now(), 10 * 60_000, 10);
   const collection = await createCollection(owner, `App key household ${Date.now()}`);
 
   const created = await owner.request.post(`${base}/api/v1/users/self/app-keys`, {
@@ -467,7 +467,7 @@ test("addressed invitations return the intended recipient after cabinet registra
   const ownerSubject = ownerIdentity.sub as string;
   expect(ownerSubject, "the cabinet and core must share the hosted identity key").toBeTruthy();
 
-  await deliverOwnedSnapshot(ownerSubject);
+  await deliverSnapshot("enabled", Date.now(), 10 * 60_000, 10);
 
   const joined = await createCollection(owner, "Addressed invitation household");
   const other = await createCollection(owner, "Other household");
@@ -702,35 +702,6 @@ async function clientIdentity(context: BrowserContext): Promise<Record<string, u
   const response = await context.request.get(`${clientURL}/api/me`);
   expect(response.ok(), await response.text()).toBeTruthy();
   return (await response.json()) as Record<string, unknown>;
-}
-
-async function deliverOwnedSnapshot(subject: string): Promise<void> {
-  const issuedAt = new Date(Date.now() - 60_000).toISOString().replace(/\.\d{3}Z$/, "Z");
-  const expiresAt = new Date(Date.now() + 55 * 60_000).toISOString().replace(/\.\d{3}Z$/, "Z");
-  const response = await admin.put(`${base}/api/service/v1/commercial-snapshots`, {
-    headers: { authorization: `Bearer ${commercialToken}` },
-    data: {
-      version: 1,
-      instanceId: cloudInstanceID,
-      customerKey: { iss: issuer, sub: subject },
-      revision: 1,
-      issuedAt,
-      expiresAt,
-      ownedCollections: {
-        status: "enabled",
-        features: [],
-        requiredRestrictions: {},
-        collectionSlots: 10,
-        limits: { items: 5000, attachmentBytes: 3_221_225_472 },
-      },
-      personalCapabilities: {
-        status: "enabled",
-        features: [],
-        requiredRestrictions: {},
-      },
-    },
-  });
-  expect(response.ok(), await response.text()).toBeTruthy();
 }
 
 async function createCollection(context: BrowserContext, name: string): Promise<string> {

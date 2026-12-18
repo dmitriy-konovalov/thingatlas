@@ -5375,8 +5375,6 @@ components:
             - write
         collectionId:
           type: string
-        groupId:
-          type: string
     v1.AppKeyCreatePayload:
       type: object
       required:

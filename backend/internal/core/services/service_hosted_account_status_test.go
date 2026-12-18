@@ -79,6 +79,9 @@ func TestHostedAccountStatusRequestsExactIdentityAndSharesPositiveAnswer(t *test
 	require.NoError(t, err)
 	assert.True(t, allowed)
 	assert.Equal(t, int64(1), calls.Load())
+	assert.Equal(t, clock.Now().Add(60*time.Second), service.ValidUntil("https://identity.example.test/realms/user", "user-1"),
+		"long-lived transfers recheck at the exact lease deadline")
+	assert.True(t, service.ValidUntil("https://identity.example.test/realms/user", "missing").IsZero())
 
 	// Another identity is checked separately.
 	allowed, err = service.Status(ctx, "https://identity.example.test/realms/user", "user-2")
@@ -88,6 +91,8 @@ func TestHostedAccountStatusRequestsExactIdentityAndSharesPositiveAnswer(t *test
 
 	// At the exclusive lease boundary a fresh check is required.
 	clock.Advance(60 * time.Second)
+	assert.True(t, service.ValidUntil("https://identity.example.test/realms/user", "user-1").IsZero(),
+		"an expired positive answer has no usable deadline")
 	allowed, err = service.Status(ctx, "https://identity.example.test/realms/user", "user-1")
 	require.NoError(t, err)
 	assert.True(t, allowed)

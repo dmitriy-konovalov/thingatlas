@@ -7796,9 +7796,6 @@ const docTemplate = `{
                 },
                 "collectionId": {
                     "type": "string"
-                },
-                "groupId": {
-                    "type": "string"
                 }
             }
         },

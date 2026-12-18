@@ -393,7 +393,7 @@ func (a *app) mwAuthToken(next errchain.Handler) errchain.Handler {
 					return appKeyError(statusErr)
 				}
 				if touchErr := a.repos.AppKeys.TouchLastUsed(r.Context(), key.ID, time.Now()); touchErr != nil {
-					log.Warn().Str("event", oplog.EventHostedAppKey).Str("error_type", oplog.ErrorType(touchErr)).Str("app_key_id", key.ID.String()).Msg("failed to update app key last_used_at")
+					oplog.Warn(r.Context(), oplog.EventHostedAppKey).Str("error_type", oplog.ErrorType(touchErr)).Str("app_key_id", key.ID.String()).Msg("failed to update app key last_used_at")
 				}
 				usr = profile
 				appKeyAuth = appKeyAuthFromKey(key)

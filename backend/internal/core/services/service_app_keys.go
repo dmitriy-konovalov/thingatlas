@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/rs/zerolog/log"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/oplog"
@@ -164,7 +163,7 @@ func (svc *AppKeyService) Create(ctx Context, req AppKeyCreateRequest) (repo.App
 	if err != nil {
 		return repo.AppKeyCreatedOut{}, err
 	}
-	log.Info().Str("event", oplog.EventHostedAppKey).
+	oplog.Info(ctx.Context, oplog.EventHostedAppKey).
 		Str("code", "created").
 		Str("app_key_id", created.ID.String()).
 		Int("collection_count", len(created.Collections)).
@@ -172,15 +171,15 @@ func (svc *AppKeyService) Create(ctx Context, req AppKeyCreateRequest) (repo.App
 	return repo.AppKeyCreatedOut{AppKeyOut: created, Token: token.Raw}, nil
 }
 
-func (svc *AppKeyService) List(ctx context.Context, userID uuid.UUID) ([]repo.AppKeyOut, error) {
-	return svc.repos.AppKeys.ListByUser(ctx, userID)
+func (svc *AppKeyService) List(ctx Context) ([]repo.AppKeyOut, error) {
+	return svc.repos.AppKeys.ListByUser(ctx.Context, ctx.UID)
 }
 
-func (svc *AppKeyService) Revoke(ctx context.Context, userID, id uuid.UUID) error {
-	if err := svc.repos.AppKeys.Revoke(ctx, userID, id, svc.now(), "user_revoked"); err != nil {
+func (svc *AppKeyService) Revoke(ctx Context, id uuid.UUID) error {
+	if err := svc.repos.AppKeys.Revoke(ctx.Context, ctx.UID, id, svc.now(), "user_revoked"); err != nil {
 		return err
 	}
-	log.Info().Str("event", oplog.EventHostedAppKey).
+	oplog.Info(ctx.Context, oplog.EventHostedAppKey).
 		Str("code", "revoked").
 		Str("app_key_id", id.String()).
 		Msg("hosted app key revoked")
@@ -209,18 +208,15 @@ func (svc *AppKeyService) Lookup(ctx context.Context, rawSecret string) (repo.Ap
 	if key.ExpiresAt != nil && !now.Before(*key.ExpiresAt) {
 		return repo.AppKeyOut{}, ErrAppKeyExpired
 	}
-	profile, err := svc.repos.Users.GetOneID(ctx, key.UserID)
-	if err != nil {
-		if ent.IsNotFound(err) {
-			return repo.AppKeyOut{}, ErrAppKeyRevoked
-		}
+	if _, err := svc.LoadProfile(ctx, key); err != nil {
 		return repo.AppKeyOut{}, err
 	}
-	if profile.OidcIssuer == nil || profile.OidcSubject == nil ||
-		*profile.OidcIssuer != key.Issuer || *profile.OidcSubject != key.Subject {
-		return repo.AppKeyOut{}, ErrAppKeyRevoked
-	}
 	return key, nil
+}
+
+func profileMatchesAppKey(key repo.AppKeyOut, profile repo.UserOut) bool {
+	return profile.OidcIssuer != nil && profile.OidcSubject != nil &&
+		*profile.OidcIssuer == key.Issuer && *profile.OidcSubject == key.Subject
 }
 
 // LoadProfile returns the local profile bound to a key after verifying that
@@ -233,8 +229,7 @@ func (svc *AppKeyService) LoadProfile(ctx context.Context, key repo.AppKeyOut) (
 		}
 		return repo.UserOut{}, err
 	}
-	if profile.OidcIssuer == nil || profile.OidcSubject == nil ||
-		*profile.OidcIssuer != key.Issuer || *profile.OidcSubject != key.Subject {
+	if !profileMatchesAppKey(key, profile) {
 		return repo.UserOut{}, ErrAppKeyRevoked
 	}
 	return profile, nil
@@ -279,6 +274,11 @@ func (svc *AppKeyService) CollectionAccess(ctx context.Context, key repo.AppKeyO
 	}
 	if !found || !granted.Allows(required) {
 		return ErrAppKeyForbidden
+	}
+	if svc.group != nil {
+		if err := svc.group.CheckVerifiedCollection(ctx, collectionID); err != nil {
+			return err
+		}
 	}
 	usable, err := svc.repos.Groups.HostedMemberCanUseCollection(ctx, key.UserID, collectionID)
 	if err != nil {

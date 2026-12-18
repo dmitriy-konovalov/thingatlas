@@ -627,15 +627,14 @@ func (s *ExportService) runClaimedExport(ctx context.Context, gid, exportID uuid
 		}
 	}()
 
-	// Check the recorded hosted origin before doing any build work. The same
+	// Check the recorded hosted origin before doing any build work. A failed
+	// lookup fails closed because the origin cannot be verified. The same
 	// check runs again immediately before the artifact is published.
-	if row, getErr := s.repos.Exports.Get(statusCtx, gid, exportID); getErr == nil {
-		if accessErr := s.exportOriginAccessError(statusCtx, gid, row.SessionID, row.AppKeyID); accessErr != nil {
-			log.Warn().Str("event", oplog.EventBackgroundExport).Str("error_type", oplog.ErrorType(accessErr)).Stringer("export_id", exportID).Msg("export job: origin no longer authorized")
-			_, _ = s.repos.Exports.FailRunning(statusCtx, gid, exportID, accessErr.Error())
-			s.publishMutation(gid)
-			return
-		}
+	if accessErr := s.recordedExportOriginAccessError(statusCtx, gid, exportID); accessErr != nil {
+		log.Warn().Str("event", oplog.EventBackgroundExport).Str("error_type", oplog.ErrorType(accessErr)).Stringer("export_id", exportID).Msg("export job: origin no longer authorized")
+		_, _ = s.repos.Exports.FailRunning(statusCtx, gid, exportID, accessErr.Error())
+		s.publishMutation(gid)
+		return
 	}
 
 	buildCtx, cancel := context.WithTimeout(ctx, exportBuildTimeout)
@@ -663,13 +662,11 @@ func (s *ExportService) runClaimedExport(ctx context.Context, gid, exportID uuid
 	// has closed, must not commit the artifact or publish its result. The
 	// check runs after the build so a revocation during a long build is still
 	// observed, and the guard is authoritative rather than a cached lease.
-	if row, getErr := s.repos.Exports.Get(statusCtx, gid, exportID); getErr == nil {
-		if accessErr := s.exportOriginAccessError(statusCtx, gid, row.SessionID, row.AppKeyID); accessErr != nil {
-			s.deleteArtifact(statusCtx, artifactPath)
-			_, _ = s.repos.Exports.FailRunning(statusCtx, gid, exportID, accessErr.Error())
-			s.publishMutation(gid)
-			return
-		}
+	if accessErr := s.recordedExportOriginAccessError(statusCtx, gid, exportID); accessErr != nil {
+		s.deleteArtifact(statusCtx, artifactPath)
+		_, _ = s.repos.Exports.FailRunning(statusCtx, gid, exportID, accessErr.Error())
+		s.publishMutation(gid)
+		return
 	}
 
 	completed, err := s.repos.Exports.CompleteRunning(statusCtx, gid, exportID, artifactPath, sizeBytes)
@@ -682,6 +679,17 @@ func (s *ExportService) runClaimedExport(ctx context.Context, gid, exportID uuid
 		s.deleteArtifact(statusCtx, artifactPath)
 	}
 	s.publishMutation(gid)
+}
+
+// recordedExportOriginAccessError loads the export row and rechecks its
+// recorded origin. Failure to load the row is an authorization failure, never
+// a reason to skip the check.
+func (s *ExportService) recordedExportOriginAccessError(ctx context.Context, gid, exportID uuid.UUID) error {
+	row, err := s.repos.Exports.Get(ctx, gid, exportID)
+	if err != nil {
+		return fmt.Errorf("export origin could not be verified: %w", err)
+	}
+	return s.exportOriginAccessError(ctx, gid, row.SessionID, row.AppKeyID)
 }
 
 // exportOriginAccessError rechecks the rights a queued hosted export needs

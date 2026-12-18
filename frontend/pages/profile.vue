@@ -283,15 +283,19 @@
 
   const newApiKeyToken = ref<string | null>(null);
 
+  // <input type="date"> gives YYYY-MM-DD; treat as end-of-day UTC so the key
+  // remains valid through the chosen calendar day.
+  function expirationDateToISO(date: string): string {
+    return new Date(date + "T23:59:59Z").toISOString();
+  }
+
   async function submitCreateApiKey() {
     if (!apiKeyForm.name.trim()) return;
     apiKeyForm.submitting = true;
 
     let expiresAt: string | null = null;
     if (apiKeyForm.setExpiration && apiKeyForm.expiresAt) {
-      // <input type="date"> gives YYYY-MM-DD; treat as end-of-day UTC so the
-      // key remains valid through the chosen calendar day.
-      expiresAt = new Date(apiKeyForm.expiresAt + "T23:59:59Z").toISOString();
+      expiresAt = expirationDateToISO(apiKeyForm.expiresAt);
     }
 
     const { data, error } = await api.user.createApiKey({
@@ -437,12 +441,11 @@
         .filter(collection => collection.selected)
         .map(collection => ({
           collectionId: collection.id,
-          groupId: collection.id,
           access: collection.access,
         })),
     };
     if (appKeyForm.setExpiration && appKeyForm.expiresAt) {
-      payload.expiresAt = new Date(appKeyForm.expiresAt + "T23:59:59Z").toISOString();
+      payload.expiresAt = expirationDateToISO(appKeyForm.expiresAt);
     }
 
     const { data, error } = await api.user.createAppKey(payload);

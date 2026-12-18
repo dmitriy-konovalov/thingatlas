@@ -2662,8 +2662,6 @@ definitions:
         type: string
       collectionId:
         type: string
-      groupId:
-        type: string
     type: object
   v1.AppKeyCreatePayload:
     properties:

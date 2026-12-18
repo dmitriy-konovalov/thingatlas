@@ -1619,7 +1619,6 @@ export interface ActionAmountResult {
 export interface AppKeyCollectionPayload {
   access: "read" | "write";
   collectionId: string;
-  groupId: string;
 }
 
 export interface AppKeyCreatePayload {

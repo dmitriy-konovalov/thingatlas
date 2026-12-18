@@ -9,7 +9,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/hay-kot/httpkit/errchain"
-	"github.com/hay-kot/httpkit/server"
 	"github.com/sysadminsmedia/homebox/backend/internal/core/services"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/validate"
@@ -18,13 +17,43 @@ import (
 
 type AppKeyCollectionPayload struct {
 	CollectionID uuid.UUID `json:"collectionId"`
-	GroupID      uuid.UUID `json:"groupId,omitempty"`
 	Access       string    `json:"access" enums:"read,write"`
+}
+
+// AppKeyExpiration distinguishes an omitted expiresAt (default TTL), an
+// explicit null (no expiration), and an RFC 3339 date without changing the
+// service contract into a three-valued primitive.
+type AppKeyExpiration struct {
+	Present bool
+	Null    bool
+	At      *time.Time
+}
+
+func (e *AppKeyExpiration) UnmarshalJSON(data []byte) error {
+	e.Present = true
+	trimmed := bytes.TrimSpace(data)
+	if string(trimmed) == "null" {
+		e.Null = true
+		return nil
+	}
+	var at time.Time
+	if err := json.Unmarshal(trimmed, &at); err != nil {
+		return errors.New("expiresAt must be an RFC 3339 timestamp or null")
+	}
+	e.At = &at
+	return nil
+}
+
+func (e AppKeyExpiration) MarshalJSON() ([]byte, error) {
+	if e.At != nil {
+		return json.Marshal(e.At)
+	}
+	return []byte("null"), nil
 }
 
 type AppKeyCreatePayload struct {
 	Name         string                    `json:"name" validate:"required,min=1,max=255"`
-	ExpiresAt    json.RawMessage           `json:"expiresAt,omitempty" swaggertype:"string" extensions:"x-nullable"`
+	ExpiresAt    AppKeyExpiration          `json:"expiresAt,omitempty" swaggertype:"string" extensions:"x-nullable"`
 	NoExpiration *bool                     `json:"noExpiration,omitempty"`
 	Collections  []AppKeyCollectionPayload `json:"collections"`
 }
@@ -67,7 +96,7 @@ func (ctrl *V1Controller) HandleUserAppKeysList() errchain.HandlerFunc {
 		if actor == nil || actor.ID == uuid.Nil {
 			return nil, validate.NewRequestError(errors.New("user not found in context"), http.StatusInternalServerError)
 		}
-		return ctrl.svc.AppKeys.List(r.Context(), actor.ID)
+		return ctrl.svc.AppKeys.List(services.NewContext(r.Context()))
 	}
 	return adapters.Command(fn, http.StatusOK)
 }
@@ -85,62 +114,30 @@ func (ctrl *V1Controller) HandleUserAppKeysList() errchain.HandlerFunc {
 //	@Router			/v1/users/self/app-keys [POST]
 //	@Security		Bearer
 func (ctrl *V1Controller) HandleUserAppKeyCreate() errchain.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) error {
-		r.Body = http.MaxBytesReader(w, r.Body, 256*1024)
-		var payload AppKeyCreatePayload
-		if err := server.Decode(r, &payload); err != nil {
-			return validate.NewRequestError(err, http.StatusBadRequest)
-		}
-
-		var (
-			expiresAt    *time.Time
-			noExpiration bool
-		)
-		if payload.NoExpiration != nil {
-			noExpiration = *payload.NoExpiration
-		}
-		rawExpiry := bytes.TrimSpace(payload.ExpiresAt)
-		switch {
-		case len(rawExpiry) == 0:
-		case string(rawExpiry) == "null":
+	fn := func(r *http.Request, payload AppKeyCreatePayload) (repo.AppKeyCreatedOut, error) {
+		noExpiration := payload.NoExpiration != nil && *payload.NoExpiration
+		if payload.ExpiresAt.Null {
 			noExpiration = true
-		default:
-			if noExpiration {
-				return appKeyCreateError(services.ErrAppKeyExpiryConflict)
-			}
-			var parsed time.Time
-			if err := json.Unmarshal(rawExpiry, &parsed); err != nil {
-				return validate.NewRequestError(errors.New("expiresAt must be an RFC 3339 timestamp or null"), http.StatusBadRequest)
-			}
-			expiresAt = &parsed
 		}
-
 		collections := make([]services.AppKeyCollectionRequest, 0, len(payload.Collections))
 		for _, selected := range payload.Collections {
-			collectionID := selected.CollectionID
-			if collectionID == uuid.Nil {
-				collectionID = selected.GroupID
-			} else if selected.GroupID != uuid.Nil && selected.GroupID != collectionID {
-				return validate.NewRequestError(errors.New("collectionId and groupId must match"), http.StatusBadRequest)
-			}
 			collections = append(collections, services.AppKeyCollectionRequest{
-				CollectionID: collectionID,
+				CollectionID: selected.CollectionID,
 				Access:       repo.AppKeyAccess(selected.Access),
 			})
 		}
-
 		created, err := ctrl.svc.AppKeys.Create(services.NewContext(r.Context()), services.AppKeyCreateRequest{
 			Name:         payload.Name,
-			ExpiresAt:    expiresAt,
+			ExpiresAt:    payload.ExpiresAt.At,
 			NoExpiration: noExpiration,
 			Collections:  collections,
 		})
 		if err != nil {
-			return appKeyCreateError(err)
+			return repo.AppKeyCreatedOut{}, appKeyCreateError(err)
 		}
-		w.Header().Set("Cache-Control", "no-store")
-		return server.JSON(w, http.StatusCreated, created)
+		return created, nil
 	}
+	return adapters.Action(fn, http.StatusCreated)
 }
 
 // HandleUserAppKeyDelete godoc
@@ -158,7 +155,7 @@ func (ctrl *V1Controller) HandleUserAppKeyDelete() errchain.HandlerFunc {
 		if actor == nil || actor.ID == uuid.Nil {
 			return nil, validate.NewRequestError(errors.New("user not found in context"), http.StatusInternalServerError)
 		}
-		return nil, ctrl.svc.AppKeys.Revoke(r.Context(), actor.ID, id)
+		return nil, ctrl.svc.AppKeys.Revoke(services.NewContext(r.Context()), id)
 	}
 	return adapters.CommandID("id", fn, http.StatusNoContent)
 }

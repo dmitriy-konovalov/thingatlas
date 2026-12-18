@@ -173,8 +173,8 @@ test("hosted profile creates, scopes, shows once and revokes App keys", async ({
     name: "Backup script",
     noExpiration: false,
     collections: [
-      { collectionId: collectionA, groupId: collectionA, access: "read" },
-      { collectionId: collectionB, groupId: collectionB, access: "write" },
+      { collectionId: collectionA, access: "read" },
+      { collectionId: collectionB, access: "write" },
     ],
   });
   expect(createdPayloads[0]).not.toHaveProperty("expiresAt");

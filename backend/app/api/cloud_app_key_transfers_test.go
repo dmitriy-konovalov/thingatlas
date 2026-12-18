@@ -16,6 +16,7 @@ import (
 	"gocloud.dev/blob"
 
 	v1 "github.com/sysadminsmedia/homebox/backend/app/api/handlers/v1"
+	"github.com/sysadminsmedia/homebox/backend/internal/core/services"
 )
 
 func TestCloudAppKeyAttachmentAndArchiveTransfersFollowAccess(t *testing.T) {
@@ -52,7 +53,9 @@ func TestCloudAppKeyAttachmentAndArchiveTransfersFollowAccess(t *testing.T) {
 	recorder := &revokingRecorder{
 		ResponseRecorder: httptest.NewRecorder(),
 		revoke: func() {
-			require.NoError(t, a.services.AppKeys.Revoke(context.Background(), profile.ID, key.ID))
+			ctx := services.NewContext(context.Background())
+			ctx.UID = profile.ID
+			require.NoError(t, a.services.AppKeys.Revoke(ctx, key.ID))
 		},
 	}
 	router.ServeHTTP(recorder, transfer)
@@ -84,7 +87,9 @@ func TestCloudAppKeyAttachmentAndArchiveTransfersFollowAccess(t *testing.T) {
 	archiveRecorder := &revokingRecorder{
 		ResponseRecorder: httptest.NewRecorder(),
 		revoke: func() {
-			require.NoError(t, a.services.AppKeys.Revoke(context.Background(), profile.ID, secondKey.ID))
+			ctx := services.NewContext(context.Background())
+			ctx.UID = profile.ID
+			require.NoError(t, a.services.AppKeys.Revoke(ctx, secondKey.ID))
 		},
 	}
 	router.ServeHTTP(archiveRecorder, download)

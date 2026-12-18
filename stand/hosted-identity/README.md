@@ -125,6 +125,7 @@ routes. The stand supplies test-only `cloud.instance_id`,
 `cloud.commercial_token` and `cloud.usage_token` values so the core can start,
 accept the commercial scenarios' deliveries and serve usage reads. The test
 client also implements the stand-in read-only account-status endpoint (backed
-by the real Keycloak Admin API) and a current-subscription projection, with
+by the real Keycloak Admin API through a dedicated service account limited to
+`view-users` and `query-users`) and a current-subscription projection, with
 dedicated test-only credentials, so the App-key scenario exercises the real
 provider block and unblock path. The imported identities are test-only.
