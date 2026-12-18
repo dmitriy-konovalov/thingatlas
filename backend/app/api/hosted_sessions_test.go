@@ -109,7 +109,7 @@ func (h *hostedOIDCTestApp) waitForEndSession(t *testing.T, endSessionURL string
 
 func TestHostedLogoutReturnsConfiguredPostLogoutRedirect(t *testing.T) {
 	h := newHostedOIDCTestApp(t)
-	h.app.conf.OIDC.PostLogoutRedirectURL = "https://landing.example.test/"
+	h.conf.OIDC.PostLogoutRedirectURL = "https://landing.example.test/"
 
 	token := h.loginBrowser(t, browserA)
 	response := h.logout(token)

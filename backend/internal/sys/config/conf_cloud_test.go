@@ -7,6 +7,11 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+const (
+	hostedOIDCTestSecret = "secret"
+	hostedOIDCTestScope  = "openid email"
+)
+
 // whitespaceErrorText matches the shared URL validator wording.
 const whitespaceErrorText = "whitespace"
 
@@ -212,8 +217,8 @@ func TestValidateCloudAllowsHostedOIDCLoginAlongsideOptionalLocalLogin(t *testin
 	c.OIDC.Enabled = true
 	c.OIDC.IssuerURL = "https://identity.example.test"
 	c.OIDC.ClientID = "thingatlas"
-	c.OIDC.ClientSecret = "secret"
-	c.OIDC.Scope = "openid email"
+	c.OIDC.ClientSecret = hostedOIDCTestSecret
+	c.OIDC.Scope = hostedOIDCTestScope
 	require.NoError(t, c.ValidateCloud())
 
 	c.Options.AllowLocalLogin = false
@@ -226,15 +231,15 @@ func TestValidateCloudRejectsIncompleteHostedOIDC(t *testing.T) {
 	c.OIDC.Enabled = true
 	c.OIDC.IssuerURL = "http://identity.example.test"
 	c.OIDC.ClientID = "thingatlas"
-	c.OIDC.ClientSecret = "secret"
-	c.OIDC.Scope = "openid email"
+	c.OIDC.ClientSecret = hostedOIDCTestSecret
+	c.OIDC.Scope = hostedOIDCTestScope
 	require.ErrorContains(t, c.ValidateCloud(), "https URL")
 
 	c.OIDC.IssuerURL = "https://identity.example.test"
 	c.OIDC.Scope = "openid"
 	require.ErrorContains(t, c.ValidateCloud(), "openid and email")
 
-	c.OIDC.Scope = "openid email"
+	c.OIDC.Scope = hostedOIDCTestScope
 	c.OIDC.ClientSecret = ""
 	require.ErrorContains(t, c.ValidateCloud(), "client_secret")
 }
@@ -244,8 +249,8 @@ func TestValidateCloudHostedOIDCLogoutRedirect(t *testing.T) {
 	c.OIDC.Enabled = true
 	c.OIDC.IssuerURL = "https://identity.example.test"
 	c.OIDC.ClientID = "thingatlas"
-	c.OIDC.ClientSecret = "secret"
-	c.OIDC.Scope = "openid email"
+	c.OIDC.ClientSecret = hostedOIDCTestSecret
+	c.OIDC.Scope = hostedOIDCTestScope
 	c.OIDC.PostLogoutRedirectURL = "https://landing.example.test/"
 	require.NoError(t, c.ValidateCloud())
 
@@ -267,8 +272,8 @@ func TestValidateCloudHostedOIDCLogoutRedirect(t *testing.T) {
 			c.OIDC.Enabled = true
 			c.OIDC.IssuerURL = "https://identity.example.test"
 			c.OIDC.ClientID = "thingatlas"
-			c.OIDC.ClientSecret = "secret"
-			c.OIDC.Scope = "openid email"
+			c.OIDC.ClientSecret = hostedOIDCTestSecret
+			c.OIDC.Scope = hostedOIDCTestScope
 			c.OIDC.PostLogoutRedirectURL = tc.url
 			err := c.ValidateCloud()
 			require.Error(t, err)
