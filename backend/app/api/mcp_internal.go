@@ -146,7 +146,7 @@ func normalizeMCPAppKeyError(r *http.Request, err error) error {
 	case http.StatusBadRequest:
 		queryTenant := r.URL.Query().Get("tenant") != ""
 		headerTenant := strings.TrimSpace(r.Header.Get("X-Tenant"))
-		code := "tenant_invalid"
+		var code string
 		switch {
 		case queryTenant:
 			code = "tenant_invalid"
