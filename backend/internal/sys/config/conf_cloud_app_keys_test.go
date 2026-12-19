@@ -90,6 +90,43 @@ func TestValidateCloudHostedAccountStatus(t *testing.T) {
 	}
 }
 
+func TestValidateCloudMCPChannelToken(t *testing.T) {
+	c := cloudConfigForValidation()
+	require.NoError(t, c.ValidateCloud())
+	assert.False(t, c.Cloud.MCPEnabled(), "an absent channel token leaves MCP disabled")
+
+	c.Cloud.MCPChannelToken = "mcp-channel-token-0123456789abcdef0123456789"
+	require.NoError(t, c.ValidateCloud())
+	assert.True(t, c.Cloud.MCPEnabled())
+	assert.Equal(t, "127.0.0.1:7746", c.Cloud.MCPInternalAddress())
+
+	c.Cloud.MCPInternalHost = "127.0.0.1"
+	c.Cloud.MCPInternalPort = "9446"
+	require.NoError(t, c.ValidateCloud())
+	assert.Equal(t, "127.0.0.1:9446", c.Cloud.MCPInternalAddress())
+
+	short := cloudConfigForValidation()
+	short.Cloud.MCPChannelToken = shortTestValue
+	require.ErrorContains(t, short.ValidateCloud(), "at least 32 characters")
+
+	shared := cloudConfigForValidation()
+	shared.Cloud.MCPChannelToken = shared.Cloud.ServiceToken
+	require.ErrorContains(t, shared.ValidateCloud(), "must be different from cloud.service_token")
+
+	consent := cloudConfigForValidation()
+	consent.Cloud.PersonalDataConsentStatusURL = "https://portal.example.test/api/service/v1/personal-data-consent/status"
+	consent.Cloud.PersonalDataConsentURL = "https://portal.example.test/consent/personal-data"
+	consent.Cloud.PersonalDataConsentLeaseSeconds = 30
+	consent.Cloud.PersonalDataConsentToken = "mcp-channel-token-0123456789abcdef0123456789"
+	consent.Cloud.MCPChannelToken = consent.Cloud.PersonalDataConsentToken
+	require.ErrorContains(t, consent.ValidateCloud(), "must be different from cloud.personal_data_consent_token")
+
+	badPort := cloudConfigForValidation()
+	badPort.Cloud.MCPChannelToken = "mcp-channel-token-0123456789abcdef0123456789"
+	badPort.Cloud.MCPInternalPort = "not-a-port"
+	require.ErrorContains(t, badPort.ValidateCloud(), "must be a TCP port")
+}
+
 func TestValidateCloudSubscription(t *testing.T) {
 	base := Config{
 		Cloud: CloudConfig{

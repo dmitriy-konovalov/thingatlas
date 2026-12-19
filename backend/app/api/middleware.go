@@ -186,6 +186,29 @@ func getWebSocketProtocolToken(r *http.Request) (string, error) {
 	return token, nil
 }
 
+// extractAuthToken selects the credential source for mwAuthToken in its
+// existing precedence order: cookie, Bearer header, WebSocket protocol header,
+// then the query string.
+func extractAuthToken(r *http.Request) (string, string) {
+	cookies, _ := v1.GetCookies(r)
+	if cookies != nil && cookies.Token != "" {
+		return cookies.Token, "cookie"
+	}
+	for _, kf := range [...]struct {
+		name string
+		fn   KeyFunc
+	}{
+		{"bearer", getBearer},
+		{"ws_protocol", getWebSocketProtocolToken},
+		{"query", getQuery},
+	} {
+		if token, err := kf.fn(r); err == nil {
+			return token, kf.name
+		}
+	}
+	return "", "none"
+}
+
 // mwAuthToken is a middleware that will check the database for a stateful token
 // and attach it's user to the request context, or return an appropriate error.
 // Authorization support is by token via Headers or Query Parameter. The query
@@ -204,36 +227,11 @@ func (a *app) mwAuthToken(next errchain.Handler) errchain.Handler {
 			))
 		defer span.End()
 
-		var requestToken string
-		tokenSource := "none"
-
-		{
-			cookies, _ := v1.GetCookies(r)
-			if cookies != nil {
-				requestToken = cookies.Token
-				tokenSource = "cookie"
-			}
+		if services.IsMCPChannel(r.Context()) {
+			return a.mwAuthMCPToken(next, w, r, span)
 		}
 
-		if requestToken == "" {
-			keyFuncs := [...]struct {
-				name string
-				fn   KeyFunc
-			}{
-				{"bearer", getBearer},
-				{"ws_protocol", getWebSocketProtocolToken},
-				{"query", getQuery},
-			}
-
-			for _, kf := range keyFuncs {
-				token, err := kf.fn(r)
-				if err == nil {
-					requestToken = token
-					tokenSource = kf.name
-					break
-				}
-			}
-		}
+		requestToken, tokenSource := extractAuthToken(r)
 
 		span.SetAttributes(
 			attribute.String("auth.token.source", tokenSource),

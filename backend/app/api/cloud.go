@@ -25,6 +25,9 @@ import (
 )
 
 func (a *app) mountCloudRoutes(r chi.Router, chain *errchain.ErrChain) {
+	// The public listener never serves the private MCP interface. The
+	// dedicated adapter reaches it only on the private listener.
+	r.HandleFunc("/api/internal/*", http.NotFound)
 	r.Route("/api/service/v1", func(r chi.Router) {
 		r.NotFound(http.NotFound)
 		if !a.conf.Cloud.Enabled {

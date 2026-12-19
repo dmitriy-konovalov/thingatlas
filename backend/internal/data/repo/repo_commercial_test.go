@@ -87,3 +87,80 @@ const (
 	testCloudIssuerForRepo   = "https://identity.example.test"
 	testCloudInstanceForRepo = "c303d421-421b-4c4a-964a-586ffb0ddb9a"
 )
+
+func TestCommercialMCPEntitlementUsable(t *testing.T) {
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Second)
+	record := func(snapshot CommercialSnapshot) {
+		t.Helper()
+		_, _, err := tRepos.Commercial.RecordCommercialSnapshot(ctx, snapshot)
+		require.NoError(t, err)
+	}
+	usable := func(subject string) bool {
+		t.Helper()
+		ok, err := tRepos.Commercial.MCPEntitlementUsable(ctx, testCloudIssuerForRepo, subject, now)
+		require.NoError(t, err)
+		return ok
+	}
+
+	missing := uuid.NewString()
+	require.False(t, usable(missing), "a missing snapshot grants nothing")
+
+	valid := commercialSnapshotFixture(uuid.NewString(), 1)
+	valid.IssuedAt = now.Add(-time.Minute)
+	valid.ExpiresAt = now.Add(time.Hour)
+	valid.ReceivedAt = now
+	valid.PersonalStatus = CommercialEnabled
+	valid.PersonalFeatures = []string{"mcp"}
+	valid.OwnedStatus = CommercialDisabled
+	record(valid)
+	require.True(t, usable(valid.Subject), "personal mcp is independent of ownedCollections")
+
+	for name, mutate := range map[string]func(*CommercialSnapshot){
+		"personal disabled":    func(s *CommercialSnapshot) { s.PersonalStatus = CommercialDisabled },
+		"personal unsupported": func(s *CommercialSnapshot) { s.PersonalStatus = CommercialUnsupported },
+		"feature absent":       func(s *CommercialSnapshot) { s.PersonalFeatures = []string{"other"} },
+		"unsupported version":  func(s *CommercialSnapshot) { s.Version = 2 },
+		"issued in future": func(s *CommercialSnapshot) {
+			s.IssuedAt = now.Add(time.Minute)
+			s.ExpiresAt = now.Add(time.Hour)
+		},
+		"expires now": func(s *CommercialSnapshot) {
+			s.IssuedAt = now.Add(-time.Hour)
+			s.ExpiresAt = now
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			snapshot := commercialSnapshotFixture(uuid.NewString(), 1)
+			snapshot.IssuedAt = now.Add(-time.Minute)
+			snapshot.ExpiresAt = now.Add(time.Hour)
+			snapshot.ReceivedAt = now
+			snapshot.PersonalFeatures = []string{"mcp"}
+			mutate(&snapshot)
+			record(snapshot)
+			require.False(t, usable(snapshot.Subject))
+		})
+	}
+
+	t.Run("restore floor", func(t *testing.T) {
+		subject := uuid.NewString()
+		old := commercialSnapshotFixture(subject, 1)
+		old.IssuedAt = now.Add(-time.Minute)
+		old.ExpiresAt = now.Add(time.Hour)
+		old.ReceivedAt = now.Add(-time.Hour)
+		old.PersonalFeatures = []string{"mcp"}
+		record(old)
+
+		_, err := tRepos.Restore.Start(ctx, "mcp-floor-test", time.Time{}, now.Add(-30*time.Minute))
+		require.NoError(t, err)
+		t.Cleanup(func() { _, _ = tClient.RestoreRun.Delete().Exec(ctx) })
+		require.False(t, usable(subject), "a snapshot from before the restore boundary must not grant mcp")
+
+		fresh := old
+		fresh.Revision = 2
+		fresh.CanonicalContent = uuid.NewString()
+		fresh.ReceivedAt = now
+		record(fresh)
+		require.True(t, usable(subject), "a redelivered snapshot after the restore boundary grants mcp")
+	})
+}

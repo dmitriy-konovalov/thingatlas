@@ -43,6 +43,7 @@ func recordSnapshot(t *testing.T, user repo.UserOut, revision, slots int64, issu
 		ReceivedAt:           time.Now(),
 		OwnedStatus:          owned,
 		PersonalStatus:       repo.CommercialEnabled,
+		PersonalFeatures:     []string{"mcp"},
 		CollectionSlots:      slots,
 		ItemsLimit:           1000,
 		AttachmentBytesLimit: 1 << 30,
