@@ -253,7 +253,11 @@ require the explicit `X-Tenant` UUID; there is no default collection or
 available: read inventory, statistics, label images (never `print=true`),
 reports, exports and file downloads; write adds the listed inventory
 mutations. Key/profile/session/membership/invitation/collection administration,
-import, bulk actions, notifiers, WebSocket, service API and MCP are refused.
+import, bulk actions, notifiers, WebSocket and service API are refused.
+MCP is available only through the separate hosted MCP channel, the same App
+key and a fresh, restore-valid enabled personal `mcp` capability; see the
+[hosted MCP contract](hosted-mcp-v1.md) and
+[ADR 0021](adr/0021-hosted-mcp-app-key-channel.md).
 `GET /api/v1/users/self` returns only the owner's ID, name and email for an App
 key; `GET /api/v1/users/self/commercial-usage` and the new
 `GET /api/v1/users/self/subscription` return the owner-wide usage and the

@@ -2,6 +2,12 @@
 
 Status: Accepted for the hosted SaaS
 
+For hosted MCP access, [ADR 0021](0021-hosted-mcp-app-key-channel.md) narrows
+the MCP prohibition below: an App key may use the dedicated hosted MCP channel
+only when the acting user has a fresh, restore-valid enabled
+`personalCapabilities` scope containing `mcp`. The rest of this decision is
+unchanged.
+
 Hosted SaaS needs long-lived credentials for scripts and automations that can
 send only a fixed `Authorization: Bearer` header. The ordinary self-hosted
 HomeBox API keys stay disabled and unchanged in hosted mode. A hosted App key
@@ -65,8 +71,11 @@ statistics, labels as images, reports, exports and attachment/file reads) and
 `write` (the listed inventory mutations). Labelmaker server-side `print` is
 refused. Key management, profile changes, password/email, subscription
 changes, sessions, members, invitations, collection settings, import, bulk
-`/actions/*`, notifiers, WebSocket, service API and MCP are not available to
-App keys.
+`/actions/*`, notifiers, WebSocket and service API are not available to App
+keys. MCP is available only through the separate hosted MCP channel and the
+fresh personal `mcp` grant defined in [ADR 0021](0021-hosted-mcp-app-key-channel.md)
+and the [hosted MCP contract](../hosted-mcp-v1.md); the same Allowlist and
+collection permissions still apply there.
 
 Background exports remember the App key ID and collection, recheck access
 before building and immediately before publishing, and delete a produced
