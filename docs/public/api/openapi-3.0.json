@@ -724,6 +724,16 @@
                                 }
                             }
                         }
+                    },
+                    "422": {
+                        "description": "Validation Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/validate.ErrorResponse"
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -7320,7 +7330,8 @@
                         "nullable": true
                     },
                     "manufacturer": {
-                        "type": "string"
+                        "type": "string",
+                        "maxLength": 255
                     },
                     "modelNumber": {
                         "type": "string"
@@ -7332,7 +7343,8 @@
                     },
                     "notes": {
                         "description": "Extras",
-                        "type": "string"
+                        "type": "string",
+                        "maxLength": 1000
                     },
                     "parentId": {
                         "type": "string",

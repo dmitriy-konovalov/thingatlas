@@ -438,6 +438,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/validate.ErrorResponse"
+        "422":
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/validate.ErrorResponse"
   "/v1/entities/{id}/attachments":
     post:
       security:
@@ -4718,6 +4724,7 @@ components:
           nullable: true
         manufacturer:
           type: string
+          maxLength: 255
         modelNumber:
           type: string
         name:
@@ -4727,6 +4734,7 @@ components:
         notes:
           description: Extras
           type: string
+          maxLength: 1000
         parentId:
           type: string
           x-omitempty: true

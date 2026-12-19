@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/validate"
 )
 
@@ -87,10 +88,11 @@ func TestEntityRepository_Patch_ValidatesCardFields(t *testing.T) {
 	assert.True(t, validate.IsFieldError(err), "expected field validation error, got %T: %v", err, err)
 
 	tooLong := strings.Repeat("x", 1001)
+	tooLongManufacturer := strings.Repeat("x", 256)
 	for name, patch := range map[string]EntityPatch{
 		"description":  {Description: &tooLong},
 		"notes":        {Notes: &tooLong},
-		"manufacturer": {Manufacturer: &[]string{strings.Repeat("x", 256)}[0]},
+		"manufacturer": {Manufacturer: &tooLongManufacturer},
 	} {
 		t.Run(name, func(t *testing.T) {
 			err := tRepos.Entities.Patch(ctx, tGroup.ID, e.ID, patch)
@@ -160,8 +162,30 @@ func TestEntityRepository_Patch_RejectsForeignEntity(t *testing.T) {
 	name := "attacker-name"
 	err = tRepos.Entities.Patch(ctx, tGroup.ID, victim.ID, EntityPatch{Name: &name})
 	require.Error(t, err)
+	assert.True(t, ent.IsNotFound(err), "expected NotFound for cross-group patch target, got %T: %v", err, err)
 
 	got, err := tRepos.Entities.GetOneByGroup(ctx, foreignGID, victim.ID)
 	require.NoError(t, err)
 	assert.Equal(t, "foreign-patch-target", got.Name)
+}
+
+func TestEntityRepository_Patch_DoesNotOverwriteOtherFieldEdits(t *testing.T) {
+	ctx := context.Background()
+	e := useEntities(t, 1)[0]
+
+	// A caller may hold a stale copy of the card while another writer changes
+	// a different field. Patching one field must not rewrite the others from
+	// the stale copy.
+	name := "Concurrent Name"
+	description := "Other writer description"
+	zero := 0.0
+	require.NoError(t, tRepos.Entities.Patch(ctx, tGroup.ID, e.ID, EntityPatch{Name: &name}))
+	require.NoError(t, tRepos.Entities.Patch(ctx, tGroup.ID, e.ID, EntityPatch{Description: &description}))
+	require.NoError(t, tRepos.Entities.Patch(ctx, tGroup.ID, e.ID, EntityPatch{Quantity: &zero}))
+
+	got, err := tRepos.Entities.GetOneByGroup(ctx, tGroup.ID, e.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "Concurrent Name", got.Name)
+	assert.Equal(t, "Other writer description", got.Description)
+	assert.InDelta(t, 0, got.Quantity, 0.000001)
 }

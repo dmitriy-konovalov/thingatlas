@@ -68,6 +68,21 @@ func TestCloudMCPEntityPatchPartialScalarFieldsPreserveOthers(t *testing.T) {
 	assert.Equal(t, firstTag.ID, out.Tags[0].ID)
 	require.Len(t, out.Attachments, 1)
 
+	// Non-empty optional strings replace the current value while omitted
+	// fields remain untouched.
+	updated := mcpTestRequest(t, internal, http.MethodPatch, path, key.Token, collection, testCloudMCPChannelToken,
+		`{"description":"Updated body","notes":"Updated note","manufacturer":"New Maker"}`, http.StatusOK)
+	require.NoError(t, json.Unmarshal(updated.Body.Bytes(), &out))
+	assert.Equal(t, "Camera Pro", out.Name)
+	assert.Equal(t, "Updated body", out.Description)
+	assert.Equal(t, "Updated note", out.Notes)
+	assert.Equal(t, "New Maker", out.Manufacturer)
+	assert.True(t, out.Archived)
+	assert.InDelta(t, 2, out.Quantity, 0.000001)
+	require.Len(t, out.Tags, 1)
+	assert.Equal(t, firstTag.ID, out.Tags[0].ID)
+	require.Len(t, out.Attachments, 1)
+
 	// Empty optional strings clear those fields; false applies to archived.
 	cleared := mcpTestRequest(t, internal, http.MethodPatch, path, key.Token, collection, testCloudMCPChannelToken,
 		`{"description":"","notes":"","manufacturer":"","archived":false}`, http.StatusOK)

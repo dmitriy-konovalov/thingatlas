@@ -662,6 +662,12 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/validate.ErrorResponse"
                         }
+                    },
+                    "422": {
+                        "description": "Validation Error",
+                        "schema": {
+                            "$ref": "#/definitions/validate.ErrorResponse"
+                        }
                     }
                 }
             }
@@ -6831,7 +6837,8 @@ const docTemplate = `{
                     "x-omitempty": true
                 },
                 "manufacturer": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 255
                 },
                 "modelNumber": {
                     "type": "string"
@@ -6843,7 +6850,8 @@ const docTemplate = `{
                 },
                 "notes": {
                     "description": "Extras",
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 1000
                 },
                 "parentId": {
                     "type": "string",

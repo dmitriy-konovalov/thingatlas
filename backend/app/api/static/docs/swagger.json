@@ -659,6 +659,12 @@
                         "schema": {
                             "$ref": "#/definitions/validate.ErrorResponse"
                         }
+                    },
+                    "422": {
+                        "description": "Validation Error",
+                        "schema": {
+                            "$ref": "#/definitions/validate.ErrorResponse"
+                        }
                     }
                 }
             }
@@ -6828,7 +6834,8 @@
                     "x-omitempty": true
                 },
                 "manufacturer": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 255
                 },
                 "modelNumber": {
                     "type": "string"
@@ -6840,7 +6847,8 @@
                 },
                 "notes": {
                     "description": "Extras",
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 1000
                 },
                 "parentId": {
                     "type": "string",

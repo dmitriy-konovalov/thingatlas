@@ -1241,6 +1241,7 @@ export interface EntityUpdate {
    * Otherwise ParentID carries the location. See resolveLocationOverride.
    */
   locationId?: string | null;
+  /** @maxLength 255 */
   manufacturer: string;
   modelNumber: string;
   /**
@@ -1248,7 +1249,10 @@ export interface EntityUpdate {
    * @maxLength 255
    */
   name: string;
-  /** Extras */
+  /**
+   * Extras
+   * @maxLength 1000
+   */
   notes: string;
   parentId?: string | null;
   /** Purchase */
