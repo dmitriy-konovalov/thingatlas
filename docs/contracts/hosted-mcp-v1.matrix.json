@@ -79,7 +79,7 @@
       "mutates": false,
       "restoreWritesClosed": false,
       "successStatus": 200,
-      "responseType": "collectionList",
+      "responseType": "json",
       "mcpResult": "collectionList",
       "tool": "list_collections",
       "pathParams": [],
@@ -892,7 +892,7 @@
         "query": false,
         "body": false
       },
-      "fileRoute": "/files/attachments/{collectionId}/{id}/{attachment_id}",
+      "fileRoute": "/files/attachments/{collectionId}/{entityId}/{attachmentId}",
       "special": [
         "pathUUID",
         "fileRoute",
@@ -923,7 +923,7 @@
         "query": false,
         "body": false
       },
-      "fileRoute": "/files/exports/{collectionId}/{id}",
+      "fileRoute": "/files/exports/{collectionId}/{exportId}",
       "special": [
         "pathUUID",
         "fileRoute",
@@ -1126,7 +1126,7 @@
       "mutates": true,
       "restoreWritesClosed": true,
       "successStatus": 201,
-      "responseType": "multipart/json",
+      "responseType": "json",
       "mcpResult": "upload",
       "tool": "upload_entity_attachment",
       "pathParams": [
@@ -1137,7 +1137,7 @@
         "query": true,
         "body": false
       },
-      "fileRoute": "/files/attachments/{collectionId}/{id}",
+      "fileRoute": "/files/attachments/{collectionId}/{entityId}",
       "special": [
         "pathUUID",
         "fileUploadRoute",

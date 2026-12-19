@@ -202,6 +202,84 @@ for (const [key, conditions] of required) {
   }
 }
 
+// The Markdown matrix is a rendered view of the JSON matrix. Parse it and
+// require every published row to match the canonical data, so reviewers do
+// not have to discover drift by eye.
+const docPath = "docs/hosted-mcp-v1.md";
+let docRows = [];
+try {
+  const doc = readFileSync(docPath, "utf8");
+  const start = doc.indexOf("## Route and tool matrix");
+  const end = doc.indexOf("Condition meanings", start);
+  if (start < 0 || end < 0) {
+    fail(`${docPath}: route table section not found`);
+  }
+  const lines = (start >= 0 && end > start ? doc.slice(start, end) : "").split(/\r?\n/);
+  for (const line of lines) {
+    if (!/^\|\s*\d+\s*\|/.test(line)) continue;
+    const cells = line.slice(1, -1).split("|").map((cell) => cell.trim());
+    if (cells.length !== 8) {
+      fail(`${docPath}: route table row has ${cells.length} columns instead of 8`);
+      continue;
+    }
+    const [num, tool, route, access, xTenant, mutates, success, special] = cells;
+    const routeMatch = /^`(GET|POST|PUT|PATCH|DELETE) ([^`]+)`$/.exec(route);
+    const successMatch = /^(\d+) \/ `([^`]+)`$/.exec(success);
+    if (!routeMatch || !successMatch) {
+      fail(`${docPath}: cannot parse route table row ${num}`);
+      continue;
+    }
+    const specials = special === "—" ? [] : [...special.matchAll(/`([^`]+)`/g)].map((m) => m[1]);
+    docRows.push({
+      number: Number(num),
+      tool: tool.replace(/^`|`$/g, ""),
+      method: routeMatch[1],
+      path: routeMatch[2],
+      access: access.replace(/^`|`$/g, ""),
+      xTenant: xTenant === "yes",
+      mutates: mutates === "yes",
+      successStatus: Number(successMatch[1]),
+      responseType: successMatch[2],
+      special: specials,
+    });
+  }
+} catch {
+  fail(`cannot read ${docPath}`);
+}
+if (docRows.length !== matrix.routes.length) {
+  fail(`${docPath} has ${docRows.length} route table rows, matrix has ${matrix.routes.length}`);
+}
+matrix.routes.forEach((entry, index) => {
+  const row = docRows.find((candidate) => candidate.number === index + 1);
+  if (!row) {
+    fail(`${docPath}: missing route table row ${index + 1}`);
+    return;
+  }
+  const expectedRoute = `${entry.method} ${entry.path}`;
+  const actualRoute = `${row.method} ${row.path}`;
+  if (row.tool !== entry.tool) fail(`${docPath} row ${row.number}: tool ${row.tool} != ${entry.tool}`);
+  if (actualRoute !== expectedRoute) fail(`${docPath} row ${row.number}: route ${actualRoute} != ${expectedRoute}`);
+  if (row.access !== entry.access) fail(`${docPath} row ${row.number}: access ${row.access} != ${entry.access}`);
+  if (row.xTenant !== entry.xTenant) fail(`${docPath} row ${row.number}: xTenant mismatch`);
+  if (row.mutates !== entry.mutates) fail(`${docPath} row ${row.number}: mutates mismatch`);
+  if (row.successStatus !== entry.successStatus) fail(`${docPath} row ${row.number}: successStatus mismatch`);
+  if (row.responseType !== entry.responseType) fail(`${docPath} row ${row.number}: responseType mismatch`);
+  if (JSON.stringify(row.special) !== JSON.stringify(entry.special)) {
+    fail(`${docPath} row ${row.number}: special conditions differ from matrix`);
+  }
+});
+
+const responseTypes = new Set([
+  "json",
+  "empty",
+  "image/png",
+  "image/jpeg",
+  "text/csv",
+  "application/zip",
+  "file-stream",
+]);
+const mcpResults = new Set(["json", "empty", "file", "upload", "collectionList"]);
+
 for (const entry of matrix.routes) {
   if (!entry.tool || typeof entry.tool !== "string") {
     fail(`${entry.method} ${entry.path}: missing tool name`);
@@ -209,8 +287,25 @@ for (const entry of matrix.routes) {
   if (!entry.responseType || !entry.mcpResult) {
     fail(`${entry.tool}: missing response type`);
   }
+  if (!responseTypes.has(entry.responseType)) {
+    fail(`${entry.tool}: unknown responseType ${entry.responseType}`);
+  }
+  if (!mcpResults.has(entry.mcpResult)) {
+    fail(`${entry.tool}: unknown mcpResult ${entry.mcpResult}`);
+  }
   if (!Number.isInteger(entry.successStatus)) {
     fail(`${entry.tool}: successStatus must be an integer`);
+  }
+  const placeholders = [...entry.path.matchAll(/\{([^}]+)\}/g)].map((m) => m[1]);
+  if (JSON.stringify(placeholders) !== JSON.stringify(entry.pathParams || [])) {
+    fail(`${entry.tool}: pathParams do not match placeholders in ${entry.path}`);
+  }
+  if (entry.input?.path !== (placeholders.length > 0)) {
+    fail(`${entry.tool}: input.path must be true exactly when the path has placeholders`);
+  }
+  const mutatingMethod = ["POST", "PUT", "PATCH", "DELETE"].includes(entry.method);
+  if (entry.mutates !== mutatingMethod) {
+    fail(`${entry.tool}: mutates must be true exactly for POST/PUT/PATCH/DELETE`);
   }
   if (entry.mcpResult === "file" && !entry.fileRoute) {
     fail(`${entry.tool}: file result requires fileRoute`);
@@ -220,6 +315,14 @@ for (const entry of matrix.routes) {
   }
   if (entry.mcpResult !== "file" && entry.mcpResult !== "upload" && entry.fileRoute) {
     fail(`${entry.tool}: fileRoute is only valid for file/upload tools`);
+  }
+  if (entry.fileRoute) {
+    if (!entry.fileRoute.startsWith("/files/")) {
+      fail(`${entry.tool}: fileRoute must start with /files/`);
+    }
+    if (entry.xTenant && !entry.fileRoute.includes("{collectionId}")) {
+      fail(`${entry.tool}: collection fileRoute must include {collectionId}`);
+    }
   }
 }
 

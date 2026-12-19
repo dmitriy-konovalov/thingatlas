@@ -278,7 +278,12 @@ service API credentials or OAuth bearer tokens. A request carrying the
 channel header on the public listener is never treated as MCP.
 
 Internal failures are returned as HTTP errors with the same stable codes used
-by the adapter. The adapter maps an internal authentication failure to
+by the adapter. On MCP-channel internal responses the core must include a
+stable `error.code` for every refusal, including conditions whose public REST
+response has no code today (for example restore gates, export queue/readiness
+and upload storage ceiling). This is additive on the internal interface and
+must not change the public REST error envelope or its existing behavior. The
+adapter maps an internal channel authentication failure to
 `503 mcp_unavailable` and does not reveal the channel credential or internal
 hostname to the public client.
 
@@ -519,9 +524,46 @@ errors, not tool results. Missing or invalid tool arguments use tool error
 | `write_outcome_unknown` | 504 | A mutating call timed out or disconnected after dispatch. | No automatic retry; reconcile by reading state, then explicitly retry idempotent calls if safe. |
 | `write_timeout` | 504 | Core write deadline or adapter write deadline elapsed while sending a mutating response after the core may have committed. | No automatic retry; same reconciliation as `write_outcome_unknown`. |
 
-Existing core codes (`subscription_unavailable` 503, `app_key_account_*`,
-consent and restore dependency codes) keep their names and HTTP statuses. No
-tool error changes the public REST error envelope.
+Existing core codes (`app_key_forbidden`, `app_key_account_denied`,
+`app_key_account_unavailable`, `app_key_unavailable`,
+`personal_data_consent_required`, `personal_data_consent_unavailable`,
+`subscription_not_found`, `subscription_unavailable`,
+`itemLimitReached`, `attachmentLimitReached`,
+`collectionSlotLimitReached`, `guestLimitReached`, `collectionUnavailable`)
+keep their names and HTTP statuses when the core emits them. Codes marked in
+this table as MCP-side conditions (`invalid_app_key`,
+`restore_writes_closed`, `restore_files_unavailable`,
+`export_in_progress`, `export_not_ready`, `export_window_ended`,
+`export_expired`, `export_queue_full`, `attachmentStorageFull`,
+`permissions_unavailable` and the adapter timeout codes) are part of the MCP
+contract; the core must emit the corresponding stable code on the internal
+MCP interface, or the adapter maps a legacy/code-less internal response using
+the deterministic fallback below. No tool error changes the public REST
+error envelope.
+
+Internal response mapping (used when the core response has no `error.code`):
+
+| Internal HTTP status / tool context | Adapter `code` |
+| --- | --- |
+| 400 | `invalid_params` |
+| 401 from App-key validation | `invalid_app_key` (channel credential failure maps to `mcp_unavailable`, not `invalid_app_key`) |
+| 403 without a code (except known admission codes) | `app_key_forbidden` |
+| 404 | `not_found` |
+| 409 on `create_export` | `export_in_progress` |
+| 409 on `download_export` | `export_not_ready` |
+| 410 on `create_export` | `export_window_ended` |
+| 410 on `download_export` | `export_expired` (or `export_window_ended` when the core states the export window has ended) |
+| 413 | `payload_too_large` |
+| 422 | `validation_failed` with only safe field errors |
+| 429 on `create_export` | `export_queue_full` with `retryAfterSeconds: 60` |
+| 503 without a code | `mcp_unavailable` (never guessed as success or empty list) |
+| 507 on `upload_entity_attachment` | `attachmentStorageFull` |
+
+For the future core implementation, prefer emitting the exact stable code on
+the MCP internal interface for every row in the tool-error table, so this
+fallback is only a compatibility guard. The public adapter must never expose
+an internal HTTP status/body verbatim if it contains a channel credential,
+internal path or raw dependency error.
 
 ## Route and tool matrix
 
@@ -538,7 +580,7 @@ creates state and is closed by the restore write gate.
 
 | # | Tool | REST method and path | Access | X-Tenant | Mutates | Success / response | Special |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | `list_collections` | `GET /api/v1/groups/all` | `account` | no | no | 200 / `collectionList` | `publicRestUnchanged`, `mcpProjection`, `emptyListWhenNoAccess`, `permissionErrorNotList` |
+| 1 | `list_collections` | `GET /api/v1/groups/all` | `account` | no | no | 200 / `json` | `publicRestUnchanged`, `mcpProjection`, `emptyListWhenNoAccess`, `permissionErrorNotList` |
 | 2 | `get_profile` | `GET /api/v1/users/self` | `account` | no | no | 200 / `json` | `accountWithoutCollection`, `profileProjection` |
 | 3 | `get_commercial_usage` | `GET /api/v1/users/self/commercial-usage` | `account` | no | no | 200 / `json` | `accountWithoutCollection` |
 | 4 | `get_subscription` | `GET /api/v1/users/self/subscription` | `account` | no | no | 200 / `json` | `accountWithoutCollection`, `subscriptionUnavailable503` |
@@ -579,7 +621,7 @@ creates state and is closed by the restore write gate.
 | 39 | `create_export` | `POST /api/v1/group/exports` | `read` | yes | yes | 202 / `json` | `readButMutates`, `writeRestoreClosed`, `exportQueue`, `singleUnfinishedExport`, `recordsOrigin`, `recheckBeforeBuildAndPublish`, `exportDownloadSeparate` |
 | 40 | `duplicate_entity` | `POST /api/v1/entities/{id}/duplicate` | `write` | yes | yes | 201 / `json` | `pathUUID`, `writeRestoreClosed`, `growthLimits` |
 | 41 | `create_entity_maintenance` | `POST /api/v1/entities/{id}/maintenance` | `write` | yes | yes | 201 / `json` | `pathUUID`, `writeRestoreClosed` |
-| 42 | `upload_entity_attachment` | `POST /api/v1/entities/{id}/attachments` | `write` | yes | yes | 201 / `multipart/json` | `pathUUID`, `fileUploadRoute`, `multipart`, `maxUpload10MiB`, `writeRestoreClosed`, `recheckBeforeSaveDiscardIncomplete`, `storageCeiling`, `growthLimits` |
+| 42 | `upload_entity_attachment` | `POST /api/v1/entities/{id}/attachments` | `write` | yes | yes | 201 / `json` | `pathUUID`, `fileUploadRoute`, `multipart`, `maxUpload10MiB`, `writeRestoreClosed`, `recheckBeforeSaveDiscardIncomplete`, `storageCeiling`, `growthLimits` |
 | 43 | `create_entity_from_template` | `POST /api/v1/templates/{id}/create-item` | `write` | yes | yes | 201 / `json` | `pathUUID`, `writeRestoreClosed`, `growthLimits` |
 | 44 | `create_external_attachment` | `POST /api/v1/entities/{id}/attachments/external` | `write` | yes | yes | 201 / `json` | `pathUUID`, `writeRestoreClosed`, `externalNoFetch`, `noSSRF` |
 | 45 | `update_entity` | `PUT /api/v1/entities/{id}` | `write` | yes | yes | 200 / `json` | `pathUUID`, `writeRestoreClosed`, `idempotentPut`, `growthLimits` |
@@ -608,8 +650,10 @@ Condition meanings not already obvious from the table:
 - `pagination`/`inlineResponseLimit`: use the handler's `page`/`pageSize`
   query parameters; inline JSON over 1 MiB returns `response_too_large`
   rather than truncating.
-- `profileProjection`: the App-key `get_profile` body contains only owner
-  `id`, `name` and `email`.
+- `profileProjection`: the App-key `get_profile` REST body is the ordinary
+  wrapper `{"item":{"id":"...","name":"...","email":"..."}}`; the nested item
+  contains only the owner `id`, `name` and `email` for an App key. The tool's
+  `structuredContent.body` is that wrapped object.
 - `subscriptionUnavailable503`: billing absence/unavailability keeps the
   existing `404 subscription_not_found` / `503 subscription_unavailable`
   outcomes.
@@ -681,10 +725,11 @@ whole body and without imposing an adapter total-duration timeout. It passes
 through the core `Content-Length` when present and does not gzip or rewrite
 the bytes. It sends `X-Accel-Buffering: no` on streamed responses and clears
 its own response write deadline for streamed bodies so a long transfer is not
-cut at the default 10-second write timeout. The core handlers clear the
-existing server write deadline for attachments and archive downloads as they
-already do; generated CSV/label/QR routes also must not be cut by a short
-write timeout.
+cut at the default 10-second write timeout. Existing attachment and archive
+download handlers already clear the core server write deadline
+(`allowSlowResponse`); the MCP implementation must extend the same deadline
+clearance to generated CSV, label and QR file routes so they cannot be cut by
+a short write timeout. Direct REST behavior stays as it is.
 
 Streaming boundaries are explicit:
 
@@ -803,11 +848,11 @@ existing limits. Deployment-configured values are shown with their defaults.
 | Public MCP JSON-RPC request body | 1 MiB (`1048576` bytes) by default; larger returns `413 payload_too_large`. This is separate from core ordinary REST body limits. |
 | Inline tool result | 1 MiB serialized JSON; larger returns `response_too_large` instead of truncating. Use pagination or a file/CSV route for more. |
 | Tool call timeout (JSON results) | 30 seconds adapter upstream timeout; a timeout on a read is `upstream_timeout`; a timeout on a mutation is `write_outcome_unknown`/`write_timeout`. File routes are streamed with no adapter total-duration timeout. |
-| File/stream write deadline | Core clears the ordinary 10-second `web.write_timeout` for long bodies; adapter must not shorten it. Transfer rechecks occur at most once per second and at the account-status lease deadline. |
-| Attachment upload | Core ordinary upload default 10 MiB file cap, request body cap `max_file_upload + 1` MiB (11 MiB default); overflow `413`. Multipart parse memory default 64 MiB; storage ceiling 2 GiB per hosted collection (default); ceiling overflow `507 attachmentStorageFull`. |
+| File/stream write deadline | The existing attachment and archive download handlers clear the ordinary 10-second `web.write_timeout` for long bodies (`allowSlowResponse`). The MCP channel requires the same treatment for generated CSV, label and QR file routes in the core implementation; the adapter must not shorten it. Transfer rechecks occur at most once per second and at the account-status lease deadline. |
+| Attachment upload | Core ordinary upload default 10 MiB file cap; the attachment handler calls `ParseMultipartForm` with `max_file_upload` (10 MiB default) and the global request body cap is `max_file_upload + 1` MiB (11 MiB default); overflow `413`. Storage ceiling 2 GiB per hosted collection (default); ceiling overflow `507 attachmentStorageFull`. |
 | Attachment/file recheck | At most one second between checks while bytes stream (`AttachmentAccessCheckInterval`), and at the account-status positive lease deadline (at most 60 seconds from check start). Timeout for one recheck is bounded at 2 seconds. |
 | Account status lease | Positive answer at most 60 seconds from start of check; denied/cached rules as in the snapshot contract; no extension on errors. |
-| Consent lease | Positive repeat-consent answer at most 300 seconds; no extension on errors. |
+| Consent lease | Positive repeat-consent answer default 30 seconds, maximum 300 seconds (`HBOX_CLOUD_PERSONAL_DATA_CONSENT_LEASE_SECONDS`); no extension on errors. |
 | Commercial snapshot | Max validity one hour; checked locally with exclusive `expiresAt`; no grace; restore floor applies. |
 | Export queue | Default one running export and ten waiting per instance; one unfinished export per collection; full queue `429 export_queue_full` with `Retry-After: 60`; build timeout 30 minutes; archive retention 7 days; closure export window 30 calendar days. |
 | QR / labels | QR `data` max 4296 characters; label dimensions configured by labelmaker; label printing (`print=true`) refused. |
@@ -983,10 +1028,14 @@ with every route mounted on the hosted router (`chi.Walk`). The second reads
 the pinned revision from Git, checks the three source checksums, parses
 `appKeyRouteTable` from `middleware_app_keys.go`, normalizes wildcard
 placeholders, and requires exact equality of all 58 method/path pairs plus
-access level, collection-scoped/`X-Tenant`, labelmaker/print policy and the
-required special-condition flags. It also fails if the current checkout's
-three files have drifted from the pinned revision, so a core route change must
-update the matrix and its revision in the same change.
+access level, collection-scoped/`X-Tenant`, labelmaker/print policy, path
+parameter names, mutation/restore-gate consistency, selected required
+special-condition flags and the rendered Markdown route table. It also fails
+if the current checkout's three files have drifted from the pinned revision,
+so a core route change must update the matrix and its revision in the same
+change. Response shapes and condition semantics are contract metadata checked
+by review and by the core allowlist/API tests and adapter contract tests; the
+verifier does not claim to derive those from handlers or OpenAPI.
 
 The core implementation's own allowlist/API tests and the adapter contract
 tests must additionally cover every response mapping, condition, file route,
