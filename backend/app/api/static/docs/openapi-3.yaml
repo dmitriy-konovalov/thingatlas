@@ -1672,6 +1672,12 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/repo.MaintenanceEntryWithDetails"
+        "400":
+          description: invalid status filter
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/validate.ErrorResponse"
   "/v1/maintenance/{id}":
     put:
       security:

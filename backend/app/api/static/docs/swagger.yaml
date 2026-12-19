@@ -4432,6 +4432,10 @@ paths:
             items:
               $ref: '#/definitions/repo.MaintenanceEntryWithDetails'
             type: array
+        "400":
+          description: invalid status filter
+          schema:
+            $ref: '#/definitions/validate.ErrorResponse'
       security:
       - Bearer: []
       summary: Query All Maintenance

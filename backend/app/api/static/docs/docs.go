@@ -2406,6 +2406,12 @@ const docTemplate = `{
                                 "$ref": "#/definitions/repo.MaintenanceEntryWithDetails"
                             }
                         }
+                    },
+                    "400": {
+                        "description": "invalid status filter",
+                        "schema": {
+                            "$ref": "#/definitions/validate.ErrorResponse"
+                        }
                     }
                 }
             }
