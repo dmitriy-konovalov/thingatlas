@@ -65,6 +65,14 @@ func (Export) Fields() []ent.Field {
 		field.UUID("app_key_id", uuid.UUID{}).
 			Optional().
 			Nillable(),
+		// origin records the admission channel of a new export: "rest" for
+		// direct REST and "mcp" for the trusted hosted MCP channel. Rows from
+		// before this field existed stay null and keep the previous semantics;
+		// MCP-origin rows also recheck the personal mcp capability.
+		field.Enum("origin").
+			Values("rest", "mcp").
+			Optional().
+			Nillable(),
 	}
 }
 

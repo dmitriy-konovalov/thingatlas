@@ -4874,6 +4874,14 @@ const docTemplate = `{
                         }
                     ]
                 },
+                "origin": {
+                    "description": "Origin holds the value of the \"origin\" field.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/export.Origin"
+                        }
+                    ]
+                },
                 "progress": {
                     "description": "Progress holds the value of the \"progress\" field.",
                     "type": "integer"
@@ -5698,6 +5706,17 @@ const docTemplate = `{
                 "DefaultKind",
                 "KindExport",
                 "KindImport"
+            ]
+        },
+        "export.Origin": {
+            "type": "string",
+            "enum": [
+                "rest",
+                "mcp"
+            ],
+            "x-enum-varnames": [
+                "OriginRest",
+                "OriginMcp"
             ]
         },
         "export.Status": {

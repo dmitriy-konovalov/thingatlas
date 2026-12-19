@@ -3332,6 +3332,10 @@ components:
           description: Kind holds the value of the "kind" field.
           allOf:
             - $ref: "#/components/schemas/export.Kind"
+        origin:
+          description: Origin holds the value of the "origin" field.
+          allOf:
+            - $ref: "#/components/schemas/export.Origin"
         progress:
           description: Progress holds the value of the "progress" field.
           type: integer
@@ -3911,6 +3915,14 @@ components:
         - DefaultKind
         - KindExport
         - KindImport
+    export.Origin:
+      type: string
+      enum:
+        - rest
+        - mcp
+      x-enum-varnames:
+        - OriginRest
+        - OriginMcp
     export.Status:
       type: string
       enum:

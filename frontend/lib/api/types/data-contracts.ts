@@ -60,6 +60,11 @@ export enum ExportStatus {
   StatusFailed = "failed",
 }
 
+export enum ExportOrigin {
+  OriginRest = "rest",
+  OriginMcp = "mcp",
+}
+
 export enum ExportKind {
   DefaultKind = "export",
   KindExport = "export",
@@ -487,6 +492,8 @@ export interface EntExport {
   id: string;
   /** Kind holds the value of the "kind" field. */
   kind: ExportKind;
+  /** Origin holds the value of the "origin" field. */
+  origin: ExportOrigin;
   /** Progress holds the value of the "progress" field. */
   progress: number;
   /** SessionID holds the value of the "session_id" field. */

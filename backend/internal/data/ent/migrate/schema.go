@@ -543,6 +543,7 @@ var (
 		{Name: "error", Type: field.TypeString, Nullable: true, Size: 1000},
 		{Name: "session_id", Type: field.TypeUUID, Nullable: true},
 		{Name: "app_key_id", Type: field.TypeUUID, Nullable: true},
+		{Name: "origin", Type: field.TypeEnum, Nullable: true, Enums: []string{"rest", "mcp"}},
 		{Name: "group_id", Type: field.TypeUUID},
 	}
 	// ExportsTable holds the schema information for the "exports" table.
@@ -553,7 +554,7 @@ var (
 		ForeignKeys: []*schema.ForeignKey{
 			{
 				Symbol:     "exports_groups_exports",
-				Columns:    []*schema.Column{ExportsColumns[11]},
+				Columns:    []*schema.Column{ExportsColumns[12]},
 				RefColumns: []*schema.Column{GroupsColumns[0]},
 				OnDelete:   schema.Cascade,
 			},
@@ -562,12 +563,12 @@ var (
 			{
 				Name:    "export_group_id",
 				Unique:  false,
-				Columns: []*schema.Column{ExportsColumns[11]},
+				Columns: []*schema.Column{ExportsColumns[12]},
 			},
 			{
 				Name:    "export_group_id_status",
 				Unique:  false,
-				Columns: []*schema.Column{ExportsColumns[11], ExportsColumns[4]},
+				Columns: []*schema.Column{ExportsColumns[12], ExportsColumns[4]},
 			},
 			{
 				Name:    "export_session_id",
@@ -582,7 +583,7 @@ var (
 			{
 				Name:    "exports_one_unfinished_per_group",
 				Unique:  true,
-				Columns: []*schema.Column{ExportsColumns[11]},
+				Columns: []*schema.Column{ExportsColumns[12]},
 				Annotation: &entsql.IndexAnnotation{
 					Where: "kind = 'export' AND status IN ('pending', 'running')",
 				},

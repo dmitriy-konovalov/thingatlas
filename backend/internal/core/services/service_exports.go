@@ -283,6 +283,10 @@ func (s *ExportService) Enqueue(ctx context.Context, gid uuid.UUID) (repo.Export
 	ctx, span := otel.Tracer("services").Start(ctx, "ExportService.Enqueue")
 	defer span.End()
 
+	if !s.writesAllowed() {
+		return repo.ExportOut{}, ErrRestoreWritesClosed
+	}
+
 	// Serialize the check-and-create sequence in this process so parallel
 	// requests for one collection cannot both pass the admission check. The
 	// partial unique index is the final guard across processes. The waiting
@@ -324,7 +328,11 @@ func (s *ExportService) Enqueue(ctx context.Context, gid uuid.UUID) (repo.Export
 		id := key.ID
 		appKeyID = &id
 	}
-	out, err := s.repos.Exports.CreateForOrigin(ctx, gid, sessionID, appKeyID)
+	origin := repo.ExportOriginREST
+	if IsMCPChannel(ctx) {
+		origin = repo.ExportOriginMCP
+	}
+	out, err := s.repos.Exports.CreateForOrigin(ctx, gid, sessionID, appKeyID, origin)
 	if err != nil {
 		// A concurrent request from another process may have won the race
 		// between the count above and this insert. Re-check to distinguish
@@ -514,17 +522,21 @@ func (s *ExportService) recoveryLoop(ctx context.Context) {
 }
 
 // recoverInterrupted gives exports abandoned by a stopped worker a visible
-// terminal state. A live worker refreshes updated_at while it builds, so a
-// recent running row on another instance is left alone.
+// terminal state and removes any archive it may have written before stopping.
+// A live worker refreshes updated_at while it builds, so a recent running row
+// on another instance is left alone.
 func (s *ExportService) recoverInterrupted(ctx context.Context) (int, error) {
-	groups, err := s.repos.Exports.FailInterruptedBefore(ctx,
+	rows, err := s.repos.Exports.FailInterruptedRowsBefore(ctx,
 		time.Now().Add(-exportRunningStaleAfter),
 		"export interrupted by server restart; retry")
 	if err != nil {
 		return 0, err
 	}
-	s.publishMutations(groups)
-	return len(groups), nil
+	for _, row := range rows {
+		s.deleteArtifact(ctx, exportArtifactPath(row.GroupID, row.ID))
+	}
+	s.publishMutations(exportGroupIDs(rows))
+	return len(rows), nil
 }
 
 // recoverStalePending fails queued exports when nothing is running, which
@@ -538,14 +550,36 @@ func (s *ExportService) recoverStalePending(ctx context.Context) (int, error) {
 	if running > 0 {
 		return 0, nil
 	}
-	groups, err := s.repos.Exports.FailPendingBefore(ctx,
+	rows, err := s.repos.Exports.FailPendingRowsBefore(ctx,
 		time.Now().Add(-exportPendingStaleAfter),
 		"export worker unavailable; retry")
 	if err != nil {
 		return 0, err
 	}
-	s.publishMutations(groups)
-	return len(groups), nil
+	for _, row := range rows {
+		s.deleteArtifact(ctx, exportArtifactPath(row.GroupID, row.ID))
+	}
+	s.publishMutations(exportGroupIDs(rows))
+	return len(rows), nil
+}
+
+// exportArtifactPath is the deterministic blob key a worker writes for an
+// export row before CompleteRunning publishes it.
+func exportArtifactPath(gid, exportID uuid.UUID) string {
+	return fmt.Sprintf("%s/exports/%s.zip", gid.String(), exportID.String())
+}
+
+func exportGroupIDs(rows []repo.ExportOut) []uuid.UUID {
+	seen := make(map[uuid.UUID]struct{}, len(rows))
+	groups := make([]uuid.UUID, 0, len(rows))
+	for _, row := range rows {
+		if _, ok := seen[row.GroupID]; ok {
+			continue
+		}
+		seen[row.GroupID] = struct{}{}
+		groups = append(groups, row.GroupID)
+	}
+	return groups
 }
 
 func (s *ExportService) publishMutations(groups []uuid.UUID) {
@@ -689,7 +723,7 @@ func (s *ExportService) recordedExportOriginAccessError(ctx context.Context, gid
 	if err != nil {
 		return fmt.Errorf("export origin could not be verified: %w", err)
 	}
-	return s.exportOriginAccessError(ctx, gid, row.SessionID, row.AppKeyID)
+	return s.exportOriginAccessError(ctx, gid, row)
 }
 
 // exportOriginAccessError rechecks the rights a queued hosted export needs
@@ -698,7 +732,25 @@ func (s *ExportService) recordedExportOriginAccessError(ctx context.Context, gid
 // that moment while the owner's basic export keeps its documented exception.
 // An App key must still be active with its collection permission and current
 // account/membership admission, and the collection export window must be open.
-func (s *ExportService) exportOriginAccessError(ctx context.Context, gid uuid.UUID, sessionID, appKeyID *uuid.UUID) error {
+// MCP-origin rows also need the acting user's fresh personal mcp capability.
+func (s *ExportService) exportOriginAccessError(ctx context.Context, gid uuid.UUID, row repo.ExportOut) error {
+	if !s.writesAllowed() {
+		return fmt.Errorf("collection writes are closed until restore reconciliation: %w", ErrRestoreWritesClosed)
+	}
+	origin := row.Origin
+	switch origin {
+	case "", repo.ExportOriginREST:
+		// Legacy rows (created before origin was recorded) and direct REST keep
+		// their previous authorization semantics.
+	case repo.ExportOriginMCP:
+		if row.AppKeyID == nil || *row.AppKeyID == uuid.Nil {
+			return fmt.Errorf("MCP export origin has no app key: %w", ErrAppKeyForbidden)
+		}
+	default:
+		return fmt.Errorf("export origin %q is not recognized", origin)
+	}
+
+	sessionID, appKeyID := row.SessionID, row.AppKeyID
 	if sessionID != nil && *sessionID != uuid.Nil {
 		if s.hostedSessions == nil {
 			return fmt.Errorf("session status could not be verified: %w", ErrHostedSessionUnverified)
@@ -722,8 +774,14 @@ func (s *ExportService) exportOriginAccessError(ctx context.Context, gid uuid.UU
 		if s.appKeys == nil {
 			return fmt.Errorf("app key status could not be verified: %w", ErrAppKeyUnavailable)
 		}
-		if _, err := s.appKeys.AuthorizeActive(ctx, *appKeyID, &gid, repo.AppKeyAccessRead, true); err != nil {
+		key, err := s.appKeys.AuthorizeActive(ctx, *appKeyID, &gid, repo.AppKeyAccessRead, true)
+		if err != nil {
 			return fmt.Errorf("app key is no longer authorized: %w", err)
+		}
+		if origin.IsMCP() {
+			if err := s.appKeys.CheckMCP(ctx, key.Issuer, key.Subject); err != nil {
+				return fmt.Errorf("MCP capability is no longer authorized: %w", err)
+			}
 		}
 	}
 	if (sessionID != nil && *sessionID != uuid.Nil) || (appKeyID != nil && *appKeyID != uuid.Nil) {
@@ -866,7 +924,7 @@ func (s *ExportService) buildArtifact(ctx context.Context, exportID, gid uuid.UU
 	}
 	size := stat.Size()
 
-	artifactPath := fmt.Sprintf("%s/exports/%s.zip", gid.String(), exportID.String())
+	artifactPath := exportArtifactPath(gid, exportID)
 	bucket, err := blob.OpenBucket(ctx, s.repos.Attachments.GetConnString())
 	if err != nil {
 		return "", 0, fmt.Errorf("open bucket: %w", err)

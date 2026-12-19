@@ -24,6 +24,21 @@ type ExportRepository struct {
 // the same collection. Keep it in sync with the partial unique index.
 var unfinishedExportStatuses = []export.Status{export.StatusPending, export.StatusRunning}
 
+// ExportOrigin records the admission channel that created an export task.
+// Rows created before the field existed, and rows created through legacy
+// helpers, leave it empty and keep their previous authorization semantics.
+type ExportOrigin string
+
+const (
+	ExportOriginREST ExportOrigin = "rest"
+	ExportOriginMCP  ExportOrigin = "mcp"
+)
+
+// IsMCP reports whether the task came through the trusted hosted MCP channel.
+func (o ExportOrigin) IsMCP() bool {
+	return o == ExportOriginMCP
+}
+
 type ExportOut struct {
 	ID      uuid.UUID `json:"id"`
 	GroupID uuid.UUID `json:"groupId"`
@@ -40,9 +55,16 @@ type ExportOut struct {
 	Error        string     `json:"error,omitempty"`
 	SessionID    *uuid.UUID `json:"sessionId,omitempty"`
 	AppKeyID     *uuid.UUID `json:"appKeyId,omitempty"`
+	// Origin is internal task provenance used by the background worker. It is
+	// never part of the REST or MCP result projection.
+	Origin ExportOrigin `json:"-"`
 }
 
 func mapExport(e *ent.Export) ExportOut {
+	var origin ExportOrigin
+	if e.Origin != nil {
+		origin = ExportOrigin(*e.Origin)
+	}
 	return ExportOut{
 		ID:           e.ID,
 		GroupID:      e.GroupID,
@@ -56,6 +78,7 @@ func mapExport(e *ent.Export) ExportOut {
 		Error:        e.Error,
 		SessionID:    e.SessionID,
 		AppKeyID:     e.AppKeyID,
+		Origin:       origin,
 	}
 }
 
@@ -71,15 +94,23 @@ func (r *ExportRepository) CreateForSession(ctx context.Context, gid uuid.UUID, 
 }
 
 // CreateForOrigin records the hosted session or App key that requested the
-// export. The worker rechecks that origin and the collection before publishing
-// the archive.
-func (r *ExportRepository) CreateForOrigin(ctx context.Context, gid uuid.UUID, sessionID, appKeyID *uuid.UUID) (ExportOut, error) {
+// export, plus an optional admission origin. Rows created without an origin by
+// older callers keep the pre-migration semantics. The worker rechecks that
+// origin and the collection before publishing the archive.
+func (r *ExportRepository) CreateForOrigin(ctx context.Context, gid uuid.UUID, sessionID, appKeyID *uuid.UUID, origins ...ExportOrigin) (ExportOut, error) {
 	create := r.db.Export.Create().SetGroupID(gid)
 	if sessionID != nil && *sessionID != uuid.Nil {
 		create.SetSessionID(*sessionID)
 	}
 	if appKeyID != nil && *appKeyID != uuid.Nil {
 		create.SetAppKeyID(*appKeyID)
+	}
+	if len(origins) > 0 && origins[0] != "" {
+		origin := export.Origin(origins[0])
+		if err := export.OriginValidator(origin); err != nil {
+			return ExportOut{}, err
+		}
+		create.SetOrigin(origin)
 	}
 	e, err := create.Save(ctx)
 	if err != nil {
@@ -192,14 +223,34 @@ func (r *ExportRepository) CountRunning(ctx context.Context) (int, error) {
 // stopped process is matched. Returns the affected group IDs so callers can
 // notify those collections.
 func (r *ExportRepository) FailInterruptedBefore(ctx context.Context, cutoff time.Time, reason string) ([]uuid.UUID, error) {
-	return r.failStale(ctx, export.StatusRunning, cutoff, reason)
+	rows, err := r.FailInterruptedRowsBefore(ctx, cutoff, reason)
+	if err != nil {
+		return nil, err
+	}
+	return exportGroupIDs(rows), nil
+}
+
+// FailInterruptedRowsBefore is FailInterruptedBefore for callers that also
+// need the failed row IDs to remove an archive the abandoned worker may have
+// written before it stopped.
+func (r *ExportRepository) FailInterruptedRowsBefore(ctx context.Context, cutoff time.Time, reason string) ([]ExportOut, error) {
+	return r.failStaleRows(ctx, export.StatusRunning, cutoff, reason)
 }
 
 // FailPendingBefore marks queued exports older than cutoff as failed. The
 // worker calls this only while nothing is running, so a healthy queue is
 // never cleared.
 func (r *ExportRepository) FailPendingBefore(ctx context.Context, cutoff time.Time, reason string) ([]uuid.UUID, error) {
-	return r.failStale(ctx, export.StatusPending, cutoff, reason)
+	rows, err := r.FailPendingRowsBefore(ctx, cutoff, reason)
+	if err != nil {
+		return nil, err
+	}
+	return exportGroupIDs(rows), nil
+}
+
+// FailPendingRowsBefore is FailPendingBefore returning the failed rows.
+func (r *ExportRepository) FailPendingRowsBefore(ctx context.Context, cutoff time.Time, reason string) ([]ExportOut, error) {
+	return r.failStaleRows(ctx, export.StatusPending, cutoff, reason)
 }
 
 // FailUnfinished cancels every queued or running export. An instance restore
@@ -209,14 +260,66 @@ func (r *ExportRepository) FailPendingBefore(ctx context.Context, cutoff time.Ti
 // instead of reviving a stale result. Completed artifacts are left to the
 // ordinary retention and per-collection access checks.
 func (r *ExportRepository) FailUnfinished(ctx context.Context, reason string) (int, error) {
-	return r.db.Export.Update().
+	rows, err := r.FailUnfinishedRows(ctx, reason)
+	if err != nil {
+		return 0, err
+	}
+	return len(rows), nil
+}
+
+// FailUnfinishedRows is FailUnfinished returning the failed rows so the
+// caller can remove a half-written archive for each of them.
+func (r *ExportRepository) FailUnfinishedRows(ctx context.Context, reason string) ([]ExportOut, error) {
+	tx, err := r.db.Tx(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	rows, err := tx.Export.Query().
 		Where(
 			export.KindEQ(export.KindExport),
 			export.StatusIn(unfinishedExportStatuses...),
 		).
+		All(ctx)
+	if err != nil || len(rows) == 0 {
+		return nil, err
+	}
+	ids := make([]uuid.UUID, 0, len(rows))
+	for _, row := range rows {
+		ids = append(ids, row.ID)
+	}
+	message := truncateError(reason)
+	n, err := tx.Export.Update().
+		Where(
+			export.IDIn(ids...),
+			export.KindEQ(export.KindExport),
+			export.StatusIn(unfinishedExportStatuses...),
+		).
 		SetStatus(export.StatusFailed).
-		SetError(truncateError(reason)).
+		SetError(message).
 		Save(ctx)
+	if err != nil || n == 0 {
+		return nil, err
+	}
+	failed, err := tx.Export.Query().
+		Where(
+			export.IDIn(ids...),
+			export.StatusEQ(export.StatusFailed),
+			export.ErrorEQ(message),
+		).
+		All(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	out := make([]ExportOut, len(failed))
+	for i, row := range failed {
+		out[i] = mapExport(row)
+	}
+	return out, nil
 }
 
 // CountUnfinished returns how many exports are queued or running instance-wide.
@@ -229,33 +332,7 @@ func (r *ExportRepository) CountUnfinished(ctx context.Context) (int, error) {
 		Count(ctx)
 }
 
-func (r *ExportRepository) failStale(ctx context.Context, status export.Status, cutoff time.Time, reason string) ([]uuid.UUID, error) {
-	rows, err := r.db.Export.Query().
-		Where(
-			export.KindEQ(export.KindExport),
-			export.StatusEQ(status),
-			export.UpdatedAtLT(cutoff),
-		).
-		Select(export.FieldGroupID).
-		All(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if len(rows) == 0 {
-		return nil, nil
-	}
-	if _, err := r.db.Export.Update().
-		Where(
-			export.KindEQ(export.KindExport),
-			export.StatusEQ(status),
-			export.UpdatedAtLT(cutoff),
-		).
-		SetStatus(export.StatusFailed).
-		SetError(truncateError(reason)).
-		Save(ctx); err != nil {
-		return nil, err
-	}
-
+func exportGroupIDs(rows []ExportOut) []uuid.UUID {
 	seen := make(map[uuid.UUID]struct{}, len(rows))
 	groups := make([]uuid.UUID, 0, len(rows))
 	for _, row := range rows {
@@ -265,7 +342,62 @@ func (r *ExportRepository) failStale(ctx context.Context, status export.Status, 
 		seen[row.GroupID] = struct{}{}
 		groups = append(groups, row.GroupID)
 	}
-	return groups, nil
+	return groups
+}
+
+func (r *ExportRepository) failStaleRows(ctx context.Context, status export.Status, cutoff time.Time, reason string) ([]ExportOut, error) {
+	tx, err := r.db.Tx(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	rows, err := tx.Export.Query().
+		Where(
+			export.KindEQ(export.KindExport),
+			export.StatusEQ(status),
+			export.UpdatedAtLT(cutoff),
+		).
+		All(ctx)
+	if err != nil || len(rows) == 0 {
+		return nil, err
+	}
+	ids := make([]uuid.UUID, 0, len(rows))
+	for _, row := range rows {
+		ids = append(ids, row.ID)
+	}
+	message := truncateError(reason)
+	n, err := tx.Export.Update().
+		Where(
+			export.IDIn(ids...),
+			export.KindEQ(export.KindExport),
+			export.StatusEQ(status),
+			export.UpdatedAtLT(cutoff),
+		).
+		SetStatus(export.StatusFailed).
+		SetError(message).
+		Save(ctx)
+	if err != nil || n == 0 {
+		return nil, err
+	}
+	failed, err := tx.Export.Query().
+		Where(
+			export.IDIn(ids...),
+			export.StatusEQ(export.StatusFailed),
+			export.ErrorEQ(message),
+		).
+		All(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	out := make([]ExportOut, len(failed))
+	for i, row := range failed {
+		out[i] = mapExport(row)
+	}
+	return out, nil
 }
 
 func (r *ExportRepository) ListByGroup(ctx context.Context, gid uuid.UUID) ([]ExportOut, error) {
