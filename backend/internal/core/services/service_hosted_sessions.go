@@ -13,10 +13,24 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/oplog"
 )
 
-// MaxHostedSessionLease is the upper bound the hosted identity contract allows
-// between an authoritative status check and the moment access must stop. A
-// deployment may use a shorter lease, never a longer one.
-const MaxHostedSessionLease = 300 * time.Second
+const (
+	// MaxHostedSessionLease is the upper bound the hosted identity contract allows
+	// between an authoritative status check and the moment access must stop. A
+	// deployment may use a shorter lease, never a longer one.
+	MaxHostedSessionLease = 300 * time.Second
+	// HostedSessionMaxLifetime is the absolute lifetime of a local hosted
+	// session from its creation, independent of provider activity or renewals.
+	HostedSessionMaxLifetime = 90 * 24 * time.Hour
+	// hostedSessionExpiredReason records a session that reached its local
+	// absolute deadline rather than a provider or user revocation.
+	hostedSessionExpiredReason = "local_session_expired"
+)
+
+// HostedSessionDeadline returns the absolute local deadline of a hosted
+// session created at createdAt.
+func HostedSessionDeadline(createdAt time.Time) time.Time {
+	return createdAt.Add(HostedSessionMaxLifetime)
+}
 
 var (
 	// ErrHostedSessionRevoked ends the local session. It covers a session
@@ -143,6 +157,17 @@ func (svc *HostedSessionService) Start(ctx context.Context, in repo.HostedSessio
 	return created.ID, nil
 }
 
+// deadlinePassed reports whether the session reached its local absolute
+// deadline. Reaching it ends the local session and its derived tokens; the
+// decision does not depend on the provider access check.
+func (svc *HostedSessionService) deadlinePassed(ctx context.Context, session repo.HostedSessionOut, now time.Time) bool {
+	if now.Before(HostedSessionDeadline(session.CreatedAt)) {
+		return false
+	}
+	_ = svc.revokeSession(context.WithoutCancel(ctx), session.ID, hostedSessionExpiredReason)
+	return true
+}
+
 // Authorize checks one local session before protected work. It returns nil
 // while the lease is valid and performs an authoritative introspection at the
 // deadline. An expired access token is renewed with the server-held refresh
@@ -166,6 +191,9 @@ func (svc *HostedSessionService) Authorize(ctx context.Context, sessionID uuid.U
 	}
 
 	now := svc.now()
+	if svc.deadlinePassed(ctx, session, now) {
+		return ErrHostedSessionRevoked
+	}
 	if now.Before(session.LeaseUntil) {
 		return nil
 	}
@@ -186,6 +214,9 @@ func (svc *HostedSessionService) Authorize(ctx context.Context, sessionID uuid.U
 		return ErrHostedSessionRevoked
 	}
 	now = svc.now()
+	if svc.deadlinePassed(ctx, session, now) {
+		return ErrHostedSessionRevoked
+	}
 	if now.Before(session.LeaseUntil) {
 		return nil
 	}
@@ -234,10 +265,15 @@ func (svc *HostedSessionService) Authorize(ctx context.Context, sessionID uuid.U
 			return ErrHostedSessionRevoked
 		}
 		now = svc.now()
+		if svc.deadlinePassed(ctx, session, now) {
+			return ErrHostedSessionRevoked
+		}
 		if !now.Before(session.AccessExpiresAt) {
 			return ErrHostedSessionUnverified
 		}
 	}
+
+	deadline := HostedSessionDeadline(session.CreatedAt)
 
 	// The deadline starts when the check starts, so a slow response cannot
 	// stretch the lease beyond the bound.
@@ -251,10 +287,16 @@ func (svc *HostedSessionService) Authorize(ctx context.Context, sessionID uuid.U
 		_ = svc.revokeSession(context.WithoutCancel(ctx), session.ID, "introspection_inactive")
 		return ErrHostedSessionRevoked
 	}
+	if svc.deadlinePassed(ctx, session, svc.now()) {
+		return ErrHostedSessionRevoked
+	}
 
 	until := checkedAt.Add(svc.Lease())
 	if until.After(session.AccessExpiresAt) {
 		until = session.AccessExpiresAt
+	}
+	if until.After(deadline) {
+		until = deadline
 	}
 	updated, err := svc.repos.HostedSessions.SetLease(ctx, sessionID, checkedAt, until)
 	if err != nil {

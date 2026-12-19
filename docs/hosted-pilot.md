@@ -161,10 +161,31 @@ interaction, or the attempt fails, the callback returns to the original
 internal page with the `oidc_silent=blocked` marker. If the provider cannot be
 reached, the core skips the attempt before sending the browser anywhere. In
 either case the core login screen stays available for a manual sign-in and no
-session or redirect loop is created. After an explicit sign-out or a `401` from an open app, the login
-screen waits for the user instead of starting another silent attempt. Only
-same-origin paths are accepted as a return target; the callback validates the
-stored value again.
+session or redirect loop is created. A cold start without a local cookie on
+`/` or on a direct collection link does not suppress this single attempt because
+of the expected anonymous `401`; after an explicit sign-out or a `401` from an
+open app, the login screen waits for the user instead of starting another
+silent attempt. Only same-origin paths are accepted as a return target; the
+callback validates the stored value again.
+
+A hosted core session has a built-in absolute lifetime of 90 days (7,776,000
+seconds) from its creation in `HostedSession.CreatedAt`; no configuration is
+needed. The OIDC callback and renewal issue the user and attachment tokens
+with that shared deadline, and the persistent `hb.auth.token`,
+`hb.auth.remember`, `hb.auth.session` and `hb.auth.attachment_token` cookies
+all use the same `Expires`. Hosted renewal preserves `hb.auth.remember=true`
+and the same hosted-session binding, refuses at or after the deadline, and
+never extends it. A session started before this rule adopts the deadline on
+its next successful renewal while within the deadline or on a fresh sign-in;
+expired tokens and revoked sessions are not restored. Self-hosted OIDC, local
+sign-in and tokens without a hosted session keep their previous lifetimes.
+
+The provider still owns SSO timing: Remember Me gives 30 days idle and 90 days
+maximum from the SSO session's creation, and sign-in without Remember Me
+follows the provider's ordinary rules. A local cookie is not proof of access;
+the access lease, introspection, refresh, back-channel logout and explicit
+logout rules in [ADR 0009](adr/0009-hosted-session-revocation.md) still apply,
+and an unavailable provider never extends the lease.
 
 On the first eligible sign-in the core creates one local profile with a UUID and
 no collection. Repeat sign-in, a verified email change, and credential recovery
