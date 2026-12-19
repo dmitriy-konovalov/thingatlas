@@ -32,6 +32,7 @@ import (
 	"github.com/hay-kot/httpkit/graceful"
 	"github.com/riandyrn/otelchi"
 	otelchimetric "github.com/riandyrn/otelchi/metric"
+	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
 	"go.balki.me/anyhttp"
 
@@ -248,40 +249,23 @@ func run(cfg *config.Config) error {
 
 	logger := log.With().Caller().Logger()
 
-	router := chi.NewMux()
-
-	if otelProvider.IsEnabled() && cfg.Otel.EnableHTTPTracing {
-		otelChiBaseCfg := otelchimetric.NewBaseConfig(cfg.Otel.ServiceName, otelchimetric.WithMeterProvider(otelProvider.MeterProvider()))
-		router.Use(
-			otelchi.Middleware(cfg.Otel.ServiceName, otelchi.WithChiRoutes(router)),
-			otelchimetric.NewServerResponseBodySize(otelChiBaseCfg),
-			otelchimetric.NewServerActiveRequests(otelChiBaseCfg),
-		)
-	}
-
-	router.Use(
-		mid.RequestID,
-		// middleware.RealIP is intentionally omitted: it unconditionally rewrites
-		// r.RemoteAddr from X-Forwarded-For / X-Real-IP / True-Client-IP headers,
-		// which is spoofable and bypasses our trustProxy gate. Client IP is
-		// resolved instead by extractClientIP, which only trusts those headers
-		// when the operator has enabled trustProxy.
-		mid.Logger(logger),
-		mid.SecurityHeaders(),
-		// Restrict the max body size to the upload limit + 1MB (for overhead).
-		// Collection-import uploads carry the full inventory zip and have
-		// their own much larger cap; everything else falls through to the
-		// default.
-		mid.MaxBodySizeByPath(cfg.Web.MaxUploadSize+1, map[string]int64{
-			"/api/v1/group/import": cfg.Web.MaxImportSize + 1,
-		}),
-		mid.Recoverer(logger),
-		middleware.StripSlashes,
-	)
+	routes := chi.NewMux()
 
 	chain := errchain.New(mid.Errors(logger))
 
-	app.mountRoutes(router, chain, app.repos)
+	app.mountRoutes(routes, chain, app.repos)
+
+	router := chi.NewMux()
+	applyServerMiddleware(router, cfg, otelProvider, logger)
+	router.Mount("/", routes)
+
+	var mcpServerHandler http.Handler
+	if cfg.Cloud.MCPEnabled() {
+		mcpRouter := chi.NewMux()
+		applyServerMiddleware(mcpRouter, cfg, otelProvider, logger)
+		app.mountMCPInternalRoutes(mcpRouter, routes, chain)
+		mcpServerHandler = mcpRouter
+	}
 
 	runner := graceful.NewRunner()
 
@@ -336,6 +320,26 @@ func run(cfg *config.Config) error {
 		return httpserver.ListenAndServe()
 	})
 
+	if mcpServerHandler != nil {
+		addr := cfg.Cloud.MCPInternalAddress()
+		runner.AddFunc("mcp-server", func(ctx context.Context) error {
+			httpserver := http.Server{
+				Addr:         addr,
+				Handler:      mcpServerHandler,
+				ReadTimeout:  cfg.Web.ReadTimeout,
+				WriteTimeout: cfg.Web.WriteTimeout,
+				IdleTimeout:  cfg.Web.IdleTimeout,
+				ErrorLog:     serverErrorLogger(),
+			}
+			go func() {
+				<-ctx.Done()
+				_ = httpserver.Shutdown(context.Background())
+			}()
+			log.Info().Str("event", oplog.EventServiceLifecycle).Str("code", "mcp_server_started").Msg("hosted MCP private listener started")
+			return httpserver.ListenAndServe()
+		})
+	}
+
 	// Start Reoccurring Tasks
 	registerRecurringTasks(app, cfg, runner)
 
@@ -363,6 +367,39 @@ func run(cfg *config.Config) error {
 	}
 
 	return runner.Start(context.Background())
+}
+
+// applyServerMiddleware installs the common request middleware on a router.
+// Both the public listener and the optional private MCP listener use it.
+func applyServerMiddleware(router *chi.Mux, cfg *config.Config, otelProvider *otel.Provider, logger zerolog.Logger) {
+	if otelProvider.IsEnabled() && cfg.Otel.EnableHTTPTracing {
+		otelChiBaseCfg := otelchimetric.NewBaseConfig(cfg.Otel.ServiceName, otelchimetric.WithMeterProvider(otelProvider.MeterProvider()))
+		router.Use(
+			otelchi.Middleware(cfg.Otel.ServiceName, otelchi.WithChiRoutes(router)),
+			otelchimetric.NewServerResponseBodySize(otelChiBaseCfg),
+			otelchimetric.NewServerActiveRequests(otelChiBaseCfg),
+		)
+	}
+
+	router.Use(
+		mid.RequestID,
+		// middleware.RealIP is intentionally omitted: it unconditionally rewrites
+		// r.RemoteAddr from X-Forwarded-For / X-Real-IP / True-Client-IP headers,
+		// which is spoofable and bypasses our trustProxy gate. Client IP is
+		// resolved instead by extractClientIP, which only trusts those headers
+		// when the operator has enabled trustProxy.
+		mid.Logger(logger),
+		mid.SecurityHeaders(),
+		// Restrict the max body size to the upload limit + 1MB (for overhead).
+		// Collection-import uploads carry the full inventory zip and have
+		// their own much larger cap; everything else falls through to the
+		// default.
+		mid.MaxBodySizeByPath(cfg.Web.MaxUploadSize+1, map[string]int64{
+			"/api/v1/group/import": cfg.Web.MaxImportSize + 1,
+		}),
+		mid.Recoverer(logger),
+		middleware.StripSlashes,
+	)
 }
 
 // isActivationAddress reports whether host selects one of anyhttp's socket

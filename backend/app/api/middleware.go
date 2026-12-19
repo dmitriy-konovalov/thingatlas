@@ -204,6 +204,10 @@ func (a *app) mwAuthToken(next errchain.Handler) errchain.Handler {
 			))
 		defer span.End()
 
+		if services.IsMCPChannel(r.Context()) {
+			return a.mwAuthMCPToken(next, w, r, span)
+		}
+
 		var requestToken string
 		tokenSource := "none"
 

@@ -27,6 +27,8 @@ var (
 	ErrAppKeyForbidden               = errors.New("app key is not allowed for this route or collection")
 	ErrAppKeyUnavailable             = errors.New("app key authentication is unavailable")
 	ErrAppKeyAccountDenied           = errors.New("hosted account is not allowed")
+	ErrMCPNotEnabled                 = errors.New("MCP is not enabled for this account")
+	ErrMCPEntitlementUnavailable     = errors.New("MCP entitlement is unavailable")
 )
 
 const defaultAppKeyTTL = 30 * 24 * time.Hour
@@ -287,6 +289,25 @@ func (svc *AppKeyService) CollectionAccess(ctx context.Context, key repo.AppKeyO
 	}
 	if !usable {
 		return ErrAppKeyForbidden
+	}
+	return nil
+}
+
+// CheckMCP verifies the acting user's own fresh, restore-valid, enabled
+// personal capability containing mcp. It deliberately does not consult
+// ownedCollections: collection access remains a separate ordinary-access rule.
+// A missing or unusable grant is ErrMCPNotEnabled; a failed snapshot or restore
+// read is ErrMCPEntitlementUnavailable and never becomes an empty grant.
+func (svc *AppKeyService) CheckMCP(ctx context.Context, issuer, subject string) error {
+	if issuer == "" || subject == "" || svc.repos == nil || svc.repos.Commercial == nil {
+		return ErrMCPEntitlementUnavailable
+	}
+	usable, err := svc.repos.Commercial.MCPEntitlementUsable(ctx, issuer, subject, svc.now())
+	if err != nil {
+		return ErrMCPEntitlementUnavailable
+	}
+	if !usable {
+		return ErrMCPNotEnabled
 	}
 	return nil
 }

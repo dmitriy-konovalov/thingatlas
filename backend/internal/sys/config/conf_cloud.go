@@ -4,9 +4,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -46,6 +48,13 @@ type CloudConfig struct {
 	ServiceToken    string `yaml:"service_token"    conf:"mask"`
 	CommercialToken string `yaml:"commercial_token" conf:"mask"`
 	UsageToken      string `yaml:"usage_token"      conf:"mask"`
+	// MCPChannelToken authenticates the private hosted MCP adapter channel.
+	// The token identifies the adapter service only; the App key still
+	// authenticates every request. When empty the private MCP listener is not
+	// started. MCPInternalHost/Port select the private listener address.
+	MCPChannelToken string `yaml:"mcp_channel_token" conf:"mask"`
+	MCPInternalHost string `yaml:"mcp_internal_host"`
+	MCPInternalPort string `yaml:"mcp_internal_port" conf:"default:7746"`
 	// HostedAccountStatusURL, HostedAccountStatusToken and
 	// HostedAccountStatusLeaseSeconds configure the cabinet's read-only
 	// admission check for hosted App-key owners. Working App-key access fails
@@ -97,6 +106,7 @@ type CloudConfig struct {
 const (
 	correspondingSourceCommitPlaceholder  = "{commit}"
 	correspondingSourceVersionPlaceholder = "{version}"
+	defaultMCPInternalPort                = "7746"
 )
 
 // CorrespondingSourceURLFor expands the configured source offer template with
@@ -124,6 +134,9 @@ func (c CloudConfig) MarshalJSON() ([]byte, error) {
 	if a.UsageToken != "" {
 		a.UsageToken = redactedValue
 	}
+	if a.MCPChannelToken != "" {
+		a.MCPChannelToken = redactedValue
+	}
 	if a.HostedAccountStatusToken != "" {
 		a.HostedAccountStatusToken = redactedValue
 	}
@@ -148,6 +161,28 @@ func (c CloudConfig) MarshalJSON() ([]byte, error) {
 // reads, deletes and exports keep working. Self-hosted collections do not
 // enforce it.
 const HostedAttachmentCeilingBytes int64 = 2 << 30 // 2 GiB
+
+// MCPEnabled reports whether the private hosted MCP listener is configured.
+// The channel token is optional so hosted installs that do not run the MCP
+// adapter keep their existing footprint.
+func (c CloudConfig) MCPEnabled() bool {
+	return c.Enabled && c.MCPChannelToken != ""
+}
+
+// MCPInternalAddress returns the private listener address for the hosted MCP
+// interface. An empty host binds loopback only; a deployment with a separate
+// adapter sets the private interface/network address explicitly.
+func (c CloudConfig) MCPInternalAddress() string {
+	host := strings.TrimSpace(c.MCPInternalHost)
+	if host == "" {
+		host = "127.0.0.1"
+	}
+	port := strings.TrimSpace(c.MCPInternalPort)
+	if port == "" {
+		port = defaultMCPInternalPort
+	}
+	return net.JoinHostPort(host, port)
+}
 
 // AttachmentSizeLimit returns the attachment ceiling to enforce for this
 // configuration, or 0 when no ceiling applies (self-host).
@@ -241,6 +276,9 @@ func (c *Config) ValidateCloud() error {
 		return err
 	}
 	if err := validateCloudSubscription(c); err != nil {
+		return err
+	}
+	if err := validateCloudMCP(c); err != nil {
 		return err
 	}
 	if err := validateCloudJournal(c); err != nil {
@@ -591,6 +629,40 @@ func validateCloudSubscription(c *Config) error {
 	} {
 		if token == other.token {
 			return fmt.Errorf("cloud mode: cloud.subscription_token must be different from cloud.%s", other.name)
+		}
+	}
+	return nil
+}
+
+// validateCloudMCP accepts an absent MCP channel configuration, or validates
+// the dedicated channel credential and private listener port. The channel
+// token must differ from every other cloud credential so one secret never
+// grants both the adapter transport and another authority.
+func validateCloudMCP(c *Config) error {
+	token := c.Cloud.MCPChannelToken
+	if token == "" {
+		return nil
+	}
+	if err := validateCloudToken("mcp_channel_token", token, c.Auth.APIKeyPepper); err != nil {
+		return err
+	}
+	for _, other := range []struct{ name, token string }{
+		{"service_token", c.Cloud.ServiceToken},
+		{"commercial_token", c.Cloud.CommercialToken},
+		{"usage_token", c.Cloud.UsageToken},
+		{"hosted_account_status_token", c.Cloud.HostedAccountStatusToken},
+		{"subscription_token", c.Cloud.SubscriptionToken},
+		{"personal_data_consent_token", c.Cloud.PersonalDataConsentToken},
+		{"analytics_consent_secret", c.Cloud.AnalyticsConsentSecret},
+	} {
+		if other.token != "" && token == other.token {
+			return fmt.Errorf("cloud mode: cloud.mcp_channel_token must be different from cloud.%s", other.name)
+		}
+	}
+	if port := strings.TrimSpace(c.Cloud.MCPInternalPort); port != "" {
+		value, err := strconv.Atoi(port)
+		if err != nil || value < 1 || value > 65535 {
+			return errors.New("cloud mode: cloud.mcp_internal_port must be a TCP port between 1 and 65535")
 		}
 	}
 	return nil

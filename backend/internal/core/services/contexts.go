@@ -18,6 +18,7 @@ var (
 	ContextAPIKey        = &contextKeys{name: "APIKey"}
 	ContextAppKey        = &contextKeys{name: "AppKey"}
 	ContextHostedSession = &contextKeys{name: "HostedSession"}
+	ContextMCPChannel    = &contextKeys{name: "MCPChannel"}
 )
 
 // AppKeyAuth is the authenticated hosted App-key identity placed in the
@@ -167,4 +168,19 @@ func UseAppKeyCtx(ctx context.Context) *AppKeyAuth {
 // key rather than a browser session or a self-hosted user API key.
 func IsAppKeyAuth(ctx context.Context) bool {
 	return UseAppKeyCtx(ctx) != nil
+}
+
+// SetMCPChannelCtx marks a request accepted through the trusted internal MCP
+// channel. Only the private listener sets this marker after verifying the
+// dedicated channel credential; public requests carrying arbitrary headers
+// never set it.
+func SetMCPChannelCtx(ctx context.Context) context.Context {
+	return context.WithValue(ctx, ContextMCPChannel, true)
+}
+
+// IsMCPChannel reports whether the request arrived through the verified
+// internal MCP channel.
+func IsMCPChannel(ctx context.Context) bool {
+	v, _ := ctx.Value(ContextMCPChannel).(bool)
+	return v
 }

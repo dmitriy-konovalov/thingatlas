@@ -29,6 +29,13 @@ HBOX_CLOUD_INSTANCE_ID=<stable lowercase UUID for this logical instance>
 HBOX_CLOUD_SERVICE_TOKEN=<unique random lifecycle token for this instance>
 HBOX_CLOUD_COMMERCIAL_TOKEN=<unique random commercial delivery token>
 HBOX_CLOUD_USAGE_TOKEN=<unique random read-only usage token>
+# Optional private hosted MCP adapter channel. Leave empty to keep the private
+# listener off. The credential must differ from every other cloud credential.
+HBOX_CLOUD_MCP_CHANNEL_TOKEN=<unique MCP channel credential>
+# Empty host binds loopback only; set the private interface/network address
+# explicitly when the adapter runs in a separate process or container.
+HBOX_CLOUD_MCP_INTERNAL_HOST=127.0.0.1
+HBOX_CLOUD_MCP_INTERNAL_PORT=7746
 # Hosted App-key account admission and current subscription reads. Both token
 # values must differ from every other cloud credential. App-key working access
 # fails closed when the account-status source is not configured; a partial
@@ -104,7 +111,8 @@ HBOX_MAILER_FROM=invites@example.com
   proxy can reach it; overwrite client-supplied `X-Forwarded-*` and `X-Real-IP`
   headers with proxy-generated values. Set `X-Forwarded-Proto: https` on HTTPS
   requests and forward WebSocket upgrades. Terminate or redirect plaintext
-  requests at the edge.
+  requests at the edge. When hosted MCP is enabled, keep its private listener
+  off the public origin and reachable only by the MCP adapter.
 - Use an authenticated SMTP relay with STARTTLS. Verify by receiving a member
   invitation and a password-reset email on the deployed instance. The startup
   check validates SMTP settings; successful delivery is verified by the relay.

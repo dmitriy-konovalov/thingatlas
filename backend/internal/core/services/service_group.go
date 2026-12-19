@@ -4,9 +4,11 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/validate"
 	"github.com/sysadminsmedia/homebox/backend/pkgs/hasher"
@@ -16,10 +18,21 @@ import (
 // reserved for the collection's owner.
 var ErrNotGroupOwner = errors.New("only the owner of this collection can perform this action")
 
+// MCPCollection is the projection exposed by the hosted MCP list_collections
+// tool. It intentionally carries only the collection identifier, name, the
+// access fixed on the App key and the access currently effective at read time.
+type MCPCollection struct {
+	CollectionID    uuid.UUID         `json:"collectionId"`
+	Name            string            `json:"name"`
+	GrantedAccess   repo.AppKeyAccess `json:"grantedAccess"`
+	EffectiveAccess repo.AppKeyAccess `json:"effectiveAccess"`
+}
+
 type GroupService struct {
 	repos          *repo.AllRepos
 	revocations    *membershipRevocations
 	hostedSessions *HostedSessionService
+	restore        *RestoreService
 }
 
 // requireOwner asserts the acting user owns the collection identified by
@@ -72,6 +85,69 @@ func (svc *GroupService) GetAllGroups(ctx Context) ([]repo.Group, error) {
 		groups = accessible
 	}
 	return groups, nil
+}
+
+// MCPCollections projects the App key's immutable collection permissions into
+// the hosted MCP collection list. It starts from the key permission set and
+// applies verified membership/journal, collection isolation, ordinary hosted
+// access and HostedMemberCanUseCollection at read time. Collections that fail
+// are omitted; any failed permission check is returned so the caller can answer
+// permissions_unavailable instead of returning an empty list. While writes are
+// closed by the restore gate, a granted write projects as effective read.
+func (svc *GroupService) MCPCollections(ctx Context) ([]MCPCollection, error) {
+	key := UseAppKeyCtx(ctx)
+	if key == nil {
+		return nil, ErrAppKeyForbidden
+	}
+	writesOpen := true
+	if svc.restore != nil {
+		writesOpen = svc.restore.WritesOpen()
+	}
+	permissions := make([]repo.AppKeyCollectionOut, 0, len(key.Permissions))
+	for id, access := range key.Permissions {
+		permissions = append(permissions, repo.AppKeyCollectionOut{CollectionID: id, Access: access})
+	}
+	slices.SortFunc(permissions, func(a, b repo.AppKeyCollectionOut) int {
+		return strings.Compare(a.CollectionID.String(), b.CollectionID.String())
+	})
+	collections := make([]MCPCollection, 0, len(permissions))
+	for _, permission := range permissions {
+		var projected *MCPCollection
+		err := svc.ReadVerifiedCollection(ctx.Context, permission.CollectionID, func() error {
+			usable, err := svc.repos.Groups.HostedMemberCanUseCollection(ctx.Context, ctx.UID, permission.CollectionID)
+			if err != nil {
+				return err
+			}
+			if !usable {
+				return nil
+			}
+			group, err := svc.repos.Groups.GroupByID(ctx.Context, permission.CollectionID)
+			if err != nil {
+				if ent.IsNotFound(err) {
+					return nil
+				}
+				return err
+			}
+			effective := permission.Access
+			if effective == repo.AppKeyAccessWrite && !writesOpen {
+				effective = repo.AppKeyAccessRead
+			}
+			projected = &MCPCollection{
+				CollectionID:    permission.CollectionID,
+				Name:            group.Name,
+				GrantedAccess:   permission.Access,
+				EffectiveAccess: effective,
+			}
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+		if projected != nil {
+			collections = append(collections, *projected)
+		}
+	}
+	return collections, nil
 }
 
 func (svc *GroupService) UpdateGroup(ctx Context, data repo.GroupUpdate) (repo.Group, error) {

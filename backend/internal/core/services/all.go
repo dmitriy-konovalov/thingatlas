@@ -146,7 +146,7 @@ func New(repos *repo.AllRepos, opts ...OptionsFunc) *AllServices {
 		personalDataConsent = NewPersonalDataConsentService(*options.personalDataConsent)
 	}
 
-	group := &GroupService{repos: repos, hostedSessions: hostedSessions}
+	group := &GroupService{repos: repos, hostedSessions: hostedSessions, restore: restore}
 	appKeys := newAppKeyService(repos, group)
 
 	return &AllServices{
