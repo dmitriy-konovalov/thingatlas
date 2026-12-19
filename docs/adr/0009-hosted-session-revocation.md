@@ -24,6 +24,33 @@ extended and access is denied at its current deadline. A late successful
 response does not move the deadline; the repository accepts only a check newer
 than the one already recorded.
 
+## Local session lifetime
+
+A local hosted session has an absolute lifetime of **90 days (7,776,000
+seconds)** from its `CreatedAt`. The hosted OIDC callback and every successful
+renewal issue the user token and its attachment token with a shared `Expires`
+at exactly that deadline. Renewal checks the access lease as before, computes
+the remaining lifetime from the original deadline and refuses at or after it,
+so rotating tokens never extends the session. The browser cookies
+`hb.auth.token`, `hb.auth.remember`, `hb.auth.session` and
+`hb.auth.attachment_token` are persistent with that same `Expires`; hosted
+renewal keeps `hb.auth.remember=true`. Self-hosted OIDC, local login and tokens
+without a hosted session keep their previous one-week or four-week TTLs.
+
+The absolute deadline is enforced whenever a token bound to a hosted session is
+validated, including tokens issued before this rule existed. It does not depend
+on the result of the provider access check. A live session started before the
+rule adopts the deadline on its next successful renewal while before that
+deadline; a fresh OIDC sign-in starts a new hosted session. Expired tokens and
+revoked sessions are never revived.
+
+A persistent local cookie authorizes nothing by itself: ordinary requests,
+renewals, direct attachment delivery, open streams and background effects still
+require the bounded access lease above. The provider owns SSO timing; for
+example Remember Me gives 30 days idle and 90 days maximum from the provider
+SSO session's creation, while sign-in without Remember Me follows the
+provider's ordinary lifetime. The core keeps no separate human-activity timer.
+
 ## Notifications
 
 `POST /api/v1/users/login/oidc/backchannel-logout` validates the signed logout

@@ -42,6 +42,12 @@ export function useUserApi(): UserClient {
   requests.addResponseInterceptor(logger);
   requests.addResponseInterceptor(async r => {
     if (r.status === 401) {
+      // An anonymous cold-start check is not a revoked open session. Leave
+      // the silent-login suppression untouched so the login screen may still
+      // make its one hosted attempt.
+      if (!authCtx.isAuthorized() && !authCtx.user) {
+        return;
+      }
       console.error("unauthorized request, invalidating session");
       authCtx.invalidateSession();
       navigateTo("/");

@@ -334,12 +334,13 @@ func (svc *UserService) createSessionTokenWithSession(ctx context.Context, userI
 		))
 	defer span.End()
 
-	attachmentToken := hasher.GenerateTokenCtx(ctx)
-
-	expiresAt := time.Now().Add(oneWeek)
-	if extendedSession {
-		expiresAt = time.Now().Add(oneWeek * 4)
+	expiresAt, err := svc.sessionTokenExpiry(ctx, extendedSession, hostedSessionID)
+	if err != nil {
+		recordServiceSpanError(span, err)
+		return UserAuthTokenDetail{}, err
 	}
+
+	attachmentToken := hasher.GenerateTokenCtx(ctx)
 	span.SetAttributes(attribute.String("session.expires_at", expiresAt.Format(time.RFC3339)))
 
 	var sessionID *uuid.UUID
@@ -354,7 +355,7 @@ func (svc *UserService) createSessionTokenWithSession(ctx context.Context, userI
 	}
 
 	attCtx, attSpan := entityServiceTracer().Start(ctx, "service.UserService.createSessionToken.attachmentToken")
-	_, err := svc.repos.AuthTokens.CreateToken(attCtx, attachmentData, authroles.RoleAttachments)
+	_, err = svc.repos.AuthTokens.CreateToken(attCtx, attachmentData, authroles.RoleAttachments)
 	if err != nil {
 		recordServiceSpanError(attSpan, err)
 		attSpan.End()
@@ -388,6 +389,32 @@ func (svc *UserService) createSessionTokenWithSession(ctx context.Context, userI
 		UserID:          userID,
 		HostedSessionID: hostedSessionID,
 	}, nil
+}
+
+// sessionTokenExpiry returns the deadline shared by a new user token and its
+// attachment token. Only tokens bound to a real hosted session use the
+// session's absolute lifetime; local, self-hosted and unbound tokens keep
+// their previous one-week or four-week TTLs.
+func (svc *UserService) sessionTokenExpiry(ctx context.Context, extendedSession bool, hostedSessionID uuid.UUID) (time.Time, error) {
+	if hostedSessionID != uuid.Nil {
+		if svc.hostedSessions == nil {
+			return time.Time{}, ErrHostedSessionRevoked
+		}
+		session, err := svc.repos.HostedSessions.Get(ctx, hostedSessionID)
+		if err != nil {
+			return time.Time{}, err
+		}
+		if session.RevokedAt != nil || svc.hostedSessions.deadlinePassed(ctx, session, svc.hostedSessions.now()) {
+			return time.Time{}, ErrHostedSessionRevoked
+		}
+		return HostedSessionDeadline(session.CreatedAt), nil
+	}
+
+	now := time.Now()
+	if extendedSession {
+		return now.Add(oneWeek * 4), nil
+	}
+	return now.Add(oneWeek), nil
 }
 
 // Login is the main local-credential login path. The span and its sub-spans capture
@@ -900,9 +927,23 @@ func (svc *UserService) RenewToken(ctx context.Context, token string) (UserAuthT
 
 	// A hosted refresh must recheck the lease on this path as well: the
 	// middleware check can be bypassed by a direct service call, and the new
-	// token pair must stay inside the same session.
+	// token pair must stay inside the same session. The local absolute
+	// deadline is enforced before the provider check and does not depend on
+	// its success.
 	if hostedSessionID != uuid.Nil {
 		if svc.hostedSessions == nil {
+			return UserAuthTokenDetail{}, ErrorInvalidToken
+		}
+		session, getErr := svc.repos.HostedSessions.Get(ctx, hostedSessionID)
+		if getErr != nil {
+			if !ent.IsNotFound(getErr) {
+				recordServiceSpanError(span, getErr)
+			}
+			span.SetAttributes(attribute.String("renew.outcome", "hosted_session_missing"))
+			return UserAuthTokenDetail{}, ErrorInvalidToken
+		}
+		if svc.hostedSessions.deadlinePassed(ctx, session, svc.hostedSessions.now()) {
+			span.SetAttributes(attribute.String("renew.outcome", "hosted_session_expired"))
 			return UserAuthTokenDetail{}, ErrorInvalidToken
 		}
 		if err := svc.hostedSessions.Authorize(ctx, hostedSessionID); err != nil {
@@ -914,6 +955,10 @@ func (svc *UserService) RenewToken(ctx context.Context, token string) (UserAuthT
 	out, err := svc.createSessionTokenWithSession(ctx, dbToken.ID, false, hostedSessionID)
 	if err != nil {
 		recordServiceSpanError(span, err)
+		if hostedSessionID != uuid.Nil && errors.Is(err, ErrHostedSessionRevoked) {
+			span.SetAttributes(attribute.String("renew.outcome", "hosted_session_expired"))
+			return UserAuthTokenDetail{}, ErrorInvalidToken
+		}
 		return out, err
 	}
 
