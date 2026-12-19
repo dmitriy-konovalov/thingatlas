@@ -507,7 +507,8 @@ func (ctrl *V1Controller) HandleAuthRefresh() errchain.HandlerFunc {
 			attribute.String("refresh.outcome", "success"),
 			attribute.String("refresh.expires_at", newToken.ExpiresAt.Format(time.RFC3339)),
 		)
-		ctrl.setCookies(w, noPort(r.Host), newToken.Raw, newToken.ExpiresAt, false, newToken.AttachmentToken)
+		remember := newToken.HostedSessionID != uuid.Nil
+		ctrl.setCookies(w, noPort(r.Host), newToken.Raw, newToken.ExpiresAt, remember, newToken.AttachmentToken)
 		return server.JSON(w, http.StatusOK, newToken)
 	}
 }

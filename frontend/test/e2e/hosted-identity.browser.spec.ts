@@ -156,6 +156,104 @@ test("an active provider session opens a deep link without a new sign-in", async
   await context.close();
 });
 
+test("an active provider session opens the app root after losing the local cookie", async ({ browser }) => {
+  const context = await newContext(browser);
+  await loginCore(context);
+
+  // Model a cold start: the provider browser session survives, but the core
+  // has no local cookie. The expected anonymous 401 must not suppress the one
+  // silent attempt.
+  await context.clearCookies({ name: /^hb\.auth\./ });
+  expect(statusOf(await coreSelf(context)), "the core session must be gone before the opening").toBe(401);
+
+  const page = await context.newPage();
+  let silentAttempts = 0;
+  page.on("request", request => {
+    if (request.url().includes("/api/v1/users/login/oidc?") && request.url().includes("silent=1")) {
+      silentAttempts += 1;
+    }
+  });
+  const silentRequest = page.waitForRequest(
+    request => request.url().includes("/api/v1/users/login/oidc?") && request.url().includes("silent=1"),
+    { timeout: 30_000 }
+  );
+
+  await page.goto(`${base}/`);
+  const requestURL = new URL((await silentRequest).url());
+  expect(requestURL.searchParams.get("silent")).toBe("1");
+  await expect.poll(async () => statusOf(await coreSelf(context)), { timeout: 30_000 }).toBe(200);
+  await page.waitForURL(new RegExp(`^${escapeRegExp(base)}/home`), { timeout: 60_000 });
+  expect(silentAttempts, "a cold start may make exactly one silent attempt").toBe(1);
+  await context.close();
+});
+
+test("a hosted session survives a browser restart and refresh keeps its absolute deadline", async ({ browser }) => {
+  const context = await newContext(browser);
+  await loginCore(context);
+  const deadline = await hostedSessionDeadline(context);
+
+  const page = await context.newPage();
+  await page.goto(`${base}/home`);
+  const refreshStatus = await page.evaluate(async () => (await fetch("/api/v1/users/refresh")).status);
+  expect(refreshStatus).toBe(200);
+  await page.close();
+
+  // Renew keeps a persistent hosted cookie set with the same absolute deadline.
+  const refreshedExpiry = await hostedSessionDeadline(context);
+  expect(Math.abs(refreshedExpiry - deadline), "refresh must not slide the deadline").toBeLessThanOrEqual(2);
+
+  // A restarted browser profile keeps the local session cookie and opens the
+  // app without another silent OIDC round trip.
+  const storage = await context.storageState();
+  await context.close();
+  const restarted = await browser.newContext({ ignoreHTTPSErrors: true, baseURL: base, storageState: storage });
+  try {
+    const restartedPage = await restarted.newPage();
+    let silentAttempts = 0;
+    restartedPage.on("request", request => {
+      if (request.url().includes("/api/v1/users/login/oidc?") && request.url().includes("silent=1")) {
+        silentAttempts += 1;
+      }
+    });
+    await restartedPage.goto(`${base}/home`);
+    await expect(restartedPage.getByTestId("logout-button")).toBeVisible({ timeout: 20_000 });
+    expect(silentAttempts, "a persisted local session must not need a new silent sign-in").toBe(0);
+    expect(statusOf(await coreSelf(restarted))).toBe(200);
+  } finally {
+    await restarted.close();
+  }
+});
+
+test("an active provider session opens a direct collection link after losing the local cookie", async ({ browser }) => {
+  const context = await newContext(browser);
+  await loginCore(context);
+  await context.clearCookies({ name: /^hb\.auth\./ });
+  expect(statusOf(await coreSelf(context)), "the core session must be gone before the opening").toBe(401);
+
+  const page = await context.newPage();
+  let silentAttempts = 0;
+  page.on("request", request => {
+    if (request.url().includes("/api/v1/users/login/oidc?") && request.url().includes("silent=1")) {
+      silentAttempts += 1;
+    }
+  });
+  const silentRequest = page.waitForRequest(
+    request => request.url().includes("/api/v1/users/login/oidc?") && request.url().includes("silent=1")
+  );
+
+  const collectionLink = "/collection/members";
+  await page.goto(`${base}${collectionLink}`);
+  const requestURL = new URL((await silentRequest).url());
+  expect(requestURL.searchParams.get("silent")).toBe("1");
+  expect(requestURL.searchParams.get("redirect"), "the direct collection route is preserved").toBe(collectionLink);
+  await expect.poll(async () => statusOf(await coreSelf(context)), { timeout: 30_000 }).toBe(200);
+  await page.waitForURL(new RegExp(`^${escapeRegExp(base)}/(collection/members|no-collections)`), {
+    timeout: 60_000,
+  });
+  expect(silentAttempts, "a direct collection link may make exactly one silent attempt").toBe(1);
+  await context.close();
+});
+
 test("without a provider session the login screen waits instead of looping", async ({ browser }) => {
   const context = await newContext(browser);
   const page = await context.newPage();
@@ -631,6 +729,32 @@ async function sessionCookie(context: BrowserContext): Promise<string> {
   const token = cookies.find(cookie => cookie.name === "hb.auth.token");
   expect(token, "a session cookie must exist").toBeTruthy();
   return token!.value;
+}
+
+async function hostedSessionDeadline(context: BrowserContext): Promise<number> {
+  const cookies = await context.cookies(base);
+  const names = ["hb.auth.token", "hb.auth.remember", "hb.auth.session", "hb.auth.attachment_token"];
+  const found = names.map(name => {
+    const cookie = cookies.find(candidate => candidate.name === name);
+    expect(cookie, `${name} cookie must exist`).toBeTruthy();
+    return cookie!;
+  });
+  const expected = Math.floor(Date.now() / 1000) + 90 * 24 * 60 * 60;
+  const remember = found.find(cookie => cookie.name === "hb.auth.remember")!;
+  expect(remember.value).toBe("true");
+  for (const cookie of found) {
+    const expectedHttpOnly = cookie.name === "hb.auth.token" || cookie.name === "hb.auth.remember";
+    expect(cookie.httpOnly, `${cookie.name} HttpOnly`).toBe(expectedHttpOnly);
+    expect(cookie.secure).toBe(true);
+    expect(cookie.path).toBe("/");
+    expect(cookie.expires, `${cookie.name} must persist with a 90-day deadline`).toBeGreaterThan(expected - 300);
+    expect(cookie.expires, `${cookie.name} must persist with a 90-day deadline`).toBeLessThan(expected + 300);
+  }
+  const expiries = found.map(cookie => cookie.expires);
+  const minimum = Math.min(...expiries);
+  const maximum = Math.max(...expiries);
+  expect(maximum - minimum, "auth cookies must share one Expires value").toBeLessThanOrEqual(2);
+  return found.find(cookie => cookie.name === "hb.auth.token")!.expires;
 }
 
 async function statusWithCookie(rawToken: string): Promise<number> {

@@ -136,6 +136,27 @@ Each client registers its HTTPS back-channel logout URI and post-logout
 redirect URI with the OP. The OP advertises `end_session_endpoint` and
 `introspection_endpoint` in its discovery metadata.
 
+### Local session lifetime
+
+A client's local hosted session has an absolute maximum lifetime of **90 days
+(7,776,000 seconds)** from its creation. Its user token and derived attachment
+token share that deadline, and persistent browser cookies carrying the session
+use the same expiry. Renewal computes the remaining lifetime from the original
+deadline and never extends it; protected access and renewal are refused at or
+after the deadline. The deadline applies to previously issued tokens as well
+and is independent of provider status checks. The local cookie does not prove
+continuity on its own: the bounded access lease and revocation rules above
+still apply.
+
+The OpenID Provider owns SSO session timing. With Remember Me it provides 30
+days idle and 90 days maximum from the SSO session's creation; without Remember
+Me the provider's ordinary session rules apply. Closing the browser or PWA and
+opening it again within that lifetime may restore access through the surviving
+local cookie or, when that cookie is lost, through one non-interactive
+`prompt=none` OIDC attempt that confirms the live SSO session and creates a new
+local session. An explicit sign-out or a `401` from an already open application
+does not start another silent loop.
+
 ### Sign out of this browser
 
 Sign-out in either client immediately ends its local session and initiates
