@@ -170,10 +170,17 @@ const restoreQueueCancelledReason = "instance restore: queued work was cancelled
 // sharedReconciliation cancels unfinished work and recomputes the usage and
 // queue findings that both preparation and the operator reconciliation need.
 func (svc *RestoreService) sharedReconciliation(ctx context.Context) ([]map[string]any, []string, int, error) {
-	failed, err := svc.repos.Exports.FailUnfinished(ctx, restoreQueueCancelledReason)
+	rows, err := svc.repos.Exports.FailUnfinishedRows(ctx, restoreQueueCancelledReason)
 	if err != nil {
 		return nil, nil, 0, fmt.Errorf("reconcile restored export queue: %w", err)
 	}
+	for _, row := range rows {
+		if err := svc.repos.Attachments.DeleteBlob(ctx, exportArtifactPath(row.GroupID, row.ID)); err != nil {
+			log.Warn().Str("event", oplog.EventHostedRestore).Str("error_type", oplog.ErrorType(err)).
+				Str("export_id", row.ID.String()).Msg("restore cleanup: failed to delete unfinished export archive")
+		}
+	}
+	failed := len(rows)
 	remaining, err := svc.repos.Exports.CountUnfinished(ctx)
 	if err != nil {
 		return nil, nil, 0, fmt.Errorf("verify restored export queue: %w", err)

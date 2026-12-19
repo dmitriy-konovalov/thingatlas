@@ -571,6 +571,36 @@ func AppKeyIDNotNil() predicate.Export {
 	return predicate.Export(sql.FieldNotNull(FieldAppKeyID))
 }
 
+// OriginEQ applies the EQ predicate on the "origin" field.
+func OriginEQ(v Origin) predicate.Export {
+	return predicate.Export(sql.FieldEQ(FieldOrigin, v))
+}
+
+// OriginNEQ applies the NEQ predicate on the "origin" field.
+func OriginNEQ(v Origin) predicate.Export {
+	return predicate.Export(sql.FieldNEQ(FieldOrigin, v))
+}
+
+// OriginIn applies the In predicate on the "origin" field.
+func OriginIn(vs ...Origin) predicate.Export {
+	return predicate.Export(sql.FieldIn(FieldOrigin, vs...))
+}
+
+// OriginNotIn applies the NotIn predicate on the "origin" field.
+func OriginNotIn(vs ...Origin) predicate.Export {
+	return predicate.Export(sql.FieldNotIn(FieldOrigin, vs...))
+}
+
+// OriginIsNil applies the IsNil predicate on the "origin" field.
+func OriginIsNil() predicate.Export {
+	return predicate.Export(sql.FieldIsNull(FieldOrigin))
+}
+
+// OriginNotNil applies the NotNil predicate on the "origin" field.
+func OriginNotNil() predicate.Export {
+	return predicate.Export(sql.FieldNotNull(FieldOrigin))
+}
+
 // HasGroup applies the HasEdge predicate on the "group" edge.
 func HasGroup() predicate.Export {
 	return predicate.Export(func(s *sql.Selector) {

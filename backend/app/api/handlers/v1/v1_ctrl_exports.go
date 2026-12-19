@@ -75,6 +75,8 @@ func (ctrl *V1Controller) HandleExportsCreate() errchain.HandlerFunc {
 				return validate.NewRequestError(err, http.StatusTooManyRequests)
 			case errors.Is(err, services.ErrExportWindowEnded):
 				return validate.NewRequestError(err, http.StatusGone)
+			case errors.Is(err, services.ErrRestoreWritesClosed):
+				return validate.NewRequestError(err, http.StatusServiceUnavailable)
 			default:
 				log.Error().Str("event", oplog.EventBackgroundExport).Str("error_type", oplog.ErrorType(err)).Msg("failed to enqueue export")
 				return validate.NewRequestError(err, http.StatusInternalServerError)

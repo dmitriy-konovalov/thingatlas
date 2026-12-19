@@ -94,13 +94,20 @@ func (g *guardedReader) Read(p []byte) (int, error) {
 	return g.reader.Read(p)
 }
 
-// streamAccessError repeats the effective transfer checks for a file or
+// streamAccessError rechecks read access for an attachment or archive
+// transfer already being delivered.
+func (ctrl *V1Controller) streamAccessError(r *http.Request, gid uuid.UUID) (time.Time, error) {
+	return ctrl.streamAccessErrorFor(r, gid, repo.AppKeyAccessRead)
+}
+
+// streamAccessErrorFor repeats the effective transfer checks for a file or
 // archive already being delivered. App-key revocation, expiry, membership or
 // account loss and collection closure all stop the transfer; session-backed
-// transfers also recheck the hosted session. The returned time is the account
-// status lease deadline, so the transfer rechecks there instead of serving
-// protected data past the lease boundary.
-func (ctrl *V1Controller) streamAccessError(r *http.Request, gid uuid.UUID) (time.Time, error) {
+// transfers also recheck the hosted session. MCP-origin work additionally
+// rechecks the acting user's personal mcp capability. The returned time is the
+// account status lease deadline, so the transfer rechecks there instead of
+// serving protected data past the lease boundary.
+func (ctrl *V1Controller) streamAccessErrorFor(r *http.Request, gid uuid.UUID, required repo.AppKeyAccess) (time.Time, error) {
 	checkCtx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), attachmentAccessCheckTimeout)
 	defer cancel()
 	check := services.NewContext(r.Context())
@@ -110,14 +117,22 @@ func (ctrl *V1Controller) streamAccessError(r *http.Request, gid uuid.UUID) (tim
 		if ctrl.svc.AppKeys == nil {
 			return time.Time{}, services.ErrAppKeyUnavailable
 		}
-		key, err := ctrl.svc.AppKeys.AuthorizeActive(checkCtx, appKey.ID, &gid, repo.AppKeyAccessRead, true)
+		key, err := ctrl.svc.AppKeys.AuthorizeActive(checkCtx, appKey.ID, &gid, required, true)
 		if err != nil {
 			return time.Time{}, err
+		}
+		if services.IsMCPChannel(check.Context) {
+			if err := ctrl.svc.AppKeys.CheckMCP(checkCtx, key.Issuer, key.Subject); err != nil {
+				return time.Time{}, err
+			}
 		}
 		if ctrl.svc.AppKeys.AccountStatus != nil {
 			return ctrl.svc.AppKeys.AccountStatus.ValidUntil(key.Issuer, key.Subject), nil
 		}
 		return time.Time{}, nil
+	}
+	if services.IsMCPChannel(check.Context) {
+		return time.Time{}, services.ErrAppKeyForbidden
 	}
 	if check.HostedSessionID != uuid.Nil && ctrl.svc.HostedSessions != nil {
 		if err := ctrl.svc.HostedSessions.Authorize(checkCtx, check.HostedSessionID); err != nil {
@@ -128,6 +143,37 @@ func (ctrl *V1Controller) streamAccessError(r *http.Request, gid uuid.UUID) (tim
 		return time.Time{}, repo.ErrCollectionUnavailable
 	}
 	return time.Time{}, nil
+}
+
+// attachmentWriteAccessError maps a failed pre-save upload recheck to the same
+// status and stable codes the request-time App-key/MCP admission uses.
+func attachmentWriteAccessError(r *http.Request, err error) error {
+	mcp := services.IsMCPChannel(r.Context())
+	switch {
+	case errors.Is(err, services.ErrAppKeyUnavailable):
+		return validate.NewRequestErrorCode(errors.New("app key authentication is unavailable"), http.StatusServiceUnavailable, "app_key_unavailable")
+	case errors.Is(err, services.ErrAppKeyInvalid), errors.Is(err, services.ErrAppKeyRevoked), errors.Is(err, services.ErrAppKeyExpired):
+		if mcp {
+			return validate.NewRequestErrorCode(errors.New("valid authorization token is required"), http.StatusUnauthorized, "invalid_app_key")
+		}
+		return validate.NewRequestError(errors.New("valid authorization token is required"), http.StatusUnauthorized)
+	case errors.Is(err, services.ErrMCPNotEnabled):
+		return validate.NewRequestErrorCode(errors.New("MCP is not enabled for this account"), http.StatusForbidden, "mcp_not_enabled")
+	case errors.Is(err, services.ErrMCPEntitlementUnavailable):
+		return validate.NewRequestErrorCode(errors.New("MCP entitlement is unavailable"), http.StatusServiceUnavailable, "mcp_entitlement_unavailable")
+	case errors.Is(err, services.ErrAppKeyForbidden):
+		return validate.NewRequestErrorCode(errors.New("app key is not allowed for this route or collection"), http.StatusForbidden, "app_key_forbidden")
+	case errors.Is(err, services.ErrAppKeyAccountDenied):
+		return validate.NewRequestErrorCode(errors.New("hosted account is not allowed"), http.StatusForbidden, "app_key_account_denied")
+	case errors.Is(err, services.ErrHostedAccountStatusUnavailable):
+		return validate.NewRequestErrorCode(errors.New("hosted account status is unavailable"), http.StatusServiceUnavailable, "app_key_account_unavailable")
+	case errors.Is(err, repo.ErrCollectionUnavailable):
+		return validate.NewRequestError(repo.ErrCollectionUnavailable, http.StatusForbidden)
+	case errors.Is(err, services.ErrRestoreWritesClosed):
+		return validate.NewRequestError(services.ErrRestoreWritesClosed, http.StatusServiceUnavailable)
+	default:
+		return validate.NewRequestError(errors.New("access is unavailable"), http.StatusServiceUnavailable)
+	}
 }
 
 func sanitizeAttachmentName(name string) string {
@@ -169,6 +215,14 @@ func (ctrl *V1Controller) HandleEntityAttachmentCreate() errchain.HandlerFunc {
 			log.Error().Str("event", oplog.EventAttachmentLifecycle).Str("error_type", oplog.ErrorType(err)).Msg("failed to parse multipart form")
 			return multipartFormError(err)
 		}
+		// The request is not necessarily served through net/http's server
+		// wrapper (tests and embedded callers can invoke the router directly),
+		// so always remove spooled form files, including on a later refusal.
+		defer func() {
+			if r.MultipartForm != nil {
+				_ = r.MultipartForm.RemoveAll()
+			}
+		}()
 
 		errs := validate.NewFieldErrors()
 
@@ -185,6 +239,9 @@ func (ctrl *V1Controller) HandleEntityAttachmentCreate() errchain.HandlerFunc {
 				log.Error().Str("event", oplog.EventAttachmentLifecycle).Str("error_type", oplog.ErrorType(err)).Msg("failed to get file from form")
 				return validate.NewRequestError(err, http.StatusInternalServerError)
 			}
+		}
+		if file != nil {
+			defer func() { _ = file.Close() }()
 		}
 
 		attachmentName := r.FormValue("name")
@@ -239,6 +296,22 @@ func (ctrl *V1Controller) HandleEntityAttachmentCreate() errchain.HandlerFunc {
 
 		ctx := services.NewContext(spanCtx)
 		span.SetAttributes(attribute.String("group.id", ctx.GID.String()))
+
+		// Recheck access after the body has been received and validated, right
+		// before any attachment row or blob is saved. An upload must not keep
+		// data when the key, membership, collection or MCP grant closed while
+		// the bytes were arriving.
+		if ctrl.config.Cloud.Enabled {
+			if ctrl.svc.Restore != nil && !ctrl.svc.Restore.WritesOpen() {
+				return validate.NewRequestError(services.ErrRestoreWritesClosed, http.StatusServiceUnavailable)
+			}
+			if _, accessErr := ctrl.streamAccessErrorFor(r, ctx.GID, repo.AppKeyAccessWrite); accessErr != nil {
+				oplog.Warn(r.Context(), oplog.EventAttachmentAccess).Str("code", "upload_refused").
+					Str("error_type", oplog.ErrorType(accessErr)).
+					Msg("attachment upload refused after access closed")
+				return attachmentWriteAccessError(r, accessErr)
+			}
+		}
 
 		item, err := ctrl.svc.Entities.AttachmentAdd(
 			ctx,

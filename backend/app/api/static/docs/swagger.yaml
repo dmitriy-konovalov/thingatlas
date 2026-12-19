@@ -633,6 +633,10 @@ definitions:
         allOf:
         - $ref: '#/definitions/export.Kind'
         description: Kind holds the value of the "kind" field.
+      origin:
+        allOf:
+        - $ref: '#/definitions/export.Origin'
+        description: Origin holds the value of the "origin" field.
       progress:
         description: Progress holds the value of the "progress" field.
         type: integer
@@ -1204,6 +1208,14 @@ definitions:
     - DefaultKind
     - KindExport
     - KindImport
+  export.Origin:
+    enum:
+    - rest
+    - mcp
+    type: string
+    x-enum-varnames:
+    - OriginRest
+    - OriginMcp
   export.Status:
     enum:
     - pending

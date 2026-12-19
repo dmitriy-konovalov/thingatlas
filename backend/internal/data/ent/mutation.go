@@ -14039,6 +14039,7 @@ type ExportMutation struct {
 	error         *string
 	session_id    *uuid.UUID
 	app_key_id    *uuid.UUID
+	origin        *export.Origin
 	clearedFields map[string]struct{}
 	group         *uuid.UUID
 	clearedgroup  bool
@@ -14639,6 +14640,55 @@ func (m *ExportMutation) ResetAppKeyID() {
 	delete(m.clearedFields, export.FieldAppKeyID)
 }
 
+// SetOrigin sets the "origin" field.
+func (m *ExportMutation) SetOrigin(e export.Origin) {
+	m.origin = &e
+}
+
+// Origin returns the value of the "origin" field in the mutation.
+func (m *ExportMutation) Origin() (r export.Origin, exists bool) {
+	v := m.origin
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldOrigin returns the old "origin" field's value of the Export entity.
+// If the Export object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ExportMutation) OldOrigin(ctx context.Context) (v *export.Origin, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldOrigin is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldOrigin requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldOrigin: %w", err)
+	}
+	return oldValue.Origin, nil
+}
+
+// ClearOrigin clears the value of the "origin" field.
+func (m *ExportMutation) ClearOrigin() {
+	m.origin = nil
+	m.clearedFields[export.FieldOrigin] = struct{}{}
+}
+
+// OriginCleared returns if the "origin" field was cleared in this mutation.
+func (m *ExportMutation) OriginCleared() bool {
+	_, ok := m.clearedFields[export.FieldOrigin]
+	return ok
+}
+
+// ResetOrigin resets all changes to the "origin" field.
+func (m *ExportMutation) ResetOrigin() {
+	m.origin = nil
+	delete(m.clearedFields, export.FieldOrigin)
+}
+
 // ClearGroup clears the "group" edge to the Group entity.
 func (m *ExportMutation) ClearGroup() {
 	m.clearedgroup = true
@@ -14700,7 +14750,7 @@ func (m *ExportMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *ExportMutation) Fields() []string {
-	fields := make([]string, 0, 11)
+	fields := make([]string, 0, 12)
 	if m.created_at != nil {
 		fields = append(fields, export.FieldCreatedAt)
 	}
@@ -14734,6 +14784,9 @@ func (m *ExportMutation) Fields() []string {
 	if m.app_key_id != nil {
 		fields = append(fields, export.FieldAppKeyID)
 	}
+	if m.origin != nil {
+		fields = append(fields, export.FieldOrigin)
+	}
 	return fields
 }
 
@@ -14764,6 +14817,8 @@ func (m *ExportMutation) Field(name string) (ent.Value, bool) {
 		return m.SessionID()
 	case export.FieldAppKeyID:
 		return m.AppKeyID()
+	case export.FieldOrigin:
+		return m.Origin()
 	}
 	return nil, false
 }
@@ -14795,6 +14850,8 @@ func (m *ExportMutation) OldField(ctx context.Context, name string) (ent.Value, 
 		return m.OldSessionID(ctx)
 	case export.FieldAppKeyID:
 		return m.OldAppKeyID(ctx)
+	case export.FieldOrigin:
+		return m.OldOrigin(ctx)
 	}
 	return nil, fmt.Errorf("unknown Export field %s", name)
 }
@@ -14881,6 +14938,13 @@ func (m *ExportMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetAppKeyID(v)
 		return nil
+	case export.FieldOrigin:
+		v, ok := value.(export.Origin)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetOrigin(v)
+		return nil
 	}
 	return fmt.Errorf("unknown Export field %s", name)
 }
@@ -14950,6 +15014,9 @@ func (m *ExportMutation) ClearedFields() []string {
 	if m.FieldCleared(export.FieldAppKeyID) {
 		fields = append(fields, export.FieldAppKeyID)
 	}
+	if m.FieldCleared(export.FieldOrigin) {
+		fields = append(fields, export.FieldOrigin)
+	}
 	return fields
 }
 
@@ -14975,6 +15042,9 @@ func (m *ExportMutation) ClearField(name string) error {
 		return nil
 	case export.FieldAppKeyID:
 		m.ClearAppKeyID()
+		return nil
+	case export.FieldOrigin:
+		m.ClearOrigin()
 		return nil
 	}
 	return fmt.Errorf("unknown Export nullable field %s", name)
@@ -15016,6 +15086,9 @@ func (m *ExportMutation) ResetField(name string) error {
 		return nil
 	case export.FieldAppKeyID:
 		m.ResetAppKeyID()
+		return nil
+	case export.FieldOrigin:
+		m.ResetOrigin()
 		return nil
 	}
 	return fmt.Errorf("unknown Export field %s", name)

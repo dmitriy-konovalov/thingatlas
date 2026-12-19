@@ -41,6 +41,8 @@ type Export struct {
 	SessionID *uuid.UUID `json:"session_id,omitempty"`
 	// AppKeyID holds the value of the "app_key_id" field.
 	AppKeyID *uuid.UUID `json:"app_key_id,omitempty"`
+	// Origin holds the value of the "origin" field.
+	Origin *export.Origin `json:"origin,omitempty"`
 	// Edges holds the relations/edges for other nodes in the graph.
 	// The values are being populated by the ExportQuery when eager-loading is set.
 	Edges        ExportEdges `json:"edges"`
@@ -76,7 +78,7 @@ func (*Export) scanValues(columns []string) ([]any, error) {
 			values[i] = &sql.NullScanner{S: new(uuid.UUID)}
 		case export.FieldProgress, export.FieldSizeBytes:
 			values[i] = new(sql.NullInt64)
-		case export.FieldKind, export.FieldStatus, export.FieldArtifactPath, export.FieldError:
+		case export.FieldKind, export.FieldStatus, export.FieldArtifactPath, export.FieldError, export.FieldOrigin:
 			values[i] = new(sql.NullString)
 		case export.FieldCreatedAt, export.FieldUpdatedAt:
 			values[i] = new(sql.NullTime)
@@ -171,6 +173,13 @@ func (_m *Export) assignValues(columns []string, values []any) error {
 				_m.AppKeyID = new(uuid.UUID)
 				*_m.AppKeyID = *value.S.(*uuid.UUID)
 			}
+		case export.FieldOrigin:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field origin", values[i])
+			} else if value.Valid {
+				_m.Origin = new(export.Origin)
+				*_m.Origin = export.Origin(value.String)
+			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
 		}
@@ -246,6 +255,11 @@ func (_m *Export) String() string {
 	builder.WriteString(", ")
 	if v := _m.AppKeyID; v != nil {
 		builder.WriteString("app_key_id=")
+		builder.WriteString(fmt.Sprintf("%v", *v))
+	}
+	builder.WriteString(", ")
+	if v := _m.Origin; v != nil {
+		builder.WriteString("origin=")
 		builder.WriteString(fmt.Sprintf("%v", *v))
 	}
 	builder.WriteByte(')')
