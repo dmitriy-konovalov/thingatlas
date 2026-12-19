@@ -1604,6 +1604,15 @@ definitions:
     type: object
   repo.EntityPatch:
     properties:
+      archived:
+        type: boolean
+        x-nullable: true
+        x-omitempty: true
+      description:
+        maxLength: 1000
+        type: string
+        x-nullable: true
+        x-omitempty: true
       entityTypeId:
         type: string
         x-nullable: true
@@ -1611,6 +1620,22 @@ definitions:
       id:
         type: string
       locationId:
+        type: string
+        x-nullable: true
+        x-omitempty: true
+      manufacturer:
+        maxLength: 255
+        type: string
+        x-nullable: true
+        x-omitempty: true
+      name:
+        maxLength: 255
+        minLength: 1
+        type: string
+        x-nullable: true
+        x-omitempty: true
+      notes:
+        maxLength: 1000
         type: string
         x-nullable: true
         x-omitempty: true

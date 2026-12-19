@@ -1037,9 +1037,21 @@ export interface EntityOut {
 }
 
 export interface EntityPatch {
+  archived?: boolean | null;
+  /** @maxLength 1000 */
+  description?: string | null;
   entityTypeId?: string | null;
   id: string;
   locationId?: string | null;
+  /** @maxLength 255 */
+  manufacturer?: string | null;
+  /**
+   * @minLength 1
+   * @maxLength 255
+   */
+  name?: string | null;
+  /** @maxLength 1000 */
+  notes?: string | null;
   parentId?: string | null;
   quantity?: number | null;
   tagIds?: string[] | null;

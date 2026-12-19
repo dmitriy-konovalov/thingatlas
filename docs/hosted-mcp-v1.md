@@ -370,6 +370,40 @@ convention:
   upload descriptor for the multipart file route; it does not carry file
   bytes in JSON.
 
+### Partial entity patch (`patch_entity`)
+
+`patch_entity` calls the existing `PATCH /api/v1/entities/{id}` handler. Its
+expanded body is an additive, backward-compatible revision of the `v1` tool
+input: the route, `write` permission, collection isolation, restore-write
+gate and `EntityOut` response are unchanged. In addition to the existing
+`quantity`, `parentId`, `locationId`, `entityTypeId` and `tagIds` arguments,
+the body accepts `name`, `description`, `notes`, `manufacturer` and
+`archived`.
+
+- Fields omitted from the JSON body keep their stored values. JSON `null`
+  behaves like omission, not like a clear instruction.
+- `name`, when supplied, must be a non-empty string of at most 255
+  characters. An empty name is refused with `validation_failed` (HTTP `422`
+  with safe field errors) and no supplied field is applied.
+- `description` (at most 1000 characters), `notes` (at most 1000 characters)
+  and `manufacturer` (at most 255 characters) are optional strings. Supplying
+  an empty string (`""`) clears that field; supplying a non-empty value
+  replaces it.
+- `archived`, when supplied, applies the given boolean; `false` stores
+  `false` and omission keeps the current value.
+- The existing arguments keep their semantics: `quantity: 0` is accepted,
+  negative and non-finite quantities are refused, a supplied `tagIds` array
+  replaces the whole tag set (`[]` clears tags) and omitted `tagIds` leaves
+  tags alone.
+- The core validates supplied fields with the card rules and applies only
+  the supplied columns in one transactional update. Other scalar fields,
+  relationships, omitted tags, custom fields and attachments are preserved;
+  a concurrent edit of another field is not overwritten by a read-modify-write
+  of the whole card.
+- `PUT /api/v1/entities/{id}` remains a full replacement with unchanged
+  behavior. The public REST API, the App-key allowlist and self-hosted
+  deployments keep their existing contracts.
+
 ### Success results
 
 For a normal JSON REST result, the MCP tool result is:
