@@ -2,6 +2,7 @@ package repo
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -40,6 +41,8 @@ const (
 	MaintenanceFilterStatusBoth      MaintenanceFilterStatus = "both"
 )
 
+var ErrInvalidMaintenanceStatus = errors.New("invalid maintenance status")
+
 type MaintenanceFilters struct {
 	Status MaintenanceFilterStatus `json:"status" schema:"status"`
 }
@@ -51,7 +54,12 @@ func (r *MaintenanceEntryRepository) GetAllMaintenance(ctx context.Context, grou
 		),
 	)
 
-	switch filters.Status {
+	status := filters.Status
+	if status == "" {
+		status = MaintenanceFilterStatusBoth
+	}
+
+	switch status {
 	case MaintenanceFilterStatusScheduled:
 		query = query.Where(maintenanceentry.Or(
 			maintenanceentry.DateIsNil(),
@@ -66,7 +74,13 @@ func (r *MaintenanceEntryRepository) GetAllMaintenance(ctx context.Context, grou
 	case MaintenanceFilterStatusBoth:
 		// No additional filters needed
 	default:
-		return nil, fmt.Errorf("unknown status %s", filters.Status)
+		return nil, fmt.Errorf("%w %q: must be one of %q, %q, or %q",
+			ErrInvalidMaintenanceStatus,
+			filters.Status,
+			MaintenanceFilterStatusScheduled,
+			MaintenanceFilterStatusCompleted,
+			MaintenanceFilterStatusBoth,
+		)
 	}
 	entries, err := query.WithEntity().Order(maintenanceentry.ByScheduledDate()).All(ctx)
 
