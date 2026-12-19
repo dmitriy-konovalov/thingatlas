@@ -344,12 +344,18 @@ func (ctrl *V1Controller) HandleEntityUpdate() errchain.HandlerFunc {
 //	@Param		payload	body		repo.EntityPatch	true	"Entity Data"
 //	@Success	200		{object}	repo.EntityOut
 //	@Failure	403		{object}	validate.ErrorResponse	"Owner usage limit reached or collection unavailable"
+//	@Failure	422		{object}	validate.ErrorResponse	"Validation Error"
 //	@Router		/v1/entities/{id} [Patch]
 //	@Security	Bearer
 func (ctrl *V1Controller) HandleEntityPatch() errchain.HandlerFunc {
 	fn := func(r *http.Request, ID uuid.UUID, body repo.EntityPatch) (repo.EntityOut, error) {
 		spanCtx, span := startEntityCtrlSpan(r.Context(), "controller.V1.HandleEntityPatch",
 			attribute.String("entity.id", ID.String()),
+			attribute.Bool("patch.name.set", body.Name != nil),
+			attribute.Bool("patch.description.set", body.Description != nil),
+			attribute.Bool("patch.notes.set", body.Notes != nil),
+			attribute.Bool("patch.manufacturer.set", body.Manufacturer != nil),
+			attribute.Bool("patch.archived.set", body.Archived != nil),
 			attribute.Bool("patch.import_ref.set", body.ImportRef != nil),
 			attribute.Bool("patch.quantity.set", body.Quantity != nil),
 			attribute.Bool("patch.parent_id.set", body.ParentID != uuid.Nil),
