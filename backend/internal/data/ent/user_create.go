@@ -12,6 +12,7 @@ import (
 	"entgo.io/ent/schema/field"
 	"github.com/google/uuid"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/apikey"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/appkey"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/authtokens"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/group"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/hostedsession"
@@ -273,6 +274,21 @@ func (_c *UserCreate) AddHostedSessions(v ...*HostedSession) *UserCreate {
 		ids[i] = v[i].ID
 	}
 	return _c.AddHostedSessionIDs(ids...)
+}
+
+// AddAppKeyIDs adds the "app_keys" edge to the AppKey entity by IDs.
+func (_c *UserCreate) AddAppKeyIDs(ids ...uuid.UUID) *UserCreate {
+	_c.mutation.AddAppKeyIDs(ids...)
+	return _c
+}
+
+// AddAppKeys adds the "app_keys" edges to the AppKey entity.
+func (_c *UserCreate) AddAppKeys(v ...*AppKey) *UserCreate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _c.AddAppKeyIDs(ids...)
 }
 
 // Mutation returns the UserMutation object of the builder.
@@ -543,6 +559,22 @@ func (_c *UserCreate) createSpec() (*User, *sqlgraph.CreateSpec) {
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
 				IDSpec: sqlgraph.NewFieldSpec(hostedsession.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges = append(_spec.Edges, edge)
+	}
+	if nodes := _c.mutation.AppKeysIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   user.AppKeysTable,
+			Columns: []string{user.AppKeysColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(appkey.FieldID, field.TypeUUID),
 			},
 		}
 		for _, k := range nodes {

@@ -11,6 +11,7 @@ import (
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/google/uuid"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/appkeycollection"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entity"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entitytemplate"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entitytype"
@@ -393,6 +394,21 @@ func (_c *GroupCreate) AddExports(v ...*Export) *GroupCreate {
 	return _c.AddExportIDs(ids...)
 }
 
+// AddAppKeyCollectionIDs adds the "app_key_collections" edge to the AppKeyCollection entity by IDs.
+func (_c *GroupCreate) AddAppKeyCollectionIDs(ids ...uuid.UUID) *GroupCreate {
+	_c.mutation.AddAppKeyCollectionIDs(ids...)
+	return _c
+}
+
+// AddAppKeyCollections adds the "app_key_collections" edges to the AppKeyCollection entity.
+func (_c *GroupCreate) AddAppKeyCollections(v ...*AppKeyCollection) *GroupCreate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _c.AddAppKeyCollectionIDs(ids...)
+}
+
 // Mutation returns the GroupMutation object of the builder.
 func (_c *GroupCreate) Mutation() *GroupMutation {
 	return _c.mutation
@@ -724,6 +740,22 @@ func (_c *GroupCreate) createSpec() (*Group, *sqlgraph.CreateSpec) {
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
 				IDSpec: sqlgraph.NewFieldSpec(export.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges = append(_spec.Edges, edge)
+	}
+	if nodes := _c.mutation.AppKeyCollectionsIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   group.AppKeyCollectionsTable,
+			Columns: []string{group.AppKeyCollectionsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(appkeycollection.FieldID, field.TypeUUID),
 			},
 		}
 		for _, k := range nodes {

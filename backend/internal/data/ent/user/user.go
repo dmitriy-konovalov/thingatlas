@@ -51,6 +51,8 @@ const (
 	EdgeNotifiers = "notifiers"
 	// EdgeHostedSessions holds the string denoting the hosted_sessions edge name in mutations.
 	EdgeHostedSessions = "hosted_sessions"
+	// EdgeAppKeys holds the string denoting the app_keys edge name in mutations.
+	EdgeAppKeys = "app_keys"
 	// EdgeUserGroups holds the string denoting the user_groups edge name in mutations.
 	EdgeUserGroups = "user_groups"
 	// Table holds the table name of the user in the database.
@@ -95,6 +97,13 @@ const (
 	HostedSessionsInverseTable = "hosted_sessions"
 	// HostedSessionsColumn is the table column denoting the hosted_sessions relation/edge.
 	HostedSessionsColumn = "user_id"
+	// AppKeysTable is the table that holds the app_keys relation/edge.
+	AppKeysTable = "app_keys"
+	// AppKeysInverseTable is the table name for the AppKey entity.
+	// It exists in this package in order to avoid circular dependency with the "appkey" package.
+	AppKeysInverseTable = "app_keys"
+	// AppKeysColumn is the table column denoting the app_keys relation/edge.
+	AppKeysColumn = "user_id"
 	// UserGroupsTable is the table that holds the user_groups relation/edge.
 	UserGroupsTable = "user_groups"
 	// UserGroupsInverseTable is the table name for the UserGroup entity.
@@ -305,6 +314,20 @@ func ByHostedSessions(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption {
 	}
 }
 
+// ByAppKeysCount orders the results by app_keys count.
+func ByAppKeysCount(opts ...sql.OrderTermOption) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborsCount(s, newAppKeysStep(), opts...)
+	}
+}
+
+// ByAppKeys orders the results by app_keys terms.
+func ByAppKeys(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborTerms(s, newAppKeysStep(), append([]sql.OrderTerm{term}, terms...)...)
+	}
+}
+
 // ByUserGroupsCount orders the results by user_groups count.
 func ByUserGroupsCount(opts ...sql.OrderTermOption) OrderOption {
 	return func(s *sql.Selector) {
@@ -358,6 +381,13 @@ func newHostedSessionsStep() *sqlgraph.Step {
 		sqlgraph.From(Table, FieldID),
 		sqlgraph.To(HostedSessionsInverseTable, FieldID),
 		sqlgraph.Edge(sqlgraph.O2M, false, HostedSessionsTable, HostedSessionsColumn),
+	)
+}
+func newAppKeysStep() *sqlgraph.Step {
+	return sqlgraph.NewStep(
+		sqlgraph.From(Table, FieldID),
+		sqlgraph.To(AppKeysInverseTable, FieldID),
+		sqlgraph.Edge(sqlgraph.O2M, false, AppKeysTable, AppKeysColumn),
 	)
 }
 func newUserGroupsStep() *sqlgraph.Step {

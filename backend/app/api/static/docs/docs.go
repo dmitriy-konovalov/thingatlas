@@ -3661,6 +3661,117 @@ const docTemplate = `{
                 }
             }
         },
+        "/v1/users/self/app-keys": {
+            "get": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "User"
+                ],
+                "summary": "List Hosted App Keys",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/repo.AppKeyOut"
+                            }
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "User"
+                ],
+                "summary": "Create Hosted App Key",
+                "parameters": [
+                    {
+                        "description": "App key name, optional expiration and fixed collection permissions",
+                        "name": "payload",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/v1.AppKeyCreatePayload"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/repo.AppKeyCreatedOut"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/validate.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Hosted account or a selected collection is not available",
+                        "schema": {
+                            "$ref": "#/definitions/validate.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Account status or key hashing is unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/validate.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/users/self/app-keys/{id}": {
+            "delete": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "tags": [
+                    "User"
+                ],
+                "summary": "Revoke Hosted App Key",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "App Key ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/validate.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/v1/users/self/commercial-usage": {
             "get": {
                 "security": [
@@ -3780,9 +3891,75 @@ const docTemplate = `{
                     }
                 }
             }
+        },
+        "/v1/users/self/subscription": {
+            "get": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "description": "Returns the owner's current plan, effective state and current period end from the commercial source. Available in hosted mode; the period end is not a rights-snapshot expiry.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "User"
+                ],
+                "summary": "Get Current Subscription",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/v1.Wrapped"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "item": {
+                                            "$ref": "#/definitions/services.SubscriptionOut"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/validate.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "The owner has no assigned plan",
+                        "schema": {
+                            "$ref": "#/definitions/validate.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "The commercial source is unavailable or not configured",
+                        "schema": {
+                            "$ref": "#/definitions/validate.ErrorResponse"
+                        }
+                    }
+                }
+            }
         }
     },
     "definitions": {
+        "appkeycollection.Access": {
+            "type": "string",
+            "enum": [
+                "read",
+                "write"
+            ],
+            "x-enum-varnames": [
+                "AccessRead",
+                "AccessWrite"
+            ]
+        },
         "attachment.Type": {
             "type": "string",
             "enum": [
@@ -3883,6 +4060,145 @@ const docTemplate = `{
         "ent.APIKeyEdges": {
             "type": "object",
             "properties": {
+                "user": {
+                    "description": "User holds the value of the user edge.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.User"
+                        }
+                    ]
+                }
+            }
+        },
+        "ent.AppKey": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "description": "CreatedAt holds the value of the \"created_at\" field.",
+                    "type": "string"
+                },
+                "edges": {
+                    "description": "Edges holds the relations/edges for other nodes in the graph.\nThe values are being populated by the AppKeyQuery when eager-loading is set.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.AppKeyEdges"
+                        }
+                    ]
+                },
+                "expires_at": {
+                    "description": "ExpiresAt holds the value of the \"expires_at\" field.",
+                    "type": "string"
+                },
+                "id": {
+                    "description": "ID of the ent.",
+                    "type": "string"
+                },
+                "issuer": {
+                    "description": "Issuer holds the value of the \"issuer\" field.",
+                    "type": "string"
+                },
+                "last_used_at": {
+                    "description": "LastUsedAt holds the value of the \"last_used_at\" field.",
+                    "type": "string"
+                },
+                "name": {
+                    "description": "Name holds the value of the \"name\" field.",
+                    "type": "string"
+                },
+                "revoked_at": {
+                    "description": "RevokedAt holds the value of the \"revoked_at\" field.",
+                    "type": "string"
+                },
+                "revoked_reason": {
+                    "description": "RevokedReason holds the value of the \"revoked_reason\" field.",
+                    "type": "string"
+                },
+                "subject": {
+                    "description": "Subject holds the value of the \"subject\" field.",
+                    "type": "string"
+                },
+                "updated_at": {
+                    "description": "UpdatedAt holds the value of the \"updated_at\" field.",
+                    "type": "string"
+                },
+                "user_id": {
+                    "description": "UserID holds the value of the \"user_id\" field.",
+                    "type": "string"
+                }
+            }
+        },
+        "ent.AppKeyCollection": {
+            "type": "object",
+            "properties": {
+                "access": {
+                    "description": "Access holds the value of the \"access\" field.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/appkeycollection.Access"
+                        }
+                    ]
+                },
+                "app_key_id": {
+                    "description": "AppKeyID holds the value of the \"app_key_id\" field.",
+                    "type": "string"
+                },
+                "created_at": {
+                    "description": "CreatedAt holds the value of the \"created_at\" field.",
+                    "type": "string"
+                },
+                "edges": {
+                    "description": "Edges holds the relations/edges for other nodes in the graph.\nThe values are being populated by the AppKeyCollectionQuery when eager-loading is set.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.AppKeyCollectionEdges"
+                        }
+                    ]
+                },
+                "group_id": {
+                    "description": "GroupID holds the value of the \"group_id\" field.",
+                    "type": "string"
+                },
+                "id": {
+                    "description": "ID of the ent.",
+                    "type": "string"
+                },
+                "updated_at": {
+                    "description": "UpdatedAt holds the value of the \"updated_at\" field.",
+                    "type": "string"
+                }
+            }
+        },
+        "ent.AppKeyCollectionEdges": {
+            "type": "object",
+            "properties": {
+                "app_key": {
+                    "description": "AppKey holds the value of the app_key edge.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.AppKey"
+                        }
+                    ]
+                },
+                "group": {
+                    "description": "Group holds the value of the group edge.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.Group"
+                        }
+                    ]
+                }
+            }
+        },
+        "ent.AppKeyEdges": {
+            "type": "object",
+            "properties": {
+                "collections": {
+                    "description": "Collections holds the value of the collections edge.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ent.AppKeyCollection"
+                    }
+                },
                 "user": {
                     "description": "User holds the value of the user edge.",
                     "allOf": [
@@ -4512,6 +4828,10 @@ const docTemplate = `{
         "ent.Export": {
             "type": "object",
             "properties": {
+                "app_key_id": {
+                    "description": "AppKeyID holds the value of the \"app_key_id\" field.",
+                    "type": "string"
+                },
                 "artifact_path": {
                     "description": "ArtifactPath holds the value of the \"artifact_path\" field.",
                     "type": "string"
@@ -4623,6 +4943,13 @@ const docTemplate = `{
         "ent.GroupEdges": {
             "type": "object",
             "properties": {
+                "app_key_collections": {
+                    "description": "AppKeyCollections holds the value of the app_key_collections edge.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ent.AppKeyCollection"
+                    }
+                },
                 "entities": {
                     "description": "Entities holds the value of the entities edge.",
                     "type": "array",
@@ -5238,6 +5565,13 @@ const docTemplate = `{
                         "$ref": "#/definitions/ent.APIKey"
                     }
                 },
+                "app_keys": {
+                    "description": "AppKeys holds the value of the app_keys edge.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ent.AppKey"
+                    }
+                },
                 "auth_tokens": {
                     "description": "AuthTokens holds the value of the auth_tokens edge.",
                     "type": "array",
@@ -5425,6 +5759,101 @@ const docTemplate = `{
         "repo.APIKeyOut": {
             "type": "object",
             "properties": {
+                "createdAt": {
+                    "type": "string"
+                },
+                "expiresAt": {
+                    "type": "string",
+                    "x-nullable": true
+                },
+                "id": {
+                    "type": "string"
+                },
+                "lastUsedAt": {
+                    "type": "string",
+                    "x-nullable": true
+                },
+                "name": {
+                    "type": "string"
+                },
+                "userId": {
+                    "type": "string"
+                }
+            }
+        },
+        "repo.AppKeyAccess": {
+            "type": "string",
+            "enum": [
+                "read",
+                "write"
+            ],
+            "x-enum-varnames": [
+                "AppKeyAccessRead",
+                "AppKeyAccessWrite"
+            ]
+        },
+        "repo.AppKeyCollectionOut": {
+            "type": "object",
+            "properties": {
+                "access": {
+                    "enum": [
+                        "read",
+                        "write"
+                    ],
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/repo.AppKeyAccess"
+                        }
+                    ]
+                },
+                "collectionId": {
+                    "type": "string"
+                }
+            }
+        },
+        "repo.AppKeyCreatedOut": {
+            "type": "object",
+            "properties": {
+                "collections": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/repo.AppKeyCollectionOut"
+                    }
+                },
+                "createdAt": {
+                    "type": "string"
+                },
+                "expiresAt": {
+                    "type": "string",
+                    "x-nullable": true
+                },
+                "id": {
+                    "type": "string"
+                },
+                "lastUsedAt": {
+                    "type": "string",
+                    "x-nullable": true
+                },
+                "name": {
+                    "type": "string"
+                },
+                "token": {
+                    "type": "string"
+                },
+                "userId": {
+                    "type": "string"
+                }
+            }
+        },
+        "repo.AppKeyOut": {
+            "type": "object",
+            "properties": {
+                "collections": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/repo.AppKeyCollectionOut"
+                    }
+                },
                 "createdAt": {
                     "type": "string"
                 },
@@ -6423,6 +6852,9 @@ const docTemplate = `{
         "repo.ExportOut": {
             "type": "object",
             "properties": {
+                "appKeyId": {
+                    "type": "string"
+                },
                 "artifactPath": {
                     "type": "string"
                 },
@@ -7166,6 +7598,72 @@ const docTemplate = `{
                 }
             }
         },
+        "services.SubscriptionLimits": {
+            "type": "object",
+            "properties": {
+                "attachmentBytes": {
+                    "type": "integer"
+                },
+                "collectionSlots": {
+                    "type": "integer"
+                },
+                "guests": {
+                    "type": "integer",
+                    "x-nullable": true
+                },
+                "items": {
+                    "type": "integer"
+                }
+            }
+        },
+        "services.SubscriptionOut": {
+            "type": "object",
+            "properties": {
+                "currentPeriodEndsAt": {
+                    "type": "string"
+                },
+                "plan": {
+                    "$ref": "#/definitions/services.SubscriptionPlan"
+                },
+                "state": {
+                    "type": "string",
+                    "enum": [
+                        "active",
+                        "paused",
+                        "cancelled"
+                    ]
+                }
+            }
+        },
+        "services.SubscriptionPlan": {
+            "type": "object",
+            "properties": {
+                "description": {
+                    "type": "string"
+                },
+                "limits": {
+                    "$ref": "#/definitions/services.SubscriptionLimits"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "planId": {
+                    "type": "string"
+                },
+                "planVersionId": {
+                    "type": "string"
+                },
+                "priceKopecks": {
+                    "type": "integer"
+                },
+                "revision": {
+                    "type": "integer"
+                },
+                "trial": {
+                    "type": "boolean"
+                }
+            }
+        },
         "services.UserRegistration": {
             "type": "object",
             "properties": {
@@ -7283,6 +7781,47 @@ const docTemplate = `{
             "properties": {
                 "completed": {
                     "type": "integer"
+                }
+            }
+        },
+        "v1.AppKeyCollectionPayload": {
+            "type": "object",
+            "properties": {
+                "access": {
+                    "type": "string",
+                    "enum": [
+                        "read",
+                        "write"
+                    ]
+                },
+                "collectionId": {
+                    "type": "string"
+                }
+            }
+        },
+        "v1.AppKeyCreatePayload": {
+            "type": "object",
+            "required": [
+                "name"
+            ],
+            "properties": {
+                "collections": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/v1.AppKeyCollectionPayload"
+                    }
+                },
+                "expiresAt": {
+                    "type": "string",
+                    "x-nullable": true
+                },
+                "name": {
+                    "type": "string",
+                    "maxLength": 255,
+                    "minLength": 1
+                },
+                "noExpiration": {
+                    "type": "boolean"
                 }
             }
         },

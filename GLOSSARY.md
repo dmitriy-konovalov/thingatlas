@@ -41,6 +41,9 @@ The stable identity of a person across the hosted cabinet and ThingAtlas, distin
 **Local profile**:
 ThingAtlas's record of a user on one instance. Its UUID identifies that record, while the hosted identity is shared across services.
 
+**Current subscription**:
+The owner's current plan, effective state (`active`, `paused` or `cancelled`) and current paid period end, read from the commercial service for a hosted App key. Its period end is not the commercial rights snapshot expiry.
+
 **Addressed invitation**:
 A one-time offer to join a specific collection in a specific role, addressed to a hosted identity or to the current verified email of the recipient.
 
@@ -64,6 +67,12 @@ The period during which a hosted session may grant access after an authoritative
 
 **Consent lease**:
 The period during which one cabinet answer about repeat personal-data consent may stand before the hosted core asks again. It never exceeds 300 seconds, a failed check is never cached, and an explicit grant resumes work within it.
+
+**Hosted account status lease**:
+The period during which one positive cabinet answer about a hosted App key owner's admission may be shared between keys of the same hosted identity. It is measured from the start of the check, never exceeds 60 seconds, and is never extended by an error or a late answer.
+
+**App key**:
+A hosted SaaS API credential bound to one exact hosted identity and local profile, with an immutable collection permission set (`read` or `write`) and an optional expiration. Its raw secret is shown once and accepted only as an `Authorization: Bearer` header over HTTPS.
 
 **Back-channel logout**:
 A signed logout notification from the OpenID Provider, scoped to one `sid` or to a subject. It ends only the matching local sessions and is idempotent by `jti`.

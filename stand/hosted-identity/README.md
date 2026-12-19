@@ -92,6 +92,12 @@ volumes before changing generated credentials.
    cancels the closure and gets ordinary access back, then closes it again and
    confirms early deletion. The browser checks the controls and the API checks
    the closure state and the immediate export ban.
+7. **Hosted App keys with real Keycloak admission.** The owner creates a
+   read-only App key for one collection, uses it for the projected profile,
+   current subscription and inventory read, proves cross-collection and
+   management refusal, signs out the browser without ending the key, blocks
+   and unblocks the Keycloak account (the key closes until a fresh positive
+   check), and finally revokes the key from an interactive session.
 
 The stand uses `THINGATLAS_SESSION_LEASE=45s` so CI does not wait five minutes.
 The scenario asserts the observed interval is below 300 seconds, and the Go
@@ -117,4 +123,9 @@ directly to the core's service route.
 The core runs the standard hosted session and ordinary-access protection
 routes. The stand supplies test-only `cloud.instance_id`,
 `cloud.commercial_token` and `cloud.usage_token` values so the core can start,
-accept the commercial scenarios' deliveries and serve usage reads. The imported identities are test-only.
+accept the commercial scenarios' deliveries and serve usage reads. The test
+client also implements the stand-in read-only account-status endpoint (backed
+by the real Keycloak Admin API through a dedicated service account limited to
+`view-users` and `query-users`) and a current-subscription projection, with
+dedicated test-only credentials, so the App-key scenario exercises the real
+provider block and unblock path. The imported identities are test-only.

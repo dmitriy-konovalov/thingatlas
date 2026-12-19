@@ -76,11 +76,13 @@ type GroupEdges struct {
 	EntityTemplates []*EntityTemplate `json:"entity_templates,omitempty"`
 	// Exports holds the value of the exports edge.
 	Exports []*Export `json:"exports,omitempty"`
+	// AppKeyCollections holds the value of the app_key_collections edge.
+	AppKeyCollections []*AppKeyCollection `json:"app_key_collections,omitempty"`
 	// UserGroups holds the value of the user_groups edge.
 	UserGroups []*UserGroup `json:"user_groups,omitempty"`
 	// loadedTypes holds the information for reporting if a
 	// type was loaded (or requested) in eager-loading or not.
-	loadedTypes [9]bool
+	loadedTypes [10]bool
 }
 
 // UsersOrErr returns the Users value or an error if the edge
@@ -155,10 +157,19 @@ func (e GroupEdges) ExportsOrErr() ([]*Export, error) {
 	return nil, &NotLoadedError{edge: "exports"}
 }
 
+// AppKeyCollectionsOrErr returns the AppKeyCollections value or an error if the edge
+// was not loaded in eager-loading.
+func (e GroupEdges) AppKeyCollectionsOrErr() ([]*AppKeyCollection, error) {
+	if e.loadedTypes[8] {
+		return e.AppKeyCollections, nil
+	}
+	return nil, &NotLoadedError{edge: "app_key_collections"}
+}
+
 // UserGroupsOrErr returns the UserGroups value or an error if the edge
 // was not loaded in eager-loading.
 func (e GroupEdges) UserGroupsOrErr() ([]*UserGroup, error) {
-	if e.loadedTypes[8] {
+	if e.loadedTypes[9] {
 		return e.UserGroups, nil
 	}
 	return nil, &NotLoadedError{edge: "user_groups"}
@@ -363,6 +374,11 @@ func (_m *Group) QueryEntityTemplates() *EntityTemplateQuery {
 // QueryExports queries the "exports" edge of the Group entity.
 func (_m *Group) QueryExports() *ExportQuery {
 	return NewGroupClient(_m.config).QueryExports(_m)
+}
+
+// QueryAppKeyCollections queries the "app_key_collections" edge of the Group entity.
+func (_m *Group) QueryAppKeyCollections() *AppKeyCollectionQuery {
+	return NewGroupClient(_m.config).QueryAppKeyCollections(_m)
 }
 
 // QueryUserGroups queries the "user_groups" edge of the Group entity.

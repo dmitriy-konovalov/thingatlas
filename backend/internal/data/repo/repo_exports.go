@@ -39,6 +39,7 @@ type ExportOut struct {
 	SizeBytes    int64      `json:"sizeBytes"`
 	Error        string     `json:"error,omitempty"`
 	SessionID    *uuid.UUID `json:"sessionId,omitempty"`
+	AppKeyID     *uuid.UUID `json:"appKeyId,omitempty"`
 }
 
 func mapExport(e *ent.Export) ExportOut {
@@ -54,20 +55,31 @@ func mapExport(e *ent.Export) ExportOut {
 		SizeBytes:    e.SizeBytes,
 		Error:        e.Error,
 		SessionID:    e.SessionID,
+		AppKeyID:     e.AppKeyID,
 	}
 }
 
 func (r *ExportRepository) Create(ctx context.Context, gid uuid.UUID) (ExportOut, error) {
-	return r.CreateForSession(ctx, gid, nil)
+	return r.CreateForOrigin(ctx, gid, nil, nil)
 }
 
 // CreateForSession records the hosted application session that requested the
 // export. The worker refuses to commit a protected result when that session is
 // no longer authorized.
 func (r *ExportRepository) CreateForSession(ctx context.Context, gid uuid.UUID, sessionID *uuid.UUID) (ExportOut, error) {
+	return r.CreateForOrigin(ctx, gid, sessionID, nil)
+}
+
+// CreateForOrigin records the hosted session or App key that requested the
+// export. The worker rechecks that origin and the collection before publishing
+// the archive.
+func (r *ExportRepository) CreateForOrigin(ctx context.Context, gid uuid.UUID, sessionID, appKeyID *uuid.UUID) (ExportOut, error) {
 	create := r.db.Export.Create().SetGroupID(gid)
 	if sessionID != nil && *sessionID != uuid.Nil {
 		create.SetSessionID(*sessionID)
+	}
+	if appKeyID != nil && *appKeyID != uuid.Nil {
+		create.SetAppKeyID(*appKeyID)
 	}
 	e, err := create.Save(ctx)
 	if err != nil {

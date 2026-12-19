@@ -16,6 +16,10 @@ type Tx struct {
 	APIKey *APIKeyClient
 	// AccountDeletion is the client for interacting with the AccountDeletion builders.
 	AccountDeletion *AccountDeletionClient
+	// AppKey is the client for interacting with the AppKey builders.
+	AppKey *AppKeyClient
+	// AppKeyCollection is the client for interacting with the AppKeyCollection builders.
+	AppKeyCollection *AppKeyCollectionClient
 	// Attachment is the client for interacting with the Attachment builders.
 	Attachment *AttachmentClient
 	// AuthRoles is the client for interacting with the AuthRoles builders.
@@ -197,6 +201,8 @@ func (tx *Tx) Client() *Client {
 func (tx *Tx) init() {
 	tx.APIKey = NewAPIKeyClient(tx.config)
 	tx.AccountDeletion = NewAccountDeletionClient(tx.config)
+	tx.AppKey = NewAppKeyClient(tx.config)
+	tx.AppKeyCollection = NewAppKeyCollectionClient(tx.config)
 	tx.Attachment = NewAttachmentClient(tx.config)
 	tx.AuthRoles = NewAuthRolesClient(tx.config)
 	tx.AuthTokens = NewAuthTokensClient(tx.config)

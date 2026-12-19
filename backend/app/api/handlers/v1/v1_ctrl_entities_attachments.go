@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/hay-kot/httpkit/errchain"
 	"github.com/hay-kot/httpkit/server"
 	"github.com/rs/zerolog/log"
@@ -46,17 +47,20 @@ const attachmentAccessCheckTimeout = 2 * time.Second
 // denied read ends the response instead of delivering the remaining bytes.
 type guardedReadSeeker struct {
 	file     io.ReadSeeker
-	check    func() error
+	check    func() (time.Time, error)
 	interval time.Duration
 	last     time.Time
+	next     time.Time
 }
 
 func (g *guardedReadSeeker) Read(p []byte) (int, error) {
 	now := time.Now()
-	if g.last.IsZero() || now.Sub(g.last) >= g.interval {
-		if err := g.check(); err != nil {
+	if g.last.IsZero() || now.Sub(g.last) >= g.interval || (!g.next.IsZero() && !now.Before(g.next)) {
+		next, err := g.check()
+		if err != nil {
 			return 0, err
 		}
+		g.next = next
 		g.last = now
 	}
 	return g.file.Read(p)
@@ -64,6 +68,66 @@ func (g *guardedReadSeeker) Read(p []byte) (int, error) {
 
 func (g *guardedReadSeeker) Seek(offset int64, whence int) (int64, error) {
 	return g.file.Seek(offset, whence)
+}
+
+// guardedReader rechecks access between reads of a streamed archive so a
+// revoked App key, ended session or closed collection stops delivery even
+// after the response has started.
+type guardedReader struct {
+	reader   io.Reader
+	check    func() (time.Time, error)
+	interval time.Duration
+	last     time.Time
+	next     time.Time
+}
+
+func (g *guardedReader) Read(p []byte) (int, error) {
+	now := time.Now()
+	if g.last.IsZero() || now.Sub(g.last) >= g.interval || (!g.next.IsZero() && !now.Before(g.next)) {
+		next, err := g.check()
+		if err != nil {
+			return 0, err
+		}
+		g.next = next
+		g.last = now
+	}
+	return g.reader.Read(p)
+}
+
+// streamAccessError repeats the effective transfer checks for a file or
+// archive already being delivered. App-key revocation, expiry, membership or
+// account loss and collection closure all stop the transfer; session-backed
+// transfers also recheck the hosted session. The returned time is the account
+// status lease deadline, so the transfer rechecks there instead of serving
+// protected data past the lease boundary.
+func (ctrl *V1Controller) streamAccessError(r *http.Request, gid uuid.UUID) (time.Time, error) {
+	checkCtx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), attachmentAccessCheckTimeout)
+	defer cancel()
+	check := services.NewContext(r.Context())
+	check.Context = checkCtx
+	check.GID = gid
+	if appKey := services.UseAppKeyCtx(check.Context); appKey != nil {
+		if ctrl.svc.AppKeys == nil {
+			return time.Time{}, services.ErrAppKeyUnavailable
+		}
+		key, err := ctrl.svc.AppKeys.AuthorizeActive(checkCtx, appKey.ID, &gid, repo.AppKeyAccessRead, true)
+		if err != nil {
+			return time.Time{}, err
+		}
+		if ctrl.svc.AppKeys.AccountStatus != nil {
+			return ctrl.svc.AppKeys.AccountStatus.ValidUntil(key.Issuer, key.Subject), nil
+		}
+		return time.Time{}, nil
+	}
+	if check.HostedSessionID != uuid.Nil && ctrl.svc.HostedSessions != nil {
+		if err := ctrl.svc.HostedSessions.Authorize(checkCtx, check.HostedSessionID); err != nil {
+			return time.Time{}, err
+		}
+	}
+	if ctrl.config.Cloud.Enabled && !ctrl.svc.Group.CanReceiveHostedCollectionEvents(check) {
+		return time.Time{}, repo.ErrCollectionUnavailable
+	}
+	return time.Time{}, nil
 }
 
 func sanitizeAttachmentName(name string) string {
@@ -370,17 +434,15 @@ func (ctrl *V1Controller) handleEntityAttachmentsHandler(w http.ResponseWriter, 
 			content = &guardedReadSeeker{
 				file:     file,
 				interval: AttachmentAccessCheckInterval,
-				check: func() error {
-					checkCtx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), attachmentAccessCheckTimeout)
-					defer cancel()
-					check := ctx
-					check.Context = checkCtx
-					if !ctrl.svc.Group.CanReceiveHostedCollectionEvents(check) {
+				check: func() (time.Time, error) {
+					next, err := ctrl.streamAccessError(r, ctx.GID)
+					if err != nil {
 						oplog.Warn(r.Context(), oplog.EventAttachmentAccess).Str("code", "transfer_stopped").
-							Msg("attachment transfer stopped after ordinary access closed")
-						return repo.ErrCollectionUnavailable
+							Str("error_type", oplog.ErrorType(err)).
+							Msg("attachment transfer stopped after access closed")
+						return time.Time{}, err
 					}
-					return nil
+					return next, nil
 				},
 			}
 		}

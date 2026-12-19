@@ -36,6 +36,8 @@ const (
 	FieldError = "error"
 	// FieldSessionID holds the string denoting the session_id field in the database.
 	FieldSessionID = "session_id"
+	// FieldAppKeyID holds the string denoting the app_key_id field in the database.
+	FieldAppKeyID = "app_key_id"
 	// EdgeGroup holds the string denoting the group edge name in mutations.
 	EdgeGroup = "group"
 	// Table holds the table name of the export in the database.
@@ -62,6 +64,7 @@ var Columns = []string{
 	FieldSizeBytes,
 	FieldError,
 	FieldSessionID,
+	FieldAppKeyID,
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).
@@ -201,6 +204,11 @@ func ByError(opts ...sql.OrderTermOption) OrderOption {
 // BySessionID orders the results by the session_id field.
 func BySessionID(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldSessionID, opts...).ToFunc()
+}
+
+// ByAppKeyID orders the results by the app_key_id field.
+func ByAppKeyID(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldAppKeyID, opts...).ToFunc()
 }
 
 // ByGroupField orders the results by group field.

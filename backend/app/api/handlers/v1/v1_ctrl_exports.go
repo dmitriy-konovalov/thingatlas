@@ -174,7 +174,24 @@ func (ctrl *V1Controller) HandleExportDownload() errchain.HandlerFunc {
 			fmt.Sprintf(`attachment; filename="homebox-export-%s.zip"`, out.ID.String()))
 		w.Header().Set("Content-Length", fmt.Sprintf("%d", out.SizeBytes))
 		w.WriteHeader(http.StatusOK)
-		_, err = io.Copy(w, reader)
+		var content io.Reader = reader
+		if ctrl.config.Cloud.Enabled {
+			content = &guardedReader{
+				reader:   reader,
+				interval: AttachmentAccessCheckInterval,
+				check: func() (time.Time, error) {
+					next, err := ctrl.streamAccessError(r, ctx.GID)
+					if err != nil {
+						oplog.Warn(r.Context(), oplog.EventBackgroundExport).Str("code", "download_stopped").
+							Str("error_type", oplog.ErrorType(err)).Stringer("export_id", out.ID).
+							Msg("export download stopped after access closed")
+						return time.Time{}, err
+					}
+					return next, nil
+				},
+			}
+		}
+		_, err = io.Copy(w, content)
 		return err
 	}
 }

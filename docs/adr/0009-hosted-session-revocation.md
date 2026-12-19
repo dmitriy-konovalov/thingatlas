@@ -58,6 +58,11 @@ publishing a protected result.
 - Self-hosted installations keep their local sessions, optional OIDC and
   server-issued tokens unchanged: a null session reference skips every hosted
   check.
+- Hosted App keys are separate credentials, not derived tokens and not bound to
+  a `sid`. Browser sign-out, logout-all and global session revocation do not
+  revoke them; their admission uses the bounded account-status lease in
+  [ADR 0020](0020-hosted-app-keys.md), and an account block or deletion closes
+  their working access.
 - The provider must advertise `end_session_endpoint` and
   `introspection_endpoint`; a hosted deployment without them cannot satisfy the
   contract and logs a startup warning.

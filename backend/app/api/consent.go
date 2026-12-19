@@ -3,7 +3,9 @@ package main
 import (
 	"errors"
 	"net/http"
+	"strings"
 
+	"github.com/google/uuid"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/oplog"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/validate"
@@ -29,9 +31,18 @@ func personalDataConsentExempt(r *http.Request) bool {
 		return true
 	case r.Method == http.MethodGet && r.URL.Path == "/api/v1/users/refresh":
 		return true
-	default:
-		return false
 	}
+	// A hosted user must always be able to revoke a known App key by ID even
+	// while repeat personal-data consent is required. Issuance and working
+	// App-key routes keep the ordinary consent checks.
+	if r.Method == http.MethodDelete {
+		if rawID, ok := strings.CutPrefix(r.URL.Path, "/api/v1/users/self/app-keys/"); ok &&
+			rawID != "" && !strings.Contains(rawID, "/") {
+			id, err := uuid.Parse(rawID)
+			return err == nil && id != uuid.Nil
+		}
+	}
+	return false
 }
 
 // personalDataConsentGate checks the cabinet for a hosted identity. It returns

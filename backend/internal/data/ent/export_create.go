@@ -154,6 +154,20 @@ func (_c *ExportCreate) SetNillableSessionID(v *uuid.UUID) *ExportCreate {
 	return _c
 }
 
+// SetAppKeyID sets the "app_key_id" field.
+func (_c *ExportCreate) SetAppKeyID(v uuid.UUID) *ExportCreate {
+	_c.mutation.SetAppKeyID(v)
+	return _c
+}
+
+// SetNillableAppKeyID sets the "app_key_id" field if the given value is not nil.
+func (_c *ExportCreate) SetNillableAppKeyID(v *uuid.UUID) *ExportCreate {
+	if v != nil {
+		_c.SetAppKeyID(*v)
+	}
+	return _c
+}
+
 // SetID sets the "id" field.
 func (_c *ExportCreate) SetID(v uuid.UUID) *ExportCreate {
 	_c.mutation.SetID(v)
@@ -349,6 +363,10 @@ func (_c *ExportCreate) createSpec() (*Export, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.SessionID(); ok {
 		_spec.SetField(export.FieldSessionID, field.TypeUUID, value)
 		_node.SessionID = &value
+	}
+	if value, ok := _c.mutation.AppKeyID(); ok {
+		_spec.SetField(export.FieldAppKeyID, field.TypeUUID, value)
+		_node.AppKeyID = &value
 	}
 	if nodes := _c.mutation.GroupIDs(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{

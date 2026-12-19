@@ -13,6 +13,7 @@ export enum DialogID {
   AttachmentEdit = "attachment-edit",
   ChangePassword = "changePassword",
   CreateApiKey = "create-api-key",
+  CreateAppKey = "create-app-key",
   CreateApiKeyResult = "create-api-key-result",
   CreateEntity = "create-entity",
   CreateTag = "create-tag",

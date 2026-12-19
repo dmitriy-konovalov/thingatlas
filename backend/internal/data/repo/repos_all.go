@@ -25,6 +25,7 @@ type AllRepos struct {
 	Notifiers           *NotifierRepository
 	Exports             *ExportRepository
 	HostedSessions      *HostedSessionRepository
+	AppKeys             *AppKeyRepository
 	Restore             *RestoreRepository
 }
 
@@ -56,6 +57,7 @@ func New(db *ent.Client, bus *eventbus.EventBus, storage config.Storage, pubSubC
 		Notifiers:           NewNotifierRepository(db),
 		Exports:             &ExportRepository{db},
 		HostedSessions:      &HostedSessionRepository{db: db},
+		AppKeys:             NewAppKeyRepository(db),
 		Restore:             &RestoreRepository{db: db},
 	}
 }
