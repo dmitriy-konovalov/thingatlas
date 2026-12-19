@@ -1,0 +1,1602 @@
+{
+  "contract": "hosted-mcp-v1",
+  "version": 1,
+  "protocolVersion": "2026-07-28",
+  "sourceRevision": "b3b4507362f35e5a64cffab117826ca0e1c226ca",
+  "sourceFiles": {
+    "backend/app/api/middleware_app_keys.go": "sha256:3a0bbfa082dc86787215997d2e5f608e24777c564afac6bafd51d2b23f4f5d03",
+    "backend/app/api/middleware_app_keys_test.go": "sha256:b1731f43447bc6cbfc885d62f2645289c9ddba16a2d297dbdaacf4da44291150",
+    "backend/app/api/routes.go": "sha256:538284ed24e422550a1fe3e8542672f2134bd009156ecd1ffe9385ac233365c1"
+  },
+  "routeCount": 58,
+  "tools": [
+    "list_collections",
+    "get_profile",
+    "get_commercial_usage",
+    "get_subscription",
+    "get_collection",
+    "list_entities",
+    "list_tags",
+    "list_entity_types",
+    "list_templates",
+    "list_maintenance",
+    "get_qrcode",
+    "get_collection_statistics",
+    "export_entities_csv",
+    "list_entity_fields",
+    "get_entity_tree",
+    "get_bill_of_materials",
+    "list_exports",
+    "get_purchase_price_statistics",
+    "get_location_statistics",
+    "get_tag_statistics",
+    "list_entity_field_values",
+    "get_entity",
+    "get_tag",
+    "get_template",
+    "get_entity_by_asset_id",
+    "get_entity_path",
+    "list_entity_maintenance",
+    "get_export",
+    "get_entity_label",
+    "get_location_label",
+    "get_item_label",
+    "get_asset_label",
+    "download_entity_attachment",
+    "download_export",
+    "create_entity",
+    "create_tag",
+    "create_entity_type",
+    "create_template",
+    "create_export",
+    "duplicate_entity",
+    "create_entity_maintenance",
+    "upload_entity_attachment",
+    "create_entity_from_template",
+    "create_external_attachment",
+    "update_entity",
+    "update_tag",
+    "update_entity_type",
+    "update_template",
+    "update_maintenance",
+    "update_entity_attachment",
+    "patch_entity",
+    "delete_entity",
+    "delete_tag",
+    "delete_entity_type",
+    "delete_template",
+    "delete_maintenance",
+    "delete_export",
+    "delete_entity_attachment"
+  ],
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/api/v1/groups/all",
+      "access": "account",
+      "xTenant": false,
+      "requiresOrdinaryAccess": false,
+      "mutates": false,
+      "restoreWritesClosed": false,
+      "successStatus": 200,
+      "responseType": "collectionList",
+      "mcpResult": "collectionList",
+      "tool": "list_collections",
+      "pathParams": [],
+      "input": {
+        "path": false,
+        "query": false,
+        "body": false
+      },
+      "fileRoute": null,
+      "special": [
+        "publicRestUnchanged",
+        "mcpProjection",
+        "emptyListWhenNoAccess",
+        "permissionErrorNotList"
+      ],
+      "notes": "Public GET /api/v1/groups/all keeps its existing Group[] contract; the MCP tool uses the dedicated core projection and returns only collectionId, name, grantedAccess and effectiveAccess."
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/users/self",
+      "access": "account",
+      "xTenant": false,
+      "requiresOrdinaryAccess": false,
+      "mutates": false,
+      "restoreWritesClosed": false,
+      "successStatus": 200,
+      "responseType": "json",
+      "mcpResult": "json",
+      "tool": "get_profile",
+      "pathParams": [],
+      "input": {
+        "path": false,
+        "query": false,
+        "body": false
+      },
+      "fileRoute": null,
+      "special": [
+        "accountWithoutCollection",
+        "profileProjection"
+      ],
+      "notes": "App-key profile projection contains only owner id, name and email."
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/users/self/commercial-usage",
+      "access": "account",
+      "xTenant": false,
+      "requiresOrdinaryAccess": false,
+      "mutates": false,
+      "restoreWritesClosed": false,
+      "successStatus": 200,
+      "responseType": "json",
+      "mcpResult": "json",
+      "tool": "get_commercial_usage",
+      "pathParams": [],
+      "input": {
+        "path": false,
+        "query": false,
+        "body": false
+      },
+      "fileRoute": null,
+      "special": [
+        "accountWithoutCollection"
+      ],
+      "notes": "Available without X-Tenant even when the key has no accessible collection."
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/users/self/subscription",
+      "access": "account",
+      "xTenant": false,
+      "requiresOrdinaryAccess": false,
+      "mutates": false,
+      "restoreWritesClosed": false,
+      "successStatus": 200,
+      "responseType": "json",
+      "mcpResult": "json",
+      "tool": "get_subscription",
+      "pathParams": [],
+      "input": {
+        "path": false,
+        "query": false,
+        "body": false
+      },
+      "fileRoute": null,
+      "special": [
+        "accountWithoutCollection",
+        "subscriptionUnavailable503"
+      ],
+      "notes": "Billing-backed current subscription; 404 subscription_not_found and 503 subscription_unavailable are preserved."
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/groups",
+      "access": "read",
+      "xTenant": true,
+      "requiresOrdinaryAccess": true,
+      "mutates": false,
+      "restoreWritesClosed": false,
+      "successStatus": 200,
+      "responseType": "json",
+      "mcpResult": "json",
+      "tool": "get_collection",
+      "pathParams": [],
+      "input": {
+        "path": false,
+        "query": false,
+        "body": false
+      },
+      "fileRoute": null,
+      "special": [
+        "ordinaryAccess"
+      ],
+      "notes": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/entities",
+      "access": "read",
+      "xTenant": true,
+      "requiresOrdinaryAccess": true,
+      "mutates": false,
+      "restoreWritesClosed": false,
+      "successStatus": 200,
+      "responseType": "json",
+      "mcpResult": "json",
+      "tool": "list_entities",
+      "pathParams": [],
+      "input": {
+        "path": false,
+        "query": true,
+        "body": false
+      },
+      "fileRoute": null,
+      "special": [
+        "pagination",
+        "inlineResponseLimit"
+      ],
+      "notes": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/tags",
+      "access": "read",
+      "xTenant": true,
+      "requiresOrdinaryAccess": true,
+      "mutates": false,
+      "restoreWritesClosed": false,
+      "successStatus": 200,
+      "responseType": "json",
+      "mcpResult": "json",
+      "tool": "list_tags",
+      "pathParams": [],
+      "input": {
+        "path": false,
+        "query": false,
+        "body": false
+      },
+      "fileRoute": null,
+      "special": [],
+      "notes": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/entity-types",
+      "access": "read",
+      "xTenant": true,
+      "requiresOrdinaryAccess": true,
+      "mutates": false,
+      "restoreWritesClosed": false,
+      "successStatus": 200,
+      "responseType": "json",
+      "mcpResult": "json",
+      "tool": "list_entity_types",
+      "pathParams": [],
+      "input": {
+        "path": false,
+        "query": false,
+        "body": false
+      },
+      "fileRoute": null,
+      "special": [],
+      "notes": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/templates",
+      "access": "read",
+      "xTenant": true,
+      "requiresOrdinaryAccess": true,
+      "mutates": false,
+      "restoreWritesClosed": false,
+      "successStatus": 200,
+      "responseType": "json",
+      "mcpResult": "json",
+      "tool": "list_templates",
+      "pathParams": [],
+      "input": {
+        "path": false,
+        "query": false,
+        "body": false
+      },
+      "fileRoute": null,
+      "special": [],
+      "notes": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/maintenance",
+      "access": "read",
+      "xTenant": true,
+      "requiresOrdinaryAccess": true,
+      "mutates": false,
+      "restoreWritesClosed": false,
+      "successStatus": 200,
+      "responseType": "json",
+      "mcpResult": "json",
+      "tool": "list_maintenance",
+      "pathParams": [],
+      "input": {
+        "path": false,
+        "query": true,
+        "body": false
+      },
+      "fileRoute": null,
+      "special": [],
+      "notes": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/qrcode",
+      "access": "read",
+      "xTenant": true,
+      "requiresOrdinaryAccess": true,
+      "mutates": false,
+      "restoreWritesClosed": false,
+      "successStatus": 200,
+      "responseType": "image/jpeg",
+      "mcpResult": "file",
+      "tool": "get_qrcode",
+      "pathParams": [],
+      "input": {
+        "path": false,
+        "query": true,
+        "body": false
+      },
+      "fileRoute": "/files/qrcode/{collectionId}",
+      "special": [
+        "fileRoute",
+        "stream",
+        "queryDataRequired"
+      ],
+      "notes": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/groups/statistics",
+      "access": "read",
+      "xTenant": true,
+      "requiresOrdinaryAccess": true,
+      "mutates": false,
+      "restoreWritesClosed": false,
+      "successStatus": 200,
+      "responseType": "json",
+      "mcpResult": "json",
+      "tool": "get_collection_statistics",
+      "pathParams": [],
+      "input": {
+        "path": false,
+        "query": false,
+        "body": false
+      },
+      "fileRoute": null,
+      "special": [],
+      "notes": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/entities/export",
+      "access": "read",
+      "xTenant": true,
+      "requiresOrdinaryAccess": true,
+      "mutates": false,
+      "restoreWritesClosed": false,
+      "successStatus": 200,
+      "responseType": "text/csv",
+      "mcpResult": "file",
+      "tool": "export_entities_csv",
+      "pathParams": [],
+      "input": {
+        "path": false,
+        "query": false,
+        "body": false
+      },
+      "fileRoute": "/files/entity-export/{collectionId}",
+      "special": [
+        "fileRoute",
+        "stream",
+        "noRestoreFilesGate"
+      ],
+      "notes": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/entities/fields",
+      "access": "read",
+      "xTenant": true,
+      "requiresOrdinaryAccess": true,
+      "mutates": false,
+      "restoreWritesClosed": false,
+      "successStatus": 200,
+      "responseType": "json",
+      "mcpResult": "json",
+      "tool": "list_entity_fields",
+      "pathParams": [],
+      "input": {
+        "path": false,
+        "query": false,
+        "body": false
+      },
+      "fileRoute": null,
+      "special": [],
+      "notes": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/entities/tree",
+      "access": "read",
+      "xTenant": true,
+      "requiresOrdinaryAccess": true,
+      "mutates": false,
+      "restoreWritesClosed": false,
+      "successStatus": 200,
+      "responseType": "json",
+      "mcpResult": "json",
+      "tool": "get_entity_tree",
+      "pathParams": [],
+      "input": {
+        "path": false,
+        "query": true,
+        "body": false
+      },
+      "fileRoute": null,
+      "special": [],
+      "notes": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/reporting/bill-of-materials",
+      "access": "read",
+      "xTenant": true,
+      "requiresOrdinaryAccess": true,
+      "mutates": false,
+      "restoreWritesClosed": false,
+      "successStatus": 200,
+      "responseType": "text/csv",
+      "mcpResult": "file",
+      "tool": "get_bill_of_materials",
+      "pathParams": [],
+      "input": {
+        "path": false,
+        "query": false,
+        "body": false
+      },
+      "fileRoute": "/files/bill-of-materials/{collectionId}",
+      "special": [
+        "fileRoute",
+        "stream",
+        "noRestoreFilesGate"
+      ],
+      "notes": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/group/exports",
+      "access": "read",
+      "xTenant": true,
+      "requiresOrdinaryAccess": true,
+      "mutates": false,
+      "restoreWritesClosed": false,
+      "successStatus": 200,
+      "responseType": "json",
+      "mcpResult": "json",
+      "tool": "list_exports",
+      "pathParams": [],
+      "input": {
+        "path": false,
+        "query": false,
+        "body": false
+      },
+      "fileRoute": null,
+      "special": [
+        "stripExportOriginFields"
+      ],
+      "notes": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/groups/statistics/purchase-price",
+      "access": "read",
+      "xTenant": true,
+      "requiresOrdinaryAccess": true,
+      "mutates": false,
+      "restoreWritesClosed": false,
+      "successStatus": 200,
+      "responseType": "json",
+      "mcpResult": "json",
+      "tool": "get_purchase_price_statistics",
+      "pathParams": [],
+      "input": {
+        "path": false,
+        "query": true,
+        "body": false
+      },
+      "fileRoute": null,
+      "special": [],
+      "notes": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/groups/statistics/locations",
+      "access": "read",
+      "xTenant": true,
+      "requiresOrdinaryAccess": true,
+      "mutates": false,
+      "restoreWritesClosed": false,
+      "successStatus": 200,
+      "responseType": "json",
+      "mcpResult": "json",
+      "tool": "get_location_statistics",
+      "pathParams": [],
+      "input": {
+        "path": false,
+        "query": false,
+        "body": false
+      },
+      "fileRoute": null,
+      "special": [],
+      "notes": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/groups/statistics/tags",
+      "access": "read",
+      "xTenant": true,
+      "requiresOrdinaryAccess": true,
+      "mutates": false,
+      "restoreWritesClosed": false,
+      "successStatus": 200,
+      "responseType": "json",
+      "mcpResult": "json",
+      "tool": "get_tag_statistics",
+      "pathParams": [],
+      "input": {
+        "path": false,
+        "query": false,
+        "body": false
+      },
+      "fileRoute": null,
+      "special": [],
+      "notes": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/entities/fields/values",
+      "access": "read",
+      "xTenant": true,
+      "requiresOrdinaryAccess": true,
+      "mutates": false,
+      "restoreWritesClosed": false,
+      "successStatus": 200,
+      "responseType": "json",
+      "mcpResult": "json",
+      "tool": "list_entity_field_values",
+      "pathParams": [],
+      "input": {
+        "path": false,
+        "query": true,
+        "body": false
+      },
+      "fileRoute": null,
+      "special": [
+        "requiredQueryField"
+      ],
+      "notes": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/entities/{id}",
+      "access": "read",
+      "xTenant": true,
+      "requiresOrdinaryAccess": true,
+      "mutates": false,
+      "restoreWritesClosed": false,
+      "successStatus": 200,
+      "responseType": "json",
+      "mcpResult": "json",
+      "tool": "get_entity",
+      "pathParams": [
+        "id"
+      ],
+      "input": {
+        "path": true,
+        "query": false,
+        "body": false
+      },
+      "fileRoute": null,
+      "special": [
+        "pathUUID"
+      ],
+      "notes": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/tags/{id}",
+      "access": "read",
+      "xTenant": true,
+      "requiresOrdinaryAccess": true,
+      "mutates": false,
+      "restoreWritesClosed": false,
+      "successStatus": 200,
+      "responseType": "json",
+      "mcpResult": "json",
+      "tool": "get_tag",
+      "pathParams": [
+        "id"
+      ],
+      "input": {
+        "path": true,
+        "query": false,
+        "body": false
+      },
+      "fileRoute": null,
+      "special": [
+        "pathUUID"
+      ],
+      "notes": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/templates/{id}",
+      "access": "read",
+      "xTenant": true,
+      "requiresOrdinaryAccess": true,
+      "mutates": false,
+      "restoreWritesClosed": false,
+      "successStatus": 200,
+      "responseType": "json",
+      "mcpResult": "json",
+      "tool": "get_template",
+      "pathParams": [
+        "id"
+      ],
+      "input": {
+        "path": true,
+        "query": false,
+        "body": false
+      },
+      "fileRoute": null,
+      "special": [
+        "pathUUID"
+      ],
+      "notes": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/assets/{id}",
+      "access": "read",
+      "xTenant": true,
+      "requiresOrdinaryAccess": true,
+      "mutates": false,
+      "restoreWritesClosed": false,
+      "successStatus": 200,
+      "responseType": "json",
+      "mcpResult": "json",
+      "tool": "get_entity_by_asset_id",
+      "pathParams": [
+        "id"
+      ],
+      "input": {
+        "path": true,
+        "query": true,
+        "body": false
+      },
+      "fileRoute": null,
+      "special": [
+        "assetIdPath",
+        "pathDecimal"
+      ],
+      "notes": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/entities/{id}/path",
+      "access": "read",
+      "xTenant": true,
+      "requiresOrdinaryAccess": true,
+      "mutates": false,
+      "restoreWritesClosed": false,
+      "successStatus": 200,
+      "responseType": "json",
+      "mcpResult": "json",
+      "tool": "get_entity_path",
+      "pathParams": [
+        "id"
+      ],
+      "input": {
+        "path": true,
+        "query": false,
+        "body": false
+      },
+      "fileRoute": null,
+      "special": [
+        "pathUUID"
+      ],
+      "notes": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/entities/{id}/maintenance",
+      "access": "read",
+      "xTenant": true,
+      "requiresOrdinaryAccess": true,
+      "mutates": false,
+      "restoreWritesClosed": false,
+      "successStatus": 200,
+      "responseType": "json",
+      "mcpResult": "json",
+      "tool": "list_entity_maintenance",
+      "pathParams": [
+        "id"
+      ],
+      "input": {
+        "path": true,
+        "query": true,
+        "body": false
+      },
+      "fileRoute": null,
+      "special": [
+        "pathUUID"
+      ],
+      "notes": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/group/exports/{id}",
+      "access": "read",
+      "xTenant": true,
+      "requiresOrdinaryAccess": true,
+      "mutates": false,
+      "restoreWritesClosed": false,
+      "successStatus": 200,
+      "responseType": "json",
+      "mcpResult": "json",
+      "tool": "get_export",
+      "pathParams": [
+        "id"
+      ],
+      "input": {
+        "path": true,
+        "query": false,
+        "body": false
+      },
+      "fileRoute": null,
+      "special": [
+        "pathUUID",
+        "stripExportOriginFields"
+      ],
+      "notes": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/labelmaker/entity/{id}",
+      "access": "read",
+      "xTenant": true,
+      "requiresOrdinaryAccess": true,
+      "mutates": false,
+      "restoreWritesClosed": false,
+      "successStatus": 200,
+      "responseType": "image/png",
+      "mcpResult": "file",
+      "tool": "get_entity_label",
+      "pathParams": [
+        "id"
+      ],
+      "input": {
+        "path": true,
+        "query": false,
+        "body": false
+      },
+      "fileRoute": "/files/labels/{collectionId}/entity/{id}",
+      "special": [
+        "pathUUID",
+        "labelImageOnly",
+        "noPrint",
+        "fileRoute",
+        "stream"
+      ],
+      "notes": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/labelmaker/location/{id}",
+      "access": "read",
+      "xTenant": true,
+      "requiresOrdinaryAccess": true,
+      "mutates": false,
+      "restoreWritesClosed": false,
+      "successStatus": 200,
+      "responseType": "image/png",
+      "mcpResult": "file",
+      "tool": "get_location_label",
+      "pathParams": [
+        "id"
+      ],
+      "input": {
+        "path": true,
+        "query": false,
+        "body": false
+      },
+      "fileRoute": "/files/labels/{collectionId}/location/{id}",
+      "special": [
+        "pathUUID",
+        "labelImageOnly",
+        "noPrint",
+        "fileRoute",
+        "stream"
+      ],
+      "notes": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/labelmaker/item/{id}",
+      "access": "read",
+      "xTenant": true,
+      "requiresOrdinaryAccess": true,
+      "mutates": false,
+      "restoreWritesClosed": false,
+      "successStatus": 200,
+      "responseType": "image/png",
+      "mcpResult": "file",
+      "tool": "get_item_label",
+      "pathParams": [
+        "id"
+      ],
+      "input": {
+        "path": true,
+        "query": false,
+        "body": false
+      },
+      "fileRoute": "/files/labels/{collectionId}/item/{id}",
+      "special": [
+        "pathUUID",
+        "labelImageOnly",
+        "noPrint",
+        "fileRoute",
+        "stream"
+      ],
+      "notes": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/labelmaker/asset/{id}",
+      "access": "read",
+      "xTenant": true,
+      "requiresOrdinaryAccess": true,
+      "mutates": false,
+      "restoreWritesClosed": false,
+      "successStatus": 200,
+      "responseType": "image/png",
+      "mcpResult": "file",
+      "tool": "get_asset_label",
+      "pathParams": [
+        "id"
+      ],
+      "input": {
+        "path": true,
+        "query": false,
+        "body": false
+      },
+      "fileRoute": "/files/labels/{collectionId}/asset/{id}",
+      "special": [
+        "assetIdPath",
+        "pathDecimal",
+        "labelImageOnly",
+        "noPrint",
+        "fileRoute",
+        "stream"
+      ],
+      "notes": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/entities/{id}/attachments/{attachment_id}",
+      "access": "read",
+      "xTenant": true,
+      "requiresOrdinaryAccess": true,
+      "mutates": false,
+      "restoreWritesClosed": false,
+      "successStatus": 200,
+      "responseType": "file-stream",
+      "mcpResult": "file",
+      "tool": "download_entity_attachment",
+      "pathParams": [
+        "id",
+        "attachment_id"
+      ],
+      "input": {
+        "path": true,
+        "query": false,
+        "body": false
+      },
+      "fileRoute": "/files/attachments/{collectionId}/{id}/{attachment_id}",
+      "special": [
+        "pathUUID",
+        "fileRoute",
+        "stream",
+        "restoreFilesGate",
+        "externalLinkNoFetch",
+        "streamRecheck1s"
+      ],
+      "notes": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/group/exports/{id}/download",
+      "access": "read",
+      "xTenant": true,
+      "requiresOrdinaryAccess": true,
+      "mutates": false,
+      "restoreWritesClosed": false,
+      "successStatus": 200,
+      "responseType": "application/zip",
+      "mcpResult": "file",
+      "tool": "download_export",
+      "pathParams": [
+        "id"
+      ],
+      "input": {
+        "path": true,
+        "query": false,
+        "body": false
+      },
+      "fileRoute": "/files/exports/{collectionId}/{id}",
+      "special": [
+        "pathUUID",
+        "fileRoute",
+        "stream",
+        "exportReady",
+        "exportRetention7d",
+        "exportWindow",
+        "streamRecheck1s"
+      ],
+      "notes": ""
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/entities",
+      "access": "write",
+      "xTenant": true,
+      "requiresOrdinaryAccess": true,
+      "mutates": true,
+      "restoreWritesClosed": true,
+      "successStatus": 201,
+      "responseType": "json",
+      "mcpResult": "json",
+      "tool": "create_entity",
+      "pathParams": [],
+      "input": {
+        "path": false,
+        "query": false,
+        "body": true
+      },
+      "fileRoute": null,
+      "special": [
+        "writeRestoreClosed",
+        "growthLimits"
+      ],
+      "notes": ""
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/tags",
+      "access": "write",
+      "xTenant": true,
+      "requiresOrdinaryAccess": true,
+      "mutates": true,
+      "restoreWritesClosed": true,
+      "successStatus": 201,
+      "responseType": "json",
+      "mcpResult": "json",
+      "tool": "create_tag",
+      "pathParams": [],
+      "input": {
+        "path": false,
+        "query": false,
+        "body": true
+      },
+      "fileRoute": null,
+      "special": [
+        "writeRestoreClosed"
+      ],
+      "notes": ""
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/entity-types",
+      "access": "write",
+      "xTenant": true,
+      "requiresOrdinaryAccess": true,
+      "mutates": true,
+      "restoreWritesClosed": true,
+      "successStatus": 201,
+      "responseType": "json",
+      "mcpResult": "json",
+      "tool": "create_entity_type",
+      "pathParams": [],
+      "input": {
+        "path": false,
+        "query": false,
+        "body": true
+      },
+      "fileRoute": null,
+      "special": [
+        "writeRestoreClosed"
+      ],
+      "notes": ""
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/templates",
+      "access": "write",
+      "xTenant": true,
+      "requiresOrdinaryAccess": true,
+      "mutates": true,
+      "restoreWritesClosed": true,
+      "successStatus": 201,
+      "responseType": "json",
+      "mcpResult": "json",
+      "tool": "create_template",
+      "pathParams": [],
+      "input": {
+        "path": false,
+        "query": false,
+        "body": true
+      },
+      "fileRoute": null,
+      "special": [
+        "writeRestoreClosed"
+      ],
+      "notes": ""
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/group/exports",
+      "access": "read",
+      "xTenant": true,
+      "requiresOrdinaryAccess": true,
+      "mutates": true,
+      "restoreWritesClosed": true,
+      "successStatus": 202,
+      "responseType": "json",
+      "mcpResult": "json",
+      "tool": "create_export",
+      "pathParams": [],
+      "input": {
+        "path": false,
+        "query": false,
+        "body": false
+      },
+      "fileRoute": null,
+      "special": [
+        "readButMutates",
+        "writeRestoreClosed",
+        "exportQueue",
+        "singleUnfinishedExport",
+        "recordsOrigin",
+        "recheckBeforeBuildAndPublish",
+        "exportDownloadSeparate"
+      ],
+      "notes": ""
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/entities/{id}/duplicate",
+      "access": "write",
+      "xTenant": true,
+      "requiresOrdinaryAccess": true,
+      "mutates": true,
+      "restoreWritesClosed": true,
+      "successStatus": 201,
+      "responseType": "json",
+      "mcpResult": "json",
+      "tool": "duplicate_entity",
+      "pathParams": [
+        "id"
+      ],
+      "input": {
+        "path": true,
+        "query": false,
+        "body": true
+      },
+      "fileRoute": null,
+      "special": [
+        "pathUUID",
+        "writeRestoreClosed",
+        "growthLimits"
+      ],
+      "notes": ""
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/entities/{id}/maintenance",
+      "access": "write",
+      "xTenant": true,
+      "requiresOrdinaryAccess": true,
+      "mutates": true,
+      "restoreWritesClosed": true,
+      "successStatus": 201,
+      "responseType": "json",
+      "mcpResult": "json",
+      "tool": "create_entity_maintenance",
+      "pathParams": [
+        "id"
+      ],
+      "input": {
+        "path": true,
+        "query": false,
+        "body": true
+      },
+      "fileRoute": null,
+      "special": [
+        "pathUUID",
+        "writeRestoreClosed"
+      ],
+      "notes": ""
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/entities/{id}/attachments",
+      "access": "write",
+      "xTenant": true,
+      "requiresOrdinaryAccess": true,
+      "mutates": true,
+      "restoreWritesClosed": true,
+      "successStatus": 201,
+      "responseType": "multipart/json",
+      "mcpResult": "upload",
+      "tool": "upload_entity_attachment",
+      "pathParams": [
+        "id"
+      ],
+      "input": {
+        "path": true,
+        "query": true,
+        "body": false
+      },
+      "fileRoute": "/files/attachments/{collectionId}/{id}",
+      "special": [
+        "pathUUID",
+        "fileUploadRoute",
+        "multipart",
+        "maxUpload10MiB",
+        "writeRestoreClosed",
+        "recheckBeforeSaveDiscardIncomplete",
+        "storageCeiling",
+        "growthLimits"
+      ],
+      "notes": ""
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/templates/{id}/create-item",
+      "access": "write",
+      "xTenant": true,
+      "requiresOrdinaryAccess": true,
+      "mutates": true,
+      "restoreWritesClosed": true,
+      "successStatus": 201,
+      "responseType": "json",
+      "mcpResult": "json",
+      "tool": "create_entity_from_template",
+      "pathParams": [
+        "id"
+      ],
+      "input": {
+        "path": true,
+        "query": false,
+        "body": true
+      },
+      "fileRoute": null,
+      "special": [
+        "pathUUID",
+        "writeRestoreClosed",
+        "growthLimits"
+      ],
+      "notes": ""
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/entities/{id}/attachments/external",
+      "access": "write",
+      "xTenant": true,
+      "requiresOrdinaryAccess": true,
+      "mutates": true,
+      "restoreWritesClosed": true,
+      "successStatus": 201,
+      "responseType": "json",
+      "mcpResult": "json",
+      "tool": "create_external_attachment",
+      "pathParams": [
+        "id"
+      ],
+      "input": {
+        "path": true,
+        "query": false,
+        "body": true
+      },
+      "fileRoute": null,
+      "special": [
+        "pathUUID",
+        "writeRestoreClosed",
+        "externalNoFetch",
+        "noSSRF"
+      ],
+      "notes": ""
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/entities/{id}",
+      "access": "write",
+      "xTenant": true,
+      "requiresOrdinaryAccess": true,
+      "mutates": true,
+      "restoreWritesClosed": true,
+      "successStatus": 200,
+      "responseType": "json",
+      "mcpResult": "json",
+      "tool": "update_entity",
+      "pathParams": [
+        "id"
+      ],
+      "input": {
+        "path": true,
+        "query": false,
+        "body": true
+      },
+      "fileRoute": null,
+      "special": [
+        "pathUUID",
+        "writeRestoreClosed",
+        "idempotentPut",
+        "growthLimits"
+      ],
+      "notes": ""
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/tags/{id}",
+      "access": "write",
+      "xTenant": true,
+      "requiresOrdinaryAccess": true,
+      "mutates": true,
+      "restoreWritesClosed": true,
+      "successStatus": 200,
+      "responseType": "json",
+      "mcpResult": "json",
+      "tool": "update_tag",
+      "pathParams": [
+        "id"
+      ],
+      "input": {
+        "path": true,
+        "query": false,
+        "body": true
+      },
+      "fileRoute": null,
+      "special": [
+        "pathUUID",
+        "writeRestoreClosed",
+        "idempotentPut"
+      ],
+      "notes": ""
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/entity-types/{id}",
+      "access": "write",
+      "xTenant": true,
+      "requiresOrdinaryAccess": true,
+      "mutates": true,
+      "restoreWritesClosed": true,
+      "successStatus": 200,
+      "responseType": "json",
+      "mcpResult": "json",
+      "tool": "update_entity_type",
+      "pathParams": [
+        "id"
+      ],
+      "input": {
+        "path": true,
+        "query": false,
+        "body": true
+      },
+      "fileRoute": null,
+      "special": [
+        "pathUUID",
+        "writeRestoreClosed",
+        "idempotentPut"
+      ],
+      "notes": ""
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/templates/{id}",
+      "access": "write",
+      "xTenant": true,
+      "requiresOrdinaryAccess": true,
+      "mutates": true,
+      "restoreWritesClosed": true,
+      "successStatus": 200,
+      "responseType": "json",
+      "mcpResult": "json",
+      "tool": "update_template",
+      "pathParams": [
+        "id"
+      ],
+      "input": {
+        "path": true,
+        "query": false,
+        "body": true
+      },
+      "fileRoute": null,
+      "special": [
+        "pathUUID",
+        "writeRestoreClosed",
+        "idempotentPut"
+      ],
+      "notes": ""
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/maintenance/{id}",
+      "access": "write",
+      "xTenant": true,
+      "requiresOrdinaryAccess": true,
+      "mutates": true,
+      "restoreWritesClosed": true,
+      "successStatus": 200,
+      "responseType": "json",
+      "mcpResult": "json",
+      "tool": "update_maintenance",
+      "pathParams": [
+        "id"
+      ],
+      "input": {
+        "path": true,
+        "query": false,
+        "body": true
+      },
+      "fileRoute": null,
+      "special": [
+        "pathUUID",
+        "writeRestoreClosed",
+        "idempotentPut"
+      ],
+      "notes": ""
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/entities/{id}/attachments/{attachment_id}",
+      "access": "write",
+      "xTenant": true,
+      "requiresOrdinaryAccess": true,
+      "mutates": true,
+      "restoreWritesClosed": true,
+      "successStatus": 200,
+      "responseType": "json",
+      "mcpResult": "json",
+      "tool": "update_entity_attachment",
+      "pathParams": [
+        "id",
+        "attachment_id"
+      ],
+      "input": {
+        "path": true,
+        "query": false,
+        "body": true
+      },
+      "fileRoute": null,
+      "special": [
+        "pathUUID",
+        "writeRestoreClosed",
+        "idempotentPut",
+        "metadataOnly",
+        "derivedPreviewImmutable"
+      ],
+      "notes": ""
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v1/entities/{id}",
+      "access": "write",
+      "xTenant": true,
+      "requiresOrdinaryAccess": true,
+      "mutates": true,
+      "restoreWritesClosed": true,
+      "successStatus": 200,
+      "responseType": "json",
+      "mcpResult": "json",
+      "tool": "patch_entity",
+      "pathParams": [
+        "id"
+      ],
+      "input": {
+        "path": true,
+        "query": false,
+        "body": true
+      },
+      "fileRoute": null,
+      "special": [
+        "pathUUID",
+        "writeRestoreClosed",
+        "growthLimits"
+      ],
+      "notes": ""
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/entities/{id}",
+      "access": "write",
+      "xTenant": true,
+      "requiresOrdinaryAccess": true,
+      "mutates": true,
+      "restoreWritesClosed": true,
+      "successStatus": 204,
+      "responseType": "empty",
+      "mcpResult": "empty",
+      "tool": "delete_entity",
+      "pathParams": [
+        "id"
+      ],
+      "input": {
+        "path": true,
+        "query": false,
+        "body": false
+      },
+      "fileRoute": null,
+      "special": [
+        "pathUUID",
+        "writeRestoreClosed"
+      ],
+      "notes": ""
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/tags/{id}",
+      "access": "write",
+      "xTenant": true,
+      "requiresOrdinaryAccess": true,
+      "mutates": true,
+      "restoreWritesClosed": true,
+      "successStatus": 204,
+      "responseType": "empty",
+      "mcpResult": "empty",
+      "tool": "delete_tag",
+      "pathParams": [
+        "id"
+      ],
+      "input": {
+        "path": true,
+        "query": false,
+        "body": false
+      },
+      "fileRoute": null,
+      "special": [
+        "pathUUID",
+        "writeRestoreClosed"
+      ],
+      "notes": ""
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/entity-types/{id}",
+      "access": "write",
+      "xTenant": true,
+      "requiresOrdinaryAccess": true,
+      "mutates": true,
+      "restoreWritesClosed": true,
+      "successStatus": 204,
+      "responseType": "empty",
+      "mcpResult": "empty",
+      "tool": "delete_entity_type",
+      "pathParams": [
+        "id"
+      ],
+      "input": {
+        "path": true,
+        "query": false,
+        "body": false
+      },
+      "fileRoute": null,
+      "special": [
+        "pathUUID",
+        "writeRestoreClosed"
+      ],
+      "notes": ""
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/templates/{id}",
+      "access": "write",
+      "xTenant": true,
+      "requiresOrdinaryAccess": true,
+      "mutates": true,
+      "restoreWritesClosed": true,
+      "successStatus": 204,
+      "responseType": "empty",
+      "mcpResult": "empty",
+      "tool": "delete_template",
+      "pathParams": [
+        "id"
+      ],
+      "input": {
+        "path": true,
+        "query": false,
+        "body": false
+      },
+      "fileRoute": null,
+      "special": [
+        "pathUUID",
+        "writeRestoreClosed"
+      ],
+      "notes": ""
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/maintenance/{id}",
+      "access": "write",
+      "xTenant": true,
+      "requiresOrdinaryAccess": true,
+      "mutates": true,
+      "restoreWritesClosed": true,
+      "successStatus": 204,
+      "responseType": "empty",
+      "mcpResult": "empty",
+      "tool": "delete_maintenance",
+      "pathParams": [
+        "id"
+      ],
+      "input": {
+        "path": true,
+        "query": false,
+        "body": false
+      },
+      "fileRoute": null,
+      "special": [
+        "pathUUID",
+        "writeRestoreClosed"
+      ],
+      "notes": ""
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/group/exports/{id}",
+      "access": "write",
+      "xTenant": true,
+      "requiresOrdinaryAccess": true,
+      "mutates": true,
+      "restoreWritesClosed": true,
+      "successStatus": 204,
+      "responseType": "empty",
+      "mcpResult": "empty",
+      "tool": "delete_export",
+      "pathParams": [
+        "id"
+      ],
+      "input": {
+        "path": true,
+        "query": false,
+        "body": false
+      },
+      "fileRoute": null,
+      "special": [
+        "pathUUID",
+        "writeRestoreClosed",
+        "idempotentDelete"
+      ],
+      "notes": ""
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/entities/{id}/attachments/{attachment_id}",
+      "access": "write",
+      "xTenant": true,
+      "requiresOrdinaryAccess": true,
+      "mutates": true,
+      "restoreWritesClosed": true,
+      "successStatus": 204,
+      "responseType": "empty",
+      "mcpResult": "empty",
+      "tool": "delete_entity_attachment",
+      "pathParams": [
+        "id",
+        "attachment_id"
+      ],
+      "input": {
+        "path": true,
+        "query": false,
+        "body": false
+      },
+      "fileRoute": null,
+      "special": [
+        "pathUUID",
+        "writeRestoreClosed"
+      ],
+      "notes": ""
+    }
+  ]
+}

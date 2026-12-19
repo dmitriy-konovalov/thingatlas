@@ -77,6 +77,15 @@ A hosted SaaS API credential bound to one exact hosted identity and local profil
 **Back-channel logout**:
 A signed logout notification from the OpenID Provider, scoped to one `sid` or to a subject. It ends only the matching local sessions and is idempotent by `jti`.
 
+**Hosted MCP**:
+The separate hosted MCP Streamable HTTP `2026-07-28` endpoint on a dedicated SaaS domain. It uses the same hosted App key and requires the acting user's fresh, restore-valid enabled personal capability `mcp`; working calls enter existing core REST handlers with `collectionId` mapped to `X-Tenant`. File routes are separate authorized HTTPS routes of that channel.
+
+**MCP channel credential**:
+The dedicated service credential the public MCP adapter presents to the core's private internal interface. It identifies the adapter service only; it never replaces the App key, an interactive session, or a billing or lifecycle credential, and it cannot set the MCP channel on a public request.
+
+**MCP collection projection**:
+The core-computed view used by the hosted MCP `list_collections` tool. It returns only accessible collections with `collectionId`, name, the access granted to the key and the currently effective access; `write` projects as effective `read` while the restore write gate is closed. No accessible collection returns an empty list; a failed permission check returns an error. The public `GET /api/v1/groups/all` response is unchanged.
+
 ## Hosted pilot
 
 **Collection subscription**:
