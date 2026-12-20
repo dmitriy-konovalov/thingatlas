@@ -84,6 +84,10 @@ func (_m *HostedSession) GetID() uuid.UUID {
 	return _m.ID
 }
 
+func (_m *MCPBatchCommand) GetID() uuid.UUID {
+	return _m.ID
+}
+
 func (_m *MaintenanceEntry) GetID() uuid.UUID {
 	return _m.ID
 }

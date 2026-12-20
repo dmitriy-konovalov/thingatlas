@@ -41,6 +41,8 @@ const (
 	EdgeUser = "user"
 	// EdgeCollections holds the string denoting the collections edge name in mutations.
 	EdgeCollections = "collections"
+	// EdgeMcpBatchCommands holds the string denoting the mcp_batch_commands edge name in mutations.
+	EdgeMcpBatchCommands = "mcp_batch_commands"
 	// Table holds the table name of the appkey in the database.
 	Table = "app_keys"
 	// UserTable is the table that holds the user relation/edge.
@@ -57,6 +59,13 @@ const (
 	CollectionsInverseTable = "app_key_collections"
 	// CollectionsColumn is the table column denoting the collections relation/edge.
 	CollectionsColumn = "app_key_id"
+	// McpBatchCommandsTable is the table that holds the mcp_batch_commands relation/edge.
+	McpBatchCommandsTable = "mcp_batch_commands"
+	// McpBatchCommandsInverseTable is the table name for the MCPBatchCommand entity.
+	// It exists in this package in order to avoid circular dependency with the "mcpbatchcommand" package.
+	McpBatchCommandsInverseTable = "mcp_batch_commands"
+	// McpBatchCommandsColumn is the table column denoting the mcp_batch_commands relation/edge.
+	McpBatchCommandsColumn = "app_key_id"
 )
 
 // Columns holds all SQL columns for appkey fields.
@@ -182,6 +191,20 @@ func ByCollections(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption {
 		sqlgraph.OrderByNeighborTerms(s, newCollectionsStep(), append([]sql.OrderTerm{term}, terms...)...)
 	}
 }
+
+// ByMcpBatchCommandsCount orders the results by mcp_batch_commands count.
+func ByMcpBatchCommandsCount(opts ...sql.OrderTermOption) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborsCount(s, newMcpBatchCommandsStep(), opts...)
+	}
+}
+
+// ByMcpBatchCommands orders the results by mcp_batch_commands terms.
+func ByMcpBatchCommands(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborTerms(s, newMcpBatchCommandsStep(), append([]sql.OrderTerm{term}, terms...)...)
+	}
+}
 func newUserStep() *sqlgraph.Step {
 	return sqlgraph.NewStep(
 		sqlgraph.From(Table, FieldID),
@@ -194,5 +217,12 @@ func newCollectionsStep() *sqlgraph.Step {
 		sqlgraph.From(Table, FieldID),
 		sqlgraph.To(CollectionsInverseTable, FieldID),
 		sqlgraph.Edge(sqlgraph.O2M, false, CollectionsTable, CollectionsColumn),
+	)
+}
+func newMcpBatchCommandsStep() *sqlgraph.Step {
+	return sqlgraph.NewStep(
+		sqlgraph.From(Table, FieldID),
+		sqlgraph.To(McpBatchCommandsInverseTable, FieldID),
+		sqlgraph.Edge(sqlgraph.O2M, false, McpBatchCommandsTable, McpBatchCommandsColumn),
 	)
 }

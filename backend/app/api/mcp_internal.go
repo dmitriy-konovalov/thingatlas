@@ -71,6 +71,7 @@ func (a *app) mountMCPInternalRoutes(mux *chi.Mux, public http.Handler, chain *e
 	mux.MethodNotAllowed(http.NotFound)
 	mux.Post("/api/internal/mcp/v1/discovery-check", chain.ToHandlerFunc(a.handleMCPDiscoveryCheck, a.mwMCPChannel))
 	mux.Post("/api/internal/mcp/v1/collections", chain.ToHandlerFunc(a.handleMCPCollections, a.mwMCPChannel))
+	mux.Post("/api/internal/mcp/v1/entities/batch", chain.ToHandlerFunc(a.handleMCPBatchEntities, a.mwMCPChannel))
 	mux.Handle("/api/v1/*", chain.ToHandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
 		// Only the exact App-key allowlist reaches the REST handlers. Routes
 		// without App-key authentication (login, registration, OIDC, status)

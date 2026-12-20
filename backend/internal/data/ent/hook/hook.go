@@ -249,6 +249,18 @@ func (f HostedSessionFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Valu
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.HostedSessionMutation", m)
 }
 
+// The MCPBatchCommandFunc type is an adapter to allow the use of ordinary
+// function as MCPBatchCommand mutator.
+type MCPBatchCommandFunc func(context.Context, *ent.MCPBatchCommandMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f MCPBatchCommandFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.MCPBatchCommandMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.MCPBatchCommandMutation", m)
+}
+
 // The MaintenanceEntryFunc type is an adapter to allow the use of ordinary
 // function as MaintenanceEntry mutator.
 type MaintenanceEntryFunc func(context.Context, *ent.MaintenanceEntryMutation) (ent.Value, error)

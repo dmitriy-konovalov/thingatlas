@@ -717,6 +717,29 @@ func HasCollectionsWith(preds ...predicate.AppKeyCollection) predicate.AppKey {
 	})
 }
 
+// HasMcpBatchCommands applies the HasEdge predicate on the "mcp_batch_commands" edge.
+func HasMcpBatchCommands() predicate.AppKey {
+	return predicate.AppKey(func(s *sql.Selector) {
+		step := sqlgraph.NewStep(
+			sqlgraph.From(Table, FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, McpBatchCommandsTable, McpBatchCommandsColumn),
+		)
+		sqlgraph.HasNeighbors(s, step)
+	})
+}
+
+// HasMcpBatchCommandsWith applies the HasEdge predicate on the "mcp_batch_commands" edge with a given conditions (other predicates).
+func HasMcpBatchCommandsWith(preds ...predicate.MCPBatchCommand) predicate.AppKey {
+	return predicate.AppKey(func(s *sql.Selector) {
+		step := newMcpBatchCommandsStep()
+		sqlgraph.HasNeighborsWith(s, step, func(s *sql.Selector) {
+			for _, p := range preds {
+				p(s)
+			}
+		})
+	})
+}
+
 // And groups predicates with the AND operator between them.
 func And(predicates ...predicate.AppKey) predicate.AppKey {
 	return predicate.AppKey(sql.AndPredicates(predicates...))

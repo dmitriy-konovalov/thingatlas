@@ -53,9 +53,11 @@ type AppKeyEdges struct {
 	User *User `json:"user,omitempty"`
 	// Collections holds the value of the collections edge.
 	Collections []*AppKeyCollection `json:"collections,omitempty"`
+	// McpBatchCommands holds the value of the mcp_batch_commands edge.
+	McpBatchCommands []*MCPBatchCommand `json:"mcp_batch_commands,omitempty"`
 	// loadedTypes holds the information for reporting if a
 	// type was loaded (or requested) in eager-loading or not.
-	loadedTypes [2]bool
+	loadedTypes [3]bool
 }
 
 // UserOrErr returns the User value or an error if the edge
@@ -76,6 +78,15 @@ func (e AppKeyEdges) CollectionsOrErr() ([]*AppKeyCollection, error) {
 		return e.Collections, nil
 	}
 	return nil, &NotLoadedError{edge: "collections"}
+}
+
+// McpBatchCommandsOrErr returns the McpBatchCommands value or an error if the edge
+// was not loaded in eager-loading.
+func (e AppKeyEdges) McpBatchCommandsOrErr() ([]*MCPBatchCommand, error) {
+	if e.loadedTypes[2] {
+		return e.McpBatchCommands, nil
+	}
+	return nil, &NotLoadedError{edge: "mcp_batch_commands"}
 }
 
 // scanValues returns the types for scanning values from sql.Rows.
@@ -203,6 +214,11 @@ func (_m *AppKey) QueryUser() *UserQuery {
 // QueryCollections queries the "collections" edge of the AppKey entity.
 func (_m *AppKey) QueryCollections() *AppKeyCollectionQuery {
 	return NewAppKeyClient(_m.config).QueryCollections(_m)
+}
+
+// QueryMcpBatchCommands queries the "mcp_batch_commands" edge of the AppKey entity.
+func (_m *AppKey) QueryMcpBatchCommands() *MCPBatchCommandQuery {
+	return NewAppKeyClient(_m.config).QueryMcpBatchCommands(_m)
 }
 
 // Update returns a builder for updating this AppKey.

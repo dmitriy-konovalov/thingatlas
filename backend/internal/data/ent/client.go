@@ -37,6 +37,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/hostedlogoutreceipt"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/hostedsession"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/maintenanceentry"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/mcpbatchcommand"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/notifier"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/passwordresettokens"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/restorerun"
@@ -91,6 +92,8 @@ type Client struct {
 	HostedLogoutReceipt *HostedLogoutReceiptClient
 	// HostedSession is the client for interacting with the HostedSession builders.
 	HostedSession *HostedSessionClient
+	// MCPBatchCommand is the client for interacting with the MCPBatchCommand builders.
+	MCPBatchCommand *MCPBatchCommandClient
 	// MaintenanceEntry is the client for interacting with the MaintenanceEntry builders.
 	MaintenanceEntry *MaintenanceEntryClient
 	// Notifier is the client for interacting with the Notifier builders.
@@ -138,6 +141,7 @@ func (c *Client) init() {
 	c.HostedInvitationContinuation = NewHostedInvitationContinuationClient(c.config)
 	c.HostedLogoutReceipt = NewHostedLogoutReceiptClient(c.config)
 	c.HostedSession = NewHostedSessionClient(c.config)
+	c.MCPBatchCommand = NewMCPBatchCommandClient(c.config)
 	c.MaintenanceEntry = NewMaintenanceEntryClient(c.config)
 	c.Notifier = NewNotifierClient(c.config)
 	c.PasswordResetTokens = NewPasswordResetTokensClient(c.config)
@@ -258,6 +262,7 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		HostedInvitationContinuation: NewHostedInvitationContinuationClient(cfg),
 		HostedLogoutReceipt:          NewHostedLogoutReceiptClient(cfg),
 		HostedSession:                NewHostedSessionClient(cfg),
+		MCPBatchCommand:              NewMCPBatchCommandClient(cfg),
 		MaintenanceEntry:             NewMaintenanceEntryClient(cfg),
 		Notifier:                     NewNotifierClient(cfg),
 		PasswordResetTokens:          NewPasswordResetTokensClient(cfg),
@@ -305,6 +310,7 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		HostedInvitationContinuation: NewHostedInvitationContinuationClient(cfg),
 		HostedLogoutReceipt:          NewHostedLogoutReceiptClient(cfg),
 		HostedSession:                NewHostedSessionClient(cfg),
+		MCPBatchCommand:              NewMCPBatchCommandClient(cfg),
 		MaintenanceEntry:             NewMaintenanceEntryClient(cfg),
 		Notifier:                     NewNotifierClient(cfg),
 		PasswordResetTokens:          NewPasswordResetTokensClient(cfg),
@@ -347,8 +353,8 @@ func (c *Client) Use(hooks ...Hook) {
 		c.Entity, c.EntityField, c.EntityTemplate, c.EntityType, c.Export, c.Group,
 		c.GroupInvitationToken, c.HostedInvitationBinding,
 		c.HostedInvitationContinuation, c.HostedLogoutReceipt, c.HostedSession,
-		c.MaintenanceEntry, c.Notifier, c.PasswordResetTokens, c.RestoreRun, c.Tag,
-		c.TemplateField, c.User, c.UserGroup,
+		c.MCPBatchCommand, c.MaintenanceEntry, c.Notifier, c.PasswordResetTokens,
+		c.RestoreRun, c.Tag, c.TemplateField, c.User, c.UserGroup,
 	} {
 		n.Use(hooks...)
 	}
@@ -363,8 +369,8 @@ func (c *Client) Intercept(interceptors ...Interceptor) {
 		c.Entity, c.EntityField, c.EntityTemplate, c.EntityType, c.Export, c.Group,
 		c.GroupInvitationToken, c.HostedInvitationBinding,
 		c.HostedInvitationContinuation, c.HostedLogoutReceipt, c.HostedSession,
-		c.MaintenanceEntry, c.Notifier, c.PasswordResetTokens, c.RestoreRun, c.Tag,
-		c.TemplateField, c.User, c.UserGroup,
+		c.MCPBatchCommand, c.MaintenanceEntry, c.Notifier, c.PasswordResetTokens,
+		c.RestoreRun, c.Tag, c.TemplateField, c.User, c.UserGroup,
 	} {
 		n.Intercept(interceptors...)
 	}
@@ -413,6 +419,8 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.HostedLogoutReceipt.mutate(ctx, m)
 	case *HostedSessionMutation:
 		return c.HostedSession.mutate(ctx, m)
+	case *MCPBatchCommandMutation:
+		return c.MCPBatchCommand.mutate(ctx, m)
 	case *MaintenanceEntryMutation:
 		return c.MaintenanceEntry.mutate(ctx, m)
 	case *NotifierMutation:
@@ -849,6 +857,22 @@ func (c *AppKeyClient) QueryCollections(_m *AppKey) *AppKeyCollectionQuery {
 			sqlgraph.From(appkey.Table, appkey.FieldID, id),
 			sqlgraph.To(appkeycollection.Table, appkeycollection.FieldID),
 			sqlgraph.Edge(sqlgraph.O2M, false, appkey.CollectionsTable, appkey.CollectionsColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// QueryMcpBatchCommands queries the mcp_batch_commands edge of a AppKey.
+func (c *AppKeyClient) QueryMcpBatchCommands(_m *AppKey) *MCPBatchCommandQuery {
+	query := (&MCPBatchCommandClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(appkey.Table, appkey.FieldID, id),
+			sqlgraph.To(mcpbatchcommand.Table, mcpbatchcommand.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, appkey.McpBatchCommandsTable, appkey.McpBatchCommandsColumn),
 		)
 		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
 		return fromV, nil
@@ -2996,6 +3020,22 @@ func (c *GroupClient) QueryAppKeyCollections(_m *Group) *AppKeyCollectionQuery {
 	return query
 }
 
+// QueryMcpBatchCommands queries the mcp_batch_commands edge of a Group.
+func (c *GroupClient) QueryMcpBatchCommands(_m *Group) *MCPBatchCommandQuery {
+	query := (&MCPBatchCommandClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(group.Table, group.FieldID, id),
+			sqlgraph.To(mcpbatchcommand.Table, mcpbatchcommand.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, group.McpBatchCommandsTable, group.McpBatchCommandsColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
 // QueryUserGroups queries the user_groups edge of a Group.
 func (c *GroupClient) QueryUserGroups(_m *Group) *UserGroupQuery {
 	query := (&UserGroupClient{config: c.config}).Query()
@@ -3779,6 +3819,171 @@ func (c *HostedSessionClient) mutate(ctx context.Context, m *HostedSessionMutati
 		return (&HostedSessionDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
 	default:
 		return nil, fmt.Errorf("ent: unknown HostedSession mutation op: %q", m.Op())
+	}
+}
+
+// MCPBatchCommandClient is a client for the MCPBatchCommand schema.
+type MCPBatchCommandClient struct {
+	config
+}
+
+// NewMCPBatchCommandClient returns a client for the MCPBatchCommand from the given config.
+func NewMCPBatchCommandClient(c config) *MCPBatchCommandClient {
+	return &MCPBatchCommandClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `mcpbatchcommand.Hooks(f(g(h())))`.
+func (c *MCPBatchCommandClient) Use(hooks ...Hook) {
+	c.hooks.MCPBatchCommand = append(c.hooks.MCPBatchCommand, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `mcpbatchcommand.Intercept(f(g(h())))`.
+func (c *MCPBatchCommandClient) Intercept(interceptors ...Interceptor) {
+	c.inters.MCPBatchCommand = append(c.inters.MCPBatchCommand, interceptors...)
+}
+
+// Create returns a builder for creating a MCPBatchCommand entity.
+func (c *MCPBatchCommandClient) Create() *MCPBatchCommandCreate {
+	mutation := newMCPBatchCommandMutation(c.config, OpCreate)
+	return &MCPBatchCommandCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of MCPBatchCommand entities.
+func (c *MCPBatchCommandClient) CreateBulk(builders ...*MCPBatchCommandCreate) *MCPBatchCommandCreateBulk {
+	return &MCPBatchCommandCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *MCPBatchCommandClient) MapCreateBulk(slice any, setFunc func(*MCPBatchCommandCreate, int)) *MCPBatchCommandCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &MCPBatchCommandCreateBulk{err: fmt.Errorf("calling to MCPBatchCommandClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*MCPBatchCommandCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &MCPBatchCommandCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for MCPBatchCommand.
+func (c *MCPBatchCommandClient) Update() *MCPBatchCommandUpdate {
+	mutation := newMCPBatchCommandMutation(c.config, OpUpdate)
+	return &MCPBatchCommandUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *MCPBatchCommandClient) UpdateOne(_m *MCPBatchCommand) *MCPBatchCommandUpdateOne {
+	mutation := newMCPBatchCommandMutation(c.config, OpUpdateOne, withMCPBatchCommand(_m))
+	return &MCPBatchCommandUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *MCPBatchCommandClient) UpdateOneID(id uuid.UUID) *MCPBatchCommandUpdateOne {
+	mutation := newMCPBatchCommandMutation(c.config, OpUpdateOne, withMCPBatchCommandID(id))
+	return &MCPBatchCommandUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for MCPBatchCommand.
+func (c *MCPBatchCommandClient) Delete() *MCPBatchCommandDelete {
+	mutation := newMCPBatchCommandMutation(c.config, OpDelete)
+	return &MCPBatchCommandDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *MCPBatchCommandClient) DeleteOne(_m *MCPBatchCommand) *MCPBatchCommandDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *MCPBatchCommandClient) DeleteOneID(id uuid.UUID) *MCPBatchCommandDeleteOne {
+	builder := c.Delete().Where(mcpbatchcommand.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &MCPBatchCommandDeleteOne{builder}
+}
+
+// Query returns a query builder for MCPBatchCommand.
+func (c *MCPBatchCommandClient) Query() *MCPBatchCommandQuery {
+	return &MCPBatchCommandQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeMCPBatchCommand},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a MCPBatchCommand entity by its id.
+func (c *MCPBatchCommandClient) Get(ctx context.Context, id uuid.UUID) (*MCPBatchCommand, error) {
+	return c.Query().Where(mcpbatchcommand.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *MCPBatchCommandClient) GetX(ctx context.Context, id uuid.UUID) *MCPBatchCommand {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// QueryGroup queries the group edge of a MCPBatchCommand.
+func (c *MCPBatchCommandClient) QueryGroup(_m *MCPBatchCommand) *GroupQuery {
+	query := (&GroupClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(mcpbatchcommand.Table, mcpbatchcommand.FieldID, id),
+			sqlgraph.To(group.Table, group.FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, true, mcpbatchcommand.GroupTable, mcpbatchcommand.GroupColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// QueryAppKey queries the app_key edge of a MCPBatchCommand.
+func (c *MCPBatchCommandClient) QueryAppKey(_m *MCPBatchCommand) *AppKeyQuery {
+	query := (&AppKeyClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(mcpbatchcommand.Table, mcpbatchcommand.FieldID, id),
+			sqlgraph.To(appkey.Table, appkey.FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, true, mcpbatchcommand.AppKeyTable, mcpbatchcommand.AppKeyColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// Hooks returns the client hooks.
+func (c *MCPBatchCommandClient) Hooks() []Hook {
+	return c.hooks.MCPBatchCommand
+}
+
+// Interceptors returns the client interceptors.
+func (c *MCPBatchCommandClient) Interceptors() []Interceptor {
+	return c.inters.MCPBatchCommand
+}
+
+func (c *MCPBatchCommandClient) mutate(ctx context.Context, m *MCPBatchCommandMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&MCPBatchCommandCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&MCPBatchCommandUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&MCPBatchCommandUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&MCPBatchCommandDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown MCPBatchCommand mutation op: %q", m.Op())
 	}
 }
 
@@ -5108,15 +5313,16 @@ type (
 		AuthTokens, CollectionDeletion, CommercialSnapshot, Entity, EntityField,
 		EntityTemplate, EntityType, Export, Group, GroupInvitationToken,
 		HostedInvitationBinding, HostedInvitationContinuation, HostedLogoutReceipt,
-		HostedSession, MaintenanceEntry, Notifier, PasswordResetTokens, RestoreRun,
-		Tag, TemplateField, User, UserGroup []ent.Hook
+		HostedSession, MCPBatchCommand, MaintenanceEntry, Notifier,
+		PasswordResetTokens, RestoreRun, Tag, TemplateField, User, UserGroup []ent.Hook
 	}
 	inters struct {
 		APIKey, AccountDeletion, AppKey, AppKeyCollection, Attachment, AuthRoles,
 		AuthTokens, CollectionDeletion, CommercialSnapshot, Entity, EntityField,
 		EntityTemplate, EntityType, Export, Group, GroupInvitationToken,
 		HostedInvitationBinding, HostedInvitationContinuation, HostedLogoutReceipt,
-		HostedSession, MaintenanceEntry, Notifier, PasswordResetTokens, RestoreRun,
-		Tag, TemplateField, User, UserGroup []ent.Interceptor
+		HostedSession, MCPBatchCommand, MaintenanceEntry, Notifier,
+		PasswordResetTokens, RestoreRun, Tag, TemplateField, User,
+		UserGroup []ent.Interceptor
 	}
 )

@@ -78,11 +78,13 @@ type GroupEdges struct {
 	Exports []*Export `json:"exports,omitempty"`
 	// AppKeyCollections holds the value of the app_key_collections edge.
 	AppKeyCollections []*AppKeyCollection `json:"app_key_collections,omitempty"`
+	// McpBatchCommands holds the value of the mcp_batch_commands edge.
+	McpBatchCommands []*MCPBatchCommand `json:"mcp_batch_commands,omitempty"`
 	// UserGroups holds the value of the user_groups edge.
 	UserGroups []*UserGroup `json:"user_groups,omitempty"`
 	// loadedTypes holds the information for reporting if a
 	// type was loaded (or requested) in eager-loading or not.
-	loadedTypes [10]bool
+	loadedTypes [11]bool
 }
 
 // UsersOrErr returns the Users value or an error if the edge
@@ -166,10 +168,19 @@ func (e GroupEdges) AppKeyCollectionsOrErr() ([]*AppKeyCollection, error) {
 	return nil, &NotLoadedError{edge: "app_key_collections"}
 }
 
+// McpBatchCommandsOrErr returns the McpBatchCommands value or an error if the edge
+// was not loaded in eager-loading.
+func (e GroupEdges) McpBatchCommandsOrErr() ([]*MCPBatchCommand, error) {
+	if e.loadedTypes[9] {
+		return e.McpBatchCommands, nil
+	}
+	return nil, &NotLoadedError{edge: "mcp_batch_commands"}
+}
+
 // UserGroupsOrErr returns the UserGroups value or an error if the edge
 // was not loaded in eager-loading.
 func (e GroupEdges) UserGroupsOrErr() ([]*UserGroup, error) {
-	if e.loadedTypes[9] {
+	if e.loadedTypes[10] {
 		return e.UserGroups, nil
 	}
 	return nil, &NotLoadedError{edge: "user_groups"}
@@ -379,6 +390,11 @@ func (_m *Group) QueryExports() *ExportQuery {
 // QueryAppKeyCollections queries the "app_key_collections" edge of the Group entity.
 func (_m *Group) QueryAppKeyCollections() *AppKeyCollectionQuery {
 	return NewGroupClient(_m.config).QueryAppKeyCollections(_m)
+}
+
+// QueryMcpBatchCommands queries the "mcp_batch_commands" edge of the Group entity.
+func (_m *Group) QueryMcpBatchCommands() *MCPBatchCommandQuery {
+	return NewGroupClient(_m.config).QueryMcpBatchCommands(_m)
 }
 
 // QueryUserGroups queries the "user_groups" edge of the Group entity.
