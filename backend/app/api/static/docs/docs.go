@@ -662,6 +662,12 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/validate.ErrorResponse"
                         }
+                    },
+                    "422": {
+                        "description": "Validation Error",
+                        "schema": {
+                            "$ref": "#/definitions/validate.ErrorResponse"
+                        }
                     }
                 }
             }
@@ -6269,6 +6275,17 @@ const docTemplate = `{
         "repo.EntityPatch": {
             "type": "object",
             "properties": {
+                "archived": {
+                    "type": "boolean",
+                    "x-nullable": true,
+                    "x-omitempty": true
+                },
+                "description": {
+                    "type": "string",
+                    "maxLength": 1000,
+                    "x-nullable": true,
+                    "x-omitempty": true
+                },
                 "entityTypeId": {
                     "type": "string",
                     "x-nullable": true,
@@ -6279,6 +6296,25 @@ const docTemplate = `{
                 },
                 "locationId": {
                     "type": "string",
+                    "x-nullable": true,
+                    "x-omitempty": true
+                },
+                "manufacturer": {
+                    "type": "string",
+                    "maxLength": 255,
+                    "x-nullable": true,
+                    "x-omitempty": true
+                },
+                "name": {
+                    "type": "string",
+                    "maxLength": 255,
+                    "minLength": 1,
+                    "x-nullable": true,
+                    "x-omitempty": true
+                },
+                "notes": {
+                    "type": "string",
+                    "maxLength": 1000,
                     "x-nullable": true,
                     "x-omitempty": true
                 },
@@ -6801,7 +6837,8 @@ const docTemplate = `{
                     "x-omitempty": true
                 },
                 "manufacturer": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 255
                 },
                 "modelNumber": {
                     "type": "string"
@@ -6813,7 +6850,8 @@ const docTemplate = `{
                 },
                 "notes": {
                     "description": "Extras",
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 1000
                 },
                 "parentId": {
                     "type": "string",

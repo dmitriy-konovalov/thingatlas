@@ -25,6 +25,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/search"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/types"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/oplog"
+	"github.com/sysadminsmedia/homebox/backend/internal/sys/validate"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
@@ -124,13 +125,13 @@ type (
 		// Identifications
 		SerialNumber    string `json:"serialNumber"`
 		ModelNumber     string `json:"modelNumber"`
-		Manufacturer    string `json:"manufacturer"`
+		Manufacturer    string `json:"manufacturer"    validate:"max=255"`
 		WarrantyDetails string `json:"warrantyDetails"`
 		PurchaseFrom    string `json:"purchaseFrom"    validate:"max=255"`
 		SoldTo          string `json:"soldTo"          validate:"max=255"`
 		SoldNotes       string `json:"soldNotes"`
 		// Extras
-		Notes string `json:"notes"`
+		Notes string `json:"notes" validate:"max=1000"`
 		// Edges
 		TagIDs        []uuid.UUID       `json:"tagIds"`
 		Fields        []EntityFieldData `json:"fields"`
@@ -153,12 +154,17 @@ type (
 
 	EntityPatch struct {
 		ID           uuid.UUID   `json:"id"`
-		Quantity     *float64    `json:"quantity,omitempty" extensions:"x-nullable,x-omitempty"`
-		ImportRef    *string     `json:"-"                  extensions:"x-nullable,x-omitempty"`
-		ParentID     uuid.UUID   `json:"parentId"           extensions:"x-nullable,x-omitempty"`
-		LocationID   uuid.UUID   `json:"locationId"         extensions:"x-nullable,x-omitempty"`
-		EntityTypeID uuid.UUID   `json:"entityTypeId"       extensions:"x-nullable,x-omitempty"`
-		TagIDs       []uuid.UUID `json:"tagIds"             extensions:"x-nullable,x-omitempty"`
+		Name         *string     `json:"name,omitempty"         validate:"omitempty,min=1,max=255"  extensions:"x-nullable,x-omitempty"`
+		Description  *string     `json:"description,omitempty"  validate:"omitempty,max=1000"       extensions:"x-nullable,x-omitempty"`
+		Notes        *string     `json:"notes,omitempty"        validate:"omitempty,max=1000"       extensions:"x-nullable,x-omitempty"`
+		Manufacturer *string     `json:"manufacturer,omitempty" validate:"omitempty,max=255"        extensions:"x-nullable,x-omitempty"`
+		Archived     *bool       `json:"archived,omitempty"     extensions:"x-nullable,x-omitempty"`
+		Quantity     *float64    `json:"quantity,omitempty"     extensions:"x-nullable,x-omitempty"`
+		ImportRef    *string     `json:"-"                      extensions:"x-nullable,x-omitempty"`
+		ParentID     uuid.UUID   `json:"parentId"               extensions:"x-nullable,x-omitempty"`
+		LocationID   uuid.UUID   `json:"locationId"             extensions:"x-nullable,x-omitempty"`
+		EntityTypeID uuid.UUID   `json:"entityTypeId"           extensions:"x-nullable,x-omitempty"`
+		TagIDs       []uuid.UUID `json:"tagIds"                 extensions:"x-nullable,x-omitempty"`
 	}
 
 	EntitySummary struct {
@@ -2220,18 +2226,79 @@ func patchSyncTags(ctx context.Context, tx *ent.Tx, gid, id uuid.UUID, want []uu
 	return nil
 }
 
+// ValidatePatch applies the entity card field rules to every supplied patch
+// field. Omitted pointer fields are skipped; an explicitly supplied empty
+// optional string is valid and clears the stored value. The method name avoids
+// the web adapter's Validate() hook so request decoding does not run the same
+// struct-tag pass twice; core callers use this as the single validation entry
+// point before applying a patch.
+func (p EntityPatch) ValidatePatch() error {
+	if err := validate.Check(p); err != nil {
+		return err
+	}
+	if p.Quantity != nil {
+		if err := validateQuantity("patch entity", *p.Quantity); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// applyEntityPatchScalarFields applies only the scalar columns present in the
+// patch so omitted fields keep their stored values. Relationship and tag
+// changes are handled separately by the caller.
+func applyEntityPatchScalarFields(q *ent.EntityUpdate, data EntityPatch) {
+	if data.Name != nil {
+		q.SetName(*data.Name)
+	}
+	if data.Description != nil {
+		q.SetDescription(*data.Description)
+	}
+	if data.Notes != nil {
+		q.SetNotes(*data.Notes)
+	}
+	if data.Manufacturer != nil {
+		q.SetManufacturer(*data.Manufacturer)
+	}
+	if data.Archived != nil {
+		q.SetArchived(*data.Archived)
+	}
+	if data.ImportRef != nil {
+		q.SetImportRef(*data.ImportRef)
+	}
+	if data.Quantity != nil {
+		q.SetQuantity(*data.Quantity)
+	}
+}
+
 func (r *EntityRepository) Patch(ctx context.Context, gid, id uuid.UUID, data EntityPatch) error {
 	ctx, span := entityTracer().Start(ctx, "repo.EntityRepository.Patch",
 		trace.WithAttributes(
 			attribute.String("group.id", gid.String()),
 			attribute.String("entity.id", id.String()),
+			attribute.Bool("patch.name.set", data.Name != nil),
+			attribute.Bool("patch.description.set", data.Description != nil),
+			attribute.Bool("patch.notes.set", data.Notes != nil),
+			attribute.Bool("patch.manufacturer.set", data.Manufacturer != nil),
+			attribute.Bool("patch.archived.set", data.Archived != nil),
 			attribute.Bool("patch.import_ref.set", data.ImportRef != nil),
 			attribute.Bool("patch.quantity.set", data.Quantity != nil),
 			attribute.Bool("patch.parent_id.set", data.ParentID != uuid.Nil),
+			attribute.Bool("patch.location_id.set", data.LocationID != uuid.Nil),
 			attribute.Bool("patch.entity_type_id.set", data.EntityTypeID != uuid.Nil),
 			attribute.Bool("patch.tag_ids.set", data.TagIDs != nil),
 		))
 	defer span.End()
+
+	if err := data.ValidatePatch(); err != nil {
+		recordSpanError(span, err)
+		return err
+	}
+
+	if err := assertEntityInGroup(ctx, r.db.Entity, gid, id); err != nil {
+		recordSpanError(span, err)
+		return err
+	}
 
 	// See EntityRepository.Create for the rationale on these cross-group
 	// reference checks. data.TagIDs == nil means "leave tags alone"; a non-nil
@@ -2279,18 +2346,7 @@ func (r *EntityRepository) Patch(ctx context.Context, gid, id uuid.UUID, data En
 			entity.HasGroupWith(group.ID(gid)),
 		)
 
-	if data.ImportRef != nil {
-		q.SetImportRef(*data.ImportRef)
-	}
-
-	if data.Quantity != nil {
-		if err := validateQuantity("patch entity", *data.Quantity); err != nil {
-			recordSpanError(span, err)
-			return err
-		}
-
-		q.SetQuantity(*data.Quantity)
-	}
+	applyEntityPatchScalarFields(q, data)
 
 	switch {
 	case data.LocationID != uuid.Nil:

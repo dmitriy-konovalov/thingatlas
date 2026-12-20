@@ -724,6 +724,16 @@
                                 }
                             }
                         }
+                    },
+                    "422": {
+                        "description": "Validation Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/validate.ErrorResponse"
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -6758,6 +6768,17 @@
             "repo.EntityPatch": {
                 "type": "object",
                 "properties": {
+                    "archived": {
+                        "type": "boolean",
+                        "x-omitempty": true,
+                        "nullable": true
+                    },
+                    "description": {
+                        "type": "string",
+                        "maxLength": 1000,
+                        "x-omitempty": true,
+                        "nullable": true
+                    },
                     "entityTypeId": {
                         "type": "string",
                         "x-omitempty": true,
@@ -6768,6 +6789,25 @@
                     },
                     "locationId": {
                         "type": "string",
+                        "x-omitempty": true,
+                        "nullable": true
+                    },
+                    "manufacturer": {
+                        "type": "string",
+                        "maxLength": 255,
+                        "x-omitempty": true,
+                        "nullable": true
+                    },
+                    "name": {
+                        "type": "string",
+                        "maxLength": 255,
+                        "minLength": 1,
+                        "x-omitempty": true,
+                        "nullable": true
+                    },
+                    "notes": {
+                        "type": "string",
+                        "maxLength": 1000,
                         "x-omitempty": true,
                         "nullable": true
                     },
@@ -7290,7 +7330,8 @@
                         "nullable": true
                     },
                     "manufacturer": {
-                        "type": "string"
+                        "type": "string",
+                        "maxLength": 255
                     },
                     "modelNumber": {
                         "type": "string"
@@ -7302,7 +7343,8 @@
                     },
                     "notes": {
                         "description": "Extras",
-                        "type": "string"
+                        "type": "string",
+                        "maxLength": 1000
                     },
                     "parentId": {
                         "type": "string",
