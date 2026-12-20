@@ -67,6 +67,14 @@ func registerRecurringTasks(app *app, cfg *config.Config, runner *graceful.Runne
 				log.Warn().Str("event", oplog.EventBackground).Str("error_type", oplog.ErrorType(err)).Msg("collection deletion cleanup is still pending")
 			}
 		}))
+
+		// Hosted morning maintenance summaries check current settings, owner
+		// access, journal state and the restore gate on every attempt. The
+		// service itself only starts sending from 08:00 deployment time and
+		// retries only confirmed pre-acceptance temporary failures.
+		runner.AddPlugin(NewTask("hosted-maintenance-reminders", time.Minute, func(ctx context.Context) {
+			app.services.MaintenanceReminders.RunMaintenanceReminders(ctx)
+		}))
 	}
 
 	// Cloud mode forbids third-party user notifications, so the delivery task

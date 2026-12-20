@@ -49,6 +49,8 @@ const (
 	FieldPreparationConfirmedAt = "preparation_confirmed_at"
 	// FieldDeletionConfirmedAt holds the string denoting the deletion_confirmed_at field in the database.
 	FieldDeletionConfirmedAt = "deletion_confirmed_at"
+	// FieldMaintenanceRemindersEnabled holds the string denoting the maintenance_reminders_enabled field in the database.
+	FieldMaintenanceRemindersEnabled = "maintenance_reminders_enabled"
 	// EdgeUsers holds the string denoting the users edge name in mutations.
 	EdgeUsers = "users"
 	// EdgeEntityTypes holds the string denoting the entity_types edge name in mutations.
@@ -69,6 +71,8 @@ const (
 	EdgeAppKeyCollections = "app_key_collections"
 	// EdgeMcpBatchCommands holds the string denoting the mcp_batch_commands edge name in mutations.
 	EdgeMcpBatchCommands = "mcp_batch_commands"
+	// EdgeMaintenanceReminders holds the string denoting the maintenance_reminders edge name in mutations.
+	EdgeMaintenanceReminders = "maintenance_reminders"
 	// EdgeUserGroups holds the string denoting the user_groups edge name in mutations.
 	EdgeUserGroups = "user_groups"
 	// Table holds the table name of the group in the database.
@@ -141,6 +145,13 @@ const (
 	McpBatchCommandsInverseTable = "mcp_batch_commands"
 	// McpBatchCommandsColumn is the table column denoting the mcp_batch_commands relation/edge.
 	McpBatchCommandsColumn = "group_id"
+	// MaintenanceRemindersTable is the table that holds the maintenance_reminders relation/edge.
+	MaintenanceRemindersTable = "hosted_maintenance_reminders"
+	// MaintenanceRemindersInverseTable is the table name for the HostedMaintenanceReminder entity.
+	// It exists in this package in order to avoid circular dependency with the "hostedmaintenancereminder" package.
+	MaintenanceRemindersInverseTable = "hosted_maintenance_reminders"
+	// MaintenanceRemindersColumn is the table column denoting the maintenance_reminders relation/edge.
+	MaintenanceRemindersColumn = "group_id"
 	// UserGroupsTable is the table that holds the user_groups relation/edge.
 	UserGroupsTable = "user_groups"
 	// UserGroupsInverseTable is the table name for the UserGroup entity.
@@ -170,6 +181,7 @@ var Columns = []string{
 	FieldProvisioningPreparedAt,
 	FieldPreparationConfirmedAt,
 	FieldDeletionConfirmedAt,
+	FieldMaintenanceRemindersEnabled,
 }
 
 var (
@@ -209,6 +221,8 @@ var (
 	ProvisioningIssuerValidator func(string) error
 	// ProvisioningSubjectValidator is a validator for the "provisioning_subject" field. It is called by the builders before save.
 	ProvisioningSubjectValidator func(string) error
+	// DefaultMaintenanceRemindersEnabled holds the default value on creation for the "maintenance_reminders_enabled" field.
+	DefaultMaintenanceRemindersEnabled bool
 	// DefaultID holds the default value on creation for the "id" field.
 	DefaultID func() uuid.UUID
 )
@@ -304,6 +318,11 @@ func ByPreparationConfirmedAt(opts ...sql.OrderTermOption) OrderOption {
 // ByDeletionConfirmedAt orders the results by the deletion_confirmed_at field.
 func ByDeletionConfirmedAt(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldDeletionConfirmedAt, opts...).ToFunc()
+}
+
+// ByMaintenanceRemindersEnabled orders the results by the maintenance_reminders_enabled field.
+func ByMaintenanceRemindersEnabled(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldMaintenanceRemindersEnabled, opts...).ToFunc()
 }
 
 // ByUsersCount orders the results by users count.
@@ -446,6 +465,20 @@ func ByMcpBatchCommands(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption 
 	}
 }
 
+// ByMaintenanceRemindersCount orders the results by maintenance_reminders count.
+func ByMaintenanceRemindersCount(opts ...sql.OrderTermOption) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborsCount(s, newMaintenanceRemindersStep(), opts...)
+	}
+}
+
+// ByMaintenanceReminders orders the results by maintenance_reminders terms.
+func ByMaintenanceReminders(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborTerms(s, newMaintenanceRemindersStep(), append([]sql.OrderTerm{term}, terms...)...)
+	}
+}
+
 // ByUserGroupsCount orders the results by user_groups count.
 func ByUserGroupsCount(opts ...sql.OrderTermOption) OrderOption {
 	return func(s *sql.Selector) {
@@ -527,6 +560,13 @@ func newMcpBatchCommandsStep() *sqlgraph.Step {
 		sqlgraph.From(Table, FieldID),
 		sqlgraph.To(McpBatchCommandsInverseTable, FieldID),
 		sqlgraph.Edge(sqlgraph.O2M, false, McpBatchCommandsTable, McpBatchCommandsColumn),
+	)
+}
+func newMaintenanceRemindersStep() *sqlgraph.Step {
+	return sqlgraph.NewStep(
+		sqlgraph.From(Table, FieldID),
+		sqlgraph.To(MaintenanceRemindersInverseTable, FieldID),
+		sqlgraph.Edge(sqlgraph.O2M, false, MaintenanceRemindersTable, MaintenanceRemindersColumn),
 	)
 }
 func newUserGroupsStep() *sqlgraph.Step {

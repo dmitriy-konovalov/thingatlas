@@ -20,6 +20,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/export"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/group"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/groupinvitationtoken"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/hostedmaintenancereminder"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/mcpbatchcommand"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/notifier"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/predicate"
@@ -31,21 +32,22 @@ import (
 // GroupQuery is the builder for querying Group entities.
 type GroupQuery struct {
 	config
-	ctx                   *QueryContext
-	order                 []group.OrderOption
-	inters                []Interceptor
-	predicates            []predicate.Group
-	withUsers             *UserQuery
-	withEntityTypes       *EntityTypeQuery
-	withEntities          *EntityQuery
-	withTags              *TagQuery
-	withInvitationTokens  *GroupInvitationTokenQuery
-	withNotifiers         *NotifierQuery
-	withEntityTemplates   *EntityTemplateQuery
-	withExports           *ExportQuery
-	withAppKeyCollections *AppKeyCollectionQuery
-	withMcpBatchCommands  *MCPBatchCommandQuery
-	withUserGroups        *UserGroupQuery
+	ctx                      *QueryContext
+	order                    []group.OrderOption
+	inters                   []Interceptor
+	predicates               []predicate.Group
+	withUsers                *UserQuery
+	withEntityTypes          *EntityTypeQuery
+	withEntities             *EntityQuery
+	withTags                 *TagQuery
+	withInvitationTokens     *GroupInvitationTokenQuery
+	withNotifiers            *NotifierQuery
+	withEntityTemplates      *EntityTemplateQuery
+	withExports              *ExportQuery
+	withAppKeyCollections    *AppKeyCollectionQuery
+	withMcpBatchCommands     *MCPBatchCommandQuery
+	withMaintenanceReminders *HostedMaintenanceReminderQuery
+	withUserGroups           *UserGroupQuery
 	// intermediate query (i.e. traversal path).
 	sql  *sql.Selector
 	path func(context.Context) (*sql.Selector, error)
@@ -302,6 +304,28 @@ func (_q *GroupQuery) QueryMcpBatchCommands() *MCPBatchCommandQuery {
 	return query
 }
 
+// QueryMaintenanceReminders chains the current query on the "maintenance_reminders" edge.
+func (_q *GroupQuery) QueryMaintenanceReminders() *HostedMaintenanceReminderQuery {
+	query := (&HostedMaintenanceReminderClient{config: _q.config}).Query()
+	query.path = func(ctx context.Context) (fromU *sql.Selector, err error) {
+		if err := _q.prepareQuery(ctx); err != nil {
+			return nil, err
+		}
+		selector := _q.sqlQuery(ctx)
+		if err := selector.Err(); err != nil {
+			return nil, err
+		}
+		step := sqlgraph.NewStep(
+			sqlgraph.From(group.Table, group.FieldID, selector),
+			sqlgraph.To(hostedmaintenancereminder.Table, hostedmaintenancereminder.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, group.MaintenanceRemindersTable, group.MaintenanceRemindersColumn),
+		)
+		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
+		return fromU, nil
+	}
+	return query
+}
+
 // QueryUserGroups chains the current query on the "user_groups" edge.
 func (_q *GroupQuery) QueryUserGroups() *UserGroupQuery {
 	query := (&UserGroupClient{config: _q.config}).Query()
@@ -511,22 +535,23 @@ func (_q *GroupQuery) Clone() *GroupQuery {
 		return nil
 	}
 	return &GroupQuery{
-		config:                _q.config,
-		ctx:                   _q.ctx.Clone(),
-		order:                 append([]group.OrderOption{}, _q.order...),
-		inters:                append([]Interceptor{}, _q.inters...),
-		predicates:            append([]predicate.Group{}, _q.predicates...),
-		withUsers:             _q.withUsers.Clone(),
-		withEntityTypes:       _q.withEntityTypes.Clone(),
-		withEntities:          _q.withEntities.Clone(),
-		withTags:              _q.withTags.Clone(),
-		withInvitationTokens:  _q.withInvitationTokens.Clone(),
-		withNotifiers:         _q.withNotifiers.Clone(),
-		withEntityTemplates:   _q.withEntityTemplates.Clone(),
-		withExports:           _q.withExports.Clone(),
-		withAppKeyCollections: _q.withAppKeyCollections.Clone(),
-		withMcpBatchCommands:  _q.withMcpBatchCommands.Clone(),
-		withUserGroups:        _q.withUserGroups.Clone(),
+		config:                   _q.config,
+		ctx:                      _q.ctx.Clone(),
+		order:                    append([]group.OrderOption{}, _q.order...),
+		inters:                   append([]Interceptor{}, _q.inters...),
+		predicates:               append([]predicate.Group{}, _q.predicates...),
+		withUsers:                _q.withUsers.Clone(),
+		withEntityTypes:          _q.withEntityTypes.Clone(),
+		withEntities:             _q.withEntities.Clone(),
+		withTags:                 _q.withTags.Clone(),
+		withInvitationTokens:     _q.withInvitationTokens.Clone(),
+		withNotifiers:            _q.withNotifiers.Clone(),
+		withEntityTemplates:      _q.withEntityTemplates.Clone(),
+		withExports:              _q.withExports.Clone(),
+		withAppKeyCollections:    _q.withAppKeyCollections.Clone(),
+		withMcpBatchCommands:     _q.withMcpBatchCommands.Clone(),
+		withMaintenanceReminders: _q.withMaintenanceReminders.Clone(),
+		withUserGroups:           _q.withUserGroups.Clone(),
 		// clone intermediate query.
 		sql:  _q.sql.Clone(),
 		path: _q.path,
@@ -643,6 +668,17 @@ func (_q *GroupQuery) WithMcpBatchCommands(opts ...func(*MCPBatchCommandQuery)) 
 	return _q
 }
 
+// WithMaintenanceReminders tells the query-builder to eager-load the nodes that are connected to
+// the "maintenance_reminders" edge. The optional arguments are used to configure the query builder of the edge.
+func (_q *GroupQuery) WithMaintenanceReminders(opts ...func(*HostedMaintenanceReminderQuery)) *GroupQuery {
+	query := (&HostedMaintenanceReminderClient{config: _q.config}).Query()
+	for _, opt := range opts {
+		opt(query)
+	}
+	_q.withMaintenanceReminders = query
+	return _q
+}
+
 // WithUserGroups tells the query-builder to eager-load the nodes that are connected to
 // the "user_groups" edge. The optional arguments are used to configure the query builder of the edge.
 func (_q *GroupQuery) WithUserGroups(opts ...func(*UserGroupQuery)) *GroupQuery {
@@ -732,7 +768,7 @@ func (_q *GroupQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*Group,
 	var (
 		nodes       = []*Group{}
 		_spec       = _q.querySpec()
-		loadedTypes = [11]bool{
+		loadedTypes = [12]bool{
 			_q.withUsers != nil,
 			_q.withEntityTypes != nil,
 			_q.withEntities != nil,
@@ -743,6 +779,7 @@ func (_q *GroupQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*Group,
 			_q.withExports != nil,
 			_q.withAppKeyCollections != nil,
 			_q.withMcpBatchCommands != nil,
+			_q.withMaintenanceReminders != nil,
 			_q.withUserGroups != nil,
 		}
 	)
@@ -833,6 +870,15 @@ func (_q *GroupQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*Group,
 		if err := _q.loadMcpBatchCommands(ctx, query, nodes,
 			func(n *Group) { n.Edges.McpBatchCommands = []*MCPBatchCommand{} },
 			func(n *Group, e *MCPBatchCommand) { n.Edges.McpBatchCommands = append(n.Edges.McpBatchCommands, e) }); err != nil {
+			return nil, err
+		}
+	}
+	if query := _q.withMaintenanceReminders; query != nil {
+		if err := _q.loadMaintenanceReminders(ctx, query, nodes,
+			func(n *Group) { n.Edges.MaintenanceReminders = []*HostedMaintenanceReminder{} },
+			func(n *Group, e *HostedMaintenanceReminder) {
+				n.Edges.MaintenanceReminders = append(n.Edges.MaintenanceReminders, e)
+			}); err != nil {
 			return nil, err
 		}
 	}
@@ -1167,6 +1213,36 @@ func (_q *GroupQuery) loadMcpBatchCommands(ctx context.Context, query *MCPBatchC
 	}
 	query.Where(predicate.MCPBatchCommand(func(s *sql.Selector) {
 		s.Where(sql.InValues(s.C(group.McpBatchCommandsColumn), fks...))
+	}))
+	neighbors, err := query.All(ctx)
+	if err != nil {
+		return err
+	}
+	for _, n := range neighbors {
+		fk := n.GroupID
+		node, ok := nodeids[fk]
+		if !ok {
+			return fmt.Errorf(`unexpected referenced foreign-key "group_id" returned %v for node %v`, fk, n.ID)
+		}
+		assign(node, n)
+	}
+	return nil
+}
+func (_q *GroupQuery) loadMaintenanceReminders(ctx context.Context, query *HostedMaintenanceReminderQuery, nodes []*Group, init func(*Group), assign func(*Group, *HostedMaintenanceReminder)) error {
+	fks := make([]driver.Value, 0, len(nodes))
+	nodeids := make(map[uuid.UUID]*Group)
+	for i := range nodes {
+		fks = append(fks, nodes[i].ID)
+		nodeids[nodes[i].ID] = nodes[i]
+		if init != nil {
+			init(nodes[i])
+		}
+	}
+	if len(query.ctx.Fields) > 0 {
+		query.ctx.AppendFieldOnce(hostedmaintenancereminder.FieldGroupID)
+	}
+	query.Where(predicate.HostedMaintenanceReminder(func(s *sql.Selector) {
+		s.Where(sql.InValues(s.C(group.MaintenanceRemindersColumn), fks...))
 	}))
 	neighbors, err := query.All(ctx)
 	if err != nil {

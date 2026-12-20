@@ -19,6 +19,16 @@
         "settings_link": "Analytics settings"
     },
     "collection": {
+        "notifications": {
+            "title": "Morning maintenance reminders",
+            "description": "Receive an email summary of maintenance scheduled for today at 08:00 in the service timezone. This setting applies only to this collection and is sent to the owner's current verified address.",
+            "enable": "Enable morning summary",
+            "owner_only": "Only the collection owner with ordinary access can manage collection notifications.",
+            "load_failed": "Could not load notification settings.",
+            "save_failed": "Could not save notification settings.",
+            "enabled_toast": "Morning maintenance summary enabled.",
+            "disabled_toast": "Morning maintenance summary disabled."
+        },
         "no_collections": {
             "hosted_empty": "Create a collection if your subscription allows it, or ask a collection owner to invite you.",
             "places_available": "Collection places: {used} of {limit} used, {available} free.",

@@ -47,6 +47,7 @@ const (
 	EventHostedMembershipRevocation = "hosted.membership_revocation"
 	EventHostedCollectionClosure    = "hosted.collection_closure"
 	EventHostedRestore              = "hosted.restore"
+	EventHostedMaintenanceReminder  = "hosted.maintenance_reminder"
 	EventBackground                 = "background.job"
 	EventBackgroundNotifier         = "background.notifier"
 	EventBackgroundExport           = "background.export"

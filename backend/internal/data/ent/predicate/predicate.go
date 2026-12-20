@@ -63,6 +63,9 @@ type HostedInvitationContinuation func(*sql.Selector)
 // HostedLogoutReceipt is the predicate function for hostedlogoutreceipt builders.
 type HostedLogoutReceipt func(*sql.Selector)
 
+// HostedMaintenanceReminder is the predicate function for hostedmaintenancereminder builders.
+type HostedMaintenanceReminder func(*sql.Selector)
+
 // HostedSession is the predicate function for hostedsession builders.
 type HostedSession func(*sql.Selector)
 

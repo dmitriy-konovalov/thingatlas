@@ -11,16 +11,17 @@ import (
 )
 
 type AllServices struct {
-	User              *UserService
-	Group             *GroupService
-	Commercial        *CommercialService
-	Entities          *EntityService
-	BackgroundService *BackgroundService
-	Exports           *ExportService
-	HostedSessions    *HostedSessionService
-	AppKeys           *AppKeyService
-	Subscription      *SubscriptionService
-	Restore           *RestoreService
+	User                 *UserService
+	Group                *GroupService
+	Commercial           *CommercialService
+	Entities             *EntityService
+	BackgroundService    *BackgroundService
+	Exports              *ExportService
+	HostedSessions       *HostedSessionService
+	AppKeys              *AppKeyService
+	Subscription         *SubscriptionService
+	Restore              *RestoreService
+	MaintenanceReminders *MaintenanceReminderService
 	// PersonalDataConsent asks the cabinet's repeat-consent status endpoint.
 	// It is nil unless the hosted gate is configured.
 	PersonalDataConsent *PersonalDataConsentService
@@ -41,6 +42,7 @@ type options struct {
 	exportQueue          config.ExportQueueConfig
 	mailer               *mailer.Mailer
 	personalDataConsent  *PersonalDataConsentSettings
+	maintenanceReminders MaintenanceReminderSettings
 }
 
 func WithAutoIncrementAssetID(v bool) func(*options) {
@@ -80,6 +82,15 @@ func WithExportPlumbing(bus *eventbus.EventBus, db *ent.Client, storage config.S
 func WithPersonalDataConsent(v PersonalDataConsentSettings) func(*options) {
 	return func(o *options) {
 		o.personalDataConsent = &v
+	}
+}
+
+// WithMaintenanceReminders configures the hosted morning maintenance email
+// summary worker: shared deployment timezone, public link base, core mailer
+// and read-only identity provider client.
+func WithMaintenanceReminders(v MaintenanceReminderSettings) func(*options) {
+	return func(o *options) {
+		o.maintenanceReminders = v
 	}
 }
 
@@ -148,6 +159,7 @@ func New(repos *repo.AllRepos, opts ...OptionsFunc) *AllServices {
 
 	group := &GroupService{repos: repos, hostedSessions: hostedSessions, restore: restore}
 	appKeys := newAppKeyService(repos, group)
+	maintenanceReminders := newMaintenanceReminderService(repos, group, restore, options.maintenanceReminders)
 
 	return &AllServices{
 		User:       &UserService{repos: repos, mailer: options.mailer, hostedSessions: hostedSessions},
@@ -162,10 +174,11 @@ func New(repos *repo.AllRepos, opts ...OptionsFunc) *AllServices {
 			latest:         Latest{},
 			notifierConfig: options.notifierConfig,
 		},
-		HostedSessions:      hostedSessions,
-		AppKeys:             appKeys,
-		Restore:             restore,
-		PersonalDataConsent: personalDataConsent,
+		HostedSessions:       hostedSessions,
+		AppKeys:              appKeys,
+		Restore:              restore,
+		MaintenanceReminders: maintenanceReminders,
+		PersonalDataConsent:  personalDataConsent,
 		Exports: &ExportService{
 			hostedSessions: hostedSessions,
 			appKeys:        appKeys,

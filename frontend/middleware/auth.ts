@@ -1,4 +1,5 @@
 import type { RouteLocationNormalized } from "vue-router";
+import { linkedCollectionId } from "~/lib/collection-link";
 import { resetSilentLoginSuppression } from "~/composables/use-silent-login";
 
 // Keep the whole internal route for a later sign-in, but never carry the
@@ -41,6 +42,22 @@ export default defineNuxtRouteMiddleware(async to => {
     // endpoint: its expected anonymous 401 would invalidate the session and
     // suppress the single hosted silent sign-in attempt on the login screen.
     return;
+  }
+
+  // A link may name the collection it opens (for example the maintenance
+  // reminder email). Apply it before the page setup issues collection-scoped
+  // requests so the previous selection cannot win the first load.
+  if (ctx.isAuthorized() && import.meta.client) {
+    const requested = linkedCollectionId(to.query);
+    if (requested) {
+      const { data: status } = await usePublicApi().status();
+      if (status?.cloud === true) {
+        const prefs = useViewPreferences();
+        if (prefs.value.collectionId !== requested) {
+          prefs.value.collectionId = requested;
+        }
+      }
+    }
   }
 
   if (!ctx.user) {

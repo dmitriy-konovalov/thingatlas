@@ -18,6 +18,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/export"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/group"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/groupinvitationtoken"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/hostedmaintenancereminder"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/mcpbatchcommand"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/notifier"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/tag"
@@ -261,6 +262,20 @@ func (_c *GroupCreate) SetNillableDeletionConfirmedAt(v *time.Time) *GroupCreate
 	return _c
 }
 
+// SetMaintenanceRemindersEnabled sets the "maintenance_reminders_enabled" field.
+func (_c *GroupCreate) SetMaintenanceRemindersEnabled(v bool) *GroupCreate {
+	_c.mutation.SetMaintenanceRemindersEnabled(v)
+	return _c
+}
+
+// SetNillableMaintenanceRemindersEnabled sets the "maintenance_reminders_enabled" field if the given value is not nil.
+func (_c *GroupCreate) SetNillableMaintenanceRemindersEnabled(v *bool) *GroupCreate {
+	if v != nil {
+		_c.SetMaintenanceRemindersEnabled(*v)
+	}
+	return _c
+}
+
 // SetID sets the "id" field.
 func (_c *GroupCreate) SetID(v uuid.UUID) *GroupCreate {
 	_c.mutation.SetID(v)
@@ -425,6 +440,21 @@ func (_c *GroupCreate) AddMcpBatchCommands(v ...*MCPBatchCommand) *GroupCreate {
 	return _c.AddMcpBatchCommandIDs(ids...)
 }
 
+// AddMaintenanceReminderIDs adds the "maintenance_reminders" edge to the HostedMaintenanceReminder entity by IDs.
+func (_c *GroupCreate) AddMaintenanceReminderIDs(ids ...uuid.UUID) *GroupCreate {
+	_c.mutation.AddMaintenanceReminderIDs(ids...)
+	return _c
+}
+
+// AddMaintenanceReminders adds the "maintenance_reminders" edges to the HostedMaintenanceReminder entity.
+func (_c *GroupCreate) AddMaintenanceReminders(v ...*HostedMaintenanceReminder) *GroupCreate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _c.AddMaintenanceReminderIDs(ids...)
+}
+
 // Mutation returns the GroupMutation object of the builder.
 func (_c *GroupCreate) Mutation() *GroupMutation {
 	return _c.mutation
@@ -484,6 +514,10 @@ func (_c *GroupCreate) defaults() {
 		v := group.DefaultClosureRevision
 		_c.mutation.SetClosureRevision(v)
 	}
+	if _, ok := _c.mutation.MaintenanceRemindersEnabled(); !ok {
+		v := group.DefaultMaintenanceRemindersEnabled
+		_c.mutation.SetMaintenanceRemindersEnabled(v)
+	}
 	if _, ok := _c.mutation.ID(); !ok {
 		v := group.DefaultID()
 		_c.mutation.SetID(v)
@@ -527,6 +561,9 @@ func (_c *GroupCreate) check() error {
 		if err := group.ProvisioningSubjectValidator(v); err != nil {
 			return &ValidationError{Name: "provisioning_subject", err: fmt.Errorf(`ent: validator failed for field "Group.provisioning_subject": %w`, err)}
 		}
+	}
+	if _, ok := _c.mutation.MaintenanceRemindersEnabled(); !ok {
+		return &ValidationError{Name: "maintenance_reminders_enabled", err: errors.New(`ent: missing required field "Group.maintenance_reminders_enabled"`)}
 	}
 	return nil
 }
@@ -630,6 +667,10 @@ func (_c *GroupCreate) createSpec() (*Group, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.DeletionConfirmedAt(); ok {
 		_spec.SetField(group.FieldDeletionConfirmedAt, field.TypeTime, value)
 		_node.DeletionConfirmedAt = &value
+	}
+	if value, ok := _c.mutation.MaintenanceRemindersEnabled(); ok {
+		_spec.SetField(group.FieldMaintenanceRemindersEnabled, field.TypeBool, value)
+		_node.MaintenanceRemindersEnabled = value
 	}
 	if nodes := _c.mutation.UsersIDs(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{
@@ -788,6 +829,22 @@ func (_c *GroupCreate) createSpec() (*Group, *sqlgraph.CreateSpec) {
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
 				IDSpec: sqlgraph.NewFieldSpec(mcpbatchcommand.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges = append(_spec.Edges, edge)
+	}
+	if nodes := _c.mutation.MaintenanceRemindersIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   group.MaintenanceRemindersTable,
+			Columns: []string{group.MaintenanceRemindersColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(hostedmaintenancereminder.FieldID, field.TypeUUID),
 			},
 		}
 		for _, k := range nodes {

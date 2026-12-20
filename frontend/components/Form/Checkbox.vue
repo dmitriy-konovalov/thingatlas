@@ -1,6 +1,6 @@
 <template>
   <div v-if="!inline" class="flex w-full items-center gap-1.5">
-    <Checkbox :id="id" v-model="value" class="size-6" />
+    <Checkbox :id="id" v-model="value" class="size-6" :disabled="disabled" />
     <Label :for="id" class="cursor-pointer">
       {{ label }}
     </Label>
@@ -9,7 +9,7 @@
     <Label :for="id" class="flex w-full cursor-pointer px-1 py-2">
       {{ label }}
     </Label>
-    <Checkbox :id="id" v-model="value" class="size-6" />
+    <Checkbox :id="id" v-model="value" class="size-6" :disabled="disabled" />
   </div>
 </template>
 
@@ -29,6 +29,10 @@
     label: {
       type: String,
       default: "",
+    },
+    disabled: {
+      type: Boolean,
+      default: false,
     },
   });
 

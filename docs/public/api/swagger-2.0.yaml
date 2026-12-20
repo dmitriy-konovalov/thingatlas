@@ -723,6 +723,12 @@ definitions:
         items:
           $ref: '#/definitions/ent.GroupInvitationToken'
         type: array
+      maintenance_reminders:
+        description: MaintenanceReminders holds the value of the maintenance_reminders
+          edge.
+        items:
+          $ref: '#/definitions/ent.HostedMaintenanceReminder'
+        type: array
       mcp_batch_commands:
         description: McpBatchCommands holds the value of the mcp_batch_commands edge.
         items:
@@ -797,6 +803,47 @@ definitions:
         type: integer
     type: object
   ent.GroupInvitationTokenEdges:
+    properties:
+      group:
+        allOf:
+        - $ref: '#/definitions/ent.Group'
+        description: Group holds the value of the group edge.
+    type: object
+  ent.HostedMaintenanceReminder:
+    properties:
+      attempts:
+        description: Attempts holds the value of the "attempts" field.
+        type: integer
+      created_at:
+        description: CreatedAt holds the value of the "created_at" field.
+        type: string
+      edges:
+        allOf:
+        - $ref: '#/definitions/ent.HostedMaintenanceReminderEdges'
+        description: |-
+          Edges holds the relations/edges for other nodes in the graph.
+          The values are being populated by the HostedMaintenanceReminderQuery when eager-loading is set.
+      group_id:
+        description: GroupID holds the value of the "group_id" field.
+        type: string
+      id:
+        description: ID of the ent.
+        type: string
+      last_code:
+        description: LastCode holds the value of the "last_code" field.
+        type: string
+      local_date:
+        description: LocalDate holds the value of the "local_date" field.
+        type: string
+      status:
+        allOf:
+        - $ref: '#/definitions/hostedmaintenancereminder.Status'
+        description: Status holds the value of the "status" field.
+      updated_at:
+        description: UpdatedAt holds the value of the "updated_at" field.
+        type: string
+    type: object
+  ent.HostedMaintenanceReminderEdges:
     properties:
       group:
         allOf:
@@ -1303,6 +1350,24 @@ definitions:
     - StatusRunning
     - StatusCompleted
     - StatusFailed
+  hostedmaintenancereminder.Status:
+    enum:
+    - sending
+    - sending
+    - retryable
+    - accepted
+    - unknown
+    - failed
+    - skipped
+    type: string
+    x-enum-varnames:
+    - DefaultStatus
+    - StatusSending
+    - StatusRetryable
+    - StatusAccepted
+    - StatusUnknown
+    - StatusFailed
+    - StatusSkipped
   mcpbatchcommand.Status:
     enum:
     - previewed
@@ -2374,6 +2439,11 @@ definitions:
         type: string
       uses:
         type: integer
+    type: object
+  repo.GroupNotificationSettings:
+    properties:
+      maintenanceRemindersEnabled:
+        type: boolean
     type: object
   repo.GroupStatistics:
     properties:
@@ -4550,6 +4620,66 @@ paths:
       security:
       - Bearer: []
       summary: Remove User from Group
+      tags:
+      - Group
+  /v1/groups/notifications:
+    get:
+      description: Hosted collection owner reads the managed maintenance email summary
+        setting. Disabled by default and scoped to this collection.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/repo.GroupNotificationSettings'
+        "401":
+          description: Authentication is required
+          schema:
+            $ref: '#/definitions/validate.ErrorResponse'
+        "403":
+          description: Only the collection owner with ordinary access may read this
+            setting
+          schema:
+            $ref: '#/definitions/validate.ErrorResponse'
+      security:
+      - Bearer: []
+      summary: Get Collection Notification Settings
+      tags:
+      - Group
+    put:
+      description: Hosted collection owner enables or disables the managed maintenance
+        email summary setting for this collection only.
+      parameters:
+      - description: Notification settings
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/repo.GroupNotificationSettings'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/repo.GroupNotificationSettings'
+        "401":
+          description: Authentication is required
+          schema:
+            $ref: '#/definitions/validate.ErrorResponse'
+        "403":
+          description: Only the collection owner with ordinary access may change this
+            setting
+          schema:
+            $ref: '#/definitions/validate.ErrorResponse'
+        "503":
+          description: Collection writes are closed until instance restore reconciliation
+          schema:
+            $ref: '#/definitions/validate.ErrorResponse'
+      security:
+      - Bearer: []
+      summary: Update Collection Notification Settings
       tags:
       - Group
   /v1/groups/statistics:

@@ -214,6 +214,11 @@ func (a *app) mountRoutes(r *chi.Mux, chain *errchain.ErrChain, repos *repo.AllR
 		r.Put("/groups", chain.ToHandlerFunc(v1Ctrl.HandleGroupUpdate(), activeOwnerMW...))
 		if cloud {
 			r.Post("/groups", chain.ToHandlerFunc(v1Ctrl.HandleGroupCreate(), accountWriteMW...))
+			// Hosted collection notifications expose only the managed
+			// maintenance email summary setting to the owner with ordinary
+			// access. Self-hosted installations keep their existing notifiers.
+			r.Get("/groups/notifications", chain.ToHandlerFunc(v1Ctrl.HandleGroupNotificationSettingsGet(), activeOwnerMW...))
+			r.Put("/groups/notifications", chain.ToHandlerFunc(v1Ctrl.HandleGroupNotificationSettingsUpdate(), activeOwnerMW...))
 			// The owner manages their own closure without an operator. These
 			// paths stay open while the collection is closing, but not after
 			// early deletion is confirmed.

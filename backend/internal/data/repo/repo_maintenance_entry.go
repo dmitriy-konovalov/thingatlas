@@ -99,6 +99,24 @@ func (r *MaintenanceEntryRepository) GetScheduled(ctx context.Context, gid uuid.
 	return mapEachMaintenanceEntry(entries), nil
 }
 
+// CountScheduled counts scheduled maintenance entries for one collection and
+// calendar day. It uses the same predicate as GetScheduled so a summary can
+// count without loading entry names.
+func (r *MaintenanceEntryRepository) CountScheduled(ctx context.Context, gid uuid.UUID, dt types.Date) (int, error) {
+	return r.db.MaintenanceEntry.Query().
+		Where(
+			maintenanceentry.HasEntityWith(
+				entity.HasGroupWith(group.ID(gid)),
+			),
+			maintenanceentry.ScheduledDate(dt.Time()),
+			maintenanceentry.Or(
+				maintenanceentry.DateIsNil(),
+				maintenanceentry.DateEQ(time.Time{}),
+			),
+		).
+		Count(ctx)
+}
+
 func (r *MaintenanceEntryRepository) Create(ctx context.Context, gid, itemID uuid.UUID, input MaintenanceEntryCreate) (MaintenanceEntry, error) {
 	// Verify the target item belongs to the caller's group before creating an
 	// entry against it. Without this check, a caller in group A could POST a

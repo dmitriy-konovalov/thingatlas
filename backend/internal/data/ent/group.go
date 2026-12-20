@@ -52,6 +52,8 @@ type Group struct {
 	PreparationConfirmedAt *time.Time `json:"-"`
 	// DeletionConfirmedAt holds the value of the "deletion_confirmed_at" field.
 	DeletionConfirmedAt *time.Time `json:"-"`
+	// MaintenanceRemindersEnabled holds the value of the "maintenance_reminders_enabled" field.
+	MaintenanceRemindersEnabled bool `json:"-"`
 	// Edges holds the relations/edges for other nodes in the graph.
 	// The values are being populated by the GroupQuery when eager-loading is set.
 	Edges        GroupEdges `json:"edges"`
@@ -80,11 +82,13 @@ type GroupEdges struct {
 	AppKeyCollections []*AppKeyCollection `json:"app_key_collections,omitempty"`
 	// McpBatchCommands holds the value of the mcp_batch_commands edge.
 	McpBatchCommands []*MCPBatchCommand `json:"mcp_batch_commands,omitempty"`
+	// MaintenanceReminders holds the value of the maintenance_reminders edge.
+	MaintenanceReminders []*HostedMaintenanceReminder `json:"maintenance_reminders,omitempty"`
 	// UserGroups holds the value of the user_groups edge.
 	UserGroups []*UserGroup `json:"user_groups,omitempty"`
 	// loadedTypes holds the information for reporting if a
 	// type was loaded (or requested) in eager-loading or not.
-	loadedTypes [11]bool
+	loadedTypes [12]bool
 }
 
 // UsersOrErr returns the Users value or an error if the edge
@@ -177,10 +181,19 @@ func (e GroupEdges) McpBatchCommandsOrErr() ([]*MCPBatchCommand, error) {
 	return nil, &NotLoadedError{edge: "mcp_batch_commands"}
 }
 
+// MaintenanceRemindersOrErr returns the MaintenanceReminders value or an error if the edge
+// was not loaded in eager-loading.
+func (e GroupEdges) MaintenanceRemindersOrErr() ([]*HostedMaintenanceReminder, error) {
+	if e.loadedTypes[10] {
+		return e.MaintenanceReminders, nil
+	}
+	return nil, &NotLoadedError{edge: "maintenance_reminders"}
+}
+
 // UserGroupsOrErr returns the UserGroups value or an error if the edge
 // was not loaded in eager-loading.
 func (e GroupEdges) UserGroupsOrErr() ([]*UserGroup, error) {
-	if e.loadedTypes[10] {
+	if e.loadedTypes[11] {
 		return e.UserGroups, nil
 	}
 	return nil, &NotLoadedError{edge: "user_groups"}
@@ -193,7 +206,7 @@ func (*Group) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case group.FieldProvisioningOperationID:
 			values[i] = &sql.NullScanner{S: new(uuid.UUID)}
-		case group.FieldHosted:
+		case group.FieldHosted, group.FieldMaintenanceRemindersEnabled:
 			values[i] = new(sql.NullBool)
 		case group.FieldAttachmentBytes, group.FieldClosureRevision:
 			values[i] = new(sql.NullInt64)
@@ -334,6 +347,12 @@ func (_m *Group) assignValues(columns []string, values []any) error {
 				_m.DeletionConfirmedAt = new(time.Time)
 				*_m.DeletionConfirmedAt = value.Time
 			}
+		case group.FieldMaintenanceRemindersEnabled:
+			if value, ok := values[i].(*sql.NullBool); !ok {
+				return fmt.Errorf("unexpected type %T for field maintenance_reminders_enabled", values[i])
+			} else if value.Valid {
+				_m.MaintenanceRemindersEnabled = value.Bool
+			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
 		}
@@ -395,6 +414,11 @@ func (_m *Group) QueryAppKeyCollections() *AppKeyCollectionQuery {
 // QueryMcpBatchCommands queries the "mcp_batch_commands" edge of the Group entity.
 func (_m *Group) QueryMcpBatchCommands() *MCPBatchCommandQuery {
 	return NewGroupClient(_m.config).QueryMcpBatchCommands(_m)
+}
+
+// QueryMaintenanceReminders queries the "maintenance_reminders" edge of the Group entity.
+func (_m *Group) QueryMaintenanceReminders() *HostedMaintenanceReminderQuery {
+	return NewGroupClient(_m.config).QueryMaintenanceReminders(_m)
 }
 
 // QueryUserGroups queries the "user_groups" edge of the Group entity.
@@ -491,6 +515,9 @@ func (_m *Group) String() string {
 		builder.WriteString("deletion_confirmed_at=")
 		builder.WriteString(v.Format(time.ANSIC))
 	}
+	builder.WriteString(", ")
+	builder.WriteString("maintenance_reminders_enabled=")
+	builder.WriteString(fmt.Sprintf("%v", _m.MaintenanceRemindersEnabled))
 	builder.WriteByte(')')
 	return builder.String()
 }

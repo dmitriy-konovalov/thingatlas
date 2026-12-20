@@ -237,6 +237,18 @@ func (f HostedLogoutReceiptFunc) Mutate(ctx context.Context, m ent.Mutation) (en
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.HostedLogoutReceiptMutation", m)
 }
 
+// The HostedMaintenanceReminderFunc type is an adapter to allow the use of ordinary
+// function as HostedMaintenanceReminder mutator.
+type HostedMaintenanceReminderFunc func(context.Context, *ent.HostedMaintenanceReminderMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f HostedMaintenanceReminderFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.HostedMaintenanceReminderMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.HostedMaintenanceReminderMutation", m)
+}
+
 // The HostedSessionFunc type is an adapter to allow the use of ordinary
 // function as HostedSession mutator.
 type HostedSessionFunc func(context.Context, *ent.HostedSessionMutation) (ent.Value, error)

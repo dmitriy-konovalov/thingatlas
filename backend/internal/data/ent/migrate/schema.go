@@ -610,6 +610,7 @@ var (
 		{Name: "provisioning_prepared_at", Type: field.TypeTime, Nullable: true},
 		{Name: "preparation_confirmed_at", Type: field.TypeTime, Nullable: true},
 		{Name: "deletion_confirmed_at", Type: field.TypeTime, Nullable: true},
+		{Name: "maintenance_reminders_enabled", Type: field.TypeBool, Default: false},
 	}
 	// GroupsTable holds the schema information for the "groups" table.
 	GroupsTable = &schema.Table{
@@ -740,6 +741,43 @@ var (
 				Name:    "hostedlogoutreceipt_issuer_jti",
 				Unique:  true,
 				Columns: []*schema.Column{HostedLogoutReceiptsColumns[3], HostedLogoutReceiptsColumns[4]},
+			},
+		},
+	}
+	// HostedMaintenanceRemindersColumns holds the columns for the "hosted_maintenance_reminders" table.
+	HostedMaintenanceRemindersColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeUUID},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "local_date", Type: field.TypeString, Size: 10},
+		{Name: "status", Type: field.TypeEnum, Enums: []string{"sending", "retryable", "accepted", "unknown", "failed", "skipped"}, Default: "sending"},
+		{Name: "attempts", Type: field.TypeInt, Default: 0},
+		{Name: "last_code", Type: field.TypeString, Nullable: true, Size: 64},
+		{Name: "group_id", Type: field.TypeUUID},
+	}
+	// HostedMaintenanceRemindersTable holds the schema information for the "hosted_maintenance_reminders" table.
+	HostedMaintenanceRemindersTable = &schema.Table{
+		Name:       "hosted_maintenance_reminders",
+		Columns:    HostedMaintenanceRemindersColumns,
+		PrimaryKey: []*schema.Column{HostedMaintenanceRemindersColumns[0]},
+		ForeignKeys: []*schema.ForeignKey{
+			{
+				Symbol:     "hosted_maintenance_reminders_groups_maintenance_reminders",
+				Columns:    []*schema.Column{HostedMaintenanceRemindersColumns[7]},
+				RefColumns: []*schema.Column{GroupsColumns[0]},
+				OnDelete:   schema.Cascade,
+			},
+		},
+		Indexes: []*schema.Index{
+			{
+				Name:    "hostedmaintenancereminder_group_id_local_date",
+				Unique:  true,
+				Columns: []*schema.Column{HostedMaintenanceRemindersColumns[7], HostedMaintenanceRemindersColumns[3]},
+			},
+			{
+				Name:    "hostedmaintenancereminder_group_id_status",
+				Unique:  false,
+				Columns: []*schema.Column{HostedMaintenanceRemindersColumns[7], HostedMaintenanceRemindersColumns[4]},
 			},
 		},
 	}
@@ -1145,6 +1183,7 @@ var (
 		HostedInvitationBindingsTable,
 		HostedInvitationContinuationsTable,
 		HostedLogoutReceiptsTable,
+		HostedMaintenanceRemindersTable,
 		HostedSessionsTable,
 		McpBatchCommandsTable,
 		MaintenanceEntriesTable,
@@ -1182,6 +1221,7 @@ func init() {
 	HostedInvitationBindingsTable.ForeignKeys[0].RefTable = HostedSessionsTable
 	HostedInvitationBindingsTable.ForeignKeys[1].RefTable = GroupInvitationTokensTable
 	HostedInvitationContinuationsTable.ForeignKeys[0].RefTable = GroupInvitationTokensTable
+	HostedMaintenanceRemindersTable.ForeignKeys[0].RefTable = GroupsTable
 	HostedSessionsTable.ForeignKeys[0].RefTable = UsersTable
 	McpBatchCommandsTable.ForeignKeys[0].RefTable = AppKeysTable
 	McpBatchCommandsTable.ForeignKeys[1].RefTable = GroupsTable

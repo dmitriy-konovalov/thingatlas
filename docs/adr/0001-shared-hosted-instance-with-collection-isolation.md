@@ -10,6 +10,20 @@ The collection is both the isolation boundary and the unit of subscription. Its 
 For hosted SaaS, [ADR 0007](0007-owner-commercial-snapshots.md) replaces the
 one-subscription-per-collection model while retaining collection isolation.
 
+## Narrow managed-email exception
+
+Hosted mode disables third-party user notifications and arbitrary notifier
+URLs. The one exception is a managed morning maintenance email summary that a
+collection owner may enable for that collection alone: the recipient is the
+current confirmed email read from the identity provider through a separate
+read-only server client, the sender is the deployment's configured core `From`
+address, and the message contains only the local date, the number of scheduled
+works and a token-free link to that collection. The setting is per collection
+and off by default, there are no user-supplied recipients or URLs, and there is
+no separate plan entitlement. It does not cross collection isolation and does
+not change self-hosted notifications. See the hosted deployment contract for
+the configuration and attempt/recovery rules.
+
 ## Rationale and consequences
 
 A shared deployment avoids operating a separate instance for every customer. Attaching the subscription to a user or a new customer account would add a second grouping model where the pilot already has a suitable boundary. In return, application-level enforcement must cover every enabled path: APIs and data relationships, search, private files, exports, jobs, and live events. An access change must take effect for already connected users without affecting their other collections.

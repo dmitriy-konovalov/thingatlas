@@ -50,6 +50,8 @@ type Tx struct {
 	HostedInvitationContinuation *HostedInvitationContinuationClient
 	// HostedLogoutReceipt is the client for interacting with the HostedLogoutReceipt builders.
 	HostedLogoutReceipt *HostedLogoutReceiptClient
+	// HostedMaintenanceReminder is the client for interacting with the HostedMaintenanceReminder builders.
+	HostedMaintenanceReminder *HostedMaintenanceReminderClient
 	// HostedSession is the client for interacting with the HostedSession builders.
 	HostedSession *HostedSessionClient
 	// MCPBatchCommand is the client for interacting with the MCPBatchCommand builders.
@@ -220,6 +222,7 @@ func (tx *Tx) init() {
 	tx.HostedInvitationBinding = NewHostedInvitationBindingClient(tx.config)
 	tx.HostedInvitationContinuation = NewHostedInvitationContinuationClient(tx.config)
 	tx.HostedLogoutReceipt = NewHostedLogoutReceiptClient(tx.config)
+	tx.HostedMaintenanceReminder = NewHostedMaintenanceReminderClient(tx.config)
 	tx.HostedSession = NewHostedSessionClient(tx.config)
 	tx.MCPBatchCommand = NewMCPBatchCommandClient(tx.config)
 	tx.MaintenanceEntry = NewMaintenanceEntryClient(tx.config)
