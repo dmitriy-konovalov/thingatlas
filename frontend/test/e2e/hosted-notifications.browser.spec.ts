@@ -207,6 +207,66 @@ test.describe("collection link selection", () => {
     await context.addCookies([{ url: baseURL!, name: "hb.auth.session", value: "true" }]);
   });
 
+  test("self-host ignores a collection link query and keeps existing URL selection", async ({ page }) => {
+    await selectCollection(page, secondCollectionId);
+    const maintenanceTenants: Array<string | undefined> = [];
+    await page.route("**/api/v1/**", async route => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === "/api/v1/status") {
+        await route.fulfill({
+          json: {
+            cloud: false,
+            allowRegistration: true,
+            build: { version: "v0.0.0", commit: "test", buildTime: "2026-12-10T00:00:00Z" },
+            demo: false,
+            health: true,
+            labelPrinting: false,
+            latest: { version: "v0.0.0", date: "2026-12-10T00:00:00Z" },
+            message: "",
+            oidc: { enabled: false, allowLocal: true, autoRedirect: false },
+            title: "ThingAtlas",
+            versions: [],
+          },
+        });
+        return;
+      }
+      if (path === "/api/v1/users/self") {
+        await route.fulfill({
+          json: {
+            item: {
+              id: "0d2feb10-2b57-4d6a-8e4e-3e6d6f6c2a10",
+              name: "Owner",
+              email: "owner@example.test",
+              defaultGroupId: firstCollectionId,
+            },
+          },
+        });
+        return;
+      }
+      if (path === "/api/v1/users/self/settings") {
+        await route.fulfill({ json: { item: { language: "en" } } });
+        return;
+      }
+      if (path === "/api/v1/groups/all") {
+        await route.fulfill({ json: [ownerCollection, foreignCollection] });
+        return;
+      }
+      if (path === "/api/v1/maintenance") {
+        maintenanceTenants.push(route.request().headers()["x-tenant"]);
+        await route.fulfill({ json: [] });
+        return;
+      }
+      await route.fulfill({ json: [] });
+    });
+
+    await page.goto(`/maintenance?collection=${firstCollectionId}`);
+
+    await expect.poll(() => maintenanceTenants.length).toBeGreaterThan(0);
+    expect(maintenanceTenants.every(tenant => tenant === secondCollectionId)).toBe(true);
+    await expect(page.getByRole("combobox", { name: "Select collection" })).toContainText("Shared collection");
+    await expect(page).toHaveURL(new RegExp(`\\?collection=${firstCollectionId}$`));
+  });
+
   test("a maintenance email link opens its collection instead of the previously selected one", async ({ page }) => {
     await selectCollection(page, secondCollectionId);
     const requests = await mockHosted(page);

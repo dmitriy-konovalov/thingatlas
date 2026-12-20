@@ -46,9 +46,12 @@ export default defineNuxtRouteMiddleware(async to => {
   if (ctx.isAuthorized() && import.meta.client) {
     const requested = linkedCollectionId(to.query);
     if (requested) {
-      const prefs = useViewPreferences();
-      if (prefs.value.collectionId !== requested) {
-        prefs.value.collectionId = requested;
+      const { data: status } = await usePublicApi().status();
+      if (status?.cloud === true) {
+        const prefs = useViewPreferences();
+        if (prefs.value.collectionId !== requested) {
+          prefs.value.collectionId = requested;
+        }
       }
     }
   }

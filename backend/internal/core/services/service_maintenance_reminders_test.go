@@ -82,6 +82,16 @@ func (f *fakeIdentityContacts) ReadCurrentEmail(_ context.Context, issuer, subje
 	return f.contact, nil
 }
 
+type fakeCollectionVerifier struct {
+	calls int
+	err   error
+}
+
+func (f *fakeCollectionVerifier) CheckVerifiedCollection(_ context.Context, _ uuid.UUID) error {
+	f.calls++
+	return f.err
+}
+
 type reminderFixture struct {
 	ctx     context.Context
 	client  *ent.Client
@@ -219,16 +229,16 @@ func TestMaintenanceRemindersSendOnlyEnabledCollectionWithAgreedFields(t *testin
 	f := newReminderFixture(t)
 	day := testReminderDay()
 
-	otherOwner, err := f.repos.Users.CreateHostedProfile(f.ctx, "Other", "other-profile@example.test", f.issuer, "other-"+uuid.NewString())
-	require.NoError(t, err)
-	otherGroup := f.createHostedGroup(t, otherOwner, f.issuer, *otherOwner.OidcSubject)
-	f.recordSnapshot(t, f.issuer, *otherOwner.OidcSubject)
-
+	// The same owner owns a second collection. Only the first collection is
+	// enabled, so the other one must not deliver or affect the link.
+	secondGroup := f.createHostedGroup(t, f.owner, f.issuer, f.subject)
 	f.enableReminders(t, f.groupID)
-	// The second collection is deliberately left disabled.
+	secondSettings, err := f.repos.Groups.NotificationSettings(f.ctx, secondGroup)
+	require.NoError(t, err)
+	require.False(t, secondSettings.MaintenanceRemindersEnabled)
 	f.addMaintenance(t, f.groupID, day, "Replace filter secret-name")
 	f.addMaintenance(t, f.groupID, day, "Clean boiler second-secret-name")
-	f.addMaintenance(t, otherGroup, day, "Other collection work")
+	f.addMaintenance(t, secondGroup, day, "Second owned collection work")
 
 	mail := &fakeReminderMailer{from: "same-as-billing@example.test", ready: true}
 	identity := &fakeIdentityContacts{contact: IdentityContact{Email: "current@example.test", EmailVerified: true}}
@@ -373,6 +383,67 @@ func TestMaintenanceRemindersStopWhenSettingOwnerAccessOrCollectionCloses(t *tes
 		svc.RunMaintenanceReminders(f.ctx)
 		assert.Len(t, mail.sent(), 1)
 	})
+
+	t.Run("confirmed deletion", func(t *testing.T) {
+		f := newReminderFixture(t)
+		day := testReminderDay()
+		f.enableReminders(t, f.groupID)
+		f.addMaintenance(t, f.groupID, day, "Inspection")
+		_, err := f.client.Group.UpdateOneID(f.groupID).SetDeletionConfirmedAt(time.Now().UTC()).Save(f.ctx)
+		require.NoError(t, err)
+		mail := &fakeReminderMailer{from: tReminderSenderEmail, ready: true}
+		now := day
+		f.service(mail, &fakeIdentityContacts{contact: IdentityContact{Email: tReminderOwnerEmail, EmailVerified: true}}, time.UTC, &now).RunMaintenanceReminders(f.ctx)
+		assert.Empty(t, mail.sent())
+	})
+
+	t.Run("verification journal unavailable", func(t *testing.T) {
+		f := newReminderFixture(t)
+		day := testReminderDay()
+		f.enableReminders(t, f.groupID)
+		f.addMaintenance(t, f.groupID, day, "Inspection")
+		mail := &fakeReminderMailer{from: tReminderSenderEmail, ready: true}
+		now := day
+		svc := f.service(mail, &fakeIdentityContacts{contact: IdentityContact{Email: tReminderOwnerEmail, EmailVerified: true}}, time.UTC, &now)
+		verifier := &fakeCollectionVerifier{err: errors.New("journal unavailable")}
+		svc.groups = verifier
+		svc.RunMaintenanceReminders(f.ctx)
+		assert.Empty(t, mail.sent())
+		assert.Equal(t, 1, verifier.calls)
+	})
+
+	t.Run("current owner changes before attempt", func(t *testing.T) {
+		f := newReminderFixture(t)
+		day := testReminderDay()
+		f.enableReminders(t, f.groupID)
+		f.addMaintenance(t, f.groupID, day, "Inspection")
+
+		newOwner, err := f.repos.Users.CreateHostedProfile(f.ctx, "New Owner", "new-profile@example.test", f.issuer, "new-owner-"+uuid.NewString())
+		require.NoError(t, err)
+		require.NotNil(t, newOwner.OidcSubject)
+		f.recordSnapshot(t, f.issuer, *newOwner.OidcSubject)
+		_, err = f.client.UserGroup.Delete().
+			Where(usergroup.GroupID(f.groupID), usergroup.UserID(f.owner.ID)).
+			Exec(f.ctx)
+		require.NoError(t, err)
+		_, err = f.client.UserGroup.Create().
+			SetUserID(newOwner.ID).
+			SetGroupID(f.groupID).
+			SetRole(usergroup.RoleOwner).
+			Save(f.ctx)
+		require.NoError(t, err)
+
+		mail := &fakeReminderMailer{from: tReminderSenderEmail, ready: true}
+		identity := &fakeIdentityContacts{contacts: map[string]IdentityContact{
+			f.issuer + "\x00" + f.subject:             {Email: "old-owner@example.test", EmailVerified: true},
+			f.issuer + "\x00" + *newOwner.OidcSubject: {Email: "new-owner@example.test", EmailVerified: true},
+		}}
+		now := day
+		f.service(mail, identity, time.UTC, &now).RunMaintenanceReminders(f.ctx)
+		require.Len(t, mail.sent(), 1)
+		assert.Equal(t, "new-owner@example.test", mail.sent()[0].To.Address)
+		assert.Contains(t, mail.sent()[0].Body, "https://pilot.example.test/maintenance?collection="+f.groupID.String())
+	})
 }
 
 func TestMaintenanceRemindersRetryOnlyConfirmedTemporaryPreAcceptanceFailureSameDay(t *testing.T) {
@@ -411,9 +482,10 @@ func TestMaintenanceRemindersRetryOnlyConfirmedTemporaryPreAcceptanceFailureSame
 
 func TestMaintenanceRemindersNeverRetryAcceptedOrUnknownOutcomeAfterRestart(t *testing.T) {
 	for name, result := range map[string]error{
-		"accepted":  nil,
-		"unknown":   &mailer.SendError{Phase: "data-close", Uncertain: true, Err: errors.New("connection lost")},
-		"permanent": &mailer.SendError{Phase: "rcpt", Err: errors.New("550 rejected")},
+		"accepted":      nil,
+		"accepted quit": &mailer.SendError{Phase: "quit", Accepted: true, Err: errors.New("quit failed")},
+		"unknown":       &mailer.SendError{Phase: "data-close", Uncertain: true, Err: errors.New("connection lost")},
+		"permanent":     &mailer.SendError{Phase: "rcpt", Err: errors.New("550 rejected")},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newReminderFixture(t)

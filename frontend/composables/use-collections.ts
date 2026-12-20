@@ -1,5 +1,6 @@
 import { ref, computed } from "vue";
-import { useUserApi } from "~/composables/use-api";
+import { useAppStatus } from "~/composables/use-app-status";
+import { usePublicApi, useUserApi } from "~/composables/use-api";
 import { useViewPreferences } from "~/composables/use-preferences";
 import { linkedCollectionId } from "~/lib/collection-link";
 import { matchesRoutePrefix } from "~/lib/utils";
@@ -87,7 +88,12 @@ export const useCollections = () => {
       let selectedFromLink = false;
       try {
         const route = useRoute();
-        const requestedCollectionId = linkedCollectionId(route.query);
+        let isHosted = useAppStatus().isCloud.value;
+        if (!isHosted && linkedCollectionId(route.query)) {
+          const { data: status } = await usePublicApi().status();
+          isHosted = status?.cloud === true;
+        }
+        const requestedCollectionId = isHosted ? linkedCollectionId(route.query) : null;
         if (requestedCollectionId && collections.value.find(c => c.id === requestedCollectionId)) {
           selectedId.value = requestedCollectionId;
           prefs.value.collectionId = requestedCollectionId;

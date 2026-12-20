@@ -49,6 +49,7 @@ type SendError struct {
 	Code      int
 	Retryable bool
 	Uncertain bool
+	Accepted  bool
 	Err       error
 }
 
@@ -57,7 +58,7 @@ func (e *SendError) Error() string {
 		return ""
 	}
 	if e.Err != nil {
-		return fmt.Sprintf("smtp %s: %v", e.Phase, e.Err)
+		return e.Err.Error()
 	}
 	return fmt.Sprintf("smtp %s failed", e.Phase)
 }
@@ -81,6 +82,14 @@ func IsRetryable(err error) bool {
 func IsUncertain(err error) bool {
 	var sendErr *SendError
 	return errors.As(err, &sendErr) && sendErr.Uncertain
+}
+
+// IsAccepted reports whether the server accepted the message and only a later
+// cleanup step failed. It is still a success for delivery decisions while
+// callers that returned the old smtp.SendMail error contract keep their error.
+func IsAccepted(err error) bool {
+	var sendErr *SendError
+	return errors.As(err, &sendErr) && sendErr.Accepted
 }
 
 func preAcceptanceError(phase string, err error) error {
@@ -191,9 +200,12 @@ func (m *Mailer) Send(msg *Message) error {
 		return &SendError{Phase: "data-close", Uncertain: true, Err: err}
 	}
 
-	// The server accepted the message with the final 250 reply. A failure on
-	// QUIT is irrelevant once acceptance happened and must not be reported as
-	// a send failure.
-	_ = c.Quit()
+	// The server accepted the message with the final 250 reply. Preserve the
+	// historical error returned by smtp.SendMail when QUIT fails, but mark the
+	// message accepted so reminder delivery never treats it as unknown or
+	// retries it.
+	if quitErr := c.Quit(); quitErr != nil {
+		return &SendError{Phase: "quit", Accepted: true, Err: quitErr}
+	}
 	return nil
 }

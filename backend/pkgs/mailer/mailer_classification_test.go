@@ -20,6 +20,7 @@ const (
 	smtpModePermMail     fakeSMTPMode = "perm_mail"
 	smtpModeUncertain    fakeSMTPMode = "uncertain_close"
 	smtpModeTempDataDone fakeSMTPMode = "temp_data_done"
+	smtpModeQuitClose    fakeSMTPMode = "quit_close"
 )
 
 type fakeSMTPServer struct {
@@ -123,6 +124,9 @@ func (s *fakeSMTPServer) handle(conn net.Conn) {
 				write("250 2.0.0 queued")
 			}
 		case upper == "QUIT":
+			if s.mode == smtpModeQuitClose {
+				return
+			}
 			write("221 bye")
 			return
 		default:
@@ -198,4 +202,15 @@ func TestMailerClassifiesLostAcceptanceReplyAsUncertain(t *testing.T) {
 	require.Error(t, err)
 	assert.False(t, IsRetryable(err), "an unknown outcome must never be treated as safe to retry")
 	assert.True(t, IsUncertain(err))
+}
+
+func TestMailerPreservesQuitErrorButMarksMessageAccepted(t *testing.T) {
+	server := startFakeSMTPServer(t, smtpModeQuitClose)
+	err := testMailerFor(server).Send(testMessage())
+	require.Error(t, err)
+	assert.True(t, IsAccepted(err), "final data acceptance happened before the failed QUIT")
+	assert.False(t, IsRetryable(err))
+	assert.False(t, IsUncertain(err))
+	_, _, messages := server.snapshot()
+	assert.Len(t, messages, 1)
 }

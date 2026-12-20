@@ -81,6 +81,37 @@ func TestCloudHostedNotificationSettingsOwnerScoped(t *testing.T) {
 	f.request("GET", path, f.shared, f.first, "", http.StatusOK)
 }
 
+func TestCloudHostedNotificationSettingsTwoOwnedCollectionsAreIndependent(t *testing.T) {
+	f := newCloudIsolationFixture(t)
+	path := "/api/v1/groups/notifications"
+	second := createHostedCollectionHTTP(t, f.router, f.shared, "Second owned household", http.StatusCreated)
+
+	var firstSettings, secondSettings repo.GroupNotificationSettings
+	response := f.request("GET", path, f.shared, f.first, "", http.StatusOK)
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &firstSettings))
+	response = f.request("GET", path, f.shared, second, "", http.StatusOK)
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &secondSettings))
+	require.False(t, firstSettings.MaintenanceRemindersEnabled)
+	require.False(t, secondSettings.MaintenanceRemindersEnabled)
+
+	f.request("PUT", path, f.shared, f.first, `{"maintenanceRemindersEnabled":true}`, http.StatusOK)
+	response = f.request("GET", path, f.shared, f.first, "", http.StatusOK)
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &firstSettings))
+	require.True(t, firstSettings.MaintenanceRemindersEnabled)
+	response = f.request("GET", path, f.shared, second, "", http.StatusOK)
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &secondSettings))
+	require.False(t, secondSettings.MaintenanceRemindersEnabled, "enabling one collection must not affect another owned collection")
+
+	f.request("PUT", path, f.shared, second, `{"maintenanceRemindersEnabled":true}`, http.StatusOK)
+	f.request("PUT", path, f.shared, f.first, `{"maintenanceRemindersEnabled":false}`, http.StatusOK)
+	response = f.request("GET", path, f.shared, second, "", http.StatusOK)
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &secondSettings))
+	require.True(t, secondSettings.MaintenanceRemindersEnabled)
+	response = f.request("GET", path, f.shared, f.first, "", http.StatusOK)
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &firstSettings))
+	require.False(t, firstSettings.MaintenanceRemindersEnabled)
+}
+
 func TestSelfHostHasNoHostedNotificationSettingsRoute(t *testing.T) {
 	a, session := newAuthTestApp(t)
 	router := newRouterForTest(a)

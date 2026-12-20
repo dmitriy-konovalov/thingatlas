@@ -250,9 +250,11 @@ Content-Type: application/json
 
 The route is available only in cloud mode. A member of the collection, an
 owner or member of another collection, and an owner whose ordinary access is
-closed receive `403`; a missing or unauthorized tenant is refused. The
-response is also `403` while the recovery gate or verification journal refuses
-the collection.
+closed receive `403`; a missing or unauthorized tenant is refused. While a
+restored instance awaits reconciliation, `GET` stays available when the
+collection is otherwise accessible and `PUT` returns `503` because restore
+writes are closed. A collection refused by the verification journal returns
+`503` because its access cannot be verified.
 
 The background worker runs for hosted collections whose owner enabled the
 setting and makes its first attempt from **08:00 in one shared deployment

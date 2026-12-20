@@ -35,6 +35,10 @@ type MaintenanceMailer interface {
 
 // MaintenanceReminderSettings wires the hosted morning maintenance email
 // summary worker. Missing Mailer or Identity keeps every send fail-closed.
+type collectionAccessVerifier interface {
+	CheckVerifiedCollection(ctx context.Context, id uuid.UUID) error
+}
+
 type MaintenanceReminderSettings struct {
 	Mailer   MaintenanceMailer
 	Identity IdentityContactReader
@@ -49,7 +53,7 @@ type MaintenanceReminderSettings struct {
 // the identity provider immediately before each attempt.
 type MaintenanceReminderService struct {
 	repos    *repo.AllRepos
-	groups   *GroupService
+	groups   collectionAccessVerifier
 	restore  *RestoreService
 	mailer   MaintenanceMailer
 	identity IdentityContactReader
@@ -293,7 +297,7 @@ func (svc *MaintenanceReminderService) sendClaimed(
 	)
 	err = svc.mailer.Send(msg)
 	switch {
-	case err == nil:
+	case err == nil || mailer.IsAccepted(err):
 		finish(repo.HostedReminderAccepted, "sent")
 	case mailer.IsRetryable(err):
 		finish(repo.HostedReminderRetryable, "smtp_retryable")
