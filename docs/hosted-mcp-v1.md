@@ -380,36 +380,145 @@ JSON Schema `inputSchema` following this shared convention:
 ### Partial entity patch (`patch_entity`)
 
 `patch_entity` calls the existing `PATCH /api/v1/entities/{id}` handler. Its
-expanded body is an additive, backward-compatible revision of the `v1` tool
-input: the route, `write` permission, collection isolation, restore-write
-gate and `EntityOut` response are unchanged. In addition to the existing
-`quantity`, `parentId`, `locationId`, `entityTypeId` and `tagIds` arguments,
-the body accepts `name`, `description`, `notes`, `manufacturer` and
-`archived`.
+body is an additive, backward-compatible revision of the `v1` tool input: the
+route, `write` permission, collection isolation, restore-write gate and
+`EntityOut` response are unchanged. All editable card fields use one shared
+validation and write path in Core, and the same rules are used by
+`batch_update_entities`.
 
-- Fields omitted from the JSON body keep their stored values. JSON `null`
-  behaves like omission, not like a clear instruction.
-- `name`, when supplied, must be a non-empty string of at most 255
-  characters. An empty name is refused with `validation_failed` (HTTP `422`
-  with safe field errors) and no supplied field is applied.
-- `description` (at most 1000 characters), `notes` (at most 1000 characters)
-  and `manufacturer` (at most 255 characters) are optional strings. Supplying
-  an empty string (`""`) clears that field; supplying a non-empty value
-  replaces it.
-- `archived`, when supplied, applies the given boolean; `false` stores
-  `false` and omission keeps the current value.
-- The existing arguments keep their semantics: `quantity: 0` is accepted,
-  negative and non-finite quantities are refused, a supplied `tagIds` array
-  replaces the whole tag set (`[]` clears tags) and omitted `tagIds` leaves
-  tags alone.
-- The core validates supplied fields with the card rules and applies only
-  the supplied columns in one transactional update. Other scalar fields,
-  relationships, omitted tags, custom fields and attachments are preserved;
-  a concurrent edit of another field is not overwritten by a read-modify-write
-  of the whole card.
-- `PUT /api/v1/entities/{id}` remains a full replacement with unchanged
-  behavior. The public REST API, the App-key allowlist and self-hosted
-  deployments keep their existing contracts.
+Editable fields and their semantics:
+
+| JSON field | Type | Omitted / `null` | Explicit set or clear | Validation |
+| --- | --- | --- | --- | --- |
+| `name` | string | keep | non-empty string replaces | required on set, at most 255 characters; `""` is refused |
+| `description` | string | keep | non-empty replaces; `""` clears | at most 1000 characters |
+| `notes` | string | keep | non-empty replaces; `""` clears | at most 1000 characters |
+| `manufacturer` | string | keep | non-empty replaces; `""` clears | at most 255 characters |
+| `modelNumber` | string | keep | non-empty replaces; `""` clears | at most 255 characters |
+| `serialNumber` | string | keep | non-empty replaces; `""` clears | at most 255 characters |
+| `assetId` | string | keep | valid asset ID replaces; `""` clears to `0` | same decimal/`000-123` form as the REST API; invalid or negative value refused |
+| `quantity` | number | keep | any finite number replaces, including `0` | finite and non-negative |
+| `archived` | boolean | keep | `true`/`false` applies | none |
+| `insured` | boolean | keep | `true`/`false` applies | none |
+| `lifetimeWarranty` | boolean | keep | `true`/`false` applies | none |
+| `warrantyExpires` | date string | keep | `YYYY-MM-DD` replaces; `""` clears | valid core date format; empty clears |
+| `warrantyDetails` | string | keep | non-empty replaces; `""` clears | at most 1000 characters |
+| `purchaseDate` | date string | keep | `YYYY-MM-DD` replaces; `""` clears | valid core date format; empty clears |
+| `purchaseFrom` | string | keep | non-empty replaces; `""` clears | at most 255 characters |
+| `purchasePrice` | number | keep | any finite number replaces, including `0` | finite and non-negative |
+| `soldDate` | date string | keep | `YYYY-MM-DD` replaces; `""` clears | valid core date format; empty clears |
+| `soldTo` | string | keep | non-empty replaces; `""` clears | at most 255 characters |
+| `soldPrice` | number | keep | any finite number replaces, including `0` | finite and non-negative |
+| `soldNotes` | string | keep | non-empty replaces; `""` clears | at most 1000 characters |
+| `tagIds` | UUID array | keep | supplied array replaces the whole tag set; `[]` clears all tags | every tag must belong to the collection |
+| `parentId` | canonical UUID | keep | moves the entity under that parent | parent must belong to the collection; cycles are refused; a location parent clears the entity's own location override |
+| `locationId` | canonical UUID | keep | sets the effective storage location (parent or explicit override) | target must be a location in the collection; conflicting parent location is refused |
+| `clearParent` | boolean | keep | `true` detaches the entity (removes parent and own location override) | cannot be combined with `parentId` or `locationId` |
+| `clearLocation` | boolean | keep | `true` removes the explicit location override and keeps the parent | cannot be combined with `locationId` |
+| `entityTypeId` | canonical UUID | keep | changes the entity type | target type must belong to the collection; hosted item-type quotas are checked in the same transaction |
+| `fields` | object | keep | addressed custom-field `set` and `remove` operations | see below |
+
+Computed fields and related records are not part of PATCH: attachments,
+maintenance entries, child summaries, statistics and the read-only resolved
+`location` object cannot be changed by a card patch. The full
+`PUT /api/v1/entities/{id}` remains a full replacement with unchanged
+behavior, including its existing `tagIds` and `fields` array semantics.
+
+#### Placement, type and child semantics
+
+- `parentId` is a move: it changes containment. Moving under a location clears
+  the entity's own location override. Moving under an item keeps an existing
+  override unless `clearLocation: true` is also supplied.
+- `locationId` sets the location or override using the existing card rules: a
+  location with no parent becomes the parent; a location under a parent item is
+  stored as the explicit override; a different parent location is a validation
+  conflict.
+- `clearLocation: true` removes only the override, so the entity inherits the
+  effective location from its parent chain again. `clearParent: true` removes
+  the parent link and the override, leaving the entity detached.
+- Changing `entityTypeId` validates the destination type, collection isolation
+  and the hosted item quota. Converting locations to items checks the whole
+  selection before commit; exceeding the owner limit rolls back the entire
+  request. Archived records still count toward the limit.
+- Child handling is explicit and never cascades rows: moving, detaching or
+  changing the type of an entity leaves its children's `parentId`, type and
+  location overrides unchanged. Children remain attached to the edited entity;
+  inheriting children follow it through the ancestor chain, while children
+  with their own override keep it.
+- Parent changes are serialized per collection and checked against the current
+  committed tree, so two concurrent opposite moves cannot create a cycle. A
+  cycle is refused with `validation_failed` and nothing is written.
+
+#### Addressed custom fields
+
+`fields` is an additive object with optional `set` and `remove` arrays; omitted
+`fields` leaves every custom field untouched. Other custom fields are always
+preserved.
+
+```json
+{
+  "name": "PATCH /api/v1/entities/{id}",
+  "body": {
+    "description": "Updated description",
+    "quantity": 0,
+    "parentId": "2c3d4e5f-6071-4823-9bac-1d2e3f4a5b6c",
+    "locationId": "3d4e5f60-7182-4934-acbd-2e3f4a5b6c7d",
+    "tagIds": ["4e5f6071-8293-4a45-bdce-3f4a5b6c7d8e"],
+    "fields": {
+      "set": [
+        {"name": "Color", "type": "text", "textValue": "Blue"},
+        {"id": "5f607182-93a4-4b56-cef0-4a5b6c7d8e9f", "type": "number", "numberValue": 0}
+      ],
+      "remove": [{"name": "Legacy field"}]
+    }
+  }
+}
+```
+
+- Every `set` and `remove` operation addresses exactly one field by `id` or by
+  `name` (both together or neither is `validation_failed`). A field `id` must
+  identify an existing field on that card; an unknown or foreign field ID is
+  refused.
+- A `name` that matches more than one field on the card is ambiguous and is
+  refused with `validation_failed`; no field is changed. A missing name in
+  `set` creates a new custom field on that card when `type` is supplied (or
+  inferable from the value). A missing name in `remove` is a no-op.
+- `set.type` is one of the card's custom field types: `text`, `number`,
+  `boolean` or `time`. It may be omitted when the target field is an existing
+  uniquely addressed field or when it is unambiguously inferable from the one
+  supplied value; include it when creating a new field. It must match the
+  existing field type for an update and must match the supplied value. A
+  mismatch is `validation_failed`.
+- A `set` operation supplies exactly one value matching its type:
+  `textValue` (string, at most 500 characters), `numberValue` (integer, `0`
+  allowed), `booleanValue` (`false` allowed) or `timeValue` (non-zero RFC 3339
+  timestamp). `textValue: ""` stores an empty text value; it does not remove
+  the field.
+- Supplying conflicting operations for the same field (for example set and
+  remove the same identifier, duplicate operations, or two operations that
+  resolve to the same existing field) is `validation_failed`.
+- The same addressed shape is used inside a batch `patch.fields` object. For
+  a multi-entity batch, address fields by `name`; an `id` addresses only the
+  one card that owns that field instance.
+
+#### Validation and atomicity
+
+- Fields omitted from the JSON body, and fields supplied as JSON `null`, keep
+  their stored values. JSON `null` is never a clear instruction; use `""` for
+  an optional string/date/asset ID clear, `clearParent`/`clearLocation` for
+  relationship removal, and `fields.remove` for custom fields.
+- Supplied booleans apply even when `false`; supplied numeric fields apply
+  even when `0`; `tagIds: []` clears the tag set. `quantity: 0` remains valid.
+- All supplied fields are validated with the card rules before any write. A
+  validation error returns `validation_failed` (HTTP `422`) with safe field
+  errors and applies none of the supplied fields. A missing or foreign entity,
+  parent, type, location or tag returns `not_found` without revealing other
+  collections.
+- One transactional update writes only supplied scalar fields, the changed
+  placement/type columns, changed tag relations and addressed custom fields.
+  Other scalar fields, child rows, unaddressed tags/custom fields and
+  attachments are preserved; a concurrent edit of another field is not
+  overwritten by a read-modify-write of the whole card.
 
 ### Atomic batch entity update (`batch_update_entities`)
 
@@ -419,11 +528,12 @@ public REST route, is not added to the 58-pair App-key allowlist or
 `/actions/*`, and does not change existing tools, their calls or protocol
 version `2026-07-28`. The original 58-pair matrix remains the verification of
 base REST coverage. One internal call validates and applies one atomic command
-over one explicit collection; batch move, delete and background bulk
-processing are out of scope.
+over one explicit collection; batch delete and background bulk processing
+remain out of scope.
 
 The strict request object has no unknown properties. This example selects
-explicit IDs:
+explicit IDs and combines ordinary card fields, placement, tags and custom
+fields:
 
 ```json
 {
@@ -435,11 +545,35 @@ explicit IDs:
     "1b2c3d4e-5f60-4712-8a9b-0c1d2e3f4a5b"
   ],
   "patch": {
+    "description": "Batch description",
     "manufacturer": "Acme",
+    "modelNumber": "MODEL-1",
+    "serialNumber": "SERIAL-1",
+    "quantity": 0,
     "archived": true,
+    "insured": false,
+    "lifetimeWarranty": true,
+    "warrantyExpires": "2027-01-02",
+    "purchaseDate": "2025-03-04",
+    "purchaseFrom": "Shop",
+    "purchasePrice": 10.5,
+    "soldDate": "",
+    "soldTo": "",
+    "soldPrice": 0,
+    "soldNotes": "",
+    "parentId": "2c3d4e5f-6071-4823-9bac-1d2e3f4a5b6c",
+    "clearLocation": false,
+    "entityTypeId": "6a7b8c9d-0e1f-4a2b-8c3d-4e5f60718293",
     "tags": {
       "add": ["4e5f6071-8293-4a45-bdce-3f4a5b6c7d8e"],
       "remove": ["5f607182-93a4-4b56-cef0-4a5b6c7d8e9f"]
+    },
+    "fields": {
+      "set": [
+        {"name": "Color", "type": "text", "textValue": "Blue"},
+        {"name": "Count", "type": "number", "numberValue": 0}
+      ],
+      "remove": [{"name": "Legacy"}]
     }
   }
 }
@@ -456,10 +590,13 @@ The alternative selectors are mutually exclusive: omit `entityIds` and supply
     "q": "camera",
     "entityTypeIds": ["1b2c3d4e-5f60-4712-8a9b-0c1d2e3f4a5b"],
     "locationIds": ["2c3d4e5f-6071-4823-9bac-1d2e3f4a5b6c"],
+    "directParentIds": ["6a7b8c9d-0e1f-4a2b-8c3d-4e5f60718293"],
+    "locationSubtreeIds": ["2c3d4e5f-6071-4823-9bac-1d2e3f4a5b6c"],
     "tagIds": ["3d4e5f60-7182-4934-acbd-2e3f4a5b6c7d"],
     "matchAllTags": false,
     "negateTags": false,
-    "includeArchived": false
+    "includeArchived": false,
+    "archiveMode": "active"
   },
   "patch": {
     "manufacturer": "Acme",
@@ -479,26 +616,36 @@ The alternative selectors are mutually exclusive: omit `entityIds` and supply
   to the explicit collection; an unknown or foreign ID returns `not_found`
   without revealing foreign collection data.
 - `preview` is optional and defaults to `false`.
-- `patch` must contain at least one change from the closed set. `manufacturer`
-  is an optional string of at most 255 characters; an empty string clears the
-  field and omission leaves it alone. `archived` is an optional boolean:
-  `true` archives and `false` unarchives; omission leaves it alone. `tags` has
-  optional `add` and `remove` arrays of canonical lowercase tag UUIDs:
-  additions and removals preserve every other tag, the same tag in both arrays
-  is `invalid_params`, and every tag must belong to the collection (otherwise
-  `not_found`). Omitted `manufacturer`, `archived` or `tags` means no change.
-  Validation reuses the partial entity PATCH card rules from
-  [#157](https://github.com/dmitriy-konovalov/thingatlas/issues/157); an
-  invalid manufacturer length returns `validation_failed` (HTTP 422) with
-  safe field errors and no write.
+- `patch` must contain at least one change and uses the same fields, types,
+  skip/null/clear rules, validation limits and placement/type/custom-field
+  rules as `patch_entity` above, with two batch-specific differences:
+  - `tags` replaces the single-PATCH `tagIds` argument. It has optional `add`
+    and `remove` arrays of canonical lowercase tag UUIDs: additions and
+    removals preserve every other tag, the same tag in both arrays is
+    `invalid_params`, and every tag must belong to the collection (otherwise
+    `not_found`). Omitted `tags` means no tag change; an empty `add`/`remove`
+    pair is removed during normalization.
+  - `fields` uses the same addressed `set`/`remove` object as `patch_entity`.
+    For multi-entity selection, address fields by `name`; `id` addresses only
+    the card that owns that field instance.
+- Every constrained field is checked across the whole selection before commit:
+  custom-field ambiguity or type conflicts on any selected entity, duplicate
+  `assetId` assignment to more than one selected entity, parent cycles
+  involving selected entities or the current tree, and hosted item quotas for
+  the total number of location-to-item conversions all roll back the entire
+  batch. `fields`, `tags`, placement and scalar changes in one request are
+  written together.
 - `filter` is only valid as a non-empty object with at least one criterion
-  from `q` (non-whitespace), `entityTypeIds`, `locationIds` or `tagIds`.
-  `{}` and `includeArchived`-only objects are `invalid_params` and never
+  from `q` (non-whitespace), `entityTypeIds`, `locationIds`,
+  `directParentIds`, `locationSubtreeIds` or `tagIds`. `{}` and
+  `includeArchived`/`archiveMode`-only objects are `invalid_params` and never
   select the whole collection. All filter ID lists are canonical UUIDs and
   must belong to the collection (foreign or unknown IDs return `not_found`).
+  Location selectors must reference location entities in the collection;
+  `directParentIds` may reference any entity in the collection.
   `matchAllTags` and `negateTags` default to `false`, require `tagIds`, and
   cannot be combined.
-- The filter reuses the core search predicates with these pinned semantics:
+- The filter uses the same shared core selector predicates as `list_entities`:
   - `q` is the same free-text search as `list_entities` (`q`): all tokens,
     case- and accent-insensitive, matching names, descriptions, serial/model
     numbers, manufacturers, notes, purchase sources, tag names and custom
@@ -506,20 +653,30 @@ The alternative selectors are mutually exclusive: omit `entityIds` and supply
   - `entityTypeIds` matches exact entity types in the collection. When it is
     omitted, the default matches item entities only and excludes locations,
     matching the default of `list_entities`.
-  - `locationIds` matches the core effective-location predicate (the same
-    predicate as `parentIds` on `list_entities`): an entity whose direct
-    parent is one of those locations and has no explicit location override,
-    or an entity whose explicit location override is one of those IDs. An item
-    nested under another item matches through its own explicit location
-    override; a nested item without an override does not match by walking item
-    ancestors. Nested locations are not recursively expanded.
+  - `locationIds` (and legacy `parentIds` on reads) matches the effective
+    location predicate: an entity whose direct parent is one of those locations
+    and has no explicit location override, or an entity whose explicit location
+    override is one of those IDs. It does not walk item ancestors and does not
+    recursively expand nested locations.
+  - `directParentIds` matches only the direct parent edge, distinct from
+    effective location. An entity nested under an item matches its item parent
+    here even when its effective location is elsewhere.
+  - `locationSubtreeIds` expands the selected locations to all descendant
+    locations in the collection and applies the effective-location predicate
+    to that expanded set. This is distinct from the non-recursive `locationIds`.
   - `tagIds` matches selected tags and their descendant tags by default (any
     selected tag, OR). `matchAllTags: true` requires every selected tag, each
     also matching its descendants; `negateTags: true` excludes entities
     carrying any selected tag or descendant.
-  - `includeArchived` defaults to `false`, selecting only non-archived
-    entities. `true` selects both archived and non-archived entities; there is
-    no archived-only mode.
+  - `archiveMode` is an explicit enum: `active` selects only non-archived
+    entities, `archived` selects only archived entities, `all` selects both.
+    When omitted, `includeArchived: false` (default) means `active` and
+    `includeArchived: true` means `all`, preserving the previous contract.
+    Combining `includeArchived: true` with `archiveMode: "active"` or
+    `"archived"` is `invalid_params`; invalid modes are `invalid_params`.
+    On `list_entities`, the same `archiveMode` query value and semantics are
+    additive, and `locationIds`, `directParentIds` and `locationSubtreeIds`
+    expose the same distinct selectors.
 
 Selection and apply use these boundaries:
 
@@ -541,32 +698,38 @@ Selection and apply use these boundaries:
   change), `unchanged`, `entityIds` (the exact frozen set in canonical
   ascending order) and `confirmationRequired` when the filter match count is
   above 100. Preview metadata is stored under the command key; applying the
-  command reuses the same `commandId` and exact same content.
+  command reuses the same `commandId` and exact same content. Preview and apply
+  use the same selector helper and frozen selection, so their conditions never
+  diverge.
 - Applying a previewed command uses the frozen `entityIds` recorded by the
   preview: it does not rerun the filter and does not capture entities created
   or changed to match after the preview. If an entity in the frozen set no
   longer exists in the collection, the apply returns `not_found` and rolls
   back the whole batch.
-- The write is atomic: validation, ownership checks, all selected entity
-  updates, tag additions/removals and the recorded command result commit in one
-  transaction. Any refusal, missing/foreign entity or tag, validation error
-  or conflict rolls back all entity changes; no partial write is visible. Only
-  the supplied manufacturer/archived columns and the selected tag relations
-  are written, so unrelated fields, other tags and concurrent edits to other
-  fields are preserved.
+- The write is atomic: validation, ownership checks, placement/cycle and quota
+  checks, custom-field planning, all selected entity updates, tag additions or
+  removals and the recorded command result commit in one transaction. Any
+  refusal, missing/foreign entity, tag, parent, location, type or field,
+  validation error or conflict rolls back all entity changes; no partial write
+  is visible. Only supplied card columns, changed placement/type columns,
+  selected tag relations and addressed custom fields are written, so unrelated
+  fields, unaddressed tags/custom fields, children and concurrent edits to
+  other fields are preserved.
 - The success result (preview or applied) contains `commandId`, `preview`,
   `matched`, `changed` and `unchanged`; preview additionally carries the frozen
   `entityIds` and, when applicable, `confirmationRequired`. `matched` is the
   selected entity count, `changed` is the count of entities with at least one
-  effective change, and `unchanged` is the remainder.
+  effective change across all supplied scalar, placement, type, tag or
+  custom-field changes, and `unchanged` is the remainder.
 
 Replay and failure rules:
 
 - The core records the applied result durably, bound to the original App key
   ID, the collection and a hash of the exact canonical command content
-  (`collectionId`, normalized selector and normalized patch; the `preview`
-  flag is an execution mode, not command content). ID lists are deduplicated
-  and sorted for canonical comparison.
+  (`collectionId`, normalized selector and normalized full patch; the
+  `preview` flag is an execution mode, not command content). ID lists are
+  deduplicated and sorted for canonical comparison; tag and addressed field
+  operations are normalized deterministically.
 - Repeating a command with the same `commandId` and exact content returns the
   recorded result without repeating any entity or tag write, including after
   the response was lost following commit. Concurrent identical retries
@@ -588,6 +751,8 @@ Replay and failure rules:
   verified private MCP channel; the public listener returns `404`, and the
   public REST allowlist is unchanged. Error envelopes use the stable MCP
   codes and never include secrets, storage paths or foreign collection data.
+  Card validation errors use `validation_failed` (HTTP 422 with safe field
+  errors); hosted quota refusal uses the existing `itemLimitReached` code.
 
 ### Success results
 
@@ -1076,7 +1241,7 @@ existing limits. Deployment-configured values are shown with their defaults.
 | Account status lease | Positive answer at most 60 seconds from start of check; denied/cached rules as in the snapshot contract; no extension on errors. |
 | Consent lease | Positive repeat-consent answer default 30 seconds, maximum 300 seconds (`HBOX_CLOUD_PERSONAL_DATA_CONSENT_LEASE_SECONDS`); no extension on errors. |
 | Commercial snapshot | Max validity one hour; checked locally with exclusive `expiresAt`; no grace; restore floor applies. |
-| Batch entity update | One explicit collection, exactly one selector (`entityIds` or `filter`); hard ceiling 500 selected entities with no silent truncation; filter selections above 100 require preview confirmation; internal request body 1 MiB; closed patch set (manufacturer, archived, tags add/remove); atomic synchronous transaction with durable replay result bound to App key, collection and exact command content. |
+| Batch entity update | One explicit collection, exactly one selector (`entityIds` or `filter`); hard ceiling 500 selected entities with no silent truncation; filter selections above 100 require preview confirmation; internal request body 1 MiB; full card patch (all editable scalar/date/price fields, placement/parent/type changes, tags add/remove, addressed custom fields set/remove); atomic synchronous transaction with durable replay result bound to App key, collection and exact command content. |
 | Export queue | Default one running export and ten waiting per instance; one unfinished export per collection; full queue `429 export_queue_full` with `Retry-After: 60`; build timeout 30 minutes; archive retention 7 days; closure export window 30 calendar days. |
 | QR / labels | QR `data` max 4296 characters; label dimensions configured by labelmaker; label printing (`print=true`) refused. |
 | Commercial growth | Existing item, attachment-byte, collection-place and guest allowances; refused mutations return their existing `*LimitReached`/`collectionUnavailable` codes. |

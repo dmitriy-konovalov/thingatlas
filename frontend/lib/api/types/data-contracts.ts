@@ -52,6 +52,13 @@ export enum AppKeyAccess {
   AppKeyAccessWrite = "write",
 }
 
+export enum McpbatchcommandStatus {
+  DefaultStatus = "previewed",
+  StatusPreviewed = "previewed",
+  StatusApplying = "applying",
+  StatusApplied = "applied",
+}
+
 export enum ExportStatus {
   DefaultStatus = "pending",
   StatusPending = "pending",
@@ -195,6 +202,8 @@ export interface EntAppKeyCollectionEdges {
 export interface EntAppKeyEdges {
   /** Collections holds the value of the collections edge. */
   collections: EntAppKeyCollection[];
+  /** McpBatchCommands holds the value of the mcp_batch_commands edge. */
+  mcp_batch_commands: EntMCPBatchCommand[];
   /** User holds the value of the user edge. */
   user: EntUser;
 }
@@ -542,6 +551,8 @@ export interface EntGroupEdges {
   exports: EntExport[];
   /** InvitationTokens holds the value of the invitation_tokens edge. */
   invitation_tokens: EntGroupInvitationToken[];
+  /** McpBatchCommands holds the value of the mcp_batch_commands edge. */
+  mcp_batch_commands: EntMCPBatchCommand[];
   /** Notifiers holds the value of the notifiers edge. */
   notifiers: EntNotifier[];
   /** Tags holds the value of the tags edge. */
@@ -624,6 +635,47 @@ export interface EntHostedSession {
 export interface EntHostedSessionEdges {
   /** User holds the value of the user edge. */
   user: EntUser;
+}
+
+export interface EntMCPBatchCommand {
+  /** AppKeyID holds the value of the "app_key_id" field. */
+  app_key_id: string;
+  /** Changed holds the value of the "changed" field. */
+  changed: number;
+  /** CommandID holds the value of the "command_id" field. */
+  command_id: string;
+  /** ConfirmationRequired holds the value of the "confirmation_required" field. */
+  confirmation_required: boolean;
+  /** CreatedAt holds the value of the "created_at" field. */
+  created_at: string;
+  /**
+   * Edges holds the relations/edges for other nodes in the graph.
+   * The values are being populated by the MCPBatchCommandQuery when eager-loading is set.
+   */
+  edges: EntMCPBatchCommandEdges;
+  /** GroupID holds the value of the "group_id" field. */
+  group_id: string;
+  /** ID of the ent. */
+  id: string;
+  /** Matched holds the value of the "matched" field. */
+  matched: number;
+  /** RequestHash holds the value of the "request_hash" field. */
+  request_hash: string;
+  /** SelectionIds holds the value of the "selection_ids" field. */
+  selection_ids: string[];
+  /** Status holds the value of the "status" field. */
+  status: McpbatchcommandStatus;
+  /** Unchanged holds the value of the "unchanged" field. */
+  unchanged: number;
+  /** UpdatedAt holds the value of the "updated_at" field. */
+  updated_at: string;
+}
+
+export interface EntMCPBatchCommandEdges {
+  /** AppKey holds the value of the app_key edge. */
+  app_key: EntAppKey;
+  /** Group holds the value of the group edge. */
+  group: EntGroup;
 }
 
 export interface EntMaintenanceEntry {
@@ -969,6 +1021,27 @@ export interface EntityFieldData {
   name: string;
   numberValue: number;
   textValue: string;
+  timeValue: string;
+  type: string;
+}
+
+export interface EntityFieldPatchOps {
+  remove: EntityFieldRemove[];
+  set: EntityFieldSet[];
+}
+
+export interface EntityFieldRemove {
+  id?: string | null;
+  name?: string | null;
+}
+
+export interface EntityFieldSet {
+  booleanValue?: boolean | null;
+  id?: string | null;
+  name?: string | null;
+  numberValue?: number | null;
+  textValue?: string | null;
+  timeValue?: string | null;
   type: string;
 }
 
@@ -1038,13 +1111,21 @@ export interface EntityOut {
 
 export interface EntityPatch {
   archived?: boolean | null;
+  assetId?: string | null;
+  clearLocation?: boolean | null;
+  clearParent?: boolean | null;
   /** @maxLength 1000 */
   description?: string | null;
   entityTypeId?: string | null;
+  fields?: EntityFieldPatchOps | null;
   id: string;
+  insured?: boolean | null;
+  lifetimeWarranty?: boolean | null;
   locationId?: string | null;
   /** @maxLength 255 */
   manufacturer?: string | null;
+  /** @maxLength 255 */
+  modelNumber?: string | null;
   /**
    * @minLength 1
    * @maxLength 255
@@ -1053,8 +1134,23 @@ export interface EntityPatch {
   /** @maxLength 1000 */
   notes?: string | null;
   parentId?: string | null;
+  purchaseDate?: string | null;
+  /** @maxLength 255 */
+  purchaseFrom?: string | null;
+  purchasePrice?: number | null;
   quantity?: number | null;
+  /** @maxLength 255 */
+  serialNumber?: string | null;
+  soldDate?: string | null;
+  /** @maxLength 1000 */
+  soldNotes?: string | null;
+  soldPrice?: number | null;
+  /** @maxLength 255 */
+  soldTo?: string | null;
   tagIds?: string[] | null;
+  /** @maxLength 1000 */
+  warrantyDetails?: string | null;
+  warrantyExpires?: string | null;
 }
 
 export interface EntityPath {

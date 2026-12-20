@@ -6,12 +6,14 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/hay-kot/httpkit/server"
 	"github.com/sysadminsmedia/homebox/backend/internal/core/services"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/types"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/validate"
 	"github.com/sysadminsmedia/homebox/backend/internal/web/mid"
 )
@@ -24,19 +26,66 @@ type mcpBatchTagOpsPayload struct {
 }
 
 type mcpBatchPatchPayload struct {
-	Manufacturer *string                `json:"manufacturer,omitempty"`
-	Archived     *bool                  `json:"archived,omitempty"`
-	Tags         *mcpBatchTagOpsPayload `json:"tags,omitempty"`
+	Name             *string                  `json:"name,omitempty"`
+	Description      *string                  `json:"description,omitempty"`
+	Notes            *string                  `json:"notes,omitempty"`
+	Manufacturer     *string                  `json:"manufacturer,omitempty"`
+	ModelNumber      *string                  `json:"modelNumber,omitempty"`
+	SerialNumber     *string                  `json:"serialNumber,omitempty"`
+	Archived         *bool                    `json:"archived,omitempty"`
+	Insured          *bool                    `json:"insured,omitempty"`
+	LifetimeWarranty *bool                    `json:"lifetimeWarranty,omitempty"`
+	WarrantyExpires  *types.Date              `json:"warrantyExpires,omitempty"`
+	WarrantyDetails  *string                  `json:"warrantyDetails,omitempty"`
+	PurchaseDate     *types.Date              `json:"purchaseDate,omitempty"`
+	PurchaseFrom     *string                  `json:"purchaseFrom,omitempty"`
+	PurchasePrice    *float64                 `json:"purchasePrice,omitempty"`
+	SoldDate         *types.Date              `json:"soldDate,omitempty"`
+	SoldTo           *string                  `json:"soldTo,omitempty"`
+	SoldPrice        *float64                 `json:"soldPrice,omitempty"`
+	SoldNotes        *string                  `json:"soldNotes,omitempty"`
+	AssetID          *string                  `json:"assetId,omitempty"`
+	Quantity         *float64                 `json:"quantity,omitempty"`
+	ParentID         *string                  `json:"parentId,omitempty"`
+	LocationID       *string                  `json:"locationId,omitempty"`
+	EntityTypeID     *string                  `json:"entityTypeId,omitempty"`
+	ClearParent      bool                     `json:"clearParent,omitempty"`
+	ClearLocation    bool                     `json:"clearLocation,omitempty"`
+	Tags             *mcpBatchTagOpsPayload   `json:"tags,omitempty"`
+	Fields           *mcpBatchFieldOpsPayload `json:"fields,omitempty"`
+}
+
+type mcpBatchFieldSetPayload struct {
+	ID           *string    `json:"id,omitempty"`
+	Name         *string    `json:"name,omitempty"`
+	Type         string     `json:"type,omitempty"`
+	TextValue    *string    `json:"textValue,omitempty"`
+	NumberValue  *int       `json:"numberValue,omitempty"`
+	BooleanValue *bool      `json:"booleanValue,omitempty"`
+	TimeValue    *time.Time `json:"timeValue,omitempty"`
+}
+
+type mcpBatchFieldRemovePayload struct {
+	ID   *string `json:"id,omitempty"`
+	Name *string `json:"name,omitempty"`
+}
+
+type mcpBatchFieldOpsPayload struct {
+	Set    []mcpBatchFieldSetPayload    `json:"set,omitempty"`
+	Remove []mcpBatchFieldRemovePayload `json:"remove,omitempty"`
 }
 
 type mcpBatchFilterPayload struct {
-	Q               string   `json:"q,omitempty"`
-	EntityTypeIDs   []string `json:"entityTypeIds,omitempty"`
-	LocationIDs     []string `json:"locationIds,omitempty"`
-	TagIDs          []string `json:"tagIds,omitempty"`
-	MatchAllTags    bool     `json:"matchAllTags,omitempty"`
-	NegateTags      bool     `json:"negateTags,omitempty"`
-	IncludeArchived bool     `json:"includeArchived,omitempty"`
+	Q                  string   `json:"q,omitempty"`
+	EntityTypeIDs      []string `json:"entityTypeIds,omitempty"`
+	LocationIDs        []string `json:"locationIds,omitempty"`
+	DirectParentIDs    []string `json:"directParentIds,omitempty"`
+	LocationSubtreeIDs []string `json:"locationSubtreeIds,omitempty"`
+	TagIDs             []string `json:"tagIds,omitempty"`
+	MatchAllTags       bool     `json:"matchAllTags,omitempty"`
+	NegateTags         bool     `json:"negateTags,omitempty"`
+	IncludeArchived    bool     `json:"includeArchived,omitempty"`
+	ArchiveMode        string   `json:"archiveMode,omitempty"`
 }
 
 type mcpBatchPayload struct {
@@ -106,14 +155,58 @@ func decodeMCPBatchRequest(body []byte) (repo.EntityBatchRequest, error) {
 	if err != nil {
 		return repo.EntityBatchRequest{}, err
 	}
+	parseRelationUUID := func(raw *string) (uuid.UUID, error) {
+		if raw == nil {
+			return uuid.Nil, nil
+		}
+		if *raw == "" {
+			return uuid.Nil, errMCPBatchUUID
+		}
+		return parseMCPBatchUUID(*raw, true)
+	}
+	parentID, err := parseRelationUUID(payload.Patch.ParentID)
+	if err != nil {
+		return repo.EntityBatchRequest{}, err
+	}
+	locationID, err := parseRelationUUID(payload.Patch.LocationID)
+	if err != nil {
+		return repo.EntityBatchRequest{}, err
+	}
+	entityTypeID, err := parseRelationUUID(payload.Patch.EntityTypeID)
+	if err != nil {
+		return repo.EntityBatchRequest{}, err
+	}
 	request := repo.EntityBatchRequest{
 		CollectionID: collectionID,
 		CommandID:    commandID,
 		Preview:      payload.Preview,
 		EntityIDs:    entityIDs,
 		Patch: repo.EntityBatchPatch{
-			Manufacturer: payload.Patch.Manufacturer,
-			Archived:     payload.Patch.Archived,
+			Name:             payload.Patch.Name,
+			Description:      payload.Patch.Description,
+			Notes:            payload.Patch.Notes,
+			Manufacturer:     payload.Patch.Manufacturer,
+			ModelNumber:      payload.Patch.ModelNumber,
+			SerialNumber:     payload.Patch.SerialNumber,
+			Archived:         payload.Patch.Archived,
+			Insured:          payload.Patch.Insured,
+			LifetimeWarranty: payload.Patch.LifetimeWarranty,
+			WarrantyExpires:  payload.Patch.WarrantyExpires,
+			WarrantyDetails:  payload.Patch.WarrantyDetails,
+			PurchaseDate:     payload.Patch.PurchaseDate,
+			PurchaseFrom:     payload.Patch.PurchaseFrom,
+			PurchasePrice:    payload.Patch.PurchasePrice,
+			SoldDate:         payload.Patch.SoldDate,
+			SoldTo:           payload.Patch.SoldTo,
+			SoldPrice:        payload.Patch.SoldPrice,
+			SoldNotes:        payload.Patch.SoldNotes,
+			AssetID:          payload.Patch.AssetID,
+			Quantity:         payload.Patch.Quantity,
+			ParentID:         parentID,
+			LocationID:       locationID,
+			EntityTypeID:     entityTypeID,
+			ClearParent:      payload.Patch.ClearParent,
+			ClearLocation:    payload.Patch.ClearLocation,
 		},
 	}
 	if payload.Filter != nil {
@@ -125,18 +218,29 @@ func decodeMCPBatchRequest(body []byte) (repo.EntityBatchRequest, error) {
 		if err != nil {
 			return repo.EntityBatchRequest{}, err
 		}
+		directParents, err := parseMCPBatchUUIDs(payload.Filter.DirectParentIDs)
+		if err != nil {
+			return repo.EntityBatchRequest{}, err
+		}
+		locationSubtrees, err := parseMCPBatchUUIDs(payload.Filter.LocationSubtreeIDs)
+		if err != nil {
+			return repo.EntityBatchRequest{}, err
+		}
 		tags, err := parseMCPBatchUUIDs(payload.Filter.TagIDs)
 		if err != nil {
 			return repo.EntityBatchRequest{}, err
 		}
 		request.Filter = &repo.EntityBatchFilter{
-			Q:               payload.Filter.Q,
-			EntityTypeIDs:   entityTypes,
-			LocationIDs:     locations,
-			TagIDs:          tags,
-			MatchAllTags:    payload.Filter.MatchAllTags,
-			NegateTags:      payload.Filter.NegateTags,
-			IncludeArchived: payload.Filter.IncludeArchived,
+			Q:                  payload.Filter.Q,
+			EntityTypeIDs:      entityTypes,
+			LocationIDs:        locations,
+			DirectParentIDs:    directParents,
+			LocationSubtreeIDs: locationSubtrees,
+			TagIDs:             tags,
+			MatchAllTags:       payload.Filter.MatchAllTags,
+			NegateTags:         payload.Filter.NegateTags,
+			IncludeArchived:    payload.Filter.IncludeArchived,
+			ArchiveMode:        payload.Filter.ArchiveMode,
 		}
 	}
 	if payload.Patch.Tags != nil {
@@ -155,6 +259,40 @@ func decodeMCPBatchRequest(body []byte) (repo.EntityBatchRequest, error) {
 			remove = []uuid.UUID{}
 		}
 		request.Patch.Tags = &repo.EntityBatchTagOps{Add: add, Remove: remove}
+	}
+	if payload.Patch.Fields != nil {
+		ops := &repo.EntityFieldPatchOps{}
+		for _, set := range payload.Patch.Fields.Set {
+			var id *uuid.UUID
+			if set.ID != nil {
+				parsed, err := parseMCPBatchUUID(*set.ID, true)
+				if err != nil {
+					return repo.EntityBatchRequest{}, err
+				}
+				id = &parsed
+			}
+			ops.Set = append(ops.Set, repo.EntityFieldSet{
+				ID:           id,
+				Name:         set.Name,
+				Type:         set.Type,
+				TextValue:    set.TextValue,
+				NumberValue:  set.NumberValue,
+				BooleanValue: set.BooleanValue,
+				TimeValue:    set.TimeValue,
+			})
+		}
+		for _, remove := range payload.Patch.Fields.Remove {
+			var id *uuid.UUID
+			if remove.ID != nil {
+				parsed, err := parseMCPBatchUUID(*remove.ID, true)
+				if err != nil {
+					return repo.EntityBatchRequest{}, err
+				}
+				id = &parsed
+			}
+			ops.Remove = append(ops.Remove, repo.EntityFieldRemove{ID: id, Name: remove.Name})
+		}
+		request.Patch.Fields = ops
 	}
 	return request, nil
 }
@@ -220,6 +358,10 @@ func mapMCPBatchServiceError(err error) error {
 		)
 	case errors.Is(err, repo.ErrEntityBatchEmptyFilter):
 		return mcpInvalidParamsError("filter must include at least one criterion")
+	case errors.Is(err, repo.ErrCommercialLimitExceeded):
+		return validate.NewRequestErrorCode(errors.New("commercial usage limit reached"), http.StatusForbidden, "itemLimitReached")
+	case errors.Is(err, repo.ErrCollectionUnavailable):
+		return validate.NewRequestErrorCode(errors.New("collection is unavailable"), http.StatusForbidden, "collectionUnavailable")
 	case ent.IsNotFound(err):
 		return validate.NewRequestErrorCode(errors.New("not found"), http.StatusNotFound, "not_found")
 	default:

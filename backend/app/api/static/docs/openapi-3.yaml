@@ -192,6 +192,36 @@ paths:
             type: array
             items:
               type: string
+        - description: effective storage location IDs (alias of parentIds)
+          name: locationIds
+          in: query
+          explode: true
+          schema:
+            type: array
+            items:
+              type: string
+        - description: direct parent entity IDs
+          name: directParentIds
+          in: query
+          explode: true
+          schema:
+            type: array
+            items:
+              type: string
+        - description: effective storage location IDs and all descendant locations
+          name: locationSubtreeIds
+          in: query
+          explode: true
+          schema:
+            type: array
+            items:
+              type: string
+        - description: "archive selection: active (default), archived or all; overrides
+            includeArchived when present"
+          name: archiveMode
+          in: query
+          schema:
+            type: string
         - description: "field to order by; valid values: name, createdAt, updatedAt,
             assetId"
           name: orderBy
@@ -2874,6 +2904,11 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ent.AppKeyCollection"
+        mcp_batch_commands:
+          description: McpBatchCommands holds the value of the mcp_batch_commands edge.
+          type: array
+          items:
+            $ref: "#/components/schemas/ent.MCPBatchCommand"
         user:
           description: User holds the value of the user edge.
           allOf:
@@ -3423,6 +3458,11 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ent.GroupInvitationToken"
+        mcp_batch_commands:
+          description: McpBatchCommands holds the value of the mcp_batch_commands edge.
+          type: array
+          items:
+            $ref: "#/components/schemas/ent.MCPBatchCommand"
         notifiers:
           description: Notifiers holds the value of the notifiers edge.
           type: array
@@ -3551,6 +3591,70 @@ components:
           description: User holds the value of the user edge.
           allOf:
             - $ref: "#/components/schemas/ent.User"
+    ent.MCPBatchCommand:
+      type: object
+      properties:
+        app_key_id:
+          description: AppKeyID holds the value of the "app_key_id" field.
+          type: string
+        changed:
+          description: Changed holds the value of the "changed" field.
+          type: integer
+        command_id:
+          description: CommandID holds the value of the "command_id" field.
+          type: string
+        confirmation_required:
+          description: ConfirmationRequired holds the value of the "confirmation_required"
+            field.
+          type: boolean
+        created_at:
+          description: CreatedAt holds the value of the "created_at" field.
+          type: string
+        edges:
+          description: >-
+            Edges holds the relations/edges for other nodes in the graph.
+
+            The values are being populated by the MCPBatchCommandQuery when eager-loading is set.
+          allOf:
+            - $ref: "#/components/schemas/ent.MCPBatchCommandEdges"
+        group_id:
+          description: GroupID holds the value of the "group_id" field.
+          type: string
+        id:
+          description: ID of the ent.
+          type: string
+        matched:
+          description: Matched holds the value of the "matched" field.
+          type: integer
+        request_hash:
+          description: RequestHash holds the value of the "request_hash" field.
+          type: string
+        selection_ids:
+          description: SelectionIds holds the value of the "selection_ids" field.
+          type: array
+          items:
+            type: string
+        status:
+          description: Status holds the value of the "status" field.
+          allOf:
+            - $ref: "#/components/schemas/mcpbatchcommand.Status"
+        unchanged:
+          description: Unchanged holds the value of the "unchanged" field.
+          type: integer
+        updated_at:
+          description: UpdatedAt holds the value of the "updated_at" field.
+          type: string
+    ent.MCPBatchCommandEdges:
+      type: object
+      properties:
+        app_key:
+          description: AppKey holds the value of the app_key edge.
+          allOf:
+            - $ref: "#/components/schemas/ent.AppKey"
+        group:
+          description: Group holds the value of the group edge.
+          allOf:
+            - $ref: "#/components/schemas/ent.Group"
     ent.MaintenanceEntry:
       type: object
       properties:
@@ -3943,6 +4047,18 @@ components:
         - StatusRunning
         - StatusCompleted
         - StatusFailed
+    mcpbatchcommand.Status:
+      type: string
+      enum:
+        - previewed
+        - previewed
+        - applying
+        - applied
+      x-enum-varnames:
+        - DefaultStatus
+        - StatusPreviewed
+        - StatusApplying
+        - StatusApplied
     repo.APIKeyCreate:
       type: object
       required:
@@ -4184,6 +4300,59 @@ components:
           type: integer
         textValue:
           type: string
+        timeValue:
+          type: string
+        type:
+          type: string
+    repo.EntityFieldPatchOps:
+      type: object
+      properties:
+        remove:
+          type: array
+          items:
+            $ref: "#/components/schemas/repo.EntityFieldRemove"
+        set:
+          type: array
+          items:
+            $ref: "#/components/schemas/repo.EntityFieldSet"
+    repo.EntityFieldRemove:
+      type: object
+      properties:
+        id:
+          type: string
+          x-omitempty: true
+          nullable: true
+        name:
+          type: string
+          x-omitempty: true
+          nullable: true
+    repo.EntityFieldSet:
+      type: object
+      properties:
+        booleanValue:
+          type: boolean
+          x-omitempty: true
+          nullable: true
+        id:
+          type: string
+          x-omitempty: true
+          nullable: true
+        name:
+          type: string
+          x-omitempty: true
+          nullable: true
+        numberValue:
+          type: integer
+          x-omitempty: true
+          nullable: true
+        textValue:
+          type: string
+          x-omitempty: true
+          nullable: true
+        timeValue:
+          type: string
+          x-omitempty: true
+          nullable: true
         type:
           type: string
     repo.EntityListResult:
@@ -4325,6 +4494,18 @@ components:
           type: boolean
           x-omitempty: true
           nullable: true
+        assetId:
+          type: string
+          x-omitempty: true
+          nullable: true
+        clearLocation:
+          type: boolean
+          x-omitempty: true
+          nullable: true
+        clearParent:
+          type: boolean
+          x-omitempty: true
+          nullable: true
         description:
           type: string
           maxLength: 1000
@@ -4334,13 +4515,31 @@ components:
           type: string
           x-omitempty: true
           nullable: true
+        fields:
+          allOf:
+            - $ref: "#/components/schemas/repo.EntityFieldPatchOps"
+          x-omitempty: true
+          nullable: true
         id:
           type: string
+        insured:
+          type: boolean
+          x-omitempty: true
+          nullable: true
+        lifetimeWarranty:
+          type: boolean
+          x-omitempty: true
+          nullable: true
         locationId:
           type: string
           x-omitempty: true
           nullable: true
         manufacturer:
+          type: string
+          maxLength: 255
+          x-omitempty: true
+          nullable: true
+        modelNumber:
           type: string
           maxLength: 255
           x-omitempty: true
@@ -4360,14 +4559,59 @@ components:
           type: string
           x-omitempty: true
           nullable: true
+        purchaseDate:
+          type: string
+          x-omitempty: true
+          nullable: true
+        purchaseFrom:
+          type: string
+          maxLength: 255
+          x-omitempty: true
+          nullable: true
+        purchasePrice:
+          type: number
+          x-omitempty: true
+          nullable: true
         quantity:
           type: number
+          x-omitempty: true
+          nullable: true
+        serialNumber:
+          type: string
+          maxLength: 255
+          x-omitempty: true
+          nullable: true
+        soldDate:
+          type: string
+          x-omitempty: true
+          nullable: true
+        soldNotes:
+          type: string
+          maxLength: 1000
+          x-omitempty: true
+          nullable: true
+        soldPrice:
+          type: number
+          x-omitempty: true
+          nullable: true
+        soldTo:
+          type: string
+          maxLength: 255
           x-omitempty: true
           nullable: true
         tagIds:
           type: array
           items:
             type: string
+          x-omitempty: true
+          nullable: true
+        warrantyDetails:
+          type: string
+          maxLength: 1000
+          x-omitempty: true
+          nullable: true
+        warrantyExpires:
+          type: string
           x-omitempty: true
           nullable: true
     repo.EntityPath:

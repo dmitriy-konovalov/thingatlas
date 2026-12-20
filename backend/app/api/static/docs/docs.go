@@ -300,6 +300,42 @@ const docTemplate = `{
                         "in": "query"
                     },
                     {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        },
+                        "collectionFormat": "multi",
+                        "description": "effective storage location IDs (alias of parentIds)",
+                        "name": "locationIds",
+                        "in": "query"
+                    },
+                    {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        },
+                        "collectionFormat": "multi",
+                        "description": "direct parent entity IDs",
+                        "name": "directParentIds",
+                        "in": "query"
+                    },
+                    {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        },
+                        "collectionFormat": "multi",
+                        "description": "effective storage location IDs and all descendant locations",
+                        "name": "locationSubtreeIds",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "archive selection: active (default), archived or all; overrides includeArchived when present",
+                        "name": "archiveMode",
+                        "in": "query"
+                    },
+                    {
                         "type": "string",
                         "description": "field to order by; valid values: name, createdAt, updatedAt, assetId",
                         "name": "orderBy",
@@ -4211,6 +4247,13 @@ const docTemplate = `{
                         "$ref": "#/definitions/ent.AppKeyCollection"
                     }
                 },
+                "mcp_batch_commands": {
+                    "description": "McpBatchCommands holds the value of the mcp_batch_commands edge.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ent.MCPBatchCommand"
+                    }
+                },
                 "user": {
                     "description": "User holds the value of the user edge.",
                     "allOf": [
@@ -5005,6 +5048,13 @@ const docTemplate = `{
                         "$ref": "#/definitions/ent.GroupInvitationToken"
                     }
                 },
+                "mcp_batch_commands": {
+                    "description": "McpBatchCommands holds the value of the mcp_batch_commands edge.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ent.MCPBatchCommand"
+                    }
+                },
                 "notifiers": {
                     "description": "Notifiers holds the value of the notifiers edge.",
                     "type": "array",
@@ -5181,6 +5231,99 @@ const docTemplate = `{
                     "allOf": [
                         {
                             "$ref": "#/definitions/ent.User"
+                        }
+                    ]
+                }
+            }
+        },
+        "ent.MCPBatchCommand": {
+            "type": "object",
+            "properties": {
+                "app_key_id": {
+                    "description": "AppKeyID holds the value of the \"app_key_id\" field.",
+                    "type": "string"
+                },
+                "changed": {
+                    "description": "Changed holds the value of the \"changed\" field.",
+                    "type": "integer"
+                },
+                "command_id": {
+                    "description": "CommandID holds the value of the \"command_id\" field.",
+                    "type": "string"
+                },
+                "confirmation_required": {
+                    "description": "ConfirmationRequired holds the value of the \"confirmation_required\" field.",
+                    "type": "boolean"
+                },
+                "created_at": {
+                    "description": "CreatedAt holds the value of the \"created_at\" field.",
+                    "type": "string"
+                },
+                "edges": {
+                    "description": "Edges holds the relations/edges for other nodes in the graph.\nThe values are being populated by the MCPBatchCommandQuery when eager-loading is set.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.MCPBatchCommandEdges"
+                        }
+                    ]
+                },
+                "group_id": {
+                    "description": "GroupID holds the value of the \"group_id\" field.",
+                    "type": "string"
+                },
+                "id": {
+                    "description": "ID of the ent.",
+                    "type": "string"
+                },
+                "matched": {
+                    "description": "Matched holds the value of the \"matched\" field.",
+                    "type": "integer"
+                },
+                "request_hash": {
+                    "description": "RequestHash holds the value of the \"request_hash\" field.",
+                    "type": "string"
+                },
+                "selection_ids": {
+                    "description": "SelectionIds holds the value of the \"selection_ids\" field.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "status": {
+                    "description": "Status holds the value of the \"status\" field.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/mcpbatchcommand.Status"
+                        }
+                    ]
+                },
+                "unchanged": {
+                    "description": "Unchanged holds the value of the \"unchanged\" field.",
+                    "type": "integer"
+                },
+                "updated_at": {
+                    "description": "UpdatedAt holds the value of the \"updated_at\" field.",
+                    "type": "string"
+                }
+            }
+        },
+        "ent.MCPBatchCommandEdges": {
+            "type": "object",
+            "properties": {
+                "app_key": {
+                    "description": "AppKey holds the value of the app_key edge.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.AppKey"
+                        }
+                    ]
+                },
+                "group": {
+                    "description": "Group holds the value of the group edge.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.Group"
                         }
                     ]
                 }
@@ -5742,6 +5885,21 @@ const docTemplate = `{
                 "StatusFailed"
             ]
         },
+        "mcpbatchcommand.Status": {
+            "type": "string",
+            "enum": [
+                "previewed",
+                "previewed",
+                "applying",
+                "applied"
+            ],
+            "x-enum-varnames": [
+                "DefaultStatus",
+                "StatusPreviewed",
+                "StatusApplying",
+                "StatusApplied"
+            ]
+        },
         "repo.APIKeyCreate": {
             "type": "object",
             "required": [
@@ -6085,6 +6243,79 @@ const docTemplate = `{
                 "textValue": {
                     "type": "string"
                 },
+                "timeValue": {
+                    "type": "string"
+                },
+                "type": {
+                    "type": "string"
+                }
+            }
+        },
+        "repo.EntityFieldPatchOps": {
+            "type": "object",
+            "properties": {
+                "remove": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/repo.EntityFieldRemove"
+                    }
+                },
+                "set": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/repo.EntityFieldSet"
+                    }
+                }
+            }
+        },
+        "repo.EntityFieldRemove": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string",
+                    "x-nullable": true,
+                    "x-omitempty": true
+                },
+                "name": {
+                    "type": "string",
+                    "x-nullable": true,
+                    "x-omitempty": true
+                }
+            }
+        },
+        "repo.EntityFieldSet": {
+            "type": "object",
+            "properties": {
+                "booleanValue": {
+                    "type": "boolean",
+                    "x-nullable": true,
+                    "x-omitempty": true
+                },
+                "id": {
+                    "type": "string",
+                    "x-nullable": true,
+                    "x-omitempty": true
+                },
+                "name": {
+                    "type": "string",
+                    "x-nullable": true,
+                    "x-omitempty": true
+                },
+                "numberValue": {
+                    "type": "integer",
+                    "x-nullable": true,
+                    "x-omitempty": true
+                },
+                "textValue": {
+                    "type": "string",
+                    "x-nullable": true,
+                    "x-omitempty": true
+                },
+                "timeValue": {
+                    "type": "string",
+                    "x-nullable": true,
+                    "x-omitempty": true
+                },
                 "type": {
                     "type": "string"
                 }
@@ -6280,6 +6511,21 @@ const docTemplate = `{
                     "x-nullable": true,
                     "x-omitempty": true
                 },
+                "assetId": {
+                    "type": "string",
+                    "x-nullable": true,
+                    "x-omitempty": true
+                },
+                "clearLocation": {
+                    "type": "boolean",
+                    "x-nullable": true,
+                    "x-omitempty": true
+                },
+                "clearParent": {
+                    "type": "boolean",
+                    "x-nullable": true,
+                    "x-omitempty": true
+                },
                 "description": {
                     "type": "string",
                     "maxLength": 1000,
@@ -6291,8 +6537,27 @@ const docTemplate = `{
                     "x-nullable": true,
                     "x-omitempty": true
                 },
+                "fields": {
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/repo.EntityFieldPatchOps"
+                        }
+                    ],
+                    "x-nullable": true,
+                    "x-omitempty": true
+                },
                 "id": {
                     "type": "string"
+                },
+                "insured": {
+                    "type": "boolean",
+                    "x-nullable": true,
+                    "x-omitempty": true
+                },
+                "lifetimeWarranty": {
+                    "type": "boolean",
+                    "x-nullable": true,
+                    "x-omitempty": true
                 },
                 "locationId": {
                     "type": "string",
@@ -6300,6 +6565,12 @@ const docTemplate = `{
                     "x-omitempty": true
                 },
                 "manufacturer": {
+                    "type": "string",
+                    "maxLength": 255,
+                    "x-nullable": true,
+                    "x-omitempty": true
+                },
+                "modelNumber": {
                     "type": "string",
                     "maxLength": 255,
                     "x-nullable": true,
@@ -6323,8 +6594,52 @@ const docTemplate = `{
                     "x-nullable": true,
                     "x-omitempty": true
                 },
+                "purchaseDate": {
+                    "type": "string",
+                    "x-nullable": true,
+                    "x-omitempty": true
+                },
+                "purchaseFrom": {
+                    "type": "string",
+                    "maxLength": 255,
+                    "x-nullable": true,
+                    "x-omitempty": true
+                },
+                "purchasePrice": {
+                    "type": "number",
+                    "x-nullable": true,
+                    "x-omitempty": true
+                },
                 "quantity": {
                     "type": "number",
+                    "x-nullable": true,
+                    "x-omitempty": true
+                },
+                "serialNumber": {
+                    "type": "string",
+                    "maxLength": 255,
+                    "x-nullable": true,
+                    "x-omitempty": true
+                },
+                "soldDate": {
+                    "type": "string",
+                    "x-nullable": true,
+                    "x-omitempty": true
+                },
+                "soldNotes": {
+                    "type": "string",
+                    "maxLength": 1000,
+                    "x-nullable": true,
+                    "x-omitempty": true
+                },
+                "soldPrice": {
+                    "type": "number",
+                    "x-nullable": true,
+                    "x-omitempty": true
+                },
+                "soldTo": {
+                    "type": "string",
+                    "maxLength": 255,
                     "x-nullable": true,
                     "x-omitempty": true
                 },
@@ -6333,6 +6648,17 @@ const docTemplate = `{
                     "items": {
                         "type": "string"
                     },
+                    "x-nullable": true,
+                    "x-omitempty": true
+                },
+                "warrantyDetails": {
+                    "type": "string",
+                    "maxLength": 1000,
+                    "x-nullable": true,
+                    "x-omitempty": true
+                },
+                "warrantyExpires": {
+                    "type": "string",
                     "x-nullable": true,
                     "x-omitempty": true
                 }

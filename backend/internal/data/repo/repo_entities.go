@@ -2,6 +2,7 @@ package repo
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"strings"
@@ -25,7 +26,6 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/search"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/types"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/oplog"
-	"github.com/sysadminsmedia/homebox/backend/internal/sys/validate"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
@@ -57,25 +57,28 @@ type (
 	}
 
 	EntityQuery struct {
-		IsLocation       *bool        `json:"isLocation"` // nil=all, true=locations only, false=items only
-		Search           string       `json:"search"`
-		SortBy           string       `json:"sortBy"`
-		OrderBy          string       `json:"orderBy"`
-		OrderDirection   string       `json:"orderDirection"`
-		EntityTypeIDs    []uuid.UUID  `json:"entityTypeIds"`
-		ParentIDs        []uuid.UUID  `json:"parentIds"`
-		TagIDs           []uuid.UUID  `json:"tagIds"`
-		ParentItemIDs    []uuid.UUID  `json:"parentItemIds"`
-		Fields           []FieldQuery `json:"fields"`
-		Page             int
-		PageSize         int
-		AssetID          AssetID `json:"assetId"`
-		MatchAllTags     bool    `json:"matchAllTags"` // require every selected tag (AND) instead of any (OR); ignored when NegateTags is set
-		NegateTags       bool    `json:"negateTags"`
-		OnlyWithoutPhoto bool    `json:"onlyWithoutPhoto"`
-		OnlyWithPhoto    bool    `json:"onlyWithPhoto"`
-		IncludeArchived  bool    `json:"includeArchived"`
-		FilterChildren   bool    `json:"filterChildren"` // when true, only return root entities (no parent)
+		IsLocation         *bool        `json:"isLocation"` // nil=all, true=locations only, false=items only
+		Search             string       `json:"search"`
+		SortBy             string       `json:"sortBy"`
+		OrderBy            string       `json:"orderBy"`
+		OrderDirection     string       `json:"orderDirection"`
+		EntityTypeIDs      []uuid.UUID  `json:"entityTypeIds"`
+		ParentIDs          []uuid.UUID  `json:"parentIds"`
+		DirectParentIDs    []uuid.UUID  `json:"directParentIds"`
+		LocationSubtreeIDs []uuid.UUID  `json:"locationSubtreeIds"`
+		TagIDs             []uuid.UUID  `json:"tagIds"`
+		ParentItemIDs      []uuid.UUID  `json:"parentItemIds"`
+		Fields             []FieldQuery `json:"fields"`
+		Page               int
+		PageSize           int
+		AssetID            AssetID `json:"assetId"`
+		MatchAllTags       bool    `json:"matchAllTags"` // require every selected tag (AND) instead of any (OR); ignored when NegateTags is set
+		NegateTags         bool    `json:"negateTags"`
+		OnlyWithoutPhoto   bool    `json:"onlyWithoutPhoto"`
+		OnlyWithPhoto      bool    `json:"onlyWithPhoto"`
+		IncludeArchived    bool    `json:"includeArchived"`
+		ArchiveMode        string  `json:"archiveMode"`    // active, archived or all; empty keeps includeArchived semantics
+		FilterChildren     bool    `json:"filterChildren"` // when true, only return root entities (no parent)
 	}
 
 	DuplicateOptions struct {
@@ -92,6 +95,35 @@ type (
 		TextValue    string    `json:"textValue"`
 		NumberValue  int       `json:"numberValue"`
 		BooleanValue bool      `json:"booleanValue"`
+		TimeValue    time.Time `json:"timeValue"`
+	}
+
+	// EntityFieldSet addresses one custom field for an addressed partial value
+	// replacement. Exactly one of ID and Name identifies the field; a new field
+	// may be created by a unique name when Type is supplied (or inferable from
+	// the supplied value).
+	EntityFieldSet struct {
+		ID           *uuid.UUID `json:"id,omitempty"           extensions:"x-nullable,x-omitempty"`
+		Name         *string    `json:"name,omitempty"         extensions:"x-nullable,x-omitempty"`
+		Type         string     `json:"type,omitempty"`
+		TextValue    *string    `json:"textValue,omitempty"    extensions:"x-nullable,x-omitempty"`
+		NumberValue  *int       `json:"numberValue,omitempty"  extensions:"x-nullable,x-omitempty"`
+		BooleanValue *bool      `json:"booleanValue,omitempty" extensions:"x-nullable,x-omitempty"`
+		TimeValue    *time.Time `json:"timeValue,omitempty"    extensions:"x-nullable,x-omitempty"`
+	}
+
+	// EntityFieldRemove addresses one existing custom field for removal from a
+	// card. Removing a name that is absent from the card is a no-op.
+	EntityFieldRemove struct {
+		ID   *uuid.UUID `json:"id,omitempty"   extensions:"x-nullable,x-omitempty"`
+		Name *string    `json:"name,omitempty" extensions:"x-nullable,x-omitempty"`
+	}
+
+	// EntityFieldPatchOps is the addressed custom-field part of a partial PATCH.
+	// Set and Remove preserve all custom fields not addressed by an operation.
+	EntityFieldPatchOps struct {
+		Set    []EntityFieldSet    `json:"set,omitempty"`
+		Remove []EntityFieldRemove `json:"remove,omitempty"`
 	}
 
 	EntityCreate struct {
@@ -153,20 +185,36 @@ type (
 	}
 
 	EntityPatch struct {
-		ID           uuid.UUID   `json:"id"`
-		Name         *string     `json:"name,omitempty"         validate:"omitempty,min=1,max=255"  extensions:"x-nullable,x-omitempty"`
-		Description  *string     `json:"description,omitempty"  validate:"omitempty,max=1000"       extensions:"x-nullable,x-omitempty"`
-		Notes        *string     `json:"notes,omitempty"        validate:"omitempty,max=1000"       extensions:"x-nullable,x-omitempty"`
-		Manufacturer *string     `json:"manufacturer,omitempty" validate:"omitempty,max=255"        extensions:"x-nullable,x-omitempty"`
-		Archived     *bool       `json:"archived,omitempty"     extensions:"x-nullable,x-omitempty"`
-		Quantity     *float64    `json:"quantity,omitempty"     extensions:"x-nullable,x-omitempty"`
-		ImportRef    *string     `json:"-"                      extensions:"x-nullable,x-omitempty"`
-		ParentID     uuid.UUID   `json:"parentId"               extensions:"x-nullable,x-omitempty"`
-		LocationID   uuid.UUID   `json:"locationId"             extensions:"x-nullable,x-omitempty"`
-		EntityTypeID uuid.UUID   `json:"entityTypeId"           extensions:"x-nullable,x-omitempty"`
-		TagIDs       []uuid.UUID `json:"tagIds"                 extensions:"x-nullable,x-omitempty"`
+		ID               uuid.UUID            `json:"id"`
+		Name             *string              `json:"name,omitempty"             validate:"omitempty,min=1,max=255"  extensions:"x-nullable,x-omitempty"`
+		Description      *string              `json:"description,omitempty"      validate:"omitempty,max=1000"       extensions:"x-nullable,x-omitempty"`
+		Notes            *string              `json:"notes,omitempty"            validate:"omitempty,max=1000"       extensions:"x-nullable,x-omitempty"`
+		Manufacturer     *string              `json:"manufacturer,omitempty"     validate:"omitempty,max=255"        extensions:"x-nullable,x-omitempty"`
+		ModelNumber      *string              `json:"modelNumber,omitempty"      validate:"omitempty,max=255"        extensions:"x-nullable,x-omitempty"`
+		SerialNumber     *string              `json:"serialNumber,omitempty"     validate:"omitempty,max=255"        extensions:"x-nullable,x-omitempty"`
+		Archived         *bool                `json:"archived,omitempty"         extensions:"x-nullable,x-omitempty"`
+		Insured          *bool                `json:"insured,omitempty"          extensions:"x-nullable,x-omitempty"`
+		LifetimeWarranty *bool                `json:"lifetimeWarranty,omitempty" extensions:"x-nullable,x-omitempty"`
+		WarrantyExpires  *types.Date          `json:"warrantyExpires,omitempty"  extensions:"x-nullable,x-omitempty"`
+		WarrantyDetails  *string              `json:"warrantyDetails,omitempty"  validate:"omitempty,max=1000"       extensions:"x-nullable,x-omitempty"`
+		PurchaseDate     *types.Date          `json:"purchaseDate,omitempty"     extensions:"x-nullable,x-omitempty"`
+		PurchaseFrom     *string              `json:"purchaseFrom,omitempty"     validate:"omitempty,max=255"        extensions:"x-nullable,x-omitempty"`
+		PurchasePrice    *float64             `json:"purchasePrice,omitempty"    extensions:"x-nullable,x-omitempty"`
+		SoldDate         *types.Date          `json:"soldDate,omitempty"         extensions:"x-nullable,x-omitempty"`
+		SoldTo           *string              `json:"soldTo,omitempty"           validate:"omitempty,max=255"        extensions:"x-nullable,x-omitempty"`
+		SoldPrice        *float64             `json:"soldPrice,omitempty"        extensions:"x-nullable,x-omitempty"`
+		SoldNotes        *string              `json:"soldNotes,omitempty"        validate:"omitempty,max=1000"       extensions:"x-nullable,x-omitempty"`
+		AssetID          *string              `json:"assetId,omitempty"          extensions:"x-nullable,x-omitempty"`
+		Quantity         *float64             `json:"quantity,omitempty"         extensions:"x-nullable,x-omitempty"`
+		ImportRef        *string              `json:"-"                          extensions:"x-nullable,x-omitempty"`
+		ParentID         uuid.UUID            `json:"parentId"                   extensions:"x-nullable,x-omitempty"`
+		LocationID       uuid.UUID            `json:"locationId"                 extensions:"x-nullable,x-omitempty"`
+		EntityTypeID     uuid.UUID            `json:"entityTypeId"               extensions:"x-nullable,x-omitempty"`
+		ClearParent      bool                 `json:"clearParent,omitempty"      extensions:"x-nullable,x-omitempty"`
+		ClearLocation    bool                 `json:"clearLocation,omitempty"    extensions:"x-nullable,x-omitempty"`
+		TagIDs           []uuid.UUID          `json:"tagIds"                     extensions:"x-nullable,x-omitempty"`
+		Fields           *EntityFieldPatchOps `json:"fields,omitempty"           extensions:"x-nullable,x-omitempty"`
 	}
-
 	EntitySummary struct {
 		ImportRef   string    `json:"-"`
 		ID          uuid.UUID `json:"id"`
@@ -331,6 +379,7 @@ func mapEntityFields(fields []*ent.EntityField) []EntityFieldData {
 			TextValue:    f.TextValue,
 			NumberValue:  f.NumberValue,
 			BooleanValue: f.BooleanValue,
+			TimeValue:    f.TimeValue,
 		}
 	})
 }
@@ -833,49 +882,27 @@ func (r *EntityRepository) QueryByGroup(ctx context.Context, gid uuid.UUID, q En
 		entity.HasGroupWith(group.ID(gid)),
 	)
 
-	// Filter by exact entity types when provided; otherwise use legacy
-	// location-vs-item behavior for backward compatibility.
-	if len(q.EntityTypeIDs) > 0 {
-		qb = qb.Where(entity.HasEntityTypeWith(entitytype.IDIn(q.EntityTypeIDs...)))
-	} else {
-		switch {
-		case q.IsLocation != nil && *q.IsLocation:
-			qb = qb.Where(entity.HasEntityTypeWith(entitytype.IsLocation(true)))
-		default:
-			// nil or false: exclude locations
-			qb = qb.Where(
-				entity.Or(
-					entity.Not(entity.HasEntityType()),
-					entity.HasEntityTypeWith(entitytype.IsLocation(false)),
-				),
-			)
-		}
+	var err error
+	qb, _, err = r.applyEntitySelector(ctx, r.db, qb, gid, entitySelector{
+		Q:                  q.Search,
+		EntityTypeIDs:      q.EntityTypeIDs,
+		IsLocation:         q.IsLocation,
+		LocationIDs:        q.ParentIDs,
+		DirectParentIDs:    q.DirectParentIDs,
+		LocationSubtreeIDs: q.LocationSubtreeIDs,
+		TagIDs:             q.TagIDs,
+		MatchAllTags:       q.MatchAllTags,
+		NegateTags:         q.NegateTags,
+		IncludeArchived:    q.IncludeArchived,
+		ArchiveMode:        q.ArchiveMode,
+	})
+	if err != nil {
+		recordSpanError(span, err)
+		return PaginationResult[EntitySummary]{}, err
 	}
 
 	if q.FilterChildren {
 		qb = qb.Where(entity.Not(entity.HasParent()))
-	}
-
-	if q.IncludeArchived {
-		qb = qb.Where(
-			entity.Or(
-				entity.Archived(true),
-				entity.Archived(false),
-			),
-		)
-	} else {
-		qb = qb.Where(entity.Archived(false))
-	}
-
-	if q.Search != "" {
-		searchPred, err := r.search.Predicate(ctx, gid, q.Search)
-		if err != nil {
-			recordSpanError(span, err)
-			return PaginationResult[EntitySummary]{}, err
-		}
-		if searchPred != nil {
-			qb = qb.Where(searchPred)
-		}
 	}
 
 	if !q.AssetID.Nil() {
@@ -884,10 +911,6 @@ func (r *EntityRepository) QueryByGroup(ctx context.Context, gid uuid.UUID, q En
 
 	var andPredicates []predicate.Entity
 	{
-		if len(q.TagIDs) > 0 {
-			andPredicates = append(andPredicates, r.tagPredicates(ctx, q)...)
-		}
-
 		if q.OnlyWithoutPhoto {
 			andPredicates = append(andPredicates, entity.Not(
 				entity.HasAttachmentsWith(
@@ -907,13 +930,6 @@ func (r *EntityRepository) QueryByGroup(ctx context.Context, gid uuid.UUID, q En
 				),
 			),
 			)
-		}
-
-		if len(q.ParentIDs) > 0 {
-			// The UI's location filter. Matches the effective location so an
-			// item nested under another item but stored elsewhere lands in the
-			// right list (#1688).
-			andPredicates = append(andPredicates, effectiveLocationIn(q.ParentIDs))
 		}
 
 		if len(q.Fields) > 0 {
@@ -2176,101 +2192,6 @@ func (r *EntityRepository) GetAllZeroImportRef(ctx context.Context, gid uuid.UUI
 	return ids, nil
 }
 
-// patchSyncTags reconciles an entity's tag set against want: tags in want
-// but not currently attached are added; currently attached tags absent from
-// want are removed. want must be non-nil — callers omit the call entirely
-// when the patch doesn't touch tags.
-func patchSyncTags(ctx context.Context, tx *ent.Tx, gid, id uuid.UUID, want []uuid.UUID) error {
-	tagsCtx, tagsSpan := entityTracer().Start(ctx, "repo.EntityRepository.Patch.tags",
-		trace.WithAttributes(attribute.Int("tags.input.count", len(want))))
-	defer tagsSpan.End()
-
-	currentTags, err := tx.Entity.Query().Where(entity.ID(id), entity.HasGroupWith(group.ID(gid))).QueryTag().All(tagsCtx)
-	if err != nil {
-		recordSpanError(tagsSpan, err)
-		return err
-	}
-	set := newIDSet(currentTags)
-
-	addTags := []uuid.UUID{}
-	for _, l := range want {
-		if set.Contains(l) {
-			set.Remove(l)
-		} else {
-			addTags = append(addTags, l)
-		}
-	}
-
-	if len(addTags) > 0 {
-		if err := tx.Entity.Update().
-			Where(entity.ID(id), entity.HasGroupWith(group.ID(gid))).
-			AddTagIDs(addTags...).
-			Exec(tagsCtx); err != nil {
-			recordSpanError(tagsSpan, err)
-			return err
-		}
-	}
-	if set.Len() > 0 {
-		if err := tx.Entity.Update().
-			Where(entity.ID(id), entity.HasGroupWith(group.ID(gid))).
-			RemoveTagIDs(set.Slice()...).
-			Exec(tagsCtx); err != nil {
-			recordSpanError(tagsSpan, err)
-			return err
-		}
-	}
-	tagsSpan.SetAttributes(
-		attribute.Int("tags.added.count", len(addTags)),
-		attribute.Int("tags.removed.count", set.Len()),
-	)
-	return nil
-}
-
-// ValidatePatch applies the entity card field rules to every supplied patch
-// field. Omitted pointer fields are skipped; an explicitly supplied empty
-// optional string is valid and clears the stored value. The method name avoids
-// the web adapter's Validate() hook so request decoding does not run the same
-// struct-tag pass twice; core callers use this as the single validation entry
-// point before applying a patch.
-func (p EntityPatch) ValidatePatch() error {
-	if err := validate.Check(p); err != nil {
-		return err
-	}
-	if p.Quantity != nil {
-		if err := validateQuantity("patch entity", *p.Quantity); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// applyEntityPatchScalarFields applies only the scalar columns present in the
-// patch so omitted fields keep their stored values. Relationship and tag
-// changes are handled separately by the caller.
-func applyEntityPatchScalarFields(q *ent.EntityUpdate, data EntityPatch) {
-	if data.Name != nil {
-		q.SetName(*data.Name)
-	}
-	if data.Description != nil {
-		q.SetDescription(*data.Description)
-	}
-	if data.Notes != nil {
-		q.SetNotes(*data.Notes)
-	}
-	if data.Manufacturer != nil {
-		q.SetManufacturer(*data.Manufacturer)
-	}
-	if data.Archived != nil {
-		q.SetArchived(*data.Archived)
-	}
-	if data.ImportRef != nil {
-		q.SetImportRef(*data.ImportRef)
-	}
-	if data.Quantity != nil {
-		q.SetQuantity(*data.Quantity)
-	}
-}
-
 func (r *EntityRepository) Patch(ctx context.Context, gid, id uuid.UUID, data EntityPatch) error {
 	ctx, span := entityTracer().Start(ctx, "repo.EntityRepository.Patch",
 		trace.WithAttributes(
@@ -2294,34 +2215,25 @@ func (r *EntityRepository) Patch(ctx context.Context, gid, id uuid.UUID, data En
 		recordSpanError(span, err)
 		return err
 	}
-
-	if err := assertEntityInGroup(ctx, r.db.Entity, gid, id); err != nil {
-		recordSpanError(span, err)
-		return err
-	}
-
-	// See EntityRepository.Create for the rationale on these cross-group
-	// reference checks. data.TagIDs == nil means "leave tags alone"; a non-nil
-	// (possibly empty) slice means "set tags to this exact list", and only the
-	// latter needs validation.
-	if err := assertEntityInGroup(ctx, r.db.Entity, gid, data.ParentID); err != nil {
-		recordSpanError(span, err)
-		return err
-	}
-	if err := assertEntityTypeInGroup(ctx, r.db.EntityType, gid, data.EntityTypeID); err != nil {
-		recordSpanError(span, err)
-		return err
-	}
-	if data.TagIDs != nil {
-		if err := assertTagsInGroup(ctx, r.db.Tag, gid, data.TagIDs); err != nil {
-			recordSpanError(span, err)
-			return err
+	for attempt := 0; attempt < 5; attempt++ {
+		err := r.patchOnce(ctx, gid, id, data)
+		if isRetryableEntityBatchError(err) {
+			time.Sleep(time.Duration(attempt+1) * 10 * time.Millisecond)
+			continue
 		}
+		if err != nil {
+			recordSpanError(span, err)
+		}
+		return err
 	}
+	err := errors.New("entity patch could not be committed")
+	recordSpanError(span, err)
+	return err
+}
 
+func (r *EntityRepository) patchOnce(ctx context.Context, gid, id uuid.UUID, data EntityPatch) error {
 	tx, err := r.db.Tx(ctx)
 	if err != nil {
-		recordSpanError(span, err)
 		return err
 	}
 	committed := false
@@ -2332,110 +2244,22 @@ func (r *EntityRepository) Patch(ctx context.Context, gid, id uuid.UUID, data En
 			}
 		}
 	}()
-
-	if data.EntityTypeID != uuid.Nil {
-		if err := ensureItemTypeChangeGrowth(ctx, tx, gid, id, data.EntityTypeID); err != nil {
-			recordSpanError(span, err)
+	if data.ParentID != uuid.Nil || data.LocationID != uuid.Nil || data.ClearParent || data.ClearLocation {
+		if err := lockEntityGraph(ctx, tx, gid); err != nil {
 			return err
 		}
 	}
-
-	q := tx.Entity.Update().
-		Where(
-			entity.ID(id),
-			entity.HasGroupWith(group.ID(gid)),
-		)
-
-	applyEntityPatchScalarFields(q, data)
-
-	switch {
-	case data.LocationID != uuid.Nil:
-		// Validate against the parent we'll end up with, not the one we were
-		// handed — a location-only patch doesn't carry a parent.
-		parentID := data.ParentID
-		if parentID == uuid.Nil {
-			current, err := tx.Entity.Query().
-				Where(entity.ID(id), entity.HasGroupWith(group.ID(gid))).
-				QueryParent().
-				OnlyID(ctx)
-			if err != nil && !ent.IsNotFound(err) {
-				recordSpanError(span, err)
-				return err
-			}
-			if err == nil {
-				parentID = current
-			}
-		}
-
-		resolvedParent, override, err := resolveLocationOverride(ctx, tx.Entity, gid, id, parentID, data.LocationID)
-		if err != nil {
-			recordSpanError(span, err)
-			return err
-		}
-		if resolvedParent != uuid.Nil {
-			q.SetParentID(resolvedParent)
-		}
-		if override != uuid.Nil {
-			q.SetLocationID(override)
-		} else {
-			q.ClearLocation()
-		}
-
-	case data.ParentID != uuid.Nil:
-		q.SetParentID(data.ParentID)
-
-		// Moving under a location makes any override redundant, and leaving it
-		// breaks the invariant the read paths rely on.
-		parentIsLocation, err := tx.Entity.Query().
-			Where(
-				entity.ID(data.ParentID),
-				entity.HasGroupWith(group.ID(gid)),
-				entity.HasEntityTypeWith(entitytype.IsLocation(true)),
-			).
-			Exist(ctx)
-		if err != nil {
-			recordSpanError(span, err)
-			return err
-		}
-		if parentIsLocation {
-			q.ClearLocation()
-		}
-	}
-
-	if data.EntityTypeID != uuid.Nil {
-		q.SetEntityTypeID(data.EntityTypeID)
-	}
-
-	_, execSpan := entityTracer().Start(ctx, "repo.EntityRepository.Patch.exec")
-	err = q.Exec(ctx)
+	plan, err := buildSinglePatchPlan(ctx, tx, gid, id, data)
 	if err != nil {
-		recordSpanError(execSpan, err)
-		execSpan.End()
-		recordSpanError(span, err)
 		return err
 	}
-	execSpan.End()
-
-	if data.TagIDs != nil {
-		if err := patchSyncTags(ctx, tx, gid, id, data.TagIDs); err != nil {
-			recordSpanError(span, err)
-			return err
-		}
+	if err := r.applyEntityPatchPlan(ctx, tx, gid, plan); err != nil {
+		return err
 	}
-
-	// A parent change deliberately leaves children alone: they stay attached
-	// to this entity and follow it through the ancestor chain (#1591).
-
-	_, commitSpan := entityTracer().Start(ctx, "repo.EntityRepository.Patch.commit")
 	if err := tx.Commit(); err != nil {
-		recordSpanError(commitSpan, err)
-		commitSpan.End()
-		recordSpanError(span, err)
 		return err
 	}
-	commitSpan.End()
 	committed = true
-
 	r.publishMutationEvent(gid)
 	return nil
 }
