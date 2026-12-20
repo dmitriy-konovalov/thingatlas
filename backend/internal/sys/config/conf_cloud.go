@@ -74,14 +74,14 @@ type CloudConfig struct {
 	// decide the local calendar day and the 08:00 first attempt for hosted
 	// morning maintenance email summaries. It is an IANA timezone name.
 	MaintenanceReminderTimezone string `yaml:"maintenance_reminder_timezone" conf:"default:UTC"`
-	// IdentityReadIssuer, IdentityReadTokenURL, IdentityReadUsersURL and the
+	// IdentityReadIssuerURL, IdentityReadTokenURL, IdentityReadUsersURL and the
 	// dedicated read-only provider client credentials let the core read a
 	// hosted identity's current confirmed email before sending a managed
 	// notification. The group is optional so existing cloud deployments keep
 	// starting; when enabled all fields are required and the provider client
 	// must carry only a read-only users role. Secrets are redacted in config
 	// serialization.
-	IdentityReadIssuer       string `yaml:"identity_read_issuer"`
+	IdentityReadIssuerURL    string `yaml:"identity_read_issuer_url"`
 	IdentityReadTokenURL     string `yaml:"identity_read_token_url"`
 	IdentityReadUsersURL     string `yaml:"identity_read_users_url"`
 	IdentityReadClientID     string `yaml:"identity_read_client_id"`
@@ -284,7 +284,7 @@ func (c CloudConfig) MaintenanceReminderLocation() *time.Location {
 // never used as a fallback recipient.
 func (c CloudConfig) IdentityReadEnabled() bool {
 	return c.Enabled &&
-		strings.TrimSpace(c.IdentityReadIssuer) != "" &&
+		strings.TrimSpace(c.IdentityReadIssuerURL) != "" &&
 		strings.TrimSpace(c.IdentityReadTokenURL) != "" &&
 		strings.TrimSpace(c.IdentityReadUsersURL) != "" &&
 		strings.TrimSpace(c.IdentityReadClientID) != "" &&
@@ -300,7 +300,7 @@ func validateCloudMaintenanceReminders(c *Config) error {
 		return errors.New("cloud mode: cloud.maintenance_reminder_timezone must be an IANA timezone name")
 	}
 
-	issuer := strings.TrimSpace(c.Cloud.IdentityReadIssuer)
+	issuer := strings.TrimSpace(c.Cloud.IdentityReadIssuerURL)
 	tokenURL := strings.TrimSpace(c.Cloud.IdentityReadTokenURL)
 	usersURL := strings.TrimSpace(c.Cloud.IdentityReadUsersURL)
 	clientID := strings.TrimSpace(c.Cloud.IdentityReadClientID)
@@ -309,10 +309,10 @@ func validateCloudMaintenanceReminders(c *Config) error {
 		return nil
 	}
 	if issuer == "" || tokenURL == "" || usersURL == "" || clientID == "" || clientSecret == "" {
-		return errors.New("cloud mode: cloud.identity_read_issuer, cloud.identity_read_token_url, cloud.identity_read_users_url, cloud.identity_read_client_id and cloud.identity_read_client_secret must be set together")
+		return errors.New("cloud mode: cloud.identity_read_issuer_url, cloud.identity_read_token_url, cloud.identity_read_users_url, cloud.identity_read_client_id and cloud.identity_read_client_secret must be set together")
 	}
 	for _, entry := range []struct{ name, raw string }{
-		{"cloud.identity_read_issuer", issuer},
+		{"cloud.identity_read_issuer_url", issuer},
 		{"cloud.identity_read_token_url", tokenURL},
 		{"cloud.identity_read_users_url", usersURL},
 	} {

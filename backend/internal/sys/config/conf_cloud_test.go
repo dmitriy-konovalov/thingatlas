@@ -547,7 +547,7 @@ func TestValidateCloudMaintenanceReminderConfiguration(t *testing.T) {
 	require.ErrorContains(t, invalidTZ.ValidateCloud(), "maintenance_reminder_timezone")
 
 	c = cloudConfigForValidation()
-	c.Cloud.IdentityReadIssuer = "https://identity.example.test/realms/thingatlas"
+	c.Cloud.IdentityReadIssuerURL = "https://identity.example.test/realms/thingatlas"
 	c.Cloud.IdentityReadTokenURL = "https://identity.example.test/realms/thingatlas/protocol/openid-connect/token"
 	c.Cloud.IdentityReadUsersURL = "https://identity.example.test/admin/realms/thingatlas/users"
 	c.Cloud.IdentityReadClientID = "thingatlas-reader"
@@ -556,7 +556,7 @@ func TestValidateCloudMaintenanceReminderConfiguration(t *testing.T) {
 	assert.True(t, c.Cloud.IdentityReadEnabled())
 
 	partial := cloudConfigForValidation()
-	partial.Cloud.IdentityReadIssuer = "https://identity.example.test/realms/thingatlas"
+	partial.Cloud.IdentityReadIssuerURL = "https://identity.example.test/realms/thingatlas"
 	require.ErrorContains(t, partial.ValidateCloud(), "must be set together")
 
 	for name, mutate := range map[string]func(*Config){
@@ -569,7 +569,7 @@ func TestValidateCloudMaintenanceReminderConfiguration(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			c := cloudConfigForValidation()
-			c.Cloud.IdentityReadIssuer = "https://identity.example.test/realms/thingatlas"
+			c.Cloud.IdentityReadIssuerURL = "https://identity.example.test/realms/thingatlas"
 			c.Cloud.IdentityReadTokenURL = "https://identity.example.test/realms/thingatlas/protocol/openid-connect/token"
 			c.Cloud.IdentityReadUsersURL = "https://identity.example.test/admin/realms/thingatlas/users"
 			c.Cloud.IdentityReadClientID = "thingatlas-reader"
@@ -582,6 +582,6 @@ func TestValidateCloudMaintenanceReminderConfiguration(t *testing.T) {
 	selfHosted := cloudConfigForValidation()
 	selfHosted.Cloud.Enabled = false
 	selfHosted.Cloud.MaintenanceReminderTimezone = "Not/AZone"
-	selfHosted.Cloud.IdentityReadIssuer = "http://invalid"
+	selfHosted.Cloud.IdentityReadIssuerURL = "http://invalid"
 	require.NoError(t, selfHosted.ValidateCloud(), "self-hosted mode ignores hosted reminder settings")
 }

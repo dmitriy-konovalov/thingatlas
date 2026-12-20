@@ -499,7 +499,7 @@ func maintenanceReminderOptions(cfg *config.Config, m *mailer.Mailer) []services
 	}
 	if cfg.Cloud.IdentityReadEnabled() {
 		settings.Identity = services.NewIdentityReadClient(services.IdentityReadSettings{
-			Issuer:       strings.TrimSpace(cfg.Cloud.IdentityReadIssuer),
+			Issuer:       strings.TrimSpace(cfg.Cloud.IdentityReadIssuerURL),
 			TokenURL:     strings.TrimSpace(cfg.Cloud.IdentityReadTokenURL),
 			UsersURL:     strings.TrimSpace(cfg.Cloud.IdentityReadUsersURL),
 			ClientID:     strings.TrimSpace(cfg.Cloud.IdentityReadClientID),

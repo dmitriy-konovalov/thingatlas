@@ -1,6 +1,7 @@
 import { ref, computed } from "vue";
 import { useUserApi } from "~/composables/use-api";
 import { useViewPreferences } from "~/composables/use-preferences";
+import { linkedCollectionId } from "~/lib/collection-link";
 import { matchesRoutePrefix } from "~/lib/utils";
 import type { CollectionClosure, CommercialStatus } from "~/lib/api/types/non-generated";
 import { useRoute, useRouter, navigateTo } from "#imports";
@@ -83,43 +84,42 @@ export const useCollections = () => {
       // An email or shared link may name the collection it should open. It
       // wins over the previously selected collection and is consumed so a
       // later manual switch is not pulled back on reload.
-      let requestedCollectionId: string | null = null;
+      let selectedFromLink = false;
       try {
         const route = useRoute();
-        requestedCollectionId = typeof route.query.collection === "string" ? route.query.collection : null;
+        const requestedCollectionId = linkedCollectionId(route.query);
         if (requestedCollectionId && collections.value.find(c => c.id === requestedCollectionId)) {
           selectedId.value = requestedCollectionId;
           prefs.value.collectionId = requestedCollectionId;
+          selectedFromLink = true;
           const { collection: _requestedCollection, ...rest } = route.query;
           void useRouter().replace({ path: route.path, query: rest, hash: route.hash });
           console.debug("[useCollections] Using linked collection", { selectedId: requestedCollectionId });
-        } else {
-          requestedCollectionId = null;
         }
       } catch (e) {
         console.error("[useCollections] Requested collection handling error:", e);
       }
 
-      if (requestedCollectionId) {
-        // Selected above from the link query.
-      } else if (prefId && collections.value.find(c => c.id === prefId)) {
-        selectedId.value = prefId;
-        console.debug("[useCollections] Using preferred collection", { selectedId: prefId });
-      } else if (user?.defaultGroupId && collections.value.find(c => c.id === user.defaultGroupId)) {
-        selectedId.value = user.defaultGroupId;
-        prefs.value.collectionId = selectedId.value;
-        console.debug("[useCollections] Using user default collection", { selectedId: user.defaultGroupId });
-      } else if (collections.value.length > 0) {
-        const first = collections.value[0];
-        if (first) {
-          selectedId.value = first.id;
+      if (!selectedFromLink) {
+        if (prefId && collections.value.find(c => c.id === prefId)) {
+          selectedId.value = prefId;
+          console.debug("[useCollections] Using preferred collection", { selectedId: prefId });
+        } else if (user?.defaultGroupId && collections.value.find(c => c.id === user.defaultGroupId)) {
+          selectedId.value = user.defaultGroupId;
           prefs.value.collectionId = selectedId.value;
-          console.debug("[useCollections] Using first available collection", { selectedId: first.id });
+          console.debug("[useCollections] Using user default collection", { selectedId: user.defaultGroupId });
+        } else if (collections.value.length > 0) {
+          const first = collections.value[0];
+          if (first) {
+            selectedId.value = first.id;
+            prefs.value.collectionId = selectedId.value;
+            console.debug("[useCollections] Using first available collection", { selectedId: first.id });
+          }
+        } else {
+          selectedId.value = null;
+          prefs.value.collectionId = null;
+          console.warn("[useCollections] No collection selected - empty list");
         }
-      } else {
-        selectedId.value = null;
-        prefs.value.collectionId = null;
-        console.warn("[useCollections] No collection selected - empty list");
       }
     } catch (e) {
       console.error("[useCollections] Error loading collections:", e);

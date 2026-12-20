@@ -17,9 +17,9 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/pkgs/mailer"
 )
 
-const (
-	maintenanceReminderFirstHour = 8
+const maintenanceReminderFirstHour = 8
 
+const (
 	reminderLogDebug = iota
 	reminderLogInfo
 	reminderLogWarn

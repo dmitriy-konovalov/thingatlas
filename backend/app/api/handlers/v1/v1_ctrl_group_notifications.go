@@ -16,6 +16,7 @@ import (
 //	@Tags			Group
 //	@Produce		json
 //	@Success		200	{object}	repo.GroupNotificationSettings
+//	@Failure		401	{object}	validate.ErrorResponse	"Authentication is required"
 //	@Failure		403	{object}	validate.ErrorResponse	"Only the collection owner with ordinary access may read this setting"
 //	@Router			/v1/groups/notifications [Get]
 //	@Security		Bearer
@@ -35,7 +36,9 @@ func (ctrl *V1Controller) HandleGroupNotificationSettingsGet() errchain.HandlerF
 //	@Produce		json
 //	@Param			payload	body		repo.GroupNotificationSettings	true	"Notification settings"
 //	@Success		200		{object}	repo.GroupNotificationSettings
+//	@Failure		401		{object}	validate.ErrorResponse	"Authentication is required"
 //	@Failure		403		{object}	validate.ErrorResponse	"Only the collection owner with ordinary access may change this setting"
+//	@Failure		503		{object}	validate.ErrorResponse	"Collection writes are closed until instance restore reconciliation"
 //	@Router			/v1/groups/notifications [Put]
 //	@Security		Bearer
 func (ctrl *V1Controller) HandleGroupNotificationSettingsUpdate() errchain.HandlerFunc {

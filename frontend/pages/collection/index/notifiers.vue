@@ -61,6 +61,10 @@
     if (!isCloud.value || !selectedCollection.value || !isOwner.value || hostedSaving.value) return;
     hostedSaving.value = true;
     const previous = hostedRemindersEnabled.value;
+    const fail = () => {
+      hostedRemindersEnabled.value = previous;
+      toast.error(t("collection.notifications.save_failed"));
+    };
     hostedRemindersEnabled.value = enabled;
     try {
       const result = await api.group.updateNotificationSettings(
@@ -68,22 +72,20 @@
         selectedCollection.value.id
       );
       if (result.error || !result.data) {
-        hostedRemindersEnabled.value = previous;
-        toast.error(t("collection.notifications.save_failed"));
+        fail();
         return;
       }
       hostedRemindersEnabled.value = result.data.maintenanceRemindersEnabled;
       toast.success(t(enabled ? "collection.notifications.enabled_toast" : "collection.notifications.disabled_toast"));
     } catch {
-      hostedRemindersEnabled.value = previous;
-      toast.error(t("collection.notifications.save_failed"));
+      fail();
     } finally {
       hostedSaving.value = false;
     }
   };
 
   watch(
-    () => selectedCollection.value?.id,
+    [() => selectedCollection.value?.id, isCloud],
     () => {
       if (isCloud.value) {
         void loadHostedSettings();
@@ -91,12 +93,6 @@
     },
     { immediate: true }
   );
-
-  watch(isCloud, cloud => {
-    if (cloud) {
-      void loadHostedSettings();
-    }
-  });
 
   const notifiers = useAsyncData(async () => {
     if (isCloud.value) {

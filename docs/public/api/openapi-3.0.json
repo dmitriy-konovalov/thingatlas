@@ -2469,6 +2469,16 @@
                             }
                         }
                     },
+                    "401": {
+                        "description": "Authentication is required",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/validate.ErrorResponse"
+                                }
+                            }
+                        }
+                    },
                     "403": {
                         "description": "Only the collection owner with ordinary access may read this setting",
                         "content": {
@@ -2514,8 +2524,28 @@
                             }
                         }
                     },
+                    "401": {
+                        "description": "Authentication is required",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/validate.ErrorResponse"
+                                }
+                            }
+                        }
+                    },
                     "403": {
                         "description": "Only the collection owner with ordinary access may change this setting",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/validate.ErrorResponse"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "Collection writes are closed until instance restore reconciliation",
                         "content": {
                             "application/json": {
                                 "schema": {

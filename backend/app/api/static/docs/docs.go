@@ -2155,6 +2155,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/repo.GroupNotificationSettings"
                         }
                     },
+                    "401": {
+                        "description": "Authentication is required",
+                        "schema": {
+                            "$ref": "#/definitions/validate.ErrorResponse"
+                        }
+                    },
                     "403": {
                         "description": "Only the collection owner with ordinary access may read this setting",
                         "schema": {
@@ -2195,8 +2201,20 @@ const docTemplate = `{
                             "$ref": "#/definitions/repo.GroupNotificationSettings"
                         }
                     },
+                    "401": {
+                        "description": "Authentication is required",
+                        "schema": {
+                            "$ref": "#/definitions/validate.ErrorResponse"
+                        }
+                    },
                     "403": {
                         "description": "Only the collection owner with ordinary access may change this setting",
+                        "schema": {
+                            "$ref": "#/definitions/validate.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Collection writes are closed until instance restore reconciliation",
                         "schema": {
                             "$ref": "#/definitions/validate.ErrorResponse"
                         }
