@@ -1,7 +1,6 @@
 package services
 
 import (
-	"errors"
 	"sort"
 	"testing"
 
@@ -107,7 +106,7 @@ func TestNormalizeMCPBatchRequestRejectsClosedShapeViolations(t *testing.T) {
 			_, _, err := normalizeMCPBatchRequest(request)
 			require.Error(t, err)
 			var invalid *MCPBatchInvalidParamsError
-			assert.True(t, errors.As(err, &invalid), "expected invalid params error, got %T: %v", err, err)
+			assert.ErrorAs(t, err, &invalid)
 		})
 	}
 }
@@ -117,5 +116,5 @@ func TestBatchUpdateMCPRequiresAppKeyContext(t *testing.T) {
 	_, err := svc.BatchUpdateMCP(Context{}, repo.EntityBatchRequest{})
 	require.Error(t, err)
 	var invalid *MCPBatchInvalidParamsError
-	assert.True(t, errors.As(err, &invalid))
+	assert.ErrorAs(t, err, &invalid)
 }

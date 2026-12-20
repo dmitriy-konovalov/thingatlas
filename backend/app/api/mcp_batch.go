@@ -221,9 +221,9 @@ func mapMCPBatchServiceError(err error) error {
 	case errors.Is(err, repo.ErrEntityBatchEmptyFilter):
 		return mcpInvalidParamsError("filter must include at least one criterion")
 	case ent.IsNotFound(err):
-		return validate.NewRequestErrorCode(errors.New("Not Found"), http.StatusNotFound, "not_found")
+		return validate.NewRequestErrorCode(errors.New("not found"), http.StatusNotFound, "not_found")
 	default:
-		return validate.NewRequestErrorCode(errors.New("Unknown Error"), http.StatusInternalServerError, "internal_error")
+		return validate.NewRequestErrorCode(errors.New("internal error"), http.StatusInternalServerError, "internal_error")
 	}
 }
 
