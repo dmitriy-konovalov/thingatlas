@@ -833,6 +833,7 @@
         },
         "monthly_average": "Monthly Average",
         "toast": {
+            "dates_required": "Set a completed or scheduled date",
             "failed_to_create": "Failed to create entry",
             "failed_to_delete": "Failed to delete entry",
             "failed_to_update": "Failed to update entry"

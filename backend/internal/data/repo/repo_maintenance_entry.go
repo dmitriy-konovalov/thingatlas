@@ -2,7 +2,6 @@ package repo
 
 import (
 	"context"
-	"errors"
 	"time"
 
 	"entgo.io/ent/dialect/sql"
@@ -12,6 +11,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/group"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/maintenanceentry"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/types"
+	"github.com/sysadminsmedia/homebox/backend/internal/sys/validate"
 )
 
 // MaintenanceEntryRepository is a repository for maintenance entries that are
@@ -30,10 +30,7 @@ type MaintenanceEntryCreate struct {
 }
 
 func (mc MaintenanceEntryCreate) Validate() error {
-	if mc.CompletedDate.Time().IsZero() && mc.ScheduledDate.Time().IsZero() {
-		return errors.New("either completedDate or scheduledDate must be set")
-	}
-	return nil
+	return validateMaintenanceDates(mc.CompletedDate, mc.ScheduledDate)
 }
 
 type MaintenanceEntryUpdate struct {
@@ -45,10 +42,19 @@ type MaintenanceEntryUpdate struct {
 }
 
 func (mu MaintenanceEntryUpdate) Validate() error {
-	if mu.CompletedDate.Time().IsZero() && mu.ScheduledDate.Time().IsZero() {
-		return errors.New("either completedDate or scheduledDate must be set")
+	return validateMaintenanceDates(mu.CompletedDate, mu.ScheduledDate)
+}
+
+func validateMaintenanceDates(completedDate, scheduledDate types.Date) error {
+	if !completedDate.Time().IsZero() || !scheduledDate.Time().IsZero() {
+		return nil
 	}
-	return nil
+
+	const message = "either completedDate or scheduledDate must be set"
+	return validate.NewFieldErrors(
+		validate.NewFieldError("completedDate", message),
+		validate.NewFieldError("scheduledDate", message),
+	)
 }
 
 type (
