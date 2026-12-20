@@ -331,7 +331,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "archive selection: active (default), archived or all; overrides includeArchived when present",
+                        "description": "archive selection: active (default), archived or all; cannot combine includeArchived=true with active or archived",
                         "name": "archiveMode",
                         "in": "query"
                     },

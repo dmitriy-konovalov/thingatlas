@@ -441,18 +441,17 @@ func newEntityPatchContext(ctx context.Context, tx *ent.Tx, gid uuid.UUID, patch
 	}
 	if patch.LocationID != uuid.Nil {
 		location, err := tx.Entity.Query().
-			Where(
-				entity.ID(patch.LocationID),
-				entity.HasGroupWith(group.ID(gid)),
-				entity.HasEntityTypeWith(entitytype.IsLocation(true)),
-			).
+			Where(entity.ID(patch.LocationID), entity.HasGroupWith(group.ID(gid))).
 			WithEntityType().
 			Only(ctx)
 		if err != nil {
 			if ent.IsNotFound(err) {
-				return nil, fieldError("locationId", "location must reference an existing location in this group")
+				return nil, &ent.NotFoundError{}
 			}
 			return nil, err
+		}
+		if location.Edges.EntityType == nil || !location.Edges.EntityType.IsLocation {
+			return nil, fieldError("locationId", "location must reference an existing location in this group")
 		}
 		pc.locationTarget = location
 		pc.locationTargetValid = true
@@ -601,7 +600,7 @@ func planCustomFields(e *ent.Entity, ops *EntityFieldPatchOps) ([]entityFieldWri
 		targeted[key] = struct{}{}
 		return nil
 	}
-	resolve := func(id *uuid.UUID, name *string, allowCreate bool) (resolvedField, error) {
+	resolve := func(id *uuid.UUID, name *string) (resolvedField, error) {
 		if id != nil {
 			f, ok := byID[*id]
 			if !ok {
@@ -618,12 +617,6 @@ func planCustomFields(e *ent.Entity, ops *EntityFieldPatchOps) ([]entityFieldWri
 		matches := byName[*name]
 		switch len(matches) {
 		case 0:
-			if !allowCreate {
-				if err := markTarget("name:" + *name); err != nil {
-					return resolvedField{}, err
-				}
-				return resolvedField{name: *name}, nil
-			}
 			if err := markTarget("name:" + *name); err != nil {
 				return resolvedField{}, err
 			}
@@ -646,7 +639,7 @@ func planCustomFields(e *ent.Entity, ops *EntityFieldPatchOps) ([]entityFieldWri
 	var deletes []uuid.UUID
 	changed := false
 	for _, op := range ops.Set {
-		resolved, err := resolve(op.ID, op.Name, true)
+		resolved, err := resolve(op.ID, op.Name)
 		if err != nil {
 			return nil, nil, false, err
 		}
@@ -712,7 +705,7 @@ func planCustomFields(e *ent.Entity, ops *EntityFieldPatchOps) ([]entityFieldWri
 		})
 	}
 	for _, op := range ops.Remove {
-		resolved, err := resolve(op.ID, op.Name, false)
+		resolved, err := resolve(op.ID, op.Name)
 		if err != nil {
 			return nil, nil, false, err
 		}

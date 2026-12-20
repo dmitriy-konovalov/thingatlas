@@ -2,7 +2,6 @@ package repo
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"math"
 	"strings"
@@ -2215,20 +2214,25 @@ func (r *EntityRepository) Patch(ctx context.Context, gid, id uuid.UUID, data En
 		recordSpanError(span, err)
 		return err
 	}
-	for attempt := 0; attempt < 5; attempt++ {
+	var lastErr error
+	for attempt := 0; attempt < 8; attempt++ {
 		err := r.patchOnce(ctx, gid, id, data)
-		if isRetryableEntityBatchError(err) {
-			time.Sleep(time.Duration(attempt+1) * 10 * time.Millisecond)
-			continue
+		if err == nil {
+			return nil
 		}
-		if err != nil {
+		lastErr = err
+		if !isRetryableSQLiteWriteError(err) {
 			recordSpanError(span, err)
+			return err
 		}
-		return err
+		if ctx.Err() != nil {
+			recordSpanError(span, ctx.Err())
+			return ctx.Err()
+		}
+		time.Sleep(time.Duration(attempt+1) * 10 * time.Millisecond)
 	}
-	err := errors.New("entity patch could not be committed")
-	recordSpanError(span, err)
-	return err
+	recordSpanError(span, lastErr)
+	return lastErr
 }
 
 func (r *EntityRepository) patchOnce(ctx context.Context, gid, id uuid.UUID, data EntityPatch) error {

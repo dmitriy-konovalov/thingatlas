@@ -58,7 +58,7 @@ func startEntityCtrlSpan(ctx context.Context, name string, attrs ...attribute.Ke
 //	@Param		locationIds			query		[]string	false	"effective storage location IDs (alias of parentIds)"							collectionFormat(multi)
 //	@Param		directParentIds		query		[]string	false	"direct parent entity IDs"														collectionFormat(multi)
 //	@Param		locationSubtreeIds	query		[]string	false	"effective storage location IDs and all descendant locations"					collectionFormat(multi)
-//	@Param		archiveMode			query		string		false	"archive selection: active (default), archived or all; overrides includeArchived when present"
+//	@Param		archiveMode			query		string		false	"archive selection: active (default), archived or all; cannot combine includeArchived=true with active or archived"
 //	@Param		orderBy				query		string		false	"field to order by; valid values: name, createdAt, updatedAt, assetId"
 //	@Param		orderDirection		query		string		false	"order direction; valid values: asc, desc. Defaults to desc for createdAt and updatedAt, asc otherwise"
 //	@Success	200					{object}	repo.EntityListResult

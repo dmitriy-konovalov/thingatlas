@@ -497,9 +497,10 @@ preserved.
 - Supplying conflicting operations for the same field (for example set and
   remove the same identifier, duplicate operations, or two operations that
   resolve to the same existing field) is `validation_failed`.
-- The same addressed shape is used inside a batch `patch.fields` object. For
-  a multi-entity batch, address fields by `name`; an `id` addresses only the
-  one card that owns that field instance.
+- The same addressed shape is used inside a batch `patch.fields` object. An
+  `id` is resolved on every selected card and therefore requires every
+  selected card to own that field instance (for example, a single-entity
+  batch); for a multi-entity selection address fields by unique `name`.
 
 #### Validation and atomicity
 
@@ -626,8 +627,8 @@ The alternative selectors are mutually exclusive: omit `entityIds` and supply
     `not_found`). Omitted `tags` means no tag change; an empty `add`/`remove`
     pair is removed during normalization.
   - `fields` uses the same addressed `set`/`remove` object as `patch_entity`.
-    For multi-entity selection, address fields by `name`; `id` addresses only
-    the card that owns that field instance.
+    For multi-entity selection, address fields by unique `name`; an `id` must
+    be owned by every selected card (for example, a single-entity batch).
 - Every constrained field is checked across the whole selection before commit:
   custom-field ambiguity or type conflicts on any selected entity, duplicate
   `assetId` assignment to more than one selected entity, parent cycles

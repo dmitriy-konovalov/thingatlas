@@ -7,8 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sysadminsmedia/homebox/backend/internal/data/types"
-
 	"github.com/google/uuid"
 	"github.com/rs/zerolog/log"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent"
@@ -16,6 +14,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entitytype"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/group"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/mcpbatchcommand"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/types"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/oplog"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
@@ -139,7 +138,7 @@ type entityBatchCounts struct {
 func (r *EntityRepository) ExecuteEntityBatch(ctx context.Context, gid, appKeyID uuid.UUID, req EntityBatchRequest, requestHash string) (EntityBatchResult, error) {
 	for attempt := 0; attempt < 8; attempt++ {
 		result, retry, err := r.executeEntityBatchOnce(ctx, gid, appKeyID, req, requestHash)
-		if retry || isRetryableEntityBatchError(err) {
+		if retry || isRetryableSQLiteWriteError(err) {
 			if ctx.Err() != nil {
 				return EntityBatchResult{}, ctx.Err()
 			}
@@ -151,10 +150,10 @@ func (r *EntityRepository) ExecuteEntityBatch(ctx context.Context, gid, appKeyID
 	return EntityBatchResult{}, errors.New("entity batch command could not be recorded")
 }
 
-// isRetryableEntityBatchError covers SQLite's transient busy/locked result
+// isRetryableSQLiteWriteError covers SQLite's transient busy/locked result
 // when two identical commands race to create the same command row. The winner
 // commits a recorded result and the retry returns it.
-func isRetryableEntityBatchError(err error) bool {
+func isRetryableSQLiteWriteError(err error) bool {
 	if err == nil {
 		return false
 	}

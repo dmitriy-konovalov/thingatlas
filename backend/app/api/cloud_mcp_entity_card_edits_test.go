@@ -347,6 +347,17 @@ func TestCloudMCPBatchEntitiesFullCardConflictsRollBack(t *testing.T) {
 	assert.NotContains(t, response.Body.String(), "Beta Room")
 	checkUnchanged()
 
+	foreignLocation := repo.EntityBatchRequest{
+		CollectionID: f.alpha,
+		CommandID:    uuid.New(),
+		EntityIDs:    []uuid.UUID{a.ID},
+		Patch:        repo.EntityBatchPatch{LocationID: betaRoom.ID, Manufacturer: ptrString("Changed")},
+	}
+	response = mcpTestRequest(t, f.internal, http.MethodPost, mcpBatchPath, f.writeKey.Token, uuid.Nil, testCloudMCPChannelToken, batchJSON(t, foreignLocation), http.StatusNotFound)
+	assert.Equal(t, "not_found", responseCode(t, response))
+	assert.NotContains(t, response.Body.String(), "Beta Room")
+	checkUnchanged()
+
 	// An unknown custom field ID is refused and writes nothing.
 	unknownID := uuid.New()
 	unknownField := repo.EntityBatchRequest{
