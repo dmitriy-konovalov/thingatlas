@@ -13,10 +13,24 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/oplog"
 )
 
-// MaxHostedSessionLease is the upper bound the hosted identity contract allows
-// between an authoritative status check and the moment access must stop. A
-// deployment may use a shorter lease, never a longer one.
-const MaxHostedSessionLease = 300 * time.Second
+const (
+	// MaxHostedSessionLease is the upper bound the hosted identity contract allows
+	// between an authoritative status check and the moment access must stop. A
+	// deployment may use a shorter lease, never a longer one.
+	MaxHostedSessionLease = 300 * time.Second
+	// HostedSessionMaxLifetime is the absolute lifetime of a local hosted
+	// session from its creation, independent of provider activity or renewals.
+	HostedSessionMaxLifetime = 90 * 24 * time.Hour
+	// hostedSessionExpiredReason records a session that reached its local
+	// absolute deadline rather than a provider or user revocation.
+	hostedSessionExpiredReason = "local_session_expired"
+)
+
+// HostedSessionDeadline returns the absolute local deadline of a hosted
+// session created at createdAt.
+func HostedSessionDeadline(createdAt time.Time) time.Time {
+	return createdAt.Add(HostedSessionMaxLifetime)
+}
 
 var (
 	// ErrHostedSessionRevoked ends the local session. It covers a session
@@ -143,6 +157,110 @@ func (svc *HostedSessionService) Start(ctx context.Context, in repo.HostedSessio
 	return created.ID, nil
 }
 
+// deadlinePassed reports whether the session reached its local absolute
+// deadline. Reaching it ends the local session and its derived tokens; the
+// decision does not depend on the provider access check.
+func (svc *HostedSessionService) deadlinePassed(ctx context.Context, session repo.HostedSessionOut, now time.Time) bool {
+	if now.Before(HostedSessionDeadline(session.CreatedAt)) {
+		return false
+	}
+	_ = svc.revokeSession(context.WithoutCancel(ctx), session.ID, hostedSessionExpiredReason)
+	return true
+}
+
+// loadLiveSession returns a session that has not been revoked and has not
+// reached its absolute local deadline.
+func (svc *HostedSessionService) loadLiveSession(ctx context.Context, sessionID uuid.UUID) (repo.HostedSessionOut, error) {
+	session, err := svc.repos.HostedSessions.Get(ctx, sessionID)
+	if err != nil {
+		if ent.IsNotFound(err) {
+			return repo.HostedSessionOut{}, ErrHostedSessionRevoked
+		}
+		return repo.HostedSessionOut{}, err
+	}
+	if session.RevokedAt != nil || svc.deadlinePassed(ctx, session, svc.now()) {
+		return repo.HostedSessionOut{}, ErrHostedSessionRevoked
+	}
+	return session, nil
+}
+
+// refreshAccessToken renews the server-held provider credentials of an expired
+// access token. A definitive refusal ends the session; an outage leaves it
+// unverified.
+func (svc *HostedSessionService) refreshAccessToken(ctx context.Context, session repo.HostedSessionOut) (repo.HostedSessionOut, error) {
+	if svc.refresher == nil {
+		log.Warn().Str("event", oplog.EventHostedSession).Msg("hosted session refresher unavailable")
+		return repo.HostedSessionOut{}, ErrHostedSessionUnverified
+	}
+	if session.RefreshToken == "" {
+		_ = svc.revokeSession(context.WithoutCancel(ctx), session.ID, "credential_expired")
+		return repo.HostedSessionOut{}, ErrHostedSessionRevoked
+	}
+	access, idToken, refresh, expiresAt, refreshErr := svc.refresher.RefreshHostedToken(ctx, session.RefreshToken)
+	if refreshErr != nil {
+		if errors.Is(refreshErr, ErrHostedRefreshRejected) {
+			_ = svc.revokeSession(context.WithoutCancel(ctx), session.ID, "refresh_rejected")
+			return repo.HostedSessionOut{}, ErrHostedSessionRevoked
+		}
+		log.Warn().Str("event", oplog.EventHostedSession).Str("error_type", oplog.ErrorType(refreshErr)).Msg("hosted session refresh unavailable")
+		return repo.HostedSessionOut{}, ErrHostedSessionUnverified
+	}
+	if idToken == "" {
+		// Providers may omit the ID token on refresh. Keep the one bound to
+		// the session so RP-initiated logout still carries its hint.
+		idToken = session.IDToken
+	}
+	updated, updateErr := svc.repos.HostedSessions.UpdateTokens(ctx, session.ID, access, idToken, refresh, expiresAt)
+	if updateErr != nil {
+		return repo.HostedSessionOut{}, ErrHostedSessionUnverified
+	}
+	if !updated {
+		return repo.HostedSessionOut{}, ErrHostedSessionRevoked
+	}
+	refreshed, err := svc.repos.HostedSessions.Get(ctx, session.ID)
+	if err != nil {
+		return repo.HostedSessionOut{}, ErrHostedSessionRevoked
+	}
+	if refreshed.RevokedAt != nil || svc.deadlinePassed(ctx, refreshed, svc.now()) {
+		return repo.HostedSessionOut{}, ErrHostedSessionRevoked
+	}
+	if !svc.now().Before(refreshed.AccessExpiresAt) {
+		return repo.HostedSessionOut{}, ErrHostedSessionUnverified
+	}
+	return refreshed, nil
+}
+
+func (svc *HostedSessionService) leaseUntil(checkedAt time.Time, session repo.HostedSessionOut) time.Time {
+	until := checkedAt.Add(svc.Lease())
+	if until.After(session.AccessExpiresAt) {
+		until = session.AccessExpiresAt
+	}
+	deadline := HostedSessionDeadline(session.CreatedAt)
+	if until.After(deadline) {
+		until = deadline
+	}
+	return until
+}
+
+func (svc *HostedSessionService) recordLease(ctx context.Context, sessionID uuid.UUID, checkedAt, until time.Time) error {
+	updated, err := svc.repos.HostedSessions.SetLease(ctx, sessionID, checkedAt, until)
+	if err != nil {
+		return ErrHostedSessionUnverified
+	}
+	if updated {
+		return nil
+	}
+	// A newer check or a revocation won the race. Trust only its state.
+	current, getErr := svc.repos.HostedSessions.Get(ctx, sessionID)
+	if getErr != nil || current.RevokedAt != nil {
+		return ErrHostedSessionRevoked
+	}
+	if !svc.now().Before(current.LeaseUntil) {
+		return ErrHostedSessionUnverified
+	}
+	return nil
+}
+
 // Authorize checks one local session before protected work. It returns nil
 // while the lease is valid and performs an authoritative introspection at the
 // deadline. An expired access token is renewed with the server-held refresh
@@ -154,17 +272,10 @@ func (svc *HostedSessionService) Authorize(ctx context.Context, sessionID uuid.U
 		return nil
 	}
 
-	session, err := svc.repos.HostedSessions.Get(ctx, sessionID)
+	session, err := svc.loadLiveSession(ctx, sessionID)
 	if err != nil {
-		if ent.IsNotFound(err) {
-			return ErrHostedSessionRevoked
-		}
 		return err
 	}
-	if session.RevokedAt != nil {
-		return ErrHostedSessionRevoked
-	}
-
 	now := svc.now()
 	if now.Before(session.LeaseUntil) {
 		return nil
@@ -175,15 +286,9 @@ func (svc *HostedSessionService) Authorize(ctx context.Context, sessionID uuid.U
 	defer lock.Unlock()
 
 	// Another request may have renewed the lease while this one waited.
-	session, err = svc.repos.HostedSessions.Get(ctx, sessionID)
+	session, err = svc.loadLiveSession(ctx, sessionID)
 	if err != nil {
-		if ent.IsNotFound(err) {
-			return ErrHostedSessionRevoked
-		}
 		return err
-	}
-	if session.RevokedAt != nil {
-		return ErrHostedSessionRevoked
 	}
 	now = svc.now()
 	if now.Before(session.LeaseUntil) {
@@ -197,46 +302,11 @@ func (svc *HostedSessionService) Authorize(ctx context.Context, sessionID uuid.U
 	// renew the server-held credentials first. A definitive refusal (ended
 	// session or block) revokes immediately; an outage stays indeterminate.
 	if !now.Before(session.AccessExpiresAt) {
-		if svc.refresher == nil {
-			log.Warn().Str("event", oplog.EventHostedSession).Msg("hosted session refresher unavailable")
-			return ErrHostedSessionUnverified
-		}
-		if session.RefreshToken == "" {
-			_ = svc.revokeSession(context.WithoutCancel(ctx), session.ID, "credential_expired")
-			return ErrHostedSessionRevoked
-		}
-		access, idToken, refresh, expiresAt, refreshErr := svc.refresher.RefreshHostedToken(ctx, session.RefreshToken)
-		if refreshErr != nil {
-			if errors.Is(refreshErr, ErrHostedRefreshRejected) {
-				_ = svc.revokeSession(context.WithoutCancel(ctx), session.ID, "refresh_rejected")
-				return ErrHostedSessionRevoked
-			}
-			log.Warn().Str("event", oplog.EventHostedSession).Str("error_type", oplog.ErrorType(refreshErr)).Msg("hosted session refresh unavailable")
-			return ErrHostedSessionUnverified
-		}
-		if idToken == "" {
-			// Providers may omit the ID token on refresh. Keep the one bound to
-			// the session so RP-initiated logout still carries its hint.
-			idToken = session.IDToken
-		}
-		updated, updateErr := svc.repos.HostedSessions.UpdateTokens(ctx, sessionID, access, idToken, refresh, expiresAt)
-		if updateErr != nil {
-			return ErrHostedSessionUnverified
-		}
-		if !updated {
-			return ErrHostedSessionRevoked
-		}
-		session, err = svc.repos.HostedSessions.Get(ctx, sessionID)
+		session, err = svc.refreshAccessToken(ctx, session)
 		if err != nil {
-			return ErrHostedSessionRevoked
-		}
-		if session.RevokedAt != nil {
-			return ErrHostedSessionRevoked
+			return err
 		}
 		now = svc.now()
-		if !now.Before(session.AccessExpiresAt) {
-			return ErrHostedSessionUnverified
-		}
 	}
 
 	// The deadline starts when the check starts, so a slow response cannot
@@ -251,26 +321,11 @@ func (svc *HostedSessionService) Authorize(ctx context.Context, sessionID uuid.U
 		_ = svc.revokeSession(context.WithoutCancel(ctx), session.ID, "introspection_inactive")
 		return ErrHostedSessionRevoked
 	}
+	if svc.deadlinePassed(ctx, session, svc.now()) {
+		return ErrHostedSessionRevoked
+	}
 
-	until := checkedAt.Add(svc.Lease())
-	if until.After(session.AccessExpiresAt) {
-		until = session.AccessExpiresAt
-	}
-	updated, err := svc.repos.HostedSessions.SetLease(ctx, sessionID, checkedAt, until)
-	if err != nil {
-		return ErrHostedSessionUnverified
-	}
-	if !updated {
-		// A newer check or a revocation won the race. Trust only its state.
-		current, getErr := svc.repos.HostedSessions.Get(ctx, sessionID)
-		if getErr != nil || current.RevokedAt != nil {
-			return ErrHostedSessionRevoked
-		}
-		if !svc.now().Before(current.LeaseUntil) {
-			return ErrHostedSessionUnverified
-		}
-	}
-	return nil
+	return svc.recordLease(ctx, sessionID, checkedAt, svc.leaseUntil(checkedAt, session))
 }
 
 // Revoke ends one local session and every credential derived from it.

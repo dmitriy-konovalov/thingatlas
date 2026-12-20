@@ -40,6 +40,12 @@ func (c *testClock) Advance(d time.Duration) {
 	c.now = c.now.Add(d)
 }
 
+func (c *testClock) Set(t time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.now = t
+}
+
 func (h *hostedOIDCTestApp) useClock(t *testing.T) *testClock {
 	t.Helper()
 	clock := newTestClock()
