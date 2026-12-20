@@ -353,9 +353,11 @@ The MCP collection tool never exposes the raw REST result.
 
 ## Tool catalog and response mapping
 
-The 58 tools are listed in the [Route and tool matrix](#route-and-tool-matrix).
-Every tool has a strict JSON Schema `inputSchema` following this shared
-convention:
+The 58 base REST-backed tools are listed in the
+[Route and tool matrix](#route-and-tool-matrix); the additive
+`batch_update_entities` tool described below calls a dedicated internal core
+endpoint and is not one of the 58 REST-backed pairs. Every tool has a strict
+JSON Schema `inputSchema` following this shared convention:
 
 - Tool arguments are an object with no unknown properties. `collectionId` is
   required for every route with `X-Tenant: yes` and forbidden for routes with
@@ -420,23 +422,18 @@ base REST coverage. One internal call validates and applies one atomic command
 over one explicit collection; batch move, delete and background bulk
 processing are out of scope.
 
-The strict request object has no unknown properties and these fields:
+The strict request object has no unknown properties. This example selects
+explicit IDs:
 
 ```json
 {
   "collectionId": "3d7f4d9e-5f6c-4a2b-9c8d-1e2f3a4b5c6d",
   "commandId": "7a1b2c3d-4e5f-4a6b-8c9d-0e1f2a3b4c5d",
   "preview": false,
-  "entityIds": ["9e8d7c6b-5a4f-4e3d-8c2b-1a0f9e8d7c6b"],
-  "filter": {
-    "q": "camera",
-    "entityTypeIds": ["1b2c3d4e-5f60-4712-8a9b-0c1d2e3f4a5b"],
-    "locationIds": ["2c3d4e5f-6071-4823-9bac-1d2e3f4a5b6c"],
-    "tagIds": ["3d4e5f60-7182-4934-acbd-2e3f4a5b6c7d"],
-    "matchAllTags": false,
-    "negateTags": false,
-    "includeArchived": false
-  },
+  "entityIds": [
+    "9e8d7c6b-5a4f-4e3d-8c2b-1a0f9e8d7c6b",
+    "1b2c3d4e-5f60-4712-8a9b-0c1d2e3f4a5b"
+  ],
   "patch": {
     "manufacturer": "Acme",
     "archived": true,
@@ -448,23 +445,47 @@ The strict request object has no unknown properties and these fields:
 }
 ```
 
-- `collectionId` and `commandId` are required canonical UUIDs. There is one
-  explicit collection (`collectionId` mapped to the core tenant); the adapter
-  never defaults it and never accepts `tenant` or `access_token` query
-  parameters. `commandId` is the adapter's idempotency identifier.
+The alternative selectors are mutually exclusive: omit `entityIds` and supply
+`filter` in its place, for example:
+
+```json
+{
+  "collectionId": "3d7f4d9e-5f6c-4a2b-9c8d-1e2f3a4b5c6d",
+  "commandId": "8b2c3d4e-5f60-4712-8a9b-0c1d2e3f4a5b",
+  "filter": {
+    "q": "camera",
+    "entityTypeIds": ["1b2c3d4e-5f60-4712-8a9b-0c1d2e3f4a5b"],
+    "locationIds": ["2c3d4e5f-6071-4823-9bac-1d2e3f4a5b6c"],
+    "tagIds": ["3d4e5f60-7182-4934-acbd-2e3f4a5b6c7d"],
+    "matchAllTags": false,
+    "negateTags": false,
+    "includeArchived": false
+  },
+  "patch": {
+    "manufacturer": "Acme",
+    "archived": true
+  }
+}
+```
+
+- `collectionId` and `commandId` are required canonical lowercase UUID
+  strings. There is one explicit collection (`collectionId` mapped to the core
+  tenant); the adapter never defaults it and never accepts `tenant` or
+  `access_token` query parameters. `commandId` is the adapter's idempotency
+  identifier.
 - Exactly one selector is present: non-empty `entityIds` (at most 500 unique
-  canonical UUIDs) or `filter`. Both, neither or an empty `entityIds` array is
-  `invalid_params`. Every entity ID must belong to the explicit collection;
-  an unknown or foreign ID returns `not_found` without revealing foreign
-  collection data.
+  canonical lowercase UUIDs after deduplication) or `filter`. Both, neither or
+  an empty `entityIds` array is `invalid_params`. Every entity ID must belong
+  to the explicit collection; an unknown or foreign ID returns `not_found`
+  without revealing foreign collection data.
 - `preview` is optional and defaults to `false`.
 - `patch` must contain at least one change from the closed set. `manufacturer`
   is an optional string of at most 255 characters; an empty string clears the
   field and omission leaves it alone. `archived` is an optional boolean:
   `true` archives and `false` unarchives; omission leaves it alone. `tags` has
-  optional `add` and `remove` arrays of canonical tag UUIDs: additions and
-  removals preserve every other tag, the same tag in both arrays is
-  `invalid_params`, and every tag must belong to the collection (otherwise
+  optional `add` and `remove` arrays of canonical lowercase tag UUIDs:
+  additions and removals preserve every other tag, the same tag in both arrays
+  is `invalid_params`, and every tag must belong to the collection (otherwise
   `not_found`). Omitted `manufacturer`, `archived` or `tags` means no change.
   Validation reuses the partial entity PATCH card rules from
   [#157](https://github.com/dmitriy-konovalov/thingatlas/issues/157); an
@@ -503,8 +524,12 @@ The strict request object has no unknown properties and these fields:
 Selection and apply use these boundaries:
 
 - The hard ceiling is 500 selected entities. A selection above it returns
-  `batch_too_large` (HTTP 422) and is never truncated. The private core batch
-  request body is limited to 1 MiB (`payload_too_large`, HTTP 413).
+  `batch_too_large` (HTTP 422) and is never truncated. A `q` filter uses the
+  configured core search engine; if that engine caps hits below the batch
+  ceiling and a selection reaches the cap, the command is refused with
+  `batch_too_large` instead of applying a silently truncated subset. The
+  private core batch request body is limited to 1 MiB (`payload_too_large`,
+  HTTP 413).
 - A filter selection above 100 matches requires confirmation through a
   preview. Applying such a filter without a prior preview for the same
   `commandId` returns `batch_confirmation_required` (HTTP 409) and writes
@@ -554,8 +579,11 @@ Replay and failure rules:
   recorded result can be returned. A revoked key, read-only key or closed
   restore write gate refuses the replay.
 - The batch endpoint requires `write` access to the collection; a read-only
-  key returns `403 app_key_forbidden`. While the core restore write gate is
-  closed, every batch (including a preview or replay) returns
+  key returns `403 app_key_forbidden`. Authentication, collection write access
+  and ordinary collection admission are checked before the restore gate, so
+  an unauthorized or read-only key still gets its refusal while writes are
+  closed. For a key whose collection access passes, while the core restore
+  write gate is closed every batch (including a preview or replay) returns
   `503 restore_writes_closed`. The endpoint is available only through the
   verified private MCP channel; the public listener returns `404`, and the
   public REST allowlist is unchanged. Error envelopes use the stable MCP

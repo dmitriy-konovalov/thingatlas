@@ -4,18 +4,25 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
-	"net/http"
 	"sort"
-	"strings"
 
 	"github.com/google/uuid"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
-	"github.com/sysadminsmedia/homebox/backend/internal/sys/validate"
 )
 
+// MCPBatchInvalidParamsError is a structural refusal of a hosted MCP batch
+// request. The HTTP handler maps it to the stable invalid_params code; the
+// service layer stays free of HTTP status and response-shape details.
+type MCPBatchInvalidParamsError struct {
+	Message string
+}
+
+func (e *MCPBatchInvalidParamsError) Error() string {
+	return e.Message
+}
+
 func mcpBatchInvalidParams(message string) error {
-	return validate.NewRequestErrorCode(errors.New(message), http.StatusBadRequest, "invalid_params")
+	return &MCPBatchInvalidParamsError{Message: message}
 }
 
 func normalizeMCPBatchUUIDs(ids []uuid.UUID, field string) ([]uuid.UUID, error) {
@@ -60,16 +67,12 @@ func normalizeMCPBatchRequest(req repo.EntityBatchRequest) (repo.EntityBatchRequ
 		if len(req.EntityIDs) == 0 {
 			return repo.EntityBatchRequest{}, "", mcpBatchInvalidParams("entityIds must not be empty")
 		}
-		if len(req.EntityIDs) > repo.EntityBatchMaxEntities {
-			return repo.EntityBatchRequest{}, "", validate.NewRequestErrorCode(
-				errors.New("entityIds exceeds the maximum batch size"),
-				http.StatusUnprocessableEntity,
-				"batch_too_large",
-			)
-		}
 		ids, err := normalizeMCPBatchUUIDs(req.EntityIDs, "entityIds")
 		if err != nil {
 			return repo.EntityBatchRequest{}, "", err
+		}
+		if len(ids) > repo.EntityBatchMaxEntities {
+			return repo.EntityBatchRequest{}, "", repo.ErrEntityBatchTooLarge
 		}
 		out.EntityIDs = ids
 		out.Filter = nil
@@ -80,9 +83,6 @@ func normalizeMCPBatchRequest(req repo.EntityBatchRequest) (repo.EntityBatchRequ
 		}
 		if filter.MatchAllTags && filter.NegateTags {
 			return repo.EntityBatchRequest{}, "", mcpBatchInvalidParams("matchAllTags and negateTags cannot be combined")
-		}
-		if strings.TrimSpace(filter.Q) == "" && len(filter.EntityTypeIDs) == 0 && len(filter.LocationIDs) == 0 && len(filter.TagIDs) == 0 {
-			return repo.EntityBatchRequest{}, "", mcpBatchInvalidParams("filter must include at least one criterion")
 		}
 		entityTypes, err := normalizeMCPBatchUUIDs(filter.EntityTypeIDs, "filter.entityTypeIds")
 		if err != nil {
@@ -158,35 +158,6 @@ func normalizeMCPBatchRequest(req repo.EntityBatchRequest) (repo.EntityBatchRequ
 	return out, hex.EncodeToString(digest[:]), nil
 }
 
-func mapMCPBatchError(err error) error {
-	switch {
-	case err == nil:
-		return nil
-	case errors.Is(err, repo.ErrEntityBatchTooLarge):
-		return validate.NewRequestErrorCode(
-			errors.New("entity batch selection exceeds the maximum of 500 entities"),
-			http.StatusUnprocessableEntity,
-			"batch_too_large",
-		)
-	case errors.Is(err, repo.ErrEntityBatchConfirmationRequired):
-		return validate.NewRequestErrorCode(
-			errors.New("entity batch filter selection requires preview confirmation"),
-			http.StatusConflict,
-			"batch_confirmation_required",
-		)
-	case errors.Is(err, repo.ErrEntityBatchCommandConflict):
-		return validate.NewRequestErrorCode(
-			errors.New("commandId was already used for a different command"),
-			http.StatusConflict,
-			"command_conflict",
-		)
-	case errors.Is(err, repo.ErrEntityBatchEmptyFilter):
-		return mcpBatchInvalidParams("filter must include at least one criterion")
-	default:
-		return err
-	}
-}
-
 // BatchUpdateMCP executes the typed hosted MCP internal batch command for the
 // authenticated App-key context. Callers have already run MCP admission,
 // collection write access and the restore write gate; this method validates
@@ -200,9 +171,5 @@ func (svc *EntityService) BatchUpdateMCP(ctx Context, req repo.EntityBatchReques
 	if err != nil {
 		return repo.EntityBatchResult{}, err
 	}
-	result, err := svc.repo.Entities.ExecuteEntityBatch(ctx.Context, ctx.GID, ctx.AppKeyID, normalized, hash)
-	if err != nil {
-		return repo.EntityBatchResult{}, mapMCPBatchError(err)
-	}
-	return result, nil
+	return svc.repo.Entities.ExecuteEntityBatch(ctx.Context, ctx.GID, ctx.AppKeyID, normalized, hash)
 }

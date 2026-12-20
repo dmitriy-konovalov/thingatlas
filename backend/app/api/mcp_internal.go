@@ -58,10 +58,7 @@ func (a *app) mwMCPChannel(next errchain.Handler) errchain.Handler {
 			oplog.Warn(r.Context(), oplog.EventHostedAppKey).Str("code", "invalid_mcp_channel").Msg("hosted MCP channel credential refused")
 			return validate.NewRequestErrorCode(errors.New("valid MCP channel credential is required"), http.StatusUnauthorized, mcpInvalidChannelCode)
 		}
-		// Update the request in place so the outer error handler (which keeps
-		// the original *http.Request pointer) also sees the verified MCP
-		// channel and emits the stable MCP error codes.
-		*r = *r.WithContext(services.SetMCPChannelCtx(r.Context()))
+		r = r.WithContext(services.SetMCPChannelCtx(r.Context()))
 		return next.ServeHTTP(w, r)
 	})
 }

@@ -223,8 +223,19 @@ func TestCloudMCPBatchEntitiesByIDsAppliesAtomicallyAndReplays(t *testing.T) {
 	assert.Equal(t, 2, repeatResult.Unchanged)
 	assert.Equal(t, "Acme", getBatchEntity(t, f, f.alpha, one.ID).Manufacturer)
 
-	// Current access is rechecked on replay: a revoked key cannot recover the
-	// recorded result.
+	// Current collection access is rechecked on replay: an owned-collections
+	// scope that no longer permits the collection refuses the recorded result.
+	now := time.Now().UTC()
+	recordMCPCommercialSnapshot(t, f.a, f.subject, 2,
+		repo.CommercialDisabled, repo.CommercialEnabled, []string{"mcp"},
+		now.Add(-time.Minute), now.Add(time.Hour), now)
+	lostAccess := mcpTestRequest(t, f.internal, http.MethodPost, mcpBatchPath, f.writeKey.Token, uuid.Nil, testCloudMCPChannelToken, batchJSON(t, repeat), http.StatusForbidden)
+	assert.Equal(t, "app_key_forbidden", responseCode(t, lostAccess))
+	recordMCPCommercialSnapshot(t, f.a, f.subject, 3,
+		repo.CommercialEnabled, repo.CommercialEnabled, []string{"mcp"},
+		now.Add(-time.Minute), now.Add(time.Hour), now)
+
+	// A revoked key cannot recover the recorded result either.
 	cloudJSONRequest(t, f.public, http.MethodDelete, "/api/v1/users/self/app-keys/"+f.writeKey.ID.String(), f.session, uuid.Nil, "", http.StatusNoContent)
 	revoked := mcpTestRequest(t, f.internal, http.MethodPost, mcpBatchPath, f.writeKey.Token, uuid.Nil, testCloudMCPChannelToken, batchJSON(t, repeat), http.StatusUnauthorized)
 	assert.Equal(t, "invalid_app_key", responseCode(t, revoked))
@@ -314,6 +325,9 @@ func TestCloudMCPBatchEntitiesRefusalsAreAtomicAndIsolated(t *testing.T) {
 	restoredProfile, err := f.a.repos.Users.GetOneID(context.Background(), f.profile.ID)
 	require.NoError(t, err)
 	restoredSession := loginHosted(t, f.a, restoredProfile)
+	restoreReadKey := createAppKey(t, f.public, restoredSession,
+		fmt.Sprintf(`{"name":"Batch restore read","collections":[{"collectionId":%q,"access":"read"}]}`, f.alpha),
+		http.StatusCreated)
 	restoreKey := createAppKey(t, f.public, restoredSession,
 		fmt.Sprintf(`{"name":"Batch restore write","collections":[{"collectionId":%q,"access":"write"}]}`, f.alpha),
 		http.StatusCreated)
@@ -323,6 +337,8 @@ func TestCloudMCPBatchEntitiesRefusalsAreAtomicAndIsolated(t *testing.T) {
 		EntityIDs:    []uuid.UUID{alphaEntity.ID},
 		Patch:        repo.EntityBatchPatch{Manufacturer: ptrString("Changed")},
 	})
+	readDuringRestore := mcpTestRequest(t, f.internal, http.MethodPost, mcpBatchPath, restoreReadKey.Token, uuid.Nil, testCloudMCPChannelToken, restoreBody, http.StatusForbidden)
+	assert.Equal(t, "app_key_forbidden", responseCode(t, readDuringRestore))
 	closed := mcpTestRequest(t, f.internal, http.MethodPost, mcpBatchPath, restoreKey.Token, uuid.Nil, testCloudMCPChannelToken, restoreBody, http.StatusServiceUnavailable)
 	assert.Equal(t, "restore_writes_closed", responseCode(t, closed))
 	checkUnchanged()
@@ -347,6 +363,9 @@ func TestCloudMCPBatchEntitiesValidation(t *testing.T) {
 		fmt.Sprintf(`{"collectionId":%q,"commandId":%q,"filter":{"q":"\"\""},"patch":{"manufacturer":"Changed"}}`, f.alpha, command),
 		fmt.Sprintf(`{"collectionId":%q,"commandId":%q,"filter":{"tagIds":[%q],"matchAllTags":true,"negateTags":true},"patch":{"manufacturer":"Changed"}}`, f.alpha, command, tag.ID),
 		fmt.Sprintf(`{"collectionId":%q,"commandId":%q,"entityIds":[%q],"patch":{"manufacturer":"Changed"},"unexpected":true}`, f.alpha, command, entity.ID),
+		fmt.Sprintf(`{"collectionId":%q,"commandId":%q,"entityIds":[%q],"patch":{"manufacturer":"Changed"}}`, f.alpha, command, strings.ToUpper(entity.ID.String())),
+		fmt.Sprintf(`{"collectionId":%q,"commandId":%q,"entityIds":[%q],"patch":{"manufacturer":"Changed"}}`, f.alpha, command, strings.ReplaceAll(entity.ID.String(), "-", "")),
+		fmt.Sprintf(`{"collectionId":%q,"commandId":%q,"entityIds":[%q],"patch":{"manufacturer":"Changed"}}`, strings.ReplaceAll(f.alpha.String(), "-", ""), command, entity.ID),
 		fmt.Sprintf(`{"collectionId":%q,"entityIds":[%q],"patch":{"manufacturer":"Changed"}}`, f.alpha, entity.ID),
 		fmt.Sprintf(`{"commandId":%q,"entityIds":[%q],"patch":{"manufacturer":"Changed"}}`, command, entity.ID),
 	}
@@ -385,6 +404,7 @@ func TestCloudMCPBatchEntitiesFilterPreviewAndHardLimit(t *testing.T) {
 	f := newMCPBatchFixture(t)
 	parentTag := seedBatchTag(t, f, f.alpha, "Batch Parent")
 	childTag := seedBatchTag(t, f, f.alpha, "Batch Child", parentTag.ID)
+	extraTag := seedBatchTag(t, f, f.alpha, "Batch Extra")
 	greenTag := seedBatchTag(t, f, f.alpha, "Batch Green Filter")
 	gadgetType, err := f.a.repos.EntityTypes.Create(context.Background(), f.alpha, repo.EntityTypeCreate{Name: "Batch Gadget"})
 	require.NoError(t, err)
@@ -395,7 +415,7 @@ func TestCloudMCPBatchEntitiesFilterPreviewAndHardLimit(t *testing.T) {
 	locationNamedCamera, err := f.a.repos.Entities.CreateContainer(context.Background(), f.alpha, repo.EntityCreate{Name: "Camera Cabinet"})
 	require.NoError(t, err)
 
-	gadgetOne := seedBatchEntity(t, f, f.alpha, "Camera Alpha", "Old", "d1", "n1", false, gadgetType.ID, roomOne.ID, childTag.ID)
+	gadgetOne := seedBatchEntity(t, f, f.alpha, "Camera Alpha", "Old", "d1", "n1", false, gadgetType.ID, roomOne.ID, childTag.ID, extraTag.ID)
 	itemOtherType := seedBatchEntity(t, f, f.alpha, "Camera Item Type", "Old", "d2", "n2", false, uuid.Nil, roomOne.ID, childTag.ID)
 	archivedGadget := seedBatchEntity(t, f, f.alpha, "Camera Archived", "Old", "d3", "n3", true, gadgetType.ID, roomOne.ID, childTag.ID)
 	otherRoomGadget := seedBatchEntity(t, f, f.alpha, "Camera Other Room", "Old", "d4", "n4", false, gadgetType.ID, roomTwo.ID, childTag.ID)
@@ -447,6 +467,40 @@ func TestCloudMCPBatchEntitiesFilterPreviewAndHardLimit(t *testing.T) {
 	assert.ElementsMatch(t, []uuid.UUID{otherRoomGadget.ID, nestedWithOverride.ID}, locationOverridePreview.EntityIDs)
 	assert.NotContains(t, locationOverridePreview.EntityIDs, nestedInherited.ID)
 
+	matchAllPreview := decodeBatchResult(t, mcpBatchCall(t, f, f.writeKey.Token, batchJSON(t, repo.EntityBatchRequest{
+		CollectionID: f.alpha,
+		CommandID:    uuid.New(),
+		Preview:      true,
+		Filter: &repo.EntityBatchFilter{
+			Q:               "Camera",
+			EntityTypeIDs:   []uuid.UUID{gadgetType.ID},
+			LocationIDs:     []uuid.UUID{roomOne.ID},
+			TagIDs:          []uuid.UUID{parentTag.ID, extraTag.ID},
+			MatchAllTags:    true,
+			IncludeArchived: true,
+		},
+		Patch: repo.EntityBatchPatch{Manufacturer: ptrString("Preview Only")},
+	}), http.StatusOK))
+	assert.Equal(t, 1, matchAllPreview.Matched)
+	assert.Equal(t, []uuid.UUID{gadgetOne.ID}, matchAllPreview.EntityIDs)
+
+	negatePreview := decodeBatchResult(t, mcpBatchCall(t, f, f.writeKey.Token, batchJSON(t, repo.EntityBatchRequest{
+		CollectionID: f.alpha,
+		CommandID:    uuid.New(),
+		Preview:      true,
+		Filter: &repo.EntityBatchFilter{
+			Q:               "Camera",
+			EntityTypeIDs:   []uuid.UUID{gadgetType.ID},
+			LocationIDs:     []uuid.UUID{roomOne.ID},
+			TagIDs:          []uuid.UUID{extraTag.ID},
+			NegateTags:      true,
+			IncludeArchived: true,
+		},
+		Patch: repo.EntityBatchPatch{Manufacturer: ptrString("Preview Only")},
+	}), http.StatusOK))
+	assert.Equal(t, 1, negatePreview.Matched)
+	assert.Equal(t, []uuid.UUID{archivedGadget.ID}, negatePreview.EntityIDs)
+
 	command := uuid.New()
 	request := repo.EntityBatchRequest{
 		CollectionID: f.alpha,
@@ -468,7 +522,11 @@ func TestCloudMCPBatchEntitiesFilterPreviewAndHardLimit(t *testing.T) {
 		got := getBatchEntity(t, f, f.alpha, id)
 		assert.Equal(t, "Filtered", got.Manufacturer)
 		assert.False(t, got.Archived)
-		assert.Equal(t, map[uuid.UUID]bool{childTag.ID: true, greenTag.ID: true}, tagIDSet(got))
+		expectedTags := map[uuid.UUID]bool{childTag.ID: true, greenTag.ID: true}
+		if id == gadgetOne.ID {
+			expectedTags[extraTag.ID] = true
+		}
+		assert.Equal(t, expectedTags, tagIDSet(got))
 	}
 	assert.Equal(t, "Old", getBatchEntity(t, f, f.alpha, itemOtherType.ID).Manufacturer)
 	assert.Equal(t, "Old", getBatchEntity(t, f, f.alpha, otherRoomGadget.ID).Manufacturer)
@@ -567,6 +625,44 @@ func assertBulkManufacturer(t *testing.T, f *mcpBatchFixture, count int, expecte
 	n, err := f.a.db.Entity.Query().Where(entity.ManufacturerEQ(expected)).Count(context.Background())
 	require.NoError(t, err)
 	require.Equal(t, count, n)
+}
+
+type failingResponseWriter struct {
+	header http.Header
+}
+
+func (w *failingResponseWriter) Header() http.Header { return w.header }
+func (w *failingResponseWriter) WriteHeader(int)     {}
+func (w *failingResponseWriter) Write([]byte) (int, error) {
+	return 0, fmt.Errorf("connection reset after commit")
+}
+
+func TestCloudMCPBatchEntitiesResponseLossAfterCommitReplays(t *testing.T) {
+	f := newMCPBatchFixture(t)
+	entity := seedBatchEntity(t, f, f.alpha, "Lost Response Item", "Old", "", "", false, uuid.Nil, uuid.Nil)
+	body := batchJSON(t, repo.EntityBatchRequest{
+		CollectionID: f.alpha,
+		CommandID:    uuid.New(),
+		EntityIDs:    []uuid.UUID{entity.ID},
+		Patch:        repo.EntityBatchPatch{Manufacturer: ptrString("Committed")},
+	})
+
+	request := httptest.NewRequest(http.MethodPost, "https://pilot.example.test"+mcpBatchPath, strings.NewReader(body))
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Authorization", "Bearer "+f.writeKey.Token)
+	request.Header.Set("X-ThingAtlas-MCP-Channel-Token", testCloudMCPChannelToken)
+	f.internal.ServeHTTP(&failingResponseWriter{header: make(http.Header)}, request)
+	assert.Equal(t, "Committed", getBatchEntity(t, f, f.alpha, entity.ID).Manufacturer)
+
+	// The mutation already committed even though the response was lost. An
+	// unrelated later edit stays intact and the replay returns the recorded
+	// result without repeating the write.
+	require.NoError(t, f.a.repos.Entities.Patch(context.Background(), f.alpha, entity.ID, repo.EntityPatch{Description: ptrString("Later edit")}))
+	replayed := decodeBatchResult(t, mcpBatchCall(t, f, f.writeKey.Token, body, http.StatusOK))
+	assert.Equal(t, 1, replayed.Matched)
+	assert.Equal(t, 1, replayed.Changed)
+	assert.Equal(t, "Committed", getBatchEntity(t, f, f.alpha, entity.ID).Manufacturer)
+	assert.Equal(t, "Later edit", getBatchEntity(t, f, f.alpha, entity.ID).Description)
 }
 
 func TestCloudMCPBatchEntitiesConcurrentReplay(t *testing.T) {

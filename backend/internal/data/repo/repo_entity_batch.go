@@ -36,6 +36,7 @@ var (
 	ErrEntityBatchConfirmationRequired = errors.New("entity batch filter selection requires preview confirmation")
 	ErrEntityBatchCommandConflict      = errors.New("entity batch command identifier was already used with different content")
 	ErrEntityBatchEmptyFilter          = errors.New("entity batch filter has no usable criterion")
+	ErrEntityBatchSearchTruncated      = errors.New("entity batch filter search reached the configured engine hit limit")
 )
 
 // EntityBatchFilter selects entities with the same predicates as the ordinary
@@ -97,10 +98,16 @@ type EntityBatchResult struct {
 }
 
 type entityBatchDiff struct {
-	scalar  EntityPatch
-	addTags []uuid.UUID
-	rmTags  []uuid.UUID
-	changed bool
+	scalar     EntityPatch
+	addTags    []uuid.UUID
+	removeTags []uuid.UUID
+	changed    bool
+}
+
+type entityBatchCounts struct {
+	matched   int
+	changed   int
+	unchanged int
 }
 
 // ExecuteEntityBatch atomically previews or applies one typed batch command.
@@ -226,13 +233,13 @@ func (r *EntityRepository) executeEntityBatchOnce(ctx context.Context, gid, appK
 	}
 
 	if req.Preview {
-		matched, changed, unchanged, err := r.projectBatchChanges(ctx, tx, gid, ids, req.Patch)
+		counts, err := r.projectBatchChanges(ctx, tx, gid, ids, req.Patch)
 		if err != nil {
 			recordSpanError(span, err)
 			return EntityBatchResult{}, false, err
 		}
 		confirmRequired := req.Filter != nil && len(ids) > EntityBatchConfirmationThreshold
-		row, err := createBatchCommand(ctx, tx, appKeyID, gid, req.CommandID, requestHash, mcpbatchcommand.StatusPreviewed, ids, matched, changed, unchanged, confirmRequired)
+		row, err := createBatchCommand(ctx, tx, appKeyID, gid, req.CommandID, requestHash, mcpbatchcommand.StatusPreviewed, ids, counts, confirmRequired)
 		if ent.IsConstraintError(err) {
 			return EntityBatchResult{}, true, nil
 		}
@@ -248,7 +255,7 @@ func (r *EntityRepository) executeEntityBatchOnce(ctx context.Context, gid, appK
 		return entityBatchResultFromCommand(row), false, nil
 	}
 
-	row, err := createBatchCommand(ctx, tx, appKeyID, gid, req.CommandID, requestHash, mcpbatchcommand.StatusApplying, ids, 0, 0, 0, false)
+	row, err := createBatchCommand(ctx, tx, appKeyID, gid, req.CommandID, requestHash, mcpbatchcommand.StatusApplying, ids, entityBatchCounts{}, false)
 	if ent.IsConstraintError(err) {
 		return EntityBatchResult{}, true, nil
 	}
@@ -279,7 +286,7 @@ func createBatchCommand(
 	requestHash string,
 	status mcpbatchcommand.Status,
 	selection []uuid.UUID,
-	matched, changed, unchanged int,
+	counts entityBatchCounts,
 	confirmationRequired bool,
 ) (*ent.MCPBatchCommand, error) {
 	if selection == nil {
@@ -292,23 +299,23 @@ func createBatchCommand(
 		SetRequestHash(requestHash).
 		SetStatus(status).
 		SetSelectionIds(selection).
-		SetMatched(matched).
-		SetChanged(changed).
-		SetUnchanged(unchanged).
+		SetMatched(counts.matched).
+		SetChanged(counts.changed).
+		SetUnchanged(counts.unchanged).
 		SetConfirmationRequired(confirmationRequired).
 		Save(ctx)
 }
 
 func (r *EntityRepository) finishBatchApply(ctx context.Context, tx *ent.Tx, gid, rowID uuid.UUID, ids []uuid.UUID, patch EntityBatchPatch) (EntityBatchResult, error) {
-	matched, changed, unchanged, err := r.applyBatchChanges(ctx, tx, gid, ids, patch)
+	counts, err := r.applyBatchChanges(ctx, tx, gid, ids, patch)
 	if err != nil {
 		return EntityBatchResult{}, err
 	}
 	updated, err := tx.MCPBatchCommand.UpdateOneID(rowID).
 		SetStatus(mcpbatchcommand.StatusApplied).
-		SetMatched(matched).
-		SetChanged(changed).
-		SetUnchanged(unchanged).
+		SetMatched(counts.matched).
+		SetChanged(counts.changed).
+		SetUnchanged(counts.unchanged).
 		SetConfirmationRequired(false).
 		Save(ctx)
 	if err != nil {
@@ -332,27 +339,31 @@ func entityBatchResultFromCommand(row *ent.MCPBatchCommand) EntityBatchResult {
 	return result
 }
 
+func requireGroupCount(count int, err error, expected int) error {
+	if err != nil {
+		return err
+	}
+	if count != expected {
+		return &ent.NotFoundError{}
+	}
+	return nil
+}
+
 func (r *EntityRepository) validateBatchFilterRefs(ctx context.Context, client *ent.Client, gid uuid.UUID, filter *EntityBatchFilter) error {
 	if len(filter.EntityTypeIDs) > 0 {
 		count, err := client.EntityType.Query().
 			Where(entitytype.IDIn(filter.EntityTypeIDs...), entitytype.HasGroupWith(group.ID(gid))).
 			Count(ctx)
-		if err != nil {
+		if err := requireGroupCount(count, err, len(filter.EntityTypeIDs)); err != nil {
 			return err
-		}
-		if count != len(filter.EntityTypeIDs) {
-			return &ent.NotFoundError{}
 		}
 	}
 	if len(filter.LocationIDs) > 0 {
 		count, err := client.Entity.Query().
 			Where(entity.IDIn(filter.LocationIDs...), entity.HasGroupWith(group.ID(gid))).
 			Count(ctx)
-		if err != nil {
+		if err := requireGroupCount(count, err, len(filter.LocationIDs)); err != nil {
 			return err
-		}
-		if count != len(filter.LocationIDs) {
-			return &ent.NotFoundError{}
 		}
 	}
 	if len(filter.TagIDs) > 0 {
@@ -376,6 +387,12 @@ func (r *EntityRepository) selectBatchEntityIDs(ctx context.Context, tx *ent.Tx,
 		return nil, errors.New("entity batch request has no selector")
 	}
 	filter := req.Filter
+	if strings.TrimSpace(filter.Q) == "" &&
+		len(filter.EntityTypeIDs) == 0 &&
+		len(filter.LocationIDs) == 0 &&
+		len(filter.TagIDs) == 0 {
+		return nil, ErrEntityBatchEmptyFilter
+	}
 	if err := r.validateBatchFilterRefs(ctx, tx.Client(), gid, filter); err != nil {
 		return nil, err
 	}
@@ -423,6 +440,16 @@ func (r *EntityRepository) selectBatchEntityIDs(ctx context.Context, tx *ent.Tx,
 	}
 	if len(ids) > EntityBatchMaxEntities {
 		return nil, ErrEntityBatchTooLarge
+	}
+	if strings.TrimSpace(filter.Q) != "" {
+		if capped, ok := r.search.(interface{ MaxHits() int64 }); ok {
+			limit := capped.MaxHits()
+			if limit > 0 && limit <= int64(EntityBatchMaxEntities) && int64(len(ids)) >= limit {
+				// A capped search engine can return a subset of the real
+				// matches; never apply a truncated selection silently.
+				return nil, ErrEntityBatchSearchTruncated
+			}
+		}
 	}
 	sort.Slice(ids, func(i, j int) bool { return ids[i].String() < ids[j].String() })
 	return ids, nil
@@ -482,7 +509,7 @@ func computeEntityBatchDiff(e *ent.Entity, patch EntityBatchPatch) entityBatchDi
 			if !current.Contains(id) {
 				continue
 			}
-			diff.rmTags = append(diff.rmTags, id)
+			diff.removeTags = append(diff.removeTags, id)
 			current.Remove(id)
 			diff.changed = true
 		}
@@ -490,64 +517,63 @@ func computeEntityBatchDiff(e *ent.Entity, patch EntityBatchPatch) entityBatchDi
 	return diff
 }
 
-func (r *EntityRepository) projectBatchChanges(ctx context.Context, tx *ent.Tx, gid uuid.UUID, ids []uuid.UUID, patch EntityBatchPatch) (matched, changed, unchanged int, err error) {
+func (r *EntityRepository) loadBatchChanges(ctx context.Context, tx *ent.Tx, gid uuid.UUID, ids []uuid.UUID, patch EntityBatchPatch) ([]*ent.Entity, error) {
+	if err := r.validateBatchPatchRefs(ctx, tx, gid, patch); err != nil {
+		return nil, err
+	}
+	return r.loadBatchEntities(ctx, tx, gid, ids)
+}
+
+func (r *EntityRepository) projectBatchChanges(ctx context.Context, tx *ent.Tx, gid uuid.UUID, ids []uuid.UUID, patch EntityBatchPatch) (entityBatchCounts, error) {
 	ctx, span := entityTracer().Start(ctx, "repo.EntityRepository.projectBatchChanges",
 		trace.WithAttributes(
 			attribute.String("group.id", gid.String()),
 			attribute.Int("entities.count", len(ids)),
 		))
 	defer span.End()
-	if err := r.validateBatchPatchRefs(ctx, tx, gid, patch); err != nil {
-		recordSpanError(span, err)
-		return 0, 0, 0, err
-	}
-	entities, err := r.loadBatchEntities(ctx, tx, gid, ids)
+	entities, err := r.loadBatchChanges(ctx, tx, gid, ids, patch)
 	if err != nil {
 		recordSpanError(span, err)
-		return 0, 0, 0, err
+		return entityBatchCounts{}, err
 	}
-	matched = len(entities)
+	counts := entityBatchCounts{matched: len(entities)}
 	for _, e := range entities {
 		if computeEntityBatchDiff(e, patch).changed {
-			changed++
+			counts.changed++
 		} else {
-			unchanged++
+			counts.unchanged++
 		}
 	}
-	return matched, changed, unchanged, nil
+	return counts, nil
 }
 
-func (r *EntityRepository) applyBatchChanges(ctx context.Context, tx *ent.Tx, gid uuid.UUID, ids []uuid.UUID, patch EntityBatchPatch) (matched, changed, unchanged int, err error) {
+func (r *EntityRepository) applyBatchChanges(ctx context.Context, tx *ent.Tx, gid uuid.UUID, ids []uuid.UUID, patch EntityBatchPatch) (entityBatchCounts, error) {
 	ctx, span := entityTracer().Start(ctx, "repo.EntityRepository.applyBatchChanges",
 		trace.WithAttributes(
 			attribute.String("group.id", gid.String()),
 			attribute.Int("entities.count", len(ids)),
 		))
 	defer span.End()
-	if err := r.validateBatchPatchRefs(ctx, tx, gid, patch); err != nil {
-		recordSpanError(span, err)
-		return 0, 0, 0, err
-	}
-	entities, err := r.loadBatchEntities(ctx, tx, gid, ids)
+	entities, err := r.loadBatchChanges(ctx, tx, gid, ids, patch)
 	if err != nil {
 		recordSpanError(span, err)
-		return 0, 0, 0, err
+		return entityBatchCounts{}, err
 	}
-	matched = len(entities)
+	counts := entityBatchCounts{matched: len(entities)}
 	for _, e := range entities {
 		diff := computeEntityBatchDiff(e, patch)
 		if !diff.changed {
-			unchanged++
+			counts.unchanged++
 			continue
 		}
-		changed++
+		counts.changed++
 		if diff.scalar.Manufacturer != nil || diff.scalar.Archived != nil {
 			q := tx.Entity.Update().
 				Where(entity.ID(e.ID), entity.HasGroupWith(group.ID(gid)))
 			applyEntityPatchScalarFields(q, diff.scalar)
 			if err := q.Exec(ctx); err != nil {
 				recordSpanError(span, err)
-				return 0, 0, 0, fmt.Errorf("batch update entity fields: %w", err)
+				return entityBatchCounts{}, fmt.Errorf("batch update entity fields: %w", err)
 			}
 		}
 		if len(diff.addTags) > 0 {
@@ -556,18 +582,18 @@ func (r *EntityRepository) applyBatchChanges(ctx context.Context, tx *ent.Tx, gi
 				AddTagIDs(diff.addTags...).
 				Exec(ctx); err != nil {
 				recordSpanError(span, err)
-				return 0, 0, 0, fmt.Errorf("batch add entity tags: %w", err)
+				return entityBatchCounts{}, fmt.Errorf("batch add entity tags: %w", err)
 			}
 		}
-		if len(diff.rmTags) > 0 {
+		if len(diff.removeTags) > 0 {
 			if err := tx.Entity.Update().
 				Where(entity.ID(e.ID), entity.HasGroupWith(group.ID(gid))).
-				RemoveTagIDs(diff.rmTags...).
+				RemoveTagIDs(diff.removeTags...).
 				Exec(ctx); err != nil {
 				recordSpanError(span, err)
-				return 0, 0, 0, fmt.Errorf("batch remove entity tags: %w", err)
+				return entityBatchCounts{}, fmt.Errorf("batch remove entity tags: %w", err)
 			}
 		}
 	}
-	return matched, changed, unchanged, nil
+	return counts, nil
 }
