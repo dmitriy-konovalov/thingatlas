@@ -87,7 +87,7 @@ The dedicated service credential the public MCP adapter presents to the core's p
 The core-computed view used by the hosted MCP `list_collections` tool. It returns only accessible collections with `collectionId`, name, the access granted to the key and the currently effective access; `write` projects as effective `read` while the restore write gate is closed. No accessible collection returns an empty list; a failed permission check returns an error. The public `GET /api/v1/groups/all` response is unchanged.
 
 **MCP batch entity command**:
-One atomic hosted MCP internal command that applies a closed patch (manufacturer, archived, tag add/remove) to one explicit collection selected by `entityIds` or a core search filter. It is bound to a `commandId`, the original App key and the exact command content; a replay returns the recorded result without repeating writes, and a preview freezes the exact selected entity set. The public adapter exposes it as `batch_update_entities`; it is not part of the 58-pair REST allowlist.
+One atomic hosted MCP internal command that applies the shared partial-card PATCH rules to one explicit collection selected by `entityIds` or a core search filter: editable scalar, date and price fields, placement/parent/type changes, tag add/remove operations and addressed custom-field set/remove operations. Every constrained field, cycle and hosted quota is validated across the whole selection before commit. It is bound to a `commandId`, the original App key and the exact command content; a replay returns the recorded result without repeating writes, and a preview freezes the exact selected entity set. The public adapter exposes it as `batch_update_entities`; it is not part of the 58-pair REST allowlist.
 
 ## Hosted pilot
 

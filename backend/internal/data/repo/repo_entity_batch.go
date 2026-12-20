@@ -3,7 +3,6 @@ package repo
 import (
 	"context"
 	"errors"
-	"fmt"
 	"sort"
 	"strings"
 	"time"
@@ -15,6 +14,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entitytype"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/group"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/mcpbatchcommand"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/types"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/oplog"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
@@ -41,17 +41,21 @@ var (
 
 // EntityBatchFilter selects entities with the same predicates as the ordinary
 // entity search: free-text q, exact entity types (items only when omitted),
-// effective storage locations, tags including descendants, and archived
-// inclusion. An empty filter is rejected by the service layer; includeArchived
-// is only a modifier and never a selector by itself.
+// effective storage locations, direct parents, location subtrees, tags
+// including descendants, and archive mode. An empty filter is rejected by the
+// service layer; includeArchived and archiveMode are only modifiers and never
+// selectors by themselves.
 type EntityBatchFilter struct {
-	Q               string      `json:"q,omitempty"`
-	EntityTypeIDs   []uuid.UUID `json:"entityTypeIds,omitempty"`
-	LocationIDs     []uuid.UUID `json:"locationIds,omitempty"`
-	TagIDs          []uuid.UUID `json:"tagIds,omitempty"`
-	MatchAllTags    bool        `json:"matchAllTags,omitempty"`
-	NegateTags      bool        `json:"negateTags,omitempty"`
-	IncludeArchived bool        `json:"includeArchived,omitempty"`
+	Q                  string      `json:"q,omitempty"`
+	EntityTypeIDs      []uuid.UUID `json:"entityTypeIds,omitempty"`
+	LocationIDs        []uuid.UUID `json:"locationIds,omitempty"`
+	DirectParentIDs    []uuid.UUID `json:"directParentIds,omitempty"`
+	LocationSubtreeIDs []uuid.UUID `json:"locationSubtreeIds,omitempty"`
+	TagIDs             []uuid.UUID `json:"tagIds,omitempty"`
+	MatchAllTags       bool        `json:"matchAllTags,omitempty"`
+	NegateTags         bool        `json:"negateTags,omitempty"`
+	IncludeArchived    bool        `json:"includeArchived,omitempty"`
+	ArchiveMode        string      `json:"archiveMode,omitempty"`
 }
 
 // EntityBatchTagOps adds and removes tags while preserving every other tag on
@@ -61,13 +65,38 @@ type EntityBatchTagOps struct {
 	Remove []uuid.UUID `json:"remove,omitempty"`
 }
 
-// EntityBatchPatch is the closed set of changes allowed in one batch: set or
-// clear the manufacturer, set or clear archived, and add/remove tags. Field
-// validation and scalar writes reuse EntityPatch from the partial PATCH path.
+// EntityBatchPatch is the card patch applied to every selected entity. It
+// shares the scalar, relation, placement and addressed custom-field rules of
+// EntityPatch, while tags use additive add/remove operations instead of a full
+// tagIds replacement.
 type EntityBatchPatch struct {
-	Manufacturer *string            `json:"manufacturer,omitempty"`
-	Archived     *bool              `json:"archived,omitempty"`
-	Tags         *EntityBatchTagOps `json:"tags,omitempty"`
+	Name             *string              `json:"name,omitempty"`
+	Description      *string              `json:"description,omitempty"`
+	Notes            *string              `json:"notes,omitempty"`
+	Manufacturer     *string              `json:"manufacturer,omitempty"`
+	ModelNumber      *string              `json:"modelNumber,omitempty"`
+	SerialNumber     *string              `json:"serialNumber,omitempty"`
+	Archived         *bool                `json:"archived,omitempty"`
+	Insured          *bool                `json:"insured,omitempty"`
+	LifetimeWarranty *bool                `json:"lifetimeWarranty,omitempty"`
+	WarrantyExpires  *types.Date          `json:"warrantyExpires,omitempty"`
+	WarrantyDetails  *string              `json:"warrantyDetails,omitempty"`
+	PurchaseDate     *types.Date          `json:"purchaseDate,omitempty"`
+	PurchaseFrom     *string              `json:"purchaseFrom,omitempty"`
+	PurchasePrice    *float64             `json:"purchasePrice,omitempty"`
+	SoldDate         *types.Date          `json:"soldDate,omitempty"`
+	SoldTo           *string              `json:"soldTo,omitempty"`
+	SoldPrice        *float64             `json:"soldPrice,omitempty"`
+	SoldNotes        *string              `json:"soldNotes,omitempty"`
+	AssetID          *string              `json:"assetId,omitempty"`
+	Quantity         *float64             `json:"quantity,omitempty"`
+	ParentID         uuid.UUID            `json:"parentId,omitempty"`
+	LocationID       uuid.UUID            `json:"locationId,omitempty"`
+	EntityTypeID     uuid.UUID            `json:"entityTypeId,omitempty"`
+	ClearParent      bool                 `json:"clearParent,omitempty"`
+	ClearLocation    bool                 `json:"clearLocation,omitempty"`
+	Tags             *EntityBatchTagOps   `json:"tags,omitempty"`
+	Fields           *EntityFieldPatchOps `json:"fields,omitempty"`
 }
 
 // EntityBatchRequest is the typed hosted MCP internal batch command. Exactly
@@ -97,13 +126,6 @@ type EntityBatchResult struct {
 	EntityIDs            []uuid.UUID `json:"entityIds,omitempty"`
 }
 
-type entityBatchDiff struct {
-	scalar     EntityPatch
-	addTags    []uuid.UUID
-	removeTags []uuid.UUID
-	changed    bool
-}
-
 type entityBatchCounts struct {
 	matched   int
 	changed   int
@@ -116,7 +138,7 @@ type entityBatchCounts struct {
 func (r *EntityRepository) ExecuteEntityBatch(ctx context.Context, gid, appKeyID uuid.UUID, req EntityBatchRequest, requestHash string) (EntityBatchResult, error) {
 	for attempt := 0; attempt < 8; attempt++ {
 		result, retry, err := r.executeEntityBatchOnce(ctx, gid, appKeyID, req, requestHash)
-		if retry || isRetryableEntityBatchError(err) {
+		if retry || isRetryableSQLiteWriteError(err) {
 			if ctx.Err() != nil {
 				return EntityBatchResult{}, ctx.Err()
 			}
@@ -128,10 +150,10 @@ func (r *EntityRepository) ExecuteEntityBatch(ctx context.Context, gid, appKeyID
 	return EntityBatchResult{}, errors.New("entity batch command could not be recorded")
 }
 
-// isRetryableEntityBatchError covers SQLite's transient busy/locked result
+// isRetryableSQLiteWriteError covers SQLite's transient busy/locked result
 // when two identical commands race to create the same command row. The winner
 // commits a recorded result and the retry returns it.
-func isRetryableEntityBatchError(err error) bool {
+func isRetryableSQLiteWriteError(err error) bool {
 	if err == nil {
 		return false
 	}
@@ -143,6 +165,7 @@ func isRetryableEntityBatchError(err error) bool {
 	return false
 }
 
+//nolint:gocyclo // transactional state machine for replay, preview and apply
 func (r *EntityRepository) executeEntityBatchOnce(ctx context.Context, gid, appKeyID uuid.UUID, req EntityBatchRequest, requestHash string) (EntityBatchResult, bool, error) {
 	ctx, span := entityTracer().Start(ctx, "repo.EntityRepository.ExecuteEntityBatch",
 		trace.WithAttributes(
@@ -158,6 +181,13 @@ func (r *EntityRepository) executeEntityBatchOnce(ctx context.Context, gid, appK
 	if err != nil {
 		recordSpanError(span, err)
 		return EntityBatchResult{}, false, err
+	}
+	if batchPatchTouchesGraph(req.Patch) {
+		if err := lockEntityGraph(ctx, tx, gid); err != nil {
+			recordSpanError(span, err)
+			_ = tx.Rollback()
+			return EntityBatchResult{}, false, err
+		}
 	}
 	committed := false
 	defer func() {
@@ -358,11 +388,27 @@ func (r *EntityRepository) validateBatchFilterRefs(ctx context.Context, client *
 			return err
 		}
 	}
-	if len(filter.LocationIDs) > 0 {
+	locationLists := [][]uuid.UUID{filter.LocationIDs, filter.LocationSubtreeIDs}
+	for _, ids := range locationLists {
+		if len(ids) == 0 {
+			continue
+		}
 		count, err := client.Entity.Query().
-			Where(entity.IDIn(filter.LocationIDs...), entity.HasGroupWith(group.ID(gid))).
+			Where(
+				entity.IDIn(ids...),
+				entity.HasGroupWith(group.ID(gid)),
+				entity.HasEntityTypeWith(entitytype.IsLocation(true)),
+			).
 			Count(ctx)
-		if err := requireGroupCount(count, err, len(filter.LocationIDs)); err != nil {
+		if err := requireGroupCount(count, err, len(ids)); err != nil {
+			return err
+		}
+	}
+	if len(filter.DirectParentIDs) > 0 {
+		count, err := client.Entity.Query().
+			Where(entity.IDIn(filter.DirectParentIDs...), entity.HasGroupWith(group.ID(gid))).
+			Count(ctx)
+		if err := requireGroupCount(count, err, len(filter.DirectParentIDs)); err != nil {
 			return err
 		}
 	}
@@ -387,51 +433,41 @@ func (r *EntityRepository) selectBatchEntityIDs(ctx context.Context, tx *ent.Tx,
 		return nil, errors.New("entity batch request has no selector")
 	}
 	filter := req.Filter
-	if strings.TrimSpace(filter.Q) == "" &&
-		len(filter.EntityTypeIDs) == 0 &&
-		len(filter.LocationIDs) == 0 &&
-		len(filter.TagIDs) == 0 {
+	hasCriteria := strings.TrimSpace(filter.Q) != "" ||
+		len(filter.EntityTypeIDs) > 0 ||
+		len(filter.LocationIDs) > 0 ||
+		len(filter.DirectParentIDs) > 0 ||
+		len(filter.LocationSubtreeIDs) > 0 ||
+		len(filter.TagIDs) > 0
+	if !hasCriteria {
 		return nil, ErrEntityBatchEmptyFilter
+	}
+	if _, err := normalizeArchiveMode(filter.ArchiveMode, filter.IncludeArchived); err != nil {
+		return nil, err
 	}
 	if err := r.validateBatchFilterRefs(ctx, tx.Client(), gid, filter); err != nil {
 		return nil, err
 	}
-
 	qb := tx.Entity.Query().Where(entity.HasGroupWith(group.ID(gid)))
-	if len(filter.EntityTypeIDs) > 0 {
-		qb = qb.Where(entity.HasEntityTypeWith(entitytype.IDIn(filter.EntityTypeIDs...)))
-	} else {
-		qb = qb.Where(entity.Or(
-			entity.Not(entity.HasEntityType()),
-			entity.HasEntityTypeWith(entitytype.IsLocation(false)),
-		))
+	qb, searchApplied, err := r.applyEntitySelector(ctx, tx.Client(), qb, gid, entitySelector{
+		Q:                  filter.Q,
+		EntityTypeIDs:      filter.EntityTypeIDs,
+		LocationIDs:        filter.LocationIDs,
+		DirectParentIDs:    filter.DirectParentIDs,
+		LocationSubtreeIDs: filter.LocationSubtreeIDs,
+		TagIDs:             filter.TagIDs,
+		MatchAllTags:       filter.MatchAllTags,
+		NegateTags:         filter.NegateTags,
+		IncludeArchived:    filter.IncludeArchived,
+		ArchiveMode:        filter.ArchiveMode,
+	})
+	if err != nil {
+		return nil, err
 	}
-	if !filter.IncludeArchived {
-		qb = qb.Where(entity.Archived(false))
-	}
-	if strings.TrimSpace(filter.Q) != "" {
-		searchPred, err := r.search.Predicate(ctx, gid, filter.Q)
-		if err != nil {
-			return nil, err
-		}
-		if searchPred != nil {
-			qb = qb.Where(searchPred)
-		} else if len(filter.EntityTypeIDs) == 0 && len(filter.LocationIDs) == 0 && len(filter.TagIDs) == 0 {
-			// A query string that tokenizes to nothing must never turn into
-			// an unconstrained whole-collection selection.
-			return nil, ErrEntityBatchEmptyFilter
-		}
-	}
-	if len(filter.LocationIDs) > 0 {
-		qb = qb.Where(effectiveLocationIn(filter.LocationIDs))
-	}
-	if len(filter.TagIDs) > 0 {
-		q := EntityQuery{
-			TagIDs:       filter.TagIDs,
-			MatchAllTags: filter.MatchAllTags,
-			NegateTags:   filter.NegateTags,
-		}
-		qb = qb.Where(r.tagPredicates(ctx, q)...)
+	if strings.TrimSpace(filter.Q) != "" && !searchApplied && !hasCriteriaWithoutQ(filter) {
+		// A query string that tokenizes to nothing must never turn into
+		// an unconstrained whole-collection selection.
+		return nil, ErrEntityBatchEmptyFilter
 	}
 
 	ids, err := qb.Order(ent.Asc(entity.FieldID)).Limit(EntityBatchMaxEntities + 1).IDs(ctx)
@@ -455,73 +491,17 @@ func (r *EntityRepository) selectBatchEntityIDs(ctx context.Context, tx *ent.Tx,
 	return ids, nil
 }
 
-func (r *EntityRepository) validateBatchPatchRefs(ctx context.Context, tx *ent.Tx, gid uuid.UUID, patch EntityBatchPatch) error {
-	if patch.Tags == nil {
-		return nil
-	}
-	all := make([]uuid.UUID, 0, len(patch.Tags.Add)+len(patch.Tags.Remove))
-	all = append(all, patch.Tags.Add...)
-	all = append(all, patch.Tags.Remove...)
-	return assertTagsInGroup(ctx, tx.Tag, gid, all)
+func hasCriteriaWithoutQ(filter *EntityBatchFilter) bool {
+	return len(filter.EntityTypeIDs) > 0 ||
+		len(filter.LocationIDs) > 0 ||
+		len(filter.DirectParentIDs) > 0 ||
+		len(filter.LocationSubtreeIDs) > 0 ||
+		len(filter.TagIDs) > 0
 }
 
-func (r *EntityRepository) loadBatchEntities(ctx context.Context, tx *ent.Tx, gid uuid.UUID, ids []uuid.UUID) ([]*ent.Entity, error) {
-	if len(ids) == 0 {
-		return nil, nil
-	}
-	entities, err := tx.Entity.Query().
-		Where(entity.IDIn(ids...), entity.HasGroupWith(group.ID(gid))).
-		WithTag().
-		All(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if len(entities) != len(ids) {
-		return nil, &ent.NotFoundError{}
-	}
-	sort.Slice(entities, func(i, j int) bool { return entities[i].ID.String() < entities[j].ID.String() })
-	return entities, nil
-}
-
-func computeEntityBatchDiff(e *ent.Entity, patch EntityBatchPatch) entityBatchDiff {
-	var diff entityBatchDiff
-	if patch.Manufacturer != nil && e.Manufacturer != *patch.Manufacturer {
-		value := *patch.Manufacturer
-		diff.scalar.Manufacturer = &value
-		diff.changed = true
-	}
-	if patch.Archived != nil && e.Archived != *patch.Archived {
-		value := *patch.Archived
-		diff.scalar.Archived = &value
-		diff.changed = true
-	}
-	if patch.Tags != nil {
-		current := newIDSet(e.Edges.Tag)
-		for _, id := range patch.Tags.Add {
-			if current.Contains(id) {
-				continue
-			}
-			diff.addTags = append(diff.addTags, id)
-			current.Insert(id)
-			diff.changed = true
-		}
-		for _, id := range patch.Tags.Remove {
-			if !current.Contains(id) {
-				continue
-			}
-			diff.removeTags = append(diff.removeTags, id)
-			current.Remove(id)
-			diff.changed = true
-		}
-	}
-	return diff
-}
-
-func (r *EntityRepository) loadBatchChanges(ctx context.Context, tx *ent.Tx, gid uuid.UUID, ids []uuid.UUID, patch EntityBatchPatch) ([]*ent.Entity, error) {
-	if err := r.validateBatchPatchRefs(ctx, tx, gid, patch); err != nil {
-		return nil, err
-	}
-	return r.loadBatchEntities(ctx, tx, gid, ids)
+func batchPatchTouchesGraph(patch EntityBatchPatch) bool {
+	return patch.ParentID != uuid.Nil || patch.LocationID != uuid.Nil ||
+		patch.ClearParent || patch.ClearLocation || patch.EntityTypeID != uuid.Nil
 }
 
 func (r *EntityRepository) projectBatchChanges(ctx context.Context, tx *ent.Tx, gid uuid.UUID, ids []uuid.UUID, patch EntityBatchPatch) (entityBatchCounts, error) {
@@ -531,18 +511,10 @@ func (r *EntityRepository) projectBatchChanges(ctx context.Context, tx *ent.Tx, 
 			attribute.Int("entities.count", len(ids)),
 		))
 	defer span.End()
-	entities, err := r.loadBatchChanges(ctx, tx, gid, ids, patch)
+	_, counts, err := r.prepareBatchPlans(ctx, tx, gid, ids, patch)
 	if err != nil {
 		recordSpanError(span, err)
 		return entityBatchCounts{}, err
-	}
-	counts := entityBatchCounts{matched: len(entities)}
-	for _, e := range entities {
-		if computeEntityBatchDiff(e, patch).changed {
-			counts.changed++
-		} else {
-			counts.unchanged++
-		}
 	}
 	return counts, nil
 }
@@ -554,46 +526,14 @@ func (r *EntityRepository) applyBatchChanges(ctx context.Context, tx *ent.Tx, gi
 			attribute.Int("entities.count", len(ids)),
 		))
 	defer span.End()
-	entities, err := r.loadBatchChanges(ctx, tx, gid, ids, patch)
+	plans, counts, err := r.prepareBatchPlans(ctx, tx, gid, ids, patch)
 	if err != nil {
 		recordSpanError(span, err)
 		return entityBatchCounts{}, err
 	}
-	counts := entityBatchCounts{matched: len(entities)}
-	for _, e := range entities {
-		diff := computeEntityBatchDiff(e, patch)
-		if !diff.changed {
-			counts.unchanged++
-			continue
-		}
-		counts.changed++
-		if diff.scalar.Manufacturer != nil || diff.scalar.Archived != nil {
-			q := tx.Entity.Update().
-				Where(entity.ID(e.ID), entity.HasGroupWith(group.ID(gid)))
-			applyEntityPatchScalarFields(q, diff.scalar)
-			if err := q.Exec(ctx); err != nil {
-				recordSpanError(span, err)
-				return entityBatchCounts{}, fmt.Errorf("batch update entity fields: %w", err)
-			}
-		}
-		if len(diff.addTags) > 0 {
-			if err := tx.Entity.Update().
-				Where(entity.ID(e.ID), entity.HasGroupWith(group.ID(gid))).
-				AddTagIDs(diff.addTags...).
-				Exec(ctx); err != nil {
-				recordSpanError(span, err)
-				return entityBatchCounts{}, fmt.Errorf("batch add entity tags: %w", err)
-			}
-		}
-		if len(diff.removeTags) > 0 {
-			if err := tx.Entity.Update().
-				Where(entity.ID(e.ID), entity.HasGroupWith(group.ID(gid))).
-				RemoveTagIDs(diff.removeTags...).
-				Exec(ctx); err != nil {
-				recordSpanError(span, err)
-				return entityBatchCounts{}, fmt.Errorf("batch remove entity tags: %w", err)
-			}
-		}
+	if err := r.applyBatchPlans(ctx, tx, gid, plans); err != nil {
+		recordSpanError(span, err)
+		return entityBatchCounts{}, err
 	}
 	return counts, nil
 }

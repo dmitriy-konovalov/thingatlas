@@ -48,16 +48,20 @@ func startEntityCtrlSpan(ctx context.Context, name string, attrs ...attribute.Ke
 //	@Summary	Query All Entities
 //	@Tags		Entities
 //	@Produce	json
-//	@Param		q				query		string		false	"search string; matches names, descriptions, serial/model numbers, manufacturers, notes, purchase sources, tag names, and custom field values. Use #<assetId> to look up by asset ID and double quotes for exact phrases"
-//	@Param		page			query		int			false	"page number"
-//	@Param		pageSize		query		int			false	"items per page"
-//	@Param		tags			query		[]string	false	"tags Ids"	collectionFormat(multi)
-//	@Param		matchAllTags	query		bool		false	"require all selected tags to match (AND) instead of any (OR)"
-//	@Param		parentIds		query		[]string	false	"parent Ids"																	collectionFormat(multi)
-//	@Param		entityTypeIds	query		[]string	false	"entity type IDs; when provided this filter takes precedence over isLocation"	collectionFormat(multi)
-//	@Param		orderBy			query		string		false	"field to order by; valid values: name, createdAt, updatedAt, assetId"
-//	@Param		orderDirection	query		string		false	"order direction; valid values: asc, desc. Defaults to desc for createdAt and updatedAt, asc otherwise"
-//	@Success	200				{object}	repo.EntityListResult
+//	@Param		q					query		string		false	"search string; matches names, descriptions, serial/model numbers, manufacturers, notes, purchase sources, tag names, and custom field values. Use #<assetId> to look up by asset ID and double quotes for exact phrases"
+//	@Param		page				query		int			false	"page number"
+//	@Param		pageSize			query		int			false	"items per page"
+//	@Param		tags				query		[]string	false	"tags Ids"	collectionFormat(multi)
+//	@Param		matchAllTags		query		bool		false	"require all selected tags to match (AND) instead of any (OR)"
+//	@Param		parentIds			query		[]string	false	"parent Ids"																	collectionFormat(multi)
+//	@Param		entityTypeIds		query		[]string	false	"entity type IDs; when provided this filter takes precedence over isLocation"	collectionFormat(multi)
+//	@Param		locationIds			query		[]string	false	"effective storage location IDs (alias of parentIds)"							collectionFormat(multi)
+//	@Param		directParentIds		query		[]string	false	"direct parent entity IDs"														collectionFormat(multi)
+//	@Param		locationSubtreeIds	query		[]string	false	"effective storage location IDs and all descendant locations"					collectionFormat(multi)
+//	@Param		archiveMode			query		string		false	"archive selection: active (default), archived or all; cannot combine includeArchived=true with active or archived"
+//	@Param		orderBy				query		string		false	"field to order by; valid values: name, createdAt, updatedAt, assetId"
+//	@Param		orderDirection		query		string		false	"order direction; valid values: asc, desc. Defaults to desc for createdAt and updatedAt, asc otherwise"
+//	@Success	200					{object}	repo.EntityListResult
 //	@Router		/v1/entities [GET]
 //	@Security	Bearer
 func (ctrl *V1Controller) HandleEntitiesGetAll() errchain.HandlerFunc {
@@ -77,21 +81,26 @@ func (ctrl *V1Controller) HandleEntitiesGetAll() errchain.HandlerFunc {
 			})
 		}
 
+		locationIDs := queryUUIDList(params, "parentIds")
+		locationIDs = append(locationIDs, queryUUIDList(params, "locationIds")...)
 		v := repo.EntityQuery{
-			Page:             queryIntOrNegativeOne(params.Get("page")),
-			PageSize:         queryIntOrNegativeOne(params.Get("pageSize")),
-			Search:           params.Get("q"),
-			ParentIDs:        queryUUIDList(params, "parentIds"),
-			EntityTypeIDs:    queryUUIDList(params, "entityTypeIds"),
-			TagIDs:           queryUUIDList(params, "tags"),
-			NegateTags:       queryBool(params.Get("negateTags")),
-			MatchAllTags:     queryBool(params.Get("matchAllTags")),
-			OnlyWithoutPhoto: queryBool(params.Get("onlyWithoutPhoto")),
-			OnlyWithPhoto:    queryBool(params.Get("onlyWithPhoto")),
-			IncludeArchived:  queryBool(params.Get("includeArchived")),
-			Fields:           filterFieldItems(params["fields"]),
-			OrderBy:          params.Get("orderBy"),
-			OrderDirection:   params.Get("orderDirection"),
+			Page:               queryIntOrNegativeOne(params.Get("page")),
+			PageSize:           queryIntOrNegativeOne(params.Get("pageSize")),
+			Search:             params.Get("q"),
+			ParentIDs:          locationIDs,
+			DirectParentIDs:    queryUUIDList(params, "directParentIds"),
+			LocationSubtreeIDs: queryUUIDList(params, "locationSubtreeIds"),
+			EntityTypeIDs:      queryUUIDList(params, "entityTypeIds"),
+			TagIDs:             queryUUIDList(params, "tags"),
+			NegateTags:         queryBool(params.Get("negateTags")),
+			MatchAllTags:       queryBool(params.Get("matchAllTags")),
+			OnlyWithoutPhoto:   queryBool(params.Get("onlyWithoutPhoto")),
+			OnlyWithPhoto:      queryBool(params.Get("onlyWithPhoto")),
+			IncludeArchived:    queryBool(params.Get("includeArchived")),
+			ArchiveMode:        strings.TrimSpace(params.Get("archiveMode")),
+			Fields:             filterFieldItems(params["fields"]),
+			OrderBy:            params.Get("orderBy"),
+			OrderDirection:     params.Get("orderDirection"),
 		}
 
 		// Parse isLocation filter: "true" = locations only, "false" = items only, absent = default (items only)

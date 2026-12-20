@@ -45,10 +45,44 @@ func normalizeMCPBatchUUIDs(ids []uuid.UUID, field string) ([]uuid.UUID, error) 
 	return out, nil
 }
 
+func normalizeMCPBatchFields(ops *repo.EntityFieldPatchOps) *repo.EntityFieldPatchOps {
+	if ops == nil {
+		return nil
+	}
+	fieldKey := func(id *uuid.UUID, name *string) string {
+		if id != nil {
+			return "id:" + id.String()
+		}
+		if name != nil {
+			return "name:" + *name
+		}
+		return ""
+	}
+	out := &repo.EntityFieldPatchOps{}
+	if len(ops.Set) > 0 {
+		out.Set = append([]repo.EntityFieldSet(nil), ops.Set...)
+		sort.SliceStable(out.Set, func(i, j int) bool {
+			return fieldKey(out.Set[i].ID, out.Set[i].Name) < fieldKey(out.Set[j].ID, out.Set[j].Name)
+		})
+	}
+	if len(ops.Remove) > 0 {
+		out.Remove = append([]repo.EntityFieldRemove(nil), ops.Remove...)
+		sort.SliceStable(out.Remove, func(i, j int) bool {
+			return fieldKey(out.Remove[i].ID, out.Remove[i].Name) < fieldKey(out.Remove[j].ID, out.Remove[j].Name)
+		})
+	}
+	if len(out.Set) == 0 && len(out.Remove) == 0 {
+		return nil
+	}
+	return out
+}
+
 // normalizeMCPBatchRequest validates the closed request shape and returns a
 // canonical command plus the content hash that binds replay to the exact
 // collection, selector and patch. Preview is an execution mode and is not part
 // of the content hash.
+//
+//nolint:gocyclo // closed request shape validation and canonicalization for selectors and patch
 func normalizeMCPBatchRequest(req repo.EntityBatchRequest) (repo.EntityBatchRequest, string, error) {
 	if req.CollectionID == uuid.Nil {
 		return repo.EntityBatchRequest{}, "", mcpBatchInvalidParams("collectionId is required")
@@ -96,20 +130,32 @@ func normalizeMCPBatchRequest(req repo.EntityBatchRequest) (repo.EntityBatchRequ
 		if err != nil {
 			return repo.EntityBatchRequest{}, "", err
 		}
+		directParents, err := normalizeMCPBatchUUIDs(filter.DirectParentIDs, "filter.directParentIds")
+		if err != nil {
+			return repo.EntityBatchRequest{}, "", err
+		}
+		locationSubtrees, err := normalizeMCPBatchUUIDs(filter.LocationSubtreeIDs, "filter.locationSubtreeIds")
+		if err != nil {
+			return repo.EntityBatchRequest{}, "", err
+		}
+		if filter.ArchiveMode != "" {
+			if filter.ArchiveMode != "active" && filter.ArchiveMode != "archived" && filter.ArchiveMode != "all" {
+				return repo.EntityBatchRequest{}, "", mcpBatchInvalidParams("filter.archiveMode must be active, archived or all")
+			}
+			if filter.IncludeArchived && filter.ArchiveMode != "all" {
+				return repo.EntityBatchRequest{}, "", mcpBatchInvalidParams("filter.archiveMode conflicts with includeArchived")
+			}
+		}
 		filter.EntityTypeIDs = entityTypes
 		filter.LocationIDs = locations
+		filter.DirectParentIDs = directParents
+		filter.LocationSubtreeIDs = locationSubtrees
 		filter.TagIDs = tags
 		out.EntityIDs = nil
 		out.Filter = &filter
 	}
 
 	patch := req.Patch
-	if err := (repo.EntityPatch{
-		Manufacturer: patch.Manufacturer,
-		Archived:     patch.Archived,
-	}).ValidatePatch(); err != nil {
-		return repo.EntityBatchRequest{}, "", err
-	}
 	if patch.Tags != nil {
 		add, err := normalizeMCPBatchUUIDs(patch.Tags.Add, "patch.tags.add")
 		if err != nil {
@@ -134,7 +180,11 @@ func normalizeMCPBatchRequest(req repo.EntityBatchRequest) (repo.EntityBatchRequ
 			patch.Tags = &repo.EntityBatchTagOps{Add: add, Remove: remove}
 		}
 	}
-	if patch.Manufacturer == nil && patch.Archived == nil && patch.Tags == nil {
+	if err := patch.ValidatePatch(); err != nil {
+		return repo.EntityBatchRequest{}, "", err
+	}
+	patch.Fields = normalizeMCPBatchFields(patch.Fields)
+	if patch.IsEmpty() {
 		return repo.EntityBatchRequest{}, "", mcpBatchInvalidParams("patch must contain at least one change")
 	}
 	out.Patch = patch

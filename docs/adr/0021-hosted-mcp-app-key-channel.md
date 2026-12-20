@@ -106,23 +106,25 @@ separately.
    [the hosted MCP contract](../hosted-mcp-v1.md).
 9. **One additive internal batch update is allowed.** The private core
    interface also exposes `POST /api/internal/mcp/v1/entities/batch` for one
-   atomic batch command over one explicit collection: set or clear the
-   manufacturer, set archived, and add or remove tags on entities selected by
-   explicit IDs or by the core search filter. It is not a public REST route,
-   is not added to the 58-pair App-key allowlist and does not change the
-   public REST API, `/actions/*`, the `2026-07-28` MCP protocol version or
-   existing tool calls. The batch endpoint requires the channel credential,
-   the original App key, the acting user's personal `mcp` grant, `write`
-   access to the collection, ordinary collection admission and the restore
-   write gate. It validates the closed command shape, reuses the partial
-   entity PATCH rules, freezes preview selections, rejects selections over the
-   hard ceiling, and records an idempotent result bound to the App key,
-   collection and exact command content. Any refusal or conflict rolls back
-   the whole batch. The public adapter may expose this as the additive
-   `batch_update_entities` tool; its schema, limits, preview, replay and
-   errors are normative in
-   [the hosted MCP contract](../hosted-mcp-v1.md). The original 58-pair
-   matrix remains the verification of the base REST coverage.
+   atomic batch command over one explicit collection. It applies the shared
+   partial-card PATCH rules to every selected entity: all editable card scalar,
+   date and price fields, placement/parent/type changes, tag add/remove
+   operations and addressed custom-field set/remove operations, with explicit
+   semantics for skip, clear, cycles, child handling, validation and hosted
+   item quotas across the whole selection. It is not a public REST route, is
+   not added to the 58-pair App-key allowlist and does not change the public
+   REST API, `/actions/*`, the `2026-07-28` MCP protocol version or existing
+   tool calls. The batch endpoint requires the channel credential, the
+   original App key, the acting user's personal `mcp` grant, `write` access to
+   the collection, ordinary collection admission and the restore write gate.
+   It validates the closed command shape, reuses the partial entity PATCH
+   rules, freezes preview selections, rejects selections over the hard ceiling,
+   and records an idempotent result bound to the App key, collection and exact
+   command content. Any refusal or conflict rolls back the whole batch. The
+   public adapter may expose this as the additive `batch_update_entities`
+   tool; its schema, field matrix, limits, preview, replay and errors are
+   normative in [the hosted MCP contract](../hosted-mcp-v1.md). The original
+   58-pair matrix remains the verification of the base REST coverage.
 
 ## Rationale and consequences
 
