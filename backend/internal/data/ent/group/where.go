@@ -1190,6 +1190,52 @@ func HasExportsWith(preds ...predicate.Export) predicate.Group {
 	})
 }
 
+// HasAppKeyCollections applies the HasEdge predicate on the "app_key_collections" edge.
+func HasAppKeyCollections() predicate.Group {
+	return predicate.Group(func(s *sql.Selector) {
+		step := sqlgraph.NewStep(
+			sqlgraph.From(Table, FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, AppKeyCollectionsTable, AppKeyCollectionsColumn),
+		)
+		sqlgraph.HasNeighbors(s, step)
+	})
+}
+
+// HasAppKeyCollectionsWith applies the HasEdge predicate on the "app_key_collections" edge with a given conditions (other predicates).
+func HasAppKeyCollectionsWith(preds ...predicate.AppKeyCollection) predicate.Group {
+	return predicate.Group(func(s *sql.Selector) {
+		step := newAppKeyCollectionsStep()
+		sqlgraph.HasNeighborsWith(s, step, func(s *sql.Selector) {
+			for _, p := range preds {
+				p(s)
+			}
+		})
+	})
+}
+
+// HasMcpBatchCommands applies the HasEdge predicate on the "mcp_batch_commands" edge.
+func HasMcpBatchCommands() predicate.Group {
+	return predicate.Group(func(s *sql.Selector) {
+		step := sqlgraph.NewStep(
+			sqlgraph.From(Table, FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, McpBatchCommandsTable, McpBatchCommandsColumn),
+		)
+		sqlgraph.HasNeighbors(s, step)
+	})
+}
+
+// HasMcpBatchCommandsWith applies the HasEdge predicate on the "mcp_batch_commands" edge with a given conditions (other predicates).
+func HasMcpBatchCommandsWith(preds ...predicate.MCPBatchCommand) predicate.Group {
+	return predicate.Group(func(s *sql.Selector) {
+		step := newMcpBatchCommandsStep()
+		sqlgraph.HasNeighborsWith(s, step, func(s *sql.Selector) {
+			for _, p := range preds {
+				p(s)
+			}
+		})
+	})
+}
+
 // HasMaintenanceReminders applies the HasEdge predicate on the "maintenance_reminders" edge.
 func HasMaintenanceReminders() predicate.Group {
 	return predicate.Group(func(s *sql.Selector) {

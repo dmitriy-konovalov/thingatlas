@@ -109,6 +109,8 @@ func (Group) Edges() []ent.Edge {
 		owned("notifiers", Notifier.Type),
 		owned("entity_templates", EntityTemplate.Type),
 		owned("exports", Export.Type),
+		owned("app_key_collections", AppKeyCollection.Type),
+		owned("mcp_batch_commands", MCPBatchCommand.Type),
 		owned("maintenance_reminders", HostedMaintenanceReminder.Type),
 		// $scaffold_edge
 	}

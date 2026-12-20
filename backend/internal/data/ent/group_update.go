@@ -12,6 +12,7 @@ import (
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/google/uuid"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/appkeycollection"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entity"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entitytemplate"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entitytype"
@@ -19,6 +20,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/group"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/groupinvitationtoken"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/hostedmaintenancereminder"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/mcpbatchcommand"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/notifier"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/predicate"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/tag"
@@ -462,6 +464,36 @@ func (_u *GroupUpdate) AddExports(v ...*Export) *GroupUpdate {
 	return _u.AddExportIDs(ids...)
 }
 
+// AddAppKeyCollectionIDs adds the "app_key_collections" edge to the AppKeyCollection entity by IDs.
+func (_u *GroupUpdate) AddAppKeyCollectionIDs(ids ...uuid.UUID) *GroupUpdate {
+	_u.mutation.AddAppKeyCollectionIDs(ids...)
+	return _u
+}
+
+// AddAppKeyCollections adds the "app_key_collections" edges to the AppKeyCollection entity.
+func (_u *GroupUpdate) AddAppKeyCollections(v ...*AppKeyCollection) *GroupUpdate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddAppKeyCollectionIDs(ids...)
+}
+
+// AddMcpBatchCommandIDs adds the "mcp_batch_commands" edge to the MCPBatchCommand entity by IDs.
+func (_u *GroupUpdate) AddMcpBatchCommandIDs(ids ...uuid.UUID) *GroupUpdate {
+	_u.mutation.AddMcpBatchCommandIDs(ids...)
+	return _u
+}
+
+// AddMcpBatchCommands adds the "mcp_batch_commands" edges to the MCPBatchCommand entity.
+func (_u *GroupUpdate) AddMcpBatchCommands(v ...*MCPBatchCommand) *GroupUpdate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddMcpBatchCommandIDs(ids...)
+}
+
 // AddMaintenanceReminderIDs adds the "maintenance_reminders" edge to the HostedMaintenanceReminder entity by IDs.
 func (_u *GroupUpdate) AddMaintenanceReminderIDs(ids ...uuid.UUID) *GroupUpdate {
 	_u.mutation.AddMaintenanceReminderIDs(ids...)
@@ -648,6 +680,48 @@ func (_u *GroupUpdate) RemoveExports(v ...*Export) *GroupUpdate {
 		ids[i] = v[i].ID
 	}
 	return _u.RemoveExportIDs(ids...)
+}
+
+// ClearAppKeyCollections clears all "app_key_collections" edges to the AppKeyCollection entity.
+func (_u *GroupUpdate) ClearAppKeyCollections() *GroupUpdate {
+	_u.mutation.ClearAppKeyCollections()
+	return _u
+}
+
+// RemoveAppKeyCollectionIDs removes the "app_key_collections" edge to AppKeyCollection entities by IDs.
+func (_u *GroupUpdate) RemoveAppKeyCollectionIDs(ids ...uuid.UUID) *GroupUpdate {
+	_u.mutation.RemoveAppKeyCollectionIDs(ids...)
+	return _u
+}
+
+// RemoveAppKeyCollections removes "app_key_collections" edges to AppKeyCollection entities.
+func (_u *GroupUpdate) RemoveAppKeyCollections(v ...*AppKeyCollection) *GroupUpdate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveAppKeyCollectionIDs(ids...)
+}
+
+// ClearMcpBatchCommands clears all "mcp_batch_commands" edges to the MCPBatchCommand entity.
+func (_u *GroupUpdate) ClearMcpBatchCommands() *GroupUpdate {
+	_u.mutation.ClearMcpBatchCommands()
+	return _u
+}
+
+// RemoveMcpBatchCommandIDs removes the "mcp_batch_commands" edge to MCPBatchCommand entities by IDs.
+func (_u *GroupUpdate) RemoveMcpBatchCommandIDs(ids ...uuid.UUID) *GroupUpdate {
+	_u.mutation.RemoveMcpBatchCommandIDs(ids...)
+	return _u
+}
+
+// RemoveMcpBatchCommands removes "mcp_batch_commands" edges to MCPBatchCommand entities.
+func (_u *GroupUpdate) RemoveMcpBatchCommands(v ...*MCPBatchCommand) *GroupUpdate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveMcpBatchCommandIDs(ids...)
 }
 
 // ClearMaintenanceReminders clears all "maintenance_reminders" edges to the HostedMaintenanceReminder entity.
@@ -1198,6 +1272,96 @@ func (_u *GroupUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 		}
 		_spec.Edges.Add = append(_spec.Edges.Add, edge)
 	}
+	if _u.mutation.AppKeyCollectionsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   group.AppKeyCollectionsTable,
+			Columns: []string{group.AppKeyCollectionsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(appkeycollection.FieldID, field.TypeUUID),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedAppKeyCollectionsIDs(); len(nodes) > 0 && !_u.mutation.AppKeyCollectionsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   group.AppKeyCollectionsTable,
+			Columns: []string{group.AppKeyCollectionsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(appkeycollection.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.AppKeyCollectionsIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   group.AppKeyCollectionsTable,
+			Columns: []string{group.AppKeyCollectionsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(appkeycollection.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
+	if _u.mutation.McpBatchCommandsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   group.McpBatchCommandsTable,
+			Columns: []string{group.McpBatchCommandsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(mcpbatchcommand.FieldID, field.TypeUUID),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedMcpBatchCommandsIDs(); len(nodes) > 0 && !_u.mutation.McpBatchCommandsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   group.McpBatchCommandsTable,
+			Columns: []string{group.McpBatchCommandsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(mcpbatchcommand.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.McpBatchCommandsIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   group.McpBatchCommandsTable,
+			Columns: []string{group.McpBatchCommandsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(mcpbatchcommand.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
 	if _u.mutation.MaintenanceRemindersCleared() {
 		edge := &sqlgraph.EdgeSpec{
 			Rel:     sqlgraph.O2M,
@@ -1687,6 +1851,36 @@ func (_u *GroupUpdateOne) AddExports(v ...*Export) *GroupUpdateOne {
 	return _u.AddExportIDs(ids...)
 }
 
+// AddAppKeyCollectionIDs adds the "app_key_collections" edge to the AppKeyCollection entity by IDs.
+func (_u *GroupUpdateOne) AddAppKeyCollectionIDs(ids ...uuid.UUID) *GroupUpdateOne {
+	_u.mutation.AddAppKeyCollectionIDs(ids...)
+	return _u
+}
+
+// AddAppKeyCollections adds the "app_key_collections" edges to the AppKeyCollection entity.
+func (_u *GroupUpdateOne) AddAppKeyCollections(v ...*AppKeyCollection) *GroupUpdateOne {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddAppKeyCollectionIDs(ids...)
+}
+
+// AddMcpBatchCommandIDs adds the "mcp_batch_commands" edge to the MCPBatchCommand entity by IDs.
+func (_u *GroupUpdateOne) AddMcpBatchCommandIDs(ids ...uuid.UUID) *GroupUpdateOne {
+	_u.mutation.AddMcpBatchCommandIDs(ids...)
+	return _u
+}
+
+// AddMcpBatchCommands adds the "mcp_batch_commands" edges to the MCPBatchCommand entity.
+func (_u *GroupUpdateOne) AddMcpBatchCommands(v ...*MCPBatchCommand) *GroupUpdateOne {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddMcpBatchCommandIDs(ids...)
+}
+
 // AddMaintenanceReminderIDs adds the "maintenance_reminders" edge to the HostedMaintenanceReminder entity by IDs.
 func (_u *GroupUpdateOne) AddMaintenanceReminderIDs(ids ...uuid.UUID) *GroupUpdateOne {
 	_u.mutation.AddMaintenanceReminderIDs(ids...)
@@ -1873,6 +2067,48 @@ func (_u *GroupUpdateOne) RemoveExports(v ...*Export) *GroupUpdateOne {
 		ids[i] = v[i].ID
 	}
 	return _u.RemoveExportIDs(ids...)
+}
+
+// ClearAppKeyCollections clears all "app_key_collections" edges to the AppKeyCollection entity.
+func (_u *GroupUpdateOne) ClearAppKeyCollections() *GroupUpdateOne {
+	_u.mutation.ClearAppKeyCollections()
+	return _u
+}
+
+// RemoveAppKeyCollectionIDs removes the "app_key_collections" edge to AppKeyCollection entities by IDs.
+func (_u *GroupUpdateOne) RemoveAppKeyCollectionIDs(ids ...uuid.UUID) *GroupUpdateOne {
+	_u.mutation.RemoveAppKeyCollectionIDs(ids...)
+	return _u
+}
+
+// RemoveAppKeyCollections removes "app_key_collections" edges to AppKeyCollection entities.
+func (_u *GroupUpdateOne) RemoveAppKeyCollections(v ...*AppKeyCollection) *GroupUpdateOne {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveAppKeyCollectionIDs(ids...)
+}
+
+// ClearMcpBatchCommands clears all "mcp_batch_commands" edges to the MCPBatchCommand entity.
+func (_u *GroupUpdateOne) ClearMcpBatchCommands() *GroupUpdateOne {
+	_u.mutation.ClearMcpBatchCommands()
+	return _u
+}
+
+// RemoveMcpBatchCommandIDs removes the "mcp_batch_commands" edge to MCPBatchCommand entities by IDs.
+func (_u *GroupUpdateOne) RemoveMcpBatchCommandIDs(ids ...uuid.UUID) *GroupUpdateOne {
+	_u.mutation.RemoveMcpBatchCommandIDs(ids...)
+	return _u
+}
+
+// RemoveMcpBatchCommands removes "mcp_batch_commands" edges to MCPBatchCommand entities.
+func (_u *GroupUpdateOne) RemoveMcpBatchCommands(v ...*MCPBatchCommand) *GroupUpdateOne {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveMcpBatchCommandIDs(ids...)
 }
 
 // ClearMaintenanceReminders clears all "maintenance_reminders" edges to the HostedMaintenanceReminder entity.
@@ -2446,6 +2682,96 @@ func (_u *GroupUpdateOne) sqlSave(ctx context.Context) (_node *Group, err error)
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
 				IDSpec: sqlgraph.NewFieldSpec(export.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
+	if _u.mutation.AppKeyCollectionsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   group.AppKeyCollectionsTable,
+			Columns: []string{group.AppKeyCollectionsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(appkeycollection.FieldID, field.TypeUUID),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedAppKeyCollectionsIDs(); len(nodes) > 0 && !_u.mutation.AppKeyCollectionsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   group.AppKeyCollectionsTable,
+			Columns: []string{group.AppKeyCollectionsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(appkeycollection.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.AppKeyCollectionsIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   group.AppKeyCollectionsTable,
+			Columns: []string{group.AppKeyCollectionsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(appkeycollection.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
+	if _u.mutation.McpBatchCommandsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   group.McpBatchCommandsTable,
+			Columns: []string{group.McpBatchCommandsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(mcpbatchcommand.FieldID, field.TypeUUID),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedMcpBatchCommandsIDs(); len(nodes) > 0 && !_u.mutation.McpBatchCommandsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   group.McpBatchCommandsTable,
+			Columns: []string{group.McpBatchCommandsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(mcpbatchcommand.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.McpBatchCommandsIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   group.McpBatchCommandsTable,
+			Columns: []string{group.McpBatchCommandsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(mcpbatchcommand.FieldID, field.TypeUUID),
 			},
 		}
 		for _, k := range nodes {

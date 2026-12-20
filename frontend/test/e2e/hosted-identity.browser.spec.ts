@@ -156,6 +156,104 @@ test("an active provider session opens a deep link without a new sign-in", async
   await context.close();
 });
 
+test("an active provider session opens the app root after losing the local cookie", async ({ browser }) => {
+  const context = await newContext(browser);
+  await loginCore(context);
+
+  // Model a cold start: the provider browser session survives, but the core
+  // has no local cookie. The expected anonymous 401 must not suppress the one
+  // silent attempt.
+  await context.clearCookies({ name: /^hb\.auth\./ });
+  expect(statusOf(await coreSelf(context)), "the core session must be gone before the opening").toBe(401);
+
+  const page = await context.newPage();
+  let silentAttempts = 0;
+  page.on("request", request => {
+    if (request.url().includes("/api/v1/users/login/oidc?") && request.url().includes("silent=1")) {
+      silentAttempts += 1;
+    }
+  });
+  const silentRequest = page.waitForRequest(
+    request => request.url().includes("/api/v1/users/login/oidc?") && request.url().includes("silent=1"),
+    { timeout: 30_000 }
+  );
+
+  await page.goto(`${base}/`);
+  const requestURL = new URL((await silentRequest).url());
+  expect(requestURL.searchParams.get("silent")).toBe("1");
+  await expect.poll(async () => statusOf(await coreSelf(context)), { timeout: 30_000 }).toBe(200);
+  await page.waitForURL(new RegExp(`^${escapeRegExp(base)}/home`), { timeout: 60_000 });
+  expect(silentAttempts, "a cold start may make exactly one silent attempt").toBe(1);
+  await context.close();
+});
+
+test("a hosted session survives a browser restart and refresh keeps its absolute deadline", async ({ browser }) => {
+  const context = await newContext(browser);
+  await loginCore(context);
+  const deadline = await hostedSessionDeadline(context);
+
+  const page = await context.newPage();
+  await page.goto(`${base}/home`);
+  const refreshStatus = await page.evaluate(async () => (await fetch("/api/v1/users/refresh")).status);
+  expect(refreshStatus).toBe(200);
+  await page.close();
+
+  // Renew keeps a persistent hosted cookie set with the same absolute deadline.
+  const refreshedExpiry = await hostedSessionDeadline(context);
+  expect(Math.abs(refreshedExpiry - deadline), "refresh must not slide the deadline").toBeLessThanOrEqual(2);
+
+  // A restarted browser profile keeps the local session cookie and opens the
+  // app without another silent OIDC round trip.
+  const storage = await context.storageState();
+  await context.close();
+  const restarted = await browser.newContext({ ignoreHTTPSErrors: true, baseURL: base, storageState: storage });
+  try {
+    const restartedPage = await restarted.newPage();
+    let silentAttempts = 0;
+    restartedPage.on("request", request => {
+      if (request.url().includes("/api/v1/users/login/oidc?") && request.url().includes("silent=1")) {
+        silentAttempts += 1;
+      }
+    });
+    await restartedPage.goto(`${base}/home`);
+    await expect(restartedPage.getByTestId("logout-button")).toBeVisible({ timeout: 20_000 });
+    expect(silentAttempts, "a persisted local session must not need a new silent sign-in").toBe(0);
+    expect(statusOf(await coreSelf(restarted))).toBe(200);
+  } finally {
+    await restarted.close();
+  }
+});
+
+test("an active provider session opens a direct collection link after losing the local cookie", async ({ browser }) => {
+  const context = await newContext(browser);
+  await loginCore(context);
+  await context.clearCookies({ name: /^hb\.auth\./ });
+  expect(statusOf(await coreSelf(context)), "the core session must be gone before the opening").toBe(401);
+
+  const page = await context.newPage();
+  let silentAttempts = 0;
+  page.on("request", request => {
+    if (request.url().includes("/api/v1/users/login/oidc?") && request.url().includes("silent=1")) {
+      silentAttempts += 1;
+    }
+  });
+  const silentRequest = page.waitForRequest(
+    request => request.url().includes("/api/v1/users/login/oidc?") && request.url().includes("silent=1")
+  );
+
+  const collectionLink = "/collection/members";
+  await page.goto(`${base}${collectionLink}`);
+  const requestURL = new URL((await silentRequest).url());
+  expect(requestURL.searchParams.get("silent")).toBe("1");
+  expect(requestURL.searchParams.get("redirect"), "the direct collection route is preserved").toBe(collectionLink);
+  await expect.poll(async () => statusOf(await coreSelf(context)), { timeout: 30_000 }).toBe(200);
+  await page.waitForURL(new RegExp(`^${escapeRegExp(base)}/(collection/members|no-collections)`), {
+    timeout: 60_000,
+  });
+  expect(silentAttempts, "a direct collection link may make exactly one silent attempt").toBe(1);
+  await context.close();
+});
+
 test("without a provider session the login screen waits instead of looping", async ({ browser }) => {
   const context = await newContext(browser);
   const page = await context.newPage();
@@ -284,6 +382,101 @@ test("block denies sign-in until unblock and never revives an old session", asyn
   await browserB.close();
 });
 
+test("an App key reads its scoped data, survives sign-out and closes until the account is unblocked", async ({
+  browser,
+}) => {
+  const owner = await newContext(browser);
+  await loginCore(owner);
+  await deliverSnapshot("enabled", Date.now(), 10 * 60_000, 10);
+  const collection = await createCollection(owner, `App key household ${Date.now()}`);
+
+  const created = await owner.request.post(`${base}/api/v1/users/self/app-keys`, {
+    data: {
+      name: "Stand automation",
+      noExpiration: true,
+      collections: [{ collectionId: collection, access: "read" }],
+    },
+  });
+  expect(created.status(), await created.text()).toBe(201);
+  const key = (await created.json()) as { id: string; token: string };
+  expect(key.token).toBeTruthy();
+
+  const appContext = await playwrightRequest.newContext({
+    ignoreHTTPSErrors: true,
+    extraHTTPHeaders: { authorization: `Bearer ${key.token}`, "x-tenant": collection },
+  });
+  try {
+    const self = await appContext.get(`${base}/api/v1/users/self`, { failOnStatusCode: false });
+    expect(self.status(), await self.text()).toBe(200);
+    const profile = (await self.json()) as { item: Record<string, unknown> };
+    expect(Object.keys(profile.item).sort()).toEqual(["email", "id", "name"]);
+
+    const subscription = await appContext.get(`${base}/api/v1/users/self/subscription`, {
+      failOnStatusCode: false,
+    });
+    expect(subscription.status(), await subscription.text()).toBe(200);
+    const plan = (await subscription.json()) as { item: { plan: { name: string }; state: string } };
+    expect(plan.item.plan.name).toBe("Stand plan");
+    expect(plan.item.state).toBe("active");
+
+    expect(await appKeyEntityStatus(appContext, "", collection)).toBe(200);
+    expect(await appKeyEntityStatus(appContext, "", uuid())).toBe(403);
+    // App keys cannot manage themselves or mutate a read-only collection.
+    const manage = await appContext.get(`${base}/api/v1/users/self/app-keys`, { failOnStatusCode: false });
+    expect(manage.status()).toBe(403);
+    const write = await appContext.post(`${base}/api/v1/entities`, {
+      data: { name: "Denied" },
+      failOnStatusCode: false,
+    });
+    expect(write.status()).toBe(403);
+  } finally {
+    await appContext.dispose();
+  }
+
+  // Browser sign-out does not revoke the App key.
+  await logoutCore(owner);
+  await waitForStatus(() => appKeySelfWithToken(key.token), 200, 10_000);
+
+  // Blocking the account closes the App key until a fresh positive check after unblock.
+  await setUserEnabled(false);
+  await waitForStatus(() => appKeySelfWithToken(key.token), 403, 20_000);
+  await setUserEnabled(true);
+  await waitForStatus(() => appKeySelfWithToken(key.token), 200, 20_000);
+
+  // A fresh interactive session revokes the key, ending access permanently.
+  await loginCore(owner);
+  const revoked = await owner.request.delete(`${base}/api/v1/users/self/app-keys/${key.id}`, {
+    failOnStatusCode: false,
+  });
+  expect(revoked.status(), await revoked.text()).toBe(204);
+  expect(await appKeySelfWithToken(key.token)).toBe(401);
+  await owner.close();
+});
+
+async function appKeySelfWithToken(token: string): Promise<number> {
+  const context = await playwrightRequest.newContext({
+    ignoreHTTPSErrors: true,
+    extraHTTPHeaders: { authorization: `Bearer ${token}` },
+  });
+  try {
+    return statusOf(await context.get(`${base}/api/v1/users/self`, { failOnStatusCode: false }));
+  } finally {
+    await context.dispose();
+  }
+}
+
+async function appKeyEntityStatus(context: APIRequestContext, path: string, collection: string): Promise<number> {
+  const response = await context.get(`${base}/api/v1/entities${path}`, {
+    headers: { "x-tenant": collection },
+    failOnStatusCode: false,
+  });
+  return statusOf(response);
+}
+
+function uuid(): string {
+  return "00000000-0000-4000-8000-000000000000";
+}
+
 test("a commercial pause is explained in an already open tab without a reload", async ({ browser }) => {
   const context = await newContext(browser);
   await loginCore(context);
@@ -372,7 +565,7 @@ test("addressed invitations return the intended recipient after cabinet registra
   const ownerSubject = ownerIdentity.sub as string;
   expect(ownerSubject, "the cabinet and core must share the hosted identity key").toBeTruthy();
 
-  await deliverOwnedSnapshot(ownerSubject);
+  await deliverSnapshot("enabled", Date.now(), 10 * 60_000, 10);
 
   const joined = await createCollection(owner, "Addressed invitation household");
   const other = await createCollection(owner, "Other household");
@@ -538,6 +731,32 @@ async function sessionCookie(context: BrowserContext): Promise<string> {
   return token!.value;
 }
 
+async function hostedSessionDeadline(context: BrowserContext): Promise<number> {
+  const cookies = await context.cookies(base);
+  const names = ["hb.auth.token", "hb.auth.remember", "hb.auth.session", "hb.auth.attachment_token"];
+  const found = names.map(name => {
+    const cookie = cookies.find(candidate => candidate.name === name);
+    expect(cookie, `${name} cookie must exist`).toBeTruthy();
+    return cookie!;
+  });
+  const expected = Math.floor(Date.now() / 1000) + 90 * 24 * 60 * 60;
+  const remember = found.find(cookie => cookie.name === "hb.auth.remember")!;
+  expect(remember.value).toBe("true");
+  for (const cookie of found) {
+    const expectedHttpOnly = cookie.name === "hb.auth.token" || cookie.name === "hb.auth.remember";
+    expect(cookie.httpOnly, `${cookie.name} HttpOnly`).toBe(expectedHttpOnly);
+    expect(cookie.secure).toBe(true);
+    expect(cookie.path).toBe("/");
+    expect(cookie.expires, `${cookie.name} must persist with a 90-day deadline`).toBeGreaterThan(expected - 300);
+    expect(cookie.expires, `${cookie.name} must persist with a 90-day deadline`).toBeLessThan(expected + 300);
+  }
+  const expiries = found.map(cookie => cookie.expires);
+  const minimum = Math.min(...expiries);
+  const maximum = Math.max(...expiries);
+  expect(maximum - minimum, "auth cookies must share one Expires value").toBeLessThanOrEqual(2);
+  return found.find(cookie => cookie.name === "hb.auth.token")!.expires;
+}
+
 async function statusWithCookie(rawToken: string): Promise<number> {
   const context = await playwrightRequest.newContext({
     ignoreHTTPSErrors: true,
@@ -607,35 +826,6 @@ async function clientIdentity(context: BrowserContext): Promise<Record<string, u
   const response = await context.request.get(`${clientURL}/api/me`);
   expect(response.ok(), await response.text()).toBeTruthy();
   return (await response.json()) as Record<string, unknown>;
-}
-
-async function deliverOwnedSnapshot(subject: string): Promise<void> {
-  const issuedAt = new Date(Date.now() - 60_000).toISOString().replace(/\.\d{3}Z$/, "Z");
-  const expiresAt = new Date(Date.now() + 55 * 60_000).toISOString().replace(/\.\d{3}Z$/, "Z");
-  const response = await admin.put(`${base}/api/service/v1/commercial-snapshots`, {
-    headers: { authorization: `Bearer ${commercialToken}` },
-    data: {
-      version: 1,
-      instanceId: cloudInstanceID,
-      customerKey: { iss: issuer, sub: subject },
-      revision: 1,
-      issuedAt,
-      expiresAt,
-      ownedCollections: {
-        status: "enabled",
-        features: [],
-        requiredRestrictions: {},
-        collectionSlots: 10,
-        limits: { items: 5000, attachmentBytes: 3_221_225_472 },
-      },
-      personalCapabilities: {
-        status: "enabled",
-        features: [],
-        requiredRestrictions: {},
-      },
-    },
-  });
-  expect(response.ok(), await response.text()).toBeTruthy();
 }
 
 async function createCollection(context: BrowserContext, name: string): Promise<string> {

@@ -18,6 +18,8 @@ type AllServices struct {
 	BackgroundService    *BackgroundService
 	Exports              *ExportService
 	HostedSessions       *HostedSessionService
+	AppKeys              *AppKeyService
+	Subscription         *SubscriptionService
 	Restore              *RestoreService
 	MaintenanceReminders *MaintenanceReminderService
 	// PersonalDataConsent asks the cabinet's repeat-consent status endpoint.
@@ -155,12 +157,13 @@ func New(repos *repo.AllRepos, opts ...OptionsFunc) *AllServices {
 		personalDataConsent = NewPersonalDataConsentService(*options.personalDataConsent)
 	}
 
-	groupService := &GroupService{repos: repos, hostedSessions: hostedSessions}
-	maintenanceReminders := newMaintenanceReminderService(repos, groupService, restore, options.maintenanceReminders)
+	group := &GroupService{repos: repos, hostedSessions: hostedSessions, restore: restore}
+	appKeys := newAppKeyService(repos, group)
+	maintenanceReminders := newMaintenanceReminderService(repos, group, restore, options.maintenanceReminders)
 
 	return &AllServices{
 		User:       &UserService{repos: repos, mailer: options.mailer, hostedSessions: hostedSessions},
-		Group:      groupService,
+		Group:      group,
 		Commercial: &CommercialService{repos: repos},
 		Entities: &EntityService{
 			repo:                 repos,
@@ -172,11 +175,13 @@ func New(repos *repo.AllRepos, opts ...OptionsFunc) *AllServices {
 			notifierConfig: options.notifierConfig,
 		},
 		HostedSessions:       hostedSessions,
+		AppKeys:              appKeys,
 		Restore:              restore,
 		MaintenanceReminders: maintenanceReminders,
 		PersonalDataConsent:  personalDataConsent,
 		Exports: &ExportService{
 			hostedSessions: hostedSessions,
+			appKeys:        appKeys,
 			restore:        restore,
 			db:             options.db,
 			repos:          repos,

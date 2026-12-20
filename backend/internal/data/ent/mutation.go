@@ -14,6 +14,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/accountdeletion"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/apikey"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/appkey"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/appkeycollection"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/attachment"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/authroles"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/authtokens"
@@ -32,6 +34,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/hostedmaintenancereminder"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/hostedsession"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/maintenanceentry"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/mcpbatchcommand"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/notifier"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/passwordresettokens"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/predicate"
@@ -53,6 +56,8 @@ const (
 	// Node types.
 	TypeAPIKey                       = "APIKey"
 	TypeAccountDeletion              = "AccountDeletion"
+	TypeAppKey                       = "AppKey"
+	TypeAppKeyCollection             = "AppKeyCollection"
 	TypeAttachment                   = "Attachment"
 	TypeAuthRoles                    = "AuthRoles"
 	TypeAuthTokens                   = "AuthTokens"
@@ -70,6 +75,7 @@ const (
 	TypeHostedLogoutReceipt          = "HostedLogoutReceipt"
 	TypeHostedMaintenanceReminder    = "HostedMaintenanceReminder"
 	TypeHostedSession                = "HostedSession"
+	TypeMCPBatchCommand              = "MCPBatchCommand"
 	TypeMaintenanceEntry             = "MaintenanceEntry"
 	TypeNotifier                     = "Notifier"
 	TypePasswordResetTokens          = "PasswordResetTokens"
@@ -1778,6 +1784,1827 @@ func (m *AccountDeletionMutation) ClearEdge(name string) error {
 // It returns an error if the edge is not defined in the schema.
 func (m *AccountDeletionMutation) ResetEdge(name string) error {
 	return fmt.Errorf("unknown AccountDeletion edge %s", name)
+}
+
+// AppKeyMutation represents an operation that mutates the AppKey nodes in the graph.
+type AppKeyMutation struct {
+	config
+	op                        Op
+	typ                       string
+	id                        *uuid.UUID
+	created_at                *time.Time
+	updated_at                *time.Time
+	issuer                    *string
+	subject                   *string
+	name                      *string
+	token                     *[]byte
+	expires_at                *time.Time
+	revoked_at                *time.Time
+	revoked_reason            *string
+	last_used_at              *time.Time
+	clearedFields             map[string]struct{}
+	user                      *uuid.UUID
+	cleareduser               bool
+	collections               map[uuid.UUID]struct{}
+	removedcollections        map[uuid.UUID]struct{}
+	clearedcollections        bool
+	mcp_batch_commands        map[uuid.UUID]struct{}
+	removedmcp_batch_commands map[uuid.UUID]struct{}
+	clearedmcp_batch_commands bool
+	done                      bool
+	oldValue                  func(context.Context) (*AppKey, error)
+	predicates                []predicate.AppKey
+}
+
+var _ ent.Mutation = (*AppKeyMutation)(nil)
+
+// appkeyOption allows management of the mutation configuration using functional options.
+type appkeyOption func(*AppKeyMutation)
+
+// newAppKeyMutation creates new mutation for the AppKey entity.
+func newAppKeyMutation(c config, op Op, opts ...appkeyOption) *AppKeyMutation {
+	m := &AppKeyMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeAppKey,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withAppKeyID sets the ID field of the mutation.
+func withAppKeyID(id uuid.UUID) appkeyOption {
+	return func(m *AppKeyMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *AppKey
+		)
+		m.oldValue = func(ctx context.Context) (*AppKey, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().AppKey.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withAppKey sets the old AppKey of the mutation.
+func withAppKey(node *AppKey) appkeyOption {
+	return func(m *AppKeyMutation) {
+		m.oldValue = func(context.Context) (*AppKey, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m AppKeyMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m AppKeyMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of AppKey entities.
+func (m *AppKeyMutation) SetID(id uuid.UUID) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *AppKeyMutation) ID() (id uuid.UUID, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *AppKeyMutation) IDs(ctx context.Context) ([]uuid.UUID, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []uuid.UUID{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().AppKey.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *AppKeyMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *AppKeyMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the AppKey entity.
+// If the AppKey object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AppKeyMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *AppKeyMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (m *AppKeyMutation) SetUpdatedAt(t time.Time) {
+	m.updated_at = &t
+}
+
+// UpdatedAt returns the value of the "updated_at" field in the mutation.
+func (m *AppKeyMutation) UpdatedAt() (r time.Time, exists bool) {
+	v := m.updated_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedAt returns the old "updated_at" field's value of the AppKey entity.
+// If the AppKey object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AppKeyMutation) OldUpdatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedAt: %w", err)
+	}
+	return oldValue.UpdatedAt, nil
+}
+
+// ResetUpdatedAt resets all changes to the "updated_at" field.
+func (m *AppKeyMutation) ResetUpdatedAt() {
+	m.updated_at = nil
+}
+
+// SetUserID sets the "user_id" field.
+func (m *AppKeyMutation) SetUserID(u uuid.UUID) {
+	m.user = &u
+}
+
+// UserID returns the value of the "user_id" field in the mutation.
+func (m *AppKeyMutation) UserID() (r uuid.UUID, exists bool) {
+	v := m.user
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUserID returns the old "user_id" field's value of the AppKey entity.
+// If the AppKey object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AppKeyMutation) OldUserID(ctx context.Context) (v uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUserID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUserID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUserID: %w", err)
+	}
+	return oldValue.UserID, nil
+}
+
+// ResetUserID resets all changes to the "user_id" field.
+func (m *AppKeyMutation) ResetUserID() {
+	m.user = nil
+}
+
+// SetIssuer sets the "issuer" field.
+func (m *AppKeyMutation) SetIssuer(s string) {
+	m.issuer = &s
+}
+
+// Issuer returns the value of the "issuer" field in the mutation.
+func (m *AppKeyMutation) Issuer() (r string, exists bool) {
+	v := m.issuer
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldIssuer returns the old "issuer" field's value of the AppKey entity.
+// If the AppKey object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AppKeyMutation) OldIssuer(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldIssuer is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldIssuer requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldIssuer: %w", err)
+	}
+	return oldValue.Issuer, nil
+}
+
+// ResetIssuer resets all changes to the "issuer" field.
+func (m *AppKeyMutation) ResetIssuer() {
+	m.issuer = nil
+}
+
+// SetSubject sets the "subject" field.
+func (m *AppKeyMutation) SetSubject(s string) {
+	m.subject = &s
+}
+
+// Subject returns the value of the "subject" field in the mutation.
+func (m *AppKeyMutation) Subject() (r string, exists bool) {
+	v := m.subject
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSubject returns the old "subject" field's value of the AppKey entity.
+// If the AppKey object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AppKeyMutation) OldSubject(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSubject is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSubject requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSubject: %w", err)
+	}
+	return oldValue.Subject, nil
+}
+
+// ResetSubject resets all changes to the "subject" field.
+func (m *AppKeyMutation) ResetSubject() {
+	m.subject = nil
+}
+
+// SetName sets the "name" field.
+func (m *AppKeyMutation) SetName(s string) {
+	m.name = &s
+}
+
+// Name returns the value of the "name" field in the mutation.
+func (m *AppKeyMutation) Name() (r string, exists bool) {
+	v := m.name
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldName returns the old "name" field's value of the AppKey entity.
+// If the AppKey object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AppKeyMutation) OldName(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldName is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldName requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldName: %w", err)
+	}
+	return oldValue.Name, nil
+}
+
+// ResetName resets all changes to the "name" field.
+func (m *AppKeyMutation) ResetName() {
+	m.name = nil
+}
+
+// SetToken sets the "token" field.
+func (m *AppKeyMutation) SetToken(b []byte) {
+	m.token = &b
+}
+
+// Token returns the value of the "token" field in the mutation.
+func (m *AppKeyMutation) Token() (r []byte, exists bool) {
+	v := m.token
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldToken returns the old "token" field's value of the AppKey entity.
+// If the AppKey object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AppKeyMutation) OldToken(ctx context.Context) (v []byte, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldToken is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldToken requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldToken: %w", err)
+	}
+	return oldValue.Token, nil
+}
+
+// ResetToken resets all changes to the "token" field.
+func (m *AppKeyMutation) ResetToken() {
+	m.token = nil
+}
+
+// SetExpiresAt sets the "expires_at" field.
+func (m *AppKeyMutation) SetExpiresAt(t time.Time) {
+	m.expires_at = &t
+}
+
+// ExpiresAt returns the value of the "expires_at" field in the mutation.
+func (m *AppKeyMutation) ExpiresAt() (r time.Time, exists bool) {
+	v := m.expires_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldExpiresAt returns the old "expires_at" field's value of the AppKey entity.
+// If the AppKey object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AppKeyMutation) OldExpiresAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldExpiresAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldExpiresAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldExpiresAt: %w", err)
+	}
+	return oldValue.ExpiresAt, nil
+}
+
+// ClearExpiresAt clears the value of the "expires_at" field.
+func (m *AppKeyMutation) ClearExpiresAt() {
+	m.expires_at = nil
+	m.clearedFields[appkey.FieldExpiresAt] = struct{}{}
+}
+
+// ExpiresAtCleared returns if the "expires_at" field was cleared in this mutation.
+func (m *AppKeyMutation) ExpiresAtCleared() bool {
+	_, ok := m.clearedFields[appkey.FieldExpiresAt]
+	return ok
+}
+
+// ResetExpiresAt resets all changes to the "expires_at" field.
+func (m *AppKeyMutation) ResetExpiresAt() {
+	m.expires_at = nil
+	delete(m.clearedFields, appkey.FieldExpiresAt)
+}
+
+// SetRevokedAt sets the "revoked_at" field.
+func (m *AppKeyMutation) SetRevokedAt(t time.Time) {
+	m.revoked_at = &t
+}
+
+// RevokedAt returns the value of the "revoked_at" field in the mutation.
+func (m *AppKeyMutation) RevokedAt() (r time.Time, exists bool) {
+	v := m.revoked_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRevokedAt returns the old "revoked_at" field's value of the AppKey entity.
+// If the AppKey object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AppKeyMutation) OldRevokedAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRevokedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRevokedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRevokedAt: %w", err)
+	}
+	return oldValue.RevokedAt, nil
+}
+
+// ClearRevokedAt clears the value of the "revoked_at" field.
+func (m *AppKeyMutation) ClearRevokedAt() {
+	m.revoked_at = nil
+	m.clearedFields[appkey.FieldRevokedAt] = struct{}{}
+}
+
+// RevokedAtCleared returns if the "revoked_at" field was cleared in this mutation.
+func (m *AppKeyMutation) RevokedAtCleared() bool {
+	_, ok := m.clearedFields[appkey.FieldRevokedAt]
+	return ok
+}
+
+// ResetRevokedAt resets all changes to the "revoked_at" field.
+func (m *AppKeyMutation) ResetRevokedAt() {
+	m.revoked_at = nil
+	delete(m.clearedFields, appkey.FieldRevokedAt)
+}
+
+// SetRevokedReason sets the "revoked_reason" field.
+func (m *AppKeyMutation) SetRevokedReason(s string) {
+	m.revoked_reason = &s
+}
+
+// RevokedReason returns the value of the "revoked_reason" field in the mutation.
+func (m *AppKeyMutation) RevokedReason() (r string, exists bool) {
+	v := m.revoked_reason
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRevokedReason returns the old "revoked_reason" field's value of the AppKey entity.
+// If the AppKey object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AppKeyMutation) OldRevokedReason(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRevokedReason is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRevokedReason requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRevokedReason: %w", err)
+	}
+	return oldValue.RevokedReason, nil
+}
+
+// ClearRevokedReason clears the value of the "revoked_reason" field.
+func (m *AppKeyMutation) ClearRevokedReason() {
+	m.revoked_reason = nil
+	m.clearedFields[appkey.FieldRevokedReason] = struct{}{}
+}
+
+// RevokedReasonCleared returns if the "revoked_reason" field was cleared in this mutation.
+func (m *AppKeyMutation) RevokedReasonCleared() bool {
+	_, ok := m.clearedFields[appkey.FieldRevokedReason]
+	return ok
+}
+
+// ResetRevokedReason resets all changes to the "revoked_reason" field.
+func (m *AppKeyMutation) ResetRevokedReason() {
+	m.revoked_reason = nil
+	delete(m.clearedFields, appkey.FieldRevokedReason)
+}
+
+// SetLastUsedAt sets the "last_used_at" field.
+func (m *AppKeyMutation) SetLastUsedAt(t time.Time) {
+	m.last_used_at = &t
+}
+
+// LastUsedAt returns the value of the "last_used_at" field in the mutation.
+func (m *AppKeyMutation) LastUsedAt() (r time.Time, exists bool) {
+	v := m.last_used_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldLastUsedAt returns the old "last_used_at" field's value of the AppKey entity.
+// If the AppKey object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AppKeyMutation) OldLastUsedAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldLastUsedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldLastUsedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldLastUsedAt: %w", err)
+	}
+	return oldValue.LastUsedAt, nil
+}
+
+// ClearLastUsedAt clears the value of the "last_used_at" field.
+func (m *AppKeyMutation) ClearLastUsedAt() {
+	m.last_used_at = nil
+	m.clearedFields[appkey.FieldLastUsedAt] = struct{}{}
+}
+
+// LastUsedAtCleared returns if the "last_used_at" field was cleared in this mutation.
+func (m *AppKeyMutation) LastUsedAtCleared() bool {
+	_, ok := m.clearedFields[appkey.FieldLastUsedAt]
+	return ok
+}
+
+// ResetLastUsedAt resets all changes to the "last_used_at" field.
+func (m *AppKeyMutation) ResetLastUsedAt() {
+	m.last_used_at = nil
+	delete(m.clearedFields, appkey.FieldLastUsedAt)
+}
+
+// ClearUser clears the "user" edge to the User entity.
+func (m *AppKeyMutation) ClearUser() {
+	m.cleareduser = true
+	m.clearedFields[appkey.FieldUserID] = struct{}{}
+}
+
+// UserCleared reports if the "user" edge to the User entity was cleared.
+func (m *AppKeyMutation) UserCleared() bool {
+	return m.cleareduser
+}
+
+// UserIDs returns the "user" edge IDs in the mutation.
+// Note that IDs always returns len(IDs) <= 1 for unique edges, and you should use
+// UserID instead. It exists only for internal usage by the builders.
+func (m *AppKeyMutation) UserIDs() (ids []uuid.UUID) {
+	if id := m.user; id != nil {
+		ids = append(ids, *id)
+	}
+	return
+}
+
+// ResetUser resets all changes to the "user" edge.
+func (m *AppKeyMutation) ResetUser() {
+	m.user = nil
+	m.cleareduser = false
+}
+
+// AddCollectionIDs adds the "collections" edge to the AppKeyCollection entity by ids.
+func (m *AppKeyMutation) AddCollectionIDs(ids ...uuid.UUID) {
+	if m.collections == nil {
+		m.collections = make(map[uuid.UUID]struct{})
+	}
+	for i := range ids {
+		m.collections[ids[i]] = struct{}{}
+	}
+}
+
+// ClearCollections clears the "collections" edge to the AppKeyCollection entity.
+func (m *AppKeyMutation) ClearCollections() {
+	m.clearedcollections = true
+}
+
+// CollectionsCleared reports if the "collections" edge to the AppKeyCollection entity was cleared.
+func (m *AppKeyMutation) CollectionsCleared() bool {
+	return m.clearedcollections
+}
+
+// RemoveCollectionIDs removes the "collections" edge to the AppKeyCollection entity by IDs.
+func (m *AppKeyMutation) RemoveCollectionIDs(ids ...uuid.UUID) {
+	if m.removedcollections == nil {
+		m.removedcollections = make(map[uuid.UUID]struct{})
+	}
+	for i := range ids {
+		delete(m.collections, ids[i])
+		m.removedcollections[ids[i]] = struct{}{}
+	}
+}
+
+// RemovedCollections returns the removed IDs of the "collections" edge to the AppKeyCollection entity.
+func (m *AppKeyMutation) RemovedCollectionsIDs() (ids []uuid.UUID) {
+	for id := range m.removedcollections {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// CollectionsIDs returns the "collections" edge IDs in the mutation.
+func (m *AppKeyMutation) CollectionsIDs() (ids []uuid.UUID) {
+	for id := range m.collections {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// ResetCollections resets all changes to the "collections" edge.
+func (m *AppKeyMutation) ResetCollections() {
+	m.collections = nil
+	m.clearedcollections = false
+	m.removedcollections = nil
+}
+
+// AddMcpBatchCommandIDs adds the "mcp_batch_commands" edge to the MCPBatchCommand entity by ids.
+func (m *AppKeyMutation) AddMcpBatchCommandIDs(ids ...uuid.UUID) {
+	if m.mcp_batch_commands == nil {
+		m.mcp_batch_commands = make(map[uuid.UUID]struct{})
+	}
+	for i := range ids {
+		m.mcp_batch_commands[ids[i]] = struct{}{}
+	}
+}
+
+// ClearMcpBatchCommands clears the "mcp_batch_commands" edge to the MCPBatchCommand entity.
+func (m *AppKeyMutation) ClearMcpBatchCommands() {
+	m.clearedmcp_batch_commands = true
+}
+
+// McpBatchCommandsCleared reports if the "mcp_batch_commands" edge to the MCPBatchCommand entity was cleared.
+func (m *AppKeyMutation) McpBatchCommandsCleared() bool {
+	return m.clearedmcp_batch_commands
+}
+
+// RemoveMcpBatchCommandIDs removes the "mcp_batch_commands" edge to the MCPBatchCommand entity by IDs.
+func (m *AppKeyMutation) RemoveMcpBatchCommandIDs(ids ...uuid.UUID) {
+	if m.removedmcp_batch_commands == nil {
+		m.removedmcp_batch_commands = make(map[uuid.UUID]struct{})
+	}
+	for i := range ids {
+		delete(m.mcp_batch_commands, ids[i])
+		m.removedmcp_batch_commands[ids[i]] = struct{}{}
+	}
+}
+
+// RemovedMcpBatchCommands returns the removed IDs of the "mcp_batch_commands" edge to the MCPBatchCommand entity.
+func (m *AppKeyMutation) RemovedMcpBatchCommandsIDs() (ids []uuid.UUID) {
+	for id := range m.removedmcp_batch_commands {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// McpBatchCommandsIDs returns the "mcp_batch_commands" edge IDs in the mutation.
+func (m *AppKeyMutation) McpBatchCommandsIDs() (ids []uuid.UUID) {
+	for id := range m.mcp_batch_commands {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// ResetMcpBatchCommands resets all changes to the "mcp_batch_commands" edge.
+func (m *AppKeyMutation) ResetMcpBatchCommands() {
+	m.mcp_batch_commands = nil
+	m.clearedmcp_batch_commands = false
+	m.removedmcp_batch_commands = nil
+}
+
+// Where appends a list predicates to the AppKeyMutation builder.
+func (m *AppKeyMutation) Where(ps ...predicate.AppKey) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the AppKeyMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *AppKeyMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.AppKey, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *AppKeyMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *AppKeyMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (AppKey).
+func (m *AppKeyMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *AppKeyMutation) Fields() []string {
+	fields := make([]string, 0, 11)
+	if m.created_at != nil {
+		fields = append(fields, appkey.FieldCreatedAt)
+	}
+	if m.updated_at != nil {
+		fields = append(fields, appkey.FieldUpdatedAt)
+	}
+	if m.user != nil {
+		fields = append(fields, appkey.FieldUserID)
+	}
+	if m.issuer != nil {
+		fields = append(fields, appkey.FieldIssuer)
+	}
+	if m.subject != nil {
+		fields = append(fields, appkey.FieldSubject)
+	}
+	if m.name != nil {
+		fields = append(fields, appkey.FieldName)
+	}
+	if m.token != nil {
+		fields = append(fields, appkey.FieldToken)
+	}
+	if m.expires_at != nil {
+		fields = append(fields, appkey.FieldExpiresAt)
+	}
+	if m.revoked_at != nil {
+		fields = append(fields, appkey.FieldRevokedAt)
+	}
+	if m.revoked_reason != nil {
+		fields = append(fields, appkey.FieldRevokedReason)
+	}
+	if m.last_used_at != nil {
+		fields = append(fields, appkey.FieldLastUsedAt)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *AppKeyMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case appkey.FieldCreatedAt:
+		return m.CreatedAt()
+	case appkey.FieldUpdatedAt:
+		return m.UpdatedAt()
+	case appkey.FieldUserID:
+		return m.UserID()
+	case appkey.FieldIssuer:
+		return m.Issuer()
+	case appkey.FieldSubject:
+		return m.Subject()
+	case appkey.FieldName:
+		return m.Name()
+	case appkey.FieldToken:
+		return m.Token()
+	case appkey.FieldExpiresAt:
+		return m.ExpiresAt()
+	case appkey.FieldRevokedAt:
+		return m.RevokedAt()
+	case appkey.FieldRevokedReason:
+		return m.RevokedReason()
+	case appkey.FieldLastUsedAt:
+		return m.LastUsedAt()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *AppKeyMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case appkey.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	case appkey.FieldUpdatedAt:
+		return m.OldUpdatedAt(ctx)
+	case appkey.FieldUserID:
+		return m.OldUserID(ctx)
+	case appkey.FieldIssuer:
+		return m.OldIssuer(ctx)
+	case appkey.FieldSubject:
+		return m.OldSubject(ctx)
+	case appkey.FieldName:
+		return m.OldName(ctx)
+	case appkey.FieldToken:
+		return m.OldToken(ctx)
+	case appkey.FieldExpiresAt:
+		return m.OldExpiresAt(ctx)
+	case appkey.FieldRevokedAt:
+		return m.OldRevokedAt(ctx)
+	case appkey.FieldRevokedReason:
+		return m.OldRevokedReason(ctx)
+	case appkey.FieldLastUsedAt:
+		return m.OldLastUsedAt(ctx)
+	}
+	return nil, fmt.Errorf("unknown AppKey field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *AppKeyMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case appkey.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	case appkey.FieldUpdatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedAt(v)
+		return nil
+	case appkey.FieldUserID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUserID(v)
+		return nil
+	case appkey.FieldIssuer:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetIssuer(v)
+		return nil
+	case appkey.FieldSubject:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSubject(v)
+		return nil
+	case appkey.FieldName:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetName(v)
+		return nil
+	case appkey.FieldToken:
+		v, ok := value.([]byte)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetToken(v)
+		return nil
+	case appkey.FieldExpiresAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetExpiresAt(v)
+		return nil
+	case appkey.FieldRevokedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRevokedAt(v)
+		return nil
+	case appkey.FieldRevokedReason:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRevokedReason(v)
+		return nil
+	case appkey.FieldLastUsedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetLastUsedAt(v)
+		return nil
+	}
+	return fmt.Errorf("unknown AppKey field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *AppKeyMutation) AddedFields() []string {
+	return nil
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *AppKeyMutation) AddedField(name string) (ent.Value, bool) {
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *AppKeyMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	}
+	return fmt.Errorf("unknown AppKey numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *AppKeyMutation) ClearedFields() []string {
+	var fields []string
+	if m.FieldCleared(appkey.FieldExpiresAt) {
+		fields = append(fields, appkey.FieldExpiresAt)
+	}
+	if m.FieldCleared(appkey.FieldRevokedAt) {
+		fields = append(fields, appkey.FieldRevokedAt)
+	}
+	if m.FieldCleared(appkey.FieldRevokedReason) {
+		fields = append(fields, appkey.FieldRevokedReason)
+	}
+	if m.FieldCleared(appkey.FieldLastUsedAt) {
+		fields = append(fields, appkey.FieldLastUsedAt)
+	}
+	return fields
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *AppKeyMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *AppKeyMutation) ClearField(name string) error {
+	switch name {
+	case appkey.FieldExpiresAt:
+		m.ClearExpiresAt()
+		return nil
+	case appkey.FieldRevokedAt:
+		m.ClearRevokedAt()
+		return nil
+	case appkey.FieldRevokedReason:
+		m.ClearRevokedReason()
+		return nil
+	case appkey.FieldLastUsedAt:
+		m.ClearLastUsedAt()
+		return nil
+	}
+	return fmt.Errorf("unknown AppKey nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *AppKeyMutation) ResetField(name string) error {
+	switch name {
+	case appkey.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	case appkey.FieldUpdatedAt:
+		m.ResetUpdatedAt()
+		return nil
+	case appkey.FieldUserID:
+		m.ResetUserID()
+		return nil
+	case appkey.FieldIssuer:
+		m.ResetIssuer()
+		return nil
+	case appkey.FieldSubject:
+		m.ResetSubject()
+		return nil
+	case appkey.FieldName:
+		m.ResetName()
+		return nil
+	case appkey.FieldToken:
+		m.ResetToken()
+		return nil
+	case appkey.FieldExpiresAt:
+		m.ResetExpiresAt()
+		return nil
+	case appkey.FieldRevokedAt:
+		m.ResetRevokedAt()
+		return nil
+	case appkey.FieldRevokedReason:
+		m.ResetRevokedReason()
+		return nil
+	case appkey.FieldLastUsedAt:
+		m.ResetLastUsedAt()
+		return nil
+	}
+	return fmt.Errorf("unknown AppKey field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *AppKeyMutation) AddedEdges() []string {
+	edges := make([]string, 0, 3)
+	if m.user != nil {
+		edges = append(edges, appkey.EdgeUser)
+	}
+	if m.collections != nil {
+		edges = append(edges, appkey.EdgeCollections)
+	}
+	if m.mcp_batch_commands != nil {
+		edges = append(edges, appkey.EdgeMcpBatchCommands)
+	}
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *AppKeyMutation) AddedIDs(name string) []ent.Value {
+	switch name {
+	case appkey.EdgeUser:
+		if id := m.user; id != nil {
+			return []ent.Value{*id}
+		}
+	case appkey.EdgeCollections:
+		ids := make([]ent.Value, 0, len(m.collections))
+		for id := range m.collections {
+			ids = append(ids, id)
+		}
+		return ids
+	case appkey.EdgeMcpBatchCommands:
+		ids := make([]ent.Value, 0, len(m.mcp_batch_commands))
+		for id := range m.mcp_batch_commands {
+			ids = append(ids, id)
+		}
+		return ids
+	}
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *AppKeyMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 3)
+	if m.removedcollections != nil {
+		edges = append(edges, appkey.EdgeCollections)
+	}
+	if m.removedmcp_batch_commands != nil {
+		edges = append(edges, appkey.EdgeMcpBatchCommands)
+	}
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *AppKeyMutation) RemovedIDs(name string) []ent.Value {
+	switch name {
+	case appkey.EdgeCollections:
+		ids := make([]ent.Value, 0, len(m.removedcollections))
+		for id := range m.removedcollections {
+			ids = append(ids, id)
+		}
+		return ids
+	case appkey.EdgeMcpBatchCommands:
+		ids := make([]ent.Value, 0, len(m.removedmcp_batch_commands))
+		for id := range m.removedmcp_batch_commands {
+			ids = append(ids, id)
+		}
+		return ids
+	}
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *AppKeyMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 3)
+	if m.cleareduser {
+		edges = append(edges, appkey.EdgeUser)
+	}
+	if m.clearedcollections {
+		edges = append(edges, appkey.EdgeCollections)
+	}
+	if m.clearedmcp_batch_commands {
+		edges = append(edges, appkey.EdgeMcpBatchCommands)
+	}
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *AppKeyMutation) EdgeCleared(name string) bool {
+	switch name {
+	case appkey.EdgeUser:
+		return m.cleareduser
+	case appkey.EdgeCollections:
+		return m.clearedcollections
+	case appkey.EdgeMcpBatchCommands:
+		return m.clearedmcp_batch_commands
+	}
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *AppKeyMutation) ClearEdge(name string) error {
+	switch name {
+	case appkey.EdgeUser:
+		m.ClearUser()
+		return nil
+	}
+	return fmt.Errorf("unknown AppKey unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *AppKeyMutation) ResetEdge(name string) error {
+	switch name {
+	case appkey.EdgeUser:
+		m.ResetUser()
+		return nil
+	case appkey.EdgeCollections:
+		m.ResetCollections()
+		return nil
+	case appkey.EdgeMcpBatchCommands:
+		m.ResetMcpBatchCommands()
+		return nil
+	}
+	return fmt.Errorf("unknown AppKey edge %s", name)
+}
+
+// AppKeyCollectionMutation represents an operation that mutates the AppKeyCollection nodes in the graph.
+type AppKeyCollectionMutation struct {
+	config
+	op             Op
+	typ            string
+	id             *uuid.UUID
+	created_at     *time.Time
+	updated_at     *time.Time
+	access         *appkeycollection.Access
+	clearedFields  map[string]struct{}
+	app_key        *uuid.UUID
+	clearedapp_key bool
+	group          *uuid.UUID
+	clearedgroup   bool
+	done           bool
+	oldValue       func(context.Context) (*AppKeyCollection, error)
+	predicates     []predicate.AppKeyCollection
+}
+
+var _ ent.Mutation = (*AppKeyCollectionMutation)(nil)
+
+// appkeycollectionOption allows management of the mutation configuration using functional options.
+type appkeycollectionOption func(*AppKeyCollectionMutation)
+
+// newAppKeyCollectionMutation creates new mutation for the AppKeyCollection entity.
+func newAppKeyCollectionMutation(c config, op Op, opts ...appkeycollectionOption) *AppKeyCollectionMutation {
+	m := &AppKeyCollectionMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeAppKeyCollection,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withAppKeyCollectionID sets the ID field of the mutation.
+func withAppKeyCollectionID(id uuid.UUID) appkeycollectionOption {
+	return func(m *AppKeyCollectionMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *AppKeyCollection
+		)
+		m.oldValue = func(ctx context.Context) (*AppKeyCollection, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().AppKeyCollection.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withAppKeyCollection sets the old AppKeyCollection of the mutation.
+func withAppKeyCollection(node *AppKeyCollection) appkeycollectionOption {
+	return func(m *AppKeyCollectionMutation) {
+		m.oldValue = func(context.Context) (*AppKeyCollection, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m AppKeyCollectionMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m AppKeyCollectionMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of AppKeyCollection entities.
+func (m *AppKeyCollectionMutation) SetID(id uuid.UUID) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *AppKeyCollectionMutation) ID() (id uuid.UUID, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *AppKeyCollectionMutation) IDs(ctx context.Context) ([]uuid.UUID, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []uuid.UUID{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().AppKeyCollection.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *AppKeyCollectionMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *AppKeyCollectionMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the AppKeyCollection entity.
+// If the AppKeyCollection object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AppKeyCollectionMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *AppKeyCollectionMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (m *AppKeyCollectionMutation) SetUpdatedAt(t time.Time) {
+	m.updated_at = &t
+}
+
+// UpdatedAt returns the value of the "updated_at" field in the mutation.
+func (m *AppKeyCollectionMutation) UpdatedAt() (r time.Time, exists bool) {
+	v := m.updated_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedAt returns the old "updated_at" field's value of the AppKeyCollection entity.
+// If the AppKeyCollection object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AppKeyCollectionMutation) OldUpdatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedAt: %w", err)
+	}
+	return oldValue.UpdatedAt, nil
+}
+
+// ResetUpdatedAt resets all changes to the "updated_at" field.
+func (m *AppKeyCollectionMutation) ResetUpdatedAt() {
+	m.updated_at = nil
+}
+
+// SetAppKeyID sets the "app_key_id" field.
+func (m *AppKeyCollectionMutation) SetAppKeyID(u uuid.UUID) {
+	m.app_key = &u
+}
+
+// AppKeyID returns the value of the "app_key_id" field in the mutation.
+func (m *AppKeyCollectionMutation) AppKeyID() (r uuid.UUID, exists bool) {
+	v := m.app_key
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAppKeyID returns the old "app_key_id" field's value of the AppKeyCollection entity.
+// If the AppKeyCollection object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AppKeyCollectionMutation) OldAppKeyID(ctx context.Context) (v uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAppKeyID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAppKeyID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAppKeyID: %w", err)
+	}
+	return oldValue.AppKeyID, nil
+}
+
+// ResetAppKeyID resets all changes to the "app_key_id" field.
+func (m *AppKeyCollectionMutation) ResetAppKeyID() {
+	m.app_key = nil
+}
+
+// SetGroupID sets the "group_id" field.
+func (m *AppKeyCollectionMutation) SetGroupID(u uuid.UUID) {
+	m.group = &u
+}
+
+// GroupID returns the value of the "group_id" field in the mutation.
+func (m *AppKeyCollectionMutation) GroupID() (r uuid.UUID, exists bool) {
+	v := m.group
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldGroupID returns the old "group_id" field's value of the AppKeyCollection entity.
+// If the AppKeyCollection object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AppKeyCollectionMutation) OldGroupID(ctx context.Context) (v uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldGroupID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldGroupID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldGroupID: %w", err)
+	}
+	return oldValue.GroupID, nil
+}
+
+// ResetGroupID resets all changes to the "group_id" field.
+func (m *AppKeyCollectionMutation) ResetGroupID() {
+	m.group = nil
+}
+
+// SetAccess sets the "access" field.
+func (m *AppKeyCollectionMutation) SetAccess(a appkeycollection.Access) {
+	m.access = &a
+}
+
+// Access returns the value of the "access" field in the mutation.
+func (m *AppKeyCollectionMutation) Access() (r appkeycollection.Access, exists bool) {
+	v := m.access
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAccess returns the old "access" field's value of the AppKeyCollection entity.
+// If the AppKeyCollection object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AppKeyCollectionMutation) OldAccess(ctx context.Context) (v appkeycollection.Access, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAccess is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAccess requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAccess: %w", err)
+	}
+	return oldValue.Access, nil
+}
+
+// ResetAccess resets all changes to the "access" field.
+func (m *AppKeyCollectionMutation) ResetAccess() {
+	m.access = nil
+}
+
+// ClearAppKey clears the "app_key" edge to the AppKey entity.
+func (m *AppKeyCollectionMutation) ClearAppKey() {
+	m.clearedapp_key = true
+	m.clearedFields[appkeycollection.FieldAppKeyID] = struct{}{}
+}
+
+// AppKeyCleared reports if the "app_key" edge to the AppKey entity was cleared.
+func (m *AppKeyCollectionMutation) AppKeyCleared() bool {
+	return m.clearedapp_key
+}
+
+// AppKeyIDs returns the "app_key" edge IDs in the mutation.
+// Note that IDs always returns len(IDs) <= 1 for unique edges, and you should use
+// AppKeyID instead. It exists only for internal usage by the builders.
+func (m *AppKeyCollectionMutation) AppKeyIDs() (ids []uuid.UUID) {
+	if id := m.app_key; id != nil {
+		ids = append(ids, *id)
+	}
+	return
+}
+
+// ResetAppKey resets all changes to the "app_key" edge.
+func (m *AppKeyCollectionMutation) ResetAppKey() {
+	m.app_key = nil
+	m.clearedapp_key = false
+}
+
+// ClearGroup clears the "group" edge to the Group entity.
+func (m *AppKeyCollectionMutation) ClearGroup() {
+	m.clearedgroup = true
+	m.clearedFields[appkeycollection.FieldGroupID] = struct{}{}
+}
+
+// GroupCleared reports if the "group" edge to the Group entity was cleared.
+func (m *AppKeyCollectionMutation) GroupCleared() bool {
+	return m.clearedgroup
+}
+
+// GroupIDs returns the "group" edge IDs in the mutation.
+// Note that IDs always returns len(IDs) <= 1 for unique edges, and you should use
+// GroupID instead. It exists only for internal usage by the builders.
+func (m *AppKeyCollectionMutation) GroupIDs() (ids []uuid.UUID) {
+	if id := m.group; id != nil {
+		ids = append(ids, *id)
+	}
+	return
+}
+
+// ResetGroup resets all changes to the "group" edge.
+func (m *AppKeyCollectionMutation) ResetGroup() {
+	m.group = nil
+	m.clearedgroup = false
+}
+
+// Where appends a list predicates to the AppKeyCollectionMutation builder.
+func (m *AppKeyCollectionMutation) Where(ps ...predicate.AppKeyCollection) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the AppKeyCollectionMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *AppKeyCollectionMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.AppKeyCollection, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *AppKeyCollectionMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *AppKeyCollectionMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (AppKeyCollection).
+func (m *AppKeyCollectionMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *AppKeyCollectionMutation) Fields() []string {
+	fields := make([]string, 0, 5)
+	if m.created_at != nil {
+		fields = append(fields, appkeycollection.FieldCreatedAt)
+	}
+	if m.updated_at != nil {
+		fields = append(fields, appkeycollection.FieldUpdatedAt)
+	}
+	if m.app_key != nil {
+		fields = append(fields, appkeycollection.FieldAppKeyID)
+	}
+	if m.group != nil {
+		fields = append(fields, appkeycollection.FieldGroupID)
+	}
+	if m.access != nil {
+		fields = append(fields, appkeycollection.FieldAccess)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *AppKeyCollectionMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case appkeycollection.FieldCreatedAt:
+		return m.CreatedAt()
+	case appkeycollection.FieldUpdatedAt:
+		return m.UpdatedAt()
+	case appkeycollection.FieldAppKeyID:
+		return m.AppKeyID()
+	case appkeycollection.FieldGroupID:
+		return m.GroupID()
+	case appkeycollection.FieldAccess:
+		return m.Access()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *AppKeyCollectionMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case appkeycollection.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	case appkeycollection.FieldUpdatedAt:
+		return m.OldUpdatedAt(ctx)
+	case appkeycollection.FieldAppKeyID:
+		return m.OldAppKeyID(ctx)
+	case appkeycollection.FieldGroupID:
+		return m.OldGroupID(ctx)
+	case appkeycollection.FieldAccess:
+		return m.OldAccess(ctx)
+	}
+	return nil, fmt.Errorf("unknown AppKeyCollection field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *AppKeyCollectionMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case appkeycollection.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	case appkeycollection.FieldUpdatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedAt(v)
+		return nil
+	case appkeycollection.FieldAppKeyID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAppKeyID(v)
+		return nil
+	case appkeycollection.FieldGroupID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetGroupID(v)
+		return nil
+	case appkeycollection.FieldAccess:
+		v, ok := value.(appkeycollection.Access)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAccess(v)
+		return nil
+	}
+	return fmt.Errorf("unknown AppKeyCollection field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *AppKeyCollectionMutation) AddedFields() []string {
+	return nil
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *AppKeyCollectionMutation) AddedField(name string) (ent.Value, bool) {
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *AppKeyCollectionMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	}
+	return fmt.Errorf("unknown AppKeyCollection numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *AppKeyCollectionMutation) ClearedFields() []string {
+	return nil
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *AppKeyCollectionMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *AppKeyCollectionMutation) ClearField(name string) error {
+	return fmt.Errorf("unknown AppKeyCollection nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *AppKeyCollectionMutation) ResetField(name string) error {
+	switch name {
+	case appkeycollection.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	case appkeycollection.FieldUpdatedAt:
+		m.ResetUpdatedAt()
+		return nil
+	case appkeycollection.FieldAppKeyID:
+		m.ResetAppKeyID()
+		return nil
+	case appkeycollection.FieldGroupID:
+		m.ResetGroupID()
+		return nil
+	case appkeycollection.FieldAccess:
+		m.ResetAccess()
+		return nil
+	}
+	return fmt.Errorf("unknown AppKeyCollection field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *AppKeyCollectionMutation) AddedEdges() []string {
+	edges := make([]string, 0, 2)
+	if m.app_key != nil {
+		edges = append(edges, appkeycollection.EdgeAppKey)
+	}
+	if m.group != nil {
+		edges = append(edges, appkeycollection.EdgeGroup)
+	}
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *AppKeyCollectionMutation) AddedIDs(name string) []ent.Value {
+	switch name {
+	case appkeycollection.EdgeAppKey:
+		if id := m.app_key; id != nil {
+			return []ent.Value{*id}
+		}
+	case appkeycollection.EdgeGroup:
+		if id := m.group; id != nil {
+			return []ent.Value{*id}
+		}
+	}
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *AppKeyCollectionMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 2)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *AppKeyCollectionMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *AppKeyCollectionMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 2)
+	if m.clearedapp_key {
+		edges = append(edges, appkeycollection.EdgeAppKey)
+	}
+	if m.clearedgroup {
+		edges = append(edges, appkeycollection.EdgeGroup)
+	}
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *AppKeyCollectionMutation) EdgeCleared(name string) bool {
+	switch name {
+	case appkeycollection.EdgeAppKey:
+		return m.clearedapp_key
+	case appkeycollection.EdgeGroup:
+		return m.clearedgroup
+	}
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *AppKeyCollectionMutation) ClearEdge(name string) error {
+	switch name {
+	case appkeycollection.EdgeAppKey:
+		m.ClearAppKey()
+		return nil
+	case appkeycollection.EdgeGroup:
+		m.ClearGroup()
+		return nil
+	}
+	return fmt.Errorf("unknown AppKeyCollection unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *AppKeyCollectionMutation) ResetEdge(name string) error {
+	switch name {
+	case appkeycollection.EdgeAppKey:
+		m.ResetAppKey()
+		return nil
+	case appkeycollection.EdgeGroup:
+		m.ResetGroup()
+		return nil
+	}
+	return fmt.Errorf("unknown AppKeyCollection edge %s", name)
 }
 
 // AttachmentMutation represents an operation that mutates the Attachment nodes in the graph.
@@ -12298,6 +14125,8 @@ type ExportMutation struct {
 	addsize_bytes *int64
 	error         *string
 	session_id    *uuid.UUID
+	app_key_id    *uuid.UUID
+	origin        *export.Origin
 	clearedFields map[string]struct{}
 	group         *uuid.UUID
 	clearedgroup  bool
@@ -12849,6 +14678,104 @@ func (m *ExportMutation) ResetSessionID() {
 	delete(m.clearedFields, export.FieldSessionID)
 }
 
+// SetAppKeyID sets the "app_key_id" field.
+func (m *ExportMutation) SetAppKeyID(u uuid.UUID) {
+	m.app_key_id = &u
+}
+
+// AppKeyID returns the value of the "app_key_id" field in the mutation.
+func (m *ExportMutation) AppKeyID() (r uuid.UUID, exists bool) {
+	v := m.app_key_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAppKeyID returns the old "app_key_id" field's value of the Export entity.
+// If the Export object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ExportMutation) OldAppKeyID(ctx context.Context) (v *uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAppKeyID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAppKeyID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAppKeyID: %w", err)
+	}
+	return oldValue.AppKeyID, nil
+}
+
+// ClearAppKeyID clears the value of the "app_key_id" field.
+func (m *ExportMutation) ClearAppKeyID() {
+	m.app_key_id = nil
+	m.clearedFields[export.FieldAppKeyID] = struct{}{}
+}
+
+// AppKeyIDCleared returns if the "app_key_id" field was cleared in this mutation.
+func (m *ExportMutation) AppKeyIDCleared() bool {
+	_, ok := m.clearedFields[export.FieldAppKeyID]
+	return ok
+}
+
+// ResetAppKeyID resets all changes to the "app_key_id" field.
+func (m *ExportMutation) ResetAppKeyID() {
+	m.app_key_id = nil
+	delete(m.clearedFields, export.FieldAppKeyID)
+}
+
+// SetOrigin sets the "origin" field.
+func (m *ExportMutation) SetOrigin(e export.Origin) {
+	m.origin = &e
+}
+
+// Origin returns the value of the "origin" field in the mutation.
+func (m *ExportMutation) Origin() (r export.Origin, exists bool) {
+	v := m.origin
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldOrigin returns the old "origin" field's value of the Export entity.
+// If the Export object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ExportMutation) OldOrigin(ctx context.Context) (v *export.Origin, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldOrigin is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldOrigin requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldOrigin: %w", err)
+	}
+	return oldValue.Origin, nil
+}
+
+// ClearOrigin clears the value of the "origin" field.
+func (m *ExportMutation) ClearOrigin() {
+	m.origin = nil
+	m.clearedFields[export.FieldOrigin] = struct{}{}
+}
+
+// OriginCleared returns if the "origin" field was cleared in this mutation.
+func (m *ExportMutation) OriginCleared() bool {
+	_, ok := m.clearedFields[export.FieldOrigin]
+	return ok
+}
+
+// ResetOrigin resets all changes to the "origin" field.
+func (m *ExportMutation) ResetOrigin() {
+	m.origin = nil
+	delete(m.clearedFields, export.FieldOrigin)
+}
+
 // ClearGroup clears the "group" edge to the Group entity.
 func (m *ExportMutation) ClearGroup() {
 	m.clearedgroup = true
@@ -12910,7 +14837,7 @@ func (m *ExportMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *ExportMutation) Fields() []string {
-	fields := make([]string, 0, 10)
+	fields := make([]string, 0, 12)
 	if m.created_at != nil {
 		fields = append(fields, export.FieldCreatedAt)
 	}
@@ -12941,6 +14868,12 @@ func (m *ExportMutation) Fields() []string {
 	if m.session_id != nil {
 		fields = append(fields, export.FieldSessionID)
 	}
+	if m.app_key_id != nil {
+		fields = append(fields, export.FieldAppKeyID)
+	}
+	if m.origin != nil {
+		fields = append(fields, export.FieldOrigin)
+	}
 	return fields
 }
 
@@ -12969,6 +14902,10 @@ func (m *ExportMutation) Field(name string) (ent.Value, bool) {
 		return m.Error()
 	case export.FieldSessionID:
 		return m.SessionID()
+	case export.FieldAppKeyID:
+		return m.AppKeyID()
+	case export.FieldOrigin:
+		return m.Origin()
 	}
 	return nil, false
 }
@@ -12998,6 +14935,10 @@ func (m *ExportMutation) OldField(ctx context.Context, name string) (ent.Value, 
 		return m.OldError(ctx)
 	case export.FieldSessionID:
 		return m.OldSessionID(ctx)
+	case export.FieldAppKeyID:
+		return m.OldAppKeyID(ctx)
+	case export.FieldOrigin:
+		return m.OldOrigin(ctx)
 	}
 	return nil, fmt.Errorf("unknown Export field %s", name)
 }
@@ -13077,6 +15018,20 @@ func (m *ExportMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetSessionID(v)
 		return nil
+	case export.FieldAppKeyID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAppKeyID(v)
+		return nil
+	case export.FieldOrigin:
+		v, ok := value.(export.Origin)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetOrigin(v)
+		return nil
 	}
 	return fmt.Errorf("unknown Export field %s", name)
 }
@@ -13143,6 +15098,12 @@ func (m *ExportMutation) ClearedFields() []string {
 	if m.FieldCleared(export.FieldSessionID) {
 		fields = append(fields, export.FieldSessionID)
 	}
+	if m.FieldCleared(export.FieldAppKeyID) {
+		fields = append(fields, export.FieldAppKeyID)
+	}
+	if m.FieldCleared(export.FieldOrigin) {
+		fields = append(fields, export.FieldOrigin)
+	}
 	return fields
 }
 
@@ -13165,6 +15126,12 @@ func (m *ExportMutation) ClearField(name string) error {
 		return nil
 	case export.FieldSessionID:
 		m.ClearSessionID()
+		return nil
+	case export.FieldAppKeyID:
+		m.ClearAppKeyID()
+		return nil
+	case export.FieldOrigin:
+		m.ClearOrigin()
 		return nil
 	}
 	return fmt.Errorf("unknown Export nullable field %s", name)
@@ -13203,6 +15170,12 @@ func (m *ExportMutation) ResetField(name string) error {
 		return nil
 	case export.FieldSessionID:
 		m.ResetSessionID()
+		return nil
+	case export.FieldAppKeyID:
+		m.ResetAppKeyID()
+		return nil
+	case export.FieldOrigin:
+		m.ResetOrigin()
 		return nil
 	}
 	return fmt.Errorf("unknown Export field %s", name)
@@ -13333,6 +15306,12 @@ type GroupMutation struct {
 	exports                       map[uuid.UUID]struct{}
 	removedexports                map[uuid.UUID]struct{}
 	clearedexports                bool
+	app_key_collections           map[uuid.UUID]struct{}
+	removedapp_key_collections    map[uuid.UUID]struct{}
+	clearedapp_key_collections    bool
+	mcp_batch_commands            map[uuid.UUID]struct{}
+	removedmcp_batch_commands     map[uuid.UUID]struct{}
+	clearedmcp_batch_commands     bool
 	maintenance_reminders         map[uuid.UUID]struct{}
 	removedmaintenance_reminders  map[uuid.UUID]struct{}
 	clearedmaintenance_reminders  bool
@@ -14695,6 +16674,114 @@ func (m *GroupMutation) ResetExports() {
 	m.removedexports = nil
 }
 
+// AddAppKeyCollectionIDs adds the "app_key_collections" edge to the AppKeyCollection entity by ids.
+func (m *GroupMutation) AddAppKeyCollectionIDs(ids ...uuid.UUID) {
+	if m.app_key_collections == nil {
+		m.app_key_collections = make(map[uuid.UUID]struct{})
+	}
+	for i := range ids {
+		m.app_key_collections[ids[i]] = struct{}{}
+	}
+}
+
+// ClearAppKeyCollections clears the "app_key_collections" edge to the AppKeyCollection entity.
+func (m *GroupMutation) ClearAppKeyCollections() {
+	m.clearedapp_key_collections = true
+}
+
+// AppKeyCollectionsCleared reports if the "app_key_collections" edge to the AppKeyCollection entity was cleared.
+func (m *GroupMutation) AppKeyCollectionsCleared() bool {
+	return m.clearedapp_key_collections
+}
+
+// RemoveAppKeyCollectionIDs removes the "app_key_collections" edge to the AppKeyCollection entity by IDs.
+func (m *GroupMutation) RemoveAppKeyCollectionIDs(ids ...uuid.UUID) {
+	if m.removedapp_key_collections == nil {
+		m.removedapp_key_collections = make(map[uuid.UUID]struct{})
+	}
+	for i := range ids {
+		delete(m.app_key_collections, ids[i])
+		m.removedapp_key_collections[ids[i]] = struct{}{}
+	}
+}
+
+// RemovedAppKeyCollections returns the removed IDs of the "app_key_collections" edge to the AppKeyCollection entity.
+func (m *GroupMutation) RemovedAppKeyCollectionsIDs() (ids []uuid.UUID) {
+	for id := range m.removedapp_key_collections {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// AppKeyCollectionsIDs returns the "app_key_collections" edge IDs in the mutation.
+func (m *GroupMutation) AppKeyCollectionsIDs() (ids []uuid.UUID) {
+	for id := range m.app_key_collections {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// ResetAppKeyCollections resets all changes to the "app_key_collections" edge.
+func (m *GroupMutation) ResetAppKeyCollections() {
+	m.app_key_collections = nil
+	m.clearedapp_key_collections = false
+	m.removedapp_key_collections = nil
+}
+
+// AddMcpBatchCommandIDs adds the "mcp_batch_commands" edge to the MCPBatchCommand entity by ids.
+func (m *GroupMutation) AddMcpBatchCommandIDs(ids ...uuid.UUID) {
+	if m.mcp_batch_commands == nil {
+		m.mcp_batch_commands = make(map[uuid.UUID]struct{})
+	}
+	for i := range ids {
+		m.mcp_batch_commands[ids[i]] = struct{}{}
+	}
+}
+
+// ClearMcpBatchCommands clears the "mcp_batch_commands" edge to the MCPBatchCommand entity.
+func (m *GroupMutation) ClearMcpBatchCommands() {
+	m.clearedmcp_batch_commands = true
+}
+
+// McpBatchCommandsCleared reports if the "mcp_batch_commands" edge to the MCPBatchCommand entity was cleared.
+func (m *GroupMutation) McpBatchCommandsCleared() bool {
+	return m.clearedmcp_batch_commands
+}
+
+// RemoveMcpBatchCommandIDs removes the "mcp_batch_commands" edge to the MCPBatchCommand entity by IDs.
+func (m *GroupMutation) RemoveMcpBatchCommandIDs(ids ...uuid.UUID) {
+	if m.removedmcp_batch_commands == nil {
+		m.removedmcp_batch_commands = make(map[uuid.UUID]struct{})
+	}
+	for i := range ids {
+		delete(m.mcp_batch_commands, ids[i])
+		m.removedmcp_batch_commands[ids[i]] = struct{}{}
+	}
+}
+
+// RemovedMcpBatchCommands returns the removed IDs of the "mcp_batch_commands" edge to the MCPBatchCommand entity.
+func (m *GroupMutation) RemovedMcpBatchCommandsIDs() (ids []uuid.UUID) {
+	for id := range m.removedmcp_batch_commands {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// McpBatchCommandsIDs returns the "mcp_batch_commands" edge IDs in the mutation.
+func (m *GroupMutation) McpBatchCommandsIDs() (ids []uuid.UUID) {
+	for id := range m.mcp_batch_commands {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// ResetMcpBatchCommands resets all changes to the "mcp_batch_commands" edge.
+func (m *GroupMutation) ResetMcpBatchCommands() {
+	m.mcp_batch_commands = nil
+	m.clearedmcp_batch_commands = false
+	m.removedmcp_batch_commands = nil
+}
+
 // AddMaintenanceReminderIDs adds the "maintenance_reminders" edge to the HostedMaintenanceReminder entity by ids.
 func (m *GroupMutation) AddMaintenanceReminderIDs(ids ...uuid.UUID) {
 	if m.maintenance_reminders == nil {
@@ -15261,7 +17348,7 @@ func (m *GroupMutation) ResetField(name string) error {
 
 // AddedEdges returns all edge names that were set/added in this mutation.
 func (m *GroupMutation) AddedEdges() []string {
-	edges := make([]string, 0, 9)
+	edges := make([]string, 0, 11)
 	if m.users != nil {
 		edges = append(edges, group.EdgeUsers)
 	}
@@ -15285,6 +17372,12 @@ func (m *GroupMutation) AddedEdges() []string {
 	}
 	if m.exports != nil {
 		edges = append(edges, group.EdgeExports)
+	}
+	if m.app_key_collections != nil {
+		edges = append(edges, group.EdgeAppKeyCollections)
+	}
+	if m.mcp_batch_commands != nil {
+		edges = append(edges, group.EdgeMcpBatchCommands)
 	}
 	if m.maintenance_reminders != nil {
 		edges = append(edges, group.EdgeMaintenanceReminders)
@@ -15344,6 +17437,18 @@ func (m *GroupMutation) AddedIDs(name string) []ent.Value {
 			ids = append(ids, id)
 		}
 		return ids
+	case group.EdgeAppKeyCollections:
+		ids := make([]ent.Value, 0, len(m.app_key_collections))
+		for id := range m.app_key_collections {
+			ids = append(ids, id)
+		}
+		return ids
+	case group.EdgeMcpBatchCommands:
+		ids := make([]ent.Value, 0, len(m.mcp_batch_commands))
+		for id := range m.mcp_batch_commands {
+			ids = append(ids, id)
+		}
+		return ids
 	case group.EdgeMaintenanceReminders:
 		ids := make([]ent.Value, 0, len(m.maintenance_reminders))
 		for id := range m.maintenance_reminders {
@@ -15356,7 +17461,7 @@ func (m *GroupMutation) AddedIDs(name string) []ent.Value {
 
 // RemovedEdges returns all edge names that were removed in this mutation.
 func (m *GroupMutation) RemovedEdges() []string {
-	edges := make([]string, 0, 9)
+	edges := make([]string, 0, 11)
 	if m.removedusers != nil {
 		edges = append(edges, group.EdgeUsers)
 	}
@@ -15380,6 +17485,12 @@ func (m *GroupMutation) RemovedEdges() []string {
 	}
 	if m.removedexports != nil {
 		edges = append(edges, group.EdgeExports)
+	}
+	if m.removedapp_key_collections != nil {
+		edges = append(edges, group.EdgeAppKeyCollections)
+	}
+	if m.removedmcp_batch_commands != nil {
+		edges = append(edges, group.EdgeMcpBatchCommands)
 	}
 	if m.removedmaintenance_reminders != nil {
 		edges = append(edges, group.EdgeMaintenanceReminders)
@@ -15439,6 +17550,18 @@ func (m *GroupMutation) RemovedIDs(name string) []ent.Value {
 			ids = append(ids, id)
 		}
 		return ids
+	case group.EdgeAppKeyCollections:
+		ids := make([]ent.Value, 0, len(m.removedapp_key_collections))
+		for id := range m.removedapp_key_collections {
+			ids = append(ids, id)
+		}
+		return ids
+	case group.EdgeMcpBatchCommands:
+		ids := make([]ent.Value, 0, len(m.removedmcp_batch_commands))
+		for id := range m.removedmcp_batch_commands {
+			ids = append(ids, id)
+		}
+		return ids
 	case group.EdgeMaintenanceReminders:
 		ids := make([]ent.Value, 0, len(m.removedmaintenance_reminders))
 		for id := range m.removedmaintenance_reminders {
@@ -15451,7 +17574,7 @@ func (m *GroupMutation) RemovedIDs(name string) []ent.Value {
 
 // ClearedEdges returns all edge names that were cleared in this mutation.
 func (m *GroupMutation) ClearedEdges() []string {
-	edges := make([]string, 0, 9)
+	edges := make([]string, 0, 11)
 	if m.clearedusers {
 		edges = append(edges, group.EdgeUsers)
 	}
@@ -15475,6 +17598,12 @@ func (m *GroupMutation) ClearedEdges() []string {
 	}
 	if m.clearedexports {
 		edges = append(edges, group.EdgeExports)
+	}
+	if m.clearedapp_key_collections {
+		edges = append(edges, group.EdgeAppKeyCollections)
+	}
+	if m.clearedmcp_batch_commands {
+		edges = append(edges, group.EdgeMcpBatchCommands)
 	}
 	if m.clearedmaintenance_reminders {
 		edges = append(edges, group.EdgeMaintenanceReminders)
@@ -15502,6 +17631,10 @@ func (m *GroupMutation) EdgeCleared(name string) bool {
 		return m.clearedentity_templates
 	case group.EdgeExports:
 		return m.clearedexports
+	case group.EdgeAppKeyCollections:
+		return m.clearedapp_key_collections
+	case group.EdgeMcpBatchCommands:
+		return m.clearedmcp_batch_commands
 	case group.EdgeMaintenanceReminders:
 		return m.clearedmaintenance_reminders
 	}
@@ -15543,6 +17676,12 @@ func (m *GroupMutation) ResetEdge(name string) error {
 		return nil
 	case group.EdgeExports:
 		m.ResetExports()
+		return nil
+	case group.EdgeAppKeyCollections:
+		m.ResetAppKeyCollections()
+		return nil
+	case group.EdgeMcpBatchCommands:
+		m.ResetMcpBatchCommands()
 		return nil
 	case group.EdgeMaintenanceReminders:
 		m.ResetMaintenanceReminders()
@@ -20504,6 +22643,1173 @@ func (m *HostedSessionMutation) ResetEdge(name string) error {
 		return nil
 	}
 	return fmt.Errorf("unknown HostedSession edge %s", name)
+}
+
+// MCPBatchCommandMutation represents an operation that mutates the MCPBatchCommand nodes in the graph.
+type MCPBatchCommandMutation struct {
+	config
+	op                    Op
+	typ                   string
+	id                    *uuid.UUID
+	created_at            *time.Time
+	updated_at            *time.Time
+	command_id            *uuid.UUID
+	request_hash          *string
+	status                *mcpbatchcommand.Status
+	selection_ids         *[]uuid.UUID
+	appendselection_ids   []uuid.UUID
+	matched               *int
+	addmatched            *int
+	changed               *int
+	addchanged            *int
+	unchanged             *int
+	addunchanged          *int
+	confirmation_required *bool
+	clearedFields         map[string]struct{}
+	group                 *uuid.UUID
+	clearedgroup          bool
+	app_key               *uuid.UUID
+	clearedapp_key        bool
+	done                  bool
+	oldValue              func(context.Context) (*MCPBatchCommand, error)
+	predicates            []predicate.MCPBatchCommand
+}
+
+var _ ent.Mutation = (*MCPBatchCommandMutation)(nil)
+
+// mcpbatchcommandOption allows management of the mutation configuration using functional options.
+type mcpbatchcommandOption func(*MCPBatchCommandMutation)
+
+// newMCPBatchCommandMutation creates new mutation for the MCPBatchCommand entity.
+func newMCPBatchCommandMutation(c config, op Op, opts ...mcpbatchcommandOption) *MCPBatchCommandMutation {
+	m := &MCPBatchCommandMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeMCPBatchCommand,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withMCPBatchCommandID sets the ID field of the mutation.
+func withMCPBatchCommandID(id uuid.UUID) mcpbatchcommandOption {
+	return func(m *MCPBatchCommandMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *MCPBatchCommand
+		)
+		m.oldValue = func(ctx context.Context) (*MCPBatchCommand, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().MCPBatchCommand.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withMCPBatchCommand sets the old MCPBatchCommand of the mutation.
+func withMCPBatchCommand(node *MCPBatchCommand) mcpbatchcommandOption {
+	return func(m *MCPBatchCommandMutation) {
+		m.oldValue = func(context.Context) (*MCPBatchCommand, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m MCPBatchCommandMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m MCPBatchCommandMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of MCPBatchCommand entities.
+func (m *MCPBatchCommandMutation) SetID(id uuid.UUID) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *MCPBatchCommandMutation) ID() (id uuid.UUID, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *MCPBatchCommandMutation) IDs(ctx context.Context) ([]uuid.UUID, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []uuid.UUID{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().MCPBatchCommand.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *MCPBatchCommandMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *MCPBatchCommandMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the MCPBatchCommand entity.
+// If the MCPBatchCommand object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MCPBatchCommandMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *MCPBatchCommandMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (m *MCPBatchCommandMutation) SetUpdatedAt(t time.Time) {
+	m.updated_at = &t
+}
+
+// UpdatedAt returns the value of the "updated_at" field in the mutation.
+func (m *MCPBatchCommandMutation) UpdatedAt() (r time.Time, exists bool) {
+	v := m.updated_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedAt returns the old "updated_at" field's value of the MCPBatchCommand entity.
+// If the MCPBatchCommand object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MCPBatchCommandMutation) OldUpdatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedAt: %w", err)
+	}
+	return oldValue.UpdatedAt, nil
+}
+
+// ResetUpdatedAt resets all changes to the "updated_at" field.
+func (m *MCPBatchCommandMutation) ResetUpdatedAt() {
+	m.updated_at = nil
+}
+
+// SetGroupID sets the "group_id" field.
+func (m *MCPBatchCommandMutation) SetGroupID(u uuid.UUID) {
+	m.group = &u
+}
+
+// GroupID returns the value of the "group_id" field in the mutation.
+func (m *MCPBatchCommandMutation) GroupID() (r uuid.UUID, exists bool) {
+	v := m.group
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldGroupID returns the old "group_id" field's value of the MCPBatchCommand entity.
+// If the MCPBatchCommand object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MCPBatchCommandMutation) OldGroupID(ctx context.Context) (v uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldGroupID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldGroupID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldGroupID: %w", err)
+	}
+	return oldValue.GroupID, nil
+}
+
+// ResetGroupID resets all changes to the "group_id" field.
+func (m *MCPBatchCommandMutation) ResetGroupID() {
+	m.group = nil
+}
+
+// SetAppKeyID sets the "app_key_id" field.
+func (m *MCPBatchCommandMutation) SetAppKeyID(u uuid.UUID) {
+	m.app_key = &u
+}
+
+// AppKeyID returns the value of the "app_key_id" field in the mutation.
+func (m *MCPBatchCommandMutation) AppKeyID() (r uuid.UUID, exists bool) {
+	v := m.app_key
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAppKeyID returns the old "app_key_id" field's value of the MCPBatchCommand entity.
+// If the MCPBatchCommand object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MCPBatchCommandMutation) OldAppKeyID(ctx context.Context) (v uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAppKeyID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAppKeyID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAppKeyID: %w", err)
+	}
+	return oldValue.AppKeyID, nil
+}
+
+// ResetAppKeyID resets all changes to the "app_key_id" field.
+func (m *MCPBatchCommandMutation) ResetAppKeyID() {
+	m.app_key = nil
+}
+
+// SetCommandID sets the "command_id" field.
+func (m *MCPBatchCommandMutation) SetCommandID(u uuid.UUID) {
+	m.command_id = &u
+}
+
+// CommandID returns the value of the "command_id" field in the mutation.
+func (m *MCPBatchCommandMutation) CommandID() (r uuid.UUID, exists bool) {
+	v := m.command_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCommandID returns the old "command_id" field's value of the MCPBatchCommand entity.
+// If the MCPBatchCommand object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MCPBatchCommandMutation) OldCommandID(ctx context.Context) (v uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCommandID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCommandID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCommandID: %w", err)
+	}
+	return oldValue.CommandID, nil
+}
+
+// ResetCommandID resets all changes to the "command_id" field.
+func (m *MCPBatchCommandMutation) ResetCommandID() {
+	m.command_id = nil
+}
+
+// SetRequestHash sets the "request_hash" field.
+func (m *MCPBatchCommandMutation) SetRequestHash(s string) {
+	m.request_hash = &s
+}
+
+// RequestHash returns the value of the "request_hash" field in the mutation.
+func (m *MCPBatchCommandMutation) RequestHash() (r string, exists bool) {
+	v := m.request_hash
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRequestHash returns the old "request_hash" field's value of the MCPBatchCommand entity.
+// If the MCPBatchCommand object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MCPBatchCommandMutation) OldRequestHash(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRequestHash is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRequestHash requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRequestHash: %w", err)
+	}
+	return oldValue.RequestHash, nil
+}
+
+// ResetRequestHash resets all changes to the "request_hash" field.
+func (m *MCPBatchCommandMutation) ResetRequestHash() {
+	m.request_hash = nil
+}
+
+// SetStatus sets the "status" field.
+func (m *MCPBatchCommandMutation) SetStatus(value mcpbatchcommand.Status) {
+	m.status = &value
+}
+
+// Status returns the value of the "status" field in the mutation.
+func (m *MCPBatchCommandMutation) Status() (r mcpbatchcommand.Status, exists bool) {
+	v := m.status
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldStatus returns the old "status" field's value of the MCPBatchCommand entity.
+// If the MCPBatchCommand object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MCPBatchCommandMutation) OldStatus(ctx context.Context) (v mcpbatchcommand.Status, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldStatus is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldStatus requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldStatus: %w", err)
+	}
+	return oldValue.Status, nil
+}
+
+// ResetStatus resets all changes to the "status" field.
+func (m *MCPBatchCommandMutation) ResetStatus() {
+	m.status = nil
+}
+
+// SetSelectionIds sets the "selection_ids" field.
+func (m *MCPBatchCommandMutation) SetSelectionIds(u []uuid.UUID) {
+	m.selection_ids = &u
+	m.appendselection_ids = nil
+}
+
+// SelectionIds returns the value of the "selection_ids" field in the mutation.
+func (m *MCPBatchCommandMutation) SelectionIds() (r []uuid.UUID, exists bool) {
+	v := m.selection_ids
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSelectionIds returns the old "selection_ids" field's value of the MCPBatchCommand entity.
+// If the MCPBatchCommand object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MCPBatchCommandMutation) OldSelectionIds(ctx context.Context) (v []uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSelectionIds is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSelectionIds requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSelectionIds: %w", err)
+	}
+	return oldValue.SelectionIds, nil
+}
+
+// AppendSelectionIds adds u to the "selection_ids" field.
+func (m *MCPBatchCommandMutation) AppendSelectionIds(u []uuid.UUID) {
+	m.appendselection_ids = append(m.appendselection_ids, u...)
+}
+
+// AppendedSelectionIds returns the list of values that were appended to the "selection_ids" field in this mutation.
+func (m *MCPBatchCommandMutation) AppendedSelectionIds() ([]uuid.UUID, bool) {
+	if len(m.appendselection_ids) == 0 {
+		return nil, false
+	}
+	return m.appendselection_ids, true
+}
+
+// ClearSelectionIds clears the value of the "selection_ids" field.
+func (m *MCPBatchCommandMutation) ClearSelectionIds() {
+	m.selection_ids = nil
+	m.appendselection_ids = nil
+	m.clearedFields[mcpbatchcommand.FieldSelectionIds] = struct{}{}
+}
+
+// SelectionIdsCleared returns if the "selection_ids" field was cleared in this mutation.
+func (m *MCPBatchCommandMutation) SelectionIdsCleared() bool {
+	_, ok := m.clearedFields[mcpbatchcommand.FieldSelectionIds]
+	return ok
+}
+
+// ResetSelectionIds resets all changes to the "selection_ids" field.
+func (m *MCPBatchCommandMutation) ResetSelectionIds() {
+	m.selection_ids = nil
+	m.appendselection_ids = nil
+	delete(m.clearedFields, mcpbatchcommand.FieldSelectionIds)
+}
+
+// SetMatched sets the "matched" field.
+func (m *MCPBatchCommandMutation) SetMatched(i int) {
+	m.matched = &i
+	m.addmatched = nil
+}
+
+// Matched returns the value of the "matched" field in the mutation.
+func (m *MCPBatchCommandMutation) Matched() (r int, exists bool) {
+	v := m.matched
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldMatched returns the old "matched" field's value of the MCPBatchCommand entity.
+// If the MCPBatchCommand object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MCPBatchCommandMutation) OldMatched(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldMatched is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldMatched requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldMatched: %w", err)
+	}
+	return oldValue.Matched, nil
+}
+
+// AddMatched adds i to the "matched" field.
+func (m *MCPBatchCommandMutation) AddMatched(i int) {
+	if m.addmatched != nil {
+		*m.addmatched += i
+	} else {
+		m.addmatched = &i
+	}
+}
+
+// AddedMatched returns the value that was added to the "matched" field in this mutation.
+func (m *MCPBatchCommandMutation) AddedMatched() (r int, exists bool) {
+	v := m.addmatched
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetMatched resets all changes to the "matched" field.
+func (m *MCPBatchCommandMutation) ResetMatched() {
+	m.matched = nil
+	m.addmatched = nil
+}
+
+// SetChanged sets the "changed" field.
+func (m *MCPBatchCommandMutation) SetChanged(i int) {
+	m.changed = &i
+	m.addchanged = nil
+}
+
+// Changed returns the value of the "changed" field in the mutation.
+func (m *MCPBatchCommandMutation) Changed() (r int, exists bool) {
+	v := m.changed
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldChanged returns the old "changed" field's value of the MCPBatchCommand entity.
+// If the MCPBatchCommand object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MCPBatchCommandMutation) OldChanged(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldChanged is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldChanged requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldChanged: %w", err)
+	}
+	return oldValue.Changed, nil
+}
+
+// AddChanged adds i to the "changed" field.
+func (m *MCPBatchCommandMutation) AddChanged(i int) {
+	if m.addchanged != nil {
+		*m.addchanged += i
+	} else {
+		m.addchanged = &i
+	}
+}
+
+// AddedChanged returns the value that was added to the "changed" field in this mutation.
+func (m *MCPBatchCommandMutation) AddedChanged() (r int, exists bool) {
+	v := m.addchanged
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetChanged resets all changes to the "changed" field.
+func (m *MCPBatchCommandMutation) ResetChanged() {
+	m.changed = nil
+	m.addchanged = nil
+}
+
+// SetUnchanged sets the "unchanged" field.
+func (m *MCPBatchCommandMutation) SetUnchanged(i int) {
+	m.unchanged = &i
+	m.addunchanged = nil
+}
+
+// Unchanged returns the value of the "unchanged" field in the mutation.
+func (m *MCPBatchCommandMutation) Unchanged() (r int, exists bool) {
+	v := m.unchanged
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUnchanged returns the old "unchanged" field's value of the MCPBatchCommand entity.
+// If the MCPBatchCommand object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MCPBatchCommandMutation) OldUnchanged(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUnchanged is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUnchanged requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUnchanged: %w", err)
+	}
+	return oldValue.Unchanged, nil
+}
+
+// AddUnchanged adds i to the "unchanged" field.
+func (m *MCPBatchCommandMutation) AddUnchanged(i int) {
+	if m.addunchanged != nil {
+		*m.addunchanged += i
+	} else {
+		m.addunchanged = &i
+	}
+}
+
+// AddedUnchanged returns the value that was added to the "unchanged" field in this mutation.
+func (m *MCPBatchCommandMutation) AddedUnchanged() (r int, exists bool) {
+	v := m.addunchanged
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetUnchanged resets all changes to the "unchanged" field.
+func (m *MCPBatchCommandMutation) ResetUnchanged() {
+	m.unchanged = nil
+	m.addunchanged = nil
+}
+
+// SetConfirmationRequired sets the "confirmation_required" field.
+func (m *MCPBatchCommandMutation) SetConfirmationRequired(b bool) {
+	m.confirmation_required = &b
+}
+
+// ConfirmationRequired returns the value of the "confirmation_required" field in the mutation.
+func (m *MCPBatchCommandMutation) ConfirmationRequired() (r bool, exists bool) {
+	v := m.confirmation_required
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldConfirmationRequired returns the old "confirmation_required" field's value of the MCPBatchCommand entity.
+// If the MCPBatchCommand object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MCPBatchCommandMutation) OldConfirmationRequired(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldConfirmationRequired is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldConfirmationRequired requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldConfirmationRequired: %w", err)
+	}
+	return oldValue.ConfirmationRequired, nil
+}
+
+// ResetConfirmationRequired resets all changes to the "confirmation_required" field.
+func (m *MCPBatchCommandMutation) ResetConfirmationRequired() {
+	m.confirmation_required = nil
+}
+
+// ClearGroup clears the "group" edge to the Group entity.
+func (m *MCPBatchCommandMutation) ClearGroup() {
+	m.clearedgroup = true
+	m.clearedFields[mcpbatchcommand.FieldGroupID] = struct{}{}
+}
+
+// GroupCleared reports if the "group" edge to the Group entity was cleared.
+func (m *MCPBatchCommandMutation) GroupCleared() bool {
+	return m.clearedgroup
+}
+
+// GroupIDs returns the "group" edge IDs in the mutation.
+// Note that IDs always returns len(IDs) <= 1 for unique edges, and you should use
+// GroupID instead. It exists only for internal usage by the builders.
+func (m *MCPBatchCommandMutation) GroupIDs() (ids []uuid.UUID) {
+	if id := m.group; id != nil {
+		ids = append(ids, *id)
+	}
+	return
+}
+
+// ResetGroup resets all changes to the "group" edge.
+func (m *MCPBatchCommandMutation) ResetGroup() {
+	m.group = nil
+	m.clearedgroup = false
+}
+
+// ClearAppKey clears the "app_key" edge to the AppKey entity.
+func (m *MCPBatchCommandMutation) ClearAppKey() {
+	m.clearedapp_key = true
+	m.clearedFields[mcpbatchcommand.FieldAppKeyID] = struct{}{}
+}
+
+// AppKeyCleared reports if the "app_key" edge to the AppKey entity was cleared.
+func (m *MCPBatchCommandMutation) AppKeyCleared() bool {
+	return m.clearedapp_key
+}
+
+// AppKeyIDs returns the "app_key" edge IDs in the mutation.
+// Note that IDs always returns len(IDs) <= 1 for unique edges, and you should use
+// AppKeyID instead. It exists only for internal usage by the builders.
+func (m *MCPBatchCommandMutation) AppKeyIDs() (ids []uuid.UUID) {
+	if id := m.app_key; id != nil {
+		ids = append(ids, *id)
+	}
+	return
+}
+
+// ResetAppKey resets all changes to the "app_key" edge.
+func (m *MCPBatchCommandMutation) ResetAppKey() {
+	m.app_key = nil
+	m.clearedapp_key = false
+}
+
+// Where appends a list predicates to the MCPBatchCommandMutation builder.
+func (m *MCPBatchCommandMutation) Where(ps ...predicate.MCPBatchCommand) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the MCPBatchCommandMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *MCPBatchCommandMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.MCPBatchCommand, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *MCPBatchCommandMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *MCPBatchCommandMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (MCPBatchCommand).
+func (m *MCPBatchCommandMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *MCPBatchCommandMutation) Fields() []string {
+	fields := make([]string, 0, 12)
+	if m.created_at != nil {
+		fields = append(fields, mcpbatchcommand.FieldCreatedAt)
+	}
+	if m.updated_at != nil {
+		fields = append(fields, mcpbatchcommand.FieldUpdatedAt)
+	}
+	if m.group != nil {
+		fields = append(fields, mcpbatchcommand.FieldGroupID)
+	}
+	if m.app_key != nil {
+		fields = append(fields, mcpbatchcommand.FieldAppKeyID)
+	}
+	if m.command_id != nil {
+		fields = append(fields, mcpbatchcommand.FieldCommandID)
+	}
+	if m.request_hash != nil {
+		fields = append(fields, mcpbatchcommand.FieldRequestHash)
+	}
+	if m.status != nil {
+		fields = append(fields, mcpbatchcommand.FieldStatus)
+	}
+	if m.selection_ids != nil {
+		fields = append(fields, mcpbatchcommand.FieldSelectionIds)
+	}
+	if m.matched != nil {
+		fields = append(fields, mcpbatchcommand.FieldMatched)
+	}
+	if m.changed != nil {
+		fields = append(fields, mcpbatchcommand.FieldChanged)
+	}
+	if m.unchanged != nil {
+		fields = append(fields, mcpbatchcommand.FieldUnchanged)
+	}
+	if m.confirmation_required != nil {
+		fields = append(fields, mcpbatchcommand.FieldConfirmationRequired)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *MCPBatchCommandMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case mcpbatchcommand.FieldCreatedAt:
+		return m.CreatedAt()
+	case mcpbatchcommand.FieldUpdatedAt:
+		return m.UpdatedAt()
+	case mcpbatchcommand.FieldGroupID:
+		return m.GroupID()
+	case mcpbatchcommand.FieldAppKeyID:
+		return m.AppKeyID()
+	case mcpbatchcommand.FieldCommandID:
+		return m.CommandID()
+	case mcpbatchcommand.FieldRequestHash:
+		return m.RequestHash()
+	case mcpbatchcommand.FieldStatus:
+		return m.Status()
+	case mcpbatchcommand.FieldSelectionIds:
+		return m.SelectionIds()
+	case mcpbatchcommand.FieldMatched:
+		return m.Matched()
+	case mcpbatchcommand.FieldChanged:
+		return m.Changed()
+	case mcpbatchcommand.FieldUnchanged:
+		return m.Unchanged()
+	case mcpbatchcommand.FieldConfirmationRequired:
+		return m.ConfirmationRequired()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *MCPBatchCommandMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case mcpbatchcommand.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	case mcpbatchcommand.FieldUpdatedAt:
+		return m.OldUpdatedAt(ctx)
+	case mcpbatchcommand.FieldGroupID:
+		return m.OldGroupID(ctx)
+	case mcpbatchcommand.FieldAppKeyID:
+		return m.OldAppKeyID(ctx)
+	case mcpbatchcommand.FieldCommandID:
+		return m.OldCommandID(ctx)
+	case mcpbatchcommand.FieldRequestHash:
+		return m.OldRequestHash(ctx)
+	case mcpbatchcommand.FieldStatus:
+		return m.OldStatus(ctx)
+	case mcpbatchcommand.FieldSelectionIds:
+		return m.OldSelectionIds(ctx)
+	case mcpbatchcommand.FieldMatched:
+		return m.OldMatched(ctx)
+	case mcpbatchcommand.FieldChanged:
+		return m.OldChanged(ctx)
+	case mcpbatchcommand.FieldUnchanged:
+		return m.OldUnchanged(ctx)
+	case mcpbatchcommand.FieldConfirmationRequired:
+		return m.OldConfirmationRequired(ctx)
+	}
+	return nil, fmt.Errorf("unknown MCPBatchCommand field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *MCPBatchCommandMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case mcpbatchcommand.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	case mcpbatchcommand.FieldUpdatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedAt(v)
+		return nil
+	case mcpbatchcommand.FieldGroupID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetGroupID(v)
+		return nil
+	case mcpbatchcommand.FieldAppKeyID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAppKeyID(v)
+		return nil
+	case mcpbatchcommand.FieldCommandID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCommandID(v)
+		return nil
+	case mcpbatchcommand.FieldRequestHash:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRequestHash(v)
+		return nil
+	case mcpbatchcommand.FieldStatus:
+		v, ok := value.(mcpbatchcommand.Status)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetStatus(v)
+		return nil
+	case mcpbatchcommand.FieldSelectionIds:
+		v, ok := value.([]uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSelectionIds(v)
+		return nil
+	case mcpbatchcommand.FieldMatched:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetMatched(v)
+		return nil
+	case mcpbatchcommand.FieldChanged:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetChanged(v)
+		return nil
+	case mcpbatchcommand.FieldUnchanged:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUnchanged(v)
+		return nil
+	case mcpbatchcommand.FieldConfirmationRequired:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetConfirmationRequired(v)
+		return nil
+	}
+	return fmt.Errorf("unknown MCPBatchCommand field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *MCPBatchCommandMutation) AddedFields() []string {
+	var fields []string
+	if m.addmatched != nil {
+		fields = append(fields, mcpbatchcommand.FieldMatched)
+	}
+	if m.addchanged != nil {
+		fields = append(fields, mcpbatchcommand.FieldChanged)
+	}
+	if m.addunchanged != nil {
+		fields = append(fields, mcpbatchcommand.FieldUnchanged)
+	}
+	return fields
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *MCPBatchCommandMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case mcpbatchcommand.FieldMatched:
+		return m.AddedMatched()
+	case mcpbatchcommand.FieldChanged:
+		return m.AddedChanged()
+	case mcpbatchcommand.FieldUnchanged:
+		return m.AddedUnchanged()
+	}
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *MCPBatchCommandMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	case mcpbatchcommand.FieldMatched:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddMatched(v)
+		return nil
+	case mcpbatchcommand.FieldChanged:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddChanged(v)
+		return nil
+	case mcpbatchcommand.FieldUnchanged:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddUnchanged(v)
+		return nil
+	}
+	return fmt.Errorf("unknown MCPBatchCommand numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *MCPBatchCommandMutation) ClearedFields() []string {
+	var fields []string
+	if m.FieldCleared(mcpbatchcommand.FieldSelectionIds) {
+		fields = append(fields, mcpbatchcommand.FieldSelectionIds)
+	}
+	return fields
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *MCPBatchCommandMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *MCPBatchCommandMutation) ClearField(name string) error {
+	switch name {
+	case mcpbatchcommand.FieldSelectionIds:
+		m.ClearSelectionIds()
+		return nil
+	}
+	return fmt.Errorf("unknown MCPBatchCommand nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *MCPBatchCommandMutation) ResetField(name string) error {
+	switch name {
+	case mcpbatchcommand.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	case mcpbatchcommand.FieldUpdatedAt:
+		m.ResetUpdatedAt()
+		return nil
+	case mcpbatchcommand.FieldGroupID:
+		m.ResetGroupID()
+		return nil
+	case mcpbatchcommand.FieldAppKeyID:
+		m.ResetAppKeyID()
+		return nil
+	case mcpbatchcommand.FieldCommandID:
+		m.ResetCommandID()
+		return nil
+	case mcpbatchcommand.FieldRequestHash:
+		m.ResetRequestHash()
+		return nil
+	case mcpbatchcommand.FieldStatus:
+		m.ResetStatus()
+		return nil
+	case mcpbatchcommand.FieldSelectionIds:
+		m.ResetSelectionIds()
+		return nil
+	case mcpbatchcommand.FieldMatched:
+		m.ResetMatched()
+		return nil
+	case mcpbatchcommand.FieldChanged:
+		m.ResetChanged()
+		return nil
+	case mcpbatchcommand.FieldUnchanged:
+		m.ResetUnchanged()
+		return nil
+	case mcpbatchcommand.FieldConfirmationRequired:
+		m.ResetConfirmationRequired()
+		return nil
+	}
+	return fmt.Errorf("unknown MCPBatchCommand field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *MCPBatchCommandMutation) AddedEdges() []string {
+	edges := make([]string, 0, 2)
+	if m.group != nil {
+		edges = append(edges, mcpbatchcommand.EdgeGroup)
+	}
+	if m.app_key != nil {
+		edges = append(edges, mcpbatchcommand.EdgeAppKey)
+	}
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *MCPBatchCommandMutation) AddedIDs(name string) []ent.Value {
+	switch name {
+	case mcpbatchcommand.EdgeGroup:
+		if id := m.group; id != nil {
+			return []ent.Value{*id}
+		}
+	case mcpbatchcommand.EdgeAppKey:
+		if id := m.app_key; id != nil {
+			return []ent.Value{*id}
+		}
+	}
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *MCPBatchCommandMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 2)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *MCPBatchCommandMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *MCPBatchCommandMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 2)
+	if m.clearedgroup {
+		edges = append(edges, mcpbatchcommand.EdgeGroup)
+	}
+	if m.clearedapp_key {
+		edges = append(edges, mcpbatchcommand.EdgeAppKey)
+	}
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *MCPBatchCommandMutation) EdgeCleared(name string) bool {
+	switch name {
+	case mcpbatchcommand.EdgeGroup:
+		return m.clearedgroup
+	case mcpbatchcommand.EdgeAppKey:
+		return m.clearedapp_key
+	}
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *MCPBatchCommandMutation) ClearEdge(name string) error {
+	switch name {
+	case mcpbatchcommand.EdgeGroup:
+		m.ClearGroup()
+		return nil
+	case mcpbatchcommand.EdgeAppKey:
+		m.ClearAppKey()
+		return nil
+	}
+	return fmt.Errorf("unknown MCPBatchCommand unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *MCPBatchCommandMutation) ResetEdge(name string) error {
+	switch name {
+	case mcpbatchcommand.EdgeGroup:
+		m.ResetGroup()
+		return nil
+	case mcpbatchcommand.EdgeAppKey:
+		m.ResetAppKey()
+		return nil
+	}
+	return fmt.Errorf("unknown MCPBatchCommand edge %s", name)
 }
 
 // MaintenanceEntryMutation represents an operation that mutates the MaintenanceEntry nodes in the graph.
@@ -25761,6 +29067,9 @@ type UserMutation struct {
 	hosted_sessions              map[uuid.UUID]struct{}
 	removedhosted_sessions       map[uuid.UUID]struct{}
 	clearedhosted_sessions       bool
+	app_keys                     map[uuid.UUID]struct{}
+	removedapp_keys              map[uuid.UUID]struct{}
+	clearedapp_keys              bool
 	done                         bool
 	oldValue                     func(context.Context) (*User, error)
 	predicates                   []predicate.User
@@ -26704,6 +30013,60 @@ func (m *UserMutation) ResetHostedSessions() {
 	m.removedhosted_sessions = nil
 }
 
+// AddAppKeyIDs adds the "app_keys" edge to the AppKey entity by ids.
+func (m *UserMutation) AddAppKeyIDs(ids ...uuid.UUID) {
+	if m.app_keys == nil {
+		m.app_keys = make(map[uuid.UUID]struct{})
+	}
+	for i := range ids {
+		m.app_keys[ids[i]] = struct{}{}
+	}
+}
+
+// ClearAppKeys clears the "app_keys" edge to the AppKey entity.
+func (m *UserMutation) ClearAppKeys() {
+	m.clearedapp_keys = true
+}
+
+// AppKeysCleared reports if the "app_keys" edge to the AppKey entity was cleared.
+func (m *UserMutation) AppKeysCleared() bool {
+	return m.clearedapp_keys
+}
+
+// RemoveAppKeyIDs removes the "app_keys" edge to the AppKey entity by IDs.
+func (m *UserMutation) RemoveAppKeyIDs(ids ...uuid.UUID) {
+	if m.removedapp_keys == nil {
+		m.removedapp_keys = make(map[uuid.UUID]struct{})
+	}
+	for i := range ids {
+		delete(m.app_keys, ids[i])
+		m.removedapp_keys[ids[i]] = struct{}{}
+	}
+}
+
+// RemovedAppKeys returns the removed IDs of the "app_keys" edge to the AppKey entity.
+func (m *UserMutation) RemovedAppKeysIDs() (ids []uuid.UUID) {
+	for id := range m.removedapp_keys {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// AppKeysIDs returns the "app_keys" edge IDs in the mutation.
+func (m *UserMutation) AppKeysIDs() (ids []uuid.UUID) {
+	for id := range m.app_keys {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// ResetAppKeys resets all changes to the "app_keys" edge.
+func (m *UserMutation) ResetAppKeys() {
+	m.app_keys = nil
+	m.clearedapp_keys = false
+	m.removedapp_keys = nil
+}
+
 // Where appends a list predicates to the UserMutation builder.
 func (m *UserMutation) Where(ps ...predicate.User) {
 	m.predicates = append(m.predicates, ps...)
@@ -27063,7 +30426,7 @@ func (m *UserMutation) ResetField(name string) error {
 
 // AddedEdges returns all edge names that were set/added in this mutation.
 func (m *UserMutation) AddedEdges() []string {
-	edges := make([]string, 0, 6)
+	edges := make([]string, 0, 7)
 	if m.groups != nil {
 		edges = append(edges, user.EdgeGroups)
 	}
@@ -27081,6 +30444,9 @@ func (m *UserMutation) AddedEdges() []string {
 	}
 	if m.hosted_sessions != nil {
 		edges = append(edges, user.EdgeHostedSessions)
+	}
+	if m.app_keys != nil {
+		edges = append(edges, user.EdgeAppKeys)
 	}
 	return edges
 }
@@ -27125,13 +30491,19 @@ func (m *UserMutation) AddedIDs(name string) []ent.Value {
 			ids = append(ids, id)
 		}
 		return ids
+	case user.EdgeAppKeys:
+		ids := make([]ent.Value, 0, len(m.app_keys))
+		for id := range m.app_keys {
+			ids = append(ids, id)
+		}
+		return ids
 	}
 	return nil
 }
 
 // RemovedEdges returns all edge names that were removed in this mutation.
 func (m *UserMutation) RemovedEdges() []string {
-	edges := make([]string, 0, 6)
+	edges := make([]string, 0, 7)
 	if m.removedgroups != nil {
 		edges = append(edges, user.EdgeGroups)
 	}
@@ -27149,6 +30521,9 @@ func (m *UserMutation) RemovedEdges() []string {
 	}
 	if m.removedhosted_sessions != nil {
 		edges = append(edges, user.EdgeHostedSessions)
+	}
+	if m.removedapp_keys != nil {
+		edges = append(edges, user.EdgeAppKeys)
 	}
 	return edges
 }
@@ -27193,13 +30568,19 @@ func (m *UserMutation) RemovedIDs(name string) []ent.Value {
 			ids = append(ids, id)
 		}
 		return ids
+	case user.EdgeAppKeys:
+		ids := make([]ent.Value, 0, len(m.removedapp_keys))
+		for id := range m.removedapp_keys {
+			ids = append(ids, id)
+		}
+		return ids
 	}
 	return nil
 }
 
 // ClearedEdges returns all edge names that were cleared in this mutation.
 func (m *UserMutation) ClearedEdges() []string {
-	edges := make([]string, 0, 6)
+	edges := make([]string, 0, 7)
 	if m.clearedgroups {
 		edges = append(edges, user.EdgeGroups)
 	}
@@ -27217,6 +30598,9 @@ func (m *UserMutation) ClearedEdges() []string {
 	}
 	if m.clearedhosted_sessions {
 		edges = append(edges, user.EdgeHostedSessions)
+	}
+	if m.clearedapp_keys {
+		edges = append(edges, user.EdgeAppKeys)
 	}
 	return edges
 }
@@ -27237,6 +30621,8 @@ func (m *UserMutation) EdgeCleared(name string) bool {
 		return m.clearednotifiers
 	case user.EdgeHostedSessions:
 		return m.clearedhosted_sessions
+	case user.EdgeAppKeys:
+		return m.clearedapp_keys
 	}
 	return false
 }
@@ -27270,6 +30656,9 @@ func (m *UserMutation) ResetEdge(name string) error {
 		return nil
 	case user.EdgeHostedSessions:
 		m.ResetHostedSessions()
+		return nil
+	case user.EdgeAppKeys:
+		m.ResetAppKeys()
 		return nil
 	}
 	return fmt.Errorf("unknown User edge %s", name)

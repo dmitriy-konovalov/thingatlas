@@ -96,6 +96,11 @@ func SessionID(v uuid.UUID) predicate.Export {
 	return predicate.Export(sql.FieldEQ(FieldSessionID, v))
 }
 
+// AppKeyID applies equality check predicate on the "app_key_id" field. It's identical to AppKeyIDEQ.
+func AppKeyID(v uuid.UUID) predicate.Export {
+	return predicate.Export(sql.FieldEQ(FieldAppKeyID, v))
+}
+
 // CreatedAtEQ applies the EQ predicate on the "created_at" field.
 func CreatedAtEQ(v time.Time) predicate.Export {
 	return predicate.Export(sql.FieldEQ(FieldCreatedAt, v))
@@ -514,6 +519,86 @@ func SessionIDIsNil() predicate.Export {
 // SessionIDNotNil applies the NotNil predicate on the "session_id" field.
 func SessionIDNotNil() predicate.Export {
 	return predicate.Export(sql.FieldNotNull(FieldSessionID))
+}
+
+// AppKeyIDEQ applies the EQ predicate on the "app_key_id" field.
+func AppKeyIDEQ(v uuid.UUID) predicate.Export {
+	return predicate.Export(sql.FieldEQ(FieldAppKeyID, v))
+}
+
+// AppKeyIDNEQ applies the NEQ predicate on the "app_key_id" field.
+func AppKeyIDNEQ(v uuid.UUID) predicate.Export {
+	return predicate.Export(sql.FieldNEQ(FieldAppKeyID, v))
+}
+
+// AppKeyIDIn applies the In predicate on the "app_key_id" field.
+func AppKeyIDIn(vs ...uuid.UUID) predicate.Export {
+	return predicate.Export(sql.FieldIn(FieldAppKeyID, vs...))
+}
+
+// AppKeyIDNotIn applies the NotIn predicate on the "app_key_id" field.
+func AppKeyIDNotIn(vs ...uuid.UUID) predicate.Export {
+	return predicate.Export(sql.FieldNotIn(FieldAppKeyID, vs...))
+}
+
+// AppKeyIDGT applies the GT predicate on the "app_key_id" field.
+func AppKeyIDGT(v uuid.UUID) predicate.Export {
+	return predicate.Export(sql.FieldGT(FieldAppKeyID, v))
+}
+
+// AppKeyIDGTE applies the GTE predicate on the "app_key_id" field.
+func AppKeyIDGTE(v uuid.UUID) predicate.Export {
+	return predicate.Export(sql.FieldGTE(FieldAppKeyID, v))
+}
+
+// AppKeyIDLT applies the LT predicate on the "app_key_id" field.
+func AppKeyIDLT(v uuid.UUID) predicate.Export {
+	return predicate.Export(sql.FieldLT(FieldAppKeyID, v))
+}
+
+// AppKeyIDLTE applies the LTE predicate on the "app_key_id" field.
+func AppKeyIDLTE(v uuid.UUID) predicate.Export {
+	return predicate.Export(sql.FieldLTE(FieldAppKeyID, v))
+}
+
+// AppKeyIDIsNil applies the IsNil predicate on the "app_key_id" field.
+func AppKeyIDIsNil() predicate.Export {
+	return predicate.Export(sql.FieldIsNull(FieldAppKeyID))
+}
+
+// AppKeyIDNotNil applies the NotNil predicate on the "app_key_id" field.
+func AppKeyIDNotNil() predicate.Export {
+	return predicate.Export(sql.FieldNotNull(FieldAppKeyID))
+}
+
+// OriginEQ applies the EQ predicate on the "origin" field.
+func OriginEQ(v Origin) predicate.Export {
+	return predicate.Export(sql.FieldEQ(FieldOrigin, v))
+}
+
+// OriginNEQ applies the NEQ predicate on the "origin" field.
+func OriginNEQ(v Origin) predicate.Export {
+	return predicate.Export(sql.FieldNEQ(FieldOrigin, v))
+}
+
+// OriginIn applies the In predicate on the "origin" field.
+func OriginIn(vs ...Origin) predicate.Export {
+	return predicate.Export(sql.FieldIn(FieldOrigin, vs...))
+}
+
+// OriginNotIn applies the NotIn predicate on the "origin" field.
+func OriginNotIn(vs ...Origin) predicate.Export {
+	return predicate.Export(sql.FieldNotIn(FieldOrigin, vs...))
+}
+
+// OriginIsNil applies the IsNil predicate on the "origin" field.
+func OriginIsNil() predicate.Export {
+	return predicate.Export(sql.FieldIsNull(FieldOrigin))
+}
+
+// OriginNotNil applies the NotNil predicate on the "origin" field.
+func OriginNotNil() predicate.Export {
+	return predicate.Export(sql.FieldNotNull(FieldOrigin))
 }
 
 // HasGroup applies the HasEdge predicate on the "group" edge.

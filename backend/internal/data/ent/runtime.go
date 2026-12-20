@@ -8,6 +8,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/accountdeletion"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/apikey"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/appkey"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/appkeycollection"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/attachment"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/authtokens"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/collectiondeletion"
@@ -25,6 +27,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/hostedmaintenancereminder"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/hostedsession"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/maintenanceentry"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/mcpbatchcommand"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/notifier"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/passwordresettokens"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/restorerun"
@@ -147,6 +150,102 @@ func init() {
 	accountdeletionDescID := accountdeletionMixinFields0[0].Descriptor()
 	// accountdeletion.DefaultID holds the default value on creation for the id field.
 	accountdeletion.DefaultID = accountdeletionDescID.Default.(func() uuid.UUID)
+	appkeyMixin := schema.AppKey{}.Mixin()
+	appkeyMixinFields0 := appkeyMixin[0].Fields()
+	_ = appkeyMixinFields0
+	appkeyFields := schema.AppKey{}.Fields()
+	_ = appkeyFields
+	// appkeyDescCreatedAt is the schema descriptor for created_at field.
+	appkeyDescCreatedAt := appkeyMixinFields0[1].Descriptor()
+	// appkey.DefaultCreatedAt holds the default value on creation for the created_at field.
+	appkey.DefaultCreatedAt = appkeyDescCreatedAt.Default.(func() time.Time)
+	// appkeyDescUpdatedAt is the schema descriptor for updated_at field.
+	appkeyDescUpdatedAt := appkeyMixinFields0[2].Descriptor()
+	// appkey.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	appkey.DefaultUpdatedAt = appkeyDescUpdatedAt.Default.(func() time.Time)
+	// appkey.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	appkey.UpdateDefaultUpdatedAt = appkeyDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// appkeyDescIssuer is the schema descriptor for issuer field.
+	appkeyDescIssuer := appkeyFields[0].Descriptor()
+	// appkey.IssuerValidator is a validator for the "issuer" field. It is called by the builders before save.
+	appkey.IssuerValidator = func() func(string) error {
+		validators := appkeyDescIssuer.Validators
+		fns := [...]func(string) error{
+			validators[0].(func(string) error),
+			validators[1].(func(string) error),
+		}
+		return func(issuer string) error {
+			for _, fn := range fns {
+				if err := fn(issuer); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+	}()
+	// appkeyDescSubject is the schema descriptor for subject field.
+	appkeyDescSubject := appkeyFields[1].Descriptor()
+	// appkey.SubjectValidator is a validator for the "subject" field. It is called by the builders before save.
+	appkey.SubjectValidator = func() func(string) error {
+		validators := appkeyDescSubject.Validators
+		fns := [...]func(string) error{
+			validators[0].(func(string) error),
+			validators[1].(func(string) error),
+		}
+		return func(subject string) error {
+			for _, fn := range fns {
+				if err := fn(subject); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+	}()
+	// appkeyDescName is the schema descriptor for name field.
+	appkeyDescName := appkeyFields[2].Descriptor()
+	// appkey.NameValidator is a validator for the "name" field. It is called by the builders before save.
+	appkey.NameValidator = func() func(string) error {
+		validators := appkeyDescName.Validators
+		fns := [...]func(string) error{
+			validators[0].(func(string) error),
+			validators[1].(func(string) error),
+		}
+		return func(name string) error {
+			for _, fn := range fns {
+				if err := fn(name); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+	}()
+	// appkeyDescRevokedReason is the schema descriptor for revoked_reason field.
+	appkeyDescRevokedReason := appkeyFields[6].Descriptor()
+	// appkey.RevokedReasonValidator is a validator for the "revoked_reason" field. It is called by the builders before save.
+	appkey.RevokedReasonValidator = appkeyDescRevokedReason.Validators[0].(func(string) error)
+	// appkeyDescID is the schema descriptor for id field.
+	appkeyDescID := appkeyMixinFields0[0].Descriptor()
+	// appkey.DefaultID holds the default value on creation for the id field.
+	appkey.DefaultID = appkeyDescID.Default.(func() uuid.UUID)
+	appkeycollectionMixin := schema.AppKeyCollection{}.Mixin()
+	appkeycollectionMixinFields0 := appkeycollectionMixin[0].Fields()
+	_ = appkeycollectionMixinFields0
+	appkeycollectionFields := schema.AppKeyCollection{}.Fields()
+	_ = appkeycollectionFields
+	// appkeycollectionDescCreatedAt is the schema descriptor for created_at field.
+	appkeycollectionDescCreatedAt := appkeycollectionMixinFields0[1].Descriptor()
+	// appkeycollection.DefaultCreatedAt holds the default value on creation for the created_at field.
+	appkeycollection.DefaultCreatedAt = appkeycollectionDescCreatedAt.Default.(func() time.Time)
+	// appkeycollectionDescUpdatedAt is the schema descriptor for updated_at field.
+	appkeycollectionDescUpdatedAt := appkeycollectionMixinFields0[2].Descriptor()
+	// appkeycollection.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	appkeycollection.DefaultUpdatedAt = appkeycollectionDescUpdatedAt.Default.(func() time.Time)
+	// appkeycollection.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	appkeycollection.UpdateDefaultUpdatedAt = appkeycollectionDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// appkeycollectionDescID is the schema descriptor for id field.
+	appkeycollectionDescID := appkeycollectionMixinFields0[0].Descriptor()
+	// appkeycollection.DefaultID holds the default value on creation for the id field.
+	appkeycollection.DefaultID = appkeycollectionDescID.Default.(func() uuid.UUID)
 	attachmentMixin := schema.Attachment{}.Mixin()
 	attachmentMixinFields0 := attachmentMixin[0].Fields()
 	_ = attachmentMixinFields0
@@ -1027,6 +1126,59 @@ func init() {
 	hostedsessionDescID := hostedsessionMixinFields0[0].Descriptor()
 	// hostedsession.DefaultID holds the default value on creation for the id field.
 	hostedsession.DefaultID = hostedsessionDescID.Default.(func() uuid.UUID)
+	mcpbatchcommandMixin := schema.MCPBatchCommand{}.Mixin()
+	mcpbatchcommandMixinFields0 := mcpbatchcommandMixin[0].Fields()
+	_ = mcpbatchcommandMixinFields0
+	mcpbatchcommandFields := schema.MCPBatchCommand{}.Fields()
+	_ = mcpbatchcommandFields
+	// mcpbatchcommandDescCreatedAt is the schema descriptor for created_at field.
+	mcpbatchcommandDescCreatedAt := mcpbatchcommandMixinFields0[1].Descriptor()
+	// mcpbatchcommand.DefaultCreatedAt holds the default value on creation for the created_at field.
+	mcpbatchcommand.DefaultCreatedAt = mcpbatchcommandDescCreatedAt.Default.(func() time.Time)
+	// mcpbatchcommandDescUpdatedAt is the schema descriptor for updated_at field.
+	mcpbatchcommandDescUpdatedAt := mcpbatchcommandMixinFields0[2].Descriptor()
+	// mcpbatchcommand.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	mcpbatchcommand.DefaultUpdatedAt = mcpbatchcommandDescUpdatedAt.Default.(func() time.Time)
+	// mcpbatchcommand.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	mcpbatchcommand.UpdateDefaultUpdatedAt = mcpbatchcommandDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// mcpbatchcommandDescRequestHash is the schema descriptor for request_hash field.
+	mcpbatchcommandDescRequestHash := mcpbatchcommandFields[2].Descriptor()
+	// mcpbatchcommand.RequestHashValidator is a validator for the "request_hash" field. It is called by the builders before save.
+	mcpbatchcommand.RequestHashValidator = func() func(string) error {
+		validators := mcpbatchcommandDescRequestHash.Validators
+		fns := [...]func(string) error{
+			validators[0].(func(string) error),
+			validators[1].(func(string) error),
+		}
+		return func(request_hash string) error {
+			for _, fn := range fns {
+				if err := fn(request_hash); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+	}()
+	// mcpbatchcommandDescMatched is the schema descriptor for matched field.
+	mcpbatchcommandDescMatched := mcpbatchcommandFields[5].Descriptor()
+	// mcpbatchcommand.DefaultMatched holds the default value on creation for the matched field.
+	mcpbatchcommand.DefaultMatched = mcpbatchcommandDescMatched.Default.(int)
+	// mcpbatchcommandDescChanged is the schema descriptor for changed field.
+	mcpbatchcommandDescChanged := mcpbatchcommandFields[6].Descriptor()
+	// mcpbatchcommand.DefaultChanged holds the default value on creation for the changed field.
+	mcpbatchcommand.DefaultChanged = mcpbatchcommandDescChanged.Default.(int)
+	// mcpbatchcommandDescUnchanged is the schema descriptor for unchanged field.
+	mcpbatchcommandDescUnchanged := mcpbatchcommandFields[7].Descriptor()
+	// mcpbatchcommand.DefaultUnchanged holds the default value on creation for the unchanged field.
+	mcpbatchcommand.DefaultUnchanged = mcpbatchcommandDescUnchanged.Default.(int)
+	// mcpbatchcommandDescConfirmationRequired is the schema descriptor for confirmation_required field.
+	mcpbatchcommandDescConfirmationRequired := mcpbatchcommandFields[8].Descriptor()
+	// mcpbatchcommand.DefaultConfirmationRequired holds the default value on creation for the confirmation_required field.
+	mcpbatchcommand.DefaultConfirmationRequired = mcpbatchcommandDescConfirmationRequired.Default.(bool)
+	// mcpbatchcommandDescID is the schema descriptor for id field.
+	mcpbatchcommandDescID := mcpbatchcommandMixinFields0[0].Descriptor()
+	// mcpbatchcommand.DefaultID holds the default value on creation for the id field.
+	mcpbatchcommand.DefaultID = mcpbatchcommandDescID.Default.(func() uuid.UUID)
 	maintenanceentryMixin := schema.MaintenanceEntry{}.Mixin()
 	maintenanceentryMixinFields0 := maintenanceentryMixin[0].Fields()
 	_ = maintenanceentryMixinFields0

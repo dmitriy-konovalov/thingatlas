@@ -16,6 +16,10 @@ type Tx struct {
 	APIKey *APIKeyClient
 	// AccountDeletion is the client for interacting with the AccountDeletion builders.
 	AccountDeletion *AccountDeletionClient
+	// AppKey is the client for interacting with the AppKey builders.
+	AppKey *AppKeyClient
+	// AppKeyCollection is the client for interacting with the AppKeyCollection builders.
+	AppKeyCollection *AppKeyCollectionClient
 	// Attachment is the client for interacting with the Attachment builders.
 	Attachment *AttachmentClient
 	// AuthRoles is the client for interacting with the AuthRoles builders.
@@ -50,6 +54,8 @@ type Tx struct {
 	HostedMaintenanceReminder *HostedMaintenanceReminderClient
 	// HostedSession is the client for interacting with the HostedSession builders.
 	HostedSession *HostedSessionClient
+	// MCPBatchCommand is the client for interacting with the MCPBatchCommand builders.
+	MCPBatchCommand *MCPBatchCommandClient
 	// MaintenanceEntry is the client for interacting with the MaintenanceEntry builders.
 	MaintenanceEntry *MaintenanceEntryClient
 	// Notifier is the client for interacting with the Notifier builders.
@@ -199,6 +205,8 @@ func (tx *Tx) Client() *Client {
 func (tx *Tx) init() {
 	tx.APIKey = NewAPIKeyClient(tx.config)
 	tx.AccountDeletion = NewAccountDeletionClient(tx.config)
+	tx.AppKey = NewAppKeyClient(tx.config)
+	tx.AppKeyCollection = NewAppKeyCollectionClient(tx.config)
 	tx.Attachment = NewAttachmentClient(tx.config)
 	tx.AuthRoles = NewAuthRolesClient(tx.config)
 	tx.AuthTokens = NewAuthTokensClient(tx.config)
@@ -216,6 +224,7 @@ func (tx *Tx) init() {
 	tx.HostedLogoutReceipt = NewHostedLogoutReceiptClient(tx.config)
 	tx.HostedMaintenanceReminder = NewHostedMaintenanceReminderClient(tx.config)
 	tx.HostedSession = NewHostedSessionClient(tx.config)
+	tx.MCPBatchCommand = NewMCPBatchCommandClient(tx.config)
 	tx.MaintenanceEntry = NewMaintenanceEntryClient(tx.config)
 	tx.Notifier = NewNotifierClient(tx.config)
 	tx.PasswordResetTokens = NewPasswordResetTokensClient(tx.config)

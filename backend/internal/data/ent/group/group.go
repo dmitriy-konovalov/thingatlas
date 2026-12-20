@@ -67,6 +67,10 @@ const (
 	EdgeEntityTemplates = "entity_templates"
 	// EdgeExports holds the string denoting the exports edge name in mutations.
 	EdgeExports = "exports"
+	// EdgeAppKeyCollections holds the string denoting the app_key_collections edge name in mutations.
+	EdgeAppKeyCollections = "app_key_collections"
+	// EdgeMcpBatchCommands holds the string denoting the mcp_batch_commands edge name in mutations.
+	EdgeMcpBatchCommands = "mcp_batch_commands"
 	// EdgeMaintenanceReminders holds the string denoting the maintenance_reminders edge name in mutations.
 	EdgeMaintenanceReminders = "maintenance_reminders"
 	// EdgeUserGroups holds the string denoting the user_groups edge name in mutations.
@@ -127,6 +131,20 @@ const (
 	ExportsInverseTable = "exports"
 	// ExportsColumn is the table column denoting the exports relation/edge.
 	ExportsColumn = "group_id"
+	// AppKeyCollectionsTable is the table that holds the app_key_collections relation/edge.
+	AppKeyCollectionsTable = "app_key_collections"
+	// AppKeyCollectionsInverseTable is the table name for the AppKeyCollection entity.
+	// It exists in this package in order to avoid circular dependency with the "appkeycollection" package.
+	AppKeyCollectionsInverseTable = "app_key_collections"
+	// AppKeyCollectionsColumn is the table column denoting the app_key_collections relation/edge.
+	AppKeyCollectionsColumn = "group_id"
+	// McpBatchCommandsTable is the table that holds the mcp_batch_commands relation/edge.
+	McpBatchCommandsTable = "mcp_batch_commands"
+	// McpBatchCommandsInverseTable is the table name for the MCPBatchCommand entity.
+	// It exists in this package in order to avoid circular dependency with the "mcpbatchcommand" package.
+	McpBatchCommandsInverseTable = "mcp_batch_commands"
+	// McpBatchCommandsColumn is the table column denoting the mcp_batch_commands relation/edge.
+	McpBatchCommandsColumn = "group_id"
 	// MaintenanceRemindersTable is the table that holds the maintenance_reminders relation/edge.
 	MaintenanceRemindersTable = "hosted_maintenance_reminders"
 	// MaintenanceRemindersInverseTable is the table name for the HostedMaintenanceReminder entity.
@@ -419,6 +437,34 @@ func ByExports(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption {
 	}
 }
 
+// ByAppKeyCollectionsCount orders the results by app_key_collections count.
+func ByAppKeyCollectionsCount(opts ...sql.OrderTermOption) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborsCount(s, newAppKeyCollectionsStep(), opts...)
+	}
+}
+
+// ByAppKeyCollections orders the results by app_key_collections terms.
+func ByAppKeyCollections(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborTerms(s, newAppKeyCollectionsStep(), append([]sql.OrderTerm{term}, terms...)...)
+	}
+}
+
+// ByMcpBatchCommandsCount orders the results by mcp_batch_commands count.
+func ByMcpBatchCommandsCount(opts ...sql.OrderTermOption) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborsCount(s, newMcpBatchCommandsStep(), opts...)
+	}
+}
+
+// ByMcpBatchCommands orders the results by mcp_batch_commands terms.
+func ByMcpBatchCommands(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborTerms(s, newMcpBatchCommandsStep(), append([]sql.OrderTerm{term}, terms...)...)
+	}
+}
+
 // ByMaintenanceRemindersCount orders the results by maintenance_reminders count.
 func ByMaintenanceRemindersCount(opts ...sql.OrderTermOption) OrderOption {
 	return func(s *sql.Selector) {
@@ -500,6 +546,20 @@ func newExportsStep() *sqlgraph.Step {
 		sqlgraph.From(Table, FieldID),
 		sqlgraph.To(ExportsInverseTable, FieldID),
 		sqlgraph.Edge(sqlgraph.O2M, false, ExportsTable, ExportsColumn),
+	)
+}
+func newAppKeyCollectionsStep() *sqlgraph.Step {
+	return sqlgraph.NewStep(
+		sqlgraph.From(Table, FieldID),
+		sqlgraph.To(AppKeyCollectionsInverseTable, FieldID),
+		sqlgraph.Edge(sqlgraph.O2M, false, AppKeyCollectionsTable, AppKeyCollectionsColumn),
+	)
+}
+func newMcpBatchCommandsStep() *sqlgraph.Step {
+	return sqlgraph.NewStep(
+		sqlgraph.From(Table, FieldID),
+		sqlgraph.To(McpBatchCommandsInverseTable, FieldID),
+		sqlgraph.Edge(sqlgraph.O2M, false, McpBatchCommandsTable, McpBatchCommandsColumn),
 	)
 }
 func newMaintenanceRemindersStep() *sqlgraph.Step {

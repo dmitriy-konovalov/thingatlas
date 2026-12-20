@@ -71,6 +71,7 @@ func (a *app) swaggerDocHandler(w http.ResponseWriter, r *http.Request) {
 // registerRoutes registers all the routes for the API
 func (a *app) mountRoutes(r *chi.Mux, chain *errchain.ErrChain, repos *repo.AllRepos) {
 	registerMimes()
+	a.wireHostedClients()
 	a.mountCloudRoutes(r, chain)
 	cloud := a.conf.Cloud.Enabled
 
@@ -180,9 +181,16 @@ func (a *app) mountRoutes(r *chi.Mux, chain *errchain.ErrChain, repos *repo.AllR
 		verifiedAccountMW := slices.Concat(accountMW, []errchain.Middleware{a.mwVerifiedAccountCollections})
 		r.Get("/users/self", chain.ToHandlerFunc(v1Ctrl.HandleUserSelf(), verifiedAccountMW...))
 		if cloud {
-			// Owner-wide usage does not depend on the selected collection, so
-			// the route deliberately uses the account scope only.
+			// Owner-wide usage and current subscription do not depend on the
+			// selected collection, so the routes deliberately use the account
+			// scope only.
 			r.Get("/users/self/commercial-usage", chain.ToHandlerFunc(v1Ctrl.HandleUserSelfCommercialUsage(), accountMW...))
+			r.Get("/users/self/subscription", chain.ToHandlerFunc(v1Ctrl.HandleUserSelfSubscription(), accountMW...))
+			// Hosted App keys are managed by an interactive session only; the
+			// App-key route allowlist refuses them on these management routes.
+			r.Get("/users/self/app-keys", chain.ToHandlerFunc(v1Ctrl.HandleUserAppKeysList(), accountMW...))
+			r.Post("/users/self/app-keys", chain.ToHandlerFunc(v1Ctrl.HandleUserAppKeyCreate(), accountMW...))
+			r.Delete("/users/self/app-keys/{id}", chain.ToHandlerFunc(v1Ctrl.HandleUserAppKeyDelete(), accountMW...))
 		}
 		r.Put("/users/self", chain.ToHandlerFunc(v1Ctrl.HandleUserSelfUpdate(), accountMW...))
 		r.Delete("/users/self", chain.ToHandlerFunc(v1Ctrl.HandleUserSelfDelete(), accountMW...))

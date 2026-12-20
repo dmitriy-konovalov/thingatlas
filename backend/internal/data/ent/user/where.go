@@ -814,6 +814,29 @@ func HasHostedSessionsWith(preds ...predicate.HostedSession) predicate.User {
 	})
 }
 
+// HasAppKeys applies the HasEdge predicate on the "app_keys" edge.
+func HasAppKeys() predicate.User {
+	return predicate.User(func(s *sql.Selector) {
+		step := sqlgraph.NewStep(
+			sqlgraph.From(Table, FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, AppKeysTable, AppKeysColumn),
+		)
+		sqlgraph.HasNeighbors(s, step)
+	})
+}
+
+// HasAppKeysWith applies the HasEdge predicate on the "app_keys" edge with a given conditions (other predicates).
+func HasAppKeysWith(preds ...predicate.AppKey) predicate.User {
+	return predicate.User(func(s *sql.Selector) {
+		step := newAppKeysStep()
+		sqlgraph.HasNeighborsWith(s, step, func(s *sql.Selector) {
+			for _, p := range preds {
+				p(s)
+			}
+		})
+	})
+}
+
 // HasUserGroups applies the HasEdge predicate on the "user_groups" edge.
 func HasUserGroups() predicate.User {
 	return predicate.User(func(s *sql.Selector) {

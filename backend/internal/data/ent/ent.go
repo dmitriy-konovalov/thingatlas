@@ -14,6 +14,8 @@ import (
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/accountdeletion"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/apikey"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/appkey"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/appkeycollection"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/attachment"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/authroles"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/authtokens"
@@ -32,6 +34,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/hostedmaintenancereminder"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/hostedsession"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/maintenanceentry"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/mcpbatchcommand"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/notifier"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/passwordresettokens"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/restorerun"
@@ -101,6 +104,8 @@ func checkColumn(t, c string) error {
 		columnCheck = sql.NewColumnCheck(map[string]func(string) bool{
 			apikey.Table:                       apikey.ValidColumn,
 			accountdeletion.Table:              accountdeletion.ValidColumn,
+			appkey.Table:                       appkey.ValidColumn,
+			appkeycollection.Table:             appkeycollection.ValidColumn,
 			attachment.Table:                   attachment.ValidColumn,
 			authroles.Table:                    authroles.ValidColumn,
 			authtokens.Table:                   authtokens.ValidColumn,
@@ -118,6 +123,7 @@ func checkColumn(t, c string) error {
 			hostedlogoutreceipt.Table:          hostedlogoutreceipt.ValidColumn,
 			hostedmaintenancereminder.Table:    hostedmaintenancereminder.ValidColumn,
 			hostedsession.Table:                hostedsession.ValidColumn,
+			mcpbatchcommand.Table:              mcpbatchcommand.ValidColumn,
 			maintenanceentry.Table:             maintenanceentry.ValidColumn,
 			notifier.Table:                     notifier.ValidColumn,
 			passwordresettokens.Table:          passwordresettokens.ValidColumn,

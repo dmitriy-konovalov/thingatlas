@@ -42,6 +42,7 @@ const (
 	EventCommercialUsage            = "hosted.commercial_usage"
 	EventHostedAccountDeletion      = "hosted.account_deletion"
 	EventHostedSession              = "hosted.session"
+	EventHostedAppKey               = "hosted.app_key"
 	EventHostedCollection           = "hosted.collection"
 	EventHostedMembershipRevocation = "hosted.membership_revocation"
 	EventHostedCollectionClosure    = "hosted.collection_closure"

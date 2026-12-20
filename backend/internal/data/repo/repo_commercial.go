@@ -309,6 +309,42 @@ func (r *CommercialRepository) SnapshotForIdentity(ctx context.Context, issuer, 
 	return commercialSnapshotFromEnt(snapshot), nil
 }
 
+const commercialSnapshotVersionV1 int64 = 1
+
+// MCPEntitlementUsable reports whether the latest recorded commercial snapshot
+// for one hosted identity grants the personal mcp capability at now. The
+// personal grant is independent of ownedCollections, but it still honours the
+// exclusive expiresAt and the instance restore floor. A missing snapshot is
+// simply not enabled; a storage or restore lookup failure is returned so the
+// caller can fail closed with an unavailable error instead of an empty grant.
+func (r *CommercialRepository) MCPEntitlementUsable(ctx context.Context, issuer, subject string, now time.Time) (bool, error) {
+	snapshot, err := r.db.CommercialSnapshot.Query().
+		Where(commercialsnapshot.IssuerEQ(issuer), commercialsnapshot.SubjectEQ(subject)).
+		Order(ent.Desc(commercialsnapshot.FieldRevision)).
+		First(ctx)
+	if err != nil {
+		if ent.IsNotFound(err) {
+			return false, nil
+		}
+		return false, err
+	}
+	if snapshot.Version != commercialSnapshotVersionV1 ||
+		snapshot.PersonalStatus != string(CommercialEnabled) ||
+		!personalFeaturesContain(snapshot.PersonalFeatures, "mcp") {
+		return false, nil
+	}
+	return snapshotWithinValidity(ctx, r.db.RestoreRun, snapshot, now)
+}
+
+func personalFeaturesContain(features []string, target string) bool {
+	for _, feature := range features {
+		if feature == target {
+			return true
+		}
+	}
+	return false
+}
+
 // UsageSummary reports the owner-wide commercial usage for one profile. The
 // counters are the same ones growth checks use: collection places include
 // unconfirmed preparations, items include archived non-location records, and
@@ -457,11 +493,17 @@ func recoveryFloor(ctx context.Context, q restoreRunQuerier) (time.Time, error) 
 // have been received after the current restore point: a restored row alone does
 // not prove the producer still asserts those rights.
 func snapshotUsable(ctx context.Context, q restoreRunQuerier, snapshot *ent.CommercialSnapshot, now time.Time) (bool, error) {
-	if snapshot == nil {
+	if snapshot == nil || snapshot.OwnedStatus != string(CommercialEnabled) {
 		return false, nil
 	}
-	if snapshot.OwnedStatus != string(CommercialEnabled) ||
-		now.Before(snapshot.IssuedAt) || !now.Before(snapshot.ExpiresAt) {
+	return snapshotWithinValidity(ctx, q, snapshot, now)
+}
+
+// snapshotWithinValidity applies the locally evaluated inclusive issuedAt and
+// exclusive expiresAt window plus the instance restore floor. Callers check
+// the scope they need before sharing this timing rule.
+func snapshotWithinValidity(ctx context.Context, q restoreRunQuerier, snapshot *ent.CommercialSnapshot, now time.Time) (bool, error) {
+	if now.Before(snapshot.IssuedAt) || !now.Before(snapshot.ExpiresAt) {
 		return false, nil
 	}
 	floor, err := recoveryFloor(ctx, q)

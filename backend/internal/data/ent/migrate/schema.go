@@ -74,6 +74,98 @@ var (
 			},
 		},
 	}
+	// AppKeysColumns holds the columns for the "app_keys" table.
+	AppKeysColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeUUID},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "issuer", Type: field.TypeString, Size: 512},
+		{Name: "subject", Type: field.TypeString, Size: 255},
+		{Name: "name", Type: field.TypeString, Size: 255},
+		{Name: "token", Type: field.TypeBytes, Unique: true},
+		{Name: "expires_at", Type: field.TypeTime, Nullable: true},
+		{Name: "revoked_at", Type: field.TypeTime, Nullable: true},
+		{Name: "revoked_reason", Type: field.TypeString, Nullable: true, Size: 64},
+		{Name: "last_used_at", Type: field.TypeTime, Nullable: true},
+		{Name: "user_id", Type: field.TypeUUID},
+	}
+	// AppKeysTable holds the schema information for the "app_keys" table.
+	AppKeysTable = &schema.Table{
+		Name:       "app_keys",
+		Columns:    AppKeysColumns,
+		PrimaryKey: []*schema.Column{AppKeysColumns[0]},
+		ForeignKeys: []*schema.ForeignKey{
+			{
+				Symbol:     "app_keys_users_app_keys",
+				Columns:    []*schema.Column{AppKeysColumns[11]},
+				RefColumns: []*schema.Column{UsersColumns[0]},
+				OnDelete:   schema.Cascade,
+			},
+		},
+		Indexes: []*schema.Index{
+			{
+				Name:    "appkey_token",
+				Unique:  false,
+				Columns: []*schema.Column{AppKeysColumns[6]},
+			},
+			{
+				Name:    "appkey_user_id",
+				Unique:  false,
+				Columns: []*schema.Column{AppKeysColumns[11]},
+			},
+			{
+				Name:    "appkey_issuer_subject",
+				Unique:  false,
+				Columns: []*schema.Column{AppKeysColumns[3], AppKeysColumns[4]},
+			},
+			{
+				Name:    "appkey_revoked_at",
+				Unique:  false,
+				Columns: []*schema.Column{AppKeysColumns[8]},
+			},
+		},
+	}
+	// AppKeyCollectionsColumns holds the columns for the "app_key_collections" table.
+	AppKeyCollectionsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeUUID},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "access", Type: field.TypeEnum, Enums: []string{"read", "write"}},
+		{Name: "app_key_id", Type: field.TypeUUID},
+		{Name: "group_id", Type: field.TypeUUID},
+	}
+	// AppKeyCollectionsTable holds the schema information for the "app_key_collections" table.
+	AppKeyCollectionsTable = &schema.Table{
+		Name:       "app_key_collections",
+		Columns:    AppKeyCollectionsColumns,
+		PrimaryKey: []*schema.Column{AppKeyCollectionsColumns[0]},
+		ForeignKeys: []*schema.ForeignKey{
+			{
+				Symbol:     "app_key_collections_app_keys_collections",
+				Columns:    []*schema.Column{AppKeyCollectionsColumns[4]},
+				RefColumns: []*schema.Column{AppKeysColumns[0]},
+				OnDelete:   schema.Cascade,
+			},
+			{
+				Symbol:     "app_key_collections_groups_app_key_collections",
+				Columns:    []*schema.Column{AppKeyCollectionsColumns[5]},
+				RefColumns: []*schema.Column{GroupsColumns[0]},
+				OnDelete:   schema.Cascade,
+			},
+		},
+		Indexes: []*schema.Index{
+			{
+				Name:    "appkeycollection_app_key_id_group_id",
+				Unique:  true,
+				Columns: []*schema.Column{AppKeyCollectionsColumns[4], AppKeyCollectionsColumns[5]},
+			},
+			{
+				Name:    "appkeycollection_group_id",
+				Unique:  false,
+				Columns: []*schema.Column{AppKeyCollectionsColumns[5]},
+			},
+		},
+	}
 	// AttachmentsColumns holds the columns for the "attachments" table.
 	AttachmentsColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeUUID},
@@ -450,6 +542,8 @@ var (
 		{Name: "size_bytes", Type: field.TypeInt64, Default: 0},
 		{Name: "error", Type: field.TypeString, Nullable: true, Size: 1000},
 		{Name: "session_id", Type: field.TypeUUID, Nullable: true},
+		{Name: "app_key_id", Type: field.TypeUUID, Nullable: true},
+		{Name: "origin", Type: field.TypeEnum, Nullable: true, Enums: []string{"rest", "mcp"}},
 		{Name: "group_id", Type: field.TypeUUID},
 	}
 	// ExportsTable holds the schema information for the "exports" table.
@@ -460,7 +554,7 @@ var (
 		ForeignKeys: []*schema.ForeignKey{
 			{
 				Symbol:     "exports_groups_exports",
-				Columns:    []*schema.Column{ExportsColumns[10]},
+				Columns:    []*schema.Column{ExportsColumns[12]},
 				RefColumns: []*schema.Column{GroupsColumns[0]},
 				OnDelete:   schema.Cascade,
 			},
@@ -469,12 +563,12 @@ var (
 			{
 				Name:    "export_group_id",
 				Unique:  false,
-				Columns: []*schema.Column{ExportsColumns[10]},
+				Columns: []*schema.Column{ExportsColumns[12]},
 			},
 			{
 				Name:    "export_group_id_status",
 				Unique:  false,
-				Columns: []*schema.Column{ExportsColumns[10], ExportsColumns[4]},
+				Columns: []*schema.Column{ExportsColumns[12], ExportsColumns[4]},
 			},
 			{
 				Name:    "export_session_id",
@@ -482,9 +576,14 @@ var (
 				Columns: []*schema.Column{ExportsColumns[9]},
 			},
 			{
+				Name:    "export_app_key_id",
+				Unique:  false,
+				Columns: []*schema.Column{ExportsColumns[10]},
+			},
+			{
 				Name:    "exports_one_unfinished_per_group",
 				Unique:  true,
-				Columns: []*schema.Column{ExportsColumns[10]},
+				Columns: []*schema.Column{ExportsColumns[12]},
 				Annotation: &entsql.IndexAnnotation{
 					Where: "kind = 'export' AND status IN ('pending', 'running')",
 				},
@@ -728,6 +827,59 @@ var (
 				Name:    "hostedsession_revoked_at",
 				Unique:  false,
 				Columns: []*schema.Column{HostedSessionsColumns[12]},
+			},
+		},
+	}
+	// McpBatchCommandsColumns holds the columns for the "mcp_batch_commands" table.
+	McpBatchCommandsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeUUID},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "command_id", Type: field.TypeUUID},
+		{Name: "request_hash", Type: field.TypeString, Size: 64},
+		{Name: "status", Type: field.TypeEnum, Enums: []string{"previewed", "applying", "applied"}, Default: "previewed"},
+		{Name: "selection_ids", Type: field.TypeJSON, Nullable: true},
+		{Name: "matched", Type: field.TypeInt, Default: 0},
+		{Name: "changed", Type: field.TypeInt, Default: 0},
+		{Name: "unchanged", Type: field.TypeInt, Default: 0},
+		{Name: "confirmation_required", Type: field.TypeBool, Default: false},
+		{Name: "app_key_id", Type: field.TypeUUID},
+		{Name: "group_id", Type: field.TypeUUID},
+	}
+	// McpBatchCommandsTable holds the schema information for the "mcp_batch_commands" table.
+	McpBatchCommandsTable = &schema.Table{
+		Name:       "mcp_batch_commands",
+		Columns:    McpBatchCommandsColumns,
+		PrimaryKey: []*schema.Column{McpBatchCommandsColumns[0]},
+		ForeignKeys: []*schema.ForeignKey{
+			{
+				Symbol:     "mcp_batch_commands_app_keys_mcp_batch_commands",
+				Columns:    []*schema.Column{McpBatchCommandsColumns[11]},
+				RefColumns: []*schema.Column{AppKeysColumns[0]},
+				OnDelete:   schema.Cascade,
+			},
+			{
+				Symbol:     "mcp_batch_commands_groups_mcp_batch_commands",
+				Columns:    []*schema.Column{McpBatchCommandsColumns[12]},
+				RefColumns: []*schema.Column{GroupsColumns[0]},
+				OnDelete:   schema.Cascade,
+			},
+		},
+		Indexes: []*schema.Index{
+			{
+				Name:    "mcpbatchcommand_app_key_id_group_id_command_id",
+				Unique:  true,
+				Columns: []*schema.Column{McpBatchCommandsColumns[11], McpBatchCommandsColumns[12], McpBatchCommandsColumns[3]},
+			},
+			{
+				Name:    "mcpbatchcommand_group_id",
+				Unique:  false,
+				Columns: []*schema.Column{McpBatchCommandsColumns[12]},
+			},
+			{
+				Name:    "mcpbatchcommand_app_key_id",
+				Unique:  false,
+				Columns: []*schema.Column{McpBatchCommandsColumns[11]},
 			},
 		},
 	}
@@ -1014,6 +1166,8 @@ var (
 	Tables = []*schema.Table{
 		APIKeysTable,
 		AccountDeletionsTable,
+		AppKeysTable,
+		AppKeyCollectionsTable,
 		AttachmentsTable,
 		AuthRolesTable,
 		AuthTokensTable,
@@ -1031,6 +1185,7 @@ var (
 		HostedLogoutReceiptsTable,
 		HostedMaintenanceRemindersTable,
 		HostedSessionsTable,
+		McpBatchCommandsTable,
 		MaintenanceEntriesTable,
 		NotifiersTable,
 		PasswordResetTokensTable,
@@ -1045,6 +1200,9 @@ var (
 
 func init() {
 	APIKeysTable.ForeignKeys[0].RefTable = UsersTable
+	AppKeysTable.ForeignKeys[0].RefTable = UsersTable
+	AppKeyCollectionsTable.ForeignKeys[0].RefTable = AppKeysTable
+	AppKeyCollectionsTable.ForeignKeys[1].RefTable = GroupsTable
 	AttachmentsTable.ForeignKeys[0].RefTable = AttachmentsTable
 	AttachmentsTable.ForeignKeys[1].RefTable = EntitiesTable
 	AuthRolesTable.ForeignKeys[0].RefTable = AuthTokensTable
@@ -1065,6 +1223,8 @@ func init() {
 	HostedInvitationContinuationsTable.ForeignKeys[0].RefTable = GroupInvitationTokensTable
 	HostedMaintenanceRemindersTable.ForeignKeys[0].RefTable = GroupsTable
 	HostedSessionsTable.ForeignKeys[0].RefTable = UsersTable
+	McpBatchCommandsTable.ForeignKeys[0].RefTable = AppKeysTable
+	McpBatchCommandsTable.ForeignKeys[1].RefTable = GroupsTable
 	MaintenanceEntriesTable.ForeignKeys[0].RefTable = EntitiesTable
 	NotifiersTable.ForeignKeys[0].RefTable = GroupsTable
 	NotifiersTable.ForeignKeys[1].RefTable = UsersTable

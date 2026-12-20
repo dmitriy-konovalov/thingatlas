@@ -10,6 +10,8 @@ import (
 const (
 	hostedOIDCTestSecret = "secret"
 	hostedOIDCTestScope  = "openid email"
+	shortTestValue       = "short"
+	plainHTTPTestName    = "plain http"
 )
 
 // whitespaceErrorText matches the shared URL validator wording.
@@ -54,7 +56,7 @@ func TestValidateCloudCorrespondingSource(t *testing.T) {
 			wantError: "must contain {commit}",
 		},
 		{
-			name:      "plain http",
+			name:      plainHTTPTestName,
 			url:       "http://github.com/dmitriy-konovalov/thingatlas/tree/{commit}",
 			wantError: "https URL",
 		},
@@ -181,7 +183,7 @@ func TestValidateCloudDocsURL(t *testing.T) {
 		url       string
 		wantError string
 	}{
-		{name: "plain http", url: "http://help.example.test/docs", wantError: "cloud.docs_url"},
+		{name: plainHTTPTestName, url: "http://help.example.test/docs", wantError: "cloud.docs_url"},
 		{name: "credentials", url: "https://user:pass@help.example.test/docs", wantError: "without credentials"},
 		{name: "fragment", url: "https://help.example.test/docs#start", wantError: "without credentials or a fragment"},
 		{name: "whitespace", url: "https://help.example.test/docs ", wantError: whitespaceErrorText},
@@ -262,7 +264,7 @@ func TestValidateCloudHostedOIDCLogoutRedirect(t *testing.T) {
 		url       string
 		wantError string
 	}{
-		{name: "plain http", url: "http://landing.example.test/", wantError: "oidc.post_logout_redirect_url"},
+		{name: plainHTTPTestName, url: "http://landing.example.test/", wantError: "oidc.post_logout_redirect_url"},
 		{name: "credentials", url: "https://user:pass@landing.example.test/", wantError: "without credentials"},
 		{name: "fragment", url: "https://landing.example.test/#top", wantError: "without credentials or a fragment"},
 		{name: "whitespace", url: "https://landing.example.test/ ", wantError: whitespaceErrorText},
@@ -324,7 +326,7 @@ func TestValidateCloudRequiresInstanceIDAndSeparateCommercialCredential(t *testi
 	require.ErrorContains(t, c.ValidateCloud(), "must be different from cloud.service_token")
 
 	c = cloudConfigForValidation()
-	c.Cloud.CommercialToken = "short"
+	c.Cloud.CommercialToken = shortTestValue
 	require.ErrorContains(t, c.ValidateCloud(), "at least 32 characters")
 }
 
@@ -339,7 +341,7 @@ func TestValidateCloudRequiresSeparateUsageCredential(t *testing.T) {
 	require.ErrorContains(t, c.ValidateCloud(), "usage_token must be set")
 
 	c = cloudConfigForValidation()
-	c.Cloud.UsageToken = "short"
+	c.Cloud.UsageToken = shortTestValue
 	require.ErrorContains(t, c.ValidateCloud(), "at least 32 characters")
 
 	c = cloudConfigForValidation()
@@ -502,7 +504,7 @@ func TestValidateCloudPersonalDataConsent(t *testing.T) {
 		},
 		{
 			name:      "short token",
-			mutate:    func(c *CloudConfig) { c.PersonalDataConsentToken = "short" },
+			mutate:    func(c *CloudConfig) { c.PersonalDataConsentToken = shortTestValue },
 			wantError: "at least",
 		},
 		{

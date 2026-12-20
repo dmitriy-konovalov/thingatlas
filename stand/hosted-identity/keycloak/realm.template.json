@@ -63,6 +63,29 @@
       ]
     },
     {
+      "name": "service-account-roles",
+      "description": "Puts realm-management client roles into service-account access tokens",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "false"
+      },
+      "protocolMappers": [
+        {
+          "name": "realm-management client roles",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-client-role-mapper",
+          "config": {
+            "claim.name": "resource_access.realm-management.roles",
+            "jsonType.label": "String",
+            "multivalued": "true",
+            "usermodel.clientRoleMapping.clientId": "realm-management",
+            "access.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
       "name": "thingatlas-claims",
       "description": "Hosted identity claims required by the profile",
       "protocol": "openid-connect",
@@ -199,6 +222,23 @@
           }
         }
       ]
+    },
+    {
+      "clientId": "thingatlas-account-status",
+      "name": "Hosted account status reader (stand-in for the cabinet)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "__ACCOUNT_STATUS_SECRET__",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "consentRequired": false,
+      "defaultClientScopes": [
+        "service-account-roles"
+      ],
+      "optionalClientScopes": []
     }
   ],
   "users": [

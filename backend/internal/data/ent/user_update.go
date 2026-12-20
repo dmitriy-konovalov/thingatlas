@@ -13,6 +13,7 @@ import (
 	"entgo.io/ent/schema/field"
 	"github.com/google/uuid"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/apikey"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/appkey"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/authtokens"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/group"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/hostedsession"
@@ -299,6 +300,21 @@ func (_u *UserUpdate) AddHostedSessions(v ...*HostedSession) *UserUpdate {
 	return _u.AddHostedSessionIDs(ids...)
 }
 
+// AddAppKeyIDs adds the "app_keys" edge to the AppKey entity by IDs.
+func (_u *UserUpdate) AddAppKeyIDs(ids ...uuid.UUID) *UserUpdate {
+	_u.mutation.AddAppKeyIDs(ids...)
+	return _u
+}
+
+// AddAppKeys adds the "app_keys" edges to the AppKey entity.
+func (_u *UserUpdate) AddAppKeys(v ...*AppKey) *UserUpdate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddAppKeyIDs(ids...)
+}
+
 // Mutation returns the UserMutation object of the builder.
 func (_u *UserUpdate) Mutation() *UserMutation {
 	return _u.mutation
@@ -428,6 +444,27 @@ func (_u *UserUpdate) RemoveHostedSessions(v ...*HostedSession) *UserUpdate {
 		ids[i] = v[i].ID
 	}
 	return _u.RemoveHostedSessionIDs(ids...)
+}
+
+// ClearAppKeys clears all "app_keys" edges to the AppKey entity.
+func (_u *UserUpdate) ClearAppKeys() *UserUpdate {
+	_u.mutation.ClearAppKeys()
+	return _u
+}
+
+// RemoveAppKeyIDs removes the "app_keys" edge to AppKey entities by IDs.
+func (_u *UserUpdate) RemoveAppKeyIDs(ids ...uuid.UUID) *UserUpdate {
+	_u.mutation.RemoveAppKeyIDs(ids...)
+	return _u
+}
+
+// RemoveAppKeys removes "app_keys" edges to AppKey entities.
+func (_u *UserUpdate) RemoveAppKeys(v ...*AppKey) *UserUpdate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveAppKeyIDs(ids...)
 }
 
 // Save executes the query and returns the number of nodes affected by the update operation.
@@ -831,6 +868,51 @@ func (_u *UserUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 		}
 		_spec.Edges.Add = append(_spec.Edges.Add, edge)
 	}
+	if _u.mutation.AppKeysCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   user.AppKeysTable,
+			Columns: []string{user.AppKeysColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(appkey.FieldID, field.TypeUUID),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedAppKeysIDs(); len(nodes) > 0 && !_u.mutation.AppKeysCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   user.AppKeysTable,
+			Columns: []string{user.AppKeysColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(appkey.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.AppKeysIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   user.AppKeysTable,
+			Columns: []string{user.AppKeysColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(appkey.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
 			err = &NotFoundError{user.Label}
@@ -1115,6 +1197,21 @@ func (_u *UserUpdateOne) AddHostedSessions(v ...*HostedSession) *UserUpdateOne {
 	return _u.AddHostedSessionIDs(ids...)
 }
 
+// AddAppKeyIDs adds the "app_keys" edge to the AppKey entity by IDs.
+func (_u *UserUpdateOne) AddAppKeyIDs(ids ...uuid.UUID) *UserUpdateOne {
+	_u.mutation.AddAppKeyIDs(ids...)
+	return _u
+}
+
+// AddAppKeys adds the "app_keys" edges to the AppKey entity.
+func (_u *UserUpdateOne) AddAppKeys(v ...*AppKey) *UserUpdateOne {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddAppKeyIDs(ids...)
+}
+
 // Mutation returns the UserMutation object of the builder.
 func (_u *UserUpdateOne) Mutation() *UserMutation {
 	return _u.mutation
@@ -1244,6 +1341,27 @@ func (_u *UserUpdateOne) RemoveHostedSessions(v ...*HostedSession) *UserUpdateOn
 		ids[i] = v[i].ID
 	}
 	return _u.RemoveHostedSessionIDs(ids...)
+}
+
+// ClearAppKeys clears all "app_keys" edges to the AppKey entity.
+func (_u *UserUpdateOne) ClearAppKeys() *UserUpdateOne {
+	_u.mutation.ClearAppKeys()
+	return _u
+}
+
+// RemoveAppKeyIDs removes the "app_keys" edge to AppKey entities by IDs.
+func (_u *UserUpdateOne) RemoveAppKeyIDs(ids ...uuid.UUID) *UserUpdateOne {
+	_u.mutation.RemoveAppKeyIDs(ids...)
+	return _u
+}
+
+// RemoveAppKeys removes "app_keys" edges to AppKey entities.
+func (_u *UserUpdateOne) RemoveAppKeys(v ...*AppKey) *UserUpdateOne {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveAppKeyIDs(ids...)
 }
 
 // Where appends a list predicates to the UserUpdate builder.
@@ -1670,6 +1788,51 @@ func (_u *UserUpdateOne) sqlSave(ctx context.Context) (_node *User, err error) {
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
 				IDSpec: sqlgraph.NewFieldSpec(hostedsession.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
+	if _u.mutation.AppKeysCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   user.AppKeysTable,
+			Columns: []string{user.AppKeysColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(appkey.FieldID, field.TypeUUID),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedAppKeysIDs(); len(nodes) > 0 && !_u.mutation.AppKeysCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   user.AppKeysTable,
+			Columns: []string{user.AppKeysColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(appkey.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.AppKeysIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   user.AppKeysTable,
+			Columns: []string{user.AppKeysColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(appkey.FieldID, field.TypeUUID),
 			},
 		}
 		for _, k := range nodes {

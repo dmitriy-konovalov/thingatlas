@@ -11,6 +11,7 @@ import (
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/google/uuid"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/appkeycollection"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entity"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entitytemplate"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entitytype"
@@ -18,6 +19,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/group"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/groupinvitationtoken"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/hostedmaintenancereminder"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/mcpbatchcommand"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/notifier"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/tag"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/user"
@@ -408,6 +410,36 @@ func (_c *GroupCreate) AddExports(v ...*Export) *GroupCreate {
 	return _c.AddExportIDs(ids...)
 }
 
+// AddAppKeyCollectionIDs adds the "app_key_collections" edge to the AppKeyCollection entity by IDs.
+func (_c *GroupCreate) AddAppKeyCollectionIDs(ids ...uuid.UUID) *GroupCreate {
+	_c.mutation.AddAppKeyCollectionIDs(ids...)
+	return _c
+}
+
+// AddAppKeyCollections adds the "app_key_collections" edges to the AppKeyCollection entity.
+func (_c *GroupCreate) AddAppKeyCollections(v ...*AppKeyCollection) *GroupCreate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _c.AddAppKeyCollectionIDs(ids...)
+}
+
+// AddMcpBatchCommandIDs adds the "mcp_batch_commands" edge to the MCPBatchCommand entity by IDs.
+func (_c *GroupCreate) AddMcpBatchCommandIDs(ids ...uuid.UUID) *GroupCreate {
+	_c.mutation.AddMcpBatchCommandIDs(ids...)
+	return _c
+}
+
+// AddMcpBatchCommands adds the "mcp_batch_commands" edges to the MCPBatchCommand entity.
+func (_c *GroupCreate) AddMcpBatchCommands(v ...*MCPBatchCommand) *GroupCreate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _c.AddMcpBatchCommandIDs(ids...)
+}
+
 // AddMaintenanceReminderIDs adds the "maintenance_reminders" edge to the HostedMaintenanceReminder entity by IDs.
 func (_c *GroupCreate) AddMaintenanceReminderIDs(ids ...uuid.UUID) *GroupCreate {
 	_c.mutation.AddMaintenanceReminderIDs(ids...)
@@ -765,6 +797,38 @@ func (_c *GroupCreate) createSpec() (*Group, *sqlgraph.CreateSpec) {
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
 				IDSpec: sqlgraph.NewFieldSpec(export.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges = append(_spec.Edges, edge)
+	}
+	if nodes := _c.mutation.AppKeyCollectionsIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   group.AppKeyCollectionsTable,
+			Columns: []string{group.AppKeyCollectionsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(appkeycollection.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges = append(_spec.Edges, edge)
+	}
+	if nodes := _c.mutation.McpBatchCommandsIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   group.McpBatchCommandsTable,
+			Columns: []string{group.McpBatchCommandsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(mcpbatchcommand.FieldID, field.TypeUUID),
 			},
 		}
 		for _, k := range nodes {

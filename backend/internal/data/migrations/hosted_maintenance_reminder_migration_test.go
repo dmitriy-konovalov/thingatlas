@@ -15,7 +15,10 @@ import (
 	_ "github.com/sysadminsmedia/homebox/backend/pkgs/cgofreesqlite"
 )
 
-const beforeHostedMaintenanceReminders = 20261213000001
+const (
+	beforeSQLiteHostedMaintenanceReminders   = 20261216000000
+	beforePostgresHostedMaintenanceReminders = 20261216000001
+)
 
 func TestSQLiteHostedMaintenanceReminderMigration(t *testing.T) {
 	db, err := sql.Open("sqlite3",
@@ -27,7 +30,7 @@ func TestSQLiteHostedMaintenanceReminderMigration(t *testing.T) {
 	require.NoError(t, err)
 	goose.SetBaseFS(files)
 	require.NoError(t, goose.SetDialect("sqlite3"))
-	require.NoError(t, goose.UpTo(db, "sqlite3", beforeHostedMaintenanceReminders))
+	require.NoError(t, goose.UpTo(db, "sqlite3", beforeSQLiteHostedMaintenanceReminders))
 
 	ctx := context.Background()
 	groupID := uuid.NewString()
@@ -63,7 +66,7 @@ func TestSQLiteHostedMaintenanceReminderMigration(t *testing.T) {
 		uuid.NewString(), groupID)
 	require.Error(t, err, "one collection and local day must allow one reminder row")
 
-	require.NoError(t, goose.DownTo(db, "sqlite3", beforeHostedMaintenanceReminders))
+	require.NoError(t, goose.DownTo(db, "sqlite3", beforeSQLiteHostedMaintenanceReminders))
 	require.Zero(t, sqliteColumnCount(t, db, "groups", "maintenance_reminders_enabled"))
 	require.NoError(t, db.QueryRowContext(ctx,
 		`SELECT count(*) FROM sqlite_master WHERE type='table' AND name='hosted_maintenance_reminders'`).Scan(&tables))
@@ -77,7 +80,7 @@ func TestPostgresHostedMaintenanceReminderMigration(t *testing.T) {
 	require.NoError(t, err)
 	goose.SetBaseFS(files)
 	require.NoError(t, goose.SetDialect("postgres"))
-	require.NoError(t, goose.UpTo(db, "postgres", beforeHostedMaintenanceReminders))
+	require.NoError(t, goose.UpTo(db, "postgres", beforePostgresHostedMaintenanceReminders))
 
 	ctx := context.Background()
 	groupID := uuid.NewString()
@@ -114,7 +117,7 @@ func TestPostgresHostedMaintenanceReminderMigration(t *testing.T) {
 		uuid.NewString(), groupID)
 	require.Error(t, err, "one collection and local day must allow one reminder row")
 
-	require.NoError(t, goose.DownTo(db, "postgres", beforeHostedMaintenanceReminders))
+	require.NoError(t, goose.DownTo(db, "postgres", beforePostgresHostedMaintenanceReminders))
 	require.Zero(t, postgresColumnCount(t, db, "groups", "maintenance_reminders_enabled"))
 	require.NoError(t, db.QueryRowContext(ctx, `
 		SELECT count(*) FROM information_schema.tables

@@ -18,15 +18,22 @@ if [[ ! -s "$SECRETS_FILE" ]]; then
   {
     printf 'THINGATLAS_CORE_CLIENT_SECRET=%s\n' "$(openssl rand -hex 24)"
     printf 'THINGATLAS_TEST_CLIENT_SECRET=%s\n' "$(openssl rand -hex 24)"
+    printf 'THINGATLAS_ACCOUNT_STATUS_CLIENT_SECRET=%s\n' "$(openssl rand -hex 24)"
     printf 'THINGATLAS_TEST_USER_PASSWORD=%s\n' "$(openssl rand -hex 16)"
     printf 'THINGATLAS_KEYCLOAK_ADMIN_PASSWORD=%s\n' "$(openssl rand -hex 16)"
   } >"$SECRETS_FILE"
   umask "$umask_before"
 fi
+if ! grep -q '^THINGATLAS_ACCOUNT_STATUS_CLIENT_SECRET=' "$SECRETS_FILE"; then
+  umask_before="$(umask)"
+  umask 077
+  printf 'THINGATLAS_ACCOUNT_STATUS_CLIENT_SECRET=%s\n' "$(openssl rand -hex 24)" >>"$SECRETS_FILE"
+  umask "$umask_before"
+fi
 # shellcheck source=/dev/null
 source "$SECRETS_FILE"
 
-export THINGATLAS_CORE_CLIENT_SECRET THINGATLAS_TEST_CLIENT_SECRET
+export THINGATLAS_CORE_CLIENT_SECRET THINGATLAS_TEST_CLIENT_SECRET THINGATLAS_ACCOUNT_STATUS_CLIENT_SECRET
 export THINGATLAS_TEST_USER_PASSWORD THINGATLAS_KEYCLOAK_ADMIN_PASSWORD
 
 export THINGATLAS_IDENTITY_REALM="thingatlas-identity-test"

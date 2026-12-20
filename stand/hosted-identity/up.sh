@@ -14,6 +14,7 @@ mkdir -p "$IMPORT_DIR"
 sed \
   -e "s/__CORE_SECRET__/$THINGATLAS_CORE_CLIENT_SECRET/g" \
   -e "s/__TEST_CLIENT_SECRET__/$THINGATLAS_TEST_CLIENT_SECRET/g" \
+  -e "s/__ACCOUNT_STATUS_SECRET__/$THINGATLAS_ACCOUNT_STATUS_CLIENT_SECRET/g" \
   -e "s/__USER_PASSWORD__/$THINGATLAS_TEST_USER_PASSWORD/g" \
   -e "s/__INVITEE_EMAIL__/$THINGATLAS_INVITEE_USER/g" \
   "$STAND_DIR/keycloak/realm.template.json" >"$IMPORT_DIR/realm.json"
@@ -37,6 +38,9 @@ wait_for_url() {
 wait_for_url "$E2E_BASE_URL/api/v1/status" core
 wait_for_url "$THINGATLAS_TEST_CLIENT_URL/healthz" testclient
 wait_for_url "$THINGATLAS_ISSUER/.well-known/openid-configuration" keycloak
+# The account-status stand-in authenticates with a read-only service account.
+# Only this stand provisioning step uses the local admin bootstrap credential.
+python3 "$STAND_DIR/scripts/grant-account-status-role.py"
 
 cat <<EOF
 Hosted identity stand is up (test only).

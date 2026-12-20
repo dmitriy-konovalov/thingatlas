@@ -59,6 +59,20 @@ func (Export) Fields() []ent.Field {
 		field.UUID("session_id", uuid.UUID{}).
 			Optional().
 			Nillable(),
+		// app_key_id records the hosted App key that requested the export.
+		// The secret is never stored; the worker rechecks the key and its
+		// collection permission before publishing the archive.
+		field.UUID("app_key_id", uuid.UUID{}).
+			Optional().
+			Nillable(),
+		// origin records the admission channel of a new export: "rest" for
+		// direct REST and "mcp" for the trusted hosted MCP channel. Rows from
+		// before this field existed stay null and keep the previous semantics;
+		// MCP-origin rows also recheck the personal mcp capability.
+		field.Enum("origin").
+			Values("rest", "mcp").
+			Optional().
+			Nillable(),
 	}
 }
 
@@ -67,6 +81,7 @@ func (Export) Indexes() []ent.Index {
 		index.Fields("group_id"),
 		index.Fields("group_id", "status"),
 		index.Fields("session_id"),
+		index.Fields("app_key_id"),
 		// A collection may have at most one unfinished export. The partial
 		// predicate keeps completed and failed rows out, so users can start a
 		// new export after the previous one finishes or fails. Imports are a

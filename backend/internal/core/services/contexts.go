@@ -16,8 +16,21 @@ var (
 	ContextUserToken     = &contextKeys{name: "UserToken"}
 	ContextTenant        = &contextKeys{name: "Tenant"}
 	ContextAPIKey        = &contextKeys{name: "APIKey"}
+	ContextAppKey        = &contextKeys{name: "AppKey"}
 	ContextHostedSession = &contextKeys{name: "HostedSession"}
+	ContextMCPChannel    = &contextKeys{name: "MCPChannel"}
 )
+
+// AppKeyAuth is the authenticated hosted App-key identity placed in the
+// request context. Permissions are the immutable collection map fixed at
+// issuance; account, membership and collection checks run per request.
+type AppKeyAuth struct {
+	ID          uuid.UUID
+	UserID      uuid.UUID
+	Issuer      string
+	Subject     string
+	Permissions map[uuid.UUID]repo.AppKeyAccess
+}
 
 type Context struct {
 	context.Context
@@ -34,6 +47,10 @@ type Context struct {
 	// HostedSessionID identifies the hosted session bound to the request
 	// token. It is uuid.Nil for local/self-hosted sessions and API keys.
 	HostedSessionID uuid.UUID
+
+	// AppKeyID identifies the hosted App key authenticated by the request, or
+	// uuid.Nil when the request does not use an App key.
+	AppKeyID uuid.UUID
 }
 
 // NewContext is a helper function that returns the service context from the context.
@@ -50,12 +67,17 @@ func NewContext(ctx context.Context) Context {
 		}
 	}
 
+	var appKeyID uuid.UUID
+	if appKey := UseAppKeyCtx(ctx); appKey != nil {
+		appKeyID = appKey.ID
+	}
 	return Context{
 		Context:         ctx,
 		UID:             uid,
 		GID:             gid,
 		User:            user,
 		HostedSessionID: UseHostedSessionCtx(ctx),
+		AppKeyID:        appKeyID,
 	}
 }
 
@@ -125,4 +147,40 @@ func UseHostedSessionCtx(ctx context.Context) uuid.UUID {
 		}
 	}
 	return uuid.Nil
+}
+
+// SetAppKeyCtx records the authenticated hosted App-key identity.
+func SetAppKeyCtx(ctx context.Context, auth *AppKeyAuth) context.Context {
+	return context.WithValue(ctx, ContextAppKey, auth)
+}
+
+// UseAppKeyCtx returns the authenticated hosted App-key identity, or nil.
+func UseAppKeyCtx(ctx context.Context) *AppKeyAuth {
+	if val := ctx.Value(ContextAppKey); val != nil {
+		if auth, ok := val.(*AppKeyAuth); ok {
+			return auth
+		}
+	}
+	return nil
+}
+
+// IsAppKeyAuth reports whether the request was authenticated by a hosted App
+// key rather than a browser session or a self-hosted user API key.
+func IsAppKeyAuth(ctx context.Context) bool {
+	return UseAppKeyCtx(ctx) != nil
+}
+
+// SetMCPChannelCtx marks a request accepted through the trusted internal MCP
+// channel. Only the private listener sets this marker after verifying the
+// dedicated channel credential; public requests carrying arbitrary headers
+// never set it.
+func SetMCPChannelCtx(ctx context.Context) context.Context {
+	return context.WithValue(ctx, ContextMCPChannel, true)
+}
+
+// IsMCPChannel reports whether the request arrived through the verified
+// internal MCP channel.
+func IsMCPChannel(ctx context.Context) bool {
+	v, _ := ctx.Value(ContextMCPChannel).(bool)
+	return v
 }

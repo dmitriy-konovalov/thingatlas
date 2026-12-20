@@ -3,7 +3,10 @@ package main
 import (
 	"errors"
 	"net/http"
+	"strings"
 
+	"github.com/google/uuid"
+	"github.com/sysadminsmedia/homebox/backend/internal/core/services"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/oplog"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/validate"
@@ -29,9 +32,18 @@ func personalDataConsentExempt(r *http.Request) bool {
 		return true
 	case r.Method == http.MethodGet && r.URL.Path == "/api/v1/users/refresh":
 		return true
-	default:
-		return false
 	}
+	// A hosted user must always be able to revoke a known App key by ID even
+	// while repeat personal-data consent is required. Issuance and working
+	// App-key routes keep the ordinary consent checks.
+	if r.Method == http.MethodDelete {
+		if rawID, ok := strings.CutPrefix(r.URL.Path, "/api/v1/users/self/app-keys/"); ok &&
+			rawID != "" && !strings.Contains(rawID, "/") {
+			id, err := uuid.Parse(rawID)
+			return err == nil && id != uuid.Nil
+		}
+	}
+	return false
 }
 
 // personalDataConsentGate checks the cabinet for a hosted identity. It returns
@@ -53,7 +65,11 @@ func (a *app) personalDataConsentGate(w http.ResponseWriter, r *http.Request, us
 		oplog.Warn(r.Context(), oplog.EventHostedConsent).
 			Str("code", "unavailable").
 			Msg("personal-data consent status unavailable; keeping hosted work closed")
-		return a.personalDataConsentRefusal(w, personalDataConsentUnavailableCode,
+		status := http.StatusForbidden
+		if services.IsMCPChannel(r.Context()) {
+			status = http.StatusServiceUnavailable
+		}
+		return a.personalDataConsentRefusal(w, status, personalDataConsentUnavailableCode,
 			"personal-data consent status is unavailable")
 	}
 	if status.Restricted {
@@ -61,7 +77,7 @@ func (a *app) personalDataConsentGate(w http.ResponseWriter, r *http.Request, us
 			Str("code", "required").
 			Int64("revision", status.Revision).
 			Msg("hosted work closed until personal-data consent is repeated")
-		return a.personalDataConsentRefusal(w, personalDataConsentRequiredCode,
+		return a.personalDataConsentRefusal(w, http.StatusForbidden, personalDataConsentRequiredCode,
 			"repeat personal-data consent is required")
 	}
 	oplog.Debug(r.Context(), oplog.EventHostedConsent).Str("code", "allowed").Msg("personal-data consent satisfied")
@@ -71,7 +87,7 @@ func (a *app) personalDataConsentGate(w http.ResponseWriter, r *http.Request, us
 // personalDataConsentRefusal answers a working API call with the ordinary
 // error envelope, a stable machine code and the cabinet screen. The session is
 // left intact, so the same session resumes working after an explicit grant.
-func (a *app) personalDataConsentRefusal(w http.ResponseWriter, code, message string) error {
+func (a *app) personalDataConsentRefusal(w http.ResponseWriter, status int, code, message string) error {
 	w.Header().Set(personalDataConsentURLHeader, a.conf.Cloud.PersonalDataConsentURL)
-	return validate.NewRequestErrorCode(errors.New(message), http.StatusForbidden, code)
+	return validate.NewRequestErrorCode(errors.New(message), status, code)
 }

@@ -187,6 +187,13 @@ func NewMeilisearchEngine(cfg config.MeilisearchConf, db *ent.Client, bus *event
 	return e, nil
 }
 
+// MaxHits reports the configured per-query hit cap so callers that require a
+// complete selection can refuse a possibly truncated search instead of using a
+// silent subset.
+func (e *MeilisearchEngine) MaxHits() int64 {
+	return e.maxHits
+}
+
 // Predicate implements Engine.
 func (e *MeilisearchEngine) Predicate(ctx context.Context, gid uuid.UUID, query string) (predicate.Entity, error) {
 	query = strings.TrimSpace(query)

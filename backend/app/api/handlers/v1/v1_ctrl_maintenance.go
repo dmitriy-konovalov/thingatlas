@@ -1,12 +1,14 @@
 package v1
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/google/uuid"
 	"github.com/hay-kot/httpkit/errchain"
 	"github.com/sysadminsmedia/homebox/backend/internal/core/services"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
+	"github.com/sysadminsmedia/homebox/backend/internal/sys/validate"
 	"github.com/sysadminsmedia/homebox/backend/internal/web/adapters"
 )
 
@@ -15,14 +17,19 @@ import (
 //	@Summary	Query All Maintenance
 //	@Tags		Maintenance
 //	@Produce	json
-//	@Param		filters	query	repo.MaintenanceFilters	false	"which maintenance to retrieve"
-//	@Success	200		{array}	repo.MaintenanceEntryWithDetails[]
+//	@Param		filters	query		repo.MaintenanceFilters	false	"which maintenance to retrieve"
+//	@Success	200		{array}		repo.MaintenanceEntryWithDetails[]
+//	@Failure	400		{object}	validate.ErrorResponse	"invalid status filter"
 //	@Router		/v1/maintenance [GET]
 //	@Security	Bearer
 func (ctrl *V1Controller) HandleMaintenanceGetAll() errchain.HandlerFunc {
 	fn := func(r *http.Request, filters repo.MaintenanceFilters) ([]repo.MaintenanceEntryWithDetails, error) {
 		auth := services.NewContext(r.Context())
-		return ctrl.repo.MaintEntry.GetAllMaintenance(auth, auth.GID, filters)
+		entries, err := ctrl.repo.MaintEntry.GetAllMaintenance(auth, auth.GID, filters)
+		if errors.Is(err, repo.ErrInvalidMaintenanceStatus) {
+			return nil, validate.NewRequestError(err, http.StatusBadRequest)
+		}
+		return entries, err
 	}
 
 	return adapters.Query(fn, http.StatusOK)

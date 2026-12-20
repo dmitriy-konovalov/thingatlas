@@ -13,6 +13,7 @@ import (
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/google/uuid"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/appkeycollection"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entity"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entitytemplate"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entitytype"
@@ -20,6 +21,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/group"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/groupinvitationtoken"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/hostedmaintenancereminder"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/mcpbatchcommand"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/notifier"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/predicate"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/tag"
@@ -42,6 +44,8 @@ type GroupQuery struct {
 	withNotifiers            *NotifierQuery
 	withEntityTemplates      *EntityTemplateQuery
 	withExports              *ExportQuery
+	withAppKeyCollections    *AppKeyCollectionQuery
+	withMcpBatchCommands     *MCPBatchCommandQuery
 	withMaintenanceReminders *HostedMaintenanceReminderQuery
 	withUserGroups           *UserGroupQuery
 	// intermediate query (i.e. traversal path).
@@ -249,6 +253,50 @@ func (_q *GroupQuery) QueryExports() *ExportQuery {
 			sqlgraph.From(group.Table, group.FieldID, selector),
 			sqlgraph.To(export.Table, export.FieldID),
 			sqlgraph.Edge(sqlgraph.O2M, false, group.ExportsTable, group.ExportsColumn),
+		)
+		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
+		return fromU, nil
+	}
+	return query
+}
+
+// QueryAppKeyCollections chains the current query on the "app_key_collections" edge.
+func (_q *GroupQuery) QueryAppKeyCollections() *AppKeyCollectionQuery {
+	query := (&AppKeyCollectionClient{config: _q.config}).Query()
+	query.path = func(ctx context.Context) (fromU *sql.Selector, err error) {
+		if err := _q.prepareQuery(ctx); err != nil {
+			return nil, err
+		}
+		selector := _q.sqlQuery(ctx)
+		if err := selector.Err(); err != nil {
+			return nil, err
+		}
+		step := sqlgraph.NewStep(
+			sqlgraph.From(group.Table, group.FieldID, selector),
+			sqlgraph.To(appkeycollection.Table, appkeycollection.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, group.AppKeyCollectionsTable, group.AppKeyCollectionsColumn),
+		)
+		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
+		return fromU, nil
+	}
+	return query
+}
+
+// QueryMcpBatchCommands chains the current query on the "mcp_batch_commands" edge.
+func (_q *GroupQuery) QueryMcpBatchCommands() *MCPBatchCommandQuery {
+	query := (&MCPBatchCommandClient{config: _q.config}).Query()
+	query.path = func(ctx context.Context) (fromU *sql.Selector, err error) {
+		if err := _q.prepareQuery(ctx); err != nil {
+			return nil, err
+		}
+		selector := _q.sqlQuery(ctx)
+		if err := selector.Err(); err != nil {
+			return nil, err
+		}
+		step := sqlgraph.NewStep(
+			sqlgraph.From(group.Table, group.FieldID, selector),
+			sqlgraph.To(mcpbatchcommand.Table, mcpbatchcommand.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, group.McpBatchCommandsTable, group.McpBatchCommandsColumn),
 		)
 		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
 		return fromU, nil
@@ -500,6 +548,8 @@ func (_q *GroupQuery) Clone() *GroupQuery {
 		withNotifiers:            _q.withNotifiers.Clone(),
 		withEntityTemplates:      _q.withEntityTemplates.Clone(),
 		withExports:              _q.withExports.Clone(),
+		withAppKeyCollections:    _q.withAppKeyCollections.Clone(),
+		withMcpBatchCommands:     _q.withMcpBatchCommands.Clone(),
 		withMaintenanceReminders: _q.withMaintenanceReminders.Clone(),
 		withUserGroups:           _q.withUserGroups.Clone(),
 		// clone intermediate query.
@@ -593,6 +643,28 @@ func (_q *GroupQuery) WithExports(opts ...func(*ExportQuery)) *GroupQuery {
 		opt(query)
 	}
 	_q.withExports = query
+	return _q
+}
+
+// WithAppKeyCollections tells the query-builder to eager-load the nodes that are connected to
+// the "app_key_collections" edge. The optional arguments are used to configure the query builder of the edge.
+func (_q *GroupQuery) WithAppKeyCollections(opts ...func(*AppKeyCollectionQuery)) *GroupQuery {
+	query := (&AppKeyCollectionClient{config: _q.config}).Query()
+	for _, opt := range opts {
+		opt(query)
+	}
+	_q.withAppKeyCollections = query
+	return _q
+}
+
+// WithMcpBatchCommands tells the query-builder to eager-load the nodes that are connected to
+// the "mcp_batch_commands" edge. The optional arguments are used to configure the query builder of the edge.
+func (_q *GroupQuery) WithMcpBatchCommands(opts ...func(*MCPBatchCommandQuery)) *GroupQuery {
+	query := (&MCPBatchCommandClient{config: _q.config}).Query()
+	for _, opt := range opts {
+		opt(query)
+	}
+	_q.withMcpBatchCommands = query
 	return _q
 }
 
@@ -696,7 +768,7 @@ func (_q *GroupQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*Group,
 	var (
 		nodes       = []*Group{}
 		_spec       = _q.querySpec()
-		loadedTypes = [10]bool{
+		loadedTypes = [12]bool{
 			_q.withUsers != nil,
 			_q.withEntityTypes != nil,
 			_q.withEntities != nil,
@@ -705,6 +777,8 @@ func (_q *GroupQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*Group,
 			_q.withNotifiers != nil,
 			_q.withEntityTemplates != nil,
 			_q.withExports != nil,
+			_q.withAppKeyCollections != nil,
+			_q.withMcpBatchCommands != nil,
 			_q.withMaintenanceReminders != nil,
 			_q.withUserGroups != nil,
 		}
@@ -782,6 +856,20 @@ func (_q *GroupQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*Group,
 		if err := _q.loadExports(ctx, query, nodes,
 			func(n *Group) { n.Edges.Exports = []*Export{} },
 			func(n *Group, e *Export) { n.Edges.Exports = append(n.Edges.Exports, e) }); err != nil {
+			return nil, err
+		}
+	}
+	if query := _q.withAppKeyCollections; query != nil {
+		if err := _q.loadAppKeyCollections(ctx, query, nodes,
+			func(n *Group) { n.Edges.AppKeyCollections = []*AppKeyCollection{} },
+			func(n *Group, e *AppKeyCollection) { n.Edges.AppKeyCollections = append(n.Edges.AppKeyCollections, e) }); err != nil {
+			return nil, err
+		}
+	}
+	if query := _q.withMcpBatchCommands; query != nil {
+		if err := _q.loadMcpBatchCommands(ctx, query, nodes,
+			func(n *Group) { n.Edges.McpBatchCommands = []*MCPBatchCommand{} },
+			func(n *Group, e *MCPBatchCommand) { n.Edges.McpBatchCommands = append(n.Edges.McpBatchCommands, e) }); err != nil {
 			return nil, err
 		}
 	}
@@ -1065,6 +1153,66 @@ func (_q *GroupQuery) loadExports(ctx context.Context, query *ExportQuery, nodes
 	}
 	query.Where(predicate.Export(func(s *sql.Selector) {
 		s.Where(sql.InValues(s.C(group.ExportsColumn), fks...))
+	}))
+	neighbors, err := query.All(ctx)
+	if err != nil {
+		return err
+	}
+	for _, n := range neighbors {
+		fk := n.GroupID
+		node, ok := nodeids[fk]
+		if !ok {
+			return fmt.Errorf(`unexpected referenced foreign-key "group_id" returned %v for node %v`, fk, n.ID)
+		}
+		assign(node, n)
+	}
+	return nil
+}
+func (_q *GroupQuery) loadAppKeyCollections(ctx context.Context, query *AppKeyCollectionQuery, nodes []*Group, init func(*Group), assign func(*Group, *AppKeyCollection)) error {
+	fks := make([]driver.Value, 0, len(nodes))
+	nodeids := make(map[uuid.UUID]*Group)
+	for i := range nodes {
+		fks = append(fks, nodes[i].ID)
+		nodeids[nodes[i].ID] = nodes[i]
+		if init != nil {
+			init(nodes[i])
+		}
+	}
+	if len(query.ctx.Fields) > 0 {
+		query.ctx.AppendFieldOnce(appkeycollection.FieldGroupID)
+	}
+	query.Where(predicate.AppKeyCollection(func(s *sql.Selector) {
+		s.Where(sql.InValues(s.C(group.AppKeyCollectionsColumn), fks...))
+	}))
+	neighbors, err := query.All(ctx)
+	if err != nil {
+		return err
+	}
+	for _, n := range neighbors {
+		fk := n.GroupID
+		node, ok := nodeids[fk]
+		if !ok {
+			return fmt.Errorf(`unexpected referenced foreign-key "group_id" returned %v for node %v`, fk, n.ID)
+		}
+		assign(node, n)
+	}
+	return nil
+}
+func (_q *GroupQuery) loadMcpBatchCommands(ctx context.Context, query *MCPBatchCommandQuery, nodes []*Group, init func(*Group), assign func(*Group, *MCPBatchCommand)) error {
+	fks := make([]driver.Value, 0, len(nodes))
+	nodeids := make(map[uuid.UUID]*Group)
+	for i := range nodes {
+		fks = append(fks, nodes[i].ID)
+		nodeids[nodes[i].ID] = nodes[i]
+		if init != nil {
+			init(nodes[i])
+		}
+	}
+	if len(query.ctx.Fields) > 0 {
+		query.ctx.AppendFieldOnce(mcpbatchcommand.FieldGroupID)
+	}
+	query.Where(predicate.MCPBatchCommand(func(s *sql.Selector) {
+		s.Where(sql.InValues(s.C(group.McpBatchCommandsColumn), fks...))
 	}))
 	neighbors, err := query.All(ctx)
 	if err != nil {

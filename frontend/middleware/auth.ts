@@ -38,6 +38,10 @@ export default defineNuxtRouteMiddleware(async to => {
       redirectTo.value = redirectTarget(to);
       return navigateTo("/");
     }
+    // A cold start without a local session must not call the authenticated
+    // endpoint: its expected anonymous 401 would invalidate the session and
+    // suppress the single hosted silent sign-in attempt on the login screen.
+    return;
   }
 
   // A link may name the collection it opens (for example the maintenance

@@ -180,6 +180,46 @@ func (_u *ExportUpdate) ClearSessionID() *ExportUpdate {
 	return _u
 }
 
+// SetAppKeyID sets the "app_key_id" field.
+func (_u *ExportUpdate) SetAppKeyID(v uuid.UUID) *ExportUpdate {
+	_u.mutation.SetAppKeyID(v)
+	return _u
+}
+
+// SetNillableAppKeyID sets the "app_key_id" field if the given value is not nil.
+func (_u *ExportUpdate) SetNillableAppKeyID(v *uuid.UUID) *ExportUpdate {
+	if v != nil {
+		_u.SetAppKeyID(*v)
+	}
+	return _u
+}
+
+// ClearAppKeyID clears the value of the "app_key_id" field.
+func (_u *ExportUpdate) ClearAppKeyID() *ExportUpdate {
+	_u.mutation.ClearAppKeyID()
+	return _u
+}
+
+// SetOrigin sets the "origin" field.
+func (_u *ExportUpdate) SetOrigin(v export.Origin) *ExportUpdate {
+	_u.mutation.SetOrigin(v)
+	return _u
+}
+
+// SetNillableOrigin sets the "origin" field if the given value is not nil.
+func (_u *ExportUpdate) SetNillableOrigin(v *export.Origin) *ExportUpdate {
+	if v != nil {
+		_u.SetOrigin(*v)
+	}
+	return _u
+}
+
+// ClearOrigin clears the value of the "origin" field.
+func (_u *ExportUpdate) ClearOrigin() *ExportUpdate {
+	_u.mutation.ClearOrigin()
+	return _u
+}
+
 // SetGroup sets the "group" edge to the Group entity.
 func (_u *ExportUpdate) SetGroup(v *Group) *ExportUpdate {
 	return _u.SetGroupID(v.ID)
@@ -249,6 +289,11 @@ func (_u *ExportUpdate) check() error {
 			return &ValidationError{Name: "error", err: fmt.Errorf(`ent: validator failed for field "Export.error": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.Origin(); ok {
+		if err := export.OriginValidator(v); err != nil {
+			return &ValidationError{Name: "origin", err: fmt.Errorf(`ent: validator failed for field "Export.origin": %w`, err)}
+		}
+	}
 	if _u.mutation.GroupCleared() && len(_u.mutation.GroupIDs()) > 0 {
 		return errors.New(`ent: clearing a required unique edge "Export.group"`)
 	}
@@ -305,6 +350,18 @@ func (_u *ExportUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if _u.mutation.SessionIDCleared() {
 		_spec.ClearField(export.FieldSessionID, field.TypeUUID)
+	}
+	if value, ok := _u.mutation.AppKeyID(); ok {
+		_spec.SetField(export.FieldAppKeyID, field.TypeUUID, value)
+	}
+	if _u.mutation.AppKeyIDCleared() {
+		_spec.ClearField(export.FieldAppKeyID, field.TypeUUID)
+	}
+	if value, ok := _u.mutation.Origin(); ok {
+		_spec.SetField(export.FieldOrigin, field.TypeEnum, value)
+	}
+	if _u.mutation.OriginCleared() {
+		_spec.ClearField(export.FieldOrigin, field.TypeEnum)
 	}
 	if _u.mutation.GroupCleared() {
 		edge := &sqlgraph.EdgeSpec{
@@ -505,6 +562,46 @@ func (_u *ExportUpdateOne) ClearSessionID() *ExportUpdateOne {
 	return _u
 }
 
+// SetAppKeyID sets the "app_key_id" field.
+func (_u *ExportUpdateOne) SetAppKeyID(v uuid.UUID) *ExportUpdateOne {
+	_u.mutation.SetAppKeyID(v)
+	return _u
+}
+
+// SetNillableAppKeyID sets the "app_key_id" field if the given value is not nil.
+func (_u *ExportUpdateOne) SetNillableAppKeyID(v *uuid.UUID) *ExportUpdateOne {
+	if v != nil {
+		_u.SetAppKeyID(*v)
+	}
+	return _u
+}
+
+// ClearAppKeyID clears the value of the "app_key_id" field.
+func (_u *ExportUpdateOne) ClearAppKeyID() *ExportUpdateOne {
+	_u.mutation.ClearAppKeyID()
+	return _u
+}
+
+// SetOrigin sets the "origin" field.
+func (_u *ExportUpdateOne) SetOrigin(v export.Origin) *ExportUpdateOne {
+	_u.mutation.SetOrigin(v)
+	return _u
+}
+
+// SetNillableOrigin sets the "origin" field if the given value is not nil.
+func (_u *ExportUpdateOne) SetNillableOrigin(v *export.Origin) *ExportUpdateOne {
+	if v != nil {
+		_u.SetOrigin(*v)
+	}
+	return _u
+}
+
+// ClearOrigin clears the value of the "origin" field.
+func (_u *ExportUpdateOne) ClearOrigin() *ExportUpdateOne {
+	_u.mutation.ClearOrigin()
+	return _u
+}
+
 // SetGroup sets the "group" edge to the Group entity.
 func (_u *ExportUpdateOne) SetGroup(v *Group) *ExportUpdateOne {
 	return _u.SetGroupID(v.ID)
@@ -587,6 +684,11 @@ func (_u *ExportUpdateOne) check() error {
 			return &ValidationError{Name: "error", err: fmt.Errorf(`ent: validator failed for field "Export.error": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.Origin(); ok {
+		if err := export.OriginValidator(v); err != nil {
+			return &ValidationError{Name: "origin", err: fmt.Errorf(`ent: validator failed for field "Export.origin": %w`, err)}
+		}
+	}
 	if _u.mutation.GroupCleared() && len(_u.mutation.GroupIDs()) > 0 {
 		return errors.New(`ent: clearing a required unique edge "Export.group"`)
 	}
@@ -660,6 +762,18 @@ func (_u *ExportUpdateOne) sqlSave(ctx context.Context) (_node *Export, err erro
 	}
 	if _u.mutation.SessionIDCleared() {
 		_spec.ClearField(export.FieldSessionID, field.TypeUUID)
+	}
+	if value, ok := _u.mutation.AppKeyID(); ok {
+		_spec.SetField(export.FieldAppKeyID, field.TypeUUID, value)
+	}
+	if _u.mutation.AppKeyIDCleared() {
+		_spec.ClearField(export.FieldAppKeyID, field.TypeUUID)
+	}
+	if value, ok := _u.mutation.Origin(); ok {
+		_spec.SetField(export.FieldOrigin, field.TypeEnum, value)
+	}
+	if _u.mutation.OriginCleared() {
+		_spec.ClearField(export.FieldOrigin, field.TypeEnum)
 	}
 	if _u.mutation.GroupCleared() {
 		edge := &sqlgraph.EdgeSpec{

@@ -154,6 +154,34 @@ func (_c *ExportCreate) SetNillableSessionID(v *uuid.UUID) *ExportCreate {
 	return _c
 }
 
+// SetAppKeyID sets the "app_key_id" field.
+func (_c *ExportCreate) SetAppKeyID(v uuid.UUID) *ExportCreate {
+	_c.mutation.SetAppKeyID(v)
+	return _c
+}
+
+// SetNillableAppKeyID sets the "app_key_id" field if the given value is not nil.
+func (_c *ExportCreate) SetNillableAppKeyID(v *uuid.UUID) *ExportCreate {
+	if v != nil {
+		_c.SetAppKeyID(*v)
+	}
+	return _c
+}
+
+// SetOrigin sets the "origin" field.
+func (_c *ExportCreate) SetOrigin(v export.Origin) *ExportCreate {
+	_c.mutation.SetOrigin(v)
+	return _c
+}
+
+// SetNillableOrigin sets the "origin" field if the given value is not nil.
+func (_c *ExportCreate) SetNillableOrigin(v *export.Origin) *ExportCreate {
+	if v != nil {
+		_c.SetOrigin(*v)
+	}
+	return _c
+}
+
 // SetID sets the "id" field.
 func (_c *ExportCreate) SetID(v uuid.UUID) *ExportCreate {
 	_c.mutation.SetID(v)
@@ -276,6 +304,11 @@ func (_c *ExportCreate) check() error {
 			return &ValidationError{Name: "error", err: fmt.Errorf(`ent: validator failed for field "Export.error": %w`, err)}
 		}
 	}
+	if v, ok := _c.mutation.Origin(); ok {
+		if err := export.OriginValidator(v); err != nil {
+			return &ValidationError{Name: "origin", err: fmt.Errorf(`ent: validator failed for field "Export.origin": %w`, err)}
+		}
+	}
 	if len(_c.mutation.GroupIDs()) == 0 {
 		return &ValidationError{Name: "group", err: errors.New(`ent: missing required edge "Export.group"`)}
 	}
@@ -349,6 +382,14 @@ func (_c *ExportCreate) createSpec() (*Export, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.SessionID(); ok {
 		_spec.SetField(export.FieldSessionID, field.TypeUUID, value)
 		_node.SessionID = &value
+	}
+	if value, ok := _c.mutation.AppKeyID(); ok {
+		_spec.SetField(export.FieldAppKeyID, field.TypeUUID, value)
+		_node.AppKeyID = &value
+	}
+	if value, ok := _c.mutation.Origin(); ok {
+		_spec.SetField(export.FieldOrigin, field.TypeEnum, value)
+		_node.Origin = &value
 	}
 	if nodes := _c.mutation.GroupIDs(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{

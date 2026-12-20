@@ -4,9 +4,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	_ "time/tzdata"
@@ -42,11 +44,31 @@ import (
 // in cloud mode, help links point at it instead of the upstream HomeBox site.
 // Unset keeps the upstream addresses, and self-hosted mode ignores it.
 type CloudConfig struct {
-	Enabled                    bool   `yaml:"enabled"                      conf:"default:false"`
-	InstanceID                 string `yaml:"instance_id"`
-	ServiceToken               string `yaml:"service_token"                conf:"mask"`
-	CommercialToken            string `yaml:"commercial_token"             conf:"mask"`
-	UsageToken                 string `yaml:"usage_token"                  conf:"mask"`
+	Enabled         bool   `yaml:"enabled"          conf:"default:false"`
+	InstanceID      string `yaml:"instance_id"`
+	ServiceToken    string `yaml:"service_token"    conf:"mask"`
+	CommercialToken string `yaml:"commercial_token" conf:"mask"`
+	UsageToken      string `yaml:"usage_token"      conf:"mask"`
+	// MCPChannelToken authenticates the private hosted MCP adapter channel.
+	// The token identifies the adapter service only; the App key still
+	// authenticates every request. When empty the private MCP listener is not
+	// started. MCPInternalHost/Port select the private listener address.
+	MCPChannelToken string `yaml:"mcp_channel_token" conf:"mask"`
+	MCPInternalHost string `yaml:"mcp_internal_host"`
+	MCPInternalPort string `yaml:"mcp_internal_port" conf:"default:7746"`
+	// HostedAccountStatusURL, HostedAccountStatusToken and
+	// HostedAccountStatusLeaseSeconds configure the cabinet's read-only
+	// admission check for hosted App-key owners. Working App-key access fails
+	// closed when this source is not configured. A positive answer is shared
+	// for at most 60 seconds from the start of the check.
+	HostedAccountStatusURL          string `yaml:"hosted_account_status_url"`
+	HostedAccountStatusToken        string `yaml:"hosted_account_status_token"         conf:"mask"`
+	HostedAccountStatusLeaseSeconds int    `yaml:"hosted_account_status_lease_seconds" conf:"default:60"`
+	// SubscriptionURL and SubscriptionToken configure the read-only current
+	// subscription projection for the owner's own plan, state and period end.
+	// Both must be set to enable the read; a partial pair leaves it unavailable.
+	SubscriptionURL            string `yaml:"subscription_url"`
+	SubscriptionToken          string `yaml:"subscription_token"           conf:"mask"`
 	CorrespondingSourceURL     string `yaml:"corresponding_source_url"`
 	CabinetHomeURL             string `yaml:"cabinet_home_url"`
 	CabinetPasswordURL         string `yaml:"cabinet_password_url"`
@@ -101,6 +123,11 @@ type CloudConfig struct {
 const (
 	correspondingSourceCommitPlaceholder  = "{commit}"
 	correspondingSourceVersionPlaceholder = "{version}"
+	defaultMCPInternalPort                = "7746"
+
+	cloudCredentialNameService    = "service_token"
+	cloudCredentialNameCommercial = "commercial_token"
+	cloudCredentialNameUsage      = "usage_token"
 )
 
 // CorrespondingSourceURLFor expands the configured source offer template with
@@ -128,6 +155,15 @@ func (c CloudConfig) MarshalJSON() ([]byte, error) {
 	if a.UsageToken != "" {
 		a.UsageToken = redactedValue
 	}
+	if a.MCPChannelToken != "" {
+		a.MCPChannelToken = redactedValue
+	}
+	if a.HostedAccountStatusToken != "" {
+		a.HostedAccountStatusToken = redactedValue
+	}
+	if a.SubscriptionToken != "" {
+		a.SubscriptionToken = redactedValue
+	}
 	if a.PersonalDataConsentToken != "" {
 		a.PersonalDataConsentToken = redactedValue
 	}
@@ -149,6 +185,28 @@ func (c CloudConfig) MarshalJSON() ([]byte, error) {
 // reads, deletes and exports keep working. Self-hosted collections do not
 // enforce it.
 const HostedAttachmentCeilingBytes int64 = 2 << 30 // 2 GiB
+
+// MCPEnabled reports whether the private hosted MCP listener is configured.
+// The channel token is optional so hosted installs that do not run the MCP
+// adapter keep their existing footprint.
+func (c CloudConfig) MCPEnabled() bool {
+	return c.Enabled && c.MCPChannelToken != ""
+}
+
+// MCPInternalAddress returns the private listener address for the hosted MCP
+// interface. An empty host binds loopback only; a deployment with a separate
+// adapter sets the private interface/network address explicitly.
+func (c CloudConfig) MCPInternalAddress() string {
+	host := strings.TrimSpace(c.MCPInternalHost)
+	if host == "" {
+		host = "127.0.0.1"
+	}
+	port := strings.TrimSpace(c.MCPInternalPort)
+	if port == "" {
+		port = defaultMCPInternalPort
+	}
+	return net.JoinHostPort(host, port)
+}
 
 // AttachmentSizeLimit returns the attachment ceiling to enforce for this
 // configuration, or 0 when no ceiling applies (self-host).
@@ -238,14 +296,29 @@ func (c *Config) ValidateCloud() error {
 	if err := validateCloudPersonalDataConsent(c); err != nil {
 		return err
 	}
-	if err := validateCloudJournalAndReminders(c); err != nil {
+	if err := validateCloudHostedAccountStatus(c); err != nil {
+		return err
+	}
+	if err := validateCloudSubscription(c); err != nil {
+		return err
+	}
+	if err := validateCloudMCP(c); err != nil {
+		return err
+	}
+	if err := validateCloudJournal(c); err != nil {
+		return err
+	}
+	if err := validateCloudRestore(c.Cloud); err != nil {
+		return err
+	}
+	if err := validateCloudMaintenanceReminders(c); err != nil {
 		return err
 	}
 
 	return nil
 }
 
-func validateCloudJournalAndReminders(c *Config) error {
+func validateCloudJournal(c *Config) error {
 	journalURL, err := url.Parse(c.Cloud.RevocationJournalURL)
 	if err != nil || (journalURL.Scheme != "postgres" && journalURL.Scheme != "postgresql") ||
 		journalURL.Hostname() == "" || journalURL.Path == "" || journalURL.Path == "/" {
@@ -257,10 +330,7 @@ func validateCloudJournalAndReminders(c *Config) error {
 	if c.Cloud.RevocationWriterGeneration <= 0 {
 		return errors.New("cloud mode: cloud.revocation_writer_generation must be positive")
 	}
-	if err := validateCloudRestore(c.Cloud); err != nil {
-		return err
-	}
-	return validateCloudMaintenanceReminders(c)
+	return nil
 }
 
 // MaintenanceReminderLocation returns the configured shared deployment
@@ -328,10 +398,13 @@ func validateCloudMaintenanceReminders(c *Config) error {
 		return errors.New("cloud mode: cloud.identity_read_client_id and cloud.identity_read_client_secret must not contain whitespace")
 	}
 	for _, other := range []struct{ name, secret string }{
-		{"service_token", c.Cloud.ServiceToken},
-		{"commercial_token", c.Cloud.CommercialToken},
-		{"usage_token", c.Cloud.UsageToken},
+		{cloudCredentialNameService, c.Cloud.ServiceToken},
+		{cloudCredentialNameCommercial, c.Cloud.CommercialToken},
+		{cloudCredentialNameUsage, c.Cloud.UsageToken},
 		{"personal_data_consent_token", c.Cloud.PersonalDataConsentToken},
+		{"hosted_account_status_token", c.Cloud.HostedAccountStatusToken},
+		{"subscription_token", c.Cloud.SubscriptionToken},
+		{"mcp_channel_token", c.Cloud.MCPChannelToken},
 		{"oidc.client_secret", c.OIDC.ClientSecret},
 	} {
 		if clientSecret == other.secret {
@@ -573,9 +646,11 @@ func validateCloudPersonalDataConsent(c *Config) error {
 		return err
 	}
 	for _, other := range []struct{ name, token string }{
-		{"service_token", c.Cloud.ServiceToken},
-		{"commercial_token", c.Cloud.CommercialToken},
-		{"usage_token", c.Cloud.UsageToken},
+		{cloudCredentialNameService, c.Cloud.ServiceToken},
+		{cloudCredentialNameCommercial, c.Cloud.CommercialToken},
+		{cloudCredentialNameUsage, c.Cloud.UsageToken},
+		{"hosted_account_status_token", c.Cloud.HostedAccountStatusToken},
+		{"subscription_token", c.Cloud.SubscriptionToken},
 	} {
 		if token == other.token {
 			return fmt.Errorf("cloud mode: cloud.personal_data_consent_token must be different from cloud.%s", other.name)
@@ -583,6 +658,120 @@ func validateCloudPersonalDataConsent(c *Config) error {
 	}
 	if c.Cloud.PersonalDataConsentLeaseSeconds < 1 || c.Cloud.PersonalDataConsentLeaseSeconds > 300 {
 		return errors.New("cloud mode: cloud.personal_data_consent_lease_seconds must be between 1 and 300")
+	}
+	return nil
+}
+
+// validateCloudHostedAccountStatus accepts either an absent status source or
+// the whole group. The route must be the cabinet's read-only account-status
+// endpoint, the token must differ from every other cloud credential, and the
+// lease must stay within the 60-second contract ceiling.
+func validateCloudHostedAccountStatus(c *Config) error {
+	statusURL := strings.TrimSpace(c.Cloud.HostedAccountStatusURL)
+	token := strings.TrimSpace(c.Cloud.HostedAccountStatusToken)
+	if statusURL == "" && token == "" {
+		return nil
+	}
+	if statusURL == "" || token == "" {
+		return errors.New("cloud mode: cloud.hosted_account_status_url and cloud.hosted_account_status_token must be set together")
+	}
+	if err := validateHTTPSConfigURL("cloud.hosted_account_status_url", statusURL); err != nil {
+		return err
+	}
+	parsed, err := url.Parse(statusURL)
+	if err != nil || parsed.Path != "/api/service/v1/hosted-account/status" {
+		return errors.New("cloud mode: cloud.hosted_account_status_url must point at the /api/service/v1/hosted-account/status route")
+	}
+	if parsed.RawQuery != "" || parsed.ForceQuery {
+		return errors.New("cloud mode: cloud.hosted_account_status_url must not contain a query")
+	}
+	if err := validateCloudToken("hosted_account_status_token", token, c.Auth.APIKeyPepper); err != nil {
+		return err
+	}
+	for _, other := range []struct{ name, token string }{
+		{cloudCredentialNameService, c.Cloud.ServiceToken},
+		{cloudCredentialNameCommercial, c.Cloud.CommercialToken},
+		{cloudCredentialNameUsage, c.Cloud.UsageToken},
+		{"personal_data_consent_token", c.Cloud.PersonalDataConsentToken},
+		{"subscription_token", c.Cloud.SubscriptionToken},
+	} {
+		if token == other.token {
+			return fmt.Errorf("cloud mode: cloud.hosted_account_status_token must be different from cloud.%s", other.name)
+		}
+	}
+	if c.Cloud.HostedAccountStatusLeaseSeconds < 1 || c.Cloud.HostedAccountStatusLeaseSeconds > 60 {
+		return errors.New("cloud mode: cloud.hosted_account_status_lease_seconds must be between 1 and 60")
+	}
+	return nil
+}
+
+// validateCloudSubscription checks the optional read-only current-subscription
+// configuration. A partial pair leaves the read unavailable instead of
+// failing startup; when both values are present they must be a safe HTTPS
+// route and a dedicated credential.
+func validateCloudSubscription(c *Config) error {
+	subscriptionURL := strings.TrimSpace(c.Cloud.SubscriptionURL)
+	token := strings.TrimSpace(c.Cloud.SubscriptionToken)
+	if subscriptionURL == "" || token == "" {
+		return nil
+	}
+	if err := validateHTTPSConfigURL("cloud.subscription_url", subscriptionURL); err != nil {
+		return err
+	}
+	parsed, err := url.Parse(subscriptionURL)
+	if err != nil || parsed.Path != "/api/service/v1/current-subscription" {
+		return errors.New("cloud mode: cloud.subscription_url must point at the /api/service/v1/current-subscription route")
+	}
+	if parsed.RawQuery != "" || parsed.ForceQuery {
+		return errors.New("cloud mode: cloud.subscription_url must not contain a query")
+	}
+	if err := validateCloudToken("subscription_token", token, c.Auth.APIKeyPepper); err != nil {
+		return err
+	}
+	for _, other := range []struct{ name, token string }{
+		{cloudCredentialNameService, c.Cloud.ServiceToken},
+		{cloudCredentialNameCommercial, c.Cloud.CommercialToken},
+		{cloudCredentialNameUsage, c.Cloud.UsageToken},
+		{"personal_data_consent_token", c.Cloud.PersonalDataConsentToken},
+		{"hosted_account_status_token", c.Cloud.HostedAccountStatusToken},
+	} {
+		if token == other.token {
+			return fmt.Errorf("cloud mode: cloud.subscription_token must be different from cloud.%s", other.name)
+		}
+	}
+	return nil
+}
+
+// validateCloudMCP accepts an absent MCP channel configuration, or validates
+// the dedicated channel credential and private listener port. The channel
+// token must differ from every other cloud credential so one secret never
+// grants both the adapter transport and another authority.
+func validateCloudMCP(c *Config) error {
+	token := c.Cloud.MCPChannelToken
+	if token == "" {
+		return nil
+	}
+	if err := validateCloudToken("mcp_channel_token", token, c.Auth.APIKeyPepper); err != nil {
+		return err
+	}
+	for _, other := range []struct{ name, token string }{
+		{cloudCredentialNameService, c.Cloud.ServiceToken},
+		{cloudCredentialNameCommercial, c.Cloud.CommercialToken},
+		{cloudCredentialNameUsage, c.Cloud.UsageToken},
+		{"hosted_account_status_token", c.Cloud.HostedAccountStatusToken},
+		{"subscription_token", c.Cloud.SubscriptionToken},
+		{"personal_data_consent_token", c.Cloud.PersonalDataConsentToken},
+		{"analytics_consent_secret", c.Cloud.AnalyticsConsentSecret},
+	} {
+		if other.token != "" && token == other.token {
+			return fmt.Errorf("cloud mode: cloud.mcp_channel_token must be different from cloud.%s", other.name)
+		}
+	}
+	if port := strings.TrimSpace(c.Cloud.MCPInternalPort); port != "" {
+		value, err := strconv.Atoi(port)
+		if err != nil || value < 1 || value > 65535 {
+			return errors.New("cloud mode: cloud.mcp_internal_port must be a TCP port between 1 and 65535")
+		}
 	}
 	return nil
 }
@@ -731,11 +920,11 @@ func validateCloudCredentials(c *Config) error {
 }
 
 func validateCloudServiceToken(c *Config) error {
-	return validateCloudToken("service_token", c.Cloud.ServiceToken, c.Auth.APIKeyPepper)
+	return validateCloudToken(cloudCredentialNameService, c.Cloud.ServiceToken, c.Auth.APIKeyPepper)
 }
 
 func validateCloudCommercialToken(c *Config) error {
-	if err := validateCloudToken("commercial_token", c.Cloud.CommercialToken, c.Auth.APIKeyPepper); err != nil {
+	if err := validateCloudToken(cloudCredentialNameCommercial, c.Cloud.CommercialToken, c.Auth.APIKeyPepper); err != nil {
 		return err
 	}
 	if c.Cloud.CommercialToken == c.Cloud.ServiceToken {
@@ -748,7 +937,7 @@ func validateCloudCommercialToken(c *Config) error {
 // both write credentials. One shared secret would let a read client deliver
 // snapshots, and a delivery client read another profile's usage.
 func validateCloudUsageToken(c *Config) error {
-	if err := validateCloudToken("usage_token", c.Cloud.UsageToken, c.Auth.APIKeyPepper); err != nil {
+	if err := validateCloudToken(cloudCredentialNameUsage, c.Cloud.UsageToken, c.Auth.APIKeyPepper); err != nil {
 		return err
 	}
 	if c.Cloud.UsageToken == c.Cloud.ServiceToken || c.Cloud.UsageToken == c.Cloud.CommercialToken {

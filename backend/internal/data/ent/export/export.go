@@ -36,6 +36,10 @@ const (
 	FieldError = "error"
 	// FieldSessionID holds the string denoting the session_id field in the database.
 	FieldSessionID = "session_id"
+	// FieldAppKeyID holds the string denoting the app_key_id field in the database.
+	FieldAppKeyID = "app_key_id"
+	// FieldOrigin holds the string denoting the origin field in the database.
+	FieldOrigin = "origin"
 	// EdgeGroup holds the string denoting the group edge name in mutations.
 	EdgeGroup = "group"
 	// Table holds the table name of the export in the database.
@@ -62,6 +66,8 @@ var Columns = []string{
 	FieldSizeBytes,
 	FieldError,
 	FieldSessionID,
+	FieldAppKeyID,
+	FieldOrigin,
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).
@@ -145,6 +151,29 @@ func StatusValidator(s Status) error {
 	}
 }
 
+// Origin defines the type for the "origin" enum field.
+type Origin string
+
+// Origin values.
+const (
+	OriginRest Origin = "rest"
+	OriginMcp  Origin = "mcp"
+)
+
+func (o Origin) String() string {
+	return string(o)
+}
+
+// OriginValidator is a validator for the "origin" field enum values. It is called by the builders before save.
+func OriginValidator(o Origin) error {
+	switch o {
+	case OriginRest, OriginMcp:
+		return nil
+	default:
+		return fmt.Errorf("export: invalid enum value for origin field: %q", o)
+	}
+}
+
 // OrderOption defines the ordering options for the Export queries.
 type OrderOption func(*sql.Selector)
 
@@ -201,6 +230,16 @@ func ByError(opts ...sql.OrderTermOption) OrderOption {
 // BySessionID orders the results by the session_id field.
 func BySessionID(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldSessionID, opts...).ToFunc()
+}
+
+// ByAppKeyID orders the results by the app_key_id field.
+func ByAppKeyID(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldAppKeyID, opts...).ToFunc()
+}
+
+// ByOrigin orders the results by the origin field.
+func ByOrigin(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldOrigin, opts...).ToFunc()
 }
 
 // ByGroupField orders the results by group field.

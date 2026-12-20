@@ -18,6 +18,8 @@ import (
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/accountdeletion"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/apikey"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/appkey"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/appkeycollection"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/attachment"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/authroles"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/authtokens"
@@ -36,6 +38,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/hostedmaintenancereminder"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/hostedsession"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/maintenanceentry"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/mcpbatchcommand"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/notifier"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/passwordresettokens"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/restorerun"
@@ -54,6 +57,10 @@ type Client struct {
 	APIKey *APIKeyClient
 	// AccountDeletion is the client for interacting with the AccountDeletion builders.
 	AccountDeletion *AccountDeletionClient
+	// AppKey is the client for interacting with the AppKey builders.
+	AppKey *AppKeyClient
+	// AppKeyCollection is the client for interacting with the AppKeyCollection builders.
+	AppKeyCollection *AppKeyCollectionClient
 	// Attachment is the client for interacting with the Attachment builders.
 	Attachment *AttachmentClient
 	// AuthRoles is the client for interacting with the AuthRoles builders.
@@ -88,6 +95,8 @@ type Client struct {
 	HostedMaintenanceReminder *HostedMaintenanceReminderClient
 	// HostedSession is the client for interacting with the HostedSession builders.
 	HostedSession *HostedSessionClient
+	// MCPBatchCommand is the client for interacting with the MCPBatchCommand builders.
+	MCPBatchCommand *MCPBatchCommandClient
 	// MaintenanceEntry is the client for interacting with the MaintenanceEntry builders.
 	MaintenanceEntry *MaintenanceEntryClient
 	// Notifier is the client for interacting with the Notifier builders.
@@ -117,6 +126,8 @@ func (c *Client) init() {
 	c.Schema = migrate.NewSchema(c.driver)
 	c.APIKey = NewAPIKeyClient(c.config)
 	c.AccountDeletion = NewAccountDeletionClient(c.config)
+	c.AppKey = NewAppKeyClient(c.config)
+	c.AppKeyCollection = NewAppKeyCollectionClient(c.config)
 	c.Attachment = NewAttachmentClient(c.config)
 	c.AuthRoles = NewAuthRolesClient(c.config)
 	c.AuthTokens = NewAuthTokensClient(c.config)
@@ -134,6 +145,7 @@ func (c *Client) init() {
 	c.HostedLogoutReceipt = NewHostedLogoutReceiptClient(c.config)
 	c.HostedMaintenanceReminder = NewHostedMaintenanceReminderClient(c.config)
 	c.HostedSession = NewHostedSessionClient(c.config)
+	c.MCPBatchCommand = NewMCPBatchCommandClient(c.config)
 	c.MaintenanceEntry = NewMaintenanceEntryClient(c.config)
 	c.Notifier = NewNotifierClient(c.config)
 	c.PasswordResetTokens = NewPasswordResetTokensClient(c.config)
@@ -236,6 +248,8 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		config:                       cfg,
 		APIKey:                       NewAPIKeyClient(cfg),
 		AccountDeletion:              NewAccountDeletionClient(cfg),
+		AppKey:                       NewAppKeyClient(cfg),
+		AppKeyCollection:             NewAppKeyCollectionClient(cfg),
 		Attachment:                   NewAttachmentClient(cfg),
 		AuthRoles:                    NewAuthRolesClient(cfg),
 		AuthTokens:                   NewAuthTokensClient(cfg),
@@ -253,6 +267,7 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		HostedLogoutReceipt:          NewHostedLogoutReceiptClient(cfg),
 		HostedMaintenanceReminder:    NewHostedMaintenanceReminderClient(cfg),
 		HostedSession:                NewHostedSessionClient(cfg),
+		MCPBatchCommand:              NewMCPBatchCommandClient(cfg),
 		MaintenanceEntry:             NewMaintenanceEntryClient(cfg),
 		Notifier:                     NewNotifierClient(cfg),
 		PasswordResetTokens:          NewPasswordResetTokensClient(cfg),
@@ -282,6 +297,8 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		config:                       cfg,
 		APIKey:                       NewAPIKeyClient(cfg),
 		AccountDeletion:              NewAccountDeletionClient(cfg),
+		AppKey:                       NewAppKeyClient(cfg),
+		AppKeyCollection:             NewAppKeyCollectionClient(cfg),
 		Attachment:                   NewAttachmentClient(cfg),
 		AuthRoles:                    NewAuthRolesClient(cfg),
 		AuthTokens:                   NewAuthTokensClient(cfg),
@@ -299,6 +316,7 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		HostedLogoutReceipt:          NewHostedLogoutReceiptClient(cfg),
 		HostedMaintenanceReminder:    NewHostedMaintenanceReminderClient(cfg),
 		HostedSession:                NewHostedSessionClient(cfg),
+		MCPBatchCommand:              NewMCPBatchCommandClient(cfg),
 		MaintenanceEntry:             NewMaintenanceEntryClient(cfg),
 		Notifier:                     NewNotifierClient(cfg),
 		PasswordResetTokens:          NewPasswordResetTokensClient(cfg),
@@ -336,11 +354,12 @@ func (c *Client) Close() error {
 // In order to add hooks to a specific client, call: `client.Node.Use(...)`.
 func (c *Client) Use(hooks ...Hook) {
 	for _, n := range []interface{ Use(...Hook) }{
-		c.APIKey, c.AccountDeletion, c.Attachment, c.AuthRoles, c.AuthTokens,
-		c.CollectionDeletion, c.CommercialSnapshot, c.Entity, c.EntityField,
-		c.EntityTemplate, c.EntityType, c.Export, c.Group, c.GroupInvitationToken,
-		c.HostedInvitationBinding, c.HostedInvitationContinuation,
-		c.HostedLogoutReceipt, c.HostedMaintenanceReminder, c.HostedSession,
+		c.APIKey, c.AccountDeletion, c.AppKey, c.AppKeyCollection, c.Attachment,
+		c.AuthRoles, c.AuthTokens, c.CollectionDeletion, c.CommercialSnapshot,
+		c.Entity, c.EntityField, c.EntityTemplate, c.EntityType, c.Export, c.Group,
+		c.GroupInvitationToken, c.HostedInvitationBinding,
+		c.HostedInvitationContinuation, c.HostedLogoutReceipt,
+		c.HostedMaintenanceReminder, c.HostedSession, c.MCPBatchCommand,
 		c.MaintenanceEntry, c.Notifier, c.PasswordResetTokens, c.RestoreRun, c.Tag,
 		c.TemplateField, c.User, c.UserGroup,
 	} {
@@ -352,11 +371,12 @@ func (c *Client) Use(hooks ...Hook) {
 // In order to add interceptors to a specific client, call: `client.Node.Intercept(...)`.
 func (c *Client) Intercept(interceptors ...Interceptor) {
 	for _, n := range []interface{ Intercept(...Interceptor) }{
-		c.APIKey, c.AccountDeletion, c.Attachment, c.AuthRoles, c.AuthTokens,
-		c.CollectionDeletion, c.CommercialSnapshot, c.Entity, c.EntityField,
-		c.EntityTemplate, c.EntityType, c.Export, c.Group, c.GroupInvitationToken,
-		c.HostedInvitationBinding, c.HostedInvitationContinuation,
-		c.HostedLogoutReceipt, c.HostedMaintenanceReminder, c.HostedSession,
+		c.APIKey, c.AccountDeletion, c.AppKey, c.AppKeyCollection, c.Attachment,
+		c.AuthRoles, c.AuthTokens, c.CollectionDeletion, c.CommercialSnapshot,
+		c.Entity, c.EntityField, c.EntityTemplate, c.EntityType, c.Export, c.Group,
+		c.GroupInvitationToken, c.HostedInvitationBinding,
+		c.HostedInvitationContinuation, c.HostedLogoutReceipt,
+		c.HostedMaintenanceReminder, c.HostedSession, c.MCPBatchCommand,
 		c.MaintenanceEntry, c.Notifier, c.PasswordResetTokens, c.RestoreRun, c.Tag,
 		c.TemplateField, c.User, c.UserGroup,
 	} {
@@ -371,6 +391,10 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.APIKey.mutate(ctx, m)
 	case *AccountDeletionMutation:
 		return c.AccountDeletion.mutate(ctx, m)
+	case *AppKeyMutation:
+		return c.AppKey.mutate(ctx, m)
+	case *AppKeyCollectionMutation:
+		return c.AppKeyCollection.mutate(ctx, m)
 	case *AttachmentMutation:
 		return c.Attachment.mutate(ctx, m)
 	case *AuthRolesMutation:
@@ -405,6 +429,8 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.HostedMaintenanceReminder.mutate(ctx, m)
 	case *HostedSessionMutation:
 		return c.HostedSession.mutate(ctx, m)
+	case *MCPBatchCommandMutation:
+		return c.MCPBatchCommand.mutate(ctx, m)
 	case *MaintenanceEntryMutation:
 		return c.MaintenanceEntry.mutate(ctx, m)
 	case *NotifierMutation:
@@ -705,6 +731,352 @@ func (c *AccountDeletionClient) mutate(ctx context.Context, m *AccountDeletionMu
 		return (&AccountDeletionDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
 	default:
 		return nil, fmt.Errorf("ent: unknown AccountDeletion mutation op: %q", m.Op())
+	}
+}
+
+// AppKeyClient is a client for the AppKey schema.
+type AppKeyClient struct {
+	config
+}
+
+// NewAppKeyClient returns a client for the AppKey from the given config.
+func NewAppKeyClient(c config) *AppKeyClient {
+	return &AppKeyClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `appkey.Hooks(f(g(h())))`.
+func (c *AppKeyClient) Use(hooks ...Hook) {
+	c.hooks.AppKey = append(c.hooks.AppKey, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `appkey.Intercept(f(g(h())))`.
+func (c *AppKeyClient) Intercept(interceptors ...Interceptor) {
+	c.inters.AppKey = append(c.inters.AppKey, interceptors...)
+}
+
+// Create returns a builder for creating a AppKey entity.
+func (c *AppKeyClient) Create() *AppKeyCreate {
+	mutation := newAppKeyMutation(c.config, OpCreate)
+	return &AppKeyCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of AppKey entities.
+func (c *AppKeyClient) CreateBulk(builders ...*AppKeyCreate) *AppKeyCreateBulk {
+	return &AppKeyCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *AppKeyClient) MapCreateBulk(slice any, setFunc func(*AppKeyCreate, int)) *AppKeyCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &AppKeyCreateBulk{err: fmt.Errorf("calling to AppKeyClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*AppKeyCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &AppKeyCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for AppKey.
+func (c *AppKeyClient) Update() *AppKeyUpdate {
+	mutation := newAppKeyMutation(c.config, OpUpdate)
+	return &AppKeyUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *AppKeyClient) UpdateOne(_m *AppKey) *AppKeyUpdateOne {
+	mutation := newAppKeyMutation(c.config, OpUpdateOne, withAppKey(_m))
+	return &AppKeyUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *AppKeyClient) UpdateOneID(id uuid.UUID) *AppKeyUpdateOne {
+	mutation := newAppKeyMutation(c.config, OpUpdateOne, withAppKeyID(id))
+	return &AppKeyUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for AppKey.
+func (c *AppKeyClient) Delete() *AppKeyDelete {
+	mutation := newAppKeyMutation(c.config, OpDelete)
+	return &AppKeyDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *AppKeyClient) DeleteOne(_m *AppKey) *AppKeyDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *AppKeyClient) DeleteOneID(id uuid.UUID) *AppKeyDeleteOne {
+	builder := c.Delete().Where(appkey.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &AppKeyDeleteOne{builder}
+}
+
+// Query returns a query builder for AppKey.
+func (c *AppKeyClient) Query() *AppKeyQuery {
+	return &AppKeyQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeAppKey},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a AppKey entity by its id.
+func (c *AppKeyClient) Get(ctx context.Context, id uuid.UUID) (*AppKey, error) {
+	return c.Query().Where(appkey.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *AppKeyClient) GetX(ctx context.Context, id uuid.UUID) *AppKey {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// QueryUser queries the user edge of a AppKey.
+func (c *AppKeyClient) QueryUser(_m *AppKey) *UserQuery {
+	query := (&UserClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(appkey.Table, appkey.FieldID, id),
+			sqlgraph.To(user.Table, user.FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, true, appkey.UserTable, appkey.UserColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// QueryCollections queries the collections edge of a AppKey.
+func (c *AppKeyClient) QueryCollections(_m *AppKey) *AppKeyCollectionQuery {
+	query := (&AppKeyCollectionClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(appkey.Table, appkey.FieldID, id),
+			sqlgraph.To(appkeycollection.Table, appkeycollection.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, appkey.CollectionsTable, appkey.CollectionsColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// QueryMcpBatchCommands queries the mcp_batch_commands edge of a AppKey.
+func (c *AppKeyClient) QueryMcpBatchCommands(_m *AppKey) *MCPBatchCommandQuery {
+	query := (&MCPBatchCommandClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(appkey.Table, appkey.FieldID, id),
+			sqlgraph.To(mcpbatchcommand.Table, mcpbatchcommand.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, appkey.McpBatchCommandsTable, appkey.McpBatchCommandsColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// Hooks returns the client hooks.
+func (c *AppKeyClient) Hooks() []Hook {
+	return c.hooks.AppKey
+}
+
+// Interceptors returns the client interceptors.
+func (c *AppKeyClient) Interceptors() []Interceptor {
+	return c.inters.AppKey
+}
+
+func (c *AppKeyClient) mutate(ctx context.Context, m *AppKeyMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&AppKeyCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&AppKeyUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&AppKeyUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&AppKeyDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown AppKey mutation op: %q", m.Op())
+	}
+}
+
+// AppKeyCollectionClient is a client for the AppKeyCollection schema.
+type AppKeyCollectionClient struct {
+	config
+}
+
+// NewAppKeyCollectionClient returns a client for the AppKeyCollection from the given config.
+func NewAppKeyCollectionClient(c config) *AppKeyCollectionClient {
+	return &AppKeyCollectionClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `appkeycollection.Hooks(f(g(h())))`.
+func (c *AppKeyCollectionClient) Use(hooks ...Hook) {
+	c.hooks.AppKeyCollection = append(c.hooks.AppKeyCollection, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `appkeycollection.Intercept(f(g(h())))`.
+func (c *AppKeyCollectionClient) Intercept(interceptors ...Interceptor) {
+	c.inters.AppKeyCollection = append(c.inters.AppKeyCollection, interceptors...)
+}
+
+// Create returns a builder for creating a AppKeyCollection entity.
+func (c *AppKeyCollectionClient) Create() *AppKeyCollectionCreate {
+	mutation := newAppKeyCollectionMutation(c.config, OpCreate)
+	return &AppKeyCollectionCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of AppKeyCollection entities.
+func (c *AppKeyCollectionClient) CreateBulk(builders ...*AppKeyCollectionCreate) *AppKeyCollectionCreateBulk {
+	return &AppKeyCollectionCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *AppKeyCollectionClient) MapCreateBulk(slice any, setFunc func(*AppKeyCollectionCreate, int)) *AppKeyCollectionCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &AppKeyCollectionCreateBulk{err: fmt.Errorf("calling to AppKeyCollectionClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*AppKeyCollectionCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &AppKeyCollectionCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for AppKeyCollection.
+func (c *AppKeyCollectionClient) Update() *AppKeyCollectionUpdate {
+	mutation := newAppKeyCollectionMutation(c.config, OpUpdate)
+	return &AppKeyCollectionUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *AppKeyCollectionClient) UpdateOne(_m *AppKeyCollection) *AppKeyCollectionUpdateOne {
+	mutation := newAppKeyCollectionMutation(c.config, OpUpdateOne, withAppKeyCollection(_m))
+	return &AppKeyCollectionUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *AppKeyCollectionClient) UpdateOneID(id uuid.UUID) *AppKeyCollectionUpdateOne {
+	mutation := newAppKeyCollectionMutation(c.config, OpUpdateOne, withAppKeyCollectionID(id))
+	return &AppKeyCollectionUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for AppKeyCollection.
+func (c *AppKeyCollectionClient) Delete() *AppKeyCollectionDelete {
+	mutation := newAppKeyCollectionMutation(c.config, OpDelete)
+	return &AppKeyCollectionDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *AppKeyCollectionClient) DeleteOne(_m *AppKeyCollection) *AppKeyCollectionDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *AppKeyCollectionClient) DeleteOneID(id uuid.UUID) *AppKeyCollectionDeleteOne {
+	builder := c.Delete().Where(appkeycollection.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &AppKeyCollectionDeleteOne{builder}
+}
+
+// Query returns a query builder for AppKeyCollection.
+func (c *AppKeyCollectionClient) Query() *AppKeyCollectionQuery {
+	return &AppKeyCollectionQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeAppKeyCollection},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a AppKeyCollection entity by its id.
+func (c *AppKeyCollectionClient) Get(ctx context.Context, id uuid.UUID) (*AppKeyCollection, error) {
+	return c.Query().Where(appkeycollection.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *AppKeyCollectionClient) GetX(ctx context.Context, id uuid.UUID) *AppKeyCollection {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// QueryAppKey queries the app_key edge of a AppKeyCollection.
+func (c *AppKeyCollectionClient) QueryAppKey(_m *AppKeyCollection) *AppKeyQuery {
+	query := (&AppKeyClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(appkeycollection.Table, appkeycollection.FieldID, id),
+			sqlgraph.To(appkey.Table, appkey.FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, true, appkeycollection.AppKeyTable, appkeycollection.AppKeyColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// QueryGroup queries the group edge of a AppKeyCollection.
+func (c *AppKeyCollectionClient) QueryGroup(_m *AppKeyCollection) *GroupQuery {
+	query := (&GroupClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(appkeycollection.Table, appkeycollection.FieldID, id),
+			sqlgraph.To(group.Table, group.FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, true, appkeycollection.GroupTable, appkeycollection.GroupColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// Hooks returns the client hooks.
+func (c *AppKeyCollectionClient) Hooks() []Hook {
+	return c.hooks.AppKeyCollection
+}
+
+// Interceptors returns the client interceptors.
+func (c *AppKeyCollectionClient) Interceptors() []Interceptor {
+	return c.inters.AppKeyCollection
+}
+
+func (c *AppKeyCollectionClient) mutate(ctx context.Context, m *AppKeyCollectionMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&AppKeyCollectionCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&AppKeyCollectionUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&AppKeyCollectionUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&AppKeyCollectionDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown AppKeyCollection mutation op: %q", m.Op())
 	}
 }
 
@@ -2642,6 +3014,38 @@ func (c *GroupClient) QueryExports(_m *Group) *ExportQuery {
 	return query
 }
 
+// QueryAppKeyCollections queries the app_key_collections edge of a Group.
+func (c *GroupClient) QueryAppKeyCollections(_m *Group) *AppKeyCollectionQuery {
+	query := (&AppKeyCollectionClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(group.Table, group.FieldID, id),
+			sqlgraph.To(appkeycollection.Table, appkeycollection.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, group.AppKeyCollectionsTable, group.AppKeyCollectionsColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// QueryMcpBatchCommands queries the mcp_batch_commands edge of a Group.
+func (c *GroupClient) QueryMcpBatchCommands(_m *Group) *MCPBatchCommandQuery {
+	query := (&MCPBatchCommandClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(group.Table, group.FieldID, id),
+			sqlgraph.To(mcpbatchcommand.Table, mcpbatchcommand.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, group.McpBatchCommandsTable, group.McpBatchCommandsColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
 // QueryMaintenanceReminders queries the maintenance_reminders edge of a Group.
 func (c *GroupClient) QueryMaintenanceReminders(_m *Group) *HostedMaintenanceReminderQuery {
 	query := (&HostedMaintenanceReminderClient{config: c.config}).Query()
@@ -3590,6 +3994,171 @@ func (c *HostedSessionClient) mutate(ctx context.Context, m *HostedSessionMutati
 		return (&HostedSessionDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
 	default:
 		return nil, fmt.Errorf("ent: unknown HostedSession mutation op: %q", m.Op())
+	}
+}
+
+// MCPBatchCommandClient is a client for the MCPBatchCommand schema.
+type MCPBatchCommandClient struct {
+	config
+}
+
+// NewMCPBatchCommandClient returns a client for the MCPBatchCommand from the given config.
+func NewMCPBatchCommandClient(c config) *MCPBatchCommandClient {
+	return &MCPBatchCommandClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `mcpbatchcommand.Hooks(f(g(h())))`.
+func (c *MCPBatchCommandClient) Use(hooks ...Hook) {
+	c.hooks.MCPBatchCommand = append(c.hooks.MCPBatchCommand, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `mcpbatchcommand.Intercept(f(g(h())))`.
+func (c *MCPBatchCommandClient) Intercept(interceptors ...Interceptor) {
+	c.inters.MCPBatchCommand = append(c.inters.MCPBatchCommand, interceptors...)
+}
+
+// Create returns a builder for creating a MCPBatchCommand entity.
+func (c *MCPBatchCommandClient) Create() *MCPBatchCommandCreate {
+	mutation := newMCPBatchCommandMutation(c.config, OpCreate)
+	return &MCPBatchCommandCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of MCPBatchCommand entities.
+func (c *MCPBatchCommandClient) CreateBulk(builders ...*MCPBatchCommandCreate) *MCPBatchCommandCreateBulk {
+	return &MCPBatchCommandCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *MCPBatchCommandClient) MapCreateBulk(slice any, setFunc func(*MCPBatchCommandCreate, int)) *MCPBatchCommandCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &MCPBatchCommandCreateBulk{err: fmt.Errorf("calling to MCPBatchCommandClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*MCPBatchCommandCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &MCPBatchCommandCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for MCPBatchCommand.
+func (c *MCPBatchCommandClient) Update() *MCPBatchCommandUpdate {
+	mutation := newMCPBatchCommandMutation(c.config, OpUpdate)
+	return &MCPBatchCommandUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *MCPBatchCommandClient) UpdateOne(_m *MCPBatchCommand) *MCPBatchCommandUpdateOne {
+	mutation := newMCPBatchCommandMutation(c.config, OpUpdateOne, withMCPBatchCommand(_m))
+	return &MCPBatchCommandUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *MCPBatchCommandClient) UpdateOneID(id uuid.UUID) *MCPBatchCommandUpdateOne {
+	mutation := newMCPBatchCommandMutation(c.config, OpUpdateOne, withMCPBatchCommandID(id))
+	return &MCPBatchCommandUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for MCPBatchCommand.
+func (c *MCPBatchCommandClient) Delete() *MCPBatchCommandDelete {
+	mutation := newMCPBatchCommandMutation(c.config, OpDelete)
+	return &MCPBatchCommandDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *MCPBatchCommandClient) DeleteOne(_m *MCPBatchCommand) *MCPBatchCommandDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *MCPBatchCommandClient) DeleteOneID(id uuid.UUID) *MCPBatchCommandDeleteOne {
+	builder := c.Delete().Where(mcpbatchcommand.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &MCPBatchCommandDeleteOne{builder}
+}
+
+// Query returns a query builder for MCPBatchCommand.
+func (c *MCPBatchCommandClient) Query() *MCPBatchCommandQuery {
+	return &MCPBatchCommandQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeMCPBatchCommand},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a MCPBatchCommand entity by its id.
+func (c *MCPBatchCommandClient) Get(ctx context.Context, id uuid.UUID) (*MCPBatchCommand, error) {
+	return c.Query().Where(mcpbatchcommand.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *MCPBatchCommandClient) GetX(ctx context.Context, id uuid.UUID) *MCPBatchCommand {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// QueryGroup queries the group edge of a MCPBatchCommand.
+func (c *MCPBatchCommandClient) QueryGroup(_m *MCPBatchCommand) *GroupQuery {
+	query := (&GroupClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(mcpbatchcommand.Table, mcpbatchcommand.FieldID, id),
+			sqlgraph.To(group.Table, group.FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, true, mcpbatchcommand.GroupTable, mcpbatchcommand.GroupColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// QueryAppKey queries the app_key edge of a MCPBatchCommand.
+func (c *MCPBatchCommandClient) QueryAppKey(_m *MCPBatchCommand) *AppKeyQuery {
+	query := (&AppKeyClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(mcpbatchcommand.Table, mcpbatchcommand.FieldID, id),
+			sqlgraph.To(appkey.Table, appkey.FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, true, mcpbatchcommand.AppKeyTable, mcpbatchcommand.AppKeyColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// Hooks returns the client hooks.
+func (c *MCPBatchCommandClient) Hooks() []Hook {
+	return c.hooks.MCPBatchCommand
+}
+
+// Interceptors returns the client interceptors.
+func (c *MCPBatchCommandClient) Interceptors() []Interceptor {
+	return c.inters.MCPBatchCommand
+}
+
+func (c *MCPBatchCommandClient) mutate(ctx context.Context, m *MCPBatchCommandMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&MCPBatchCommandCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&MCPBatchCommandUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&MCPBatchCommandUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&MCPBatchCommandDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown MCPBatchCommand mutation op: %q", m.Op())
 	}
 }
 
@@ -4739,6 +5308,22 @@ func (c *UserClient) QueryHostedSessions(_m *User) *HostedSessionQuery {
 	return query
 }
 
+// QueryAppKeys queries the app_keys edge of a User.
+func (c *UserClient) QueryAppKeys(_m *User) *AppKeyQuery {
+	query := (&AppKeyClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(user.Table, user.FieldID, id),
+			sqlgraph.To(appkey.Table, appkey.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, user.AppKeysTable, user.AppKeysColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
 // QueryUserGroups queries the user_groups edge of a User.
 func (c *UserClient) QueryUserGroups(_m *User) *UserGroupQuery {
 	query := (&UserGroupClient{config: c.config}).Query()
@@ -4899,19 +5484,21 @@ func (c *UserGroupClient) mutate(ctx context.Context, m *UserGroupMutation) (Val
 // hooks and interceptors per client, for fast access.
 type (
 	hooks struct {
-		APIKey, AccountDeletion, Attachment, AuthRoles, AuthTokens, CollectionDeletion,
-		CommercialSnapshot, Entity, EntityField, EntityTemplate, EntityType, Export,
-		Group, GroupInvitationToken, HostedInvitationBinding,
-		HostedInvitationContinuation, HostedLogoutReceipt, HostedMaintenanceReminder,
-		HostedSession, MaintenanceEntry, Notifier, PasswordResetTokens, RestoreRun,
-		Tag, TemplateField, User, UserGroup []ent.Hook
+		APIKey, AccountDeletion, AppKey, AppKeyCollection, Attachment, AuthRoles,
+		AuthTokens, CollectionDeletion, CommercialSnapshot, Entity, EntityField,
+		EntityTemplate, EntityType, Export, Group, GroupInvitationToken,
+		HostedInvitationBinding, HostedInvitationContinuation, HostedLogoutReceipt,
+		HostedMaintenanceReminder, HostedSession, MCPBatchCommand, MaintenanceEntry,
+		Notifier, PasswordResetTokens, RestoreRun, Tag, TemplateField, User,
+		UserGroup []ent.Hook
 	}
 	inters struct {
-		APIKey, AccountDeletion, Attachment, AuthRoles, AuthTokens, CollectionDeletion,
-		CommercialSnapshot, Entity, EntityField, EntityTemplate, EntityType, Export,
-		Group, GroupInvitationToken, HostedInvitationBinding,
-		HostedInvitationContinuation, HostedLogoutReceipt, HostedMaintenanceReminder,
-		HostedSession, MaintenanceEntry, Notifier, PasswordResetTokens, RestoreRun,
-		Tag, TemplateField, User, UserGroup []ent.Interceptor
+		APIKey, AccountDeletion, AppKey, AppKeyCollection, Attachment, AuthRoles,
+		AuthTokens, CollectionDeletion, CommercialSnapshot, Entity, EntityField,
+		EntityTemplate, EntityType, Export, Group, GroupInvitationToken,
+		HostedInvitationBinding, HostedInvitationContinuation, HostedLogoutReceipt,
+		HostedMaintenanceReminder, HostedSession, MCPBatchCommand, MaintenanceEntry,
+		Notifier, PasswordResetTokens, RestoreRun, Tag, TemplateField, User,
+		UserGroup []ent.Interceptor
 	}
 )
