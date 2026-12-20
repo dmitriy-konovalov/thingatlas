@@ -66,6 +66,9 @@ type HostedLogoutReceipt func(*sql.Selector)
 // HostedSession is the predicate function for hostedsession builders.
 type HostedSession func(*sql.Selector)
 
+// MCPBatchCommand is the predicate function for mcpbatchcommand builders.
+type MCPBatchCommand func(*sql.Selector)
+
 // MaintenanceEntry is the predicate function for maintenanceentry builders.
 type MaintenanceEntry func(*sql.Selector)
 

@@ -33,6 +33,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/hostedlogoutreceipt"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/hostedsession"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/maintenanceentry"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/mcpbatchcommand"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/notifier"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/passwordresettokens"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/restorerun"
@@ -120,6 +121,7 @@ func checkColumn(t, c string) error {
 			hostedinvitationcontinuation.Table: hostedinvitationcontinuation.ValidColumn,
 			hostedlogoutreceipt.Table:          hostedlogoutreceipt.ValidColumn,
 			hostedsession.Table:                hostedsession.ValidColumn,
+			mcpbatchcommand.Table:              mcpbatchcommand.ValidColumn,
 			maintenanceentry.Table:             maintenanceentry.ValidColumn,
 			notifier.Table:                     notifier.ValidColumn,
 			passwordresettokens.Table:          passwordresettokens.ValidColumn,

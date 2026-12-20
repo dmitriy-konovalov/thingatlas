@@ -52,6 +52,8 @@ type Tx struct {
 	HostedLogoutReceipt *HostedLogoutReceiptClient
 	// HostedSession is the client for interacting with the HostedSession builders.
 	HostedSession *HostedSessionClient
+	// MCPBatchCommand is the client for interacting with the MCPBatchCommand builders.
+	MCPBatchCommand *MCPBatchCommandClient
 	// MaintenanceEntry is the client for interacting with the MaintenanceEntry builders.
 	MaintenanceEntry *MaintenanceEntryClient
 	// Notifier is the client for interacting with the Notifier builders.
@@ -219,6 +221,7 @@ func (tx *Tx) init() {
 	tx.HostedInvitationContinuation = NewHostedInvitationContinuationClient(tx.config)
 	tx.HostedLogoutReceipt = NewHostedLogoutReceiptClient(tx.config)
 	tx.HostedSession = NewHostedSessionClient(tx.config)
+	tx.MCPBatchCommand = NewMCPBatchCommandClient(tx.config)
 	tx.MaintenanceEntry = NewMaintenanceEntryClient(tx.config)
 	tx.Notifier = NewNotifierClient(tx.config)
 	tx.PasswordResetTokens = NewPasswordResetTokensClient(tx.config)

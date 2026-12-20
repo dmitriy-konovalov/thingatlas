@@ -67,6 +67,8 @@ const (
 	EdgeExports = "exports"
 	// EdgeAppKeyCollections holds the string denoting the app_key_collections edge name in mutations.
 	EdgeAppKeyCollections = "app_key_collections"
+	// EdgeMcpBatchCommands holds the string denoting the mcp_batch_commands edge name in mutations.
+	EdgeMcpBatchCommands = "mcp_batch_commands"
 	// EdgeUserGroups holds the string denoting the user_groups edge name in mutations.
 	EdgeUserGroups = "user_groups"
 	// Table holds the table name of the group in the database.
@@ -132,6 +134,13 @@ const (
 	AppKeyCollectionsInverseTable = "app_key_collections"
 	// AppKeyCollectionsColumn is the table column denoting the app_key_collections relation/edge.
 	AppKeyCollectionsColumn = "group_id"
+	// McpBatchCommandsTable is the table that holds the mcp_batch_commands relation/edge.
+	McpBatchCommandsTable = "mcp_batch_commands"
+	// McpBatchCommandsInverseTable is the table name for the MCPBatchCommand entity.
+	// It exists in this package in order to avoid circular dependency with the "mcpbatchcommand" package.
+	McpBatchCommandsInverseTable = "mcp_batch_commands"
+	// McpBatchCommandsColumn is the table column denoting the mcp_batch_commands relation/edge.
+	McpBatchCommandsColumn = "group_id"
 	// UserGroupsTable is the table that holds the user_groups relation/edge.
 	UserGroupsTable = "user_groups"
 	// UserGroupsInverseTable is the table name for the UserGroup entity.
@@ -423,6 +432,20 @@ func ByAppKeyCollections(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption
 	}
 }
 
+// ByMcpBatchCommandsCount orders the results by mcp_batch_commands count.
+func ByMcpBatchCommandsCount(opts ...sql.OrderTermOption) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborsCount(s, newMcpBatchCommandsStep(), opts...)
+	}
+}
+
+// ByMcpBatchCommands orders the results by mcp_batch_commands terms.
+func ByMcpBatchCommands(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborTerms(s, newMcpBatchCommandsStep(), append([]sql.OrderTerm{term}, terms...)...)
+	}
+}
+
 // ByUserGroupsCount orders the results by user_groups count.
 func ByUserGroupsCount(opts ...sql.OrderTermOption) OrderOption {
 	return func(s *sql.Selector) {
@@ -497,6 +520,13 @@ func newAppKeyCollectionsStep() *sqlgraph.Step {
 		sqlgraph.From(Table, FieldID),
 		sqlgraph.To(AppKeyCollectionsInverseTable, FieldID),
 		sqlgraph.Edge(sqlgraph.O2M, false, AppKeyCollectionsTable, AppKeyCollectionsColumn),
+	)
+}
+func newMcpBatchCommandsStep() *sqlgraph.Step {
+	return sqlgraph.NewStep(
+		sqlgraph.From(Table, FieldID),
+		sqlgraph.To(McpBatchCommandsInverseTable, FieldID),
+		sqlgraph.Edge(sqlgraph.O2M, false, McpBatchCommandsTable, McpBatchCommandsColumn),
 	)
 }
 func newUserGroupsStep() *sqlgraph.Step {

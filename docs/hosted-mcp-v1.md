@@ -112,13 +112,18 @@ The `server/discover` result advertises:
 }
 ```
 
-`tools/list` returns all 58 tools from [Route and tool matrix](#route-and-tool-matrix), in the
-matrix's tool-name order, with `ttlMs: 0`, `cacheScope: "private"` and no
-`nextCursor`. The catalog is stable for every admitted key: it does not depend
-on the key's collection permissions, current collection access, guest or owner
-role, restore phase or commercial owned-collections scope. Whether a tool can
-act is decided by the core at call time. Tool descriptions do not contain
-secrets or hints about hidden collections.
+`tools/list` returns all 58 base REST-backed tools from
+[Route and tool matrix](#route-and-tool-matrix), in the matrix's tool-name
+order, plus the additive `batch_update_entities` tool described in
+[Atomic batch entity update](#atomic-batch-entity-update-batch_update_entities),
+with `ttlMs: 0`, `cacheScope: "private"` and no `nextCursor`. The route matrix
+verifier continues to pin the base 58 REST pairs; the additive batch tool does
+not change the MCP protocol version, the base matrix or the behavior of
+existing tools. The catalog is stable for every admitted key: it does not
+depend on the key's collection permissions, current collection access, guest
+or owner role, restore phase or commercial owned-collections scope. Whether a
+tool can act is decided by the core at call time. Tool descriptions do not
+contain secrets or hints about hidden collections.
 
 ## Authentication and admission
 
@@ -404,6 +409,158 @@ the body accepts `name`, `description`, `notes`, `manufacturer` and
   behavior. The public REST API, the App-key allowlist and self-hosted
   deployments keep their existing contracts.
 
+### Atomic batch entity update (`batch_update_entities`)
+
+`batch_update_entities` is an additive hosted MCP tool backed by the dedicated
+private core endpoint `POST /api/internal/mcp/v1/entities/batch`. It is not a
+public REST route, is not added to the 58-pair App-key allowlist or
+`/actions/*`, and does not change existing tools, their calls or protocol
+version `2026-07-28`. The original 58-pair matrix remains the verification of
+base REST coverage. One internal call validates and applies one atomic command
+over one explicit collection; batch move, delete and background bulk
+processing are out of scope.
+
+The strict request object has no unknown properties and these fields:
+
+```json
+{
+  "collectionId": "3d7f4d9e-5f6c-4a2b-9c8d-1e2f3a4b5c6d",
+  "commandId": "7a1b2c3d-4e5f-4a6b-8c9d-0e1f2a3b4c5d",
+  "preview": false,
+  "entityIds": ["9e8d7c6b-5a4f-4e3d-8c2b-1a0f9e8d7c6b"],
+  "filter": {
+    "q": "camera",
+    "entityTypeIds": ["1b2c3d4e-5f60-4712-8a9b-0c1d2e3f4a5b"],
+    "locationIds": ["2c3d4e5f-6071-4823-9bac-1d2e3f4a5b6c"],
+    "tagIds": ["3d4e5f60-7182-4934-acbd-2e3f4a5b6c7d"],
+    "matchAllTags": false,
+    "negateTags": false,
+    "includeArchived": false
+  },
+  "patch": {
+    "manufacturer": "Acme",
+    "archived": true,
+    "tags": {
+      "add": ["4e5f6071-8293-4a45-bdce-3f4a5b6c7d8e"],
+      "remove": ["5f607182-93a4-4b56-cef0-4a5b6c7d8e9f"]
+    }
+  }
+}
+```
+
+- `collectionId` and `commandId` are required canonical UUIDs. There is one
+  explicit collection (`collectionId` mapped to the core tenant); the adapter
+  never defaults it and never accepts `tenant` or `access_token` query
+  parameters. `commandId` is the adapter's idempotency identifier.
+- Exactly one selector is present: non-empty `entityIds` (at most 500 unique
+  canonical UUIDs) or `filter`. Both, neither or an empty `entityIds` array is
+  `invalid_params`. Every entity ID must belong to the explicit collection;
+  an unknown or foreign ID returns `not_found` without revealing foreign
+  collection data.
+- `preview` is optional and defaults to `false`.
+- `patch` must contain at least one change from the closed set. `manufacturer`
+  is an optional string of at most 255 characters; an empty string clears the
+  field and omission leaves it alone. `archived` is an optional boolean:
+  `true` archives and `false` unarchives; omission leaves it alone. `tags` has
+  optional `add` and `remove` arrays of canonical tag UUIDs: additions and
+  removals preserve every other tag, the same tag in both arrays is
+  `invalid_params`, and every tag must belong to the collection (otherwise
+  `not_found`). Omitted `manufacturer`, `archived` or `tags` means no change.
+  Validation reuses the partial entity PATCH card rules from
+  [#157](https://github.com/dmitriy-konovalov/thingatlas/issues/157); an
+  invalid manufacturer length returns `validation_failed` (HTTP 422) with
+  safe field errors and no write.
+- `filter` is only valid as a non-empty object with at least one criterion
+  from `q` (non-whitespace), `entityTypeIds`, `locationIds` or `tagIds`.
+  `{}` and `includeArchived`-only objects are `invalid_params` and never
+  select the whole collection. All filter ID lists are canonical UUIDs and
+  must belong to the collection (foreign or unknown IDs return `not_found`).
+  `matchAllTags` and `negateTags` default to `false`, require `tagIds`, and
+  cannot be combined.
+- The filter reuses the core search predicates with these pinned semantics:
+  - `q` is the same free-text search as `list_entities` (`q`): all tokens,
+    case- and accent-insensitive, matching names, descriptions, serial/model
+    numbers, manufacturers, notes, purchase sources, tag names and custom
+    field values.
+  - `entityTypeIds` matches exact entity types in the collection. When it is
+    omitted, the default matches item entities only and excludes locations,
+    matching the default of `list_entities`.
+  - `locationIds` matches the core effective-location predicate (the same
+    predicate as `parentIds` on `list_entities`): an entity whose direct
+    parent is one of those locations and has no explicit location override,
+    or an entity whose explicit location override is one of those IDs. An item
+    nested under another item matches through its own explicit location
+    override; a nested item without an override does not match by walking item
+    ancestors. Nested locations are not recursively expanded.
+  - `tagIds` matches selected tags and their descendant tags by default (any
+    selected tag, OR). `matchAllTags: true` requires every selected tag, each
+    also matching its descendants; `negateTags: true` excludes entities
+    carrying any selected tag or descendant.
+  - `includeArchived` defaults to `false`, selecting only non-archived
+    entities. `true` selects both archived and non-archived entities; there is
+    no archived-only mode.
+
+Selection and apply use these boundaries:
+
+- The hard ceiling is 500 selected entities. A selection above it returns
+  `batch_too_large` (HTTP 422) and is never truncated. The private core batch
+  request body is limited to 1 MiB (`payload_too_large`, HTTP 413).
+- A filter selection above 100 matches requires confirmation through a
+  preview. Applying such a filter without a prior preview for the same
+  `commandId` returns `batch_confirmation_required` (HTTP 409) and writes
+  nothing. Explicit `entityIds` are already a confirmed selection and need no
+  preview confirmation, but still obey the 500-entity hard ceiling. The batch
+  is synchronous and bounded by these limits; it has no background worker.
+- `preview: true` validates the request and selection without writing entity
+  rows and returns `preview: true`, `matched`, `changed` (entities that would
+  change), `unchanged`, `entityIds` (the exact frozen set in canonical
+  ascending order) and `confirmationRequired` when the filter match count is
+  above 100. Preview metadata is stored under the command key; applying the
+  command reuses the same `commandId` and exact same content.
+- Applying a previewed command uses the frozen `entityIds` recorded by the
+  preview: it does not rerun the filter and does not capture entities created
+  or changed to match after the preview. If an entity in the frozen set no
+  longer exists in the collection, the apply returns `not_found` and rolls
+  back the whole batch.
+- The write is atomic: validation, ownership checks, all selected entity
+  updates, tag additions/removals and the recorded command result commit in one
+  transaction. Any refusal, missing/foreign entity or tag, validation error
+  or conflict rolls back all entity changes; no partial write is visible. Only
+  the supplied manufacturer/archived columns and the selected tag relations
+  are written, so unrelated fields, other tags and concurrent edits to other
+  fields are preserved.
+- The success result (preview or applied) contains `commandId`, `preview`,
+  `matched`, `changed` and `unchanged`; preview additionally carries the frozen
+  `entityIds` and, when applicable, `confirmationRequired`. `matched` is the
+  selected entity count, `changed` is the count of entities with at least one
+  effective change, and `unchanged` is the remainder.
+
+Replay and failure rules:
+
+- The core records the applied result durably, bound to the original App key
+  ID, the collection and a hash of the exact canonical command content
+  (`collectionId`, normalized selector and normalized patch; the `preview`
+  flag is an execution mode, not command content). ID lists are deduplicated
+  and sorted for canonical comparison.
+- Repeating a command with the same `commandId` and exact content returns the
+  recorded result without repeating any entity or tag write, including after
+  the response was lost following commit. Concurrent identical retries
+  converge on one recorded result and one write. Reusing `commandId` with
+  changed content is `command_conflict` (HTTP 409) and writes nothing.
+- Current admission and access are checked on every replay as well: channel
+  credential, original App key lookup/expiry/revocation, account status,
+  repeat consent, personal `mcp` grant, collection `write` permission,
+  ordinary collection admission and the restore write gate all run before a
+  recorded result can be returned. A revoked key, read-only key or closed
+  restore write gate refuses the replay.
+- The batch endpoint requires `write` access to the collection; a read-only
+  key returns `403 app_key_forbidden`. While the core restore write gate is
+  closed, every batch (including a preview or replay) returns
+  `503 restore_writes_closed`. The endpoint is available only through the
+  verified private MCP channel; the public listener returns `404`, and the
+  public REST allowlist is unchanged. Error envelopes use the stable MCP
+  codes and never include secrets, storage paths or foreign collection data.
+
 ### Success results
 
 For a normal JSON REST result, the MCP tool result is:
@@ -544,6 +701,9 @@ errors, not tool results. Missing or invalid tool arguments use tool error
 | `not_found` | 404 | Resource is not found in the selected collection. | No |
 | `subscription_not_found` | 404 | No assigned current plan. | No |
 | `export_in_progress` / `export_not_ready` | 409 | Collection already has an unfinished export, or archive is not completed. | After the job/readiness changes. |
+| `batch_confirmation_required` | 409 | A filter batch above 100 matched entities was applied without a prior preview for the same `commandId`. | Preview first, then apply with the same `commandId`. |
+| `command_conflict` | 409 | A `commandId` was already recorded with different command content. | Use a new `commandId` for changed content. |
+| `batch_too_large` | 422 | Batch selection exceeds the hard ceiling of 500 entities; never truncated. | Narrow the selection or split the work. |
 | `export_window_ended` / `export_expired` | 410 | Closure export window ended or retention expired. | No |
 | `validation_failed` | 422 | Core validation field errors; safe `fields` may be returned. | Fix input first. |
 | `export_queue_full` | 429 | Shared export waiting queue is full; use `retryAfterSeconds` (`60`) from core `Retry-After`. | Yes, after the delay. |
@@ -888,6 +1048,7 @@ existing limits. Deployment-configured values are shown with their defaults.
 | Account status lease | Positive answer at most 60 seconds from start of check; denied/cached rules as in the snapshot contract; no extension on errors. |
 | Consent lease | Positive repeat-consent answer default 30 seconds, maximum 300 seconds (`HBOX_CLOUD_PERSONAL_DATA_CONSENT_LEASE_SECONDS`); no extension on errors. |
 | Commercial snapshot | Max validity one hour; checked locally with exclusive `expiresAt`; no grace; restore floor applies. |
+| Batch entity update | One explicit collection, exactly one selector (`entityIds` or `filter`); hard ceiling 500 selected entities with no silent truncation; filter selections above 100 require preview confirmation; internal request body 1 MiB; closed patch set (manufacturer, archived, tags add/remove); atomic synchronous transaction with durable replay result bound to App key, collection and exact command content. |
 | Export queue | Default one running export and ten waiting per instance; one unfinished export per collection; full queue `429 export_queue_full` with `Retry-After: 60`; build timeout 30 minutes; archive retention 7 days; closure export window 30 calendar days. |
 | QR / labels | QR `data` max 4296 characters; label dimensions configured by labelmaker; label printing (`print=true`) refused. |
 | Commercial growth | Existing item, attachment-byte, collection-place and guest allowances; refused mutations return their existing `*LimitReached`/`collectionUnavailable` codes. |
@@ -1073,6 +1234,8 @@ verifier does not claim to derive those from handlers or OpenAPI.
 
 The core implementation's own allowlist/API tests and the adapter contract
 tests must additionally cover every response mapping, condition, file route,
-error code and example in this document. Any change to the public contract
-requires a new `v1` revision (or a new profile version when incompatible),
-not silent expansion of the catalog.
+error code and example in this document. The additive internal
+`batch_update_entities` operation is covered by core API tests rather than a
+new route-matrix pair; the matrix remains the base 58-pair REST check. Any
+change to the public contract requires a new `v1` revision (or a new profile
+version when incompatible), not silent expansion of the catalog.

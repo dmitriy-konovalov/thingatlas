@@ -792,6 +792,59 @@ var (
 			},
 		},
 	}
+	// McpBatchCommandsColumns holds the columns for the "mcp_batch_commands" table.
+	McpBatchCommandsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeUUID},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "command_id", Type: field.TypeUUID},
+		{Name: "request_hash", Type: field.TypeString, Size: 64},
+		{Name: "status", Type: field.TypeEnum, Enums: []string{"previewed", "applying", "applied"}, Default: "previewed"},
+		{Name: "selection_ids", Type: field.TypeJSON, Nullable: true},
+		{Name: "matched", Type: field.TypeInt, Default: 0},
+		{Name: "changed", Type: field.TypeInt, Default: 0},
+		{Name: "unchanged", Type: field.TypeInt, Default: 0},
+		{Name: "confirmation_required", Type: field.TypeBool, Default: false},
+		{Name: "app_key_id", Type: field.TypeUUID},
+		{Name: "group_id", Type: field.TypeUUID},
+	}
+	// McpBatchCommandsTable holds the schema information for the "mcp_batch_commands" table.
+	McpBatchCommandsTable = &schema.Table{
+		Name:       "mcp_batch_commands",
+		Columns:    McpBatchCommandsColumns,
+		PrimaryKey: []*schema.Column{McpBatchCommandsColumns[0]},
+		ForeignKeys: []*schema.ForeignKey{
+			{
+				Symbol:     "mcp_batch_commands_app_keys_mcp_batch_commands",
+				Columns:    []*schema.Column{McpBatchCommandsColumns[11]},
+				RefColumns: []*schema.Column{AppKeysColumns[0]},
+				OnDelete:   schema.Cascade,
+			},
+			{
+				Symbol:     "mcp_batch_commands_groups_mcp_batch_commands",
+				Columns:    []*schema.Column{McpBatchCommandsColumns[12]},
+				RefColumns: []*schema.Column{GroupsColumns[0]},
+				OnDelete:   schema.Cascade,
+			},
+		},
+		Indexes: []*schema.Index{
+			{
+				Name:    "mcpbatchcommand_app_key_id_group_id_command_id",
+				Unique:  true,
+				Columns: []*schema.Column{McpBatchCommandsColumns[11], McpBatchCommandsColumns[12], McpBatchCommandsColumns[3]},
+			},
+			{
+				Name:    "mcpbatchcommand_group_id",
+				Unique:  false,
+				Columns: []*schema.Column{McpBatchCommandsColumns[12]},
+			},
+			{
+				Name:    "mcpbatchcommand_app_key_id",
+				Unique:  false,
+				Columns: []*schema.Column{McpBatchCommandsColumns[11]},
+			},
+		},
+	}
 	// MaintenanceEntriesColumns holds the columns for the "maintenance_entries" table.
 	MaintenanceEntriesColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeUUID},
@@ -1093,6 +1146,7 @@ var (
 		HostedInvitationContinuationsTable,
 		HostedLogoutReceiptsTable,
 		HostedSessionsTable,
+		McpBatchCommandsTable,
 		MaintenanceEntriesTable,
 		NotifiersTable,
 		PasswordResetTokensTable,
@@ -1129,6 +1183,8 @@ func init() {
 	HostedInvitationBindingsTable.ForeignKeys[1].RefTable = GroupInvitationTokensTable
 	HostedInvitationContinuationsTable.ForeignKeys[0].RefTable = GroupInvitationTokensTable
 	HostedSessionsTable.ForeignKeys[0].RefTable = UsersTable
+	McpBatchCommandsTable.ForeignKeys[0].RefTable = AppKeysTable
+	McpBatchCommandsTable.ForeignKeys[1].RefTable = GroupsTable
 	MaintenanceEntriesTable.ForeignKeys[0].RefTable = EntitiesTable
 	NotifiersTable.ForeignKeys[0].RefTable = GroupsTable
 	NotifiersTable.ForeignKeys[1].RefTable = UsersTable

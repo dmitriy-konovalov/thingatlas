@@ -26,6 +26,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/hostedlogoutreceipt"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/hostedsession"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/maintenanceentry"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/mcpbatchcommand"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/notifier"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/passwordresettokens"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/restorerun"
@@ -1075,6 +1076,59 @@ func init() {
 	hostedsessionDescID := hostedsessionMixinFields0[0].Descriptor()
 	// hostedsession.DefaultID holds the default value on creation for the id field.
 	hostedsession.DefaultID = hostedsessionDescID.Default.(func() uuid.UUID)
+	mcpbatchcommandMixin := schema.MCPBatchCommand{}.Mixin()
+	mcpbatchcommandMixinFields0 := mcpbatchcommandMixin[0].Fields()
+	_ = mcpbatchcommandMixinFields0
+	mcpbatchcommandFields := schema.MCPBatchCommand{}.Fields()
+	_ = mcpbatchcommandFields
+	// mcpbatchcommandDescCreatedAt is the schema descriptor for created_at field.
+	mcpbatchcommandDescCreatedAt := mcpbatchcommandMixinFields0[1].Descriptor()
+	// mcpbatchcommand.DefaultCreatedAt holds the default value on creation for the created_at field.
+	mcpbatchcommand.DefaultCreatedAt = mcpbatchcommandDescCreatedAt.Default.(func() time.Time)
+	// mcpbatchcommandDescUpdatedAt is the schema descriptor for updated_at field.
+	mcpbatchcommandDescUpdatedAt := mcpbatchcommandMixinFields0[2].Descriptor()
+	// mcpbatchcommand.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	mcpbatchcommand.DefaultUpdatedAt = mcpbatchcommandDescUpdatedAt.Default.(func() time.Time)
+	// mcpbatchcommand.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	mcpbatchcommand.UpdateDefaultUpdatedAt = mcpbatchcommandDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// mcpbatchcommandDescRequestHash is the schema descriptor for request_hash field.
+	mcpbatchcommandDescRequestHash := mcpbatchcommandFields[2].Descriptor()
+	// mcpbatchcommand.RequestHashValidator is a validator for the "request_hash" field. It is called by the builders before save.
+	mcpbatchcommand.RequestHashValidator = func() func(string) error {
+		validators := mcpbatchcommandDescRequestHash.Validators
+		fns := [...]func(string) error{
+			validators[0].(func(string) error),
+			validators[1].(func(string) error),
+		}
+		return func(request_hash string) error {
+			for _, fn := range fns {
+				if err := fn(request_hash); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+	}()
+	// mcpbatchcommandDescMatched is the schema descriptor for matched field.
+	mcpbatchcommandDescMatched := mcpbatchcommandFields[5].Descriptor()
+	// mcpbatchcommand.DefaultMatched holds the default value on creation for the matched field.
+	mcpbatchcommand.DefaultMatched = mcpbatchcommandDescMatched.Default.(int)
+	// mcpbatchcommandDescChanged is the schema descriptor for changed field.
+	mcpbatchcommandDescChanged := mcpbatchcommandFields[6].Descriptor()
+	// mcpbatchcommand.DefaultChanged holds the default value on creation for the changed field.
+	mcpbatchcommand.DefaultChanged = mcpbatchcommandDescChanged.Default.(int)
+	// mcpbatchcommandDescUnchanged is the schema descriptor for unchanged field.
+	mcpbatchcommandDescUnchanged := mcpbatchcommandFields[7].Descriptor()
+	// mcpbatchcommand.DefaultUnchanged holds the default value on creation for the unchanged field.
+	mcpbatchcommand.DefaultUnchanged = mcpbatchcommandDescUnchanged.Default.(int)
+	// mcpbatchcommandDescConfirmationRequired is the schema descriptor for confirmation_required field.
+	mcpbatchcommandDescConfirmationRequired := mcpbatchcommandFields[8].Descriptor()
+	// mcpbatchcommand.DefaultConfirmationRequired holds the default value on creation for the confirmation_required field.
+	mcpbatchcommand.DefaultConfirmationRequired = mcpbatchcommandDescConfirmationRequired.Default.(bool)
+	// mcpbatchcommandDescID is the schema descriptor for id field.
+	mcpbatchcommandDescID := mcpbatchcommandMixinFields0[0].Descriptor()
+	// mcpbatchcommand.DefaultID holds the default value on creation for the id field.
+	mcpbatchcommand.DefaultID = mcpbatchcommandDescID.Default.(func() uuid.UUID)
 	maintenanceentryMixin := schema.MaintenanceEntry{}.Mixin()
 	maintenanceentryMixinFields0 := maintenanceentryMixin[0].Fields()
 	_ = maintenanceentryMixinFields0

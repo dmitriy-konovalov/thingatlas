@@ -58,7 +58,10 @@ func (a *app) mwMCPChannel(next errchain.Handler) errchain.Handler {
 			oplog.Warn(r.Context(), oplog.EventHostedAppKey).Str("code", "invalid_mcp_channel").Msg("hosted MCP channel credential refused")
 			return validate.NewRequestErrorCode(errors.New("valid MCP channel credential is required"), http.StatusUnauthorized, mcpInvalidChannelCode)
 		}
-		r = r.WithContext(services.SetMCPChannelCtx(r.Context()))
+		// Update the request in place so the outer error handler (which keeps
+		// the original *http.Request pointer) also sees the verified MCP
+		// channel and emits the stable MCP error codes.
+		*r = *r.WithContext(services.SetMCPChannelCtx(r.Context()))
 		return next.ServeHTTP(w, r)
 	})
 }
@@ -71,6 +74,7 @@ func (a *app) mountMCPInternalRoutes(mux *chi.Mux, public http.Handler, chain *e
 	mux.MethodNotAllowed(http.NotFound)
 	mux.Post("/api/internal/mcp/v1/discovery-check", chain.ToHandlerFunc(a.handleMCPDiscoveryCheck, a.mwMCPChannel))
 	mux.Post("/api/internal/mcp/v1/collections", chain.ToHandlerFunc(a.handleMCPCollections, a.mwMCPChannel))
+	mux.Post("/api/internal/mcp/v1/entities/batch", chain.ToHandlerFunc(a.handleMCPBatchEntities, a.mwMCPChannel))
 	mux.Handle("/api/v1/*", chain.ToHandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
 		// Only the exact App-key allowlist reaches the REST handlers. Routes
 		// without App-key authentication (login, registration, OIDC, status)

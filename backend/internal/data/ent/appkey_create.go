@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/appkey"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/appkeycollection"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/mcpbatchcommand"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/user"
 )
 
@@ -169,6 +170,21 @@ func (_c *AppKeyCreate) AddCollections(v ...*AppKeyCollection) *AppKeyCreate {
 		ids[i] = v[i].ID
 	}
 	return _c.AddCollectionIDs(ids...)
+}
+
+// AddMcpBatchCommandIDs adds the "mcp_batch_commands" edge to the MCPBatchCommand entity by IDs.
+func (_c *AppKeyCreate) AddMcpBatchCommandIDs(ids ...uuid.UUID) *AppKeyCreate {
+	_c.mutation.AddMcpBatchCommandIDs(ids...)
+	return _c
+}
+
+// AddMcpBatchCommands adds the "mcp_batch_commands" edges to the MCPBatchCommand entity.
+func (_c *AppKeyCreate) AddMcpBatchCommands(v ...*MCPBatchCommand) *AppKeyCreate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _c.AddMcpBatchCommandIDs(ids...)
 }
 
 // Mutation returns the AppKeyMutation object of the builder.
@@ -367,6 +383,22 @@ func (_c *AppKeyCreate) createSpec() (*AppKey, *sqlgraph.CreateSpec) {
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
 				IDSpec: sqlgraph.NewFieldSpec(appkeycollection.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges = append(_spec.Edges, edge)
+	}
+	if nodes := _c.mutation.McpBatchCommandsIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   appkey.McpBatchCommandsTable,
+			Columns: []string{appkey.McpBatchCommandsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(mcpbatchcommand.FieldID, field.TypeUUID),
 			},
 		}
 		for _, k := range nodes {

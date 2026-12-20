@@ -15,6 +15,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/appkey"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/appkeycollection"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/mcpbatchcommand"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/predicate"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/user"
 )
@@ -22,12 +23,13 @@ import (
 // AppKeyQuery is the builder for querying AppKey entities.
 type AppKeyQuery struct {
 	config
-	ctx             *QueryContext
-	order           []appkey.OrderOption
-	inters          []Interceptor
-	predicates      []predicate.AppKey
-	withUser        *UserQuery
-	withCollections *AppKeyCollectionQuery
+	ctx                  *QueryContext
+	order                []appkey.OrderOption
+	inters               []Interceptor
+	predicates           []predicate.AppKey
+	withUser             *UserQuery
+	withCollections      *AppKeyCollectionQuery
+	withMcpBatchCommands *MCPBatchCommandQuery
 	// intermediate query (i.e. traversal path).
 	sql  *sql.Selector
 	path func(context.Context) (*sql.Selector, error)
@@ -101,6 +103,28 @@ func (_q *AppKeyQuery) QueryCollections() *AppKeyCollectionQuery {
 			sqlgraph.From(appkey.Table, appkey.FieldID, selector),
 			sqlgraph.To(appkeycollection.Table, appkeycollection.FieldID),
 			sqlgraph.Edge(sqlgraph.O2M, false, appkey.CollectionsTable, appkey.CollectionsColumn),
+		)
+		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
+		return fromU, nil
+	}
+	return query
+}
+
+// QueryMcpBatchCommands chains the current query on the "mcp_batch_commands" edge.
+func (_q *AppKeyQuery) QueryMcpBatchCommands() *MCPBatchCommandQuery {
+	query := (&MCPBatchCommandClient{config: _q.config}).Query()
+	query.path = func(ctx context.Context) (fromU *sql.Selector, err error) {
+		if err := _q.prepareQuery(ctx); err != nil {
+			return nil, err
+		}
+		selector := _q.sqlQuery(ctx)
+		if err := selector.Err(); err != nil {
+			return nil, err
+		}
+		step := sqlgraph.NewStep(
+			sqlgraph.From(appkey.Table, appkey.FieldID, selector),
+			sqlgraph.To(mcpbatchcommand.Table, mcpbatchcommand.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, appkey.McpBatchCommandsTable, appkey.McpBatchCommandsColumn),
 		)
 		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
 		return fromU, nil
@@ -295,13 +319,14 @@ func (_q *AppKeyQuery) Clone() *AppKeyQuery {
 		return nil
 	}
 	return &AppKeyQuery{
-		config:          _q.config,
-		ctx:             _q.ctx.Clone(),
-		order:           append([]appkey.OrderOption{}, _q.order...),
-		inters:          append([]Interceptor{}, _q.inters...),
-		predicates:      append([]predicate.AppKey{}, _q.predicates...),
-		withUser:        _q.withUser.Clone(),
-		withCollections: _q.withCollections.Clone(),
+		config:               _q.config,
+		ctx:                  _q.ctx.Clone(),
+		order:                append([]appkey.OrderOption{}, _q.order...),
+		inters:               append([]Interceptor{}, _q.inters...),
+		predicates:           append([]predicate.AppKey{}, _q.predicates...),
+		withUser:             _q.withUser.Clone(),
+		withCollections:      _q.withCollections.Clone(),
+		withMcpBatchCommands: _q.withMcpBatchCommands.Clone(),
 		// clone intermediate query.
 		sql:  _q.sql.Clone(),
 		path: _q.path,
@@ -327,6 +352,17 @@ func (_q *AppKeyQuery) WithCollections(opts ...func(*AppKeyCollectionQuery)) *Ap
 		opt(query)
 	}
 	_q.withCollections = query
+	return _q
+}
+
+// WithMcpBatchCommands tells the query-builder to eager-load the nodes that are connected to
+// the "mcp_batch_commands" edge. The optional arguments are used to configure the query builder of the edge.
+func (_q *AppKeyQuery) WithMcpBatchCommands(opts ...func(*MCPBatchCommandQuery)) *AppKeyQuery {
+	query := (&MCPBatchCommandClient{config: _q.config}).Query()
+	for _, opt := range opts {
+		opt(query)
+	}
+	_q.withMcpBatchCommands = query
 	return _q
 }
 
@@ -408,9 +444,10 @@ func (_q *AppKeyQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*AppKe
 	var (
 		nodes       = []*AppKey{}
 		_spec       = _q.querySpec()
-		loadedTypes = [2]bool{
+		loadedTypes = [3]bool{
 			_q.withUser != nil,
 			_q.withCollections != nil,
+			_q.withMcpBatchCommands != nil,
 		}
 	)
 	_spec.ScanValues = func(columns []string) ([]any, error) {
@@ -441,6 +478,13 @@ func (_q *AppKeyQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*AppKe
 		if err := _q.loadCollections(ctx, query, nodes,
 			func(n *AppKey) { n.Edges.Collections = []*AppKeyCollection{} },
 			func(n *AppKey, e *AppKeyCollection) { n.Edges.Collections = append(n.Edges.Collections, e) }); err != nil {
+			return nil, err
+		}
+	}
+	if query := _q.withMcpBatchCommands; query != nil {
+		if err := _q.loadMcpBatchCommands(ctx, query, nodes,
+			func(n *AppKey) { n.Edges.McpBatchCommands = []*MCPBatchCommand{} },
+			func(n *AppKey, e *MCPBatchCommand) { n.Edges.McpBatchCommands = append(n.Edges.McpBatchCommands, e) }); err != nil {
 			return nil, err
 		}
 	}
@@ -491,6 +535,36 @@ func (_q *AppKeyQuery) loadCollections(ctx context.Context, query *AppKeyCollect
 	}
 	query.Where(predicate.AppKeyCollection(func(s *sql.Selector) {
 		s.Where(sql.InValues(s.C(appkey.CollectionsColumn), fks...))
+	}))
+	neighbors, err := query.All(ctx)
+	if err != nil {
+		return err
+	}
+	for _, n := range neighbors {
+		fk := n.AppKeyID
+		node, ok := nodeids[fk]
+		if !ok {
+			return fmt.Errorf(`unexpected referenced foreign-key "app_key_id" returned %v for node %v`, fk, n.ID)
+		}
+		assign(node, n)
+	}
+	return nil
+}
+func (_q *AppKeyQuery) loadMcpBatchCommands(ctx context.Context, query *MCPBatchCommandQuery, nodes []*AppKey, init func(*AppKey), assign func(*AppKey, *MCPBatchCommand)) error {
+	fks := make([]driver.Value, 0, len(nodes))
+	nodeids := make(map[uuid.UUID]*AppKey)
+	for i := range nodes {
+		fks = append(fks, nodes[i].ID)
+		nodeids[nodes[i].ID] = nodes[i]
+		if init != nil {
+			init(nodes[i])
+		}
+	}
+	if len(query.ctx.Fields) > 0 {
+		query.ctx.AppendFieldOnce(mcpbatchcommand.FieldAppKeyID)
+	}
+	query.Where(predicate.MCPBatchCommand(func(s *sql.Selector) {
+		s.Where(sql.InValues(s.C(appkey.McpBatchCommandsColumn), fks...))
 	}))
 	neighbors, err := query.All(ctx)
 	if err != nil {
