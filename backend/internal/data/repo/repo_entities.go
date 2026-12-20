@@ -94,7 +94,7 @@ type (
 		TextValue    string    `json:"textValue"`
 		NumberValue  int       `json:"numberValue"`
 		BooleanValue bool      `json:"booleanValue"`
-		TimeValue    time.Time `json:"timeValue"`
+		TimeValue    *string   `json:"timeValue,omitempty" extensions:"x-nullable,x-omitempty"`
 	}
 
 	// EntityFieldSet addresses one custom field for an addressed partial value
@@ -371,6 +371,11 @@ var (
 
 func mapEntityFields(fields []*ent.EntityField) []EntityFieldData {
 	return lo.Map(fields, func(f *ent.EntityField, _ int) EntityFieldData {
+		var timeValue *string
+		if !f.TimeValue.IsZero() {
+			formatted := f.TimeValue.UTC().Format(time.RFC3339)
+			timeValue = &formatted
+		}
 		return EntityFieldData{
 			ID:           f.ID,
 			Type:         f.Type.String(),
@@ -378,7 +383,7 @@ func mapEntityFields(fields []*ent.EntityField) []EntityFieldData {
 			TextValue:    f.TextValue,
 			NumberValue:  f.NumberValue,
 			BooleanValue: f.BooleanValue,
-			TimeValue:    f.TimeValue,
+			TimeValue:    timeValue,
 		}
 	})
 }

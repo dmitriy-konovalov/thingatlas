@@ -6244,7 +6244,9 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "timeValue": {
-                    "type": "string"
+                    "type": "string",
+                    "x-nullable": true,
+                    "x-omitempty": true
                 },
                 "type": {
                     "type": "string"

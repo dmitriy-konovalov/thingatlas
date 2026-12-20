@@ -6745,7 +6745,9 @@
                         "type": "string"
                     },
                     "timeValue": {
-                        "type": "string"
+                        "type": "string",
+                        "x-omitempty": true,
+                        "nullable": true
                     },
                     "type": {
                         "type": "string"

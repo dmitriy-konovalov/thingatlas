@@ -1021,7 +1021,7 @@ export interface EntityFieldData {
   name: string;
   numberValue: number;
   textValue: string;
-  timeValue: string;
+  timeValue?: string | null;
   type: string;
 }
 

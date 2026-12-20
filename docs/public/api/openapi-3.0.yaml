@@ -4302,6 +4302,8 @@ components:
           type: string
         timeValue:
           type: string
+          x-omitempty: true
+          nullable: true
         type:
           type: string
     repo.EntityFieldPatchOps:

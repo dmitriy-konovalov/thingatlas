@@ -93,7 +93,8 @@ func TestEntityRepository_Patch_FullCardFieldsSkipClearAndValidation(t *testing.
 	assert.Equal(t, "Red", fieldsByName["Color"].TextValue)
 	assert.Equal(t, 7, fieldsByName["Count"].NumberValue)
 	assert.True(t, fieldsByName["Working"].BooleanValue)
-	assert.True(t, fieldsByName["Checked"].TimeValue.Equal(timeValue))
+	require.NotNil(t, fieldsByName["Checked"].TimeValue)
+	assert.Equal(t, timeValue.Format(time.RFC3339), *fieldsByName["Checked"].TimeValue)
 
 	// A patch that only changes one field leaves every other field intact.
 	require.NoError(t, tRepos.Entities.Patch(ctx, tGroup.ID, e.ID, EntityPatch{Name: strPtr("Renamed")}))
