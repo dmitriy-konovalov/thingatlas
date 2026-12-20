@@ -33,6 +33,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/hostedinvitationbinding"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/hostedinvitationcontinuation"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/hostedlogoutreceipt"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/hostedmaintenancereminder"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/hostedsession"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/maintenanceentry"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/notifier"
@@ -83,6 +84,8 @@ type Client struct {
 	HostedInvitationContinuation *HostedInvitationContinuationClient
 	// HostedLogoutReceipt is the client for interacting with the HostedLogoutReceipt builders.
 	HostedLogoutReceipt *HostedLogoutReceiptClient
+	// HostedMaintenanceReminder is the client for interacting with the HostedMaintenanceReminder builders.
+	HostedMaintenanceReminder *HostedMaintenanceReminderClient
 	// HostedSession is the client for interacting with the HostedSession builders.
 	HostedSession *HostedSessionClient
 	// MaintenanceEntry is the client for interacting with the MaintenanceEntry builders.
@@ -129,6 +132,7 @@ func (c *Client) init() {
 	c.HostedInvitationBinding = NewHostedInvitationBindingClient(c.config)
 	c.HostedInvitationContinuation = NewHostedInvitationContinuationClient(c.config)
 	c.HostedLogoutReceipt = NewHostedLogoutReceiptClient(c.config)
+	c.HostedMaintenanceReminder = NewHostedMaintenanceReminderClient(c.config)
 	c.HostedSession = NewHostedSessionClient(c.config)
 	c.MaintenanceEntry = NewMaintenanceEntryClient(c.config)
 	c.Notifier = NewNotifierClient(c.config)
@@ -247,6 +251,7 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		HostedInvitationBinding:      NewHostedInvitationBindingClient(cfg),
 		HostedInvitationContinuation: NewHostedInvitationContinuationClient(cfg),
 		HostedLogoutReceipt:          NewHostedLogoutReceiptClient(cfg),
+		HostedMaintenanceReminder:    NewHostedMaintenanceReminderClient(cfg),
 		HostedSession:                NewHostedSessionClient(cfg),
 		MaintenanceEntry:             NewMaintenanceEntryClient(cfg),
 		Notifier:                     NewNotifierClient(cfg),
@@ -292,6 +297,7 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		HostedInvitationBinding:      NewHostedInvitationBindingClient(cfg),
 		HostedInvitationContinuation: NewHostedInvitationContinuationClient(cfg),
 		HostedLogoutReceipt:          NewHostedLogoutReceiptClient(cfg),
+		HostedMaintenanceReminder:    NewHostedMaintenanceReminderClient(cfg),
 		HostedSession:                NewHostedSessionClient(cfg),
 		MaintenanceEntry:             NewMaintenanceEntryClient(cfg),
 		Notifier:                     NewNotifierClient(cfg),
@@ -334,9 +340,9 @@ func (c *Client) Use(hooks ...Hook) {
 		c.CollectionDeletion, c.CommercialSnapshot, c.Entity, c.EntityField,
 		c.EntityTemplate, c.EntityType, c.Export, c.Group, c.GroupInvitationToken,
 		c.HostedInvitationBinding, c.HostedInvitationContinuation,
-		c.HostedLogoutReceipt, c.HostedSession, c.MaintenanceEntry, c.Notifier,
-		c.PasswordResetTokens, c.RestoreRun, c.Tag, c.TemplateField, c.User,
-		c.UserGroup,
+		c.HostedLogoutReceipt, c.HostedMaintenanceReminder, c.HostedSession,
+		c.MaintenanceEntry, c.Notifier, c.PasswordResetTokens, c.RestoreRun, c.Tag,
+		c.TemplateField, c.User, c.UserGroup,
 	} {
 		n.Use(hooks...)
 	}
@@ -350,9 +356,9 @@ func (c *Client) Intercept(interceptors ...Interceptor) {
 		c.CollectionDeletion, c.CommercialSnapshot, c.Entity, c.EntityField,
 		c.EntityTemplate, c.EntityType, c.Export, c.Group, c.GroupInvitationToken,
 		c.HostedInvitationBinding, c.HostedInvitationContinuation,
-		c.HostedLogoutReceipt, c.HostedSession, c.MaintenanceEntry, c.Notifier,
-		c.PasswordResetTokens, c.RestoreRun, c.Tag, c.TemplateField, c.User,
-		c.UserGroup,
+		c.HostedLogoutReceipt, c.HostedMaintenanceReminder, c.HostedSession,
+		c.MaintenanceEntry, c.Notifier, c.PasswordResetTokens, c.RestoreRun, c.Tag,
+		c.TemplateField, c.User, c.UserGroup,
 	} {
 		n.Intercept(interceptors...)
 	}
@@ -395,6 +401,8 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.HostedInvitationContinuation.mutate(ctx, m)
 	case *HostedLogoutReceiptMutation:
 		return c.HostedLogoutReceipt.mutate(ctx, m)
+	case *HostedMaintenanceReminderMutation:
+		return c.HostedMaintenanceReminder.mutate(ctx, m)
 	case *HostedSessionMutation:
 		return c.HostedSession.mutate(ctx, m)
 	case *MaintenanceEntryMutation:
@@ -2634,6 +2642,22 @@ func (c *GroupClient) QueryExports(_m *Group) *ExportQuery {
 	return query
 }
 
+// QueryMaintenanceReminders queries the maintenance_reminders edge of a Group.
+func (c *GroupClient) QueryMaintenanceReminders(_m *Group) *HostedMaintenanceReminderQuery {
+	query := (&HostedMaintenanceReminderClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(group.Table, group.FieldID, id),
+			sqlgraph.To(hostedmaintenancereminder.Table, hostedmaintenancereminder.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, group.MaintenanceRemindersTable, group.MaintenanceRemindersColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
 // QueryUserGroups queries the user_groups edge of a Group.
 func (c *GroupClient) QueryUserGroups(_m *Group) *UserGroupQuery {
 	query := (&UserGroupClient{config: c.config}).Query()
@@ -3268,6 +3292,155 @@ func (c *HostedLogoutReceiptClient) mutate(ctx context.Context, m *HostedLogoutR
 		return (&HostedLogoutReceiptDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
 	default:
 		return nil, fmt.Errorf("ent: unknown HostedLogoutReceipt mutation op: %q", m.Op())
+	}
+}
+
+// HostedMaintenanceReminderClient is a client for the HostedMaintenanceReminder schema.
+type HostedMaintenanceReminderClient struct {
+	config
+}
+
+// NewHostedMaintenanceReminderClient returns a client for the HostedMaintenanceReminder from the given config.
+func NewHostedMaintenanceReminderClient(c config) *HostedMaintenanceReminderClient {
+	return &HostedMaintenanceReminderClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `hostedmaintenancereminder.Hooks(f(g(h())))`.
+func (c *HostedMaintenanceReminderClient) Use(hooks ...Hook) {
+	c.hooks.HostedMaintenanceReminder = append(c.hooks.HostedMaintenanceReminder, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `hostedmaintenancereminder.Intercept(f(g(h())))`.
+func (c *HostedMaintenanceReminderClient) Intercept(interceptors ...Interceptor) {
+	c.inters.HostedMaintenanceReminder = append(c.inters.HostedMaintenanceReminder, interceptors...)
+}
+
+// Create returns a builder for creating a HostedMaintenanceReminder entity.
+func (c *HostedMaintenanceReminderClient) Create() *HostedMaintenanceReminderCreate {
+	mutation := newHostedMaintenanceReminderMutation(c.config, OpCreate)
+	return &HostedMaintenanceReminderCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of HostedMaintenanceReminder entities.
+func (c *HostedMaintenanceReminderClient) CreateBulk(builders ...*HostedMaintenanceReminderCreate) *HostedMaintenanceReminderCreateBulk {
+	return &HostedMaintenanceReminderCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *HostedMaintenanceReminderClient) MapCreateBulk(slice any, setFunc func(*HostedMaintenanceReminderCreate, int)) *HostedMaintenanceReminderCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &HostedMaintenanceReminderCreateBulk{err: fmt.Errorf("calling to HostedMaintenanceReminderClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*HostedMaintenanceReminderCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &HostedMaintenanceReminderCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for HostedMaintenanceReminder.
+func (c *HostedMaintenanceReminderClient) Update() *HostedMaintenanceReminderUpdate {
+	mutation := newHostedMaintenanceReminderMutation(c.config, OpUpdate)
+	return &HostedMaintenanceReminderUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *HostedMaintenanceReminderClient) UpdateOne(_m *HostedMaintenanceReminder) *HostedMaintenanceReminderUpdateOne {
+	mutation := newHostedMaintenanceReminderMutation(c.config, OpUpdateOne, withHostedMaintenanceReminder(_m))
+	return &HostedMaintenanceReminderUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *HostedMaintenanceReminderClient) UpdateOneID(id uuid.UUID) *HostedMaintenanceReminderUpdateOne {
+	mutation := newHostedMaintenanceReminderMutation(c.config, OpUpdateOne, withHostedMaintenanceReminderID(id))
+	return &HostedMaintenanceReminderUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for HostedMaintenanceReminder.
+func (c *HostedMaintenanceReminderClient) Delete() *HostedMaintenanceReminderDelete {
+	mutation := newHostedMaintenanceReminderMutation(c.config, OpDelete)
+	return &HostedMaintenanceReminderDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *HostedMaintenanceReminderClient) DeleteOne(_m *HostedMaintenanceReminder) *HostedMaintenanceReminderDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *HostedMaintenanceReminderClient) DeleteOneID(id uuid.UUID) *HostedMaintenanceReminderDeleteOne {
+	builder := c.Delete().Where(hostedmaintenancereminder.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &HostedMaintenanceReminderDeleteOne{builder}
+}
+
+// Query returns a query builder for HostedMaintenanceReminder.
+func (c *HostedMaintenanceReminderClient) Query() *HostedMaintenanceReminderQuery {
+	return &HostedMaintenanceReminderQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeHostedMaintenanceReminder},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a HostedMaintenanceReminder entity by its id.
+func (c *HostedMaintenanceReminderClient) Get(ctx context.Context, id uuid.UUID) (*HostedMaintenanceReminder, error) {
+	return c.Query().Where(hostedmaintenancereminder.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *HostedMaintenanceReminderClient) GetX(ctx context.Context, id uuid.UUID) *HostedMaintenanceReminder {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// QueryGroup queries the group edge of a HostedMaintenanceReminder.
+func (c *HostedMaintenanceReminderClient) QueryGroup(_m *HostedMaintenanceReminder) *GroupQuery {
+	query := (&GroupClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(hostedmaintenancereminder.Table, hostedmaintenancereminder.FieldID, id),
+			sqlgraph.To(group.Table, group.FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, true, hostedmaintenancereminder.GroupTable, hostedmaintenancereminder.GroupColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// Hooks returns the client hooks.
+func (c *HostedMaintenanceReminderClient) Hooks() []Hook {
+	return c.hooks.HostedMaintenanceReminder
+}
+
+// Interceptors returns the client interceptors.
+func (c *HostedMaintenanceReminderClient) Interceptors() []Interceptor {
+	return c.inters.HostedMaintenanceReminder
+}
+
+func (c *HostedMaintenanceReminderClient) mutate(ctx context.Context, m *HostedMaintenanceReminderMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&HostedMaintenanceReminderCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&HostedMaintenanceReminderUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&HostedMaintenanceReminderUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&HostedMaintenanceReminderDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown HostedMaintenanceReminder mutation op: %q", m.Op())
 	}
 }
 
@@ -4729,16 +4902,16 @@ type (
 		APIKey, AccountDeletion, Attachment, AuthRoles, AuthTokens, CollectionDeletion,
 		CommercialSnapshot, Entity, EntityField, EntityTemplate, EntityType, Export,
 		Group, GroupInvitationToken, HostedInvitationBinding,
-		HostedInvitationContinuation, HostedLogoutReceipt, HostedSession,
-		MaintenanceEntry, Notifier, PasswordResetTokens, RestoreRun, Tag,
-		TemplateField, User, UserGroup []ent.Hook
+		HostedInvitationContinuation, HostedLogoutReceipt, HostedMaintenanceReminder,
+		HostedSession, MaintenanceEntry, Notifier, PasswordResetTokens, RestoreRun,
+		Tag, TemplateField, User, UserGroup []ent.Hook
 	}
 	inters struct {
 		APIKey, AccountDeletion, Attachment, AuthRoles, AuthTokens, CollectionDeletion,
 		CommercialSnapshot, Entity, EntityField, EntityTemplate, EntityType, Export,
 		Group, GroupInvitationToken, HostedInvitationBinding,
-		HostedInvitationContinuation, HostedLogoutReceipt, HostedSession,
-		MaintenanceEntry, Notifier, PasswordResetTokens, RestoreRun, Tag,
-		TemplateField, User, UserGroup []ent.Interceptor
+		HostedInvitationContinuation, HostedLogoutReceipt, HostedMaintenanceReminder,
+		HostedSession, MaintenanceEntry, Notifier, PasswordResetTokens, RestoreRun,
+		Tag, TemplateField, User, UserGroup []ent.Interceptor
 	}
 )

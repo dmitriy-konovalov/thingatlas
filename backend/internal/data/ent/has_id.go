@@ -72,6 +72,10 @@ func (_m *HostedLogoutReceipt) GetID() uuid.UUID {
 	return _m.ID
 }
 
+func (_m *HostedMaintenanceReminder) GetID() uuid.UUID {
+	return _m.ID
+}
+
 func (_m *HostedSession) GetID() uuid.UUID {
 	return _m.ID
 }

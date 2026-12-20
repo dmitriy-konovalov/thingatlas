@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	_ "time/tzdata"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -69,6 +70,22 @@ type CloudConfig struct {
 	// reconciles the restored instance.
 	RestoreBackupID        string `yaml:"restore_backup_id"`
 	RestoreConsistentPoint string `yaml:"restore_consistent_point"`
+	// MaintenanceReminderTimezone is the single deployment timezone used to
+	// decide the local calendar day and the 08:00 first attempt for hosted
+	// morning maintenance email summaries. It is an IANA timezone name.
+	MaintenanceReminderTimezone string `yaml:"maintenance_reminder_timezone" conf:"default:UTC"`
+	// IdentityReadIssuer, IdentityReadTokenURL, IdentityReadUsersURL and the
+	// dedicated read-only provider client credentials let the core read a
+	// hosted identity's current confirmed email before sending a managed
+	// notification. The group is optional so existing cloud deployments keep
+	// starting; when enabled all fields are required and the provider client
+	// must carry only a read-only users role. Secrets are redacted in config
+	// serialization.
+	IdentityReadIssuer       string `yaml:"identity_read_issuer"`
+	IdentityReadTokenURL     string `yaml:"identity_read_token_url"`
+	IdentityReadUsersURL     string `yaml:"identity_read_users_url"`
+	IdentityReadClientID     string `yaml:"identity_read_client_id"`
+	IdentityReadClientSecret string `yaml:"identity_read_client_secret" conf:"mask"`
 	// Visitor analytics consent and the shared Yandex Metrika counter are
 	// shared with the landing. Every setting is optional; the feature stays off
 	// (fail closed) unless the whole group is present and valid, and self-hosted
@@ -116,6 +133,9 @@ func (c CloudConfig) MarshalJSON() ([]byte, error) {
 	}
 	if a.AnalyticsConsentSecret != "" {
 		a.AnalyticsConsentSecret = redactedValue
+	}
+	if a.IdentityReadClientSecret != "" {
+		a.IdentityReadClientSecret = redactedValue
 	}
 	if a.RevocationJournalURL != "" {
 		a.RevocationJournalURL = redactedValue
@@ -218,6 +238,14 @@ func (c *Config) ValidateCloud() error {
 	if err := validateCloudPersonalDataConsent(c); err != nil {
 		return err
 	}
+	if err := validateCloudJournalAndReminders(c); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func validateCloudJournalAndReminders(c *Config) error {
 	journalURL, err := url.Parse(c.Cloud.RevocationJournalURL)
 	if err != nil || (journalURL.Scheme != "postgres" && journalURL.Scheme != "postgresql") ||
 		journalURL.Hostname() == "" || journalURL.Path == "" || journalURL.Path == "/" {
@@ -232,7 +260,84 @@ func (c *Config) ValidateCloud() error {
 	if err := validateCloudRestore(c.Cloud); err != nil {
 		return err
 	}
+	return validateCloudMaintenanceReminders(c)
+}
 
+// MaintenanceReminderLocation returns the configured shared deployment
+// timezone. Validation has already checked the value, so an empty or invalid
+// value falls back to UTC for callers outside startup validation.
+func (c CloudConfig) MaintenanceReminderLocation() *time.Location {
+	name := strings.TrimSpace(c.MaintenanceReminderTimezone)
+	if name == "" {
+		return time.UTC
+	}
+	loc, err := time.LoadLocation(name)
+	if err != nil {
+		return time.UTC
+	}
+	return loc
+}
+
+// IdentityReadEnabled reports whether the complete read-only identity provider
+// client configuration is present. A deployment without it keeps maintenance
+// reminders fail-closed: no summary is sent and the saved profile email is
+// never used as a fallback recipient.
+func (c CloudConfig) IdentityReadEnabled() bool {
+	return c.Enabled &&
+		strings.TrimSpace(c.IdentityReadIssuer) != "" &&
+		strings.TrimSpace(c.IdentityReadTokenURL) != "" &&
+		strings.TrimSpace(c.IdentityReadUsersURL) != "" &&
+		strings.TrimSpace(c.IdentityReadClientID) != "" &&
+		strings.TrimSpace(c.IdentityReadClientSecret) != ""
+}
+
+func validateCloudMaintenanceReminders(c *Config) error {
+	name := strings.TrimSpace(c.Cloud.MaintenanceReminderTimezone)
+	if name == "" {
+		name = "UTC"
+	}
+	if _, err := time.LoadLocation(name); err != nil {
+		return errors.New("cloud mode: cloud.maintenance_reminder_timezone must be an IANA timezone name")
+	}
+
+	issuer := strings.TrimSpace(c.Cloud.IdentityReadIssuer)
+	tokenURL := strings.TrimSpace(c.Cloud.IdentityReadTokenURL)
+	usersURL := strings.TrimSpace(c.Cloud.IdentityReadUsersURL)
+	clientID := strings.TrimSpace(c.Cloud.IdentityReadClientID)
+	clientSecret := strings.TrimSpace(c.Cloud.IdentityReadClientSecret)
+	if issuer == "" && tokenURL == "" && usersURL == "" && clientID == "" && clientSecret == "" {
+		return nil
+	}
+	if issuer == "" || tokenURL == "" || usersURL == "" || clientID == "" || clientSecret == "" {
+		return errors.New("cloud mode: cloud.identity_read_issuer, cloud.identity_read_token_url, cloud.identity_read_users_url, cloud.identity_read_client_id and cloud.identity_read_client_secret must be set together")
+	}
+	for _, entry := range []struct{ name, raw string }{
+		{"cloud.identity_read_issuer", issuer},
+		{"cloud.identity_read_token_url", tokenURL},
+		{"cloud.identity_read_users_url", usersURL},
+	} {
+		if err := validateHTTPSConfigURL(entry.name, entry.raw); err != nil {
+			return err
+		}
+		parsed, err := url.Parse(entry.raw)
+		if err != nil || parsed.RawQuery != "" {
+			return fmt.Errorf("cloud mode: %s must not contain a query", entry.name)
+		}
+	}
+	if strings.ContainsAny(clientID, " \t\r\n") || strings.ContainsAny(clientSecret, " \t\r\n") {
+		return errors.New("cloud mode: cloud.identity_read_client_id and cloud.identity_read_client_secret must not contain whitespace")
+	}
+	for _, other := range []struct{ name, secret string }{
+		{"service_token", c.Cloud.ServiceToken},
+		{"commercial_token", c.Cloud.CommercialToken},
+		{"usage_token", c.Cloud.UsageToken},
+		{"personal_data_consent_token", c.Cloud.PersonalDataConsentToken},
+		{"oidc.client_secret", c.OIDC.ClientSecret},
+	} {
+		if clientSecret == other.secret {
+			return fmt.Errorf("cloud mode: cloud.identity_read_client_secret must be different from %s", other.name)
+		}
+	}
 	return nil
 }
 

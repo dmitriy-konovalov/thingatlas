@@ -219,6 +219,134 @@ self-hosted installations have no hosted identity key and are never gated. Set
 all three values together, or none. The token is a separate credential and must
 differ from the lifecycle, commercial and usage tokens.
 
+## Morning maintenance email reminders
+
+A hosted collection owner can enable a managed morning email summary of the
+maintenance scheduled for today from the collection's Notifications screen
+(«Уведомления») or through the API. The setting is stored per collection, is
+off by default for new and existing collections, and has no separate plan
+entitlement. Hosted mode accepts only this managed email setting: it has no
+custom recipient addresses, no custom URLs and no tariff feature. Self-hosted
+installations keep their existing third-party notifier screen unchanged.
+
+Only the collection owner with ordinary access can read or change the setting:
+
+```http
+GET /api/v1/groups/notifications
+Authorization: Bearer <session token>
+X-Tenant: <collection UUID>
+
+{"maintenanceRemindersEnabled": false}
+```
+
+```http
+PUT /api/v1/groups/notifications
+Authorization: Bearer <session token>
+X-Tenant: <collection UUID>
+Content-Type: application/json
+
+{"maintenanceRemindersEnabled": true}
+```
+
+The route is available only in cloud mode. A member of the collection, an
+owner or member of another collection, and an owner whose ordinary access is
+closed receive `403`; a missing or unauthorized tenant is refused. The
+response is also `403` while the recovery gate or verification journal refuses
+the collection.
+
+The background worker runs for hosted collections whose owner enabled the
+setting and makes its first attempt from **08:00 in one shared deployment
+timezone**. It queries the existing scheduled maintenance entries for the
+current deployment-local calendar day (the same scheduled predicate as the
+maintenance log). If there are no scheduled entries, no email is sent. The
+message contains only the local date, the number of scheduled works and a link
+to that collection's maintenance screen
+(`/maintenance?collection=<collection UUID>`). Maintenance entry names are
+never included. The link contains no credential; when an unauthenticated user
+opens it, the normal sign-in flow returns to it, and the web client selects the
+collection named in the link instead of the previously selected collection.
+
+Before every attempt the worker rechecks the setting, the current owner,
+ordinary collection access, the verification journal and the restore/recovery
+gate, reopening the state for each send. Disabling the setting, closing or
+deleting the collection, losing ordinary access or changing the owner stops the
+attempt. While an instance restore is not reconciled, or the journal cannot
+verify the collection, no summary is sent. A summary is attempted at most once
+per collection and deployment-local calendar day. The durable delivery row is
+claimed before SMTP; an accepted summary or an outcome whose acceptance is
+unknown is never retried, including after a restart or concurrent runs. Only a
+confirmed temporary failure before the server accepts the message returns the
+row to retryable for another attempt on the same local day. Old days are never
+caught up.
+
+### Deployment configuration contract
+
+The email sender address is the existing core mailer `From` address. Set
+`HBOX_MAILER_FROM` to the same address used by the billing service's
+subscription-expiry service emails:
+
+```dotenv
+HBOX_MAILER_HOST=smtp.example.com
+HBOX_MAILER_PORT=587
+HBOX_MAILER_USERNAME=<SMTP user>
+HBOX_MAILER_PASSWORD=<SMTP password>
+HBOX_MAILER_FROM=<same From address as billing service emails>
+```
+
+The shared deployment timezone is an IANA name. It decides both the 08:00
+first attempt and the local calendar day used for the maintenance query and
+the idempotency key. It defaults to `UTC`; production should set the shared
+service timezone explicitly:
+
+```dotenv
+HBOX_CLOUD_MAINTENANCE_REMINDER_TIMEZONE=Europe/Moscow
+```
+
+Recipient addresses are read fresh from the identity provider before every
+send through a **separate server-side read-only client**, never from the saved
+profile email. Configure Keycloak's read-only user lookup contract with a
+dedicated confidential service-account client in the same realm as the user
+issuer, granted only the read-only `view-users` role (never `manage-users` or
+realm administration). The core requests a client-credentials token with HTTP
+Basic client authentication, then calls `GET <users URL>/<sub>` with that
+bearer token. A complete group is required; partial configuration is a startup
+error, and if the group is omitted reminders stay fail-closed with no email:
+
+```dotenv
+HBOX_CLOUD_IDENTITY_READ_ISSUER_URL=https://identity.example.com/realms/thingatlas
+HBOX_CLOUD_IDENTITY_READ_TOKEN_URL=https://identity.example.com/realms/thingatlas/protocol/openid-connect/token
+HBOX_CLOUD_IDENTITY_READ_USERS_URL=https://identity.example.com/admin/realms/thingatlas/users
+HBOX_CLOUD_IDENTITY_READ_CLIENT_ID=thingatlas-reminder-reader
+HBOX_CLOUD_IDENTITY_READ_CLIENT_SECRET=<read-only client secret>
+```
+
+The issuer must match the owner profile's exact `iss`. The users URL must be
+the provider's users endpoint where appending `/<sub>` resolves the identity.
+The client accepts only a response with `emailVerified: true` (or
+`email_verified: true`) and a valid single address in `email`. A verified email
+change is used on the next send without the owner signing in again. If the
+address is not currently confirmed, is missing, or the read source is
+unavailable or malformed, the core does not send and never falls back to the
+stored profile email. This read-only user lookup is separate from the existing
+account status contract, which continues to return only the access decision.
+The production values and delivery of both billing expiry mail and these
+reminders on the shared stand remain the deployment task.
+
+Operational logs use the `hosted.maintenance_reminder` event with only stable
+result codes such as `sent`, `smtp_retryable`, `delivery_unknown`,
+`delivery_failed`, `identity_unavailable`, `identity_unverified`, `disabled`,
+`ordinary_access_closed` and `restore_gate_closed`, plus the collection UUID.
+Email addresses, message bodies, SMTP replies and secrets are never logged.
+The state machine and failure classification are covered by focused tests:
+
+```bash
+cd backend && go test ./pkgs/mailer ./internal/core/services ./internal/sys/config ./app/api -run 'TestMailer|TestIdentityReadClient|TestMaintenanceReminder|TestCloudHostedNotification|TestSelfHostHasNoHostedNotification|TestValidateCloudMaintenanceReminder|Test_Config_FullMarshal' -count=1
+cd backend && go test ./internal/data/migrations -run 'HostedMaintenanceReminderMigration' -count=1
+```
+
+`TestPostgresHostedMaintenanceReminderMigration` runs when `TEST_POSTGRES_URL`
+points at a disposable PostgreSQL instance.
+
 ## Shared visitor analytics consent and Yandex Metrika
 
 In hosted mode the core joins the landing's shared visitor analytics choice.

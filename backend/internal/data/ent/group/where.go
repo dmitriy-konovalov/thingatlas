@@ -141,6 +141,11 @@ func DeletionConfirmedAt(v time.Time) predicate.Group {
 	return predicate.Group(sql.FieldEQ(FieldDeletionConfirmedAt, v))
 }
 
+// MaintenanceRemindersEnabled applies equality check predicate on the "maintenance_reminders_enabled" field. It's identical to MaintenanceRemindersEnabledEQ.
+func MaintenanceRemindersEnabled(v bool) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldMaintenanceRemindersEnabled, v))
+}
+
 // CreatedAtEQ applies the EQ predicate on the "created_at" field.
 func CreatedAtEQ(v time.Time) predicate.Group {
 	return predicate.Group(sql.FieldEQ(FieldCreatedAt, v))
@@ -991,6 +996,16 @@ func DeletionConfirmedAtNotNil() predicate.Group {
 	return predicate.Group(sql.FieldNotNull(FieldDeletionConfirmedAt))
 }
 
+// MaintenanceRemindersEnabledEQ applies the EQ predicate on the "maintenance_reminders_enabled" field.
+func MaintenanceRemindersEnabledEQ(v bool) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldMaintenanceRemindersEnabled, v))
+}
+
+// MaintenanceRemindersEnabledNEQ applies the NEQ predicate on the "maintenance_reminders_enabled" field.
+func MaintenanceRemindersEnabledNEQ(v bool) predicate.Group {
+	return predicate.Group(sql.FieldNEQ(FieldMaintenanceRemindersEnabled, v))
+}
+
 // HasUsers applies the HasEdge predicate on the "users" edge.
 func HasUsers() predicate.Group {
 	return predicate.Group(func(s *sql.Selector) {
@@ -1167,6 +1182,29 @@ func HasExports() predicate.Group {
 func HasExportsWith(preds ...predicate.Export) predicate.Group {
 	return predicate.Group(func(s *sql.Selector) {
 		step := newExportsStep()
+		sqlgraph.HasNeighborsWith(s, step, func(s *sql.Selector) {
+			for _, p := range preds {
+				p(s)
+			}
+		})
+	})
+}
+
+// HasMaintenanceReminders applies the HasEdge predicate on the "maintenance_reminders" edge.
+func HasMaintenanceReminders() predicate.Group {
+	return predicate.Group(func(s *sql.Selector) {
+		step := sqlgraph.NewStep(
+			sqlgraph.From(Table, FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, MaintenanceRemindersTable, MaintenanceRemindersColumn),
+		)
+		sqlgraph.HasNeighbors(s, step)
+	})
+}
+
+// HasMaintenanceRemindersWith applies the HasEdge predicate on the "maintenance_reminders" edge with a given conditions (other predicates).
+func HasMaintenanceRemindersWith(preds ...predicate.HostedMaintenanceReminder) predicate.Group {
+	return predicate.Group(func(s *sql.Selector) {
+		step := newMaintenanceRemindersStep()
 		sqlgraph.HasNeighborsWith(s, step, func(s *sql.Selector) {
 			for _, p := range preds {
 				p(s)

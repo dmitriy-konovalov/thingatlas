@@ -8,6 +8,7 @@ import type {
   GroupDeletionConfirmation,
   GroupInvitation,
   GroupInvitationCreate,
+  GroupNotificationSettings,
   GroupUpdate,
   UserSummary,
 } from "../types/data-contracts";
@@ -174,6 +175,30 @@ export class GroupApi extends BaseAPI {
     return this.http.post<null, GroupDeletionConfirmation>({
       url: route("/groups/deletion-confirmation"),
       headers: groupId ? { "X-Tenant": groupId } : undefined,
+    });
+  }
+
+  /**
+   * Read the hosted collection's managed notification setting. Only the
+   * collection owner with ordinary access may call this.
+   */
+  getNotificationSettings(groupId?: string) {
+    return this.http.get<GroupNotificationSettings>({
+      url: route("/groups/notifications"),
+      headers: groupId ? { "X-Tenant": groupId } : undefined,
+    });
+  }
+
+  /**
+   * Enable or disable the hosted morning maintenance email summary for one
+   * collection. The setting is stored per collection and never accepts custom
+   * recipients or URLs.
+   */
+  updateNotificationSettings(data: GroupNotificationSettings, groupId?: string) {
+    return this.http.put<GroupNotificationSettings, GroupNotificationSettings>({
+      url: route("/groups/notifications"),
+      headers: groupId ? { "X-Tenant": groupId } : undefined,
+      body: data,
     });
   }
 

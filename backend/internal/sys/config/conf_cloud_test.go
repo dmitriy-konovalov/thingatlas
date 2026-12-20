@@ -535,3 +535,53 @@ func TestValidateCloudPersonalDataConsent(t *testing.T) {
 		})
 	}
 }
+
+func TestValidateCloudMaintenanceReminderConfiguration(t *testing.T) {
+	c := cloudConfigForValidation()
+	c.Cloud.MaintenanceReminderTimezone = "Europe/Moscow"
+	require.NoError(t, c.ValidateCloud(), "a valid IANA timezone is accepted")
+	assert.Equal(t, "Europe/Moscow", c.Cloud.MaintenanceReminderLocation().String())
+
+	invalidTZ := cloudConfigForValidation()
+	invalidTZ.Cloud.MaintenanceReminderTimezone = "Not/AZone"
+	require.ErrorContains(t, invalidTZ.ValidateCloud(), "maintenance_reminder_timezone")
+
+	c = cloudConfigForValidation()
+	c.Cloud.IdentityReadIssuer = "https://identity.example.test/realms/thingatlas"
+	c.Cloud.IdentityReadTokenURL = "https://identity.example.test/realms/thingatlas/protocol/openid-connect/token"
+	c.Cloud.IdentityReadUsersURL = "https://identity.example.test/admin/realms/thingatlas/users"
+	c.Cloud.IdentityReadClientID = "thingatlas-reader"
+	c.Cloud.IdentityReadClientSecret = "reader-secret"
+	require.NoError(t, c.ValidateCloud(), "a complete read-only identity client group is accepted")
+	assert.True(t, c.Cloud.IdentityReadEnabled())
+
+	partial := cloudConfigForValidation()
+	partial.Cloud.IdentityReadIssuer = "https://identity.example.test/realms/thingatlas"
+	require.ErrorContains(t, partial.ValidateCloud(), "must be set together")
+
+	for name, mutate := range map[string]func(*Config){
+		"non-https token url": func(c *Config) { c.Cloud.IdentityReadTokenURL = "http://identity.example.test/token" },
+		"token url query":     func(c *Config) { c.Cloud.IdentityReadTokenURL = "https://identity.example.test/token?x=1" },
+		"shared service secret": func(c *Config) {
+			c.Cloud.IdentityReadClientSecret = c.Cloud.ServiceToken
+		},
+		"whitespace client id": func(c *Config) { c.Cloud.IdentityReadClientID = "reader id" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := cloudConfigForValidation()
+			c.Cloud.IdentityReadIssuer = "https://identity.example.test/realms/thingatlas"
+			c.Cloud.IdentityReadTokenURL = "https://identity.example.test/realms/thingatlas/protocol/openid-connect/token"
+			c.Cloud.IdentityReadUsersURL = "https://identity.example.test/admin/realms/thingatlas/users"
+			c.Cloud.IdentityReadClientID = "thingatlas-reader"
+			c.Cloud.IdentityReadClientSecret = "reader-secret"
+			mutate(c)
+			require.Error(t, c.ValidateCloud())
+		})
+	}
+
+	selfHosted := cloudConfigForValidation()
+	selfHosted.Cloud.Enabled = false
+	selfHosted.Cloud.MaintenanceReminderTimezone = "Not/AZone"
+	selfHosted.Cloud.IdentityReadIssuer = "http://invalid"
+	require.NoError(t, selfHosted.ValidateCloud(), "self-hosted mode ignores hosted reminder settings")
+}

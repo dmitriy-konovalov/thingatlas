@@ -22,18 +22,7 @@
 
   const { t } = useI18n();
   const { isCloud } = useAppStatus();
-
-  onMounted(() => {
-    if (isCloud.value) {
-      void navigateTo("/collection/members");
-    }
-  });
-
-  watch(isCloud, cloud => {
-    if (cloud) {
-      void navigateTo("/collection/members");
-    }
-  });
+  const { selectedCollection } = useCollections();
 
   useHead({ title: () => t("collection.tabs.notifiers") });
 
@@ -41,7 +30,78 @@
   const confirm = useConfirm();
   const { openDialog, closeDialog } = useDialog();
 
+  const isOwner = computed(() => selectedCollection.value?.role === "owner");
+  const hostedRemindersEnabled = ref(false);
+  const hostedLoading = ref(false);
+  const hostedSaving = ref(false);
+  const hostedError = ref(false);
+
+  const loadHostedSettings = async () => {
+    if (!isCloud.value || !selectedCollection.value || !isOwner.value) {
+      hostedRemindersEnabled.value = false;
+      hostedError.value = false;
+      return;
+    }
+
+    hostedLoading.value = true;
+    hostedError.value = false;
+    try {
+      const result = await api.group.getNotificationSettings(selectedCollection.value.id);
+      if (result.error || !result.data) {
+        hostedError.value = true;
+        return;
+      }
+      hostedRemindersEnabled.value = result.data.maintenanceRemindersEnabled;
+    } finally {
+      hostedLoading.value = false;
+    }
+  };
+
+  const updateHostedSetting = async (enabled: boolean) => {
+    if (!isCloud.value || !selectedCollection.value || !isOwner.value || hostedSaving.value) return;
+    hostedSaving.value = true;
+    const previous = hostedRemindersEnabled.value;
+    hostedRemindersEnabled.value = enabled;
+    try {
+      const result = await api.group.updateNotificationSettings(
+        { maintenanceRemindersEnabled: enabled },
+        selectedCollection.value.id
+      );
+      if (result.error || !result.data) {
+        hostedRemindersEnabled.value = previous;
+        toast.error(t("collection.notifications.save_failed"));
+        return;
+      }
+      hostedRemindersEnabled.value = result.data.maintenanceRemindersEnabled;
+      toast.success(t(enabled ? "collection.notifications.enabled_toast" : "collection.notifications.disabled_toast"));
+    } catch {
+      hostedRemindersEnabled.value = previous;
+      toast.error(t("collection.notifications.save_failed"));
+    } finally {
+      hostedSaving.value = false;
+    }
+  };
+
+  watch(
+    () => selectedCollection.value?.id,
+    () => {
+      if (isCloud.value) {
+        void loadHostedSettings();
+      }
+    },
+    { immediate: true }
+  );
+
+  watch(isCloud, cloud => {
+    if (cloud) {
+      void loadHostedSettings();
+    }
+  });
+
   const notifiers = useAsyncData(async () => {
+    if (isCloud.value) {
+      return [];
+    }
     const { data } = await api.notifiers.getAll();
     return data;
   });
@@ -141,7 +201,36 @@
 </script>
 
 <template>
-  <div class="space-y-4">
+  <div v-if="isCloud" class="space-y-4" data-testid="hosted-notifications">
+    <div v-if="!isOwner" class="rounded-md border bg-card p-4 text-sm text-muted-foreground">
+      {{ $t("collection.notifications.owner_only") }}
+    </div>
+    <div v-else class="rounded-md border bg-card p-4">
+      <header class="mb-3 flex items-center gap-2">
+        <MdiMegaphone class="-mt-1" />
+        <div>
+          <h2 class="text-lg font-semibold">{{ $t("collection.notifications.title") }}</h2>
+          <p class="text-sm text-muted-foreground">{{ $t("collection.notifications.description") }}</p>
+        </div>
+      </header>
+      <div v-if="hostedLoading" class="text-sm text-muted-foreground">
+        {{ $t("global.loading") }}
+      </div>
+      <div v-else-if="hostedError" class="text-sm text-destructive">
+        {{ $t("collection.notifications.load_failed") }}
+      </div>
+      <FormCheckbox
+        v-else
+        :model-value="hostedRemindersEnabled"
+        :label="$t('collection.notifications.enable')"
+        :disabled="hostedSaving"
+        data-testid="hosted-maintenance-reminders-toggle"
+        @update:model-value="updateHostedSetting"
+      />
+    </div>
+  </div>
+
+  <div v-if="!isCloud" class="space-y-4">
     <Dialog :dialog-id="DialogID.CreateNotifier">
       <DialogContent>
         <DialogHeader>

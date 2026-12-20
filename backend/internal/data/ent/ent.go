@@ -29,6 +29,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/hostedinvitationbinding"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/hostedinvitationcontinuation"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/hostedlogoutreceipt"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/hostedmaintenancereminder"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/hostedsession"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/maintenanceentry"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/notifier"
@@ -115,6 +116,7 @@ func checkColumn(t, c string) error {
 			hostedinvitationbinding.Table:      hostedinvitationbinding.ValidColumn,
 			hostedinvitationcontinuation.Table: hostedinvitationcontinuation.ValidColumn,
 			hostedlogoutreceipt.Table:          hostedlogoutreceipt.ValidColumn,
+			hostedmaintenancereminder.Table:    hostedmaintenancereminder.ValidColumn,
 			hostedsession.Table:                hostedsession.ValidColumn,
 			maintenanceentry.Table:             maintenanceentry.ValidColumn,
 			notifier.Table:                     notifier.ValidColumn,

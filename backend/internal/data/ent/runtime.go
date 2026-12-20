@@ -22,6 +22,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/hostedinvitationbinding"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/hostedinvitationcontinuation"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/hostedlogoutreceipt"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/hostedmaintenancereminder"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/hostedsession"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/maintenanceentry"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/notifier"
@@ -718,6 +719,10 @@ func init() {
 	groupDescProvisioningSubject := groupFields[11].Descriptor()
 	// group.ProvisioningSubjectValidator is a validator for the "provisioning_subject" field. It is called by the builders before save.
 	group.ProvisioningSubjectValidator = groupDescProvisioningSubject.Validators[0].(func(string) error)
+	// groupDescMaintenanceRemindersEnabled is the schema descriptor for maintenance_reminders_enabled field.
+	groupDescMaintenanceRemindersEnabled := groupFields[15].Descriptor()
+	// group.DefaultMaintenanceRemindersEnabled holds the default value on creation for the maintenance_reminders_enabled field.
+	group.DefaultMaintenanceRemindersEnabled = groupDescMaintenanceRemindersEnabled.Default.(bool)
 	// groupDescID is the schema descriptor for id field.
 	groupDescID := groupMixinFields0[0].Descriptor()
 	// group.DefaultID holds the default value on creation for the id field.
@@ -888,6 +893,51 @@ func init() {
 	hostedlogoutreceiptDescID := hostedlogoutreceiptMixinFields0[0].Descriptor()
 	// hostedlogoutreceipt.DefaultID holds the default value on creation for the id field.
 	hostedlogoutreceipt.DefaultID = hostedlogoutreceiptDescID.Default.(func() uuid.UUID)
+	hostedmaintenancereminderMixin := schema.HostedMaintenanceReminder{}.Mixin()
+	hostedmaintenancereminderMixinFields0 := hostedmaintenancereminderMixin[0].Fields()
+	_ = hostedmaintenancereminderMixinFields0
+	hostedmaintenancereminderFields := schema.HostedMaintenanceReminder{}.Fields()
+	_ = hostedmaintenancereminderFields
+	// hostedmaintenancereminderDescCreatedAt is the schema descriptor for created_at field.
+	hostedmaintenancereminderDescCreatedAt := hostedmaintenancereminderMixinFields0[1].Descriptor()
+	// hostedmaintenancereminder.DefaultCreatedAt holds the default value on creation for the created_at field.
+	hostedmaintenancereminder.DefaultCreatedAt = hostedmaintenancereminderDescCreatedAt.Default.(func() time.Time)
+	// hostedmaintenancereminderDescUpdatedAt is the schema descriptor for updated_at field.
+	hostedmaintenancereminderDescUpdatedAt := hostedmaintenancereminderMixinFields0[2].Descriptor()
+	// hostedmaintenancereminder.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	hostedmaintenancereminder.DefaultUpdatedAt = hostedmaintenancereminderDescUpdatedAt.Default.(func() time.Time)
+	// hostedmaintenancereminder.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	hostedmaintenancereminder.UpdateDefaultUpdatedAt = hostedmaintenancereminderDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// hostedmaintenancereminderDescLocalDate is the schema descriptor for local_date field.
+	hostedmaintenancereminderDescLocalDate := hostedmaintenancereminderFields[0].Descriptor()
+	// hostedmaintenancereminder.LocalDateValidator is a validator for the "local_date" field. It is called by the builders before save.
+	hostedmaintenancereminder.LocalDateValidator = func() func(string) error {
+		validators := hostedmaintenancereminderDescLocalDate.Validators
+		fns := [...]func(string) error{
+			validators[0].(func(string) error),
+			validators[1].(func(string) error),
+		}
+		return func(local_date string) error {
+			for _, fn := range fns {
+				if err := fn(local_date); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+	}()
+	// hostedmaintenancereminderDescAttempts is the schema descriptor for attempts field.
+	hostedmaintenancereminderDescAttempts := hostedmaintenancereminderFields[2].Descriptor()
+	// hostedmaintenancereminder.DefaultAttempts holds the default value on creation for the attempts field.
+	hostedmaintenancereminder.DefaultAttempts = hostedmaintenancereminderDescAttempts.Default.(int)
+	// hostedmaintenancereminderDescLastCode is the schema descriptor for last_code field.
+	hostedmaintenancereminderDescLastCode := hostedmaintenancereminderFields[3].Descriptor()
+	// hostedmaintenancereminder.LastCodeValidator is a validator for the "last_code" field. It is called by the builders before save.
+	hostedmaintenancereminder.LastCodeValidator = hostedmaintenancereminderDescLastCode.Validators[0].(func(string) error)
+	// hostedmaintenancereminderDescID is the schema descriptor for id field.
+	hostedmaintenancereminderDescID := hostedmaintenancereminderMixinFields0[0].Descriptor()
+	// hostedmaintenancereminder.DefaultID holds the default value on creation for the id field.
+	hostedmaintenancereminder.DefaultID = hostedmaintenancereminderDescID.Default.(func() uuid.UUID)
 	hostedsessionMixin := schema.HostedSession{}.Mixin()
 	hostedsessionMixinFields0 := hostedsessionMixin[0].Fields()
 	_ = hostedsessionMixinFields0

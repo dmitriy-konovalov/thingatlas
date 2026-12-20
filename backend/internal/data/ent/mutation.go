@@ -29,6 +29,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/hostedinvitationbinding"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/hostedinvitationcontinuation"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/hostedlogoutreceipt"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/hostedmaintenancereminder"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/hostedsession"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/maintenanceentry"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/notifier"
@@ -67,6 +68,7 @@ const (
 	TypeHostedInvitationBinding      = "HostedInvitationBinding"
 	TypeHostedInvitationContinuation = "HostedInvitationContinuation"
 	TypeHostedLogoutReceipt          = "HostedLogoutReceipt"
+	TypeHostedMaintenanceReminder    = "HostedMaintenanceReminder"
 	TypeHostedSession                = "HostedSession"
 	TypeMaintenanceEntry             = "MaintenanceEntry"
 	TypeNotifier                     = "Notifier"
@@ -13283,56 +13285,60 @@ func (m *ExportMutation) ResetEdge(name string) error {
 // GroupMutation represents an operation that mutates the Group nodes in the graph.
 type GroupMutation struct {
 	config
-	op                        Op
-	typ                       string
-	id                        *uuid.UUID
-	created_at                *time.Time
-	updated_at                *time.Time
-	name                      *string
-	currency                  *string
-	hosted                    *bool
-	attachment_bytes          *int64
-	addattachment_bytes       *int64
-	closure_requested_at      *time.Time
-	closure_notified_at       *time.Time
-	closure_deadline_at       *time.Time
-	closure_cancelled_at      *time.Time
-	closure_revision          *int64
-	addclosure_revision       *int64
-	provisioning_operation_id *uuid.UUID
-	provisioning_issuer       *string
-	provisioning_subject      *string
-	provisioning_prepared_at  *time.Time
-	preparation_confirmed_at  *time.Time
-	deletion_confirmed_at     *time.Time
-	clearedFields             map[string]struct{}
-	users                     map[uuid.UUID]struct{}
-	removedusers              map[uuid.UUID]struct{}
-	clearedusers              bool
-	entity_types              map[uuid.UUID]struct{}
-	removedentity_types       map[uuid.UUID]struct{}
-	clearedentity_types       bool
-	entities                  map[uuid.UUID]struct{}
-	removedentities           map[uuid.UUID]struct{}
-	clearedentities           bool
-	tags                      map[uuid.UUID]struct{}
-	removedtags               map[uuid.UUID]struct{}
-	clearedtags               bool
-	invitation_tokens         map[uuid.UUID]struct{}
-	removedinvitation_tokens  map[uuid.UUID]struct{}
-	clearedinvitation_tokens  bool
-	notifiers                 map[uuid.UUID]struct{}
-	removednotifiers          map[uuid.UUID]struct{}
-	clearednotifiers          bool
-	entity_templates          map[uuid.UUID]struct{}
-	removedentity_templates   map[uuid.UUID]struct{}
-	clearedentity_templates   bool
-	exports                   map[uuid.UUID]struct{}
-	removedexports            map[uuid.UUID]struct{}
-	clearedexports            bool
-	done                      bool
-	oldValue                  func(context.Context) (*Group, error)
-	predicates                []predicate.Group
+	op                            Op
+	typ                           string
+	id                            *uuid.UUID
+	created_at                    *time.Time
+	updated_at                    *time.Time
+	name                          *string
+	currency                      *string
+	hosted                        *bool
+	attachment_bytes              *int64
+	addattachment_bytes           *int64
+	closure_requested_at          *time.Time
+	closure_notified_at           *time.Time
+	closure_deadline_at           *time.Time
+	closure_cancelled_at          *time.Time
+	closure_revision              *int64
+	addclosure_revision           *int64
+	provisioning_operation_id     *uuid.UUID
+	provisioning_issuer           *string
+	provisioning_subject          *string
+	provisioning_prepared_at      *time.Time
+	preparation_confirmed_at      *time.Time
+	deletion_confirmed_at         *time.Time
+	maintenance_reminders_enabled *bool
+	clearedFields                 map[string]struct{}
+	users                         map[uuid.UUID]struct{}
+	removedusers                  map[uuid.UUID]struct{}
+	clearedusers                  bool
+	entity_types                  map[uuid.UUID]struct{}
+	removedentity_types           map[uuid.UUID]struct{}
+	clearedentity_types           bool
+	entities                      map[uuid.UUID]struct{}
+	removedentities               map[uuid.UUID]struct{}
+	clearedentities               bool
+	tags                          map[uuid.UUID]struct{}
+	removedtags                   map[uuid.UUID]struct{}
+	clearedtags                   bool
+	invitation_tokens             map[uuid.UUID]struct{}
+	removedinvitation_tokens      map[uuid.UUID]struct{}
+	clearedinvitation_tokens      bool
+	notifiers                     map[uuid.UUID]struct{}
+	removednotifiers              map[uuid.UUID]struct{}
+	clearednotifiers              bool
+	entity_templates              map[uuid.UUID]struct{}
+	removedentity_templates       map[uuid.UUID]struct{}
+	clearedentity_templates       bool
+	exports                       map[uuid.UUID]struct{}
+	removedexports                map[uuid.UUID]struct{}
+	clearedexports                bool
+	maintenance_reminders         map[uuid.UUID]struct{}
+	removedmaintenance_reminders  map[uuid.UUID]struct{}
+	clearedmaintenance_reminders  bool
+	done                          bool
+	oldValue                      func(context.Context) (*Group, error)
+	predicates                    []predicate.Group
 }
 
 var _ ent.Mutation = (*GroupMutation)(nil)
@@ -14221,6 +14227,42 @@ func (m *GroupMutation) ResetDeletionConfirmedAt() {
 	delete(m.clearedFields, group.FieldDeletionConfirmedAt)
 }
 
+// SetMaintenanceRemindersEnabled sets the "maintenance_reminders_enabled" field.
+func (m *GroupMutation) SetMaintenanceRemindersEnabled(b bool) {
+	m.maintenance_reminders_enabled = &b
+}
+
+// MaintenanceRemindersEnabled returns the value of the "maintenance_reminders_enabled" field in the mutation.
+func (m *GroupMutation) MaintenanceRemindersEnabled() (r bool, exists bool) {
+	v := m.maintenance_reminders_enabled
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldMaintenanceRemindersEnabled returns the old "maintenance_reminders_enabled" field's value of the Group entity.
+// If the Group object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupMutation) OldMaintenanceRemindersEnabled(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldMaintenanceRemindersEnabled is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldMaintenanceRemindersEnabled requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldMaintenanceRemindersEnabled: %w", err)
+	}
+	return oldValue.MaintenanceRemindersEnabled, nil
+}
+
+// ResetMaintenanceRemindersEnabled resets all changes to the "maintenance_reminders_enabled" field.
+func (m *GroupMutation) ResetMaintenanceRemindersEnabled() {
+	m.maintenance_reminders_enabled = nil
+}
+
 // AddUserIDs adds the "users" edge to the User entity by ids.
 func (m *GroupMutation) AddUserIDs(ids ...uuid.UUID) {
 	if m.users == nil {
@@ -14653,6 +14695,60 @@ func (m *GroupMutation) ResetExports() {
 	m.removedexports = nil
 }
 
+// AddMaintenanceReminderIDs adds the "maintenance_reminders" edge to the HostedMaintenanceReminder entity by ids.
+func (m *GroupMutation) AddMaintenanceReminderIDs(ids ...uuid.UUID) {
+	if m.maintenance_reminders == nil {
+		m.maintenance_reminders = make(map[uuid.UUID]struct{})
+	}
+	for i := range ids {
+		m.maintenance_reminders[ids[i]] = struct{}{}
+	}
+}
+
+// ClearMaintenanceReminders clears the "maintenance_reminders" edge to the HostedMaintenanceReminder entity.
+func (m *GroupMutation) ClearMaintenanceReminders() {
+	m.clearedmaintenance_reminders = true
+}
+
+// MaintenanceRemindersCleared reports if the "maintenance_reminders" edge to the HostedMaintenanceReminder entity was cleared.
+func (m *GroupMutation) MaintenanceRemindersCleared() bool {
+	return m.clearedmaintenance_reminders
+}
+
+// RemoveMaintenanceReminderIDs removes the "maintenance_reminders" edge to the HostedMaintenanceReminder entity by IDs.
+func (m *GroupMutation) RemoveMaintenanceReminderIDs(ids ...uuid.UUID) {
+	if m.removedmaintenance_reminders == nil {
+		m.removedmaintenance_reminders = make(map[uuid.UUID]struct{})
+	}
+	for i := range ids {
+		delete(m.maintenance_reminders, ids[i])
+		m.removedmaintenance_reminders[ids[i]] = struct{}{}
+	}
+}
+
+// RemovedMaintenanceReminders returns the removed IDs of the "maintenance_reminders" edge to the HostedMaintenanceReminder entity.
+func (m *GroupMutation) RemovedMaintenanceRemindersIDs() (ids []uuid.UUID) {
+	for id := range m.removedmaintenance_reminders {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// MaintenanceRemindersIDs returns the "maintenance_reminders" edge IDs in the mutation.
+func (m *GroupMutation) MaintenanceRemindersIDs() (ids []uuid.UUID) {
+	for id := range m.maintenance_reminders {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// ResetMaintenanceReminders resets all changes to the "maintenance_reminders" edge.
+func (m *GroupMutation) ResetMaintenanceReminders() {
+	m.maintenance_reminders = nil
+	m.clearedmaintenance_reminders = false
+	m.removedmaintenance_reminders = nil
+}
+
 // Where appends a list predicates to the GroupMutation builder.
 func (m *GroupMutation) Where(ps ...predicate.Group) {
 	m.predicates = append(m.predicates, ps...)
@@ -14687,7 +14783,7 @@ func (m *GroupMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *GroupMutation) Fields() []string {
-	fields := make([]string, 0, 17)
+	fields := make([]string, 0, 18)
 	if m.created_at != nil {
 		fields = append(fields, group.FieldCreatedAt)
 	}
@@ -14739,6 +14835,9 @@ func (m *GroupMutation) Fields() []string {
 	if m.deletion_confirmed_at != nil {
 		fields = append(fields, group.FieldDeletionConfirmedAt)
 	}
+	if m.maintenance_reminders_enabled != nil {
+		fields = append(fields, group.FieldMaintenanceRemindersEnabled)
+	}
 	return fields
 }
 
@@ -14781,6 +14880,8 @@ func (m *GroupMutation) Field(name string) (ent.Value, bool) {
 		return m.PreparationConfirmedAt()
 	case group.FieldDeletionConfirmedAt:
 		return m.DeletionConfirmedAt()
+	case group.FieldMaintenanceRemindersEnabled:
+		return m.MaintenanceRemindersEnabled()
 	}
 	return nil, false
 }
@@ -14824,6 +14925,8 @@ func (m *GroupMutation) OldField(ctx context.Context, name string) (ent.Value, e
 		return m.OldPreparationConfirmedAt(ctx)
 	case group.FieldDeletionConfirmedAt:
 		return m.OldDeletionConfirmedAt(ctx)
+	case group.FieldMaintenanceRemindersEnabled:
+		return m.OldMaintenanceRemindersEnabled(ctx)
 	}
 	return nil, fmt.Errorf("unknown Group field %s", name)
 }
@@ -14951,6 +15054,13 @@ func (m *GroupMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetDeletionConfirmedAt(v)
+		return nil
+	case group.FieldMaintenanceRemindersEnabled:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetMaintenanceRemindersEnabled(v)
 		return nil
 	}
 	return fmt.Errorf("unknown Group field %s", name)
@@ -15142,13 +15252,16 @@ func (m *GroupMutation) ResetField(name string) error {
 	case group.FieldDeletionConfirmedAt:
 		m.ResetDeletionConfirmedAt()
 		return nil
+	case group.FieldMaintenanceRemindersEnabled:
+		m.ResetMaintenanceRemindersEnabled()
+		return nil
 	}
 	return fmt.Errorf("unknown Group field %s", name)
 }
 
 // AddedEdges returns all edge names that were set/added in this mutation.
 func (m *GroupMutation) AddedEdges() []string {
-	edges := make([]string, 0, 8)
+	edges := make([]string, 0, 9)
 	if m.users != nil {
 		edges = append(edges, group.EdgeUsers)
 	}
@@ -15172,6 +15285,9 @@ func (m *GroupMutation) AddedEdges() []string {
 	}
 	if m.exports != nil {
 		edges = append(edges, group.EdgeExports)
+	}
+	if m.maintenance_reminders != nil {
+		edges = append(edges, group.EdgeMaintenanceReminders)
 	}
 	return edges
 }
@@ -15228,13 +15344,19 @@ func (m *GroupMutation) AddedIDs(name string) []ent.Value {
 			ids = append(ids, id)
 		}
 		return ids
+	case group.EdgeMaintenanceReminders:
+		ids := make([]ent.Value, 0, len(m.maintenance_reminders))
+		for id := range m.maintenance_reminders {
+			ids = append(ids, id)
+		}
+		return ids
 	}
 	return nil
 }
 
 // RemovedEdges returns all edge names that were removed in this mutation.
 func (m *GroupMutation) RemovedEdges() []string {
-	edges := make([]string, 0, 8)
+	edges := make([]string, 0, 9)
 	if m.removedusers != nil {
 		edges = append(edges, group.EdgeUsers)
 	}
@@ -15258,6 +15380,9 @@ func (m *GroupMutation) RemovedEdges() []string {
 	}
 	if m.removedexports != nil {
 		edges = append(edges, group.EdgeExports)
+	}
+	if m.removedmaintenance_reminders != nil {
+		edges = append(edges, group.EdgeMaintenanceReminders)
 	}
 	return edges
 }
@@ -15314,13 +15439,19 @@ func (m *GroupMutation) RemovedIDs(name string) []ent.Value {
 			ids = append(ids, id)
 		}
 		return ids
+	case group.EdgeMaintenanceReminders:
+		ids := make([]ent.Value, 0, len(m.removedmaintenance_reminders))
+		for id := range m.removedmaintenance_reminders {
+			ids = append(ids, id)
+		}
+		return ids
 	}
 	return nil
 }
 
 // ClearedEdges returns all edge names that were cleared in this mutation.
 func (m *GroupMutation) ClearedEdges() []string {
-	edges := make([]string, 0, 8)
+	edges := make([]string, 0, 9)
 	if m.clearedusers {
 		edges = append(edges, group.EdgeUsers)
 	}
@@ -15345,6 +15476,9 @@ func (m *GroupMutation) ClearedEdges() []string {
 	if m.clearedexports {
 		edges = append(edges, group.EdgeExports)
 	}
+	if m.clearedmaintenance_reminders {
+		edges = append(edges, group.EdgeMaintenanceReminders)
+	}
 	return edges
 }
 
@@ -15368,6 +15502,8 @@ func (m *GroupMutation) EdgeCleared(name string) bool {
 		return m.clearedentity_templates
 	case group.EdgeExports:
 		return m.clearedexports
+	case group.EdgeMaintenanceReminders:
+		return m.clearedmaintenance_reminders
 	}
 	return false
 }
@@ -15407,6 +15543,9 @@ func (m *GroupMutation) ResetEdge(name string) error {
 		return nil
 	case group.EdgeExports:
 		m.ResetExports()
+		return nil
+	case group.EdgeMaintenanceReminders:
+		m.ResetMaintenanceReminders()
 		return nil
 	}
 	return fmt.Errorf("unknown Group edge %s", name)
@@ -18468,6 +18607,774 @@ func (m *HostedLogoutReceiptMutation) ClearEdge(name string) error {
 // It returns an error if the edge is not defined in the schema.
 func (m *HostedLogoutReceiptMutation) ResetEdge(name string) error {
 	return fmt.Errorf("unknown HostedLogoutReceipt edge %s", name)
+}
+
+// HostedMaintenanceReminderMutation represents an operation that mutates the HostedMaintenanceReminder nodes in the graph.
+type HostedMaintenanceReminderMutation struct {
+	config
+	op            Op
+	typ           string
+	id            *uuid.UUID
+	created_at    *time.Time
+	updated_at    *time.Time
+	local_date    *string
+	status        *hostedmaintenancereminder.Status
+	attempts      *int
+	addattempts   *int
+	last_code     *string
+	clearedFields map[string]struct{}
+	group         *uuid.UUID
+	clearedgroup  bool
+	done          bool
+	oldValue      func(context.Context) (*HostedMaintenanceReminder, error)
+	predicates    []predicate.HostedMaintenanceReminder
+}
+
+var _ ent.Mutation = (*HostedMaintenanceReminderMutation)(nil)
+
+// hostedmaintenancereminderOption allows management of the mutation configuration using functional options.
+type hostedmaintenancereminderOption func(*HostedMaintenanceReminderMutation)
+
+// newHostedMaintenanceReminderMutation creates new mutation for the HostedMaintenanceReminder entity.
+func newHostedMaintenanceReminderMutation(c config, op Op, opts ...hostedmaintenancereminderOption) *HostedMaintenanceReminderMutation {
+	m := &HostedMaintenanceReminderMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeHostedMaintenanceReminder,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withHostedMaintenanceReminderID sets the ID field of the mutation.
+func withHostedMaintenanceReminderID(id uuid.UUID) hostedmaintenancereminderOption {
+	return func(m *HostedMaintenanceReminderMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *HostedMaintenanceReminder
+		)
+		m.oldValue = func(ctx context.Context) (*HostedMaintenanceReminder, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().HostedMaintenanceReminder.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withHostedMaintenanceReminder sets the old HostedMaintenanceReminder of the mutation.
+func withHostedMaintenanceReminder(node *HostedMaintenanceReminder) hostedmaintenancereminderOption {
+	return func(m *HostedMaintenanceReminderMutation) {
+		m.oldValue = func(context.Context) (*HostedMaintenanceReminder, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m HostedMaintenanceReminderMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m HostedMaintenanceReminderMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of HostedMaintenanceReminder entities.
+func (m *HostedMaintenanceReminderMutation) SetID(id uuid.UUID) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *HostedMaintenanceReminderMutation) ID() (id uuid.UUID, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *HostedMaintenanceReminderMutation) IDs(ctx context.Context) ([]uuid.UUID, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []uuid.UUID{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().HostedMaintenanceReminder.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *HostedMaintenanceReminderMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *HostedMaintenanceReminderMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the HostedMaintenanceReminder entity.
+// If the HostedMaintenanceReminder object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *HostedMaintenanceReminderMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *HostedMaintenanceReminderMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (m *HostedMaintenanceReminderMutation) SetUpdatedAt(t time.Time) {
+	m.updated_at = &t
+}
+
+// UpdatedAt returns the value of the "updated_at" field in the mutation.
+func (m *HostedMaintenanceReminderMutation) UpdatedAt() (r time.Time, exists bool) {
+	v := m.updated_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedAt returns the old "updated_at" field's value of the HostedMaintenanceReminder entity.
+// If the HostedMaintenanceReminder object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *HostedMaintenanceReminderMutation) OldUpdatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedAt: %w", err)
+	}
+	return oldValue.UpdatedAt, nil
+}
+
+// ResetUpdatedAt resets all changes to the "updated_at" field.
+func (m *HostedMaintenanceReminderMutation) ResetUpdatedAt() {
+	m.updated_at = nil
+}
+
+// SetGroupID sets the "group_id" field.
+func (m *HostedMaintenanceReminderMutation) SetGroupID(u uuid.UUID) {
+	m.group = &u
+}
+
+// GroupID returns the value of the "group_id" field in the mutation.
+func (m *HostedMaintenanceReminderMutation) GroupID() (r uuid.UUID, exists bool) {
+	v := m.group
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldGroupID returns the old "group_id" field's value of the HostedMaintenanceReminder entity.
+// If the HostedMaintenanceReminder object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *HostedMaintenanceReminderMutation) OldGroupID(ctx context.Context) (v uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldGroupID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldGroupID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldGroupID: %w", err)
+	}
+	return oldValue.GroupID, nil
+}
+
+// ResetGroupID resets all changes to the "group_id" field.
+func (m *HostedMaintenanceReminderMutation) ResetGroupID() {
+	m.group = nil
+}
+
+// SetLocalDate sets the "local_date" field.
+func (m *HostedMaintenanceReminderMutation) SetLocalDate(s string) {
+	m.local_date = &s
+}
+
+// LocalDate returns the value of the "local_date" field in the mutation.
+func (m *HostedMaintenanceReminderMutation) LocalDate() (r string, exists bool) {
+	v := m.local_date
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldLocalDate returns the old "local_date" field's value of the HostedMaintenanceReminder entity.
+// If the HostedMaintenanceReminder object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *HostedMaintenanceReminderMutation) OldLocalDate(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldLocalDate is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldLocalDate requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldLocalDate: %w", err)
+	}
+	return oldValue.LocalDate, nil
+}
+
+// ResetLocalDate resets all changes to the "local_date" field.
+func (m *HostedMaintenanceReminderMutation) ResetLocalDate() {
+	m.local_date = nil
+}
+
+// SetStatus sets the "status" field.
+func (m *HostedMaintenanceReminderMutation) SetStatus(h hostedmaintenancereminder.Status) {
+	m.status = &h
+}
+
+// Status returns the value of the "status" field in the mutation.
+func (m *HostedMaintenanceReminderMutation) Status() (r hostedmaintenancereminder.Status, exists bool) {
+	v := m.status
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldStatus returns the old "status" field's value of the HostedMaintenanceReminder entity.
+// If the HostedMaintenanceReminder object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *HostedMaintenanceReminderMutation) OldStatus(ctx context.Context) (v hostedmaintenancereminder.Status, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldStatus is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldStatus requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldStatus: %w", err)
+	}
+	return oldValue.Status, nil
+}
+
+// ResetStatus resets all changes to the "status" field.
+func (m *HostedMaintenanceReminderMutation) ResetStatus() {
+	m.status = nil
+}
+
+// SetAttempts sets the "attempts" field.
+func (m *HostedMaintenanceReminderMutation) SetAttempts(i int) {
+	m.attempts = &i
+	m.addattempts = nil
+}
+
+// Attempts returns the value of the "attempts" field in the mutation.
+func (m *HostedMaintenanceReminderMutation) Attempts() (r int, exists bool) {
+	v := m.attempts
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAttempts returns the old "attempts" field's value of the HostedMaintenanceReminder entity.
+// If the HostedMaintenanceReminder object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *HostedMaintenanceReminderMutation) OldAttempts(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAttempts is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAttempts requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAttempts: %w", err)
+	}
+	return oldValue.Attempts, nil
+}
+
+// AddAttempts adds i to the "attempts" field.
+func (m *HostedMaintenanceReminderMutation) AddAttempts(i int) {
+	if m.addattempts != nil {
+		*m.addattempts += i
+	} else {
+		m.addattempts = &i
+	}
+}
+
+// AddedAttempts returns the value that was added to the "attempts" field in this mutation.
+func (m *HostedMaintenanceReminderMutation) AddedAttempts() (r int, exists bool) {
+	v := m.addattempts
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetAttempts resets all changes to the "attempts" field.
+func (m *HostedMaintenanceReminderMutation) ResetAttempts() {
+	m.attempts = nil
+	m.addattempts = nil
+}
+
+// SetLastCode sets the "last_code" field.
+func (m *HostedMaintenanceReminderMutation) SetLastCode(s string) {
+	m.last_code = &s
+}
+
+// LastCode returns the value of the "last_code" field in the mutation.
+func (m *HostedMaintenanceReminderMutation) LastCode() (r string, exists bool) {
+	v := m.last_code
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldLastCode returns the old "last_code" field's value of the HostedMaintenanceReminder entity.
+// If the HostedMaintenanceReminder object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *HostedMaintenanceReminderMutation) OldLastCode(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldLastCode is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldLastCode requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldLastCode: %w", err)
+	}
+	return oldValue.LastCode, nil
+}
+
+// ClearLastCode clears the value of the "last_code" field.
+func (m *HostedMaintenanceReminderMutation) ClearLastCode() {
+	m.last_code = nil
+	m.clearedFields[hostedmaintenancereminder.FieldLastCode] = struct{}{}
+}
+
+// LastCodeCleared returns if the "last_code" field was cleared in this mutation.
+func (m *HostedMaintenanceReminderMutation) LastCodeCleared() bool {
+	_, ok := m.clearedFields[hostedmaintenancereminder.FieldLastCode]
+	return ok
+}
+
+// ResetLastCode resets all changes to the "last_code" field.
+func (m *HostedMaintenanceReminderMutation) ResetLastCode() {
+	m.last_code = nil
+	delete(m.clearedFields, hostedmaintenancereminder.FieldLastCode)
+}
+
+// ClearGroup clears the "group" edge to the Group entity.
+func (m *HostedMaintenanceReminderMutation) ClearGroup() {
+	m.clearedgroup = true
+	m.clearedFields[hostedmaintenancereminder.FieldGroupID] = struct{}{}
+}
+
+// GroupCleared reports if the "group" edge to the Group entity was cleared.
+func (m *HostedMaintenanceReminderMutation) GroupCleared() bool {
+	return m.clearedgroup
+}
+
+// GroupIDs returns the "group" edge IDs in the mutation.
+// Note that IDs always returns len(IDs) <= 1 for unique edges, and you should use
+// GroupID instead. It exists only for internal usage by the builders.
+func (m *HostedMaintenanceReminderMutation) GroupIDs() (ids []uuid.UUID) {
+	if id := m.group; id != nil {
+		ids = append(ids, *id)
+	}
+	return
+}
+
+// ResetGroup resets all changes to the "group" edge.
+func (m *HostedMaintenanceReminderMutation) ResetGroup() {
+	m.group = nil
+	m.clearedgroup = false
+}
+
+// Where appends a list predicates to the HostedMaintenanceReminderMutation builder.
+func (m *HostedMaintenanceReminderMutation) Where(ps ...predicate.HostedMaintenanceReminder) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the HostedMaintenanceReminderMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *HostedMaintenanceReminderMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.HostedMaintenanceReminder, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *HostedMaintenanceReminderMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *HostedMaintenanceReminderMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (HostedMaintenanceReminder).
+func (m *HostedMaintenanceReminderMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *HostedMaintenanceReminderMutation) Fields() []string {
+	fields := make([]string, 0, 7)
+	if m.created_at != nil {
+		fields = append(fields, hostedmaintenancereminder.FieldCreatedAt)
+	}
+	if m.updated_at != nil {
+		fields = append(fields, hostedmaintenancereminder.FieldUpdatedAt)
+	}
+	if m.group != nil {
+		fields = append(fields, hostedmaintenancereminder.FieldGroupID)
+	}
+	if m.local_date != nil {
+		fields = append(fields, hostedmaintenancereminder.FieldLocalDate)
+	}
+	if m.status != nil {
+		fields = append(fields, hostedmaintenancereminder.FieldStatus)
+	}
+	if m.attempts != nil {
+		fields = append(fields, hostedmaintenancereminder.FieldAttempts)
+	}
+	if m.last_code != nil {
+		fields = append(fields, hostedmaintenancereminder.FieldLastCode)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *HostedMaintenanceReminderMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case hostedmaintenancereminder.FieldCreatedAt:
+		return m.CreatedAt()
+	case hostedmaintenancereminder.FieldUpdatedAt:
+		return m.UpdatedAt()
+	case hostedmaintenancereminder.FieldGroupID:
+		return m.GroupID()
+	case hostedmaintenancereminder.FieldLocalDate:
+		return m.LocalDate()
+	case hostedmaintenancereminder.FieldStatus:
+		return m.Status()
+	case hostedmaintenancereminder.FieldAttempts:
+		return m.Attempts()
+	case hostedmaintenancereminder.FieldLastCode:
+		return m.LastCode()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *HostedMaintenanceReminderMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case hostedmaintenancereminder.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	case hostedmaintenancereminder.FieldUpdatedAt:
+		return m.OldUpdatedAt(ctx)
+	case hostedmaintenancereminder.FieldGroupID:
+		return m.OldGroupID(ctx)
+	case hostedmaintenancereminder.FieldLocalDate:
+		return m.OldLocalDate(ctx)
+	case hostedmaintenancereminder.FieldStatus:
+		return m.OldStatus(ctx)
+	case hostedmaintenancereminder.FieldAttempts:
+		return m.OldAttempts(ctx)
+	case hostedmaintenancereminder.FieldLastCode:
+		return m.OldLastCode(ctx)
+	}
+	return nil, fmt.Errorf("unknown HostedMaintenanceReminder field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *HostedMaintenanceReminderMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case hostedmaintenancereminder.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	case hostedmaintenancereminder.FieldUpdatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedAt(v)
+		return nil
+	case hostedmaintenancereminder.FieldGroupID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetGroupID(v)
+		return nil
+	case hostedmaintenancereminder.FieldLocalDate:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetLocalDate(v)
+		return nil
+	case hostedmaintenancereminder.FieldStatus:
+		v, ok := value.(hostedmaintenancereminder.Status)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetStatus(v)
+		return nil
+	case hostedmaintenancereminder.FieldAttempts:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAttempts(v)
+		return nil
+	case hostedmaintenancereminder.FieldLastCode:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetLastCode(v)
+		return nil
+	}
+	return fmt.Errorf("unknown HostedMaintenanceReminder field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *HostedMaintenanceReminderMutation) AddedFields() []string {
+	var fields []string
+	if m.addattempts != nil {
+		fields = append(fields, hostedmaintenancereminder.FieldAttempts)
+	}
+	return fields
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *HostedMaintenanceReminderMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case hostedmaintenancereminder.FieldAttempts:
+		return m.AddedAttempts()
+	}
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *HostedMaintenanceReminderMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	case hostedmaintenancereminder.FieldAttempts:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddAttempts(v)
+		return nil
+	}
+	return fmt.Errorf("unknown HostedMaintenanceReminder numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *HostedMaintenanceReminderMutation) ClearedFields() []string {
+	var fields []string
+	if m.FieldCleared(hostedmaintenancereminder.FieldLastCode) {
+		fields = append(fields, hostedmaintenancereminder.FieldLastCode)
+	}
+	return fields
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *HostedMaintenanceReminderMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *HostedMaintenanceReminderMutation) ClearField(name string) error {
+	switch name {
+	case hostedmaintenancereminder.FieldLastCode:
+		m.ClearLastCode()
+		return nil
+	}
+	return fmt.Errorf("unknown HostedMaintenanceReminder nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *HostedMaintenanceReminderMutation) ResetField(name string) error {
+	switch name {
+	case hostedmaintenancereminder.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	case hostedmaintenancereminder.FieldUpdatedAt:
+		m.ResetUpdatedAt()
+		return nil
+	case hostedmaintenancereminder.FieldGroupID:
+		m.ResetGroupID()
+		return nil
+	case hostedmaintenancereminder.FieldLocalDate:
+		m.ResetLocalDate()
+		return nil
+	case hostedmaintenancereminder.FieldStatus:
+		m.ResetStatus()
+		return nil
+	case hostedmaintenancereminder.FieldAttempts:
+		m.ResetAttempts()
+		return nil
+	case hostedmaintenancereminder.FieldLastCode:
+		m.ResetLastCode()
+		return nil
+	}
+	return fmt.Errorf("unknown HostedMaintenanceReminder field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *HostedMaintenanceReminderMutation) AddedEdges() []string {
+	edges := make([]string, 0, 1)
+	if m.group != nil {
+		edges = append(edges, hostedmaintenancereminder.EdgeGroup)
+	}
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *HostedMaintenanceReminderMutation) AddedIDs(name string) []ent.Value {
+	switch name {
+	case hostedmaintenancereminder.EdgeGroup:
+		if id := m.group; id != nil {
+			return []ent.Value{*id}
+		}
+	}
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *HostedMaintenanceReminderMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 1)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *HostedMaintenanceReminderMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *HostedMaintenanceReminderMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 1)
+	if m.clearedgroup {
+		edges = append(edges, hostedmaintenancereminder.EdgeGroup)
+	}
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *HostedMaintenanceReminderMutation) EdgeCleared(name string) bool {
+	switch name {
+	case hostedmaintenancereminder.EdgeGroup:
+		return m.clearedgroup
+	}
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *HostedMaintenanceReminderMutation) ClearEdge(name string) error {
+	switch name {
+	case hostedmaintenancereminder.EdgeGroup:
+		m.ClearGroup()
+		return nil
+	}
+	return fmt.Errorf("unknown HostedMaintenanceReminder unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *HostedMaintenanceReminderMutation) ResetEdge(name string) error {
+	switch name {
+	case hostedmaintenancereminder.EdgeGroup:
+		m.ResetGroup()
+		return nil
+	}
+	return fmt.Errorf("unknown HostedMaintenanceReminder edge %s", name)
 }
 
 // HostedSessionMutation represents an operation that mutates the HostedSession nodes in the graph.

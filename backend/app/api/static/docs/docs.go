@@ -2133,6 +2133,77 @@ const docTemplate = `{
                 }
             }
         },
+        "/v1/groups/notifications": {
+            "get": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "description": "Hosted collection owner reads the managed maintenance email summary setting. Disabled by default and scoped to this collection.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Group"
+                ],
+                "summary": "Get Collection Notification Settings",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/repo.GroupNotificationSettings"
+                        }
+                    },
+                    "403": {
+                        "description": "Only the collection owner with ordinary access may read this setting",
+                        "schema": {
+                            "$ref": "#/definitions/validate.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "description": "Hosted collection owner enables or disables the managed maintenance email summary setting for this collection only.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Group"
+                ],
+                "summary": "Update Collection Notification Settings",
+                "parameters": [
+                    {
+                        "description": "Notification settings",
+                        "name": "payload",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/repo.GroupNotificationSettings"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/repo.GroupNotificationSettings"
+                        }
+                    },
+                    "403": {
+                        "description": "Only the collection owner with ordinary access may change this setting",
+                        "schema": {
+                            "$ref": "#/definitions/validate.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/v1/groups/statistics": {
             "get": {
                 "security": [
@@ -4658,6 +4729,13 @@ const docTemplate = `{
                         "$ref": "#/definitions/ent.GroupInvitationToken"
                     }
                 },
+                "maintenance_reminders": {
+                    "description": "MaintenanceReminders holds the value of the maintenance_reminders edge.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ent.HostedMaintenanceReminder"
+                    }
+                },
                 "notifiers": {
                     "description": "Notifiers holds the value of the notifiers edge.",
                     "type": "array",
@@ -4753,6 +4831,68 @@ const docTemplate = `{
             }
         },
         "ent.GroupInvitationTokenEdges": {
+            "type": "object",
+            "properties": {
+                "group": {
+                    "description": "Group holds the value of the group edge.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.Group"
+                        }
+                    ]
+                }
+            }
+        },
+        "ent.HostedMaintenanceReminder": {
+            "type": "object",
+            "properties": {
+                "attempts": {
+                    "description": "Attempts holds the value of the \"attempts\" field.",
+                    "type": "integer"
+                },
+                "created_at": {
+                    "description": "CreatedAt holds the value of the \"created_at\" field.",
+                    "type": "string"
+                },
+                "edges": {
+                    "description": "Edges holds the relations/edges for other nodes in the graph.\nThe values are being populated by the HostedMaintenanceReminderQuery when eager-loading is set.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.HostedMaintenanceReminderEdges"
+                        }
+                    ]
+                },
+                "group_id": {
+                    "description": "GroupID holds the value of the \"group_id\" field.",
+                    "type": "string"
+                },
+                "id": {
+                    "description": "ID of the ent.",
+                    "type": "string"
+                },
+                "last_code": {
+                    "description": "LastCode holds the value of the \"last_code\" field.",
+                    "type": "string"
+                },
+                "local_date": {
+                    "description": "LocalDate holds the value of the \"local_date\" field.",
+                    "type": "string"
+                },
+                "status": {
+                    "description": "Status holds the value of the \"status\" field.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/hostedmaintenancereminder.Status"
+                        }
+                    ]
+                },
+                "updated_at": {
+                    "description": "UpdatedAt holds the value of the \"updated_at\" field.",
+                    "type": "string"
+                }
+            }
+        },
+        "ent.HostedMaintenanceReminderEdges": {
             "type": "object",
             "properties": {
                 "group": {
@@ -5375,6 +5515,27 @@ const docTemplate = `{
                 "StatusRunning",
                 "StatusCompleted",
                 "StatusFailed"
+            ]
+        },
+        "hostedmaintenancereminder.Status": {
+            "type": "string",
+            "enum": [
+                "sending",
+                "sending",
+                "retryable",
+                "accepted",
+                "unknown",
+                "failed",
+                "skipped"
+            ],
+            "x-enum-varnames": [
+                "DefaultStatus",
+                "StatusSending",
+                "StatusRetryable",
+                "StatusAccepted",
+                "StatusUnknown",
+                "StatusFailed",
+                "StatusSkipped"
             ]
         },
         "repo.APIKeyCreate": {
@@ -6562,6 +6723,14 @@ const docTemplate = `{
                 },
                 "uses": {
                     "type": "integer"
+                }
+            }
+        },
+        "repo.GroupNotificationSettings": {
+            "type": "object",
+            "properties": {
+                "maintenanceRemindersEnabled": {
+                    "type": "boolean"
                 }
             }
         },

@@ -200,6 +200,7 @@ var allowedEvents = map[string]struct{}{
 	EventHostedMembershipRevocation: {},
 	EventHostedCollectionClosure:    {},
 	EventHostedRestore:              {},
+	EventHostedMaintenanceReminder:  {},
 	EventBackground:                 {},
 	EventBackgroundNotifier:         {},
 	EventBackgroundExport:           {},

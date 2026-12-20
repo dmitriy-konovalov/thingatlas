@@ -3,7 +3,7 @@ import { useUserApi } from "~/composables/use-api";
 import { useViewPreferences } from "~/composables/use-preferences";
 import { matchesRoutePrefix } from "~/lib/utils";
 import type { CollectionClosure, CommercialStatus } from "~/lib/api/types/non-generated";
-import { useRoute, navigateTo } from "#imports";
+import { useRoute, useRouter, navigateTo } from "#imports";
 
 export type CollectionSummary = {
   id: string;
@@ -80,7 +80,29 @@ export const useCollections = () => {
       const prefId = prefs.value.collectionId ?? null;
       console.debug("[useCollections] Selection preference:", { prefId });
 
-      if (prefId && collections.value.find(c => c.id === prefId)) {
+      // An email or shared link may name the collection it should open. It
+      // wins over the previously selected collection and is consumed so a
+      // later manual switch is not pulled back on reload.
+      let requestedCollectionId: string | null = null;
+      try {
+        const route = useRoute();
+        requestedCollectionId = typeof route.query.collection === "string" ? route.query.collection : null;
+        if (requestedCollectionId && collections.value.find(c => c.id === requestedCollectionId)) {
+          selectedId.value = requestedCollectionId;
+          prefs.value.collectionId = requestedCollectionId;
+          const { collection: _requestedCollection, ...rest } = route.query;
+          void useRouter().replace({ path: route.path, query: rest, hash: route.hash });
+          console.debug("[useCollections] Using linked collection", { selectedId: requestedCollectionId });
+        } else {
+          requestedCollectionId = null;
+        }
+      } catch (e) {
+        console.error("[useCollections] Requested collection handling error:", e);
+      }
+
+      if (requestedCollectionId) {
+        // Selected above from the link query.
+      } else if (prefId && collections.value.find(c => c.id === prefId)) {
         selectedId.value = prefId;
         console.debug("[useCollections] Using preferred collection", { selectedId: prefId });
       } else if (user?.defaultGroupId && collections.value.find(c => c.id === user.defaultGroupId)) {

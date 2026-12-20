@@ -70,7 +70,10 @@
         to: "/collection/tools",
         icon: MdiWrench,
       },
-    ].filter(tab => !isCloud.value || tab.id !== "notifiers")
+    ].filter(tab => {
+      if (!isCloud.value || tab.id !== "notifiers") return true;
+      return selectedCollection.value?.role === "owner";
+    })
   );
 
   const { selectedCollection, load: reloadCollections } = useCollections();

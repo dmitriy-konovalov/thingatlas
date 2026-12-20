@@ -47,6 +47,16 @@ export enum ClosureState {
   ClosureCancelled = "cancelled",
 }
 
+export enum HostedmaintenancereminderStatus {
+  DefaultStatus = "sending",
+  StatusSending = "sending",
+  StatusRetryable = "retryable",
+  StatusAccepted = "accepted",
+  StatusUnknown = "unknown",
+  StatusFailed = "failed",
+  StatusSkipped = "skipped",
+}
+
 export enum ExportStatus {
   DefaultStatus = "pending",
   StatusPending = "pending",
@@ -457,6 +467,8 @@ export interface EntGroupEdges {
   exports: EntExport[];
   /** InvitationTokens holds the value of the invitation_tokens edge. */
   invitation_tokens: EntGroupInvitationToken[];
+  /** MaintenanceReminders holds the value of the maintenance_reminders edge. */
+  maintenance_reminders: EntHostedMaintenanceReminder[];
   /** Notifiers holds the value of the notifiers edge. */
   notifiers: EntNotifier[];
   /** Tags holds the value of the tags edge. */
@@ -500,6 +512,35 @@ export interface EntGroupInvitationToken {
 }
 
 export interface EntGroupInvitationTokenEdges {
+  /** Group holds the value of the group edge. */
+  group: EntGroup;
+}
+
+export interface EntHostedMaintenanceReminder {
+  /** Attempts holds the value of the "attempts" field. */
+  attempts: number;
+  /** CreatedAt holds the value of the "created_at" field. */
+  created_at: string;
+  /**
+   * Edges holds the relations/edges for other nodes in the graph.
+   * The values are being populated by the HostedMaintenanceReminderQuery when eager-loading is set.
+   */
+  edges: EntHostedMaintenanceReminderEdges;
+  /** GroupID holds the value of the "group_id" field. */
+  group_id: string;
+  /** ID of the ent. */
+  id: string;
+  /** LastCode holds the value of the "last_code" field. */
+  last_code: string;
+  /** LocalDate holds the value of the "local_date" field. */
+  local_date: Date | string;
+  /** Status holds the value of the "status" field. */
+  status: HostedmaintenancereminderStatus;
+  /** UpdatedAt holds the value of the "updated_at" field. */
+  updated_at: string;
+}
+
+export interface EntHostedMaintenanceReminderEdges {
   /** Group holds the value of the group edge. */
   group: EntGroup;
 }
@@ -1201,6 +1242,10 @@ export interface GroupInvitation {
   revokedAt: string;
   role: string;
   uses: number;
+}
+
+export interface GroupNotificationSettings {
+  maintenanceRemindersEnabled: boolean;
 }
 
 export interface GroupStatistics {

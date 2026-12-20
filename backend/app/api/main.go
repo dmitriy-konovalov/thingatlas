@@ -25,6 +25,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/validate"
 	"github.com/sysadminsmedia/homebox/backend/internal/web/mid"
 	"github.com/sysadminsmedia/homebox/backend/pkgs/hasher"
+	"github.com/sysadminsmedia/homebox/backend/pkgs/mailer"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
@@ -228,6 +229,7 @@ func run(cfg *config.Config) error {
 		services.WithMailer(&app.mailer),
 	}
 	serviceOptions = append(serviceOptions, personalDataConsentOptions(cfg)...)
+	serviceOptions = append(serviceOptions, maintenanceReminderOptions(cfg, &app.mailer)...)
 	app.services = services.New(app.repos, serviceOptions...)
 	if cfg.Cloud.Enabled {
 		closeJournal, err := setupMembershipRevocations(cfg.Cloud, app.services.Group)
@@ -479,4 +481,30 @@ func personalDataConsentOptions(cfg *config.Config) []services.OptionsFunc {
 		Token:     cfg.Cloud.PersonalDataConsentToken,
 		Lease:     time.Duration(cfg.Cloud.PersonalDataConsentLeaseSeconds) * time.Second,
 	})}
+}
+
+// maintenanceReminderOptions wires the hosted morning maintenance email
+// summary worker. The recipient source is the dedicated read-only identity
+// provider client; when it is not configured, reminders stay fail-closed and
+// never fall back to the saved profile email. Self-hosted mode never registers
+// the worker.
+func maintenanceReminderOptions(cfg *config.Config, m *mailer.Mailer) []services.OptionsFunc {
+	if !cfg.Cloud.Enabled {
+		return nil
+	}
+	settings := services.MaintenanceReminderSettings{
+		Mailer:   m,
+		Location: cfg.Cloud.MaintenanceReminderLocation(),
+		BaseURL:  cfg.Options.Hostname,
+	}
+	if cfg.Cloud.IdentityReadEnabled() {
+		settings.Identity = services.NewIdentityReadClient(services.IdentityReadSettings{
+			Issuer:       strings.TrimSpace(cfg.Cloud.IdentityReadIssuer),
+			TokenURL:     strings.TrimSpace(cfg.Cloud.IdentityReadTokenURL),
+			UsersURL:     strings.TrimSpace(cfg.Cloud.IdentityReadUsersURL),
+			ClientID:     strings.TrimSpace(cfg.Cloud.IdentityReadClientID),
+			ClientSecret: strings.TrimSpace(cfg.Cloud.IdentityReadClientSecret),
+		})
+	}
+	return []services.OptionsFunc{services.WithMaintenanceReminders(settings)}
 }

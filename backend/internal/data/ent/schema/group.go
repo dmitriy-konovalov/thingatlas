@@ -79,6 +79,12 @@ func (Group) Fields() []ent.Field {
 			Optional().
 			Nillable().
 			StructTag(`json:"-"`),
+		// maintenance_reminders_enabled is the collection owner's choice to
+		// receive a hosted morning email summary of scheduled maintenance.
+		// It is off for every new and existing collection.
+		field.Bool("maintenance_reminders_enabled").
+			Default(false).
+			StructTag(`json:"-"`),
 	}
 }
 
@@ -103,6 +109,7 @@ func (Group) Edges() []ent.Edge {
 		owned("notifiers", Notifier.Type),
 		owned("entity_templates", EntityTemplate.Type),
 		owned("exports", Export.Type),
+		owned("maintenance_reminders", HostedMaintenanceReminder.Type),
 		// $scaffold_edge
 	}
 }
