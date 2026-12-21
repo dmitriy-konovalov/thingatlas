@@ -74,6 +74,7 @@ func offlineOutcomeError(err error) error {
 			v1.OfflineCodeCollectionAccessLost,
 			v1.OfflineCodeCollectionSuspended,
 			v1.OfflineCodeSnapshotUnavailable,
+			v1.OfflineCodeFileUnavailable,
 			personalDataConsentRequiredCode,
 			personalDataConsentUnavailableCode:
 			return err
@@ -151,33 +152,17 @@ func (a *app) mwOfflineCollection(next errchain.Handler) errchain.Handler {
 }
 
 func (a *app) offlineCollectionAccess(auth services.Context, collectionID uuid.UUID) error {
-	accessible, err := a.repos.Groups.OfflineCollectionAccessibleMember(auth, collectionID, auth.UID)
-	if err != nil {
-		oplog.Warn(auth, oplog.EventHTTPError).Str("error_type", oplog.ErrorType(err)).Msg("offline collection membership check failed")
-		return offlineUnavailableError()
-	}
-	if !accessible {
-		return offlineAccessLostError()
-	}
-	if !a.conf.Cloud.Enabled {
+	err := a.services.Group.OfflineCollectionAccess(auth, collectionID, a.conf.Cloud.Enabled)
+	if err == nil {
 		return nil
 	}
-
-	run, found, err := a.services.Restore.Status(auth)
-	if err != nil {
-		oplog.Warn(auth, oplog.EventHTTPError).Str("error_type", oplog.ErrorType(err)).Msg("offline restore state check failed")
-		return offlineUnavailableError()
-	}
-	if found && run.PreparedAt == nil {
-		return offlineUnavailableError()
-	}
-	usable, err := a.repos.Groups.HostedCollectionUsable(auth, collectionID)
-	if err != nil {
-		oplog.Warn(auth, oplog.EventHTTPError).Str("error_type", oplog.ErrorType(err)).Msg("offline hosted collection access check failed")
-		return offlineUnavailableError()
-	}
-	if !usable {
+	switch {
+	case errors.Is(err, services.ErrOfflineCollectionAccessLost):
+		return offlineAccessLostError()
+	case errors.Is(err, services.ErrOfflineCollectionSuspended):
 		return offlineSuspendedError()
+	default:
+		oplog.Warn(auth, oplog.EventHTTPError).Str("error_type", oplog.ErrorType(err)).Msg("offline collection access check failed")
+		return offlineUnavailableError()
 	}
-	return nil
 }

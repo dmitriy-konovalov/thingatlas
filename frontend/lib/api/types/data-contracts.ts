@@ -1999,6 +1999,10 @@ export interface OIDCStatus {
   enabled: boolean;
 }
 
+export interface OfflineBackupKitSelection {
+  attachmentIds: string[];
+}
+
 export interface ResetPasswordRequest {
   /** @minLength 6 */
   password: string;

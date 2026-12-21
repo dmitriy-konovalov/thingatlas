@@ -233,6 +233,31 @@ leftovers. `files` records are keyed by instance, principal, collection and
 file ID (never URL/token). Local records carry `schemaVersion: 1` and a
 per-collection revision guard.
 
+## Independent backup kit (#177)
+
+`frontend/lib/offline/backup-kit.ts` implements the explicit online backup-kit
+downloads for the tools page. It is deliberately separate from IndexedDB and
+from the offline copy:
+
+- `loadBackupKitOriginals(collectionId, options)` reads the collection snapshot
+  through the existing validated snapshot transport and returns only
+  blob-backed original attachments (no thumbnails or external links).
+- `downloadBackupKitCsv(collectionId, options)` calls
+  `GET /api/v1/offline/collections/{collectionId}/backup-kit.csv` and saves the
+  received blob as a normal browser download.
+- `downloadBackupKitZip(collectionId, attachmentIds, options)` calls
+  `POST /api/v1/offline/collections/{collectionId}/backup-kit.zip` with the
+  explicit non-empty selection and saves the received blob.
+
+Both download helpers only return `completed` after the whole response body has
+been received and saved; a truncated or failed response returns a typed
+failure or `unknown` outcome and never saves a file. The tools page keeps these
+actions disabled offline or while access is blocked, shows that the result is
+a snapshot at download date stored outside the PWA, and never starts a
+download automatically. The module follows the same fetch exemption as the
+snapshot transport so `401`/`403` outcomes stay typed and do not trigger the
+global session interceptor.
+
 ## Workbox cache policy
 
 `frontend/lib/data/pwa-cache.ts` is wired into `nuxt.config.ts`. The SPA shell

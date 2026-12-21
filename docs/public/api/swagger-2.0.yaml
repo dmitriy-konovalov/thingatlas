@@ -3354,6 +3354,13 @@ definitions:
       enabled:
         type: boolean
     type: object
+  v1.OfflineBackupKitSelection:
+    properties:
+      attachmentIds:
+        items:
+          type: string
+        type: array
+    type: object
   v1.ResetPasswordRequest:
     properties:
       password:
@@ -5172,6 +5179,99 @@ paths:
       summary: Test Notifier
       tags:
       - Notifiers
+  /v1/offline/collections/{collectionId}/backup-kit.csv:
+    get:
+      description: Returns the collection's readable entity CSV as an attachment snapshot
+        at download time. It does not use the owner closure export window exception.
+      parameters:
+      - description: Collection ID
+        in: path
+        name: collectionId
+        required: true
+        type: string
+      produces:
+      - text/csv
+      responses:
+        "200":
+          description: CSV backup kit
+          schema:
+            type: file
+        "400":
+          description: Malformed request
+          schema:
+            $ref: '#/definitions/validate.ErrorResponse'
+        "401":
+          description: Session is not verified
+          schema:
+            $ref: '#/definitions/validate.ErrorResponse'
+        "403":
+          description: Collection access is temporarily suspended or finally lost
+          schema:
+            $ref: '#/definitions/validate.ErrorResponse'
+        "503":
+          description: Backup kit is unavailable
+          schema:
+            $ref: '#/definitions/validate.ErrorResponse'
+      security:
+      - Bearer: []
+      summary: Download an independent backup kit CSV
+      tags:
+      - Offline
+  /v1/offline/collections/{collectionId}/backup-kit.zip:
+    post:
+      consumes:
+      - application/json
+      description: Streams a ZIP containing inventory.csv, manifest.json and only
+        the explicitly selected original attachments of the path collection. It creates
+        no server-side archive row or job.
+      parameters:
+      - description: Collection ID
+        in: path
+        name: collectionId
+        required: true
+        type: string
+      - description: Explicit original attachment selection
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/v1.OfflineBackupKitSelection'
+      produces:
+      - application/zip
+      responses:
+        "200":
+          description: ZIP backup kit
+          schema:
+            type: file
+        "400":
+          description: Malformed request
+          schema:
+            $ref: '#/definitions/validate.ErrorResponse'
+        "401":
+          description: Session is not verified
+          schema:
+            $ref: '#/definitions/validate.ErrorResponse'
+        "403":
+          description: Collection access is temporarily suspended or finally lost
+          schema:
+            $ref: '#/definitions/validate.ErrorResponse'
+        "404":
+          description: A listed file is unavailable
+          schema:
+            $ref: '#/definitions/validate.ErrorResponse'
+        "422":
+          description: Invalid backup kit selection
+          schema:
+            $ref: '#/definitions/validate.ErrorResponse'
+        "503":
+          description: Backup kit is unavailable
+          schema:
+            $ref: '#/definitions/validate.ErrorResponse'
+      security:
+      - Bearer: []
+      summary: Download an independent backup kit ZIP
+      tags:
+      - Offline
   /v1/offline/collections/{collectionId}/snapshot:
     get:
       description: Returns the metadata snapshot of one explicitly named collection
