@@ -387,8 +387,17 @@ HBOX_MAILER_HOST=smtp.example.com
 HBOX_MAILER_PORT=587
 HBOX_MAILER_USERNAME=<SMTP user>
 HBOX_MAILER_PASSWORD=<SMTP password>
-HBOX_MAILER_FROM=<same From address as billing service emails>
+HBOX_MAILER_FROM=noreply@thingatlas.ru
+# Optional display name used in service mail From headers. When unset, existing
+# defaults remain (for example ThingAtlas for maintenance summaries and Homebox
+# for password resets).
+HBOX_MAILER_FROM_NAME=Атлас Вещей
 ```
+
+`HBOX_MAILER_FROM` is the bare envelope and header address shared with the
+billing service. `HBOX_MAILER_FROM_NAME` sets the human-readable display name
+in the `From` header, so the delivered header is
+`Атлас Вещей <noreply@thingatlas.ru>` when both values are configured.
 
 The shared deployment timezone is an IANA name. It decides both the 08:00
 first attempt and the local calendar day used for the maintenance query and

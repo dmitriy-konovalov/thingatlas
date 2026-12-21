@@ -241,7 +241,7 @@ func (svc *UserService) sendResetEmail(usr repo.UserOut, link string) error {
 
 	msg := mailer.NewMessageBuilder().
 		SetTo(usr.Name, usr.Email).
-		SetFrom("Homebox", svc.mailer.From).
+		SetFrom(svc.mailer.SenderName("Homebox"), svc.mailer.From).
 		SetSubject(subject).
 		SetBody(body).
 		Build()

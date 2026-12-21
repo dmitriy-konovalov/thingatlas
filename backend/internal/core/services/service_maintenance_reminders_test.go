@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -29,6 +30,7 @@ const (
 type fakeReminderMailer struct {
 	mu       sync.Mutex
 	from     string
+	fromName string
 	ready    bool
 	messages []*mailer.Message
 	send     func(*mailer.Message) error
@@ -37,6 +39,13 @@ type fakeReminderMailer struct {
 func (m *fakeReminderMailer) Ready() bool { return m.ready }
 
 func (m *fakeReminderMailer) SenderAddress() string { return m.from }
+
+func (m *fakeReminderMailer) SenderName(fallback string) string {
+	if strings.TrimSpace(m.fromName) != "" {
+		return m.fromName
+	}
+	return fallback
+}
 
 func (m *fakeReminderMailer) Send(msg *mailer.Message) error {
 	m.mu.Lock()
@@ -240,7 +249,7 @@ func TestMaintenanceRemindersSendOnlyEnabledCollectionWithAgreedFields(t *testin
 	f.addMaintenance(t, f.groupID, day, "Clean boiler second-secret-name")
 	f.addMaintenance(t, secondGroup, day, "Second owned collection work")
 
-	mail := &fakeReminderMailer{from: "same-as-billing@example.test", ready: true}
+	mail := &fakeReminderMailer{from: "noreply@thingatlas.ru", fromName: "Атлас Вещей", ready: true}
 	identity := &fakeIdentityContacts{contact: IdentityContact{Email: "current@example.test", EmailVerified: true}}
 	now := day
 	svc := f.service(mail, identity, time.UTC, &now)
@@ -249,7 +258,8 @@ func TestMaintenanceRemindersSendOnlyEnabledCollectionWithAgreedFields(t *testin
 	sent := mail.sent()
 	require.Len(t, sent, 1)
 	msg := sent[0]
-	assert.Equal(t, "same-as-billing@example.test", msg.From.Address)
+	assert.Equal(t, "noreply@thingatlas.ru", msg.From.Address)
+	assert.Equal(t, "Атлас Вещей", msg.From.Name)
 	assert.Equal(t, "current@example.test", msg.To.Address)
 	assert.Contains(t, msg.Body, "2026-12-20")
 	assert.Contains(t, msg.Body, "2")
@@ -608,7 +618,7 @@ func TestMaintenanceRemindersSkipDaysWithoutEntries(t *testing.T) {
 }
 
 func TestMaintenanceReminderMessageContainsNoMaintenanceNames(t *testing.T) {
-	msg := buildMaintenanceSummaryMessage(tReminderSenderEmail, tReminderOwnerEmail, "2026-12-20", 3, "https://pilot.example.test/maintenance?collection="+uuid.NewString())
+	msg := buildMaintenanceSummaryMessage("ThingAtlas", tReminderSenderEmail, tReminderOwnerEmail, "2026-12-20", 3, "https://pilot.example.test/maintenance?collection="+uuid.NewString())
 	assert.Contains(t, msg.Body, "2026-12-20")
 	assert.Contains(t, msg.Body, "3")
 	assert.Contains(t, msg.Body, "/maintenance?collection=")

@@ -8,6 +8,7 @@ type MailerConf struct {
 	Username string `conf:""`
 	Password string `conf:""`
 	From     string `conf:""`
+	FromName string `conf:""`
 }
 
 func (m MailerConf) MarshalJSON() ([]byte, error) {
