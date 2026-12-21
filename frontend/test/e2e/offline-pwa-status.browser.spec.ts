@@ -207,6 +207,14 @@ async function mockOfflineApi(page: Page, options: MockOptions) {
       });
       return;
     }
+    if (path.startsWith(`/api/v1/offline/collections/${COLLECTION_A}/files/`)) {
+      await route.fulfill({
+        status: 404,
+        json: { error: "file is unavailable", code: "file_unavailable" },
+        headers: { "Cache-Control": "no-store" },
+      });
+      return;
+    }
 
     if (path === "/api/v1/status") {
       await route.fulfill({ json: status });

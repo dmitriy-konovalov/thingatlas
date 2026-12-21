@@ -130,6 +130,15 @@ export type OfflineAccessStatus = "confirmed" | "temporary_refusal" | "final_ref
 
 export type OfflineDisplayStatus = "online" | "offline" | "syncing";
 
+export type OfflineFileSyncError =
+  | "quota_exceeded"
+  | "interrupted"
+  | "file_unavailable"
+  | "session_unverified"
+  | "temporary_refusal"
+  | "final_refusal"
+  | "invalid_request";
+
 export type SnapshotOutcome =
   | {
       kind: "confirmed";
@@ -154,6 +163,74 @@ export type SnapshotOutcome =
       reason: string;
       status?: number;
       retryAfter?: string | null;
+    };
+
+export type OfflineFileDownloadOutcome =
+  | {
+      kind: "completed";
+      blob: Blob;
+      mimeType: string;
+      sizeBytes: number;
+    }
+  | {
+      kind: "temporary_refusal";
+      code: TemporaryRefusalCode;
+    }
+  | {
+      kind: "final_refusal";
+      code: FinalRefusalCode;
+    }
+  | {
+      kind: "session_unverified";
+    }
+  | {
+      kind: "file_unavailable";
+    }
+  | {
+      kind: "invalid_request";
+    }
+  | {
+      kind: "unknown";
+      reason: string;
+      status?: number;
+      retryAfter?: string | null;
+    };
+
+export type OfflineFileSyncOutcome =
+  | {
+      kind: "completed";
+      downloaded: number;
+      skipped: number;
+    }
+  | {
+      kind: "temporary_refusal";
+      code: TemporaryRefusalCode;
+      applied: boolean;
+    }
+  | {
+      kind: "final_refusal";
+      code: FinalRefusalCode;
+      applied: boolean;
+    }
+  | {
+      kind: "session_unverified";
+    }
+  | {
+      kind: "file_unavailable";
+    }
+  | {
+      kind: "invalid_request";
+    }
+  | {
+      kind: "quota_exceeded";
+    }
+  | {
+      kind: "interrupted";
+      reason: string;
+    }
+  | {
+      kind: "skipped";
+      reason: "not_saved" | "hidden" | "principal_changed" | "superseded";
     };
 
 export type SnapshotCheckOutcome =
@@ -213,5 +290,17 @@ export interface OfflineCollectionState {
   confirmedAt: string | null;
   requiredFileCount: number;
   committedFileCount: number;
+  /** A real file transfer is running for this collection. */
+  filesSyncing: boolean;
+  /** Bytes committed for required files plus progress of the current file. */
+  downloadedBytes: number;
+  /** Required file bytes from metadata/committed sizes; advisory when unknown. */
+  requiredBytes: number;
+  /** File currently being downloaded, if any. */
+  downloadingFileId: string | null;
+  /** Files whose last transfer failed and remain uncommitted. */
+  failedFileIds: string[];
+  /** Last file-transfer problem; cleared when a new attempt starts. */
+  fileSyncError: OfflineFileSyncError | null;
   lastOutcome: SnapshotCheckOutcome["kind"] | null;
 }

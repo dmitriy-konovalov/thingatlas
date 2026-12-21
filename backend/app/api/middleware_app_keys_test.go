@@ -128,6 +128,7 @@ func TestAppKeyRouteAllowlistExactPairs(t *testing.T) {
 		{http.MethodPatch, "/api/v1/tags/" + id},
 		{http.MethodGet, "/api/v1/ws/events"},
 		{http.MethodGet, "/api/v1/offline/collections/" + id + "/snapshot"},
+		{http.MethodGet, "/api/v1/offline/collections/" + id + "/files/" + aid},
 		{http.MethodGet, "/api/v1/telemetry"},
 		{http.MethodPost, "/api/v1/telemetry"},
 		{http.MethodGet, "/api/v1/notifiers"},

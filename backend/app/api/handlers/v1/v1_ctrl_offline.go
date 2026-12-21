@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"time"
 
@@ -17,6 +18,8 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/oplog"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/validate"
+	"gocloud.dev/blob"
+	"gocloud.dev/gcerrors"
 )
 
 // Stable machine-readable codes of the offline PWA routes.
@@ -84,6 +87,146 @@ func (ctrl *V1Controller) HandleOfflineCollectionSnapshot() errchain.HandlerFunc
 		}
 		return nil
 	}
+}
+
+// HandleOfflineCollectionFile godoc
+//
+//	@Summary		Download one offline collection file
+//	@Description	Streams the exact bytes of one original attachment or derived thumbnail listed in the collection snapshot metadata. External links are never redirected or fetched.
+//	@Tags			Offline
+//	@Produce		*/*
+//	@Param			collectionId	path		string	true	"Collection ID"
+//	@Param			fileId			path		string	true	"Attachment or thumbnail ID"
+//	@Success		200				{file}		file
+//	@Failure		400				{object}	validate.ErrorResponse	"Malformed request"
+//	@Failure		401				{object}	validate.ErrorResponse	"Session is not verified"
+//	@Failure		403				{object}	validate.ErrorResponse	"Collection access is temporarily suspended or finally lost"
+//	@Failure		404				{object}	validate.ErrorResponse	"File is unavailable"
+//	@Failure		503				{object}	validate.ErrorResponse	"File storage is unavailable"
+//	@Router			/v1/offline/collections/{collectionId}/files/{fileId} [GET]
+//	@Security		Bearer
+func (ctrl *V1Controller) HandleOfflineCollectionFile() errchain.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) error {
+		auth := services.NewContext(r.Context())
+		if auth.GID == uuid.Nil {
+			return validate.NewRequestErrorCode(errors.New("invalid collection ID"), http.StatusBadRequest, OfflineCodeInvalidRequest)
+		}
+		fileID, err := ctrl.routeUUID(r, "fileId")
+		if err != nil {
+			return err
+		}
+
+		doc, err := ctrl.svc.Entities.OfflineFile(r.Context(), auth.GID, fileID)
+		if err != nil {
+			if errors.Is(err, services.ErrOfflineFileUnavailable) {
+				return validate.NewRequestErrorCode(errors.New("file is unavailable"), http.StatusNotFound, OfflineCodeFileUnavailable)
+			}
+			oplog.Error(r.Context(), oplog.EventHTTPError).
+				Str("error_type", oplog.ErrorType(err)).
+				Msg("failed to resolve offline collection file")
+			return validate.NewRequestErrorCode(errors.New("collection snapshot is unavailable"), http.StatusServiceUnavailable, OfflineCodeSnapshotUnavailable)
+		}
+
+		if ctrl.config.Cloud.Enabled && ctrl.svc.Restore != nil {
+			allowed, err := ctrl.svc.Restore.FilesAllowed(r.Context(), auth.GID)
+			if err != nil {
+				oplog.Error(r.Context(), oplog.EventHTTPError).
+					Str("error_type", oplog.ErrorType(err)).
+					Msg("failed to verify restore file gate for offline file")
+				return validate.NewRequestErrorCode(errors.New("collection snapshot is unavailable"), http.StatusServiceUnavailable, OfflineCodeSnapshotUnavailable)
+			}
+			if !allowed {
+				return validate.NewRequestErrorCode(errors.New("file is unavailable"), http.StatusNotFound, OfflineCodeFileUnavailable)
+			}
+		}
+
+		ctx := r.Context()
+		bucket, err := blob.OpenBucket(ctx, ctrl.repo.Attachments.GetConnString())
+		if err != nil {
+			oplog.Error(ctx, oplog.EventHTTPError).
+				Str("error_type", oplog.ErrorType(err)).
+				Msg("failed to open attachment storage for offline file")
+			return validate.NewRequestErrorCode(errors.New("collection snapshot is unavailable"), http.StatusServiceUnavailable, OfflineCodeSnapshotUnavailable)
+		}
+		defer func() { _ = bucket.Close() }()
+
+		fullPath := ctrl.repo.Attachments.GetFullPath(doc.Path)
+		attrs, err := bucket.Attributes(ctx, fullPath)
+		if err != nil {
+			if gcerrors.Code(err) == gcerrors.NotFound {
+				return validate.NewRequestErrorCode(errors.New("file is unavailable"), http.StatusNotFound, OfflineCodeFileUnavailable)
+			}
+			oplog.Error(ctx, oplog.EventHTTPError).
+				Str("error_type", oplog.ErrorType(err)).
+				Msg("failed to read offline file attributes")
+			return validate.NewRequestErrorCode(errors.New("collection snapshot is unavailable"), http.StatusServiceUnavailable, OfflineCodeSnapshotUnavailable)
+		}
+		file, err := bucket.NewReader(ctx, fullPath, nil)
+		if err != nil {
+			if gcerrors.Code(err) == gcerrors.NotFound {
+				return validate.NewRequestErrorCode(errors.New("file is unavailable"), http.StatusNotFound, OfflineCodeFileUnavailable)
+			}
+			oplog.Error(ctx, oplog.EventHTTPError).
+				Str("error_type", oplog.ErrorType(err)).
+				Msg("failed to open offline file")
+			return validate.NewRequestErrorCode(errors.New("collection snapshot is unavailable"), http.StatusServiceUnavailable, OfflineCodeSnapshotUnavailable)
+		}
+		defer func() { _ = file.Close() }()
+
+		allowSlowResponse(w, r)
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Del("X-ThingAtlas-Offline-Cache")
+		w.Header().Set("Content-Type", doc.MimeType)
+		w.Header().Set("Content-Length", strconv.FormatInt(attrs.Size, 10))
+		w.Header().Set("Content-Disposition", "attachment; filename*=UTF-8''"+url.QueryEscape(doc.Title))
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.WriteHeader(http.StatusOK)
+
+		reader := &guardedReader{
+			reader:   file,
+			interval: AttachmentAccessCheckInterval,
+			check: func() (time.Time, error) {
+				return ctrl.offlineFileStreamAccess(r, auth.GID)
+			},
+		}
+		written, copyErr := io.Copy(w, reader)
+		if copyErr != nil || written != attrs.Size {
+			oplog.Warn(ctx, oplog.EventHTTPError).
+				Str("error_type", oplog.ErrorType(copyErr)).
+				Msg("offline file transfer stopped before completion")
+			panic(http.ErrAbortHandler)
+		}
+		return nil
+	}
+}
+
+func (ctrl *V1Controller) offlineFileStreamAccess(r *http.Request, gid uuid.UUID) (time.Time, error) {
+	return ctrl.offlineCollectionStreamAccess(r, gid, services.ErrOfflineFileUnavailable)
+}
+
+func (ctrl *V1Controller) offlineCollectionStreamAccess(
+	r *http.Request,
+	gid uuid.UUID,
+	restoreFileUnavailable error,
+) (time.Time, error) {
+	checkCtx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), attachmentAccessCheckTimeout)
+	defer cancel()
+	check := services.NewContext(r.Context())
+	check.Context = checkCtx
+	check.GID = gid
+	if err := ctrl.svc.Group.OfflineCollectionAccess(check, gid, ctrl.config.Cloud.Enabled); err != nil {
+		return time.Time{}, err
+	}
+	if ctrl.config.Cloud.Enabled && ctrl.svc.Restore != nil {
+		allowed, err := ctrl.svc.Restore.FilesAllowed(checkCtx, gid)
+		if err != nil {
+			return time.Time{}, err
+		}
+		if !allowed {
+			return time.Time{}, restoreFileUnavailable
+		}
+	}
+	return ctrl.streamAccessErrorFor(r, gid, repo.AppKeyAccessRead)
 }
 
 // HandleOfflineBackupKitCSV godoc
@@ -258,24 +401,7 @@ func decodeOfflineBackupKitSelection(w http.ResponseWriter, r *http.Request) ([]
 }
 
 func (ctrl *V1Controller) offlineBackupKitStreamAccess(r *http.Request, gid uuid.UUID) (time.Time, error) {
-	checkCtx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), attachmentAccessCheckTimeout)
-	defer cancel()
-	check := services.NewContext(r.Context())
-	check.Context = checkCtx
-	check.GID = gid
-	if err := ctrl.svc.Group.OfflineCollectionAccess(check, gid, ctrl.config.Cloud.Enabled); err != nil {
-		return time.Time{}, err
-	}
-	if ctrl.config.Cloud.Enabled && ctrl.svc.Restore != nil {
-		allowed, err := ctrl.svc.Restore.FilesAllowed(checkCtx, gid)
-		if err != nil {
-			return time.Time{}, err
-		}
-		if !allowed {
-			return time.Time{}, services.ErrOfflineBackupKitFileUnavailable
-		}
-	}
-	return ctrl.streamAccessErrorFor(r, gid, repo.AppKeyAccessRead)
+	return ctrl.offlineCollectionStreamAccess(r, gid, services.ErrOfflineBackupKitFileUnavailable)
 }
 
 type offlineBackupKitGuardWriter struct {
