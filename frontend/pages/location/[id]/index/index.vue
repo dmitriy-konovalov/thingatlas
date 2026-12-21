@@ -28,6 +28,7 @@
   import Markdown from "~/components/global/Markdown.vue";
   import DetailsSection from "~/components/global/DetailsSection/DetailsSection.vue";
   import BaseSectionHeader from "@/components/Base/SectionHeader.vue";
+  import OfflineNotice from "~/components/App/OfflineNotice.vue";
   import ItemViewSelectable from "~/components/Item/View/Selectable.vue";
   import ItemAttachmentsList from "~/components/Item/AttachmentsList.vue";
   import ItemAttachmentThumbnail from "~/components/Item/AttachmentThumbnail.vue";
@@ -65,9 +66,15 @@
     );
   });
 
+  const notFoundInCopy = ref(false);
   const { data: location, refresh: refreshLocation } = useAsyncData(locationId.value, async () => {
+    notFoundInCopy.value = false;
     const { data, error } = await reader.items.get(locationId.value);
     if (error) {
+      if (reader.getMode() === "local") {
+        notFoundInCopy.value = true;
+        return;
+      }
       toast.error(t("locations.toast.failed_load_location"));
       navigateTo("/home");
       return;
@@ -410,5 +417,6 @@
         </div>
       </section>
     </div>
+    <OfflineNotice v-else-if="notFoundInCopy" message-key="offline.label_not_found_in_copy" />
   </div>
 </template>

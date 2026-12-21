@@ -67,9 +67,11 @@
   import MdiAlertCircleOutline from "~icons/mdi/alert-circle-outline";
   import MdiCameraOutline from "~icons/mdi/camera-outline";
   import { useDialog } from "@/components/ui/dialog-provider";
+  import { useLabelResolver } from "~/composables/use-label-resolver";
 
   const { t } = useI18n();
   const { activeDialog, openDialog, closeDialog } = useDialog();
+  const labelResolver = useLabelResolver();
   const open = computed(() => activeDialog && activeDialog.value === DialogID.Scanner);
 
   const sources = ref<MediaDeviceInfo[]>([]);
@@ -91,6 +93,46 @@
   const handleButtonClick = () => {
     openDialog(DialogID.ProductImport, { params: { barcode: detectedBarcode.value } });
   };
+
+  async function handleScannedValue(rawValue: string, format: BarcodeFormat) {
+    errorMessage.value = null;
+    const resolution = await labelResolver.resolveQrValue(rawValue);
+    if (resolution.type === "entity" || resolution.type === "assets" || resolution.type === "route") {
+      closeDialog(DialogID.Scanner);
+      await navigateTo(resolution.path);
+      return;
+    }
+    if (resolution.type === "not_found") {
+      errorMessage.value =
+        resolution.source === "local" ? t("offline.label_not_found_in_copy") : t("scanner.not_found");
+      loading.value = false;
+      return;
+    }
+    if (resolution.type === "unavailable") {
+      errorMessage.value = t("offline.collection_unavailable");
+      loading.value = false;
+      return;
+    }
+
+    if (format === BarcodeFormat.QR_CODE || format === BarcodeFormat.DATA_MATRIX || format === BarcodeFormat.AZTEC) {
+      errorMessage.value = t("scanner.invalid_url");
+      loading.value = false;
+      return;
+    }
+
+    switch (format) {
+      case BarcodeFormat.EAN_13:
+      case BarcodeFormat.UPC_A:
+      case BarcodeFormat.UPC_E:
+      case BarcodeFormat.UPC_EAN_EXTENSION:
+        detectedBarcode.value = rawValue;
+        detectedBarcodeType.value = BarcodeFormat[format].replaceAll("_", "-");
+        break;
+      default:
+        handleError(new Error(t("scanner.unsupported_format")));
+    }
+    loading.value = false;
+  }
 
   const openArMode = () => {
     closeDialog(DialogID.Scanner);
@@ -175,34 +217,7 @@
       await codeReader.decodeFromVideoDevice(newSource, video.value!, (result, err) => {
         if (result && !loading.value) {
           loading.value = true;
-          try {
-            const url = new URL(result.getText());
-            if (!url.pathname.startsWith("/")) {
-              throw new Error(t("scanner.invalid_url"));
-            }
-            const sanitizedPath = url.pathname.replace(/[^a-zA-Z0-9-_/]/g, "");
-            closeDialog(DialogID.Scanner);
-            navigateTo(sanitizedPath);
-          } catch (err) {
-            // Check if it's a barcode for a new element
-            const bcfmt = result.getBarcodeFormat();
-
-            switch (bcfmt) {
-              case BarcodeFormat.EAN_13:
-              case BarcodeFormat.UPC_A:
-              case BarcodeFormat.UPC_E:
-              case BarcodeFormat.UPC_EAN_EXTENSION:
-                console.info("Barcode detected");
-                detectedBarcode.value = result.getText();
-                detectedBarcodeType.value = BarcodeFormat[bcfmt].replaceAll("_", "-");
-                break;
-
-              default:
-                handleError(err);
-            }
-
-            loading.value = false;
-          }
+          void handleScannedValue(result.getText(), result.getBarcodeFormat()).catch(handleError);
         }
         if (err && !(err instanceof NotFoundException)) {
           console.error(err);

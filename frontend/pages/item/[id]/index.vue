@@ -42,6 +42,7 @@
   import LabelMaker from "~/components/global/LabelMaker.vue";
   import Markdown from "~/components/global/Markdown.vue";
   import BaseCard from "@/components/Base/Card.vue";
+  import OfflineNotice from "~/components/App/OfflineNotice.vue";
   import CopyText from "@/components/global/CopyText.vue";
   import DetailsSection from "~/components/global/DetailsSection/DetailsSection.vue";
   import ItemAttachmentsList from "~/components/Item/AttachmentsList.vue";
@@ -91,9 +92,15 @@
     return route.fullPath.split("/").at(-1) !== itemId.value;
   });
 
+  const notFoundInCopy = ref(false);
   const { data: item, refresh } = useAsyncData(itemId.value, async () => {
+    notFoundInCopy.value = false;
     const { data, error } = await reader.items.get(itemId.value);
     if (error) {
+      if (reader.getMode() === "local") {
+        notFoundInCopy.value = true;
+        return;
+      }
       toast.error(t("items.toast.failed_load_item"));
       navigateTo("/home");
       return;
@@ -957,6 +964,9 @@
     <section v-if="items && items.length > 0" class="mt-6">
       <ItemViewSelectable :items="items" @refresh="refreshItemList" />
     </section>
+  </BaseContainer>
+  <BaseContainer v-else-if="notFoundInCopy">
+    <OfflineNotice message-key="offline.label_not_found_in_copy" />
   </BaseContainer>
 </template>
 

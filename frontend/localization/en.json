@@ -62,6 +62,7 @@
     },
     "offline": {
         "collection_unavailable": "This collection is not available in the saved offline copies on this device.",
+        "label_not_found_in_copy": "This label was not found in the saved offline copy of the collection. Check it on the server when the connection returns.",
         "read_only_action": "Changes are unavailable while the collection is read-only. Restore the connection and wait for online access to be confirmed.",
         "status": {
             "offline": "Offline",
@@ -158,8 +159,14 @@
             "used_of_limit": "{used} of {limit}"
         }
     },
+    "scanner": {
+        "not_found": "Label not found",
+        "unsupported_format": "Unsupported barcode format"
+    },
     "scanner_ar": {
-        "more_count": "{count} more"
+        "collection_unavailable": "This collection is not available in the saved offline copies on this device.",
+        "more_count": "{count} more",
+        "not_found_in_copy": "Not in the saved offline copy"
     },
     "tools": {
         "hosted_exports": {

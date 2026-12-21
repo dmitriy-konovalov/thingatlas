@@ -1,4 +1,12 @@
-import { BarcodeDetector } from "barcode-detector";
+import { BarcodeDetector, prepareZXingModule } from "barcode-detector/ponyfill";
+import zxingReaderWasmUrl from "zxing-wasm/reader/zxing_reader.wasm?url";
+import { zxingLocateFile } from "@/lib/scanner/zxing";
+
+prepareZXingModule({
+  overrides: {
+    locateFile: zxingLocateFile(zxingReaderWasmUrl),
+  },
+});
 
 interface DetectRequest {
   type: "detect";

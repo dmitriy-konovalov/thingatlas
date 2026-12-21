@@ -99,6 +99,23 @@ export {
 export { OfflineCollectionReader, createOfflineCollectionReader, type OfflineStats } from "./collection-reader";
 
 export {
+  buildAssetListPath,
+  buildLabelTargetPath,
+  entityKindFromSnapshot,
+  parseQrValue,
+  resolveLabelInSnapshot,
+  withCollectionQuery,
+  type LabelEntityKind,
+  type LabelTarget,
+  type ParseQrOptions,
+  type ParsedAssetLabel,
+  type ParsedEntityLabel,
+  type ParsedQrLabel,
+  type ParsedRouteLabel,
+  type SnapshotLabelResolution,
+} from "./labels";
+
+export {
   downloadBackupKitCsv,
   downloadBackupKitZip,
   filenameFromContentDisposition,

@@ -397,3 +397,100 @@ while offline, remounting the current screen against only the newly selected
 snapshot and resetting the shared stores so results never merge. The
 `?collection=<uuid>` query opens a saved collection and otherwise shows the
 unavailable notice while offline.
+
+## Built-in QR scanner and AR (#176)
+
+`frontend/lib/offline/labels.ts` is the single label parser and snapshot
+resolver used by the scanner dialog, the AR composable, `/a/{assetId}`,
+`/assets/{assetId}` and direct item/location views:
+
+- `/item/<uuid>`, `/location/<uuid>` and a bare UUID resolve by the actual
+  entity type in the snapshot, so a UUID opens either an item or a location.
+- The legacy `/a/<assetId>` form (and `/assets/<assetId>`) searches only the
+  selected collection, or the explicitly named saved collection when the URL
+  carries a valid `?collection=<uuid>` query. A single match opens the
+  entity, several matches show the existing multiple-items list, and no match
+  in the local copy shows `offline.label_not_found_in_copy` instead of
+  claiming server-side absence. It never scans another collection's matching
+  number.
+- An explicit `?collection=<uuid>` is preserved through scanner, AR clicks
+  and redirects. It opens only when that collection has a visible saved copy;
+  otherwise the generic unavailable state is shown without falling back to
+  the selected collection.
+- AR resolves each detected label through the same path, shows a location's
+  name and stored items from the saved snapshot, and uses the resolved route
+  (including an explicit collection query) when a card is tapped. Missing
+  records in the offline copy use a separate `scanner_ar.not_found_in_copy`
+  message, not the online "not found" wording.
+
+The AR worker (`frontend/workers/barcode-detector.ts`) uses the existing
+`barcode-detector`/`zxing-wasm` decoder. `zxing-wasm` is a direct dependency
+and `zxing_reader.wasm` is imported as a versioned local build asset; the
+worker overrides ZXing's `locateFile` with that local URL so no CDN is used
+at runtime. `pwaColdStartGlobPatterns` includes `wasm` alongside the worker JS
+chunks, `scripts/verify-pwa-build.mjs` fails if no wasm is emitted or missing
+from the generated service-worker precache, and the Playwright cold-start test
+checks the precached wasm and decodes a QR through the real worker after the
+network is lost while asserting there are no external requests.
+
+Automated browser checks cover saved and absent copies, old labels, UUIDs,
+ambiguous numbers, explicit collections, scanner UI and AR UI on
+Chromium/Firefox/WebKit (the canvas-camera scanner case is Chromium-only).
+The cold-start Playwright case also checks that the worker and wasm URLs
+requested on the first offline AR open are local URLs present in the
+service-worker precache, that no external request is made, and that the real
+bundled worker decodes a QR while the browser is offline. Synthetic camera
+streams and fake AR workers are not physical-device tests.
+
+### Real-device acceptance scenarios for #178
+
+Run these on a physical iPhone and a physical Android phone before closing the
+map; record the device, OS, browser and result for each item. Do not replace a
+physical run with the synthetic Playwright checks.
+
+**iPhone (Safari, installed PWA):**
+
+1. Install the PWA from Safari (`Поделиться` → «На экран “Домой”»), sign in,
+   enable the offline copy of a collection that contains at least one item
+   with an item QR label and one storage location with a location QR label,
+   and wait for «Онлайн» after the copy is ready.
+2. Open the installed PWA from the Home Screen for the first time with camera
+   permission still undecided; open «Сканер» and allow camera access. Expected:
+   the live camera preview appears without an error or repeated permission
+   prompt.
+3. Enable Airplane Mode, close the PWA from the app switcher, and launch it
+   again from the Home Screen. Expected: the shell starts offline, shows
+   «Офлайн», and opens the saved collection's item, location and search
+   screens; nothing is queued for upload.
+4. In offline mode open «Сканер» and scan the printed item QR label (UUID or
+   legacy `/a/...` number). Expected: the matching item card opens from the
+   saved copy. For an `/a/...` number shared by two items, the list of matches
+   is shown; for a number absent from the saved copy, the message says it is
+   missing from the offline copy rather than that it does not exist.
+5. Scan the storage-location QR label and, when available, open the AR mode.
+   Expected: the location name and its saved contents are shown; tapping the
+   AR card opens the location screen. Scan a label for another saved
+   collection with `?collection=<uuid>` and verify it opens that saved copy;
+   try an unsaved collection id and verify the unavailable notice.
+6. Repeat the first offline AR open with Web Inspector/network capture
+   enabled. Expected: the worker script and `zxing_reader-*.wasm` load from
+   the local origin/PWA cache; no CDN or other network request is made.
+
+**Android (Chrome, installed PWA):**
+
+1. Install the PWA from Chrome («Установить приложение»), sign in, enable
+   and finish the offline copy as above, and confirm «Онлайн».
+2. Clear the camera permission for the site or app, open «Сканер» and grant
+   permission in the Android prompt. Expected: camera preview starts; denying
+   permission shows the localized camera-permission error.
+3. Turn on Airplane Mode, force-stop or close the installed PWA, then launch
+   it from the app drawer. Expected: cold offline launch shows «Офлайн» and
+   reads the saved collection without API requests.
+4. Scan the item QR label, then the storage-location QR label. Expected: the
+   item opens its card; the location opens its screen; AR shows the location
+   name with saved contents and tapping opens the location. Verify the same
+   ambiguity, missing-in-copy message, explicit saved collection and unsaved
+   collection behavior as on iPhone.
+5. With Chrome remote debugging or the Network panel attached after Airplane
+   Mode, open AR for the first time. Expected: no network/CDN request for the
+   worker script or WebAssembly decoder; decoding still produces the AR card.
