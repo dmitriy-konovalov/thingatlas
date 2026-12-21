@@ -52,9 +52,15 @@
 
   const locationId = computed<string>(() => route.params.id as string);
 
+  const notFoundInCopy = ref(false);
   const { data: location } = useAsyncData(locationId.value, async () => {
+    notFoundInCopy.value = false;
     const { data, error } = await reader.items.get(locationId.value);
     if (error) {
+      if (reader.getMode() === "local") {
+        notFoundInCopy.value = true;
+        return;
+      }
       toast.error(t("locations.toast.failed_load_location"));
       navigateTo("/home");
       return;
@@ -357,6 +363,14 @@
           <LocationCard v-for="child in location.children" :key="child.id" :location="child" />
         </div>
       </section>
+    </div>
+    <div
+      v-else-if="notFoundInCopy"
+      role="status"
+      data-testid="offline-label-not-found"
+      class="rounded-md border border-border bg-card p-4 text-sm text-muted-foreground"
+    >
+      {{ $t("offline.label_not_found_in_copy") }}
     </div>
   </div>
 </template>

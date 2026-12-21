@@ -78,9 +78,15 @@
     return route.fullPath.split("/").at(-1) !== itemId.value;
   });
 
+  const notFoundInCopy = ref(false);
   const { data: item, refresh } = useAsyncData(itemId.value, async () => {
+    notFoundInCopy.value = false;
     const { data, error } = await reader.items.get(itemId.value);
     if (error) {
+      if (reader.getMode() === "local") {
+        notFoundInCopy.value = true;
+        return;
+      }
       toast.error(t("items.toast.failed_load_item"));
       navigateTo("/home");
       return;
@@ -902,6 +908,15 @@
     <section v-if="items && items.length > 0" class="mt-6">
       <ItemViewSelectable :items="items" @refresh="refreshItemList" />
     </section>
+  </BaseContainer>
+  <BaseContainer v-else-if="notFoundInCopy">
+    <div
+      role="status"
+      data-testid="offline-label-not-found"
+      class="rounded-md border border-border bg-card p-4 text-sm text-muted-foreground"
+    >
+      {{ $t("offline.label_not_found_in_copy") }}
+    </div>
   </BaseContainer>
 </template>
 

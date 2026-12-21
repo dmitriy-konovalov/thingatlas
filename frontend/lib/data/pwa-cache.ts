@@ -9,7 +9,7 @@
  */
 export const offlineApiRoutePattern = /(?:^|\/\/[^/]+)\/api\/v1\/offline(?:\/|$)/;
 
-export const pwaColdStartGlobPatterns = ["**/*.{js,css,html,png,svg,ico,json,webmanifest,woff,woff2}"];
+export const pwaColdStartGlobPatterns = ["**/*.{js,css,html,png,svg,ico,json,webmanifest,woff,woff2,wasm}"];
 
 export const pwaRuntimeCaching = [
   {

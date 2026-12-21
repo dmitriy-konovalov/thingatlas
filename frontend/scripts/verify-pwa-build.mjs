@@ -8,7 +8,7 @@
  * missing required icons, points at a file that is not there, or declares a
  * size or MIME type that does not match the PNG on disk.
  */
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, isAbsolute, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { iconPurposes, iconSizes, readPngHeader } from "./pwa-assets.mjs";
@@ -73,6 +73,37 @@ function readPngAsset(src, path) {
 
   return header;
 }
+
+function verifyEmbeddedScannerAssets() {
+  const nuxtDir = resolve(outputDir, "_nuxt");
+  const swPath = resolve(outputDir, "sw.js");
+
+  if (!existsSync(nuxtDir)) {
+    fail("missing generated frontend chunks directory");
+    return;
+  }
+  if (!existsSync(swPath)) {
+    fail("missing generated service worker: sw.js");
+    return;
+  }
+
+  const wasmFiles = readdirSync(nuxtDir)
+    .filter(name => name.endsWith(".wasm"))
+    .map(name => `_nuxt/${name}`);
+  if (wasmFiles.length === 0) {
+    fail("missing embedded QR/AR WebAssembly asset in the build output");
+    return;
+  }
+
+  const serviceWorker = readFileSync(swPath, "utf8");
+  for (const wasmFile of wasmFiles) {
+    if (!serviceWorker.includes(wasmFile)) {
+      fail(`service worker precache does not include ${wasmFile}`);
+    }
+  }
+}
+
+verifyEmbeddedScannerAssets();
 
 const manifest = readManifest();
 

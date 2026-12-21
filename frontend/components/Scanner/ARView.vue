@@ -25,6 +25,7 @@
       :entity-type="detection.entityType"
       :loading="detection.loading"
       :error="detection.error"
+      :error-message="detection.errorMessage"
     />
 
     <!-- Controls -->

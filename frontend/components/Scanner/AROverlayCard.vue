@@ -1,6 +1,7 @@
 <template>
   <div
     ref="cardRef"
+    data-testid="ar-overlay-card"
     class="absolute left-0 top-0 z-10 w-[250px] cursor-pointer rounded-lg border border-border bg-background/85 p-2 shadow-lg backdrop-blur-sm"
     :style="cardStyle"
     @click="handleClick"
@@ -13,7 +14,7 @@
 
     <!-- Error state -->
     <div v-else-if="error || !entity" class="text-xs text-destructive">
-      {{ t("scanner_ar.not_found") }}
+      {{ t(errorMessage || "scanner_ar.not_found") }}
     </div>
 
     <!-- Item with optional children -->
@@ -117,6 +118,7 @@
     entityType: "item" | "location" | "asset";
     loading: boolean;
     error: boolean;
+    errorMessage?: string | null;
   }>();
 
   const { t, te } = useI18n();
@@ -255,7 +257,9 @@
   });
 
   function handleClick() {
-    if (props.entity?.item?.id) {
+    if (props.entity?.targetPath) {
+      navigateTo(props.entity.targetPath);
+    } else if (props.entity?.item?.id) {
       navigateTo(`/item/${props.entity.item.id}`);
     } else if (props.entity?.location?.id) {
       navigateTo(`/location/${props.entity.location.id}`);

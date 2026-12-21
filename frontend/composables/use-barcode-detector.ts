@@ -2,11 +2,14 @@ import { ref, type Ref, watch, onUnmounted } from "vue";
 import { useDocumentVisibility } from "@vueuse/core";
 import type { EntityOut, EntitySummary } from "~~/lib/api/types/data-contracts";
 import type { WorkerResponse } from "~~/workers/barcode-detector";
+import { parseQrValue } from "~~/lib/offline/labels";
 
 export interface EntityData {
   item?: EntityOut;
   location?: EntityOut;
   childItems?: EntitySummary[];
+  /** Internal route (with an explicit collection query when present) for the resolved label. */
+  targetPath?: string;
 }
 
 export interface Point2D {
@@ -34,6 +37,7 @@ export interface DetectedEntity {
   data: EntityData | null;
   loading: boolean;
   error: boolean;
+  errorMessage: string | null;
   lastSeen: number;
 }
 
@@ -69,40 +73,6 @@ function lerpRect(prev: DOMRect, next: DOMRect, t: number): DOMRect {
 function lerpCorners(prev: Point2D[], next: Point2D[], t: number): Point2D[] {
   if (prev.length !== next.length) return next;
   return prev.map((p, i) => lerpPoint(p, next[i]!, t));
-}
-
-function parseHomeboxUrl(rawValue: string): { entityType: "item" | "location" | "asset"; id: string } | null {
-  try {
-    let pathname: string;
-    try {
-      const url = new URL(rawValue);
-      if (url.origin !== globalThis.location?.origin) {
-        return null;
-      }
-      pathname = url.pathname;
-    } catch {
-      if (rawValue.startsWith("/")) {
-        pathname = rawValue;
-      } else {
-        return null;
-      }
-    }
-
-    const sanitized = pathname.replace(/[^a-zA-Z0-9-_/]/g, "");
-
-    const assetMatch = sanitized.match(/^\/a\/([a-zA-Z0-9-_]+)/);
-    if (assetMatch) return { entityType: "asset", id: assetMatch[1]! };
-
-    const itemMatch = sanitized.match(/^\/item\/([a-zA-Z0-9-_]+)/);
-    if (itemMatch) return { entityType: "item", id: itemMatch[1]! };
-
-    const locationMatch = sanitized.match(/^\/location\/([a-zA-Z0-9-_]+)/);
-    if (locationMatch) return { entityType: "location", id: locationMatch[1]! };
-
-    return null;
-  } catch {
-    return null;
-  }
 }
 
 interface VideoTransform {
@@ -228,6 +198,8 @@ export function useBarcodeDetector(videoRef: Ref<HTMLVideoElement | undefined>) 
   const isScanning = ref(false);
   const error = ref<string | null>(null);
   const detections = ref<DetectedEntity[]>([]);
+  const labelResolver = useLabelResolver();
+  const offline = useOfflineMode();
 
   let worker: Worker | null = null;
   let stream: MediaStream | null = null;
@@ -241,7 +213,7 @@ export function useBarcodeDetector(videoRef: Ref<HTMLVideoElement | undefined>) 
   let sessionId = 0;
 
   const entityCache = new Map<string, CachedEntity>();
-  const pendingRequests = new Map<string, Promise<EntityData | null>>();
+  const pendingRequests = new Map<string, Promise<{ data: EntityData | null; errorMessage: string | null }>>();
   const trackedEntities = new Map<string, DetectedEntity>();
 
   const visibility = useDocumentVisibility();
@@ -307,10 +279,12 @@ export function useBarcodeDetector(videoRef: Ref<HTMLVideoElement | undefined>) 
     const now = Date.now();
 
     for (const barcode of barcodes.slice(0, MAX_DETECTIONS)) {
-      const parsed = parseHomeboxUrl(barcode.rawValue);
-      if (!parsed) continue;
+      const parsed = parseQrValue(barcode.rawValue);
+      if (!parsed || parsed.kind === "route") continue;
 
-      const key = `${parsed.entityType}:${parsed.id}`;
+      const targetId = parsed.kind === "entity" ? parsed.entityId : parsed.assetId;
+      const entityType = parsed.kind === "entity" ? (parsed.entityKindHint ?? "item") : "asset";
+      const key = `${entityType}:${targetId}:${parsed.collectionId ?? ""}`;
       const mappedBox = mapBox(barcode.boundingBox, vt);
       const mappedCorners = mapCorners(barcode.cornerPoints, vt);
       const pose = computePose(mappedCorners);
@@ -331,8 +305,8 @@ export function useBarcodeDetector(videoRef: Ref<HTMLVideoElement | undefined>) 
       } else {
         console.debug("[AR] New entity detected:", key);
         const entity: DetectedEntity = {
-          id: parsed.id,
-          entityType: parsed.entityType,
+          id: targetId,
+          entityType,
           rawValue: barcode.rawValue,
           boundingBox: mappedBox,
           cornerPoints: mappedCorners,
@@ -340,22 +314,24 @@ export function useBarcodeDetector(videoRef: Ref<HTMLVideoElement | undefined>) 
           data: null,
           loading: true,
           error: false,
+          errorMessage: null,
           lastSeen: now,
         };
         trackedEntities.set(key, entity);
 
-        fetchEntityData(parsed.entityType, parsed.id).then(data => {
+        fetchEntityData(barcode.rawValue).then(result => {
           const tracked = trackedEntities.get(key);
           if (tracked) {
-            tracked.data = data;
+            tracked.data = result.data;
             tracked.loading = false;
-            tracked.error = data === null;
+            tracked.error = result.data === null;
+            tracked.errorMessage = result.errorMessage;
             console.debug(
               "[AR] Data fetched for",
               key,
-              data
-                ? `item: ${data.item?.name ?? "-"}, location: ${data.location?.name ?? "-"}, children: ${data.childItems?.length ?? 0}`
-                : "not found"
+              result.data
+                ? `item: ${result.data.item?.name ?? "-"}, location: ${result.data.location?.name ?? "-"}, children: ${result.data.childItems?.length ?? 0}`
+                : (result.errorMessage ?? "not found")
             );
             updateDetections();
           }
@@ -373,58 +349,46 @@ export function useBarcodeDetector(videoRef: Ref<HTMLVideoElement | undefined>) 
     updateDetections();
   }
 
-  async function fetchEntityData(entityType: "item" | "location" | "asset", id: string): Promise<EntityData | null> {
-    const cacheKey = `${entityType}:${id}`;
+  async function fetchEntityData(rawValue: string): Promise<{ data: EntityData | null; errorMessage: string | null }> {
+    const collectionKey = `${offline.activeCollectionId.value ?? ""}|${offline.state.value?.snapshotVersion ?? ""}`;
+    const cacheKey = `${rawValue}|${collectionKey}`;
 
     const cached = entityCache.get(cacheKey);
     if (cached && Date.now() - cached.fetchedAt < CACHE_TTL) {
-      return cached.data;
+      return { data: cached.data, errorMessage: null };
     }
 
     const pending = pendingRequests.get(cacheKey);
     if (pending) return pending;
 
-    const api = useUserApi();
-    const fetcher = async (): Promise<EntityData | null> => {
+    const fetcher = async (): Promise<{ data: EntityData | null; errorMessage: string | null }> => {
       try {
-        if (entityType === "asset") {
-          const { data } = await api.assets.get(id);
-          if (data && data.items.length > 0) {
-            if (data.items.length === 1) {
-              const [itemRes, childRes] = await Promise.all([
-                api.items.get(data.items[0]!.id),
-                api.items.getAll({ parentIds: [data.items[0]!.id] }),
-              ]);
-              const result: EntityData = { item: itemRes.data ?? undefined, childItems: childRes.data?.items ?? [] };
-              entityCache.set(cacheKey, { data: result, fetchedAt: Date.now() });
-              return result;
-            }
-            const result: EntityData = { childItems: data.items };
-            entityCache.set(cacheKey, { data: result, fetchedAt: Date.now() });
-            return result;
-          }
-          return null;
+        const resolution = await labelResolver.resolveQrValue(rawValue);
+        if (resolution.type === "entity") {
+          const data: EntityData =
+            resolution.entityType === "item"
+              ? { item: resolution.item, childItems: resolution.children, targetPath: resolution.path }
+              : { location: resolution.location, childItems: resolution.children, targetPath: resolution.path };
+          entityCache.set(cacheKey, { data, fetchedAt: Date.now() });
+          return { data, errorMessage: null };
         }
-
-        if (entityType === "item") {
-          const [itemRes, childRes] = await Promise.all([api.items.get(id), api.items.getAll({ parentIds: [id] })]);
-          if (itemRes.data) {
-            const result: EntityData = { item: itemRes.data, childItems: childRes.data?.items ?? [] };
-            entityCache.set(cacheKey, { data: result, fetchedAt: Date.now() });
-            return result;
-          }
-          return null;
+        if (resolution.type === "assets") {
+          const data: EntityData = { childItems: resolution.matches, targetPath: resolution.path };
+          entityCache.set(cacheKey, { data, fetchedAt: Date.now() });
+          return { data, errorMessage: null };
         }
-
-        const [locRes, itemsRes] = await Promise.all([api.locations.get(id), api.items.getAll({ parentIds: [id] })]);
-        if (locRes.data) {
-          const result: EntityData = { location: locRes.data, childItems: itemsRes.data?.items ?? [] };
-          entityCache.set(cacheKey, { data: result, fetchedAt: Date.now() });
-          return result;
+        if (resolution.type === "not_found") {
+          return {
+            data: null,
+            errorMessage: resolution.source === "local" ? "scanner_ar.not_found_in_copy" : "scanner_ar.not_found",
+          };
         }
-        return null;
+        if (resolution.type === "unavailable") {
+          return { data: null, errorMessage: "scanner_ar.collection_unavailable" };
+        }
+        return { data: null, errorMessage: "scanner_ar.not_found" };
       } catch {
-        return null;
+        return { data: null, errorMessage: "scanner_ar.not_found" };
       } finally {
         pendingRequests.delete(cacheKey);
       }
@@ -645,6 +609,7 @@ export function useBarcodeDetector(videoRef: Ref<HTMLVideoElement | undefined>) 
       data: e.data,
       loading: e.loading,
       error: e.error,
+      errorMessage: e.errorMessage,
       lastSeen: e.lastSeen,
     }));
   }

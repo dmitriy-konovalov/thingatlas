@@ -33,7 +33,7 @@ describe("PWA Workbox offline policy", () => {
 
   test("precaches the cold-start shell assets", () => {
     const patterns = pwaColdStartGlobPatterns.join(" ");
-    for (const extension of ["html", "js", "css", "json", "webmanifest", "png", "svg"]) {
+    for (const extension of ["html", "js", "css", "json", "webmanifest", "png", "svg", "wasm"]) {
       expect(patterns).toContain(extension);
     }
   });

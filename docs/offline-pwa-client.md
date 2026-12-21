@@ -328,3 +328,47 @@ while offline, remounting the current screen against only the newly selected
 snapshot and resetting the shared stores so results never merge. The
 `?collection=<uuid>` query opens a saved collection and otherwise shows the
 unavailable notice while offline.
+
+## Built-in QR scanner and AR (#176)
+
+`frontend/lib/offline/labels.ts` is the single label parser and snapshot
+resolver used by the scanner dialog, the AR composable, `/a/{assetId}`,
+`/assets/{assetId}` and direct item/location views:
+
+- `/item/<uuid>`, `/location/<uuid>` and a bare UUID resolve by the actual
+  entity type in the snapshot, so a UUID opens either an item or a location.
+- The legacy `/a/<assetId>` form (and `/assets/<assetId>`) searches only the
+  selected collection, or the explicitly named saved collection when the URL
+  carries a valid `?collection=<uuid>` query. A single match opens the
+  entity, several matches show the existing multiple-items list, and no match
+  in the local copy shows `offline.label_not_found_in_copy` instead of
+  claiming server-side absence. It never scans another collection's matching
+  number.
+- An explicit `?collection=<uuid>` is preserved through scanner, AR clicks
+  and redirects. It opens only when that collection has a visible saved copy;
+  otherwise the generic unavailable state is shown without falling back to
+  the selected collection.
+- AR resolves each detected label through the same path, shows a location's
+  name and stored items from the saved snapshot, and uses the resolved route
+  (including an explicit collection query) when a card is tapped. Missing
+  records in the offline copy use a separate `scanner_ar.not_found_in_copy`
+  message, not the online "not found" wording.
+
+The AR worker (`frontend/workers/barcode-detector.ts`) uses the existing
+`barcode-detector`/`zxing-wasm` decoder. `zxing-wasm` is a direct dependency
+and `zxing_reader.wasm` is imported as a versioned local build asset; the
+worker overrides ZXing's `locateFile` with that local URL so no CDN is used
+at runtime. `pwaColdStartGlobPatterns` includes `wasm` alongside the worker JS
+chunks, `scripts/verify-pwa-build.mjs` fails if no wasm is emitted or missing
+from the generated service-worker precache, and the Playwright cold-start test
+checks the precached wasm and decodes a QR through the real worker after the
+network is lost while asserting there are no external requests.
+
+Automated browser checks cover saved and absent copies, old labels, UUIDs,
+ambiguous numbers, explicit collections, scanner UI and AR UI on
+Chromium/Firefox/WebKit (the canvas-camera scanner case is Chromium-only).
+Synthetic camera streams and fake AR workers are not physical-device tests.
+Before end-to-end acceptance (#178), run the real iPhone/Android checklist:
+allow camera permission, complete the first offline launch from an installed
+PWA, scan item and storage-location QR labels, open AR, and tap through to the
+matching card screen. That checklist still requires physical devices.

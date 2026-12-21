@@ -1,0 +1,222 @@
+import { linkedCollectionId } from "../collection-link";
+import { compareStrings, parseAssetIdString, snapshotAssetIdNumber } from "./search";
+import type { OfflineSnapshotEntity, OfflineSnapshotV1 } from "./types";
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const SAFE_PATH_PATTERN = /^\/[A-Za-z0-9\-_/]*$/;
+const ENTITY_PATH_PATTERN = /^\/(item|location)\/([^/]+)$/;
+const ASSET_PATH_PATTERN = /^\/(?:a|assets)\/([A-Za-z0-9_-]+)$/;
+
+export type LabelEntityKind = "item" | "location";
+
+export interface ParsedRouteLabel {
+  kind: "route";
+  rawValue: string;
+  path: string;
+  collectionId: string | null;
+}
+
+export interface ParsedEntityLabel {
+  kind: "entity";
+  rawValue: string;
+  path: string;
+  entityId: string;
+  entityKindHint: LabelEntityKind | null;
+  collectionId: string | null;
+}
+
+export interface ParsedAssetLabel {
+  kind: "asset";
+  rawValue: string;
+  path: string;
+  assetId: string;
+  collectionId: string | null;
+}
+
+export type ParsedQrLabel = ParsedRouteLabel | ParsedEntityLabel | ParsedAssetLabel;
+
+export type SnapshotLabelResolution =
+  | {
+      kind: "entity";
+      entityType: LabelEntityKind;
+      entity: OfflineSnapshotEntity;
+    }
+  | {
+      kind: "asset";
+      assetId: string;
+      matches: OfflineSnapshotEntity[];
+    }
+  | {
+      kind: "not_found";
+      target: "entity";
+      entityId: string;
+    }
+  | {
+      kind: "not_found";
+      target: "asset";
+      assetId: string;
+    }
+  | {
+      kind: "route";
+    };
+
+function collectionIdFromSearch(search: string): string | null {
+  const params = new URLSearchParams(search);
+  return linkedCollectionId({ collection: params.get("collection") ?? undefined });
+}
+
+function cleanPath(pathname: string): string {
+  if (pathname.length <= 1) {
+    return pathname;
+  }
+  return pathname.replace(/\/+$/, "");
+}
+
+function parseEntityPath(pathname: string): ParsedEntityLabel | null {
+  const match = ENTITY_PATH_PATTERN.exec(pathname);
+  if (!match) {
+    return null;
+  }
+  const kind = match[1] as LabelEntityKind;
+  const entityId = match[2]!;
+  if (!UUID_PATTERN.test(entityId)) {
+    return null;
+  }
+  return {
+    kind: "entity",
+    rawValue: "",
+    path: `/${kind}/${entityId}`,
+    entityId,
+    entityKindHint: kind,
+    collectionId: null,
+  };
+}
+
+function parseAssetPath(pathname: string): ParsedAssetLabel | null {
+  const match = ASSET_PATH_PATTERN.exec(pathname);
+  if (!match) {
+    return null;
+  }
+  const assetId = match[1]!;
+  return {
+    kind: "asset",
+    rawValue: "",
+    path: pathname.startsWith("/assets/") ? `/assets/${assetId}` : `/a/${assetId}`,
+    assetId,
+    collectionId: null,
+  };
+}
+
+/**
+ * Parse the text of a scanned QR code into a typed internal target.
+ * Labels already printed by the server contain `/item/<uuid>`,
+ * `/location/<uuid>` or the legacy `/a/<assetId>` route; other internal app
+ * routes keep working as before. Product barcodes are not part of this parser.
+ */
+export function parseQrValue(input: string): ParsedQrLabel | null {
+  const rawValue = input.trim();
+  if (!rawValue) {
+    return null;
+  }
+
+  if (UUID_PATTERN.test(rawValue)) {
+    return {
+      kind: "entity",
+      rawValue,
+      path: "",
+      entityId: rawValue,
+      entityKindHint: null,
+      collectionId: null,
+    };
+  }
+
+  let url: URL;
+  if (/^https?:\/\//i.test(rawValue)) {
+    try {
+      url = new URL(rawValue);
+    } catch {
+      return null;
+    }
+  } else if (rawValue.startsWith("/")) {
+    url = new URL(rawValue, "http://thingatlas.local");
+  } else {
+    return null;
+  }
+
+  if (!SAFE_PATH_PATTERN.test(url.pathname)) {
+    return null;
+  }
+  const pathname = cleanPath(url.pathname);
+  const collectionId = collectionIdFromSearch(url.search);
+  const entity = parseEntityPath(pathname);
+  if (entity) {
+    return { ...entity, rawValue, collectionId };
+  }
+  const asset = parseAssetPath(pathname);
+  if (asset) {
+    return { ...asset, rawValue, collectionId };
+  }
+  return {
+    kind: "route",
+    rawValue,
+    path: pathname,
+    collectionId,
+  };
+}
+
+export function withCollectionQuery(path: string, collectionId: string | null): string {
+  if (!collectionId) {
+    return path;
+  }
+  const separator = path.includes("?") ? "&" : "?";
+  return `${path}${separator}collection=${encodeURIComponent(collectionId)}`;
+}
+
+export function buildLabelTargetPath(
+  _parsed: ParsedQrLabel,
+  entityType: LabelEntityKind,
+  entityId: string,
+  collectionId: string | null
+): string {
+  return withCollectionQuery(`/${entityType}/${entityId}`, collectionId);
+}
+
+export function buildAssetListPath(assetId: string, collectionId: string | null): string {
+  return withCollectionQuery(`/assets/${assetId}`, collectionId);
+}
+
+export function entityKindFromSnapshot(snapshot: OfflineSnapshotV1, entity: OfflineSnapshotEntity): LabelEntityKind {
+  if (entity.entityTypeId) {
+    const type = snapshot.entityTypes.find(candidate => candidate.id === entity.entityTypeId);
+    if (type?.isLocation) {
+      return "location";
+    }
+  }
+  return "item";
+}
+
+export function resolveLabelInSnapshot(snapshot: OfflineSnapshotV1, parsed: ParsedQrLabel): SnapshotLabelResolution {
+  if (parsed.kind === "route") {
+    return { kind: "route" };
+  }
+
+  if (parsed.kind === "entity") {
+    const entity = snapshot.entities.find(candidate => candidate.id === parsed.entityId);
+    if (!entity) {
+      return { kind: "not_found", target: "entity", entityId: parsed.entityId };
+    }
+    return { kind: "entity", entityType: entityKindFromSnapshot(snapshot, entity), entity };
+  }
+
+  const numeric = parseAssetIdString(parsed.assetId);
+  const matches =
+    numeric === null
+      ? []
+      : snapshot.entities
+          .filter(entity => snapshotAssetIdNumber(entity.assetId) === numeric)
+          .sort((left, right) => compareStrings(left.name, right.name) || compareStrings(left.id, right.id));
+  if (matches.length === 0) {
+    return { kind: "not_found", target: "asset", assetId: parsed.assetId };
+  }
+  return { kind: "asset", assetId: parsed.assetId, matches };
+}
