@@ -1,5 +1,5 @@
 import { useI18n } from "vue-i18n";
-import type { UserClient } from "~~/lib/api/user";
+import { useCollectionReader } from "~/composables/use-collection-reader";
 
 type StatCard = {
   label: string;
@@ -7,13 +7,15 @@ type StatCard = {
   type: "currency" | "number";
 };
 
-export function statCardData(api: UserClient) {
+export function statCardData() {
   const { t } = useI18n();
+  const reader = useCollectionReader();
+  const collectionId = useViewPreferences().value.collectionId ?? "default";
 
   const { data: statistics } = useAsyncData(
-    "statistics",
+    `statistics:${collectionId}`,
     async () => {
-      const { data } = await api.stats.group();
+      const { data } = await reader.stats.group();
       return data;
     },
     {

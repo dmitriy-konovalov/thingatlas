@@ -34,8 +34,7 @@
   import ItemImageDialog from "~/components/Item/ImageDialog.vue";
   import LocationCard from "~/components/Location/Card.vue";
   import TagChip from "~/components/Tag/Chip.vue";
-  import { buildOfflineEntityView } from "~~/lib/offline/entity-view";
-  import type { OfflineSnapshotV1 } from "~~/lib/offline";
+  import { useCollectionReader } from "~/composables/use-collection-reader";
 
   definePageMeta({
     middleware: ["auth"],
@@ -47,6 +46,7 @@
 
   const route = useRoute();
   const api = useUserApi();
+  const reader = useCollectionReader();
   const preferences = useViewPreferences();
   const offline = useOfflineMode();
   const isReadOnly = computed(() => offline.isReadOnly.value);
@@ -66,18 +66,7 @@
   });
 
   const { data: location, refresh: refreshLocation } = useAsyncData(locationId.value, async () => {
-    if (offlineLocalRead.value) {
-      const client = offline.getClient();
-      const collectionId = offlineCollectionId.value;
-      if (client && collectionId) {
-        const snapshot: OfflineSnapshotV1 | null = await client.getVisibleSnapshot(collectionId).catch(() => null);
-        const local = snapshot ? buildOfflineEntityView(snapshot, locationId.value) : null;
-        if (local) {
-          return local;
-        }
-      }
-    }
-    const { data, error } = await api.items.getLocation(locationId.value);
+    const { data, error } = await reader.items.get(locationId.value);
     if (error) {
       toast.error(t("locations.toast.failed_load_location"));
       navigateTo("/home");
@@ -255,7 +244,7 @@
         return [];
       }
 
-      const resp = await api.items.getAll({
+      const resp = await reader.items.getAll({
         parentIds: [locationId.value],
       });
 

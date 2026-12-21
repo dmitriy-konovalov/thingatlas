@@ -22,7 +22,6 @@
     title: () => t("menu.home"),
   });
 
-  const api = useUserApi();
   const breakpoints = useBreakpoints();
 
   const locationStore = useLocationStore();
@@ -31,8 +30,8 @@
   const tagsStore = useTagStore();
   const tags = computed(() => tagsStore.tags);
 
-  const itemTable = itemsTable(api);
-  const stats = statCardData(api);
+  const itemTable = itemsTable();
+  const stats = statCardData();
 </script>
 
 <template>

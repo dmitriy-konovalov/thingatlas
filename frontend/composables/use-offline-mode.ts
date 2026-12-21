@@ -13,6 +13,7 @@ import { clearCachedUser, offlineInstanceId, storeCachedUser } from "~~/lib/offl
 
 const collectionState = shallowRef<OfflineCollectionState | null>(null);
 const activeCollectionId = ref<string | null>(null);
+const unavailableCollectionId = ref<string | null>(null);
 const ready = ref(false);
 
 let client: OfflineSyncClient | null = null;
@@ -41,6 +42,7 @@ function teardownClient(clearIdentity: boolean): void {
   ready.value = false;
   collectionState.value = null;
   activeCollectionId.value = null;
+  unavailableCollectionId.value = null;
   stateToken += 1;
   if (clearIdentity) {
     clearCachedUser();
@@ -202,6 +204,10 @@ export function useOfflineMode() {
     teardownClient(true);
   };
 
+  const setUnavailableCollection = (collectionId: string | null): void => {
+    unavailableCollectionId.value = collectionId;
+  };
+
   const state = computed(() => collectionState.value);
   const saved = computed(() => Boolean(collectionState.value?.principalActive && collectionState.value.saved));
   const status = computed<OfflineDisplayStatus | null>(() =>
@@ -216,6 +222,8 @@ export function useOfflineMode() {
     isReadOnly,
     ready,
     activeCollectionId,
+    unavailableCollectionId,
+    setUnavailableCollection,
     initializeForUser,
     setActiveCollection,
     refresh,

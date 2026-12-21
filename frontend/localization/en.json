@@ -61,6 +61,7 @@
         "hosted_login": "Sign in with your {product} account"
     },
     "offline": {
+        "collection_unavailable": "This collection is not available in the saved offline copies on this device.",
         "read_only_action": "Changes are unavailable while the collection is read-only. Restore the connection and wait for online access to be confirmed.",
         "status": {
             "offline": "Offline",

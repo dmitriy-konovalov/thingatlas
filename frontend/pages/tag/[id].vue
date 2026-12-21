@@ -26,6 +26,7 @@
   import TagChip from "~/components/Tag/Chip.vue";
   import type { TagOut } from "~~/lib/api/types/data-contracts";
   import { useTagStore } from "~/stores/tags";
+  import { useCollectionReader } from "~/composables/use-collection-reader";
 
   definePageMeta({
     middleware: ["auth"],
@@ -41,11 +42,12 @@
 
   const route = useRoute();
   const api = useUserApi();
+  const reader = useCollectionReader();
 
   const tagId = computed<string>(() => route.params.id as string);
 
   const { data: tag } = useAsyncData(tagId.value, async () => {
-    const { data, error } = await api.tags.get(tagId.value);
+    const { data, error } = await reader.tags.get(tagId.value);
     if (error) {
       toast.error(t("tags.toast.failed_load_tag"));
       navigateTo("/home");
@@ -200,7 +202,7 @@
         };
       }
 
-      const resp = await api.items.getAll({
+      const resp = await reader.items.getAll({
         tags: [tagId.value],
       });
 

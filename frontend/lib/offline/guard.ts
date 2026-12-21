@@ -45,6 +45,11 @@ export function isOfflineWriteBlocked(state: OfflineCollectionState | null | und
   return !state.principalActive || state.status !== "online" || !state.readAvailable;
 }
 
+/** True when the browser reports no usable network connection. */
+export function isBrowserOffline(): boolean {
+  return typeof navigator !== "undefined" && !navigator.onLine;
+}
+
 export function isWriteDialogId(dialogId: string): boolean {
   return WRITE_DIALOG_IDS.has(dialogId);
 }

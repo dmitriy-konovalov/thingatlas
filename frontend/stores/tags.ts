@@ -4,7 +4,7 @@ import type { TagOut, TagSummary } from "~~/lib/api/types/data-contracts";
 export const useTagStore = defineStore("tags", {
   state: () => ({
     allTags: null as TagOut[] | null,
-    client: useUserApi(),
+    client: useCollectionReader(),
     refreshAllTagsPromise: null as Promise<void> | null,
   }),
   getters: {

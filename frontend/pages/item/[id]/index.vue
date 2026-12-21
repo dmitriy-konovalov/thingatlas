@@ -48,7 +48,7 @@
   import ItemAttachmentThumbnail from "~/components/Item/AttachmentThumbnail.vue";
   import ItemViewSelectable from "~/components/Item/View/Selectable.vue";
   import { useCommercialErrorToast } from "~/composables/use-commercial-error";
-  import { buildOfflineEntityView } from "~~/lib/offline/entity-view";
+  import { useCollectionReader } from "~/composables/use-collection-reader";
 
   const { t } = useI18n();
   const showCommercialError = useCommercialErrorToast();
@@ -61,6 +61,7 @@
 
   const route = useRoute();
   const api = useUserApi();
+  const reader = useCollectionReader();
   const offline = useOfflineMode();
   const isReadOnly = computed(() => offline.isReadOnly.value);
 
@@ -91,18 +92,7 @@
   });
 
   const { data: item, refresh } = useAsyncData(itemId.value, async () => {
-    if (offlineLocalRead.value) {
-      const client = offline.getClient();
-      const collectionId = offlineCollectionId.value;
-      if (client && collectionId) {
-        const snapshot = await client.getVisibleSnapshot(collectionId).catch(() => null);
-        const local = snapshot ? buildOfflineEntityView(snapshot, itemId.value) : null;
-        if (local) {
-          return local;
-        }
-      }
-    }
-    const { data, error } = await api.items.get(itemId.value);
+    const { data, error } = await reader.items.get(itemId.value);
     if (error) {
       toast.error(t("items.toast.failed_load_item"));
       navigateTo("/home");
@@ -541,7 +531,7 @@
       return [];
     }
 
-    const resp = await api.items.fullpath(item.value.id);
+    const resp = await reader.items.fullpath(item.value.id);
     if (resp.error) {
       toast.error(t("items.toast.failed_load_item"));
       return [];
@@ -560,7 +550,7 @@
         return [];
       }
 
-      const resp = await api.items.getAll({
+      const resp = await reader.items.getAll({
         parentIds: [itemId.value],
       });
 

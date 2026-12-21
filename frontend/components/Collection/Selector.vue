@@ -113,7 +113,10 @@
   import { DialogID } from "@/components/ui/dialog-provider/utils";
   import { useDialog } from "~/components/ui/dialog-provider";
   import CollectionStatusBadge from "~/components/Collection/StatusBadge.vue";
+  import { useOfflineMode } from "~/composables/use-offline-mode";
+  import { isBrowserOffline } from "~/lib/offline/guard";
 
+  const offline = useOfflineMode();
   const { openDialog } = useDialog();
 
   const { t } = useI18n();
@@ -124,10 +127,18 @@
   const { collections, selectedCollection, load, set } = useCollections();
   const collectionsList = computed(() => collections.value);
 
-  function selectCollection(collection: CollectionSummary) {
+  async function selectCollection(collection: CollectionSummary) {
     if (selectedCollection.value?.id !== collection.id) {
+      const switchInApp = offline.isReadOnly.value || isBrowserOffline();
       set(collection.id);
-      window.location.reload();
+      if (switchInApp) {
+        offline.setUnavailableCollection(null);
+        await offline.setActiveCollection(collection.id);
+        await offline.refresh();
+      } else {
+        window.location.reload();
+        return;
+      }
     }
     open.value = false;
   }
