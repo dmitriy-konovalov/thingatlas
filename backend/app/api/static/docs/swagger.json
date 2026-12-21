@@ -2768,6 +2768,146 @@
                 }
             }
         },
+        "/v1/offline/collections/{collectionId}/backup-kit.csv": {
+            "get": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "description": "Returns the collection's readable entity CSV as an attachment snapshot at download time. It does not use the owner closure export window exception.",
+                "produces": [
+                    "text/csv"
+                ],
+                "tags": [
+                    "Offline"
+                ],
+                "summary": "Download an independent backup kit CSV",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Collection ID",
+                        "name": "collectionId",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "CSV backup kit",
+                        "schema": {
+                            "type": "file"
+                        }
+                    },
+                    "400": {
+                        "description": "Malformed request",
+                        "schema": {
+                            "$ref": "#/definitions/validate.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Session is not verified",
+                        "schema": {
+                            "$ref": "#/definitions/validate.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Collection access is temporarily suspended or finally lost",
+                        "schema": {
+                            "$ref": "#/definitions/validate.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Backup kit is unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/validate.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/offline/collections/{collectionId}/backup-kit.zip": {
+            "post": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "description": "Streams a ZIP containing inventory.csv, manifest.json and only the explicitly selected original attachments of the path collection. It creates no server-side archive row or job.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/zip"
+                ],
+                "tags": [
+                    "Offline"
+                ],
+                "summary": "Download an independent backup kit ZIP",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Collection ID",
+                        "name": "collectionId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Explicit original attachment selection",
+                        "name": "payload",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/v1.OfflineBackupKitSelection"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "ZIP backup kit",
+                        "schema": {
+                            "type": "file"
+                        }
+                    },
+                    "400": {
+                        "description": "Malformed request",
+                        "schema": {
+                            "$ref": "#/definitions/validate.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Session is not verified",
+                        "schema": {
+                            "$ref": "#/definitions/validate.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Collection access is temporarily suspended or finally lost",
+                        "schema": {
+                            "$ref": "#/definitions/validate.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "A listed file is unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/validate.ErrorResponse"
+                        }
+                    },
+                    "422": {
+                        "description": "Invalid backup kit selection",
+                        "schema": {
+                            "$ref": "#/definitions/validate.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Backup kit is unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/validate.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/v1/offline/collections/{collectionId}/snapshot": {
             "get": {
                 "security": [
@@ -8976,6 +9116,17 @@
                 },
                 "enabled": {
                     "type": "boolean"
+                }
+            }
+        },
+        "v1.OfflineBackupKitSelection": {
+            "type": "object",
+            "properties": {
+                "attachmentIds": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },

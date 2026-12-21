@@ -50,6 +50,120 @@
           </DetailAction>
         </div>
       </BaseCard>
+      <BaseCard v-if="inventoryAvailable">
+        <template #title>
+          <BaseSectionHeader>
+            <MdiDownload class="mr-2" />
+            <span>{{ $t("tools.backup_kit.title") }}</span>
+            <template #description>{{ $t("tools.backup_kit.description") }}</template>
+          </BaseSectionHeader>
+        </template>
+        <div class="divide-y border-t px-6 pb-3">
+          <div class="flex flex-col gap-4 py-6 md:flex-row">
+            <div class="flex-1">
+              <h4 class="mb-1 text-lg font-semibold">
+                {{ $t("tools.backup_kit.csv_title") }}
+              </h4>
+              <p class="text-sm">{{ $t("tools.backup_kit.csv_sub") }}</p>
+            </div>
+            <div class="flex items-center">
+              <Button
+                class="min-w-52 grow"
+                size="lg"
+                data-testid="backup-kit-csv"
+                :disabled="!backupKitOnlineAvailable || backupKitBusy !== null"
+                @click="downloadBackupKitCsvFile"
+              >
+                {{ backupKitBusy === "csv" ? $t("tools.backup_kit.preparing") : $t("tools.backup_kit.csv_button") }}
+              </Button>
+            </div>
+          </div>
+          <div class="py-6">
+            <div class="flex flex-col gap-4 md:flex-row">
+              <div class="flex-1">
+                <h4 class="mb-1 text-lg font-semibold">
+                  {{ $t("tools.backup_kit.zip_title") }}
+                </h4>
+                <p class="text-sm">{{ $t("tools.backup_kit.zip_sub") }}</p>
+              </div>
+              <div class="flex items-center">
+                <Button
+                  variant="outline"
+                  class="min-w-52 grow"
+                  size="lg"
+                  data-testid="backup-kit-choose-originals"
+                  :disabled="!backupKitOnlineAvailable || backupKitBusy !== null"
+                  @click="loadBackupKitOriginalsList"
+                >
+                  {{
+                    backupKitBusy === "originals"
+                      ? $t("tools.backup_kit.loading_originals")
+                      : $t("tools.backup_kit.choose_originals")
+                  }}
+                </Button>
+              </div>
+            </div>
+            <p v-if="!isOnline" class="mt-3 text-sm text-muted-foreground" data-testid="backup-kit-online-only">
+              {{ $t("tools.backup_kit.online_only") }}
+            </p>
+            <p v-if="backupKitError" class="mt-3 text-sm text-destructive" role="alert" data-testid="backup-kit-error">
+              {{ backupKitError }}
+            </p>
+            <p
+              v-if="backupKitResult"
+              class="mt-3 text-sm text-muted-foreground"
+              role="status"
+              data-testid="backup-kit-status"
+            >
+              {{
+                $t("tools.backup_kit.saved_status", {
+                  kind:
+                    backupKitResult.kind === "zip" ? $t("tools.backup_kit.zip_kind") : $t("tools.backup_kit.csv_kind"),
+                  date: backupKitSavedAt,
+                })
+              }}
+            </p>
+            <div v-if="backupKitOriginalsLoaded" class="mt-4 space-y-4" data-testid="backup-kit-originals">
+              <p v-if="backupKitOriginals.length === 0" class="text-sm text-muted-foreground">
+                {{ $t("tools.backup_kit.no_originals") }}
+              </p>
+              <template v-else>
+                <ul class="space-y-2">
+                  <li v-for="file in backupKitOriginals" :key="file.attachmentId" class="flex items-start gap-3">
+                    <Checkbox
+                      :id="`backup-kit-original-${file.attachmentId}`"
+                      :model-value="selectedOriginalIds.includes(file.attachmentId)"
+                      :disabled="backupKitBusy !== null"
+                      @update:model-value="value => toggleBackupKitOriginal(file.attachmentId, value === true)"
+                    />
+                    <label :for="`backup-kit-original-${file.attachmentId}`" class="cursor-pointer text-sm">
+                      <span class="font-medium">{{ file.title || file.attachmentId }}</span>
+                      <span class="block text-muted-foreground">
+                        {{ file.entityName }} · {{ file.type }} ·
+                        {{ formatBytes(file.sizeBytes) }}
+                      </span>
+                    </label>
+                  </li>
+                </ul>
+                <div class="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+                  <p class="text-xs text-muted-foreground">
+                    {{ $t("tools.backup_kit.selection_note") }}
+                  </p>
+                  <Button
+                    class="min-w-52"
+                    data-testid="backup-kit-zip"
+                    :disabled="!backupKitOnlineAvailable || backupKitBusy !== null || selectedOriginalIds.length === 0"
+                    @click="downloadBackupKitZipFile"
+                  >
+                    {{ backupKitBusy === "zip" ? $t("tools.backup_kit.preparing") : $t("tools.backup_kit.zip_button") }}
+                    ({{ selectedOriginalIds.length }})
+                  </Button>
+                </div>
+              </template>
+            </div>
+          </div>
+        </div>
+      </BaseCard>
       <BaseCard v-if="exportAvailable">
         <template #title>
           <BaseSectionHeader>
@@ -196,6 +310,17 @@
   import MdiDatabase from "~icons/mdi/database";
   import MdiAlert from "~icons/mdi/alert";
   import MdiPackageVariant from "~icons/mdi/package-variant";
+  import MdiDownload from "~icons/mdi/download";
+  import { useOnline } from "@vueuse/core";
+  import { Button } from "@/components/ui/button";
+  import { Checkbox } from "@/components/ui/checkbox";
+  import {
+    downloadBackupKitCsv,
+    downloadBackupKitZip,
+    loadBackupKitOriginals as fetchBackupKitOriginals,
+    type BackupKitFailure,
+    type BackupKitOriginal,
+  } from "@/lib/offline/backup-kit";
   import { ServerEvent, onServerEvent } from "@/composables/use-server-events";
   import type { CollectionExport } from "@/lib/api/classes/backups";
   import { isCollectionBlocked, isCollectionExportAvailable } from "~/lib/collection-status";
@@ -236,6 +361,142 @@
     const url = api.items.exportURL(prefs.value.collectionId ?? undefined);
     window.open(url, "_blank");
   };
+
+  // Independent backup kit: explicit online downloads only, separate from
+  // the offline collection copy and from the existing collection export.
+  const isOnline = useOnline();
+  const backupKitBusy = ref<"csv" | "zip" | "originals" | null>(null);
+  const backupKitOriginals = ref<BackupKitOriginal[]>([]);
+  const backupKitOriginalsLoaded = ref(false);
+  const selectedOriginalIds = ref<string[]>([]);
+  const backupKitError = ref<string | null>(null);
+  const backupKitResult = ref<{
+    kind: "csv" | "zip";
+    at: Date;
+    filename: string;
+  } | null>(null);
+  const backupKitCollectionId = computed(() => selectedCollection.value?.id ?? prefs.value.collectionId ?? null);
+  const backupKitOnlineAvailable = computed(
+    () => isOnline.value && inventoryAvailable.value && backupKitCollectionId.value !== null
+  );
+  const backupKitSavedAt = computed(() =>
+    backupKitResult.value ? fmtDate(backupKitResult.value.at, "short", "datetime") : ""
+  );
+
+  watch(backupKitCollectionId, () => {
+    backupKitOriginals.value = [];
+    backupKitOriginalsLoaded.value = false;
+    selectedOriginalIds.value = [];
+    backupKitError.value = null;
+    backupKitResult.value = null;
+  });
+
+  function backupKitFailureMessage(failure: BackupKitFailure): string {
+    switch (failure.kind) {
+      case "session_unverified":
+        return t("tools.backup_kit.errors.session_unverified");
+      case "temporary_refusal":
+        if (failure.code === "personal_data_consent_required") {
+          return t("tools.backup_kit.errors.consent_required");
+        }
+        if (failure.code === "personal_data_consent_unavailable") {
+          return t("tools.backup_kit.errors.consent_unavailable");
+        }
+        return t("tools.backup_kit.errors.suspended");
+      case "final_refusal":
+        return t("tools.backup_kit.errors.access_lost");
+      case "invalid_request":
+        return t("tools.backup_kit.errors.invalid_request");
+      case "file_unavailable":
+        return t("tools.backup_kit.errors.file_unavailable");
+      case "unknown":
+        return t("tools.backup_kit.errors.unknown");
+    }
+  }
+
+  function toggleBackupKitOriginal(attachmentId: string, checked: boolean) {
+    const next = new Set(selectedOriginalIds.value);
+    if (checked) {
+      next.add(attachmentId);
+    } else {
+      next.delete(attachmentId);
+    }
+    selectedOriginalIds.value = [...next];
+  }
+
+  async function loadBackupKitOriginalsList() {
+    if (!backupKitOnlineAvailable.value || backupKitBusy.value !== null || !backupKitCollectionId.value) {
+      return;
+    }
+    backupKitError.value = null;
+    backupKitResult.value = null;
+    backupKitBusy.value = "originals";
+    try {
+      const outcome = await fetchBackupKitOriginals(backupKitCollectionId.value);
+      if (outcome.kind === "ready") {
+        backupKitOriginals.value = outcome.originals;
+        backupKitOriginalsLoaded.value = true;
+        selectedOriginalIds.value = [];
+      } else {
+        backupKitError.value = backupKitFailureMessage(outcome);
+      }
+    } finally {
+      backupKitBusy.value = null;
+    }
+  }
+
+  async function downloadBackupKitCsvFile() {
+    if (!backupKitOnlineAvailable.value || backupKitBusy.value !== null || !backupKitCollectionId.value) {
+      return;
+    }
+    backupKitError.value = null;
+    backupKitResult.value = null;
+    backupKitBusy.value = "csv";
+    try {
+      const outcome = await downloadBackupKitCsv(backupKitCollectionId.value);
+      if (outcome.kind === "completed") {
+        backupKitResult.value = {
+          kind: "csv",
+          at: new Date(),
+          filename: outcome.filename,
+        };
+        toast.success(t("tools.backup_kit.toast.completed"));
+      } else {
+        backupKitError.value = backupKitFailureMessage(outcome);
+      }
+    } finally {
+      backupKitBusy.value = null;
+    }
+  }
+
+  async function downloadBackupKitZipFile() {
+    if (
+      !backupKitOnlineAvailable.value ||
+      backupKitBusy.value !== null ||
+      !backupKitCollectionId.value ||
+      selectedOriginalIds.value.length === 0
+    ) {
+      return;
+    }
+    backupKitError.value = null;
+    backupKitResult.value = null;
+    backupKitBusy.value = "zip";
+    try {
+      const outcome = await downloadBackupKitZip(backupKitCollectionId.value, selectedOriginalIds.value);
+      if (outcome.kind === "completed") {
+        backupKitResult.value = {
+          kind: "zip",
+          at: new Date(),
+          filename: outcome.filename,
+        };
+        toast.success(t("tools.backup_kit.toast.completed"));
+      } else {
+        backupKitError.value = backupKitFailureMessage(outcome);
+      }
+    } finally {
+      backupKitBusy.value = null;
+    }
+  }
 
   const ensureAssetIDs = async () => {
     const { isCanceled } = await confirm.open(t("tools.actions_set.ensure_ids_confirm"));

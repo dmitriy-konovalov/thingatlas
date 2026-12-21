@@ -1133,6 +1133,38 @@
             "restore_requires_empty": "Restore requires a collection with no items. Switch to a freshly registered collection (default locations and tags are fine) and try again.",
             "restore_started": "Restore started — refresh shortly to see imported items.",
             "wipe_inventory_success": "Successfully wiped inventory. { results } items deleted."
+        },
+        "backup_kit": {
+            "title": "Independent backup kit",
+            "description": "Explicitly download a readable CSV or a ZIP with the CSV and selected originals. It is a snapshot at download date stored outside the PWA, separate from the offline collection copy.",
+            "csv_title": "CSV only",
+            "csv_sub": "Download the item list with asset IDs and storage paths as a readable UTF-8 CSV that opens outside the app.",
+            "csv_button": "Download CSV",
+            "zip_title": "CSV and selected originals",
+            "zip_sub": "Choose original attachments to include with the CSV in one ZIP. Thumbnails and external links are never added automatically.",
+            "choose_originals": "Choose original files",
+            "loading_originals": "Loading files…",
+            "preparing": "Preparing…",
+            "zip_button": "Download ZIP",
+            "csv_kind": "CSV backup kit",
+            "zip_kind": "ZIP backup kit",
+            "saved_status": "{kind} downloaded to your browser on {date}. It is a snapshot at download date stored outside the PWA.",
+            "online_only": "The backup kit can only be prepared online. Connect to the server and try again.",
+            "no_originals": "This collection has no original attachments available for the ZIP. Use the CSV-only download instead.",
+            "selection_note": "Only checked originals are included in the ZIP together with the CSV.",
+            "toast": {
+                "completed": "Backup kit saved outside the PWA."
+            },
+            "errors": {
+                "session_unverified": "Your session could not be verified. Sign in again to download the backup kit.",
+                "consent_required": "Repeat personal-data consent is required before downloading the backup kit.",
+                "consent_unavailable": "Personal-data consent status is unavailable right now. Try again later.",
+                "suspended": "Ordinary access to this collection is temporarily suspended, so the backup kit cannot be prepared.",
+                "access_lost": "Access to this collection is unavailable.",
+                "invalid_request": "The file selection is invalid or unavailable. Reload the original files and try again.",
+                "file_unavailable": "One of the selected files is no longer available. Nothing was downloaded; reload the file list and try again.",
+                "unknown": "Could not download the backup kit. Check the connection and try again."
+            }
         }
     },
     "api": {

@@ -55,3 +55,16 @@ export {
 } from "./client";
 
 export { findSnapshotAttachment, requiredOfflineFileIds } from "./files";
+
+export {
+  downloadBackupKitCsv,
+  downloadBackupKitZip,
+  filenameFromContentDisposition,
+  loadBackupKitOriginals,
+  type BackupKitFailure,
+  type BackupKitOptions,
+  type BackupKitOriginalsOptions,
+  type BackupKitOriginalsOutcome,
+  type BackupKitOriginal,
+  type BackupKitOutcome,
+} from "./backup-kit";
