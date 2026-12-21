@@ -2771,6 +2771,64 @@ const docTemplate = `{
                 }
             }
         },
+        "/v1/offline/collections/{collectionId}/snapshot": {
+            "get": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "description": "Returns the metadata snapshot of one explicitly named collection at a single read point. Binary attachments are fetched separately.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Offline"
+                ],
+                "summary": "Get one collection's offline snapshot",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Collection ID",
+                        "name": "collectionId",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/repo.OfflineCollectionSnapshot"
+                        }
+                    },
+                    "400": {
+                        "description": "Malformed request",
+                        "schema": {
+                            "$ref": "#/definitions/validate.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Session is not verified",
+                        "schema": {
+                            "$ref": "#/definitions/validate.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Collection access is temporarily suspended or finally lost",
+                        "schema": {
+                            "$ref": "#/definitions/validate.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Collection snapshot is unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/validate.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/v1/products/search-from-barcode": {
             "get": {
                 "security": [
@@ -7833,6 +7891,276 @@ const docTemplate = `{
                 "url": {
                     "type": "string",
                     "x-nullable": true
+                }
+            }
+        },
+        "repo.OfflineCollectionSnapshot": {
+            "type": "object",
+            "properties": {
+                "capturedAt": {
+                    "type": "string"
+                },
+                "collection": {
+                    "$ref": "#/definitions/repo.OfflineSnapshotCollection"
+                },
+                "collectionId": {
+                    "type": "string"
+                },
+                "contractVersion": {
+                    "type": "integer"
+                },
+                "entities": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/repo.OfflineSnapshotEntity"
+                    }
+                },
+                "entityTypes": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/repo.OfflineSnapshotEntityType"
+                    }
+                },
+                "snapshotVersion": {
+                    "type": "string"
+                },
+                "tags": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/repo.OfflineSnapshotTag"
+                    }
+                }
+            }
+        },
+        "repo.OfflineSnapshotAttachment": {
+            "type": "object",
+            "properties": {
+                "externalLink": {
+                    "type": "boolean"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "kind": {
+                    "type": "string"
+                },
+                "mimeType": {
+                    "type": "string"
+                },
+                "parentAttachmentId": {
+                    "type": "string",
+                    "x-nullable": true
+                },
+                "primary": {
+                    "type": "boolean"
+                },
+                "sizeBytes": {
+                    "type": "integer"
+                },
+                "thumbnailId": {
+                    "type": "string",
+                    "x-nullable": true
+                },
+                "title": {
+                    "type": "string"
+                },
+                "type": {
+                    "type": "string"
+                },
+                "url": {
+                    "type": "string",
+                    "x-nullable": true
+                }
+            }
+        },
+        "repo.OfflineSnapshotCollection": {
+            "type": "object",
+            "properties": {
+                "currency": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                }
+            }
+        },
+        "repo.OfflineSnapshotEntity": {
+            "type": "object",
+            "properties": {
+                "archived": {
+                    "type": "boolean"
+                },
+                "assetId": {
+                    "type": "string"
+                },
+                "attachments": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/repo.OfflineSnapshotAttachment"
+                    }
+                },
+                "createdAt": {
+                    "type": "string"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "entityTypeId": {
+                    "type": "string",
+                    "x-nullable": true
+                },
+                "fields": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/repo.OfflineSnapshotField"
+                    }
+                },
+                "id": {
+                    "type": "string"
+                },
+                "insured": {
+                    "type": "boolean"
+                },
+                "lifetimeWarranty": {
+                    "type": "boolean"
+                },
+                "locationId": {
+                    "type": "string",
+                    "x-nullable": true
+                },
+                "manufacturer": {
+                    "type": "string"
+                },
+                "modelNumber": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "notes": {
+                    "type": "string"
+                },
+                "parentId": {
+                    "type": "string",
+                    "x-nullable": true
+                },
+                "purchaseDate": {
+                    "type": "string",
+                    "x-nullable": true
+                },
+                "purchaseFrom": {
+                    "type": "string"
+                },
+                "purchasePrice": {
+                    "type": "number"
+                },
+                "quantity": {
+                    "type": "number"
+                },
+                "serialNumber": {
+                    "type": "string"
+                },
+                "soldDate": {
+                    "type": "string",
+                    "x-nullable": true
+                },
+                "soldNotes": {
+                    "type": "string"
+                },
+                "soldPrice": {
+                    "type": "number"
+                },
+                "soldTo": {
+                    "type": "string"
+                },
+                "tagIds": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "updatedAt": {
+                    "type": "string"
+                },
+                "warrantyDetails": {
+                    "type": "string"
+                },
+                "warrantyExpires": {
+                    "type": "string",
+                    "x-nullable": true
+                }
+            }
+        },
+        "repo.OfflineSnapshotEntityType": {
+            "type": "object",
+            "properties": {
+                "description": {
+                    "type": "string"
+                },
+                "icon": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "isLocation": {
+                    "type": "boolean"
+                },
+                "name": {
+                    "type": "string"
+                }
+            }
+        },
+        "repo.OfflineSnapshotField": {
+            "type": "object",
+            "properties": {
+                "booleanValue": {
+                    "type": "boolean"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "numberValue": {
+                    "type": "integer"
+                },
+                "textValue": {
+                    "type": "string"
+                },
+                "timeValue": {
+                    "type": "string",
+                    "x-nullable": true
+                },
+                "type": {
+                    "type": "string"
+                }
+            }
+        },
+        "repo.OfflineSnapshotTag": {
+            "type": "object",
+            "properties": {
+                "color": {
+                    "type": "string"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "icon": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "parentId": {
+                    "type": "string"
                 }
             }
         },

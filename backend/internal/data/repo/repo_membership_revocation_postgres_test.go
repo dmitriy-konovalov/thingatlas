@@ -20,7 +20,7 @@ import (
 // postgresRevocationClient gives this test its own PostgreSQL database so the
 // raw user-row lock and delete path are exercised on the hosted working
 // database driver, not only on SQLite.
-func postgresRevocationClient(t *testing.T) *ent.Client {
+func postgresRevocationClient(t testing.TB) *ent.Client {
 	t.Helper()
 	dsn := os.Getenv("TEST_POSTGRES_URL")
 	if dsn == "" {

@@ -1577,6 +1577,96 @@ export interface NotifierUpdate {
   url?: string | null;
 }
 
+export interface OfflineCollectionSnapshot {
+  capturedAt: string;
+  collection: OfflineSnapshotCollection;
+  collectionId: string;
+  contractVersion: number;
+  entities: OfflineSnapshotEntity[];
+  entityTypes: OfflineSnapshotEntityType[];
+  snapshotVersion: string;
+  tags: OfflineSnapshotTag[];
+}
+
+export interface OfflineSnapshotAttachment {
+  externalLink: boolean;
+  id: string;
+  kind: string;
+  mimeType: string;
+  parentAttachmentId?: string | null;
+  primary: boolean;
+  sizeBytes: number;
+  thumbnailId?: string | null;
+  title: string;
+  type: string;
+  url?: string | null;
+}
+
+export interface OfflineSnapshotCollection {
+  currency: string;
+  id: string;
+  name: string;
+}
+
+export interface OfflineSnapshotEntity {
+  archived: boolean;
+  assetId: string;
+  attachments: OfflineSnapshotAttachment[];
+  createdAt: Date | string;
+  description: string;
+  entityTypeId?: string | null;
+  fields: OfflineSnapshotField[];
+  id: string;
+  insured: boolean;
+  lifetimeWarranty: boolean;
+  locationId?: string | null;
+  manufacturer: string;
+  modelNumber: string;
+  name: string;
+  notes: string;
+  parentId?: string | null;
+  purchaseDate?: string | null;
+  purchaseFrom: string;
+  purchasePrice: number;
+  quantity: number;
+  serialNumber: string;
+  soldDate?: string | null;
+  soldNotes: string;
+  soldPrice: number;
+  soldTo: string;
+  tagIds: string[];
+  updatedAt: Date | string;
+  warrantyDetails: string;
+  warrantyExpires?: string | null;
+}
+
+export interface OfflineSnapshotEntityType {
+  description: string;
+  icon: string;
+  id: string;
+  isLocation: boolean;
+  name: string;
+}
+
+export interface OfflineSnapshotField {
+  booleanValue: boolean;
+  id: string;
+  name: string;
+  numberValue: number;
+  textValue: string;
+  timeValue?: string | null;
+  type: string;
+}
+
+export interface OfflineSnapshotTag {
+  color: string;
+  description: string;
+  icon: string;
+  id: string;
+  name: string;
+  parentId: string;
+}
+
 export interface PaginationResultEntitySummary {
   items: EntitySummary[];
   page: number;
