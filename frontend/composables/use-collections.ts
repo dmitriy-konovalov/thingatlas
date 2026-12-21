@@ -5,6 +5,7 @@ import { useViewPreferences } from "~/composables/use-preferences";
 import { linkedCollectionId } from "~/lib/collection-link";
 import { matchesRoutePrefix } from "~/lib/utils";
 import type { CollectionClosure, CommercialStatus } from "~/lib/api/types/non-generated";
+import { useOfflineMode } from "~/composables/use-offline-mode";
 import { useRoute, useRouter, navigateTo } from "#imports";
 
 export type CollectionSummary = {
@@ -44,12 +45,18 @@ export const useCollections = () => {
       const prefs = useViewPreferences();
 
       console.debug("[useCollections] Fetching current user");
-      const { data: userResp } = await api.user.self();
+      const { data: userResp, error: userError } = await api.user.self();
       const user = userResp?.item;
+      if (userError || !user) {
+        throw new Error("current user is unavailable");
+      }
       console.debug("[useCollections] User loaded", { userId: user?.id, defaultGroupId: user?.defaultGroupId });
 
       console.debug("[useCollections] Fetching all groups");
-      const { data: allGroups } = await api.group.getAll();
+      const { data: allGroups, error: groupsError } = await api.group.getAll();
+      if (groupsError || !Array.isArray(allGroups)) {
+        throw new Error("collections are unavailable");
+      }
       const available = Array.isArray(allGroups)
         ? allGroups.map(g => ({
             id: g.id,
@@ -129,6 +136,36 @@ export const useCollections = () => {
       }
     } catch (e) {
       console.error("[useCollections] Error loading collections:", e);
+      try {
+        const prefs = useViewPreferences();
+        const offline = useOfflineMode();
+        const client = offline.getClient();
+        const savedIds = client ? await client.listSavedCollectionIds().catch(() => []) : [];
+        const saved: CollectionSummary[] = [];
+        if (client) {
+          for (const id of savedIds) {
+            const snapshot = await client.getVisibleSnapshot(id).catch(() => null);
+            if (snapshot) {
+              saved.push({ id, name: snapshot.collection.name });
+            }
+          }
+        }
+        if (saved.length > 0) {
+          collections.value = saved;
+          const preferred = prefs.value.collectionId ?? null;
+          if (preferred && saved.some(collection => collection.id === preferred)) {
+            selectedId.value = preferred;
+          } else {
+            selectedId.value = saved[0]!.id;
+            prefs.value.collectionId = selectedId.value;
+          }
+          if (selectedId.value) {
+            await offline.setActiveCollection(selectedId.value);
+          }
+        }
+      } catch (offlineError) {
+        console.error("[useCollections] Offline collections fallback failed:", offlineError);
+      }
     } finally {
       refreshing.value = false;
       console.debug("[useCollections] Load complete", { selectedId: selectedId.value });

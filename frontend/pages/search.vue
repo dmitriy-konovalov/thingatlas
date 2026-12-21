@@ -2,9 +2,7 @@
   import { useI18n } from "vue-i18n";
   import { toast } from "@/components/ui/sonner";
   import { Input } from "~/components/ui/input";
-  import type { EntitySummary, EntityTypeSummary, TagSummary } from "~~/lib/api/types/data-contracts";
-  import { useTagStore } from "~/stores/tags";
-  import { useLocationStore } from "~~/stores/locations";
+  import type { EntitySummary, EntityTypeSummary, TagSummary, TreeItem } from "~~/lib/api/types/data-contracts";
   import MdiLoading from "~icons/mdi/loading";
   import MdiMagnify from "~icons/mdi/magnify";
   import MdiDelete from "~icons/mdi/delete";
@@ -17,8 +15,10 @@
   import BaseContainer from "@/components/Base/Container.vue";
   import SearchFilter from "~/components/Search/Filter.vue";
   import ItemViewSelectable from "~/components/Item/View/Selectable.vue";
-  import { entityTypeName } from "~/lib/entity-type-name";
-  import type { LocationQueryRaw } from "vue-router";
+  import { useCollectionReader } from "~/composables/use-collection-reader";
+  import { flattenLocationTree } from "~/composables/use-location-helpers";
+  import { defaultEntityTypeIds, entityTypeName } from "~/lib/entity-type-name";
+  import type { LocationQuery, LocationQueryRaw } from "vue-router";
 
   const { t } = useI18n();
 
@@ -34,7 +34,7 @@
   const queryParamsInitialized = ref(false);
   const initialSearch = ref(true);
 
-  const api = useUserApi();
+  const reader = useCollectionReader();
   const loading = useMinLoader(500);
   const items = ref<EntitySummary[]>([]);
   const total = ref(0);
@@ -91,9 +91,9 @@
   const onlyWithPhoto = useOptionalRouteQuery("onlyWithPhoto", false);
   const orderBy = useOptionalRouteQuery("orderBy", "name");
   const orderDirection = useOptionalRouteQuery("orderDirection", "asc");
-  const qLoc = useOptionalRouteQuery("loc", []);
-  const qTag = useOptionalRouteQuery("tag", []);
-  const qEntityType = useOptionalRouteQuery("entityTypeIds", []);
+  useOptionalRouteQuery("loc", []);
+  useOptionalRouteQuery("tag", []);
+  useOptionalRouteQuery("entityTypeIds", []);
 
   const preferences = useViewPreferences();
   const pageSize = computed(() => preferences.value.itemsPerTablePage);
@@ -101,44 +101,110 @@
   const route = useRoute();
   const router = useRouter();
 
+  const locationOptions = ref<EntitySummary[]>([]);
+  const tagOptions = ref<TagSummary[]>([]);
+  const entityTypeOptions = ref<EntityTypeSummary[]>([]);
+  const locationTree = ref<TreeItem[]>([]);
+  const allFields = ref<string[]>([]);
+
+  const locationFlatTree = computed(() => flattenLocationTree(locationTree.value));
+  const locations = computed(() => locationOptions.value);
+  const tags = computed(() => tagOptions.value);
+  const entityTypes = computed(() => entityTypeOptions.value);
+  const defaultTypeIds = computed(() => defaultEntityTypeIds(entityTypeOptions.value));
+
+  function entityTypeOptionLabel(option: { id: string; name: string }) {
+    const type = entityTypeOptions.value.find(candidate => candidate.id === option.id);
+    return type ? entityTypeName(type, defaultTypeIds.value, t) : option.name;
+  }
+
+  function queryValues(value: LocationQuery[string] | undefined): string[] {
+    if (Array.isArray(value)) {
+      return value.filter((entry): entry is string => typeof entry === "string");
+    }
+    return typeof value === "string" && value.length > 0 ? [value] : [];
+  }
+
+  function queryBoolean(value: LocationQuery[string] | undefined, fallback: boolean): boolean {
+    if (typeof value === "boolean") {
+      return value;
+    }
+    if (typeof value === "string") {
+      if (value === "true") return true;
+      if (value === "false") return false;
+    }
+    return fallback;
+  }
+
+  function applyQueryState(source: LocationQuery) {
+    query.value = typeof source.q === "string" ? source.q : "";
+    includeArchived.value = queryBoolean(source.archived, false);
+    fieldSelector.value = queryBoolean(source.fieldSelector, false);
+    negateTags.value = queryBoolean(source.negateTags, false);
+    matchAllTags.value = queryBoolean(source.matchAllTags, false);
+    onlyWithoutPhoto.value = queryBoolean(source.onlyWithoutPhoto, false);
+    onlyWithPhoto.value = queryBoolean(source.onlyWithPhoto, false);
+    orderBy.value = typeof source.orderBy === "string" && source.orderBy ? source.orderBy : "name";
+    orderDirection.value = source.orderDirection === "desc" ? "desc" : "asc";
+    const rawPage = typeof source.page === "string" ? Number.parseInt(source.page, 10) : Number(source.page);
+    page.value = Number.isFinite(rawPage) && rawPage >= 1 ? rawPage : 1;
+
+    const locIds = queryValues(source.loc);
+    selectedLocations.value = locationOptions.value.filter(location => locIds.includes(location.id));
+    const tagIds = queryValues(source.tag);
+    selectedTags.value = tagOptions.value.filter(tag => tagIds.includes(tag.id));
+    const typeIds = queryValues(source.entityTypeIds);
+    selectedEntityTypes.value = entityTypeOptions.value.filter(type => typeIds.includes(type.id));
+
+    const rawFields = queryValues(source.fields);
+    fieldTuples.value = rawFields.map(entry => {
+      const index = entry.indexOf("=");
+      if (index === -1) {
+        return [entry, ""] as [string, string];
+      }
+      return [entry.slice(0, index), entry.slice(index + 1)] as [string, string];
+    });
+  }
+
+  async function loadFilterOptions() {
+    const [locationsResult, tagsResult, entityTypesResult, treeResult, fieldsResult] = await Promise.all([
+      reader.items.getLocations({ filterChildren: false }),
+      reader.tags.getAll(),
+      reader.entityTypes.getAll(),
+      reader.items.getTree({ withItems: false }),
+      reader.items.fields.getAll(),
+    ]);
+    if (!locationsResult.error) {
+      locationOptions.value = locationsResult.data ?? [];
+    }
+    if (!tagsResult.error) {
+      tagOptions.value = tagsResult.data ?? [];
+    }
+    if (!entityTypesResult.error) {
+      entityTypeOptions.value = entityTypesResult.data ?? [];
+    }
+    if (!treeResult.error) {
+      locationTree.value = treeResult.data ?? [];
+    }
+    if (!fieldsResult.error) {
+      allFields.value = fieldsResult.data ?? [];
+    }
+  }
+
   onMounted(async () => {
     loading.value = true;
     searchLocked.value = true;
-    await Promise.all([
-      locationsStore.ensureLocationsFetched(),
-      tagStore.ensureAllTagsFetched(),
-      entityTypeStore.ensureFetched(),
-    ]);
-    if (qLoc) {
-      selectedLocations.value = locations.value.filter(l => qLoc.value.includes(l.id));
-    }
-
-    if (qTag) {
-      selectedTags.value = tags.value.filter(l => qTag.value.includes(l.id));
-    }
-
-    if (qEntityType) {
-      selectedEntityTypes.value = entityTypes.value.filter(t => qEntityType.value.includes(t.id));
+    await loadFilterOptions();
+    applyQueryState(route.query);
+    for (const tuple of fieldTuples.value) {
+      if (tuple[0]) {
+        await fetchValues(tuple[0]);
+      }
     }
 
     queryParamsInitialized.value = true;
     searchLocked.value = false;
-
-    const qFields = route.query.fields as string[];
-    if (qFields) {
-      fieldTuples.value = qFields.map(f => f.split("=") as [string, string]);
-
-      for (const t of fieldTuples.value) {
-        if (t[0] && t[1]) {
-          await fetchValues(t[0]);
-        }
-      }
-    }
-
-    // trigger search if no changes
-    if (!qTag && !qLoc) {
-      search();
-    }
+    await search();
 
     loading.value = false;
     window.scroll({
@@ -147,23 +213,6 @@
       behavior: "smooth",
     });
   });
-
-  const locationsStore = useLocationStore();
-
-  const locationFlatTree = useFlatLocations();
-
-  const locations = computed(() => locationsStore.allLocations);
-
-  const tagStore = useTagStore();
-  const tags = computed(() => tagStore.tags);
-
-  const entityTypeStore = useEntityTypeStore();
-  const entityTypes = computed(() => entityTypeStore.allTypes);
-
-  function entityTypeOptionLabel(option: { id: string; name: string }) {
-    const type = entityTypeStore.findById(option.id);
-    return type ? entityTypeName(type, entityTypeStore.defaultTypeIds, t) : option.name;
-  }
 
   const selectedLocations = ref<EntitySummary[]>([]);
   const selectedTags = ref<TagSummary[]>([]);
@@ -207,16 +256,6 @@
 
   const fieldTuples = ref<[string, string][]>([]);
   const fieldValuesCache = ref<Record<string, string[]>>({});
-
-  const { data: allFields } = useAsyncData(async () => {
-    const { data, error } = await api.items.fields.getAll();
-
-    if (error) {
-      return [];
-    }
-
-    return data;
-  });
 
   watch(includeArchived, (newV, oldV) => {
     if (newV !== oldV) {
@@ -286,15 +325,15 @@
       return fieldValuesCache.value[field];
     }
 
-    const { data, error } = await api.items.fields.getAllValues(field);
+    const { data, error } = await reader.items.fields.getAllValues(field);
 
     if (error) {
       return [];
     }
 
-    fieldValuesCache.value[field] = data;
+    fieldValuesCache.value[field] = data ?? [];
 
-    return data;
+    return fieldValuesCache.value[field];
   }
 
   async function search() {
@@ -351,7 +390,7 @@
 
     await router.push({ query: push_query as LocationQueryRaw });
 
-    const { data, error } = await api.items.getAll({
+    const { data, error } = await reader.items.getAll({
       q: query.value || "",
       parentIds: locIDs.value,
       entityTypeIds: effectiveEntityTypeIDs.value,
@@ -466,11 +505,21 @@
 
   async function applySavedSearch(id: string) {
     const savedSearch = preferences.value.savedSearches.find(s => s.id === id);
+    if (!savedSearch) {
+      return;
+    }
 
-    const queryObj = JSON.parse(savedSearch!.query);
-
+    const queryObj = JSON.parse(savedSearch.query) as LocationQueryRaw;
+    searchLocked.value = true;
     await router.push({ query: queryObj });
-    window.location.reload();
+    applyQueryState(router.currentRoute.value.query);
+    for (const tuple of fieldTuples.value) {
+      if (tuple[0]) {
+        await fetchValues(tuple[0]);
+      }
+    }
+    searchLocked.value = false;
+    await search();
   }
 </script>
 

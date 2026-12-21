@@ -47,6 +47,7 @@
   import ItemAttachmentsList from "~/components/Item/AttachmentsList.vue";
   import ItemViewSelectable from "~/components/Item/View/Selectable.vue";
   import { useCommercialErrorToast } from "~/composables/use-commercial-error";
+  import { useCollectionReader } from "~/composables/use-collection-reader";
 
   const { t } = useI18n();
   const showCommercialError = useCommercialErrorToast();
@@ -59,6 +60,7 @@
 
   const route = useRoute();
   const api = useUserApi();
+  const reader = useCollectionReader();
   const offline = useOfflineMode();
   const isReadOnly = computed(() => offline.isReadOnly.value);
 
@@ -77,7 +79,7 @@
   });
 
   const { data: item, refresh } = useAsyncData(itemId.value, async () => {
-    const { data, error } = await api.items.get(itemId.value);
+    const { data, error } = await reader.items.get(itemId.value);
     if (error) {
       toast.error(t("items.toast.failed_load_item"));
       navigateTo("/home");
@@ -488,7 +490,7 @@
       return [];
     }
 
-    const resp = await api.items.fullpath(item.value.id);
+    const resp = await reader.items.fullpath(item.value.id);
     if (resp.error) {
       toast.error(t("items.toast.failed_load_item"));
       return [];
@@ -507,7 +509,7 @@
         return [];
       }
 
-      const resp = await api.items.getAll({
+      const resp = await reader.items.getAll({
         parentIds: [itemId.value],
       });
 

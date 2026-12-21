@@ -3,7 +3,7 @@ import type { UserOut } from "~~/lib/api/types/data-contracts";
 import { linkedCollectionId } from "~/lib/collection-link";
 import { resetSilentLoginSuppression } from "~/composables/use-silent-login";
 import { useOfflineMode } from "~/composables/use-offline-mode";
-import { isWriteOrAdminRoute, readOnlyRedirectPath } from "~/lib/offline/guard";
+import { isBrowserOffline, isWriteOrAdminRoute, readOnlyRedirectPath } from "~/lib/offline/guard";
 import {
   offlineInstanceId,
   readActiveOfflinePrincipal,
@@ -125,13 +125,24 @@ export default defineNuxtRouteMiddleware(async to => {
       await offline.refresh();
 
       const requested = linkedCollectionId(to.query);
-      if (requested && prefs.value.collectionId !== requested) {
+      if (requested) {
         const requestedState = await offline.getCollectionState(requested);
         if (requestedState?.saved && requestedState.principalActive) {
-          prefs.value.collectionId = requested;
-          await offline.setActiveCollection(requested);
-          await offline.refresh();
+          offline.setUnavailableCollection(null);
+          if (prefs.value.collectionId !== requested) {
+            prefs.value.collectionId = requested;
+            await offline.setActiveCollection(requested);
+            await offline.refresh();
+          }
+        } else {
+          if (offline.isReadOnly.value || isBrowserOffline()) {
+            offline.setUnavailableCollection(requested);
+          } else {
+            offline.setUnavailableCollection(null);
+          }
         }
+      } else {
+        offline.setUnavailableCollection(null);
       }
 
       if (offline.isReadOnly.value && isWriteOrAdminRoute(to.path)) {

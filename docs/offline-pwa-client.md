@@ -33,6 +33,16 @@ blocking, local search and attachment download orchestration stay in tasks
   active collection state and explicit offline sign-out.
 - `frontend/components/App/OfflineStatus.vue` — visible
   «Онлайн / Офлайн / Синхронизация» indicator in the default layout.
+- `frontend/lib/offline/search.ts` — local database-equivalent query planner,
+  tokenizer, Unicode folding, filters, sorts and pagination over a snapshot.
+- `frontend/lib/offline/collection-reader.ts` — maps one snapshot to the
+  API-shaped entity cards, lists, location tree, tags, types, fields, assets
+  and derived statistics.
+- `frontend/composables/use-collection-reader.ts` — the single reading
+  interface used by screens: confirmed online access keeps using the REST API,
+  while syncing/offline saved collections read the visible snapshot. A hidden
+  copy or unsaved explicit collection resolves to unavailable instead of
+  falling back to another collection.
 
 Task #171 only needs to keep the server route shape from the contract; the HTTP
 adapter already targets it and has no generated API dependency. The HTTP
@@ -265,3 +275,56 @@ assets are explicitly precached (cold start), while `/api/v1/offline…` is
 routed to `NetworkOnly` before the existing self-hosted `/api` `NetworkFirst`
 rule. Snapshot/file/access responses therefore never come from the runtime
 cache; the validated snapshot is stored only in IndexedDB.
+
+## Local screens and database-equivalent search (#174)
+
+`useCollectionReader()` is the shared read interface for cards, location
+pages, the location tree, lists, search, tags, asset-label redirects and the
+home summary. Online pages keep the ordinary API response and behavior when
+the foreground check confirmed access (`Онлайн`). While a saved collection is
+`Синхронизация` or `Офлайн`, the same methods read its visible snapshot from
+IndexedDB; if the copy is hidden or an explicit `?collection=<uuid>` names a
+collection that is not saved for this user, the layout shows the generic
+offline unavailable notice and no collection data.
+
+`frontend/lib/offline/search.ts` isolates all local query work. It mirrors the
+backend database search engine rather than Meilisearch:
+
+- query tokenization splits whitespace, keeps quoted phrases together, drops
+  empty/duplicate tokens and caps at eight tokens; every token must match a
+  name, description, serial/model number, manufacturer, notes, purchase source,
+  tag name or custom-field text value;
+- matching uses Unicode case/accent folding equivalent to SQLite `hb_fold` and
+  PostgreSQL with `unaccent`. A PostgreSQL profile without `unaccent` is not
+  exposed by the snapshot contract; the offline target is the folded database
+  profile;
+- `#<assetId>` lookup, all current filters (type/location/subtree/parent,
+  tag descendants with any/all/negation, archive modes, exact custom-field
+  values, photo presence from server attachment metadata (`primary` photo attachment), item/location mode
+  and child filtering), all current sort fields/directions including the
+  nearest-location sort with nulls last and name tie-break, and local
+  pagination/total price match `repo_entity_selector.go` and the database
+  search package;
+- file contents are never indexed, there is no typo tolerance, and the photo
+  filter uses snapshot attachment metadata (`primary` original photo), not
+  whether a local binary was downloaded;
+- entity `createdAt`/`updatedAt` in the snapshot keep RFC 3339 fractional
+  seconds so timestamp sorting preserves server order for entities created
+  within the same second.
+
+`frontend/lib/offline/parity.test.ts` runs the same dataset and queries
+through the live `/api/v1/entities` endpoint and the local reader, comparing
+entities, order, pagination and total price; it passes against SQLite and
+PostgreSQL (including the `unaccent` profile).
+
+Screens changed to the reading interface: `search.vue` (filters, saved
+queries applied without a page reload, empty results), `item/[id]`,
+`location/[id]`, `locations.vue` tree, `assets/[id]` (`/a/{assetId}`),
+`tags`/`tag/[id]`, `home` and `use-item-search.ts`. Attachment binary viewing
+stays untouched for #175; local `EntityOut.attachments` carries the snapshot
+metadata (and external-link URLs) through the agreed attachment interface.
+The collection selector switches between visible saved collections in-app
+while offline, remounting the current screen against only the newly selected
+snapshot and resetting the shared stores so results never merge. The
+`?collection=<uuid>` query opens a saved collection and otherwise shows the
+unavailable notice while offline.

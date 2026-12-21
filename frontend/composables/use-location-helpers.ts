@@ -7,7 +7,7 @@ export interface FlatTreeItem {
   treeString: string;
 }
 
-function flatTree(tree: TreeItem[]): FlatTreeItem[] {
+export function flattenLocationTree(tree: TreeItem[]): FlatTreeItem[] {
   const v = [] as FlatTreeItem[];
 
   // turns the nested items into a flat items array where
@@ -71,6 +71,6 @@ export function useFlatLocations(excludeSubtreeForLocation?: EntitySummary): Ref
       ? filterOutSubtree(locations.tree, excludeSubtreeForLocation.id)
       : locations.tree;
 
-    return flatTree(filteredTree);
+    return flattenLocationTree(filteredTree);
   });
 }

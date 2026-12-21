@@ -1,12 +1,12 @@
+import type { CollectionReader } from "~/composables/use-collection-reader";
 import { defineStore } from "pinia";
-import type { ItemsApi } from "~~/lib/api/classes/items";
 import type { EntitySummary, TreeItem } from "~~/lib/api/types/data-contracts";
 
 export const useLocationStore = defineStore("locations", {
   state: () => ({
     parents: null as EntitySummary[] | null,
     Locations: null as EntitySummary[] | null,
-    client: useUserApi(),
+    client: useCollectionReader(),
     tree: null as TreeItem[] | null,
     refreshLocationsPromise: null as Promise<void> | null,
   }),
@@ -44,7 +44,7 @@ export const useLocationStore = defineStore("locations", {
       }
       await this.refreshLocationsPromise;
     },
-    async refreshParents(): ReturnType<ItemsApi["getLocations"]> {
+    async refreshParents(): ReturnType<CollectionReader["items"]["getLocations"]> {
       const result = await this.client.items.getLocations({ filterChildren: true });
       if (result.error) {
         return result;
@@ -53,7 +53,7 @@ export const useLocationStore = defineStore("locations", {
       this.parents = result.data;
       return result;
     },
-    async refreshChildren(): ReturnType<ItemsApi["getLocations"]> {
+    async refreshChildren(): ReturnType<CollectionReader["items"]["getLocations"]> {
       const result = await this.client.items.getLocations({ filterChildren: false });
       if (result.error) {
         return result;
@@ -62,7 +62,7 @@ export const useLocationStore = defineStore("locations", {
       this.Locations = result.data;
       return result;
     },
-    async refreshTree(): ReturnType<ItemsApi["getTree"]> {
+    async refreshTree(): ReturnType<CollectionReader["items"]["getTree"]> {
       const result = await this.client.items.getTree();
       if (result.error) {
         return result;

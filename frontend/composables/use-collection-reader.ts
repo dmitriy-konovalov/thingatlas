@@ -1,0 +1,269 @@
+import type { ItemsQuery, LocationsQuery, TreeQuery } from "~~/lib/api/classes/items";
+import type {
+  EntityListResult,
+  EntityOut,
+  EntityPath,
+  EntitySummary,
+  EntityTypeSummary,
+  GroupStatistics,
+  TagOut,
+  TreeItem,
+} from "~~/lib/api/types/data-contracts";
+import type { PaginationResult } from "~~/lib/api/types/non-generated";
+import {
+  OfflineQueryError,
+  createOfflineCollectionReader,
+  isBrowserOffline,
+  type OfflineCollectionReader,
+  type OfflineItemQuery,
+} from "~~/lib/offline";
+import { useOfflineMode } from "~/composables/use-offline-mode";
+import { useUserApi } from "~/composables/use-api";
+import { useViewPreferences } from "~/composables/use-preferences";
+
+export interface CollectionReadResult<T> {
+  status: number;
+  error: boolean;
+  data: T;
+  response?: Response;
+}
+
+export type CollectionReadMode = "online" | "local" | "unavailable";
+
+interface CachedLocalReader {
+  reader: OfflineCollectionReader | null;
+  pending: Promise<OfflineCollectionReader | null> | null;
+}
+
+const readerCacheByClient = new WeakMap<object, Map<string, CachedLocalReader>>();
+
+function cacheForClient(client: object): Map<string, CachedLocalReader> {
+  let cache = readerCacheByClient.get(client);
+  if (!cache) {
+    cache = new Map();
+    readerCacheByClient.set(client, cache);
+  }
+  return cache;
+}
+
+function ok<T>(data: T): CollectionReadResult<T> {
+  return { status: 200, error: false, data };
+}
+
+function fail<T>(status: number, data: unknown): CollectionReadResult<T> {
+  return { status, error: true, data: data as T };
+}
+
+/**
+ * One reading interface for collection data. Confirmed online access keeps
+ * using the ordinary REST API; a saved collection that is syncing/offline (or
+ * otherwise read-only) reads from its visible local snapshot through the
+ * database-equivalent offline query module.
+ */
+export function useCollectionReader() {
+  const offline = useOfflineMode();
+  const preferences = useViewPreferences();
+  const apiByCollection = new Map<string, ReturnType<typeof useUserApi>>();
+
+  function api(): ReturnType<typeof useUserApi> {
+    const key = preferences.value.collectionId ?? "";
+    let client = apiByCollection.get(key);
+    if (!client) {
+      client = useUserApi();
+      apiByCollection.set(key, client);
+    }
+    return client;
+  }
+
+  function activeCollectionId(): string | null {
+    return offline.activeCollectionId.value ?? preferences.value.collectionId ?? null;
+  }
+
+  async function resolveSource(): Promise<
+    { kind: "online" } | { kind: "local"; reader: OfflineCollectionReader } | { kind: "unavailable" }
+  > {
+    if (offline.unavailableCollectionId.value) {
+      return { kind: "unavailable" };
+    }
+    const collectionId = activeCollectionId();
+    const client = offline.getClient();
+    let state = offline.state.value;
+    if (client && collectionId && (!state || state.collectionId !== collectionId)) {
+      state = await client.getState(collectionId).catch(() => null);
+    }
+    const saved = Boolean(state && state.collectionId === collectionId && state.principalActive && state.saved);
+    if (!saved) {
+      return isBrowserOffline() ? { kind: "unavailable" } : { kind: "online" };
+    }
+
+    const localOnly = offline.isReadOnly.value || !state!.readAvailable || state!.status !== "online";
+    if (!localOnly) {
+      return { kind: "online" };
+    }
+    if (!state!.readAvailable) {
+      return { kind: "unavailable" };
+    }
+    if (!client || !collectionId) {
+      return { kind: "unavailable" };
+    }
+
+    const cache = cacheForClient(client);
+    const snapshotVersion = state!.snapshotVersion ?? "";
+    const cached = cache.get(collectionId);
+    if (cached && cached.reader && cached.reader.snapshot.snapshotVersion === snapshotVersion) {
+      return { kind: "local", reader: cached.reader };
+    }
+    if (cached?.pending) {
+      const pendingReader = await cached.pending;
+      return pendingReader ? { kind: "local", reader: pendingReader } : { kind: "unavailable" };
+    }
+
+    const entry: CachedLocalReader = { reader: null, pending: null };
+    entry.pending = client
+      .getVisibleSnapshot(collectionId)
+      .then(snapshot => {
+        if (!snapshot) {
+          return null;
+        }
+        const reader = createOfflineCollectionReader(snapshot);
+        entry.reader = reader;
+        return reader;
+      })
+      .catch(() => null)
+      .finally(() => {
+        entry.pending = null;
+      });
+    cache.set(collectionId, entry);
+    const reader = await entry.pending;
+    return reader ? { kind: "local", reader } : { kind: "unavailable" };
+  }
+
+  function getMode(): CollectionReadMode {
+    const state = offline.state.value;
+    if (!state || !state.principalActive || !state.saved) {
+      return "online";
+    }
+    if (offline.isReadOnly.value || state.status !== "online") {
+      return state.readAvailable ? "local" : "unavailable";
+    }
+    return "online";
+  }
+
+  async function localRead<T>(
+    fallback: () => Promise<CollectionReadResult<T>>,
+    read: (reader: OfflineCollectionReader) => T
+  ): Promise<CollectionReadResult<T>> {
+    const source = await resolveSource();
+    if (source.kind === "online") {
+      return fallback();
+    }
+    if (source.kind === "unavailable") {
+      return fail<T>(503, { error: "Offline collection copy is unavailable", code: "offline_unavailable" });
+    }
+    try {
+      return ok(read(source.reader));
+    } catch (error) {
+      if (error instanceof OfflineQueryError) {
+        return fail<T>(422, { error: error.message, code: "invalid_request" });
+      }
+      return fail<T>(500, { error: "Offline query failed", code: "offline_query_failed" });
+    }
+  }
+
+  return {
+    getMode,
+
+    items: {
+      getAll: (query: ItemsQuery & OfflineItemQuery = {}): Promise<CollectionReadResult<EntityListResult>> =>
+        localRead(
+          () => api().items.getAll(query) as Promise<CollectionReadResult<EntityListResult>>,
+          reader => reader.listEntities(query)
+        ),
+      get: (id: string): Promise<CollectionReadResult<EntityOut>> =>
+        localRead(
+          () => api().items.get(id) as Promise<CollectionReadResult<EntityOut>>,
+          reader => {
+            const entity = reader.getEntity(id);
+            if (!entity) {
+              throw new OfflineQueryError("not found");
+            }
+            return entity;
+          }
+        ),
+      getLocations: (
+        query: LocationsQuery = { filterChildren: false }
+      ): Promise<CollectionReadResult<EntitySummary[]>> =>
+        localRead(
+          () => api().items.getLocations(query) as Promise<CollectionReadResult<EntitySummary[]>>,
+          reader => reader.getLocations(query)
+        ),
+      getTree: (query: TreeQuery = { withItems: false }): Promise<CollectionReadResult<TreeItem[]>> =>
+        localRead(
+          () => api().items.getTree(query) as Promise<CollectionReadResult<TreeItem[]>>,
+          reader => reader.getTree(query)
+        ),
+      fullpath: (id: string): Promise<CollectionReadResult<EntityPath[]>> =>
+        localRead(
+          () => api().items.fullpath(id) as Promise<CollectionReadResult<EntityPath[]>>,
+          reader => reader.fullpath(id)
+        ),
+      fields: {
+        getAll: (): Promise<CollectionReadResult<string[]>> =>
+          localRead(
+            () => api().items.fields.getAll() as Promise<CollectionReadResult<string[]>>,
+            reader => reader.getCustomFieldNames()
+          ),
+        getAllValues: (field: string): Promise<CollectionReadResult<string[]>> =>
+          localRead(
+            () => api().items.fields.getAllValues(field) as Promise<CollectionReadResult<string[]>>,
+            reader => reader.getCustomFieldValues(field)
+          ),
+      },
+    },
+
+    tags: {
+      getAll: (): Promise<CollectionReadResult<TagOut[]>> =>
+        localRead(
+          () => api().tags.getAll() as Promise<CollectionReadResult<TagOut[]>>,
+          reader => reader.getTags()
+        ),
+      get: (id: string): Promise<CollectionReadResult<TagOut>> =>
+        localRead(
+          () => api().tags.get(id) as Promise<CollectionReadResult<TagOut>>,
+          reader => {
+            const tag = reader.getTag(id);
+            if (!tag) {
+              throw new OfflineQueryError("not found");
+            }
+            return tag;
+          }
+        ),
+    },
+
+    entityTypes: {
+      getAll: (): Promise<CollectionReadResult<EntityTypeSummary[]>> =>
+        localRead(
+          () => api().entityTypes.getAll() as Promise<CollectionReadResult<EntityTypeSummary[]>>,
+          reader => reader.getEntityTypes()
+        ),
+    },
+
+    assets: {
+      get: (id: string, page = 1, pageSize = 50): Promise<CollectionReadResult<PaginationResult<EntitySummary>>> =>
+        localRead(
+          () => api().assets.get(id, page, pageSize) as Promise<CollectionReadResult<PaginationResult<EntitySummary>>>,
+          reader => reader.getAsset(id, page, pageSize)
+        ),
+    },
+
+    stats: {
+      group: (): Promise<CollectionReadResult<GroupStatistics>> =>
+        localRead(
+          () => api().stats.group() as Promise<CollectionReadResult<GroupStatistics>>,
+          reader => reader.getStats()
+        ),
+    },
+  };
+}
+
+export type CollectionReader = ReturnType<typeof useCollectionReader>;
