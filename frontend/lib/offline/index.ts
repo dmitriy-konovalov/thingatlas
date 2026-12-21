@@ -1,0 +1,57 @@
+export {
+  DEFAULT_FILE_SELECTION,
+  OFFLINE_CONTRACT_VERSION,
+  OFFLINE_SCHEMA_VERSION,
+  type FinalRefusalCode,
+  type OfflineAccessStatus,
+  type OfflineCollectionState,
+  type OfflineDisplayStatus,
+  type OfflineFileSelection,
+  type OfflineScope,
+  type OfflineSnapshotAttachment,
+  type OfflineSnapshotCollection,
+  type OfflineSnapshotEntity,
+  type OfflineSnapshotEntityType,
+  type OfflineSnapshotField,
+  type OfflineSnapshotTag,
+  type OfflineSnapshotV1,
+  type OfflineVisibility,
+  type SnapshotCheckOutcome,
+  type SnapshotOutcome,
+  type TemporaryRefusalCode,
+} from "./types";
+
+export { OfflineSnapshotValidationError, validateSnapshot } from "./snapshot-validation";
+
+export { classifySnapshotResponse } from "./outcome";
+
+export {
+  HttpOfflineSnapshotSource,
+  type HttpOfflineSnapshotSourceOptions,
+  type OfflineSnapshotSource,
+  type SnapshotFetchOptions,
+} from "./source";
+
+export {
+  OFFLINE_DATABASE_NAME,
+  OFFLINE_DATABASE_VERSION,
+  OfflineStore,
+  type OfflineCollectionRead,
+  type OfflineFileInput,
+  type OfflineStoreOptions,
+  type OfflineUpdateBase,
+  type OfflineUpdateToken,
+  type StoredOfflineCopy,
+  type StoredOfflineFile,
+} from "./store";
+
+export {
+  OfflineSyncClient,
+  createOfflineSyncClient,
+  type OfflineDocumentTarget,
+  type OfflineEventTarget,
+  type OfflineLifecycleEnvironment,
+  type OfflineSyncClientOptions,
+} from "./client";
+
+export { findSnapshotAttachment, requiredOfflineFileIds } from "./files";

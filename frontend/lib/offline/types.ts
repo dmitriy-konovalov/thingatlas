@@ -1,0 +1,217 @@
+/**
+ * Client-side contract for the offline collection copy.
+ *
+ * The field list mirrors docs/offline-pwa-v1.md. The validator only copies
+ * documented fields into these structures, so unexpected server properties
+ * (including any credential or session token) never reach IndexedDB.
+ */
+
+export const OFFLINE_CONTRACT_VERSION = 1 as const;
+export const OFFLINE_SCHEMA_VERSION = 1 as const;
+
+export interface OfflineSnapshotCollection {
+  id: string;
+  name: string;
+  currency: string;
+}
+
+export interface OfflineSnapshotTag {
+  id: string;
+  parentId: string | null;
+  name: string;
+  description: string;
+  color: string;
+  icon: string;
+}
+
+export interface OfflineSnapshotEntityType {
+  id: string;
+  name: string;
+  description: string;
+  isLocation: boolean;
+  icon: string;
+}
+
+export interface OfflineSnapshotField {
+  id: string;
+  type: string;
+  name: string;
+  textValue: string;
+  numberValue: number;
+  booleanValue: boolean;
+  timeValue: string | null;
+}
+
+export interface OfflineSnapshotAttachment {
+  id: string;
+  kind: "original" | "thumbnail";
+  parentAttachmentId?: string;
+  type: string;
+  primary: boolean;
+  title: string;
+  mimeType: string;
+  sizeBytes: number;
+  externalLink: boolean;
+  url: string | null;
+  thumbnailId?: string | null;
+}
+
+export interface OfflineSnapshotEntity {
+  id: string;
+  assetId: string;
+  name: string;
+  description: string;
+  notes: string;
+  quantity: number;
+  insured: boolean;
+  archived: boolean;
+  createdAt: string;
+  updatedAt: string;
+  parentId: string | null;
+  locationId: string | null;
+  entityTypeId: string | null;
+  tagIds: string[];
+  serialNumber: string;
+  modelNumber: string;
+  manufacturer: string;
+  purchaseDate: string | null;
+  purchaseFrom: string;
+  purchasePrice: number;
+  soldDate: string | null;
+  soldTo: string;
+  soldPrice: number;
+  soldNotes: string;
+  lifetimeWarranty: boolean;
+  warrantyExpires: string | null;
+  warrantyDetails: string;
+  fields: OfflineSnapshotField[];
+  attachments: OfflineSnapshotAttachment[];
+}
+
+export interface OfflineSnapshotV1 {
+  contractVersion: typeof OFFLINE_CONTRACT_VERSION;
+  snapshotVersion: string;
+  collectionId: string;
+  capturedAt: string;
+  collection: OfflineSnapshotCollection;
+  tags: OfflineSnapshotTag[];
+  entityTypes: OfflineSnapshotEntityType[];
+  entities: OfflineSnapshotEntity[];
+}
+
+export interface OfflineFileSelection {
+  /** Original attachments are downloaded by attachment type (for example "photo"). */
+  originalTypes: string[];
+  /** Individually selected original attachment IDs; survive disabling a type. */
+  originalIds: string[];
+}
+
+export const DEFAULT_FILE_SELECTION: OfflineFileSelection = {
+  originalTypes: [],
+  originalIds: [],
+};
+
+export interface OfflineScope {
+  /** Stable identifier of the application deployment/instance, never user input. */
+  instanceId: string;
+  /** Immutable user or local profile identifier (server user UUID), never email. */
+  principalId: string;
+  collectionId: string;
+}
+
+export type TemporaryRefusalCode =
+  "personal_data_consent_required" | "personal_data_consent_unavailable" | "collection_suspended";
+
+export type FinalRefusalCode = "collection_access_lost";
+
+export type OfflineVisibility = "visible" | "hidden";
+
+export type OfflineAccessStatus = "confirmed" | "temporary_refusal" | "final_refusal" | "unverified";
+
+export type OfflineDisplayStatus = "online" | "offline" | "syncing";
+
+export type SnapshotOutcome =
+  | {
+      kind: "confirmed";
+      snapshot: OfflineSnapshotV1;
+    }
+  | {
+      kind: "temporary_refusal";
+      code: TemporaryRefusalCode;
+    }
+  | {
+      kind: "final_refusal";
+      code: FinalRefusalCode;
+    }
+  | {
+      kind: "session_unverified";
+    }
+  | {
+      kind: "invalid_request";
+    }
+  | {
+      kind: "unknown";
+      reason: string;
+      status?: number;
+      retryAfter?: string | null;
+    };
+
+export type SnapshotCheckOutcome =
+  | {
+      kind: "confirmed";
+      snapshot: OfflineSnapshotV1;
+      applied: boolean;
+    }
+  | {
+      kind: "temporary_refusal";
+      code: TemporaryRefusalCode;
+      applied: boolean;
+    }
+  | {
+      kind: "final_refusal";
+      code: FinalRefusalCode;
+      applied: boolean;
+    }
+  | {
+      kind: "session_unverified";
+    }
+  | {
+      kind: "invalid_request";
+    }
+  | {
+      kind: "unknown";
+      reason: string;
+      status?: number;
+      retryAfter?: string | null;
+    }
+  | {
+      kind: "skipped";
+      reason: "not_saved" | "principal_changed" | "superseded";
+    };
+
+export interface OfflineCollectionState {
+  collectionId: string;
+  /** The three visible PWA modes from the contract. */
+  status: OfflineDisplayStatus;
+  /** True when a collection record (visible or temporarily hidden) exists. */
+  saved: boolean;
+  /** True when an application instance still has this principal active. */
+  principalActive: boolean;
+  /** Last confirmed/effective visibility of the local copy. */
+  visibility: OfflineVisibility | null;
+  /** Read route availability: only a visible copy may be read. */
+  readAvailable: boolean;
+  /** Active metadata is present (even while temporarily hidden). */
+  dataReady: boolean;
+  /** Every selected file is committed; tracked separately from dataReady. */
+  filesReady: boolean;
+  accessStatus: OfflineAccessStatus;
+  hiddenReason: TemporaryRefusalCode | null;
+  syncing: boolean;
+  snapshotVersion: string | null;
+  capturedAt: string | null;
+  confirmedAt: string | null;
+  requiredFileCount: number;
+  committedFileCount: number;
+  lastOutcome: SnapshotCheckOutcome["kind"] | null;
+}

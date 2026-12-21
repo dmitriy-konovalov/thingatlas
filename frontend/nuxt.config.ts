@@ -1,5 +1,6 @@
 import { defineNuxtConfig } from "nuxt/config";
 import { pwaManifest } from "./lib/data/pwa-manifest";
+import { pwaColdStartGlobPatterns, pwaRuntimeCaching } from "./lib/data/pwa-cache";
 
 // https://v3.nuxtjs.org/api/configuration/nuxt.config
 export default defineNuxtConfig({
@@ -68,25 +69,12 @@ export default defineNuxtConfig({
 
   pwa: {
     workbox: {
+      // Keep the SPA shell and its build assets precached for cold offline start.
+      globPatterns: pwaColdStartGlobPatterns,
       navigateFallbackDenylist: [/^\/api/],
       cleanupOutdatedCaches: true,
-      runtimeCaching: [
-        {
-          urlPattern: /^\/api/,
-          handler: "NetworkFirst",
-          method: "GET",
-          options: {
-            // The API opts in on self-hosted instances. Cloud inventory and
-            // activity must come from the server, not an offline response.
-            cacheName: "self-hosted-api-cache",
-            cacheableResponse: {
-              statuses: [200],
-              headers: { "X-ThingAtlas-Offline-Cache": "allowed" },
-            },
-            expiration: { maxAgeSeconds: 60 * 60 * 24 },
-          },
-        },
-      ],
+      // The first NetworkOnly rule keeps /api/v1/offline/* out of runtime cache.
+      runtimeCaching: pwaRuntimeCaching,
     },
     registerType: "autoUpdate",
     injectRegister: "script",

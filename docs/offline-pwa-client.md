@@ -1,0 +1,193 @@
+# Offline PWA client module interface
+
+Task #172 installs the storage and foreground-sync module for the offline
+collection copy and the Workbox cache rules from
+[offline PWA contract v1](offline-pwa-v1.md). Screens, status rendering, write
+blocking, local search and attachment download orchestration stay in tasks
+#173–#176.
+
+## Files
+
+- `frontend/lib/offline/types.ts` — snapshot contract types, scope, selection,
+  state and outcome types.
+- `frontend/lib/offline/snapshot-validation.ts` — complete-response validation
+  and field whitelist (unexpected properties such as tokens are dropped).
+- `frontend/lib/offline/outcome.ts` — typed HTTP outcome classification.
+- `frontend/lib/offline/source.ts` — `OfflineSnapshotSource` and the HTTP
+  adapter for `GET /api/v1/offline/collections/{collectionId}/snapshot`.
+  `TestOfflineSnapshotSource` lives in
+  `frontend/test/support/offline-test-source.ts` for deterministic tests and
+  parallel integration work with #171.
+- `frontend/lib/offline/store.ts` — IndexedDB repository (`principals`,
+  `versions`, `copies`, `files`, `staging` stores, schema version 1).
+- `frontend/lib/offline/client.ts` — `OfflineSyncClient` foreground controller.
+- `frontend/lib/offline/files.ts` — `requiredOfflineFileIds` and attachment
+  lookup shared with #175.
+- `frontend/lib/data/pwa-cache.ts` — Workbox runtime cache rules and cold-start
+  precache patterns used by `nuxt.config.ts`.
+
+Task #171 only needs to keep the server route shape from the contract; the HTTP
+adapter already targets it and has no generated API dependency. The HTTP
+adapter intentionally does not use `useUserApi()`: its global `401`/`403`
+interceptors redirect or invalidate the session, while the offline contract
+requires typed outcomes that keep the copy and let the sync controller decide.
+The exemption is recorded in
+`.github/instructions/frontend.instructions.md`. To test the module against
+another transport, implement `OfflineSnapshotSource` or use
+`TestOfflineSnapshotSource`.
+
+## Creating and opening
+
+```ts
+const client = createOfflineSyncClient({
+  // Stable deployment/application instance identifier, not an email.
+  instanceId: deploymentInstanceId,
+  // Immutable user or local-profile id (UserOut.id), not an email.
+  principalId: user.id,
+  source: new HttpOfflineSnapshotSource(),
+});
+
+await client.open();
+```
+
+`open()` activates the principal for the application instance before any
+copy is read. If another principal was active in that instance, all of its
+copies, committed files, staging records and versions are deleted inside the
+same transaction. Keep a separate `OfflineSyncClient` per principal or call
+`open()` on the new client after sign-in; old clients can no longer read or
+write the purged data.
+
+The constructor intentionally has no email/name parameter. `instanceId` and
+`principalId` enter every IndexedDB key, so copies are isolated by
+application instance, user/local profile and collection.
+
+## Reading interface for tasks #173–#176
+
+All methods are asynchronous and read IndexedDB through the active-principal
+guard:
+
+- `client.getVisibleSnapshot(collectionId)` — returns the validated
+  `OfflineSnapshotV1` only when the copy exists and is visible. A temporarily
+  hidden copy, a deleted copy, an inactive principal or a schema mismatch
+  returns `null`.
+- `client.getFile(collectionId, fileId)` — returns a committed
+  `StoredOfflineFile` (`blob`, `mimeType`, `sizeBytes`, `kind`,
+  `parentAttachmentId`, `snapshotVersion`, `committedAt`) only when the copy is
+  visible; otherwise `null`. Task #175 downloads files separately and calls
+  `store.putCommittedFile(scope, input)`; the store checks that the copy is
+  visible and that the file ID is a blob-backed attachment in the active
+  snapshot with matching kind/MIME type. The #175 file-success handler owns
+  the contract rule that a completed file response confirms access and
+  restores a temporarily hidden copy (including its access state/timestamp).
+- `requiredOfflineFileIds(snapshot, selection)` — selected files: all
+  available thumbnails plus originals selected by type or by individual ID,
+  always excluding external links. `client.setFileSelection(collectionId,
+  selection)` persists the selection and immediately releases committed files
+  that are no longer selected (so disabling a type keeps individually selected
+  originals and removes other originals of that type); it returns the removed
+  file IDs. Task #175 builds its settings UI on this primitive.
+- `client.subscribe(listener)` — receives `collectionId` whenever state for
+  that collection changes (syncing start/end, outcome, remove, logout).
+
+Reading data is independent from file readiness: a snapshot is usable as soon
+as `dataReady` is true, even if selected files are still downloading or a
+partial/quota failure left some files uncommitted.
+
+## State interface for status card and write guard (#173)
+
+`await client.getState(collectionId)` returns `OfflineCollectionState`:
+
+| Field | Meaning |
+| --- | --- |
+| `status` | Visible PWA mode: `"online"`, `"offline"` or `"syncing"` (render as «Онлайн / Офлайн / Синхронизация»). |
+| `saved` | A copy record exists for this collection (also true while temporarily hidden). |
+| `principalActive` | This client's principal is still the active principal in the instance. |
+| `visibility` | `"visible"`, `"hidden"` or `null` for the stored copy. |
+| `readAvailable` | `true` only when the copy is visible and readable; use it to allow local read routes. |
+| `dataReady` | Active metadata snapshot is present (even when temporarily hidden). |
+| `filesReady` | Every selected file is committed; tracked separately from `dataReady`. |
+| `accessStatus` | `"confirmed"`, `"temporary_refusal"`, `"final_refusal"` or `"unverified"`. |
+| `hiddenReason` | Typed temporary refusal code while hidden, otherwise `null`. |
+| `syncing` | A foreground check/update is running for the collection. |
+| `snapshotVersion`, `capturedAt`, `confirmedAt` | Active snapshot identity and timestamps; `confirmedAt` is the last successful local check time. |
+| `requiredFileCount`, `committedFileCount` | File readiness counters for #175. |
+| `lastOutcome` | Kind of the last check outcome, or `null` after cold start before any check. |
+
+State rules implemented by the module:
+
+- `status === "syncing"` while a foreground snapshot request/update runs.
+- `status === "online"` only after a real server `200` confirmation and with a
+  visible copy and no running check. A browser `online` event or
+  `navigator.onLine` alone never marks the app online.
+- `status === "offline"` after network loss/timeout, `401 session_unverified`,
+  `429`/`5xx`, malformed response, typed refusal, explicit offline event, or a
+  cold start before the first foreground check.
+- Temporary refusals (`personal_data_consent_required`,
+  `personal_data_consent_unavailable`, `collection_suspended`) hide the copy
+  (`visibility: "hidden"`, `readAvailable: false`, `dataReady: true`) and stop
+  in-flight staging without deleting data/files. Lost connectivity or `401`
+  does not undo the hide; only a fresh confirmed success restores it.
+- Final refusal (`collection_access_lost`) deletes metadata, files, selections
+  and staging for the collection immediately.
+- No timestamps or timers expire a copy. Moving the clock forward does not hide
+  or delete it. Clearing browser storage simply means no copy exists on the
+  next `open()`.
+- There is no mutation queue or background sync registration.
+
+## Foreground sync and lifecycle
+
+```ts
+client.setActiveCollection(collectionId);
+const stop = client.startLifecycle();
+```
+
+`startLifecycle()` registers launch/`pageshow`/`visibilitychange`/`online` and
+`offline` listeners and triggers an immediate foreground check for the active
+saved collection. `online` only schedules a real request; the result decides
+the state. `offline` switches the visible status to offline without changing
+the copy. Call `stop` (or `client.close()`) on teardown. Without a DOM (tests),
+call `handleLaunch()`, `handleOnline()`, `handleVisibilityVisible()`,
+`handlePageShow()` or `handleOffline()` directly and `waitForIdle()` to await
+scheduled foreground checks.
+
+Other actions:
+
+- `client.saveCollection(collectionId)` — explicit user action enabling a
+  collection; creates the copy after a confirmed snapshot.
+- `client.refreshCollection(collectionId)` — foreground update/check of an
+  already saved copy (including hidden ones for restoration).
+- `client.removeCollection(collectionId)` — disabling offline for the
+  collection deletes its copy, files and staging and blocks late responses.
+- `client.logout()` — explicit sign-out clears all copies of the current
+  principal even without network. Call it for the sign-out and logout-all UI
+  actions; do not tie it to `401 session_unverified`, which keeps the copy.
+- `client.close()` — aborts in-flight checks and closes owned IndexedDB
+  connection.
+
+When a fresh check starts for a collection, any older in-flight check in the
+same client is aborted and its late response is ignored. Starting a check also
+reserves a monotonic per-collection check sequence in IndexedDB; every outcome
+application must still be the newest sequence. Across tabs, therefore, a late
+response from an older check (success or refusal) cannot overwrite a newer
+check's result, refusal, logout, removal or newer state. Success publishing
+also compares the local revision/generation transactionally, so it can never
+mix a partial or stale snapshot with files or state from another generation.
+
+## Storage and atomic replacement
+
+Each update validates and whitelists the complete response, writes the new
+snapshot to `staging`, then atomically publishes it in one IndexedDB
+transaction that also bumps the local revision, removes unreferenced committed
+files and deletes the staging record. A failure, abort, quota error or restart
+leaves the previously published copy readable; `open()` cleans staging
+leftovers. `files` records are keyed by instance, principal, collection and
+file ID (never URL/token). Local records carry `schemaVersion: 1` and a
+per-collection revision guard.
+
+## Workbox cache policy
+
+`frontend/lib/data/pwa-cache.ts` is wired into `nuxt.config.ts`. The SPA shell
+assets are explicitly precached (cold start), while `/api/v1/offline…` is
+routed to `NetworkOnly` before the existing self-hosted `/api` `NetworkFirst`
+rule. Snapshot/file/access responses therefore never come from the runtime
+cache; the validated snapshot is stored only in IndexedDB.
