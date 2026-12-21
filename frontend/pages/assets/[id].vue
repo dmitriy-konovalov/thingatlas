@@ -4,6 +4,7 @@
   import BaseContainer from "@/components/Base/Container.vue";
   import BaseSectionHeader from "@/components/Base/SectionHeader.vue";
   import ItemCard from "~/components/Item/Card.vue";
+  import { useCollectionReader } from "~/composables/use-collection-reader";
 
   const { t } = useI18n();
 
@@ -12,12 +13,12 @@
   });
 
   const route = useRoute();
-  const api = useUserApi();
+  const reader = useCollectionReader();
 
   const assetId = computed<string>(() => route.params.id as string);
 
   const { pending, data: items } = useLazyAsyncData(`asset/${assetId.value}`, async () => {
-    const { data, error } = await api.assets.get(assetId.value);
+    const { data, error } = await reader.assets.get(assetId.value);
     if (error) {
       toast.error(t("items.toast.failed_to_load_asset"));
       navigateTo("/home");

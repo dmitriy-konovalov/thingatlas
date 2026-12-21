@@ -33,6 +33,7 @@
   import ItemImageDialog from "~/components/Item/ImageDialog.vue";
   import LocationCard from "~/components/Location/Card.vue";
   import TagChip from "~/components/Tag/Chip.vue";
+  import { useCollectionReader } from "~/composables/use-collection-reader";
 
   definePageMeta({
     middleware: ["auth"],
@@ -44,6 +45,7 @@
 
   const route = useRoute();
   const api = useUserApi();
+  const reader = useCollectionReader();
   const preferences = useViewPreferences();
   const offline = useOfflineMode();
   const isReadOnly = computed(() => offline.isReadOnly.value);
@@ -51,7 +53,7 @@
   const locationId = computed<string>(() => route.params.id as string);
 
   const { data: location } = useAsyncData(locationId.value, async () => {
-    const { data, error } = await api.items.getLocation(locationId.value);
+    const { data, error } = await reader.items.get(locationId.value);
     if (error) {
       toast.error(t("locations.toast.failed_load_location"));
       navigateTo("/home");
@@ -201,7 +203,7 @@
         return [];
       }
 
-      const resp = await api.items.getAll({
+      const resp = await reader.items.getAll({
         parentIds: [locationId.value],
       });
 

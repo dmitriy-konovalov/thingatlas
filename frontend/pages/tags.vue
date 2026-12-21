@@ -11,6 +11,7 @@
   import BaseCard from "@/components/Base/Card.vue";
   import TagTreeRoot from "~/components/Tag/Tree/Root.vue";
   import type { TagTreeItem } from "~/components/Tag/Tree/types";
+  import { useCollectionReader } from "~/composables/use-collection-reader";
 
   definePageMeta({
     middleware: ["auth"],
@@ -22,10 +23,10 @@
     title: () => t("global.tags"),
   });
 
-  const api = useUserApi();
+  const reader = useCollectionReader();
 
   const { data: allTags } = useAsyncData(async () => {
-    const { data, error } = await api.tags.getAll();
+    const { data, error } = await reader.tags.getAll();
 
     if (error) {
       return [];

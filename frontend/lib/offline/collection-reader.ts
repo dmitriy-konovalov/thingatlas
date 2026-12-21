@@ -1,0 +1,464 @@
+import { EntityPathType } from "../api/types/data-contracts";
+import type {
+  EntityFieldData,
+  EntityListResult,
+  EntityOut,
+  EntityPath,
+  EntitySummary,
+  EntityTypeSummary,
+  ItemAttachment,
+  TagOut,
+  TagSummary,
+  TreeItem,
+} from "../api/types/data-contracts";
+import type { PaginationResult } from "../api/types/non-generated";
+import {
+  OfflineQueryError,
+  OfflineSearchIndex,
+  buildOfflineTree,
+  parseAssetIdString,
+  snapshotAssetIdNumber,
+  type OfflineItemQuery,
+} from "./search";
+import type {
+  OfflineSnapshotAttachment,
+  OfflineSnapshotEntity,
+  OfflineSnapshotEntityType,
+  OfflineSnapshotTag,
+  OfflineSnapshotV1,
+} from "./types";
+
+const NIL_UUID = "00000000-0000-0000-0000-000000000000";
+
+function hasId(value: string | null | undefined): value is string {
+  return typeof value === "string" && value.length > 0;
+}
+
+function compareStrings(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+
+export interface OfflineStats {
+  totalUsers: number;
+  totalItems: number;
+  totalLocations: number;
+  totalTags: number;
+  totalItemPrice: number;
+  totalWithWarranty: number;
+}
+
+/**
+ * Read-only view over one validated collection snapshot. Methods return the
+ * same shapes as the ordinary REST API so screens can use one reading
+ * interface online and offline.
+ */
+export class OfflineCollectionReader {
+  readonly snapshot: OfflineSnapshotV1;
+  private readonly index: OfflineSearchIndex;
+  private readonly tagSummaries: Map<string, TagSummary>;
+  private readonly typeSummaries: Map<string, EntityTypeSummary>;
+  private readonly childItemCounts: Map<string, number>;
+
+  constructor(snapshot: OfflineSnapshotV1) {
+    this.snapshot = snapshot;
+    this.index = new OfflineSearchIndex(snapshot);
+    this.tagSummaries = new Map(snapshot.tags.map(tag => [tag.id, this.mapTagSummary(tag)]));
+    this.typeSummaries = new Map(snapshot.entityTypes.map(type => [type.id, this.mapEntityType(type)]));
+    this.childItemCounts = this.buildChildItemCounts();
+  }
+
+  get collectionId(): string {
+    return this.snapshot.collectionId;
+  }
+
+  get collection() {
+    return this.snapshot.collection;
+  }
+
+  private buildChildItemCounts(): Map<string, number> {
+    const counts = new Map<string, number>();
+    for (const entity of this.snapshot.entities) {
+      if (entity.archived || this.index.isLocationEntity(entity)) {
+        continue;
+      }
+      const locationId = hasId(entity.locationId) ? entity.locationId : hasId(entity.parentId) ? entity.parentId : null;
+      if (!locationId) {
+        continue;
+      }
+      counts.set(locationId, (counts.get(locationId) ?? 0) + entity.quantity);
+    }
+    return counts;
+  }
+
+  private mapTagSummary(tag: OfflineSnapshotTag): TagSummary {
+    return {
+      id: tag.id,
+      parentId: tag.parentId ?? NIL_UUID,
+      name: tag.name,
+      description: tag.description,
+      color: tag.color,
+      icon: tag.icon,
+      createdAt: this.snapshot.capturedAt,
+      updatedAt: this.snapshot.capturedAt,
+    };
+  }
+
+  private mapTagOut(tag: OfflineSnapshotTag): TagOut {
+    const parentTag = hasId(tag.parentId) && tag.parentId !== NIL_UUID ? this.index.getTag(tag.parentId) : null;
+    const children = this.index
+      .directChildTags(tag.id)
+      .map(child => ({ ...this.mapTagSummary(child), parentId: tag.id }));
+    return {
+      ...this.mapTagSummary(tag),
+      ...(parentTag ? { parent: this.mapTagSummary(parentTag) } : {}),
+      children,
+    };
+  }
+
+  private mapEntityType(type: OfflineSnapshotEntityType): EntityTypeSummary {
+    return {
+      id: type.id,
+      name: type.name,
+      description: type.description,
+      isLocation: type.isLocation,
+      icon: type.icon,
+      defaultTemplateId: "",
+      defaultTemplate: {
+        id: "",
+        name: "",
+        description: "",
+        createdAt: this.snapshot.capturedAt,
+        updatedAt: this.snapshot.capturedAt,
+      },
+      createdAt: this.snapshot.capturedAt,
+      updatedAt: this.snapshot.capturedAt,
+    };
+  }
+
+  private primaryPhoto(entity: OfflineSnapshotEntity): OfflineSnapshotAttachment | null {
+    return (
+      entity.attachments.find(
+        attachment =>
+          attachment.kind === "original" &&
+          attachment.primary &&
+          attachment.type === "photo" &&
+          !attachment.externalLink
+      ) ?? null
+    );
+  }
+
+  private thumbnailFor(
+    entity: OfflineSnapshotEntity,
+    original: OfflineSnapshotAttachment
+  ): OfflineSnapshotAttachment | null {
+    if (hasId(original.thumbnailId)) {
+      const byId = entity.attachments.find(attachment => attachment.id === original.thumbnailId);
+      if (byId) {
+        return byId;
+      }
+    }
+    return (
+      entity.attachments.find(
+        attachment => attachment.kind === "thumbnail" && attachment.parentAttachmentId === original.id
+      ) ?? null
+    );
+  }
+
+  private resolveLocationEntity(entity: OfflineSnapshotEntity): OfflineSnapshotEntity | null {
+    if (hasId(entity.locationId)) {
+      return this.index.getEntity(entity.locationId);
+    }
+    let current = hasId(entity.parentId) ? this.index.getEntity(entity.parentId) : null;
+    for (let depth = 0; current && depth < 64; depth += 1) {
+      if (this.index.isLocationEntity(current)) {
+        return current;
+      }
+      current = hasId(current.parentId) ? this.index.getEntity(current.parentId) : null;
+    }
+    return null;
+  }
+
+  /** Summary fields as returned for a nested parent/location/child edge. */
+  private mapReferenceSummary(entity: OfflineSnapshotEntity): EntitySummary {
+    const entityType = this.index.getEntityType(entity.entityTypeId);
+    return {
+      id: entity.id,
+      assetId: entity.assetId,
+      name: entity.name,
+      description: entity.description,
+      quantity: entity.quantity,
+      insured: entity.insured,
+      archived: entity.archived,
+      createdAt: entity.createdAt,
+      updatedAt: entity.updatedAt,
+      purchasePrice: entity.purchasePrice,
+      entityType: entityType ? this.typeSummaries.get(entityType.id) : undefined,
+      tags: [],
+      soldDate: entity.soldDate ?? "",
+      itemCount: 0,
+    };
+  }
+
+  private mapEntitySummary(entity: OfflineSnapshotEntity, populateItemCounts = false): EntitySummary {
+    const parent = hasId(entity.parentId) ? this.index.getEntity(entity.parentId) : null;
+    const location = this.resolveLocationEntity(entity);
+    const entityType = this.index.getEntityType(entity.entityTypeId);
+    const tags = entity.tagIds
+      .map(tagId => this.tagSummaries.get(tagId))
+      .filter((tag): tag is TagSummary => tag !== undefined);
+    const photo = this.primaryPhoto(entity);
+    const thumbnail = photo ? this.thumbnailFor(entity, photo) : null;
+    return {
+      id: entity.id,
+      assetId: entity.assetId,
+      name: entity.name,
+      description: entity.description,
+      quantity: entity.quantity,
+      insured: entity.insured,
+      archived: entity.archived,
+      createdAt: entity.createdAt,
+      updatedAt: entity.updatedAt,
+      purchasePrice: entity.purchasePrice,
+      parent: parent ? this.mapReferenceSummary(parent) : undefined,
+      location: location ? this.mapReferenceSummary(location) : undefined,
+      entityType: entityType ? this.typeSummaries.get(entityType.id) : undefined,
+      tags,
+      imageId: photo ? photo.id : undefined,
+      thumbnailId: thumbnail ? thumbnail.id : undefined,
+      soldDate: entity.soldDate ?? "",
+      itemCount:
+        populateItemCounts && this.index.isLocationEntity(entity) ? (this.childItemCounts.get(entity.id) ?? 0) : 0,
+    };
+  }
+
+  private mapAttachment(entity: OfflineSnapshotEntity, attachment: OfflineSnapshotAttachment): ItemAttachment {
+    const thumbnail = this.thumbnailFor(entity, attachment);
+    const thumbnailAttachment = thumbnail
+      ? {
+          id: thumbnail.id,
+          created_at: "",
+          updated_at: "",
+          type: "thumbnail" as const,
+          primary: false,
+          title: thumbnail.title,
+          path: "",
+          mime_type: thumbnail.mimeType,
+          edges: {},
+        }
+      : undefined;
+    return {
+      id: attachment.id,
+      createdAt: "",
+      updatedAt: "",
+      type: attachment.type,
+      primary: attachment.primary,
+      path: attachment.externalLink ? (attachment.url ?? "") : "",
+      title: attachment.title,
+      mimeType: attachment.mimeType,
+      // The UI reads only the thumbnail id from this nested attachment; #175
+      // supplies local binary URLs through the attachment interface.
+      thumbnail: thumbnailAttachment as unknown as ItemAttachment["thumbnail"],
+    };
+  }
+
+  private mapField(field: OfflineSnapshotEntity["fields"][number]): EntityFieldData {
+    return {
+      id: field.id,
+      type: field.type,
+      name: field.name,
+      textValue: field.textValue,
+      numberValue: field.numberValue,
+      booleanValue: field.booleanValue,
+      timeValue: field.timeValue,
+    };
+  }
+
+  private mapEntityOut(entity: OfflineSnapshotEntity): EntityOut {
+    const summary = this.mapEntitySummary(entity, true);
+    const children = this.index
+      .childrenOf(entity.id)
+      .filter(child => this.index.isLocationEntity(child))
+      .map(child => this.mapReferenceSummary(child));
+    const attachments = entity.attachments
+      .filter(attachment => attachment.kind === "original")
+      .map(attachment => this.mapAttachment(entity, attachment));
+    return {
+      ...summary,
+      ...(hasId(entity.locationId) ? { locationId: entity.locationId } : {}),
+      syncChildEntityLocations: false,
+      serialNumber: entity.serialNumber,
+      modelNumber: entity.modelNumber,
+      manufacturer: entity.manufacturer,
+      lifetimeWarranty: entity.lifetimeWarranty,
+      warrantyExpires: entity.warrantyExpires ?? "",
+      warrantyDetails: entity.warrantyDetails,
+      purchaseDate: entity.purchaseDate ?? "",
+      purchaseFrom: entity.purchaseFrom,
+      soldDate: entity.soldDate ?? "",
+      soldTo: entity.soldTo,
+      soldPrice: entity.soldPrice,
+      soldNotes: entity.soldNotes,
+      notes: entity.notes,
+      attachments,
+      fields: entity.fields.map(field => this.mapField(field)),
+      children,
+      totalPrice: 0,
+    };
+  }
+
+  listEntities(query: OfflineItemQuery = {}): EntityListResult {
+    const result = this.index.query(query);
+    const totalPriceCents = result.entities.reduce((sum, entity) => {
+      if (hasId(entity.soldDate)) {
+        return sum;
+      }
+      return sum + Math.round(entity.purchasePrice * 100);
+    }, 0);
+    const populateItemCounts = query.isLocation === true;
+    return {
+      items: result.entities.map(entity => this.mapEntitySummary(entity, populateItemCounts)),
+      page: result.page,
+      pageSize: result.pageSize,
+      total: result.total,
+      totalPrice: totalPriceCents / 100,
+    };
+  }
+
+  getEntity(id: string): EntityOut | null {
+    const entity = this.index.getEntity(id);
+    return entity ? this.mapEntityOut(entity) : null;
+  }
+
+  getLocations(query: { filterChildren?: boolean } = {}): EntitySummary[] {
+    const result = this.index.query({
+      isLocation: true,
+      filterChildren: Boolean(query.filterChildren),
+      page: -1,
+      pageSize: -1,
+    });
+    return result.entities.map(entity => this.mapEntitySummary(entity, true));
+  }
+
+  getTree(query: { withItems?: boolean } = {}): TreeItem[] {
+    return buildOfflineTree(this.snapshot, Boolean(query.withItems)) as TreeItem[];
+  }
+
+  fullpath(id: string): EntityPath[] {
+    const entity = this.index.getEntity(id);
+    if (!entity) {
+      return [];
+    }
+    const path: EntityPath[] = [];
+    const visited = new Set<string>();
+    let current: OfflineSnapshotEntity | null = entity;
+    for (let depth = 0; current && depth < 64 && !visited.has(current.id); depth += 1) {
+      visited.add(current.id);
+      path.push({ id: current.id, name: current.name, type: EntityPathType.EntityPathTypeLocation });
+      current = hasId(current.parentId) ? this.index.getEntity(current.parentId) : null;
+    }
+    path.reverse();
+    return path;
+  }
+
+  getCustomFieldNames(): string[] {
+    const names = new Set<string>();
+    for (const entity of this.snapshot.entities) {
+      for (const field of entity.fields) {
+        names.add(field.name);
+      }
+    }
+    return [...names];
+  }
+
+  getCustomFieldValues(fieldName: string): string[] {
+    const values = new Set<string>();
+    for (const entity of this.snapshot.entities) {
+      for (const field of entity.fields) {
+        if (field.name === fieldName) {
+          values.add(field.textValue);
+        }
+      }
+    }
+    return [...values];
+  }
+
+  getTags(): TagOut[] {
+    return [...this.snapshot.tags]
+      .sort((left, right) => compareStrings(left.name, right.name) || compareStrings(left.id, right.id))
+      .map(tag => this.mapTagOut(tag));
+  }
+
+  getTag(id: string): TagOut | null {
+    const tag = this.index.getTag(id);
+    return tag ? this.mapTagOut(tag) : null;
+  }
+
+  getEntityTypes(): EntityTypeSummary[] {
+    return [...this.snapshot.entityTypes]
+      .sort((left, right) => compareStrings(left.name, right.name) || compareStrings(left.id, right.id))
+      .map(type => this.mapEntityType(type));
+  }
+
+  getAsset(assetId: string, page = 1, pageSize = 50): PaginationResult<EntitySummary> {
+    const cleaned = assetId.replaceAll("-", "");
+    if (!/^[+-]?\d+$/.test(cleaned)) {
+      throw new OfflineQueryError("invalid asset id");
+    }
+    const numeric = parseAssetIdString(cleaned);
+    if (numeric === null) {
+      throw new OfflineQueryError("invalid asset id");
+    }
+    const matches = this.snapshot.entities
+      .filter(entity => snapshotAssetIdNumber(entity.assetId) === numeric)
+      .sort((left, right) => compareStrings(left.name, right.name));
+    let items = matches;
+    if (page !== -1 || pageSize !== -1) {
+      const offset = Math.max(0, (page - 1) * pageSize);
+      items = pageSize === -1 ? matches.slice(offset) : matches.slice(offset, offset + Math.max(0, pageSize));
+    }
+    return {
+      page,
+      pageSize,
+      total: items.length,
+      items: items.map(entity => this.mapEntitySummary(entity)),
+    };
+  }
+
+  getStats(): OfflineStats {
+    let totalItems = 0;
+    let totalLocations = 0;
+    let totalItemPrice = 0;
+    let totalWithWarranty = 0;
+    const now = new Date().toISOString().slice(0, 10);
+    for (const entity of this.snapshot.entities) {
+      const type = this.index.getEntityType(entity.entityTypeId);
+      if (!type) {
+        continue;
+      }
+      if (type.isLocation) {
+        totalLocations += 1;
+        continue;
+      }
+      if (entity.archived) {
+        continue;
+      }
+      totalItems += 1;
+      totalItemPrice += entity.purchasePrice * entity.quantity;
+      if (entity.lifetimeWarranty || (hasId(entity.warrantyExpires) && entity.warrantyExpires > now)) {
+        totalWithWarranty += 1;
+      }
+    }
+    return {
+      totalUsers: 0,
+      totalItems,
+      totalLocations,
+      totalTags: this.snapshot.tags.length,
+      totalItemPrice,
+      totalWithWarranty,
+    };
+  }
+}
+
+export function createOfflineCollectionReader(snapshot: OfflineSnapshotV1): OfflineCollectionReader {
+  return new OfflineCollectionReader(snapshot);
+}

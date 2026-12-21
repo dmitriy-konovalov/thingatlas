@@ -5,7 +5,7 @@ import { defaultEntityTypeIds } from "~/lib/entity-type-name";
 export const useEntityTypeStore = defineStore("entityTypes", {
   state: () => ({
     types: null as EntityTypeSummary[] | null,
-    client: useUserApi(),
+    client: useCollectionReader(),
     refreshPromise: null as Promise<void> | null,
   }),
   getters: {

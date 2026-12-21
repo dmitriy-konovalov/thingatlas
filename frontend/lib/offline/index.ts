@@ -60,6 +60,26 @@ export {
 export { findSnapshotAttachment, requiredOfflineFileIds } from "./files";
 
 export {
+  buildOfflineTree,
+  buildOfflineQueryPlan,
+  createOfflineSearchIndex,
+  foldSearchText,
+  OfflineQueryError,
+  OfflineSearchIndex,
+  parseAssetIdString,
+  queryOfflineEntities,
+  snapshotAssetIdNumber,
+  tokenizeSearchQuery,
+  type OfflineFieldFilter,
+  type OfflineItemQuery,
+  type OfflineQueryPlan,
+  type OfflineQueryResult,
+  type OfflineTreeItem,
+} from "./search";
+
+export { OfflineCollectionReader, createOfflineCollectionReader, type OfflineStats } from "./collection-reader";
+
+export {
   downloadBackupKitCsv,
   downloadBackupKitZip,
   filenameFromContentDisposition,

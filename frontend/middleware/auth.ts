@@ -125,13 +125,25 @@ export default defineNuxtRouteMiddleware(async to => {
       await offline.refresh();
 
       const requested = linkedCollectionId(to.query);
-      if (requested && prefs.value.collectionId !== requested) {
+      if (requested) {
         const requestedState = await offline.getCollectionState(requested);
         if (requestedState?.saved && requestedState.principalActive) {
-          prefs.value.collectionId = requested;
-          await offline.setActiveCollection(requested);
-          await offline.refresh();
+          offline.setUnavailableCollection(null);
+          if (prefs.value.collectionId !== requested) {
+            prefs.value.collectionId = requested;
+            await offline.setActiveCollection(requested);
+            await offline.refresh();
+          }
+        } else {
+          const browserOffline = typeof navigator !== "undefined" && !navigator.onLine;
+          if (offline.isReadOnly.value || browserOffline) {
+            offline.setUnavailableCollection(requested);
+          } else {
+            offline.setUnavailableCollection(null);
+          }
         }
+      } else {
+        offline.setUnavailableCollection(null);
       }
 
       if (offline.isReadOnly.value && isWriteOrAdminRoute(to.path)) {

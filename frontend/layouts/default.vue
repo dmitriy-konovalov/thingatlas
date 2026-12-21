@@ -257,7 +257,15 @@
             </div>
           </div>
 
-          <div v-if="canRenderCollectionContent" class="contents">
+          <div
+            v-if="offlineUnavailable"
+            role="status"
+            data-testid="offline-collection-unavailable"
+            class="mx-3 mt-3 rounded-md border border-border bg-card p-4 text-center text-sm text-muted-foreground sm:mx-6"
+          >
+            {{ $t("offline.collection_unavailable") }}
+          </div>
+          <div v-else-if="canRenderCollectionContent" :key="collectionContentKey" class="contents">
             <slot />
           </div>
           <div class="grow" />
@@ -696,6 +704,34 @@
   const authCtx = useAuthContext();
   const offlineMode = useOfflineMode();
   const offlineReadOnly = computed(() => offlineMode.isReadOnly.value);
+  const offlineUnavailable = computed(() => {
+    if (offlineMode.unavailableCollectionId.value) {
+      return true;
+    }
+    const state = offlineMode.state.value;
+    return Boolean(state && state.saved && (!state.principalActive || !state.readAvailable));
+  });
+  const collectionContentKey = computed(
+    () => offlineMode.activeCollectionId.value ?? preferences.value.collectionId ?? "none"
+  );
+
+  watch(collectionContentKey, async (next, previous) => {
+    if (!previous || next === previous) {
+      return;
+    }
+    tagStore.allTags = null;
+    locationStore.parents = null;
+    locationStore.Locations = null;
+    locationStore.tree = null;
+    entityTypeStore.types = null;
+    await Promise.allSettled([
+      tagStore.ensureAllTagsFetched(),
+      locationStore.ensureLocationsFetched(),
+      entityTypeStore.ensureFetched(),
+      locationStore.refreshParents(),
+      locationStore.refreshTree(),
+    ]);
+  });
 
   watch(
     () => authCtx.user?.id,

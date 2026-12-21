@@ -1,11 +1,13 @@
 import type { EntitySummary, TagSummary } from "~~/lib/api/types/data-contracts";
 import type { UserClient } from "~~/lib/api/user";
+import { useCollectionReader } from "~/composables/use-collection-reader";
 
 type SearchOptions = {
   immediate?: boolean;
 };
 
-export function useItemSearch(client: UserClient, opts?: SearchOptions) {
+export function useItemSearch(_client?: UserClient, opts?: SearchOptions) {
+  const reader = useCollectionReader();
   const query = ref("");
   const locations = ref<EntitySummary[]>([]);
   const tags = ref<TagSummary[]>([]);
@@ -28,7 +30,7 @@ export function useItemSearch(client: UserClient, opts?: SearchOptions) {
       const locIds = locations.value.map(l => l.id);
       const tagIds = tags.value.map(t => t.id);
 
-      const { data, error } = await client.items.getAll({
+      const { data, error } = await reader.items.getAll({
         q: searchQuery,
         parentIds: locIds,
         tags: tagIds,

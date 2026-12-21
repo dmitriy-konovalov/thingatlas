@@ -12,6 +12,7 @@
   import BaseSectionHeader from "@/components/Base/SectionHeader.vue";
   import LocationTreeRoot from "~/components/Location/Tree/Root.vue";
   import BaseCard from "@/components/Base/Card.vue";
+  import { useCollectionReader } from "~/composables/use-collection-reader";
 
   const { t } = useI18n();
 
@@ -25,10 +26,10 @@
     title: () => t("menu.locations"),
   });
 
-  const api = useUserApi();
+  const reader = useCollectionReader();
 
   const { data: tree } = useAsyncData(async () => {
-    const { data, error } = await api.items.getTree({
+    const { data, error } = await reader.items.getTree({
       withItems: true,
     });
 
