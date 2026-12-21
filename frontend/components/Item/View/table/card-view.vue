@@ -7,6 +7,8 @@
   import DropdownAction from "./data-table-dropdown.vue";
 
   const preferences = useViewPreferences();
+  const offline = useOfflineMode();
+  const canBulkEdit = computed(() => !offline.isReadOnly.value);
 
   const props = defineProps<{
     table: TableType<EntitySummary>;
@@ -24,6 +26,7 @@
 <template>
   <Teleport to="#selectable-subtitle" defer>
     <Checkbox
+      v-if="canBulkEdit"
       class="size-6 p-0"
       :model-value="
         table.getIsAllPageRowsSelected() ? true : table.getSelectedRowModel().rows.length > 0 ? 'indeterminate' : false
@@ -34,7 +37,10 @@
 
     <div class="grow" />
 
-    <div :class="['relative inline-flex items-center', selectedCount === 0 ? 'pointer-events-none opacity-50' : '']">
+    <div
+      v-if="canBulkEdit"
+      :class="['relative inline-flex items-center', selectedCount === 0 ? 'pointer-events-none opacity-50' : '']"
+    >
       <DropdownAction
         :multi="{ items: table.getSelectedRowModel().rows, columns: table.getAllColumns() }"
         view="card"

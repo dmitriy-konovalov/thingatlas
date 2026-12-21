@@ -21,6 +21,8 @@
   const api = useUserApi();
   const confirm = useConfirm();
   const { t } = useI18n();
+  const offline = useOfflineMode();
+  const isReadOnly = computed(() => offline.isReadOnly.value);
 
   async function handleDelete() {
     const { isCanceled } = await confirm.open(t("components.template.confirm_delete"));
@@ -97,6 +99,7 @@
         variant="outline"
         class="size-8"
         :title="$t('components.template.card.duplicate')"
+        :disabled="isReadOnly"
         @click="handleDuplicate"
       >
         <MdiContentCopy class="size-4" />
@@ -106,6 +109,7 @@
         variant="destructive"
         class="size-8"
         :title="$t('components.template.card.delete')"
+        :disabled="isReadOnly"
         @click="handleDelete"
       >
         <MdiDelete class="size-4" />

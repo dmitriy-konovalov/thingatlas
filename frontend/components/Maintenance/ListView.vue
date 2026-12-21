@@ -31,6 +31,8 @@
   const { t } = useI18n();
   const confirm = useConfirm();
   const { openDialog } = useDialog();
+  const offline = useOfflineMode();
+  const isReadOnly = computed(() => offline.isReadOnly.value);
 
   const props = defineProps({
     currentItemId: {
@@ -158,6 +160,7 @@
         v-if="props.currentItemId"
         class="ml-auto"
         size="sm"
+        :disabled="isReadOnly"
         @click="
           openDialog(DialogID.EditMaintenance, {
             params: { type: 'create', itemId: props.currentItemId },
@@ -218,6 +221,7 @@
         <ButtonGroup class="flex flex-wrap justify-end p-4">
           <Button
             size="sm"
+            :disabled="isReadOnly"
             @click="
               openDialog(DialogID.EditMaintenance, {
                 params: { type: 'update', maintenanceEntry: e },
@@ -232,13 +236,20 @@
             <MdiEdit />
             {{ $t("maintenance.list.edit") }}
           </Button>
-          <Button v-if="!validDate(e.completedDate)" size="sm" variant="outline" @click="completeEntry(e)">
+          <Button
+            v-if="!validDate(e.completedDate)"
+            size="sm"
+            variant="outline"
+            :disabled="isReadOnly"
+            @click="completeEntry(e)"
+          >
             <MdiCheck />
             {{ $t("maintenance.list.complete") }}
           </Button>
           <Button
             size="sm"
             variant="outline"
+            :disabled="isReadOnly"
             @click="
               openDialog(DialogID.EditMaintenance, {
                 params: { type: 'duplicate', maintenanceEntry: e, itemId: props.currentItemId! },
@@ -253,7 +264,7 @@
             <MdiContentDuplicate />
             {{ $t("maintenance.list.duplicate") }}
           </Button>
-          <Button size="sm" variant="destructive" @click="deleteEntry(e.id)">
+          <Button size="sm" variant="destructive" :disabled="isReadOnly" @click="deleteEntry(e.id)">
             <MdiDelete />
             {{ $t("maintenance.list.delete") }}
           </Button>
@@ -262,7 +273,8 @@
       <div v-if="props.currentItemId" class="hidden first:block">
         <button
           type="button"
-          class="relative block w-full rounded-lg border-2 border-dashed p-12 text-center"
+          class="relative block w-full rounded-lg border-2 border-dashed p-12 text-center disabled:pointer-events-none disabled:opacity-50"
+          :disabled="isReadOnly"
           @click="
             openDialog(DialogID.EditMaintenance, {
               params: { type: 'create', itemId: props.currentItemId },

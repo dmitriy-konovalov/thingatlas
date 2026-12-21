@@ -31,9 +31,11 @@
           <DropdownMenu>
             <DropdownMenuTrigger as-child>
               <SidebarMenuButton
-                class="flex justify-center bg-primary text-primary-foreground drop-shadow-md hover:bg-primary/90 active:bg-primary/90 active:text-primary-foreground group-data-[collapsible=icon]:justify-start"
+                class="flex justify-center bg-primary text-primary-foreground drop-shadow-md hover:bg-primary/90 active:bg-primary/90 active:text-primary-foreground disabled:pointer-events-none disabled:opacity-50 group-data-[collapsible=icon]:justify-start"
                 :tooltip="$t('global.create')"
                 hotkey="Shortcut: Ctrl+`"
+                :disabled="offlineReadOnly"
+                :aria-disabled="offlineReadOnly"
               >
                 <MdiPlus />
                 <span>
@@ -212,6 +214,8 @@
             </div>
           </div>
 
+          <AppOfflineStatus />
+
           <nav
             class="flex gap-1 overflow-x-auto border-b border-border bg-card px-2 py-1 md:hidden"
             aria-label="Разделы коллекции на телефоне"
@@ -323,6 +327,9 @@
   import AppScannerModal from "~/components/App/ScannerModal.vue";
   import AppBrandLogo from "~/components/App/BrandLogo.vue";
   import AppHeaderDecor from "~/components/App/HeaderDecor.vue";
+  import AppOfflineStatus from "~/components/App/OfflineStatus.vue";
+  import { useOfflineMode } from "~/composables/use-offline-mode";
+  import { isWriteOrAdminRoute, readOnlyRedirectPath } from "~/lib/offline/guard";
   import CollectionSelector from "~/components/Collection/Selector.vue";
   import CollectionStatusBadge from "~/components/Collection/StatusBadge.vue";
   import CollectionCreateModal from "~/components/Collection/CreateModal.vue";
@@ -687,6 +694,41 @@
   });
 
   const authCtx = useAuthContext();
+  const offlineMode = useOfflineMode();
+  const offlineReadOnly = computed(() => offlineMode.isReadOnly.value);
+
+  watch(
+    () => authCtx.user?.id,
+    userId => {
+      if (userId && authCtx.user) {
+        void offlineMode.initializeForUser(authCtx.user, preferences.value.collectionId ?? null);
+      }
+    },
+    { immediate: true }
+  );
+
+  watch(
+    () => preferences.value.collectionId,
+    collectionId => {
+      if (collectionId) {
+        void offlineMode.setActiveCollection(collectionId);
+      }
+    }
+  );
+
+  watch(
+    [offlineMode.isReadOnly, () => route.path],
+    ([readOnly, path]) => {
+      if (!readOnly || !isWriteOrAdminRoute(path)) {
+        return;
+      }
+      const target = readOnlyRedirectPath(path);
+      if (target) {
+        void navigateTo(target);
+      }
+    },
+    { immediate: true }
+  );
 
   const STATUS_POLL_INTERVAL_MS = 10_000;
   let statusPollTimer: ReturnType<typeof setInterval> | undefined;
@@ -778,7 +820,15 @@
   }
 
   async function logout() {
-    await authCtx.logout(api);
+    await offlineMode.signOut();
+    try {
+      const result = await authCtx.logout(api);
+      if (result?.error && authCtx.isAuthorized()) {
+        authCtx.invalidateSession();
+      }
+    } catch {
+      authCtx.invalidateSession();
+    }
     navigateTo("/");
   }
 </script>

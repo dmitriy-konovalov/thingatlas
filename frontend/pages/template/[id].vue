@@ -38,6 +38,8 @@
   const templateId = computed<string>(() => route.params.id as string);
 
   const { t } = useI18n();
+  const offline = useOfflineMode();
+  const isReadOnly = computed(() => offline.isReadOnly.value);
 
   const { data: template, refresh } = useAsyncData(templateId.value, async () => {
     const { data, error } = await api.templates.get(templateId.value);
@@ -260,11 +262,11 @@
             </div>
           </div>
           <div class="ml-auto flex gap-2">
-            <Button @click="openUpdate">
+            <Button :disabled="isReadOnly" @click="openUpdate">
               <MdiPencil class="mr-1" />
               {{ $t("global.edit") }}
             </Button>
-            <Button variant="destructive" @click="confirmDelete">
+            <Button variant="destructive" :disabled="isReadOnly" @click="confirmDelete">
               <MdiDelete class="mr-1" />
               {{ $t("global.delete") }}
             </Button>

@@ -119,6 +119,7 @@
           product: productName.value,
         })
       );
+      await useOfflineMode().signOut();
       auth.logout(api);
       navigateTo("/");
       return;
@@ -166,16 +167,25 @@
       return;
     }
 
-    const { error } = await api.user.logoutAll();
-    if (error) {
-      toast.error(t("profile.toast.failed_logout_all"));
-      return;
+    let serverError = false;
+    let networkError = false;
+    try {
+      const { error } = await api.user.logoutAll();
+      serverError = error;
+    } catch {
+      networkError = true;
     }
 
-    // Every session token was revoked server-side, including this one, so clear
-    // the local session and send the user back to the login flow.
-    toast.success(t("profile.toast.logout_all_success"));
+    // An explicit sign-out clears this principal's offline copies even when the
+    // server cannot be reached, then ends the local session.
+    await useOfflineMode().signOut();
     auth.invalidateSession();
+
+    if (serverError || networkError) {
+      toast.error(t("profile.toast.failed_logout_all"));
+    } else {
+      toast.success(t("profile.toast.logout_all_success"));
+    }
     navigateTo("/");
   }
 

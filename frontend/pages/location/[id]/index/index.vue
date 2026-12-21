@@ -45,6 +45,8 @@
   const route = useRoute();
   const api = useUserApi();
   const preferences = useViewPreferences();
+  const offline = useOfflineMode();
+  const isReadOnly = computed(() => offline.isReadOnly.value);
 
   const locationId = computed<string>(() => route.params.id as string);
 
@@ -283,19 +285,19 @@
             </div>
             <div class="ml-auto mt-2 flex flex-wrap items-center justify-between gap-2">
               <LabelMaker :id="location.id" type="location" />
-              <Button class="w-9 md:w-auto" @click="openCreateItem">
+              <Button class="w-9 md:w-auto" :disabled="isReadOnly" @click="openCreateItem">
                 <MdiPlus name="mdi-plus" />
                 <span class="hidden md:inline">
                   {{ $t("components.location.create_item") }}
                 </span>
               </Button>
-              <Button class="w-9 md:w-auto" @click="goToEdit">
+              <Button class="w-9 md:w-auto" :disabled="isReadOnly" @click="goToEdit">
                 <MdiPencil name="mdi-pencil" />
                 <span class="hidden md:inline">
                   {{ $t("global.edit") }}
                 </span>
               </Button>
-              <Button variant="destructive" class="w-9 md:w-auto" @click="confirmDelete()">
+              <Button variant="destructive" class="w-9 md:w-auto" :disabled="isReadOnly" @click="confirmDelete()">
                 <MdiDelete name="mdi-delete" />
                 <span class="hidden md:inline">
                   {{ $t("global.delete") }}

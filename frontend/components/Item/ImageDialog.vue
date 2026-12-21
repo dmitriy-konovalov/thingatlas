@@ -16,6 +16,8 @@
   const { closeDialog, registerOpenDialogCallback } = useDialog();
 
   const api = useUserApi();
+  const offline = useOfflineMode();
+  const isReadOnly = computed(() => offline.isReadOnly.value);
 
   const image = reactive<{
     attachmentId: string;
@@ -85,7 +87,13 @@
           class="min-w-64 max-w-[min(calc(100vw_-_1rem),32rem)] md:w-auto md:max-w-lg"
         />
       </picture>
-      <Button variant="destructive" size="icon" class="absolute right-[84px] top-1" @click="deleteAttachment">
+      <Button
+        v-if="!isReadOnly"
+        variant="destructive"
+        size="icon"
+        class="absolute right-[84px] top-1"
+        @click="deleteAttachment"
+      >
         <MdiDelete />
       </Button>
       <a :class="buttonVariants({ size: 'icon' })" :href="image.originalSrc" download class="absolute right-11 top-1">

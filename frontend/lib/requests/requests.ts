@@ -8,6 +8,18 @@ export enum Method {
 
 export type ResponseInterceptor = (r: Response, rq?: RequestInit) => void;
 
+export type RequestGuardRequest = {
+  method: string;
+  url: string;
+  headers: Record<string, string>;
+};
+
+/**
+ * A guard may refuse a request before fetch() runs by returning a Response.
+ * Returning null lets the ordinary request continue.
+ */
+export type RequestGuard = (request: RequestGuardRequest) => Response | null;
+
 export interface TResponse<T> {
   status: number;
   error: boolean;
@@ -27,9 +39,14 @@ export class Requests {
   private token: () => string;
   private headers: Record<string, string> = {};
   private responseInterceptors: ResponseInterceptor[] = [];
+  private requestGuard?: RequestGuard;
 
   addResponseInterceptor(interceptor: ResponseInterceptor) {
     this.responseInterceptors.push(interceptor);
+  }
+
+  setRequestGuard(guard: RequestGuard) {
+    this.requestGuard = guard;
   }
 
   private callResponseInterceptors(response: Response, request?: RequestInit) {
@@ -95,24 +112,27 @@ export class Requests {
       }
     }
 
+    const headers = payload.headers as Record<string, string>;
+    const blocked = this.requestGuard?.({
+      method,
+      url: rargs.url,
+      headers: { ...headers },
+    });
+    if (blocked) {
+      this.callResponseInterceptors(blocked, payload);
+      const blockedData = await this.readResponseData<T>(blocked);
+      return {
+        status: blocked.status,
+        error: !blocked.ok,
+        data: blockedData,
+        response: blocked,
+      };
+    }
+
     const response = await fetch(this.url(rargs.url), payload);
     this.callResponseInterceptors(response, payload);
 
-    const data: T = await (async () => {
-      if (response.status === 204) {
-        return {} as T;
-      }
-
-      if (response.headers.get("Content-Type")?.startsWith("application/json")) {
-        try {
-          return await response.json();
-        } catch (e) {
-          return {} as T;
-        }
-      }
-
-      return response.body as unknown as T;
-    })();
+    const data = await this.readResponseData<T>(response);
 
     return {
       status: response.status,
@@ -120,5 +140,21 @@ export class Requests {
       data,
       response,
     };
+  }
+
+  private async readResponseData<T>(response: Response): Promise<T> {
+    if (response.status === 204) {
+      return {} as T;
+    }
+
+    if (response.headers.get("Content-Type")?.startsWith("application/json")) {
+      try {
+        return await response.json();
+      } catch (e) {
+        return {} as T;
+      }
+    }
+
+    return response.body as unknown as T;
   }
 }

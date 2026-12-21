@@ -28,13 +28,15 @@
   }>();
 
   const preferences = useViewPreferences();
+  const offline = useOfflineMode();
+  const isReadOnly = computed(() => offline.isReadOnly.value);
   const { t } = useI18n();
   const columns = computed(() =>
     makeColumns({
       t,
       refresh: () => emit("refresh"),
       disableSort: props.disableSort,
-    })
+    }).filter(column => !isReadOnly.value || column.id !== "select")
   );
 
   const viewSet = computed(() => {

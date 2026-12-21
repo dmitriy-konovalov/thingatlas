@@ -27,6 +27,8 @@
 
   const { t } = useI18n();
   const { closeDialog, openDialog } = useDialog();
+  const offline = useOfflineMode();
+  const isReadOnly = computed(() => offline.isReadOnly.value);
 
   useDialogHotkey(DialogID.QuickMenu, { code: "Backquote", ctrl: true });
 </script>
@@ -37,7 +39,9 @@
       :placeholder="t('components.quick_menu.shortcut_hint')"
       @keydown="
         (e: KeyboardEvent) => {
-          const item = props.actions.filter(item => 'shortcut' in item).find(item => item.shortcut === e.key);
+          const item = isReadOnly
+            ? undefined
+            : props.actions.filter(item => 'shortcut' in item).find(item => item.shortcut === e.key);
           if (item) {
             e.preventDefault();
             if (item.dialogId === DialogID.CreateEntity) {
@@ -61,7 +65,7 @@
     <CommandList>
       <CommandSeparator />
       <CommandEmpty>{{ t("components.quick_menu.no_results") }}</CommandEmpty>
-      <CommandGroup :heading="t('global.create')">
+      <CommandGroup v-if="!isReadOnly" :heading="t('global.create')">
         <CommandItem
           v-for="(create, i) in props.actions.filter(item => item.type === 'create')"
           :key="`$global.create_${i + 1}`"
@@ -77,7 +81,7 @@
           <Shortcut v-if="'shortcut' in create" class="ml-auto" size="sm" :keys="[create.shortcut]" />
         </CommandItem>
       </CommandGroup>
-      <CommandSeparator />
+      <CommandSeparator v-if="!isReadOnly" />
       <CommandGroup :heading="t('global.navigate')">
         <CommandItem
           v-for="(navigate, i) in props.actions.filter(item => item.type === 'navigate')"

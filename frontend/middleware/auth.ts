@@ -1,6 +1,16 @@
 import type { RouteLocationNormalized } from "vue-router";
+import type { UserOut } from "~~/lib/api/types/data-contracts";
 import { linkedCollectionId } from "~/lib/collection-link";
 import { resetSilentLoginSuppression } from "~/composables/use-silent-login";
+import { useOfflineMode } from "~/composables/use-offline-mode";
+import { isWriteOrAdminRoute, readOnlyRedirectPath } from "~/lib/offline/guard";
+import {
+  offlineInstanceId,
+  readActiveOfflinePrincipal,
+  readCachedUser,
+  storeCachedUser,
+  syntheticCachedUser,
+} from "~/lib/offline/session-cache";
 
 // Keep the whole internal route for a later sign-in, but never carry the
 // silent-attempt marker itself into the next login.
@@ -50,33 +60,88 @@ export default defineNuxtRouteMiddleware(async to => {
   if (ctx.isAuthorized() && import.meta.client) {
     const requested = linkedCollectionId(to.query);
     if (requested) {
-      const { data: status } = await usePublicApi().status();
-      if (status?.cloud === true) {
-        const prefs = useViewPreferences();
-        if (prefs.value.collectionId !== requested) {
-          prefs.value.collectionId = requested;
+      try {
+        const { data: status } = await usePublicApi().status();
+        if (status?.cloud === true) {
+          const prefs = useViewPreferences();
+          if (prefs.value.collectionId !== requested) {
+            prefs.value.collectionId = requested;
+          }
         }
+      } catch {
+        // Offline cold start cannot ask the server for deployment mode.
       }
     }
   }
 
   if (!ctx.user) {
     console.log("Fetching user data");
-    const { data, error } = await api.user.self();
-    if (error) {
-      if (to.path !== "/") {
-        console.debug("[middleware/user] user is null and fetch failed, redirecting to /");
-        redirectTo.value = redirectTarget(to);
-        return navigateTo("/");
+    let fetchedUser: UserOut | undefined;
+    let networkError = false;
+    try {
+      const { data, error } = await api.user.self();
+      if (!error && data?.item) {
+        fetchedUser = data.item;
       }
+    } catch {
+      networkError = true;
     }
 
-    if (!error) {
+    if (fetchedUser) {
       // An authenticated session was established, so a later sign-out may
       // start a fresh silent attempt.
       resetSilentLoginSuppression();
       silentLoginBlocked.value = false;
+      ctx.user = fetchedUser;
+      storeCachedUser(offlineInstanceId(), fetchedUser);
+    } else if (networkError && ctx.isAuthorized() && import.meta.client) {
+      // Cold offline start: the session cookie is still present but the server
+      // cannot be reached. Reuse the last local identity to open the copy.
+      const instanceId = offlineInstanceId();
+      let cached = readCachedUser(instanceId);
+      if (!cached) {
+        const principalId = await readActiveOfflinePrincipal(instanceId);
+        if (principalId) {
+          cached = syntheticCachedUser(principalId);
+        }
+      }
+      if (cached) {
+        ctx.user = cached;
+      }
     }
-    ctx.user = data.item;
+
+    if (!ctx.user && to.path !== "/") {
+      console.debug("[middleware/user] user is null and fetch failed, redirecting to /");
+      redirectTo.value = redirectTarget(to);
+      return navigateTo("/");
+    }
+  }
+
+  if (ctx.user && ctx.isAuthorized() && import.meta.client) {
+    try {
+      const offline = useOfflineMode();
+      const prefs = useViewPreferences();
+      await offline.initializeForUser(ctx.user, prefs.value.collectionId ?? null);
+      await offline.refresh();
+
+      const requested = linkedCollectionId(to.query);
+      if (requested && prefs.value.collectionId !== requested) {
+        const requestedState = await offline.getCollectionState(requested);
+        if (requestedState?.saved && requestedState.principalActive) {
+          prefs.value.collectionId = requested;
+          await offline.setActiveCollection(requested);
+          await offline.refresh();
+        }
+      }
+
+      if (offline.isReadOnly.value && isWriteOrAdminRoute(to.path)) {
+        const redirect = readOnlyRedirectPath(to.path);
+        if (redirect && redirect !== to.path) {
+          return navigateTo(redirect);
+        }
+      }
+    } catch {
+      // Offline storage is an enhancement; never block ordinary online routes.
+    }
   }
 });

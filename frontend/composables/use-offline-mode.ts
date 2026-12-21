@@ -1,0 +1,225 @@
+import { computed, ref, shallowRef } from "vue";
+import type { UserOut } from "~~/lib/api/types/data-contracts";
+import {
+  HttpOfflineSnapshotSource,
+  createOfflineSyncClient,
+  isOfflineWriteBlocked,
+  type OfflineCollectionState,
+  type OfflineDisplayStatus,
+  type OfflineSyncClient,
+} from "~~/lib/offline";
+import { clearCachedUser, offlineInstanceId, storeCachedUser } from "~~/lib/offline/session-cache";
+
+const collectionState = shallowRef<OfflineCollectionState | null>(null);
+const activeCollectionId = ref<string | null>(null);
+const ready = ref(false);
+
+let client: OfflineSyncClient | null = null;
+let clientPrincipalId: string | null = null;
+let stopLifecycle: (() => void) | null = null;
+let unsubscribe: (() => void) | null = null;
+let openingPromise: Promise<void> | null = null;
+let openingFor: string | null = null;
+let initializationToken = 0;
+let stateToken = 0;
+
+function teardownClient(clearIdentity: boolean): void {
+  stopLifecycle?.();
+  stopLifecycle = null;
+  unsubscribe?.();
+  unsubscribe = null;
+  if (client) {
+    try {
+      client.close();
+    } catch {
+      // Closing an already closed store must not block sign-out or user change.
+    }
+  }
+  client = null;
+  clientPrincipalId = null;
+  ready.value = false;
+  collectionState.value = null;
+  activeCollectionId.value = null;
+  stateToken += 1;
+  if (clearIdentity) {
+    clearCachedUser();
+  }
+}
+
+async function refreshCollectionState(collectionId: string | null = activeCollectionId.value): Promise<void> {
+  const token = ++stateToken;
+  if (!client || !collectionId) {
+    collectionState.value = null;
+    return;
+  }
+  try {
+    const next = await client.getState(collectionId);
+    if (token === stateToken && activeCollectionId.value === collectionId) {
+      collectionState.value = next;
+    }
+  } catch {
+    if (token === stateToken && activeCollectionId.value === collectionId) {
+      collectionState.value = null;
+    }
+  }
+}
+
+export function useOfflineMode() {
+  const selectPreferredCollection = async (collectionId: string | null): Promise<void> => {
+    if (collectionId && collectionId !== activeCollectionId.value) {
+      await setActiveCollection(collectionId);
+    }
+  };
+
+  /**
+   * Open the per-principal offline client before rendering authenticated pages.
+   * Calling it again for the same principal is a no-op; a different principal
+   * purges the previous one's copies in IndexedDB.
+   */
+  const initializeForUser = async (user: UserOut, preferredCollectionId: string | null = null): Promise<void> => {
+    if (!user.id || !user.id.trim()) {
+      return;
+    }
+    const instanceId = offlineInstanceId();
+    storeCachedUser(instanceId, user);
+
+    if (client && clientPrincipalId === user.id) {
+      await selectPreferredCollection(preferredCollectionId);
+      return;
+    }
+
+    if (openingPromise && openingFor === user.id) {
+      await openingPromise;
+      await selectPreferredCollection(preferredCollectionId);
+      return;
+    }
+
+    const token = ++initializationToken;
+    teardownClient(false);
+
+    const nextClient = createOfflineSyncClient({
+      instanceId,
+      principalId: user.id,
+      source: new HttpOfflineSnapshotSource(),
+    });
+
+    const pending = (async () => {
+      try {
+        await nextClient.open();
+      } catch {
+        // IndexedDB may be unavailable; keep ordinary online behavior intact.
+        return;
+      }
+      if (token !== initializationToken) {
+        nextClient.close();
+        return;
+      }
+
+      client = nextClient;
+      clientPrincipalId = user.id;
+      ready.value = true;
+      unsubscribe = client.subscribe(collectionId => {
+        if (collectionId === activeCollectionId.value) {
+          void refreshCollectionState(collectionId);
+        }
+      });
+
+      let targetCollectionId = preferredCollectionId;
+      if (!targetCollectionId) {
+        const saved = await client.listSavedCollectionIds().catch(() => []);
+        targetCollectionId = saved[0] ?? null;
+      }
+
+      activeCollectionId.value = targetCollectionId;
+      client.setActiveCollection(targetCollectionId);
+      stopLifecycle = client.startLifecycle();
+      await refreshCollectionState(targetCollectionId);
+    })();
+
+    openingPromise = pending;
+    openingFor = user.id;
+    try {
+      await pending;
+    } finally {
+      if (openingPromise === pending) {
+        openingPromise = null;
+        openingFor = null;
+      }
+    }
+  };
+
+  const setActiveCollection = async (collectionId: string | null): Promise<void> => {
+    const previous = activeCollectionId.value;
+    if (previous === collectionId) {
+      await refreshCollectionState(collectionId);
+      return;
+    }
+
+    activeCollectionId.value = collectionId;
+    client?.setActiveCollection(collectionId);
+    await refreshCollectionState(collectionId);
+
+    if (collectionId && client) {
+      const current = await client.getState(collectionId).catch(() => null);
+      if (current?.saved) {
+        void client.refreshCollection(collectionId).catch(() => undefined);
+      }
+    }
+  };
+
+  const refresh = async (): Promise<void> => {
+    await refreshCollectionState();
+  };
+
+  const getCollectionState = async (collectionId: string): Promise<OfflineCollectionState | null> => {
+    if (!client) {
+      return null;
+    }
+    return client.getState(collectionId).catch(() => null);
+  };
+
+  const getClient = (): OfflineSyncClient | null => client;
+
+  const waitForIdle = async (): Promise<void> => {
+    if (client) {
+      await client.waitForIdle();
+      await refreshCollectionState();
+    }
+  };
+
+  /** Explicit sign-out: clears the principal's copies even with no network. */
+  const signOut = async (): Promise<void> => {
+    if (openingPromise) {
+      await openingPromise.catch(() => undefined);
+    }
+    initializationToken += 1;
+    const current = client;
+    if (current) {
+      await current.logout().catch(() => undefined);
+    }
+    teardownClient(true);
+  };
+
+  const state = computed(() => collectionState.value);
+  const saved = computed(() => Boolean(collectionState.value?.principalActive && collectionState.value.saved));
+  const status = computed<OfflineDisplayStatus | null>(() =>
+    saved.value ? (collectionState.value?.status ?? null) : null
+  );
+  const isReadOnly = computed(() => isOfflineWriteBlocked(collectionState.value));
+
+  return {
+    state,
+    saved,
+    status,
+    isReadOnly,
+    ready,
+    activeCollectionId,
+    initializeForUser,
+    setActiveCollection,
+    refresh,
+    getCollectionState,
+    getClient,
+    waitForIdle,
+    signOut,
+  };
+}

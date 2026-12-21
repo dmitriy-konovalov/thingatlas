@@ -55,3 +55,20 @@ export {
 } from "./client";
 
 export { findSnapshotAttachment, requiredOfflineFileIds } from "./files";
+
+export {
+  clearCachedUser,
+  offlineInstanceId,
+  readActiveOfflinePrincipal,
+  readCachedUser,
+  storeCachedUser,
+  syntheticCachedUser,
+} from "./session-cache";
+
+export {
+  isBlockedApiWrite,
+  isOfflineWriteBlocked,
+  isWriteDialogId,
+  isWriteOrAdminRoute,
+  readOnlyRedirectPath,
+} from "./guard";
