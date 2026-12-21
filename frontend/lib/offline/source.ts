@@ -11,6 +11,11 @@ export interface OfflineSnapshotSource {
   fetchSnapshot(collectionId: string, options?: SnapshotFetchOptions): Promise<Response>;
 }
 
+/** Separate file-bytes transport for attachment downloads (task #175). */
+export interface OfflineFileSource {
+  fetchFile(collectionId: string, fileId: string, options?: SnapshotFetchOptions): Promise<Response>;
+}
+
 export interface OfflineTransportOptions {
   fetch?: typeof fetch;
   /** Origin/prefix prepended to the route; empty for the current origin. */
@@ -23,13 +28,41 @@ export function offlineFetch(options: OfflineTransportOptions = {}): typeof fetc
   return options.fetch ?? globalThis.fetch.bind(globalThis);
 }
 
+function offlineCollectionRoute(options: OfflineTransportOptions, collectionId: string, suffix: string): string {
+  const baseUrl = (options.baseUrl ?? "").replace(/\/+$/, "");
+  return `${baseUrl}/api/v1/offline/collections/${encodeURIComponent(collectionId)}/${suffix}`;
+}
+
 export function offlineRoute(
   options: OfflineTransportOptions,
   collectionId: string,
   suffix: "snapshot" | "backup-kit.csv" | "backup-kit.zip"
 ): string {
-  const baseUrl = (options.baseUrl ?? "").replace(/\/+$/, "");
-  return `${baseUrl}/api/v1/offline/collections/${encodeURIComponent(collectionId)}/${suffix}`;
+  return offlineCollectionRoute(options, collectionId, suffix);
+}
+
+export function offlineFileRoute(options: OfflineTransportOptions, collectionId: string, fileId: string): string {
+  return offlineCollectionRoute(options, collectionId, `files/${encodeURIComponent(fileId)}`);
+}
+
+export class HttpOfflineFileSource implements OfflineFileSource {
+  private readonly options: OfflineTransportOptions;
+
+  constructor(options: OfflineTransportOptions = {}) {
+    this.options = options;
+  }
+
+  fetchFile(collectionId: string, fileId: string, options?: SnapshotFetchOptions): Promise<Response> {
+    return offlineFetch(this.options)(offlineFileRoute(this.options, collectionId, fileId), {
+      method: "GET",
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: {
+        Accept: "*/*",
+      },
+      signal: options?.signal,
+    });
+  }
 }
 
 export class HttpOfflineSnapshotSource implements OfflineSnapshotSource {

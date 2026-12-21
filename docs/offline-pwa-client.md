@@ -1,10 +1,10 @@
 # Offline PWA client module interface
 
-Task #172 installs the storage and foreground-sync module for the offline
-collection copy and the Workbox cache rules from
-[offline PWA contract v1](offline-pwa-v1.md). Screens, status rendering, write
-blocking, local search and attachment download orchestration stay in tasks
-#173–#176.
+Tasks #172–#175 and #177 install the storage and foreground-sync module,
+status and write blocking, local screens/search, attachment downloads/settings
+and the independent backup kit for the offline collection copy and the
+Workbox cache rules from [offline PWA contract v1](offline-pwa-v1.md). QR/AR
+scanner integration stays in task #176.
 
 ## Files
 
@@ -13,16 +13,29 @@ blocking, local search and attachment download orchestration stay in tasks
 - `frontend/lib/offline/snapshot-validation.ts` — complete-response validation
   and field whitelist (unexpected properties such as tokens are dropped).
 - `frontend/lib/offline/outcome.ts` — typed HTTP outcome classification.
-- `frontend/lib/offline/source.ts` — `OfflineSnapshotSource` and the HTTP
-  adapter for `GET /api/v1/offline/collections/{collectionId}/snapshot`.
-  `TestOfflineSnapshotSource` lives in
-  `frontend/test/support/offline-test-source.ts` for deterministic tests and
-  parallel integration work with #171.
+- `frontend/lib/offline/source.ts` — `OfflineSnapshotSource` and
+  `OfflineFileSource` with HTTP adapters for
+  `GET /api/v1/offline/collections/{collectionId}/snapshot` and
+  `GET /api/v1/offline/collections/{collectionId}/files/{fileId}`.
+  `TestOfflineSnapshotSource` and `TestOfflineFileSource` live in
+  `frontend/test/support/offline-test-source.ts` for deterministic tests.
 - `frontend/lib/offline/store.ts` — IndexedDB repository (`principals`,
   `versions`, `copies`, `files`, `staging` stores, schema version 1).
 - `frontend/lib/offline/client.ts` — `OfflineSyncClient` foreground controller.
-- `frontend/lib/offline/files.ts` — `requiredOfflineFileIds` and attachment
-  lookup shared with #175.
+- `frontend/lib/offline/files.ts` — file selection helpers
+  (`requiredOfflineFileIds`, `requiredOfflineFiles`,
+  `listOfflineAttachmentTypes`), attachment lookup and typed file-response
+  classification/streaming validation.
+- `frontend/composables/use-offline-collection-files.ts` — reactive copy,
+  selection and committed-file view plus local blob open/download helpers.
+- `frontend/pages/offline.vue` — collection offline settings screen (save or
+  remove a copy, data/file readiness, type and individual file selection,
+  per-file open/download, quota/storage display).
+- `frontend/components/Item/AttachmentThumbnail.vue`,
+  `AttachmentsList.vue` and `ImageDialog.vue` — shared attachment UI: saved
+  thumbnails/originals open from IndexedDB without a network, a missing
+  thumbnail shows a placeholder, and an unprepared file is marked and
+  disabled.
 - `frontend/lib/data/pwa-cache.ts` — Workbox runtime cache rules and cold-start
   precache patterns used by `nuxt.config.ts`.
 - `frontend/lib/offline/guard.ts` — read-only decisions for visible state,
@@ -63,6 +76,8 @@ const client = createOfflineSyncClient({
   // Immutable user or local-profile id (UserOut.id), not an email.
   principalId: user.id,
   source: new HttpOfflineSnapshotSource(),
+  // When provided, confirmed snapshots automatically download required files.
+  fileSource: new HttpOfflineFileSource(),
 });
 
 await client.open();
@@ -91,21 +106,43 @@ guard:
 - `client.getFile(collectionId, fileId)` — returns a committed
   `StoredOfflineFile` (`blob`, `mimeType`, `sizeBytes`, `kind`,
   `parentAttachmentId`, `snapshotVersion`, `committedAt`) only when the copy is
-  visible; otherwise `null`. Task #175 downloads files separately and calls
-  `store.putCommittedFile(scope, input)`; the store checks that the copy is
-  visible and that the file ID is a blob-backed attachment in the active
-  snapshot with matching kind/MIME type. The #175 file-success handler owns
-  the contract rule that a completed file response confirms access and
-  restores a temporarily hidden copy (including its access state/timestamp).
+  visible; otherwise `null`. File downloads use `store.commitFileSuccess`,
+  which atomically checks the active snapshot generation, blob-backed
+  attachment metadata, kind/MIME type and current selection; a completed 200
+  file response confirms access and restores a temporarily hidden copy of the
+  same snapshot (including refreshed confirmation/update timestamps), while a
+  late response after removal, sign-out, user change, snapshot replacement or
+  selection change cannot commit.
+- `client.getCommittedFiles(collectionId)` and
+  `client.getFileSelection(collectionId)` — committed file summaries (IDs,
+  sizes, kinds) and the persisted selection for the settings screen.
 - `requiredOfflineFileIds(snapshot, selection)` — selected files: all
   available thumbnails plus originals selected by type or by individual ID,
   always excluding external links. `client.setFileSelection(collectionId,
   selection)` persists the selection and immediately releases committed files
   that are no longer selected (so disabling a type keeps individually selected
   originals and removes other originals of that type); it returns the removed
-  file IDs. Task #175 builds its settings UI on this primitive.
+  file IDs and starts a fresh file sync when `fileSource` is configured.
+- `client.syncFiles(collectionId)` — starts or resumes missing required file
+  downloads; `client.cancelFileSync(collectionId)` aborts the active transfer
+  and prevents a late response from committing. Automatic file sync runs
+  after a confirmed snapshot, foreground refresh/reconnect and selection
+  change when `fileSource` is provided.
 - `client.subscribe(listener)` — receives `collectionId` whenever state for
-  that collection changes (syncing start/end, outcome, remove, logout).
+  that collection changes (snapshot/file sync start/end, progress, outcome,
+  remove, logout).
+
+File downloads fetch each file separately with `no-store`, reject a MIME type
+that does not match the snapshot metadata, require a complete body matching
+`Content-Length`, and never accept external links. Typed `403` responses hide
+or delete the copy like a snapshot check, `401`/unknown/interrupted results
+keep the last copy and mark the file missing, `404 file_unavailable` stops the
+attempt while keeping the copy, and IndexedDB quota exhaustion marks
+`quota_exceeded` while preserving already committed files and data readiness.
+Disabling a type, removing a collection, signing out, changing principal or
+cancelling a transfer aborts in-flight file responses so they cannot recreate
+released files. `client.handleOffline()` also aborts active file transfers and
+keeps the copy readable.
 
 Reading data is independent from file readiness: a snapshot is usable as soon
 as `dataReady` is true, even if selected files are still downloading or a
@@ -128,12 +165,16 @@ partial/quota failure left some files uncommitted.
 | `hiddenReason` | Typed temporary refusal code while hidden, otherwise `null`. |
 | `syncing` | A foreground check/update is running for the collection. |
 | `snapshotVersion`, `capturedAt`, `confirmedAt` | Active snapshot identity and timestamps; `confirmedAt` is the last successful local check time. |
-| `requiredFileCount`, `committedFileCount` | File readiness counters for #175. |
+| `requiredFileCount`, `committedFileCount` | File readiness counters. |
+| `filesSyncing` | A real file transfer is running; `status` is `"syncing"` while true. |
+| `downloadedBytes`, `requiredBytes` | Actual committed/partial bytes versus advisory required bytes. |
+| `downloadingFileId`, `failedFileIds`, `fileSyncError` | Current file, last failed file IDs and typed file error (`quota_exceeded`, `interrupted`, `file_unavailable`, refusal or session error). |
 | `lastOutcome` | Kind of the last check outcome, or `null` after cold start before any check. |
 
 State rules implemented by the module:
 
-- `status === "syncing"` while a foreground snapshot request/update runs.
+- `status === "syncing"` while a foreground snapshot request/update or file
+  transfer runs.
 - `status === "online"` only after a real server `200` confirmation and with a
   visible copy and no running check. A browser `online` event or
   `navigator.onLine` alone never marks the app online.
@@ -267,6 +308,34 @@ a snapshot at download date stored outside the PWA, and never starts a
 download automatically. The module follows the same fetch exemption as the
 snapshot transport so `401`/`403` outcomes stay typed and do not trigger the
 global session interceptor.
+
+## Offline files and settings (#175)
+
+The backend route
+`GET /api/v1/offline/collections/{collectionId}/files/{fileId}`
+(`HandleOfflineCollectionFile`) resolves only blob-backed originals and
+thumbnails of the path collection, never redirects or serves external links,
+honours the hosted restore file gate, streams exact bytes with `no-store` and
+the stored `Content-Type`, rechecks access during streaming and returns
+`404 file_unavailable` for missing/foreign/blocked IDs.
+
+The settings screen lives at `/offline` (linked from the profile page and the
+collection selector) because `/collection/*` admin routes are redirected to a
+read-only destination offline. It shows each collection's save/remove action,
+separate data and file readiness, captured/confirmation dates, actual transfer
+progress, browser storage usage, quota/interruption/unavailable errors, a
+checkbox per attachment type from the snapshot, and an individual
+download/preserve action per original file. External links are shown as links
+only. The page and attachment components subscribe to the client and refresh
+from IndexedDB so local settings/cleanup remain usable offline.
+
+The existing item and location screens read entity data through the #174
+collection reader and use the shared attachment components for files in both
+online and local-read modes. Photos use saved thumbnails (or a placeholder
+when no thumbnail exists, without downloading an original against the
+setting), document actions open/download committed blobs locally, and
+unprepared files are visibly marked and disabled. Ordinary online API
+behaviour is unchanged when the collection is online.
 
 ## Workbox cache policy
 

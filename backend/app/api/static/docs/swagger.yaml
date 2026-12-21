@@ -5272,6 +5272,54 @@ paths:
       summary: Download an independent backup kit ZIP
       tags:
       - Offline
+  /v1/offline/collections/{collectionId}/files/{fileId}:
+    get:
+      description: Streams the exact bytes of one original attachment or derived thumbnail
+        listed in the collection snapshot metadata. External links are never redirected
+        or fetched.
+      parameters:
+      - description: Collection ID
+        in: path
+        name: collectionId
+        required: true
+        type: string
+      - description: Attachment or thumbnail ID
+        in: path
+        name: fileId
+        required: true
+        type: string
+      produces:
+      - '*/*'
+      responses:
+        "200":
+          description: OK
+          schema:
+            type: file
+        "400":
+          description: Malformed request
+          schema:
+            $ref: '#/definitions/validate.ErrorResponse'
+        "401":
+          description: Session is not verified
+          schema:
+            $ref: '#/definitions/validate.ErrorResponse'
+        "403":
+          description: Collection access is temporarily suspended or finally lost
+          schema:
+            $ref: '#/definitions/validate.ErrorResponse'
+        "404":
+          description: File is unavailable
+          schema:
+            $ref: '#/definitions/validate.ErrorResponse'
+        "503":
+          description: File storage is unavailable
+          schema:
+            $ref: '#/definitions/validate.ErrorResponse'
+      security:
+      - Bearer: []
+      summary: Download one offline collection file
+      tags:
+      - Offline
   /v1/offline/collections/{collectionId}/snapshot:
     get:
       description: Returns the metadata snapshot of one explicitly named collection

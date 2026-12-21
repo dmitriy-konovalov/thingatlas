@@ -1,9 +1,60 @@
-import type { OfflineSnapshotSource, SnapshotFetchOptions } from "../../lib/offline/source";
+import type { OfflineFileSource, OfflineSnapshotSource, SnapshotFetchOptions } from "../../lib/offline/source";
 
 export type TestSnapshotResponder = (
   collectionId: string,
   options?: SnapshotFetchOptions
 ) => Response | Promise<Response>;
+
+export type TestFileResponder = (
+  collectionId: string,
+  fileId: string,
+  options?: SnapshotFetchOptions
+) => Response | Promise<Response>;
+
+/** Scripted file-bytes source for deterministic task #175 tests. */
+export class TestOfflineFileSource implements OfflineFileSource {
+  readonly calls: Array<{ collectionId: string; fileId: string; signal?: AbortSignal }> = [];
+  private readonly responders = new Map<string, TestFileResponder[]>();
+  private readonly globalResponders: TestFileResponder[] = [];
+
+  enqueue(fileId: string, responder: Response | TestFileResponder | Error): this {
+    const list = this.responders.get(fileId) ?? [];
+    list.push(this.normalize(responder));
+    this.responders.set(fileId, list);
+    return this;
+  }
+
+  enqueueAny(responder: Response | TestFileResponder | Error): this {
+    this.globalResponders.push(this.normalize(responder));
+    return this;
+  }
+
+  private normalize(responder: Response | TestFileResponder | Error): TestFileResponder {
+    if (responder instanceof Error) {
+      return () => Promise.reject(responder);
+    }
+    if (typeof responder === "function") {
+      return responder;
+    }
+    return () => responder;
+  }
+
+  fetchFile(collectionId: string, fileId: string, options?: SnapshotFetchOptions): Promise<Response> {
+    this.calls.push({ collectionId, fileId, signal: options?.signal });
+    if (options?.signal?.aborted) {
+      return Promise.reject(new DOMException("Aborted", "AbortError"));
+    }
+    const responder = this.responders.get(fileId)?.shift() ?? this.globalResponders.shift();
+    if (!responder) {
+      return Promise.reject(new TypeError("Failed to fetch"));
+    }
+    try {
+      return Promise.resolve(responder(collectionId, fileId, options));
+    } catch (error) {
+      return Promise.reject(error);
+    }
+  }
+}
 
 /**
  * Scripted source for deterministic tests and parallel task integration.

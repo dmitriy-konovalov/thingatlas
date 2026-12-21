@@ -30,6 +30,7 @@
   import BaseSectionHeader from "@/components/Base/SectionHeader.vue";
   import ItemViewSelectable from "~/components/Item/View/Selectable.vue";
   import ItemAttachmentsList from "~/components/Item/AttachmentsList.vue";
+  import ItemAttachmentThumbnail from "~/components/Item/AttachmentThumbnail.vue";
   import ItemImageDialog from "~/components/Item/ImageDialog.vue";
   import LocationCard from "~/components/Location/Card.vue";
   import TagChip from "~/components/Tag/Chip.vue";
@@ -51,8 +52,20 @@
   const isReadOnly = computed(() => offline.isReadOnly.value);
 
   const locationId = computed<string>(() => route.params.id as string);
+  const offlineCollectionId = computed(() => offline.activeCollectionId.value ?? undefined);
+  const offlineLocalRead = computed(() => {
+    const state = offline.state.value;
+    return Boolean(
+      state &&
+      state.principalActive &&
+      state.saved &&
+      state.readAvailable &&
+      state.collectionId === offlineCollectionId.value &&
+      offline.status.value !== "online"
+    );
+  });
 
-  const { data: location } = useAsyncData(locationId.value, async () => {
+  const { data: location, refresh: refreshLocation } = useAsyncData(locationId.value, async () => {
     const { data, error } = await reader.items.get(locationId.value);
     if (error) {
       toast.error(t("locations.toast.failed_load_location"));
@@ -62,6 +75,13 @@
 
     return data;
   });
+
+  watch(
+    () => [offlineLocalRead.value, offlineCollectionId.value],
+    () => {
+      void refreshLocation();
+    }
+  );
 
   const confirm = useConfirm();
 
@@ -99,6 +119,8 @@
     originalSrc: string;
     attachmentId: string;
     originalType?: string;
+    thumbnailId?: string;
+    title?: string;
   };
 
   const photos = computed<Photo[]>(() => {
@@ -107,10 +129,22 @@
     }
     return location.value.attachments.reduce((acc, cur) => {
       if (cur.type === "photo") {
+        if (offlineLocalRead.value) {
+          acc.push({
+            originalSrc: "",
+            originalType: cur.mimeType,
+            attachmentId: cur.id,
+            thumbnailId: cur.thumbnail?.id,
+            title: cur.title,
+          });
+          return acc;
+        }
         const photo: Photo = {
           originalSrc: api.authURL(`/entities/${location.value!.id}/attachments/${cur.id}`),
           originalType: cur.mimeType,
           attachmentId: cur.id,
+          thumbnailId: cur.thumbnail?.id,
+          title: cur.title,
         };
         if (cur.thumbnail) {
           photo.thumbnailSrc = api.authURL(`/entities/${location.value!.id}/attachments/${cur.thumbnail.id}`);
@@ -132,6 +166,13 @@
         thumbnailSrc: img.thumbnailSrc,
         attachmentId: img.attachmentId,
         itemId: entityId,
+        ...(offlineLocalRead.value && offlineCollectionId.value
+          ? {
+              collectionId: offlineCollectionId.value,
+              thumbnailId: img.thumbnailId,
+              title: img.title,
+            }
+          : {}),
       },
       onClose: result => {
         if (result?.action === "delete") {
@@ -237,10 +278,13 @@
             class="group relative aspect-1 h-32 overflow-hidden rounded-lg border bg-muted"
             @click="openImageDialog(photo, location.id)"
           >
-            <img
-              :src="photo.thumbnailSrc || photo.originalSrc"
+            <ItemAttachmentThumbnail
+              :offline-local="offlineLocalRead"
+              :collection-id="offlineCollectionId"
+              :thumbnail-id="photo.thumbnailId"
+              :fallback-src="photo.thumbnailSrc || photo.originalSrc"
               :alt="location.name"
-              class="size-full object-cover transition-transform duration-200 group-hover:scale-105"
+              img-class="size-full object-cover transition-transform duration-200 group-hover:scale-105"
             />
           </button>
         </div>
@@ -326,21 +370,29 @@
             v-if="nonPhotoAttachments.attachments.length > 0"
             :attachments="nonPhotoAttachments.attachments"
             :item-id="location.id"
+            :offline-local="offlineLocalRead"
+            :collection-id="offlineCollectionId"
           />
           <ItemAttachmentsList
             v-if="nonPhotoAttachments.warranty.length > 0"
             :attachments="nonPhotoAttachments.warranty"
             :item-id="location.id"
+            :offline-local="offlineLocalRead"
+            :collection-id="offlineCollectionId"
           />
           <ItemAttachmentsList
             v-if="nonPhotoAttachments.manuals.length > 0"
             :attachments="nonPhotoAttachments.manuals"
             :item-id="location.id"
+            :offline-local="offlineLocalRead"
+            :collection-id="offlineCollectionId"
           />
           <ItemAttachmentsList
             v-if="nonPhotoAttachments.receipts.length > 0"
             :attachments="nonPhotoAttachments.receipts"
             :item-id="location.id"
+            :offline-local="offlineLocalRead"
+            :collection-id="offlineCollectionId"
           />
         </div>
       </BaseCard>

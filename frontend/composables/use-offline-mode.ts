@@ -1,6 +1,7 @@
 import { computed, ref, shallowRef } from "vue";
 import type { UserOut } from "~~/lib/api/types/data-contracts";
 import {
+  HttpOfflineFileSource,
   HttpOfflineSnapshotSource,
   createOfflineSyncClient,
   isOfflineWriteBlocked,
@@ -103,6 +104,7 @@ export function useOfflineMode() {
       instanceId,
       principalId: user.id,
       source: new HttpOfflineSnapshotSource(),
+      fileSource: new HttpOfflineFileSource(),
     });
 
     const pending = (async () => {

@@ -59,6 +59,12 @@
               {{ t("components.collection.selector.collection_options") }}
             </NuxtLink>
           </CommandItem>
+          <CommandItem as-child value="offline-settings">
+            <NuxtLink to="/offline" class="flex w-full items-center" @click="open = false">
+              <Settings class="mr-2 size-4" />
+              {{ t("offline.settings.title") }}
+            </NuxtLink>
+          </CommandItem>
         </CommandGroup>
         <CommandInput
           v-model="search"
