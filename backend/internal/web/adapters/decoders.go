@@ -38,7 +38,7 @@ func DecodeBody[T any](r *http.Request) (T, error) {
 
 	err := server.Decode(r, &val)
 	if err != nil {
-		return val, errors.Wrap(err, "body decoding error")
+		return val, validate.NewRequestError(errors.Wrap(err, "body decoding error"), http.StatusBadRequest)
 	}
 
 	err = validate.Check(val)
@@ -49,7 +49,10 @@ func DecodeBody[T any](r *http.Request) (T, error) {
 	if v, ok := any(val).(Validator); ok {
 		err = v.Validate()
 		if err != nil {
-			return val, errors.Wrap(err, "validation error")
+			if validate.IsFieldError(err) || validate.IsRequestError(err) {
+				return val, err
+			}
+			return val, validate.NewRequestError(errors.Wrap(err, "validation error"), http.StatusUnprocessableEntity)
 		}
 	}
 
