@@ -258,7 +258,7 @@
           </div>
 
           <div
-            v-if="offlineUnavailable"
+            v-if="offlineUnavailable && !offlineSettingsRoute"
             role="status"
             data-testid="offline-collection-unavailable"
             class="mx-3 mt-3 rounded-md border border-border bg-card p-4 text-center text-sm text-muted-foreground sm:mx-6"
@@ -714,6 +714,9 @@
     }
     return !state.principalActive || !state.readAvailable;
   });
+  // Local offline settings and cleanup stay reachable when no collection copy
+  // is currently readable (including immediately after removing the copy).
+  const offlineSettingsRoute = computed(() => route.path === "/offline");
   const collectionContentKey = computed(
     () => offlineMode.activeCollectionId.value ?? preferences.value.collectionId ?? "none"
   );

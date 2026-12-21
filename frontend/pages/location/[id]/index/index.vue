@@ -240,7 +240,7 @@
   const { data: items, refresh: refreshItemList } = useAsyncData(
     () => locationId.value + "_item_list",
     async () => {
-      if (!locationId.value || offlineLocalRead.value) {
+      if (!locationId.value) {
         return [];
       }
 

@@ -527,7 +527,7 @@
   });
 
   const fullpath = computedAsync(async () => {
-    if (!item.value || offlineLocalRead.value) {
+    if (!item.value) {
       return [];
     }
 
@@ -546,7 +546,7 @@
   const { data: items, refresh: refreshItemList } = useAsyncData(
     () => itemId.value + "_item_list",
     async () => {
-      if (!itemId.value || offlineLocalRead.value) {
+      if (!itemId.value) {
         return [];
       }
 
