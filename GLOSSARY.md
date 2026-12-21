@@ -121,6 +121,15 @@ An operator procedure for one hosted identity. It first finishes the identity's 
 **Collection export**:
 A portable copy of one collection's inventory and attachments. It is distinct from an instance backup, which is used to recover the service and its accounts after a failure.
 
+**Offline collection copy**:
+The snapshot metadata and downloaded files of one chosen collection kept in browser IndexedDB for one user's read-only use without a network. It has no artificial expiry and is distinct from a collection snapshot, from the existing collection export, and from an independent backup kit. In the Russian interface, use «офлайн-копия коллекции».
+
+**Collection snapshot**:
+The consistent server answer about one explicitly named collection at one moment, used to create or refresh its offline collection copy. It is a read-only batch of metadata; files are fetched separately, and no server-side snapshot is stored. In the Russian interface, use «снимок коллекции».
+
+**Independent backup kit**:
+A readable CSV, or a ZIP containing that CSV and explicitly selected original attachments, downloaded by an explicit online request from a user with current ordinary access to the collection. It is a point-in-time file outside PWA control after download and is distinct from both the offline collection copy and the existing collection export; the owner's closure export window exception does not apply to it. In the Russian interface, use «независимый резервный комплект» or «резервный комплект».
+
 **Attachment storage ceiling**:
 The technical limit on stored attachment bytes for one hosted collection. Reaching it stops new uploads for that collection; it does not affect reads, deletes, exports, or other collections, and it is not a plan or payment quota.
 
