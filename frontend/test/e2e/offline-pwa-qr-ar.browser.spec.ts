@@ -427,7 +427,7 @@ test.describe("Offline PWA QR routes and AR", () => {
   });
 
   test("shows a saved location QR with its contents in AR and opens the location", async ({ page, context }) => {
-    await installFakeAr(page, `https://atlas.example/location/${ATTIC_A}`);
+    await installFakeAr(page, `/location/${ATTIC_A}`);
     await prepareOfflineApp(page, context, { snapshots: [snapshotA(), snapshotB()] });
 
     await page.goto("/scanner-ar");
@@ -475,7 +475,7 @@ test.describe("Offline PWA QR routes and AR", () => {
   test("uses the built-in scanner to resolve QR labels from saved copies", async ({ page, context, browserName }) => {
     test.skip(browserName !== "chromium", "Canvas-backed fake camera stream is verified in Chromium");
     test.setTimeout(120_000);
-    const firstMatrix = encode(`https://atlas.example/a/000-042`, { border: 4, ecc: "M" }).data;
+    const firstMatrix = encode("/a/000-042", { border: 4, ecc: "M" }).data;
     await installFakeQrCamera(page, firstMatrix);
     await prepareOfflineApp(page, context, { snapshots: [snapshotA(), snapshotB()] });
 
@@ -487,7 +487,7 @@ test.describe("Offline PWA QR routes and AR", () => {
 
     // Ambiguous asset number shows the list inside the selected collection.
     await page.goto("/home");
-    await setQrMatrix(page, `https://atlas.example/a/000-777`);
+    await setQrMatrix(page, "/a/000-777");
     await page.getByRole("button", { name: "Сканер" }).click();
     await expect(page).toHaveURL(/\/assets\/000-777$/, { timeout: 30_000 });
     await expect(page.getByText("Box one").first()).toBeVisible();
@@ -495,16 +495,25 @@ test.describe("Offline PWA QR routes and AR", () => {
 
     // A label missing from the saved copy stays in the scanner with a local-copy message.
     await page.goto("/home");
-    await setQrMatrix(page, `https://atlas.example/a/999-999`);
+    await setQrMatrix(page, "/a/999-999");
     await page.getByRole("button", { name: "Сканер" }).click();
     const dialog = page.getByRole("dialog");
     await expect(dialog.getByRole("alert")).toContainText("В сохранённой офлайн-копии", { timeout: 30_000 });
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
 
+    // An explicit collection that is not saved is unavailable even for a plain
+    // internal route label.
+    await page.goto("/home");
+    await setQrMatrix(page, `/search?collection=${UNSAVED_COLLECTION}`);
+    await page.getByRole("button", { name: "Сканер" }).click();
+    await expect(dialog.getByRole("alert")).toContainText("Эта коллекция недоступна", { timeout: 30_000 });
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+
     // An explicit saved collection opens that copy, not the selected one.
     await page.goto("/home");
-    await setQrMatrix(page, `https://atlas.example/a/000-100?collection=${COLLECTION_B}`);
+    await setQrMatrix(page, `/a/000-100?collection=${COLLECTION_B}`);
     await page.getByRole("button", { name: "Сканер" }).click();
     await expect(page).toHaveURL(new RegExp(`/item/${KAYAK_B}\\?collection=${COLLECTION_B}$`), { timeout: 30_000 });
     await expect(page.getByRole("heading", { name: "Cabin kayak" })).toBeVisible();
@@ -528,11 +537,19 @@ test.describe("Offline PWA cold-start AR with bundled decoder", () => {
     expect(login.status(), await login.text()).toBe(200);
 
     const externalRequests: string[] = [];
+    const decoderRequests: string[] = [];
+    let offlineStarted = false;
     const origin = new URL(baseURL!).origin;
     page.on("request", request => {
       const url = request.url();
-      if (url.startsWith("http") && new URL(url).origin !== origin) {
-        externalRequests.push(url);
+      if (!offlineStarted) {
+        if (url.startsWith("http") && new URL(url).origin !== origin) {
+          externalRequests.push(url);
+        }
+        return;
+      }
+      if (url.endsWith(".wasm") || url.includes("barcode-detector")) {
+        decoderRequests.push(url);
       }
     });
 
@@ -545,18 +562,17 @@ test.describe("Offline PWA cold-start AR with bundled decoder", () => {
       )
       .toBe("activated");
 
-    const cachedWasms = await page.evaluate(async () => {
-      const wasmUrls: string[] = [];
+    const cachedUrls = await page.evaluate(async () => {
+      const urls: string[] = [];
       for (const name of await caches.keys()) {
         const cache = await caches.open(name);
         for (const request of await cache.keys()) {
-          if (request.url.endsWith(".wasm")) {
-            wasmUrls.push(request.url);
-          }
+          urls.push(request.url);
         }
       }
-      return wasmUrls;
+      return urls;
     });
+    const cachedWasms = cachedUrls.filter(url => url.endsWith(".wasm"));
     expect(cachedWasms.length).toBeGreaterThan(0);
 
     const seeded = await page.evaluate(async () => {
@@ -594,9 +610,16 @@ test.describe("Offline PWA cold-start AR with bundled decoder", () => {
     await context.setOffline(true);
     await expect(page.getByTestId("offline-status")).toContainText("Офлайн");
 
+    offlineStarted = true;
     await page.goto("/scanner-ar", { waitUntil: "domcontentloaded" });
     const card = page.getByTestId("ar-overlay-card");
     await expect(card).toContainText(entity!.name, { timeout: 30_000 });
     expect(externalRequests).toEqual([]);
+    expect(decoderRequests.length).toBeGreaterThan(0);
+    for (const url of decoderRequests) {
+      expect(url.startsWith(`${origin}/`), url).toBe(true);
+      expect(cachedUrls, url).toContain(url);
+    }
+    expect(decoderRequests.some(url => url.endsWith(".wasm"))).toBe(true);
   });
 });

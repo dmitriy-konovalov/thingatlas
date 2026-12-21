@@ -67,7 +67,6 @@
   import MdiAlertCircleOutline from "~icons/mdi/alert-circle-outline";
   import MdiCameraOutline from "~icons/mdi/camera-outline";
   import { useDialog } from "@/components/ui/dialog-provider";
-  import { parseQrValue } from "~/lib/offline/labels";
   import { useLabelResolver } from "~/composables/use-label-resolver";
 
   const { t } = useI18n();
@@ -97,25 +96,22 @@
 
   async function handleScannedValue(rawValue: string, format: BarcodeFormat) {
     errorMessage.value = null;
-    const parsed = parseQrValue(rawValue);
-    if (parsed) {
-      const resolution = await labelResolver.resolveQrValue(rawValue);
-      if (resolution.type === "entity" || resolution.type === "assets" || resolution.type === "route") {
-        closeDialog(DialogID.Scanner);
-        await navigateTo(resolution.path);
-        return;
-      }
-      if (resolution.type === "not_found") {
-        errorMessage.value =
-          resolution.source === "local" ? t("offline.label_not_found_in_copy") : t("scanner.not_found");
-        loading.value = false;
-        return;
-      }
-      if (resolution.type === "unavailable") {
-        errorMessage.value = t("offline.collection_unavailable");
-        loading.value = false;
-        return;
-      }
+    const resolution = await labelResolver.resolveQrValue(rawValue);
+    if (resolution.type === "entity" || resolution.type === "assets" || resolution.type === "route") {
+      closeDialog(DialogID.Scanner);
+      await navigateTo(resolution.path);
+      return;
+    }
+    if (resolution.type === "not_found") {
+      errorMessage.value =
+        resolution.source === "local" ? t("offline.label_not_found_in_copy") : t("scanner.not_found");
+      loading.value = false;
+      return;
+    }
+    if (resolution.type === "unavailable") {
+      errorMessage.value = t("offline.collection_unavailable");
+      loading.value = false;
+      return;
     }
 
     if (format === BarcodeFormat.QR_CODE || format === BarcodeFormat.DATA_MATRIX || format === BarcodeFormat.AZTEC) {

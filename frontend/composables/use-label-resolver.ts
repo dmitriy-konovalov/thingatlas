@@ -11,6 +11,7 @@ import {
   resolveLabelInSnapshot,
   withCollectionQuery,
   type LabelEntityKind,
+  type LabelTarget,
   type ParsedAssetLabel,
   type ParsedEntityLabel,
   type ParsedQrLabel,
@@ -71,6 +72,8 @@ interface CollectionContext {
   snapshot: OfflineSnapshotV1 | null;
 }
 
+type InternalLabelResolution = LabelResolution | { type: "request_failed"; collectionId: string };
+
 const readersBySnapshot = new WeakMap<OfflineSnapshotV1, OfflineCollectionReader>();
 
 function localReader(snapshot: OfflineSnapshotV1): OfflineCollectionReader {
@@ -119,30 +122,18 @@ export function useLabelResolver() {
     }
     const saved = Boolean(state && state.collectionId === requestedId && state.principalActive && state.saved);
     const explicitOtherCollection = Boolean(explicitCollectionId && explicitCollectionId !== activeId);
+    const unavailableReason = explicitOtherCollection ? "explicit_collection_unavailable" : "offline_unavailable";
 
-    if (explicitOtherCollection) {
-      if (!saved || !state?.readAvailable) {
-        return {
-          type: "unavailable",
-          collectionId: explicitCollectionId,
-          reason: "explicit_collection_unavailable",
-        };
-      }
+    if ((explicitOtherCollection && !saved) || (saved && !state?.readAvailable)) {
+      return { type: "unavailable", collectionId: requestedId, reason: unavailableReason };
     }
 
     const browserOffline = isBrowserOffline();
     if (saved) {
-      if (!state?.readAvailable) {
-        return {
-          type: "unavailable",
-          collectionId: requestedId,
-          reason: explicitOtherCollection ? "explicit_collection_unavailable" : "offline_unavailable",
-        };
-      }
       const useLocal =
         explicitOtherCollection ||
         requestedId !== activeId ||
-        state.status !== "online" ||
+        state!.status !== "online" ||
         offline.isReadOnly.value ||
         browserOffline;
       if (!useLocal) {
@@ -150,24 +141,13 @@ export function useLabelResolver() {
       }
       const snapshot = await client?.getVisibleSnapshot(requestedId).catch(() => null);
       if (!snapshot) {
-        return {
-          type: "unavailable",
-          collectionId: requestedId,
-          reason: explicitCollectionId ? "explicit_collection_unavailable" : "offline_unavailable",
-        };
+        return { type: "unavailable", collectionId: requestedId, reason: unavailableReason };
       }
       return { collectionId: requestedId, mode: "local", snapshot };
     }
 
-    if (browserOffline) {
-      return { type: "unavailable", collectionId: requestedId, reason: "offline_unavailable" };
-    }
-    if (requestedId !== activeId) {
-      return {
-        type: "unavailable",
-        collectionId: requestedId,
-        reason: explicitOtherCollection ? "explicit_collection_unavailable" : "offline_unavailable",
-      };
+    if (browserOffline || requestedId !== activeId) {
+      return { type: "unavailable", collectionId: requestedId, reason: unavailableReason };
     }
     return { collectionId: requestedId, mode: "online", snapshot: null };
   }
@@ -176,7 +156,7 @@ export function useLabelResolver() {
     context: CollectionContext,
     snapshot: OfflineSnapshotV1,
     entity: OfflineSnapshotEntity,
-    parsed: ParsedQrLabel
+    parsed: LabelTarget
   ): Promise<LabelResolution> {
     const local = localReader(snapshot);
     const out = local.getEntity(entity.id);
@@ -191,7 +171,7 @@ export function useLabelResolver() {
     }
     const entityType = entityKindFromSnapshot(snapshot, entity);
     const children = local.listEntities({ parentIds: [entity.id] }).items;
-    const path = buildLabelTargetPath(parsed, entityType, entity.id, parsed.collectionId);
+    const path = buildLabelTargetPath(entityType, entity.id, parsed.collectionId);
     return {
       type: "entity",
       entityType,
@@ -207,12 +187,9 @@ export function useLabelResolver() {
   async function resolveLocal(
     context: CollectionContext,
     snapshot: OfflineSnapshotV1,
-    parsed: ParsedQrLabel
+    parsed: LabelTarget
   ): Promise<LabelResolution> {
     const resolution = resolveLabelInSnapshot(snapshot, parsed);
-    if (resolution.kind === "route") {
-      return { type: "route", path: withCollectionQuery(parsed.path, parsed.collectionId) };
-    }
     if (resolution.kind === "not_found") {
       return {
         type: "not_found",
@@ -226,16 +203,13 @@ export function useLabelResolver() {
       return loadLocalEntity(context, snapshot, resolution.entity, parsed);
     }
 
-    const local = localReader(snapshot);
-    const matches = resolution.matches;
-    if (matches.length === 1) {
-      return loadLocalEntity(context, snapshot, matches[0]!, parsed);
+    if (resolution.matches.length === 1) {
+      return loadLocalEntity(context, snapshot, resolution.matches[0]!, parsed);
     }
-    const summaries = local.getAsset(resolution.assetId, 1, -1).items;
     return {
       type: "assets",
       assetId: resolution.assetId,
-      matches: summaries,
+      matches: localReader(snapshot).getAsset(resolution.assetId, 1, -1).items,
       path: buildAssetListPath(resolution.assetId, parsed.collectionId),
       collectionId: context.collectionId,
       source: "local",
@@ -246,23 +220,29 @@ export function useLabelResolver() {
     context: CollectionContext,
     entityId: string,
     hint: LabelEntityKind | null,
-    parsed: ParsedQrLabel
-  ): Promise<LabelResolution> {
+    parsed: LabelTarget
+  ): Promise<InternalLabelResolution> {
     const entityResponse = await reader.items.get(entityId);
-    if (entityResponse.error || !entityResponse.data) {
-      return {
-        type: "not_found",
-        target: "entity",
-        entityId,
-        collectionId: context.collectionId,
-        source: "online",
-      };
+    if (entityResponse.error) {
+      if (entityResponse.status === 404) {
+        return {
+          type: "not_found",
+          target: "entity",
+          entityId,
+          collectionId: context.collectionId,
+          source: "online",
+        };
+      }
+      return { type: "request_failed", collectionId: context.collectionId };
+    }
+    if (!entityResponse.data) {
+      return { type: "request_failed", collectionId: context.collectionId };
     }
     const entity = entityResponse.data;
     const entityType = onlineEntityKind(entity, hint);
     const childrenResponse = await reader.items.getAll({ parentIds: [entityId] });
     const children = childrenResponse.error ? [] : (childrenResponse.data.items ?? []);
-    const path = buildLabelTargetPath(parsed, entityType, entityId, parsed.collectionId);
+    const path = buildLabelTargetPath(entityType, entityId, parsed.collectionId);
     return {
       type: "entity",
       entityType,
@@ -275,23 +255,14 @@ export function useLabelResolver() {
     };
   }
 
-  async function resolveOnline(context: CollectionContext, parsed: ParsedQrLabel): Promise<LabelResolution> {
-    if (parsed.kind === "route") {
-      return { type: "route", path: withCollectionQuery(parsed.path, parsed.collectionId) };
-    }
+  async function resolveOnline(context: CollectionContext, parsed: LabelTarget): Promise<InternalLabelResolution> {
     if (parsed.kind === "entity") {
       return loadOnlineEntity(context, parsed.entityId, parsed.entityKindHint, parsed);
     }
 
     const assetsResponse = await reader.assets.get(parsed.assetId, 1, 50);
     if (assetsResponse.error) {
-      return {
-        type: "not_found",
-        target: "asset",
-        assetId: parsed.assetId,
-        collectionId: context.collectionId,
-        source: "online",
-      };
+      return { type: "request_failed", collectionId: context.collectionId };
     }
     const data = assetsResponse.data;
     if (!data || data.total === 0 || data.items.length === 0) {
@@ -305,8 +276,7 @@ export function useLabelResolver() {
     }
     if (data.total === 1 && data.items.length === 1) {
       const match = data.items[0]!;
-      const hint = match.entityType?.isLocation ? "location" : "item";
-      return loadOnlineEntity(context, match.id, hint, parsed);
+      return loadOnlineEntity(context, match.id, match.entityType?.isLocation ? "location" : "item", parsed);
     }
     return {
       type: "assets",
@@ -318,10 +288,26 @@ export function useLabelResolver() {
     };
   }
 
+  async function resolveWithLocalFallback(context: CollectionContext, parsed: LabelTarget): Promise<LabelResolution> {
+    const client = offline.getClient();
+    const snapshot = client ? await client.getVisibleSnapshot(context.collectionId).catch(() => null) : null;
+    if (snapshot) {
+      return resolveLocal({ collectionId: context.collectionId, mode: "local", snapshot }, snapshot, parsed);
+    }
+    return { type: "unavailable", collectionId: context.collectionId, reason: "offline_unavailable" };
+  }
+
   async function resolveTarget(parsed: ParsedQrLabel): Promise<LabelResolution> {
     if (parsed.kind === "route") {
+      if (parsed.collectionId) {
+        const context = await resolveContext(parsed.collectionId);
+        if ("type" in context) {
+          return context;
+        }
+      }
       return { type: "route", path: withCollectionQuery(parsed.path, parsed.collectionId) };
     }
+
     const context = await resolveContext(parsed.collectionId);
     if ("type" in context) {
       return context;
@@ -329,7 +315,11 @@ export function useLabelResolver() {
     if (context.mode === "local" && context.snapshot) {
       return resolveLocal(context, context.snapshot, parsed);
     }
-    return resolveOnline(context, parsed);
+    const online = await resolveOnline(context, parsed);
+    if (online.type === "request_failed") {
+      return resolveWithLocalFallback(context, parsed);
+    }
+    return online;
   }
 
   const resolveQrValue = async (rawValue: string): Promise<LabelResolution> => {

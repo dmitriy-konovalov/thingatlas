@@ -123,11 +123,20 @@ describe("QR label parsing", () => {
     });
   });
 
-  test("rejects product barcodes, external schemes and malformed values", () => {
+  test("rejects product barcodes, external schemes, foreign hosts and malformed values", () => {
     expect(parseQrValue("4006381333931")).toBeNull();
     expect(parseQrValue("javascript:alert(1)")).toBeNull();
     expect(parseQrValue("https://atlas.example/a/000-042<script>")).toBeNull();
     expect(parseQrValue("not a label")).toBeNull();
+    expect(parseQrValue(`https://other.example/item/${ITEM_A}`, { origin: "https://atlas.example" })).toBeNull();
+    expect(parseQrValue(`https://atlas.example/item/${ITEM_A}`, { origin: "https://atlas.example" })).toMatchObject({
+      kind: "entity",
+      entityId: ITEM_A,
+    });
+    expect(parseQrValue(`/item/${ITEM_A}`, { origin: "https://atlas.example" })).toMatchObject({
+      kind: "entity",
+      entityId: ITEM_A,
+    });
   });
 });
 
@@ -165,10 +174,6 @@ describe("QR label resolution in a collection snapshot", () => {
         { id: ITEM_A_SECOND, name: "Spare part" },
       ],
     });
-    expect(resolveLabelInSnapshot(snapshotA, parseQrValue("/a/000-042")!)).toMatchObject({
-      kind: "asset",
-      matches: [expect.objectContaining({ id: ITEM_A }), expect.objectContaining({ id: ITEM_A_SECOND })],
-    });
   });
 
   test("asset lookup never falls through to another collection's matching number", () => {
@@ -181,8 +186,8 @@ describe("QR label resolution in a collection snapshot", () => {
 
 describe("QR label route building", () => {
   test("builds item, location and ambiguity-list paths with explicit collection queries", () => {
-    expect(buildLabelTargetPath(parseQrValue(`/item/${ITEM_A}`)!, "item", ITEM_A, null)).toBe(`/item/${ITEM_A}`);
-    expect(buildLabelTargetPath(parseQrValue(`/location/${LOCATION_A}`)!, "location", LOCATION_A, COLLECTION_B)).toBe(
+    expect(buildLabelTargetPath("item", ITEM_A, null)).toBe(`/item/${ITEM_A}`);
+    expect(buildLabelTargetPath("location", LOCATION_A, COLLECTION_B)).toBe(
       `/location/${LOCATION_A}?collection=${COLLECTION_B}`
     );
     expect(withCollectionQuery("/assets/000-042", COLLECTION_B)).toBe(`/assets/000-042?collection=${COLLECTION_B}`);

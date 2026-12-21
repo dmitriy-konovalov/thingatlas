@@ -34,6 +34,12 @@ export interface ParsedAssetLabel {
 }
 
 export type ParsedQrLabel = ParsedRouteLabel | ParsedEntityLabel | ParsedAssetLabel;
+export type LabelTarget = ParsedEntityLabel | ParsedAssetLabel;
+
+export interface ParseQrOptions {
+  /** Origin to require for absolute http(s) label URLs; defaults to the browser origin when available. */
+  origin?: string | null;
+}
 
 export type SnapshotLabelResolution =
   | {
@@ -55,9 +61,6 @@ export type SnapshotLabelResolution =
       kind: "not_found";
       target: "asset";
       assetId: string;
-    }
-  | {
-      kind: "route";
     };
 
 function collectionIdFromSearch(search: string): string | null {
@@ -113,7 +116,7 @@ function parseAssetPath(pathname: string): ParsedAssetLabel | null {
  * `/location/<uuid>` or the legacy `/a/<assetId>` route; other internal app
  * routes keep working as before. Product barcodes are not part of this parser.
  */
-export function parseQrValue(input: string): ParsedQrLabel | null {
+export function parseQrValue(input: string, options: ParseQrOptions = {}): ParsedQrLabel | null {
   const rawValue = input.trim();
   if (!rawValue) {
     return null;
@@ -135,6 +138,15 @@ export function parseQrValue(input: string): ParsedQrLabel | null {
     try {
       url = new URL(rawValue);
     } catch {
+      return null;
+    }
+    const expectedOrigin =
+      options.origin !== undefined
+        ? options.origin
+        : typeof globalThis.location !== "undefined"
+          ? globalThis.location.origin
+          : null;
+    if (expectedOrigin && url.origin !== expectedOrigin) {
       return null;
     }
   } else if (rawValue.startsWith("/")) {
@@ -173,7 +185,6 @@ export function withCollectionQuery(path: string, collectionId: string | null): 
 }
 
 export function buildLabelTargetPath(
-  _parsed: ParsedQrLabel,
   entityType: LabelEntityKind,
   entityId: string,
   collectionId: string | null
@@ -195,7 +206,16 @@ export function entityKindFromSnapshot(snapshot: OfflineSnapshotV1, entity: Offl
   return "item";
 }
 
-export function resolveLabelInSnapshot(snapshot: OfflineSnapshotV1, parsed: ParsedQrLabel): SnapshotLabelResolution {
+export function resolveLabelInSnapshot(snapshot: OfflineSnapshotV1, parsed: LabelTarget): SnapshotLabelResolution;
+export function resolveLabelInSnapshot(snapshot: OfflineSnapshotV1, parsed: ParsedRouteLabel): { kind: "route" };
+export function resolveLabelInSnapshot(
+  snapshot: OfflineSnapshotV1,
+  parsed: ParsedQrLabel
+): SnapshotLabelResolution | { kind: "route" };
+export function resolveLabelInSnapshot(
+  snapshot: OfflineSnapshotV1,
+  parsed: ParsedQrLabel
+): SnapshotLabelResolution | { kind: "route" } {
   if (parsed.kind === "route") {
     return { kind: "route" };
   }

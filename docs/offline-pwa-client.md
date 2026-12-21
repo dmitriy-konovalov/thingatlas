@@ -367,8 +367,61 @@ network is lost while asserting there are no external requests.
 Automated browser checks cover saved and absent copies, old labels, UUIDs,
 ambiguous numbers, explicit collections, scanner UI and AR UI on
 Chromium/Firefox/WebKit (the canvas-camera scanner case is Chromium-only).
-Synthetic camera streams and fake AR workers are not physical-device tests.
-Before end-to-end acceptance (#178), run the real iPhone/Android checklist:
-allow camera permission, complete the first offline launch from an installed
-PWA, scan item and storage-location QR labels, open AR, and tap through to the
-matching card screen. That checklist still requires physical devices.
+The cold-start Playwright case also checks that the worker and wasm URLs
+requested on the first offline AR open are local URLs present in the
+service-worker precache, that no external request is made, and that the real
+bundled worker decodes a QR while the browser is offline. Synthetic camera
+streams and fake AR workers are not physical-device tests.
+
+### Real-device acceptance scenarios for #178
+
+Run these on a physical iPhone and a physical Android phone before closing the
+map; record the device, OS, browser and result for each item. Do not replace a
+physical run with the synthetic Playwright checks.
+
+**iPhone (Safari, installed PWA):**
+
+1. Install the PWA from Safari (`Поделиться` → «На экран “Домой”»), sign in,
+   enable the offline copy of a collection that contains at least one item
+   with an item QR label and one storage location with a location QR label,
+   and wait for «Онлайн» after the copy is ready.
+2. Open the installed PWA from the Home Screen for the first time with camera
+   permission still undecided; open «Сканер» and allow camera access. Expected:
+   the live camera preview appears without an error or repeated permission
+   prompt.
+3. Enable Airplane Mode, close the PWA from the app switcher, and launch it
+   again from the Home Screen. Expected: the shell starts offline, shows
+   «Офлайн», and opens the saved collection's item, location and search
+   screens; nothing is queued for upload.
+4. In offline mode open «Сканер» and scan the printed item QR label (UUID or
+   legacy `/a/...` number). Expected: the matching item card opens from the
+   saved copy. For an `/a/...` number shared by two items, the list of matches
+   is shown; for a number absent from the saved copy, the message says it is
+   missing from the offline copy rather than that it does not exist.
+5. Scan the storage-location QR label and, when available, open the AR mode.
+   Expected: the location name and its saved contents are shown; tapping the
+   AR card opens the location screen. Scan a label for another saved
+   collection with `?collection=<uuid>` and verify it opens that saved copy;
+   try an unsaved collection id and verify the unavailable notice.
+6. Repeat the first offline AR open with Web Inspector/network capture
+   enabled. Expected: the worker script and `zxing_reader-*.wasm` load from
+   the local origin/PWA cache; no CDN or other network request is made.
+
+**Android (Chrome, installed PWA):**
+
+1. Install the PWA from Chrome («Установить приложение»), sign in, enable
+   and finish the offline copy as above, and confirm «Онлайн».
+2. Clear the camera permission for the site or app, open «Сканер» and grant
+   permission in the Android prompt. Expected: camera preview starts; denying
+   permission shows the localized camera-permission error.
+3. Turn on Airplane Mode, force-stop or close the installed PWA, then launch
+   it from the app drawer. Expected: cold offline launch shows «Офлайн» and
+   reads the saved collection without API requests.
+4. Scan the item QR label, then the storage-location QR label. Expected: the
+   item opens its card; the location opens its screen; AR shows the location
+   name with saved contents and tapping opens the location. Verify the same
+   ambiguity, missing-in-copy message, explicit saved collection and unsaved
+   collection behavior as on iPhone.
+5. With Chrome remote debugging or the Network panel attached after Airplane
+   Mode, open AR for the first time. Expected: no network/CDN request for the
+   worker script or WebAssembly decoder; decoding still produces the AR card.

@@ -87,6 +87,8 @@ export {
   resolveLabelInSnapshot,
   withCollectionQuery,
   type LabelEntityKind,
+  type LabelTarget,
+  type ParseQrOptions,
   type ParsedAssetLabel,
   type ParsedEntityLabel,
   type ParsedQrLabel,

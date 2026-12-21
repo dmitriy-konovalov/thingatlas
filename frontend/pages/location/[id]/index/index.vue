@@ -28,6 +28,7 @@
   import Markdown from "~/components/global/Markdown.vue";
   import DetailsSection from "~/components/global/DetailsSection/DetailsSection.vue";
   import BaseSectionHeader from "@/components/Base/SectionHeader.vue";
+  import OfflineNotice from "~/components/App/OfflineNotice.vue";
   import ItemViewSelectable from "~/components/Item/View/Selectable.vue";
   import ItemAttachmentsList from "~/components/Item/AttachmentsList.vue";
   import ItemImageDialog from "~/components/Item/ImageDialog.vue";
@@ -364,13 +365,6 @@
         </div>
       </section>
     </div>
-    <div
-      v-else-if="notFoundInCopy"
-      role="status"
-      data-testid="offline-label-not-found"
-      class="rounded-md border border-border bg-card p-4 text-sm text-muted-foreground"
-    >
-      {{ $t("offline.label_not_found_in_copy") }}
-    </div>
+    <OfflineNotice v-else-if="notFoundInCopy" message-key="offline.label_not_found_in_copy" />
   </div>
 </template>

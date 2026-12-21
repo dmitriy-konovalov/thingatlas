@@ -42,6 +42,7 @@
   import LabelMaker from "~/components/global/LabelMaker.vue";
   import Markdown from "~/components/global/Markdown.vue";
   import BaseCard from "@/components/Base/Card.vue";
+  import OfflineNotice from "~/components/App/OfflineNotice.vue";
   import CopyText from "@/components/global/CopyText.vue";
   import DetailsSection from "~/components/global/DetailsSection/DetailsSection.vue";
   import ItemAttachmentsList from "~/components/Item/AttachmentsList.vue";
@@ -910,13 +911,7 @@
     </section>
   </BaseContainer>
   <BaseContainer v-else-if="notFoundInCopy">
-    <div
-      role="status"
-      data-testid="offline-label-not-found"
-      class="rounded-md border border-border bg-card p-4 text-sm text-muted-foreground"
-    >
-      {{ $t("offline.label_not_found_in_copy") }}
-    </div>
+    <OfflineNotice message-key="offline.label_not_found_in_copy" />
   </BaseContainer>
 </template>
 

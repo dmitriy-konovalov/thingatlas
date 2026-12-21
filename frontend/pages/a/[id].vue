@@ -11,18 +11,24 @@
   const assetId = computed<string>(() => route.params.id as string);
   const explicitCollectionId = computed<string | null>(() => linkedCollectionId(route.query));
 
-  await useAsyncData(`a/${assetId.value}`, async () => {
-    const resolution = await resolver.resolveAsset(assetId.value, explicitCollectionId.value);
-    if (resolution.type === "entity" || resolution.type === "assets") {
-      await navigateTo(resolution.path, { replace: true, redirectCode: 302 });
+  await useAsyncData(
+    () => `a/${assetId.value}?collection=${explicitCollectionId.value ?? ""}`,
+    async () => {
+      const resolution = await resolver.resolveAsset(assetId.value, explicitCollectionId.value);
+      if (resolution.type === "entity" || resolution.type === "assets") {
+        await navigateTo(resolution.path, { replace: true, redirectCode: 302 });
+        return true;
+      }
+      await navigateTo(buildAssetListPath(assetId.value, explicitCollectionId.value), {
+        replace: true,
+        redirectCode: 302,
+      });
       return true;
+    },
+    {
+      watch: [assetId, explicitCollectionId],
     }
-    await navigateTo(buildAssetListPath(assetId.value, explicitCollectionId.value), {
-      replace: true,
-      redirectCode: 302,
-    });
-    return true;
-  });
+  );
 </script>
 
 <template>

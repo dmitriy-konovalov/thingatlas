@@ -3,6 +3,8 @@ import { useDocumentVisibility } from "@vueuse/core";
 import type { EntityOut, EntitySummary } from "~~/lib/api/types/data-contracts";
 import type { WorkerResponse } from "~~/workers/barcode-detector";
 import { parseQrValue } from "~~/lib/offline/labels";
+import { useLabelResolver } from "~/composables/use-label-resolver";
+import { useOfflineMode } from "~/composables/use-offline-mode";
 
 export interface EntityData {
   item?: EntityOut;
