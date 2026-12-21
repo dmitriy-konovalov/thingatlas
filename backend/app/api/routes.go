@@ -12,6 +12,7 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/hay-kot/httpkit/errchain"
@@ -101,9 +102,12 @@ func (a *app) mountRoutes(r *chi.Mux, chain *errchain.ErrChain, repos *repo.AllR
 	r.Route(prefix+"/v1", func(r chi.Router) {
 		r.Use(func(next http.Handler) http.Handler {
 			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if cloud {
+				switch {
+				case cloud:
 					w.Header().Set("Cache-Control", "no-store")
-				} else {
+				case strings.HasPrefix(r.URL.Path, "/api/v1/offline/"):
+					w.Header().Set("Cache-Control", "no-store")
+				default:
 					w.Header().Set("X-ThingAtlas-Offline-Cache", "allowed")
 				}
 				next.ServeHTTP(w, r)
@@ -176,6 +180,20 @@ func (a *app) mountRoutes(r *chi.Mux, chain *errchain.ErrChain, repos *repo.AllR
 		// collection for the lifetime of the connection.
 		wsMW := slices.Concat([]errchain.Middleware{a.mwAllowQuerySessionToken}, selectedTenantMW, []errchain.Middleware{a.mwActiveCollection})
 		r.Get("/ws/events", chain.ToHandlerFunc(v1Ctrl.HandleCacheWS(), wsMW...))
+
+		// Offline PWA routes use only an explicit path collection and an
+		// interactive session; they are deliberately outside the App-key/MCP
+		// allowlist and every response stays no-store.
+		offlineMW := []errchain.Middleware{
+			a.mwOfflinePolicy,
+			a.mwOfflineOutcomes,
+			a.mwOfflineRequestShape,
+			a.mwAuthToken,
+			a.mwOfflineSessionAuth,
+			a.mwRoles(RoleModeOr, authroles.RoleUser.String()),
+			a.mwOfflineCollection,
+		}
+		r.Get("/offline/collections/{collectionId}/snapshot", chain.ToHandlerFunc(v1Ctrl.HandleOfflineCollectionSnapshot(), offlineMW...))
 
 		// User management endpoints
 		verifiedAccountMW := slices.Concat(accountMW, []errchain.Middleware{a.mwVerifiedAccountCollections})

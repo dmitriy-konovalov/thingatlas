@@ -655,6 +655,19 @@ func (r *GroupRepository) IsMember(ctx context.Context, groupID, userID uuid.UUI
 		Exist(ctx)
 }
 
+// OfflineCollectionAccessibleMember reports whether userID is a member of a
+// collection that has not confirmed final deletion. Hosted ordinary-access
+// checks are applied separately by the offline route.
+func (r *GroupRepository) OfflineCollectionAccessibleMember(ctx context.Context, groupID, userID uuid.UUID) (bool, error) {
+	return r.db.Group.Query().
+		Where(
+			group.ID(groupID),
+			group.DeletionConfirmedAtIsNil(),
+			group.HasUsersWith(user.ID(userID)),
+		).
+		Exist(ctx)
+}
+
 // IsOwnerOf reports whether userID has role=owner on groupID. This is the
 // authoritative per-group ownership check and the only one authorization
 // code should consult — there is intentionally no global owner flag.

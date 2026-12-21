@@ -2620,6 +2620,187 @@ definitions:
     required:
     - name
     type: object
+  repo.OfflineCollectionSnapshot:
+    properties:
+      capturedAt:
+        type: string
+      collection:
+        $ref: '#/definitions/repo.OfflineSnapshotCollection'
+      collectionId:
+        type: string
+      contractVersion:
+        type: integer
+      entities:
+        items:
+          $ref: '#/definitions/repo.OfflineSnapshotEntity'
+        type: array
+      entityTypes:
+        items:
+          $ref: '#/definitions/repo.OfflineSnapshotEntityType'
+        type: array
+      snapshotVersion:
+        type: string
+      tags:
+        items:
+          $ref: '#/definitions/repo.OfflineSnapshotTag'
+        type: array
+    type: object
+  repo.OfflineSnapshotAttachment:
+    properties:
+      externalLink:
+        type: boolean
+      id:
+        type: string
+      kind:
+        type: string
+      mimeType:
+        type: string
+      parentAttachmentId:
+        type: string
+        x-nullable: true
+      primary:
+        type: boolean
+      sizeBytes:
+        type: integer
+      thumbnailId:
+        type: string
+        x-nullable: true
+      title:
+        type: string
+      type:
+        type: string
+      url:
+        type: string
+        x-nullable: true
+    type: object
+  repo.OfflineSnapshotCollection:
+    properties:
+      currency:
+        type: string
+      id:
+        type: string
+      name:
+        type: string
+    type: object
+  repo.OfflineSnapshotEntity:
+    properties:
+      archived:
+        type: boolean
+      assetId:
+        type: string
+      attachments:
+        items:
+          $ref: '#/definitions/repo.OfflineSnapshotAttachment'
+        type: array
+      createdAt:
+        type: string
+      description:
+        type: string
+      entityTypeId:
+        type: string
+        x-nullable: true
+      fields:
+        items:
+          $ref: '#/definitions/repo.OfflineSnapshotField'
+        type: array
+      id:
+        type: string
+      insured:
+        type: boolean
+      lifetimeWarranty:
+        type: boolean
+      locationId:
+        type: string
+        x-nullable: true
+      manufacturer:
+        type: string
+      modelNumber:
+        type: string
+      name:
+        type: string
+      notes:
+        type: string
+      parentId:
+        type: string
+        x-nullable: true
+      purchaseDate:
+        type: string
+        x-nullable: true
+      purchaseFrom:
+        type: string
+      purchasePrice:
+        type: number
+      quantity:
+        type: number
+      serialNumber:
+        type: string
+      soldDate:
+        type: string
+        x-nullable: true
+      soldNotes:
+        type: string
+      soldPrice:
+        type: number
+      soldTo:
+        type: string
+      tagIds:
+        items:
+          type: string
+        type: array
+      updatedAt:
+        type: string
+      warrantyDetails:
+        type: string
+      warrantyExpires:
+        type: string
+        x-nullable: true
+    type: object
+  repo.OfflineSnapshotEntityType:
+    properties:
+      description:
+        type: string
+      icon:
+        type: string
+      id:
+        type: string
+      isLocation:
+        type: boolean
+      name:
+        type: string
+    type: object
+  repo.OfflineSnapshotField:
+    properties:
+      booleanValue:
+        type: boolean
+      id:
+        type: string
+      name:
+        type: string
+      numberValue:
+        type: integer
+      textValue:
+        type: string
+      timeValue:
+        type: string
+        x-nullable: true
+      type:
+        type: string
+    type: object
+  repo.OfflineSnapshotTag:
+    properties:
+      color:
+        type: string
+      description:
+        type: string
+      icon:
+        type: string
+      id:
+        type: string
+      name:
+        type: string
+      parentId:
+        type: string
+    type: object
   repo.PaginationResult-repo_EntitySummary:
     properties:
       items:
@@ -4991,6 +5172,44 @@ paths:
       summary: Test Notifier
       tags:
       - Notifiers
+  /v1/offline/collections/{collectionId}/snapshot:
+    get:
+      description: Returns the metadata snapshot of one explicitly named collection
+        at a single read point. Binary attachments are fetched separately.
+      parameters:
+      - description: Collection ID
+        in: path
+        name: collectionId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/repo.OfflineCollectionSnapshot'
+        "400":
+          description: Malformed request
+          schema:
+            $ref: '#/definitions/validate.ErrorResponse'
+        "401":
+          description: Session is not verified
+          schema:
+            $ref: '#/definitions/validate.ErrorResponse'
+        "403":
+          description: Collection access is temporarily suspended or finally lost
+          schema:
+            $ref: '#/definitions/validate.ErrorResponse'
+        "503":
+          description: Collection snapshot is unavailable
+          schema:
+            $ref: '#/definitions/validate.ErrorResponse'
+      security:
+      - Bearer: []
+      summary: Get one collection's offline snapshot
+      tags:
+      - Offline
   /v1/products/search-from-barcode:
     get:
       parameters:
