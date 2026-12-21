@@ -494,6 +494,11 @@ export class OfflineSyncClient {
     };
   }
 
+  async listSavedCollectionIds(): Promise<string[]> {
+    const store = this.requireStore();
+    return store.listSavedCollectionIds(this.instanceId, this.principalId);
+  }
+
   async getVisibleSnapshot(collectionId: string): Promise<OfflineSnapshotV1 | null> {
     const store = this.requireStore();
     const read = await store.readCollection(this.scope(collectionId));

@@ -11,6 +11,8 @@
   };
 
   const { openDialog } = useDialog();
+  const offline = useOfflineMode();
+  const isReadOnly = computed(() => offline.isReadOnly.value);
 
   const props = defineProps<Props>();
 
@@ -39,6 +41,7 @@
         size="sm"
         type="button"
         :aria-label="$t('components.tag.create_modal.title') || $t('global.create')"
+        :disabled="isReadOnly"
         @click="openDialog(DialogID.CreateTag)"
       >
         {{ $t("components.tag.create_modal.title") || $t("global.create") }}

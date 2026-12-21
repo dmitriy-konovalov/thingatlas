@@ -1,10 +1,17 @@
 <script setup lang="ts">
   import { ref, reactive, computed } from 'vue';
+  import { useI18n } from 'vue-i18n';
   import {
     provideDialogContext,
     type DialogID,
     type DialogParamsMap,
   } from './utils';
+  import { isWriteDialogId } from '~~/lib/offline/guard';
+  import { useOfflineMode } from '~/composables/use-offline-mode';
+  import { toast } from '@/components/ui/sonner';
+
+  const offline = useOfflineMode();
+  const { t } = useI18n();
 
   const activeDialog = ref<DialogID | null>(null);
   const activeAlerts = reactive<string[]>([]);
@@ -25,6 +32,10 @@
 
   const openDialog = <T extends DialogID>(dialogId: T, options?: any) => {
     if (activeAlerts.length > 0) return;
+    if (isWriteDialogId(dialogId) && offline.isReadOnly.value) {
+      toast.error(t("offline.read_only_action"));
+      return;
+    }
 
     activeDialog.value = dialogId;
     activeOnCloseCallback = options?.onClose;

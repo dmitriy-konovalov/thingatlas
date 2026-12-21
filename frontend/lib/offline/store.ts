@@ -251,6 +251,35 @@ export class OfflineStore {
     });
   }
 
+  async getActivePrincipal(instanceId: string): Promise<string | null> {
+    return this.run(["principals"], "readonly", async tx => {
+      const principal = await requestToPromise<StoredPrincipal | undefined>(
+        tx.objectStore("principals").get(instanceId)
+      );
+      return principal?.principalId ?? null;
+    });
+  }
+
+  async listSavedCollectionIds(instanceId: string, principalId: string): Promise<string[]> {
+    return this.run(["principals", "copies"], "readonly", async tx => {
+      const principal = await requestToPromise<StoredPrincipal | undefined>(
+        tx.objectStore("principals").get(instanceId)
+      );
+      if (principal?.principalId !== principalId) {
+        return [];
+      }
+      const copies = await requestToPromise<StoredOfflineCopy[]>(tx.objectStore("copies").getAll());
+      return copies
+        .filter(
+          copy =>
+            copy.instanceId === instanceId &&
+            copy.principalId === principalId &&
+            copy.schemaVersion === OFFLINE_SCHEMA_VERSION
+        )
+        .map(copy => copy.collectionId);
+    });
+  }
+
   async clearPrincipal(instanceId: string, principalId: string): Promise<void> {
     await this.run(["principals", "versions", "copies", "files", "staging"], "readwrite", async tx => {
       const principals = tx.objectStore("principals");

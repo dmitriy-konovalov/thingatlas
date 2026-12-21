@@ -71,3 +71,20 @@ export {
   type BackupKitOriginal,
   type BackupKitOutcome,
 } from "./backup-kit";
+
+export {
+  clearCachedUser,
+  offlineInstanceId,
+  readActiveOfflinePrincipal,
+  readCachedUser,
+  storeCachedUser,
+  syntheticCachedUser,
+} from "./session-cache";
+
+export {
+  isBlockedApiWrite,
+  isOfflineWriteBlocked,
+  isWriteDialogId,
+  isWriteOrAdminRoute,
+  readOnlyRedirectPath,
+} from "./guard";

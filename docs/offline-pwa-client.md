@@ -25,6 +25,14 @@ blocking, local search and attachment download orchestration stay in tasks
   lookup shared with #175.
 - `frontend/lib/data/pwa-cache.ts` — Workbox runtime cache rules and cold-start
   precache patterns used by `nuxt.config.ts`.
+- `frontend/lib/offline/guard.ts` — read-only decisions for visible state,
+  write dialogs, direct edit/admin routes and API write requests.
+- `frontend/lib/offline/session-cache.ts` — minimal local identity cache and
+  IndexedDB active-principal fallback for cold offline startup.
+- `frontend/composables/use-offline-mode.ts` — app-wide client lifecycle,
+  active collection state and explicit offline sign-out.
+- `frontend/components/App/OfflineStatus.vue` — visible
+  «Онлайн / Офлайн / Синхронизация» indicator in the default layout.
 
 Task #171 only needs to keep the server route shape from the contract; the HTTP
 adapter already targets it and has no generated API dependency. The HTTP
@@ -133,6 +141,47 @@ State rules implemented by the module:
   or delete it. Clearing browser storage simply means no copy exists on the
   next `open()`.
 - There is no mutation queue or background sync registration.
+
+## App wiring for status and write blocking (#173)
+
+`useOfflineMode()` owns one foreground client for the signed-in principal and
+starts its lifecycle after the authenticated layout/middleware has a user.
+`instanceId` is `window.location.origin` and `principalId` is `UserOut.id`.
+The minimal user identity is cached in local storage under
+`homebox/offline/session`; when that cache is missing during a cold offline
+start, the active principal stored in IndexedDB (`getActivePrincipal`) is used
+instead. The store also exposes `listSavedCollectionIds`, and the client
+mirrors it as `client.listSavedCollectionIds()` for saved-collection discovery.
+These identifiers are not credentials; only `UserOut` identity fields are
+cached, never tokens.
+
+The active collection follows the selected collection preference. The app
+shows `OfflineStatus.vue` only when the active collection has an offline copy,
+so ordinary online behavior is unchanged when no copy is selected. The same
+composable exposes the full `OfflineCollectionState` (`dataReady`,
+`filesReady`, `capturedAt`, `confirmedAt`, file counters and access details) for
+the #175 collection settings screen, plus `getClient()` for its storage actions
+and `waitForIdle()` for lifecycle-driven tests.
+
+Write blocking has four layers, all driven by the same state and only active
+when `state.saved && state.principalActive` and the copy is not visible with
+`status === "online"`:
+
+- The auth middleware and a layout watcher redirect direct edit/admin URLs
+  (`/item/:id/edit`, `/location/:id/edit`, `/collection/*`) to their read-only
+  destination and re-evaluate on client navigation and back/forward.
+- `DialogProvider` refuses write dialogs opened from menus, hotkeys or screens.
+- `Requests` receives a request guard from `useUserApi()` that returns a local
+  `423 offline_read_only` response before `fetch` for collection mutations, so
+  even a form opened before losing connectivity cannot send a write request.
+  Explicit logout and local user-settings sync remain excluded as local
+  operations.
+- If IndexedDB cannot be opened, the client stays inactive and ordinary online
+  behavior continues without an offline copy.
+- The main item/location/tag/template/maintenance/table/card controls are
+  disabled or hidden in read-only mode; read actions, local preferences,
+  settings and explicit sign-out/cleanup remain available. Nothing is queued
+  or sent after reconnect.
 
 ## Foreground sync and lifecycle
 

@@ -1,6 +1,6 @@
 <template>
   <Card class="item-card relative overflow-hidden" :class="{ 'item-card-selected': isSelected }">
-    <div v-if="tableRow" class="absolute left-1 top-1 z-10">
+    <div v-if="tableRow && !isReadOnly" class="absolute left-1 top-1 z-10">
       <Checkbox
         class="size-5 bg-accent hover:bg-background-accent"
         :model-value="tableRow.getIsSelected()"
@@ -95,6 +95,8 @@
 
   const api = useUserApi();
   const preferences = useViewPreferences();
+  const offline = useOfflineMode();
+  const isReadOnly = computed(() => offline.isReadOnly.value);
 
   const imageUrl = computed(() => {
     if (!props.item.imageId) {

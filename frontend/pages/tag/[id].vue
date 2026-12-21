@@ -34,6 +34,8 @@
   const { t } = useI18n();
 
   const { openDialog, closeDialog } = useDialog();
+  const offline = useOfflineMode();
+  const isReadOnly = computed(() => offline.isReadOnly.value);
 
   const tagStore = useTagStore();
 
@@ -298,11 +300,11 @@
           </div>
           <div class="ml-auto mt-2 flex flex-wrap items-center justify-between gap-3">
             <PageQRCode />
-            <Button @click="openUpdate">
+            <Button :disabled="isReadOnly" @click="openUpdate">
               <MdiPencil />
               {{ $t("global.edit") }}
             </Button>
-            <Button variant="destructive" @click="confirmDelete()">
+            <Button variant="destructive" :disabled="isReadOnly" @click="confirmDelete()">
               <MdiDelete />
               {{ $t("global.delete") }}
             </Button>

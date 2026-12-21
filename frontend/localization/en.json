@@ -60,6 +60,14 @@
         "oidc_login": "Sign in with OIDC",
         "hosted_login": "Sign in with your {product} account"
     },
+    "offline": {
+        "read_only_action": "Changes are unavailable while the collection is read-only. Restore the connection and wait for online access to be confirmed.",
+        "status": {
+            "offline": "Offline",
+            "online": "Online",
+            "syncing": "Syncing"
+        }
+    },
     "profile": {
         "delete_account_hosted_confirm": "Delete your {product} profile? This action cannot be undone.",
         "delete_hosted_profile": "Delete {product} profile",

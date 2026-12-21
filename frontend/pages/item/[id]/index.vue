@@ -59,6 +59,8 @@
 
   const route = useRoute();
   const api = useUserApi();
+  const offline = useOfflineMode();
+  const isReadOnly = computed(() => offline.isReadOnly.value);
 
   const itemId = computed<string>(() => route.params.id as string);
   const preferences = useViewPreferences();
@@ -97,7 +99,7 @@
   });
 
   async function adjustQuantity(amount: number) {
-    if (!item.value) {
+    if (!item.value || isReadOnly.value) {
       return;
     }
 
@@ -478,7 +480,7 @@
         name: "global.edit",
         to: `/item/${itemId.value}/edit`,
       },
-    ];
+    ].filter(tab => !isReadOnly.value || tab.id !== "edit");
   });
 
   const fullpath = computedAsync(async () => {
@@ -716,7 +718,12 @@
                 type="asset"
               />
               <LabelMaker v-else :id="item.id" type="item" />
-              <Button class="w-9 md:w-auto" :aria-label="$t('global.create_subitem')" @click="createSubitem">
+              <Button
+                class="w-9 md:w-auto"
+                :aria-label="$t('global.create_subitem')"
+                :disabled="isReadOnly"
+                @click="createSubitem"
+              >
                 <MdiPlus />
                 <span class="hidden md:inline">{{ $t("global.create_subitem") }}</span>
               </Button>
@@ -724,21 +731,25 @@
               <!-- More actions dropdown -->
               <DropdownMenu>
                 <DropdownMenuTrigger as-child>
-                  <Button variant="outline" size="icon" :aria-label="$t('global.more_actions')">
+                  <Button variant="outline" size="icon" :aria-label="$t('global.more_actions')" :disabled="isReadOnly">
                     <MdiDotsVertical class="size-5" />
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" class="w-48">
-                  <DropdownMenuItem @click="handleDuplicateClick">
+                  <DropdownMenuItem :disabled="isReadOnly" @click="handleDuplicateClick">
                     <MdiPlusBoxMultipleOutline class="mr-2 size-4" />
                     {{ $t("global.duplicate") }}
                   </DropdownMenuItem>
-                  <DropdownMenuItem @click="saveAsTemplate">
+                  <DropdownMenuItem :disabled="isReadOnly" @click="saveAsTemplate">
                     <MdiContentSaveEdit class="mr-2 size-4" />
                     {{ $t("components.template.save_as_template") }}
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
-                  <DropdownMenuItem class="text-destructive focus:text-destructive" @click="deleteItem">
+                  <DropdownMenuItem
+                    class="text-destructive focus:text-destructive"
+                    :disabled="isReadOnly"
+                    @click="deleteItem"
+                  >
                     <MdiDelete class="mr-2 size-4" />
                     {{ $t("global.delete") }}
                   </DropdownMenuItem>
@@ -796,10 +807,22 @@
                 <span
                   class="my-0 ml-4 inline-flex gap-2 opacity-10 transition-opacity duration-75 group-hover:opacity-100"
                 >
-                  <Button size="icon" variant="outline" class="size-8 rounded-full" @click="adjustQuantity(-1)">
+                  <Button
+                    size="icon"
+                    variant="outline"
+                    class="size-8 rounded-full"
+                    :disabled="isReadOnly"
+                    @click="adjustQuantity(-1)"
+                  >
                     <MdiMinus class="size-3" />
                   </Button>
-                  <Button size="icon" variant="outline" class="size-8 rounded-full" @click="adjustQuantity(1)">
+                  <Button
+                    size="icon"
+                    variant="outline"
+                    class="size-8 rounded-full"
+                    :disabled="isReadOnly"
+                    @click="adjustQuantity(1)"
+                  >
                     <MdiPlus class="size-3" />
                   </Button>
                 </span>

@@ -22,6 +22,8 @@
 
   const { t } = useI18n();
   const api = useUserApi();
+  const offline = useOfflineMode();
+  const isReadOnly = computed(() => offline.isReadOnly.value);
   const confirm = useConfirm();
   const preferences = useViewPreferences();
   const { openDialog } = useDialog();
@@ -117,6 +119,9 @@
   };
 
   const deleteItems = async (ids: string[]) => {
+    if (isReadOnly.value) {
+      return;
+    }
     const { isCanceled } = await confirm.open(t("components.item.view.table.dropdown.delete_confirmation"));
 
     if (isCanceled) {
@@ -137,6 +142,9 @@
   };
 
   const duplicateItems = async (ids: string[]) => {
+    if (isReadOnly.value) {
+      return;
+    }
     // Process items sequentially to avoid database locking issues
     // SQLite (and other single-writer databases) can experience lock contention
     // when multiple transactions try to write simultaneously
@@ -194,6 +202,7 @@
       <DropdownMenuSeparator />
       <!-- change location -->
       <DropdownMenuItem
+        :disabled="isReadOnly"
         @click="
           openDialog(DialogID.ItemChangeDetails, {
             params: { items: multi ? multi.items.map(row => row.original) : [item!], changeLocation: true },
@@ -210,6 +219,7 @@
       </DropdownMenuItem>
       <!-- change tags -->
       <DropdownMenuItem
+        :disabled="isReadOnly"
         @click="
           openDialog(DialogID.ItemChangeDetails, {
             params: {
@@ -230,6 +240,7 @@
       </DropdownMenuItem>
       <!-- maintenance -->
       <DropdownMenuItem
+        :disabled="isReadOnly"
         @click="
           openDialog(DialogID.EditMaintenance, {
             params: { type: 'create', itemId: multi ? multi.items.map(row => row.original.id) : item!.id },
@@ -248,7 +259,10 @@
         }}
       </DropdownMenuItem>
       <!-- duplicate -->
-      <DropdownMenuItem @click="duplicateItems(multi ? multi.items.map(row => row.original.id) : [item!.id])">
+      <DropdownMenuItem
+        :disabled="isReadOnly"
+        @click="duplicateItems(multi ? multi.items.map(row => row.original.id) : [item!.id])"
+      >
         {{
           multi
             ? t("components.item.view.table.dropdown.duplicate_selected")
@@ -256,7 +270,10 @@
         }}
       </DropdownMenuItem>
       <!-- delete -->
-      <DropdownMenuItem @click="deleteItems(multi ? multi.items.map(row => row.original.id) : [item!.id])">
+      <DropdownMenuItem
+        :disabled="isReadOnly"
+        @click="deleteItems(multi ? multi.items.map(row => row.original.id) : [item!.id])"
+      >
         {{
           multi
             ? t("components.item.view.table.dropdown.delete_selected")
