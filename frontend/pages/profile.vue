@@ -9,6 +9,7 @@
   import MdiChartDonut from "~icons/mdi/chart-donut";
   import MdiKeyVariant from "~icons/mdi/key-variant";
   import MdiContentCopy from "~icons/mdi/content-copy";
+  import MdiCloudDownloadOutline from "~icons/mdi/cloud-download-outline";
   import { Badge } from "@/components/ui/badge";
   import { Button } from "@/components/ui/button";
   import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -736,6 +737,21 @@
           </div>
         </div>
         <LanguageSelector />
+      </BaseCard>
+
+      <BaseCard data-testid="profile-offline-copies">
+        <template #title>
+          <BaseSectionHeader>
+            <MdiCloudDownloadOutline class="-mt-1 mr-2" />
+            <span>{{ $t("offline.settings.title") }}</span>
+            <template #description>{{ $t("offline.settings.profile_summary") }}</template>
+          </BaseSectionHeader>
+        </template>
+        <div class="p-4">
+          <Button as-child variant="secondary" size="sm" data-testid="profile-offline-settings-link">
+            <NuxtLink to="/offline">{{ $t("offline.settings.open_settings") }}</NuxtLink>
+          </Button>
+        </div>
       </BaseCard>
 
       <BaseCard v-if="isCloud">

@@ -1,4 +1,4 @@
-import { findSnapshotAttachment, requiredOfflineFileIds } from "./files";
+import { findSnapshotAttachment, isBlobBackedAttachment, requiredOfflineFileIds } from "./files";
 import {
   DEFAULT_FILE_SELECTION,
   OFFLINE_SCHEMA_VERSION,
@@ -57,6 +57,20 @@ export interface OfflineFileInput {
   committedAt: string;
 }
 
+export interface OfflineFileCommitInput extends OfflineFileInput {
+  /** Snapshot generation the file bytes were downloaded for. */
+  snapshotVersion: string;
+}
+
+export interface StoredOfflineFileSummary {
+  fileId: string;
+  mimeType: string;
+  sizeBytes: number;
+  kind: "original" | "thumbnail";
+  parentAttachmentId?: string;
+  committedAt: string;
+}
+
 interface StoredPrincipal {
   instanceId: string;
   principalId: string | null;
@@ -99,7 +113,10 @@ export interface OfflineCollectionRead {
   active: boolean;
   generation: number | null;
   copy: StoredOfflineCopy | null;
+  revision: number;
+  sequence: number;
   committedFileIds: string[];
+  committedFiles: StoredOfflineFileSummary[];
 }
 
 type StoreName = "principals" | "versions" | "copies" | "files" | "staging";
@@ -302,7 +319,7 @@ export class OfflineStore {
   }
 
   async readCollection(scope: OfflineScope): Promise<OfflineCollectionRead> {
-    return this.run(["principals", "copies", "files"], "readonly", async tx => {
+    return this.run(["principals", "versions", "copies", "files"], "readonly", async tx => {
       const principal = await requestToPromise<StoredPrincipal | undefined>(
         tx.objectStore("principals").get(scope.instanceId)
       );
@@ -311,17 +328,23 @@ export class OfflineStore {
           active: false,
           generation: principal?.generation ?? null,
           copy: null,
+          revision: 0,
+          sequence: 0,
           committedFileIds: [],
+          committedFiles: [],
         };
       }
 
+      const version = await requestToPromise<StoredVersion | undefined>(
+        tx.objectStore("versions").get([scope.instanceId, scope.principalId, scope.collectionId])
+      );
       const storedCopy = await requestToPromise<StoredOfflineCopy | undefined>(
         tx.objectStore("copies").get([scope.instanceId, scope.principalId, scope.collectionId])
       );
       const copy = storedCopy && storedCopy.schemaVersion === OFFLINE_SCHEMA_VERSION ? storedCopy : null;
 
       const files = await requestToPromise<StoredOfflineFile[]>(tx.objectStore("files").getAll());
-      const committedFileIds = files
+      const committedFiles = files
         .filter(
           file =>
             file.instanceId === scope.instanceId &&
@@ -329,13 +352,28 @@ export class OfflineStore {
             file.collectionId === scope.collectionId &&
             file.schemaVersion === OFFLINE_SCHEMA_VERSION
         )
-        .map(file => file.fileId);
+        .map(file => {
+          const summary: StoredOfflineFileSummary = {
+            fileId: file.fileId,
+            mimeType: file.mimeType,
+            sizeBytes: file.sizeBytes,
+            kind: file.kind,
+            committedAt: file.committedAt,
+          };
+          if (file.parentAttachmentId !== undefined) {
+            summary.parentAttachmentId = file.parentAttachmentId;
+          }
+          return summary;
+        });
 
       return {
         active: true,
         generation: principal.generation,
         copy: copy ?? null,
-        committedFileIds,
+        revision: version?.revision ?? 0,
+        sequence: version?.sequence ?? 0,
+        committedFileIds: committedFiles.map(file => file.fileId),
+        committedFiles,
       };
     });
   }
@@ -744,6 +782,89 @@ export class OfflineStore {
       }
       await requestToPromise(tx.objectStore("files").put(record));
       return true;
+    });
+  }
+
+  /**
+   * Commit a complete file response for the active snapshot. A successful file
+   * response confirms access: if the copy was temporarily hidden for the same
+   * snapshot generation, it becomes visible again with refreshed timestamps.
+   * Files removed from the selection, from a replaced snapshot, of another
+   * principal or of a deleted collection are rejected atomically.
+   */
+  async commitFileSuccess(
+    scope: OfflineScope,
+    input: OfflineFileCommitInput,
+    expected: { generation: number }
+  ): Promise<{ applied: boolean; reason?: "principal_changed" | "not_saved" | "not_referenced" | "not_selected" }> {
+    return this.run(["principals", "versions", "copies", "files"], "readwrite", async tx => {
+      const principal = await requestToPromise<StoredPrincipal | undefined>(
+        tx.objectStore("principals").get(scope.instanceId)
+      );
+      if (principal?.principalId !== scope.principalId || principal.generation !== expected.generation) {
+        return { applied: false, reason: "principal_changed" };
+      }
+
+      const copies = tx.objectStore("copies");
+      const copy = await requestToPromise<StoredOfflineCopy | undefined>(
+        copies.get([scope.instanceId, scope.principalId, scope.collectionId])
+      );
+      if (!copy || copy.schemaVersion !== OFFLINE_SCHEMA_VERSION) {
+        return { applied: false, reason: "not_saved" };
+      }
+      if (copy.snapshotVersion !== input.snapshotVersion) {
+        return { applied: false, reason: "not_referenced" };
+      }
+
+      const attachment = findSnapshotAttachment(copy.snapshot, input.fileId);
+      if (
+        !attachment ||
+        !isBlobBackedAttachment(attachment) ||
+        attachment.kind !== input.kind ||
+        attachment.mimeType !== input.mimeType
+      ) {
+        return { applied: false, reason: "not_referenced" };
+      }
+      const allowed = new Set(requiredOfflineFileIds(copy.snapshot, copy.selection));
+      if (!allowed.has(input.fileId)) {
+        return { applied: false, reason: "not_selected" };
+      }
+
+      const record: StoredOfflineFile = {
+        instanceId: scope.instanceId,
+        principalId: scope.principalId,
+        collectionId: scope.collectionId,
+        fileId: input.fileId,
+        schemaVersion: OFFLINE_SCHEMA_VERSION,
+        blob: input.blob,
+        mimeType: input.mimeType,
+        sizeBytes: input.sizeBytes,
+        kind: input.kind,
+        snapshotVersion: copy.snapshotVersion,
+        committedAt: input.committedAt,
+      };
+      if (input.parentAttachmentId !== undefined) {
+        record.parentAttachmentId = input.parentAttachmentId;
+      }
+      await requestToPromise(tx.objectStore("files").put(record));
+
+      await requestToPromise(
+        copies.put({
+          ...copy,
+          visibility: "visible",
+          hiddenReason: null,
+          lastConfirmedAt: input.committedAt,
+          updatedAt: input.committedAt,
+        } satisfies StoredOfflineCopy)
+      );
+
+      const versions = tx.objectStore("versions");
+      const versionKey = [scope.instanceId, scope.principalId, scope.collectionId];
+      const version = await requestToPromise<StoredVersion | undefined>(versions.get(versionKey));
+      if (version) {
+        await requestToPromise(versions.put({ ...version, revision: version.revision + 1 } satisfies StoredVersion));
+      }
+      return { applied: true };
     });
   }
 

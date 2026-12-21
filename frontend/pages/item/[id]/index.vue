@@ -45,8 +45,10 @@
   import CopyText from "@/components/global/CopyText.vue";
   import DetailsSection from "~/components/global/DetailsSection/DetailsSection.vue";
   import ItemAttachmentsList from "~/components/Item/AttachmentsList.vue";
+  import ItemAttachmentThumbnail from "~/components/Item/AttachmentThumbnail.vue";
   import ItemViewSelectable from "~/components/Item/View/Selectable.vue";
   import { useCommercialErrorToast } from "~/composables/use-commercial-error";
+  import { buildOfflineEntityView } from "~~/lib/offline/entity-view";
 
   const { t } = useI18n();
   const showCommercialError = useCommercialErrorToast();
@@ -64,6 +66,18 @@
 
   const itemId = computed<string>(() => route.params.id as string);
   const preferences = useViewPreferences();
+  const offlineCollectionId = computed(() => offline.activeCollectionId.value ?? undefined);
+  const offlineLocalRead = computed(() => {
+    const state = offline.state.value;
+    return Boolean(
+      state &&
+      state.principalActive &&
+      state.saved &&
+      state.readAvailable &&
+      state.collectionId === offlineCollectionId.value &&
+      offline.status.value !== "online"
+    );
+  });
 
   const temporaryDuplicateSettings = ref<DuplicateSettings>({
     copyMaintenance: preferences.value.duplicateSettings.copyMaintenance,
@@ -77,6 +91,17 @@
   });
 
   const { data: item, refresh } = useAsyncData(itemId.value, async () => {
+    if (offlineLocalRead.value) {
+      const client = offline.getClient();
+      const collectionId = offlineCollectionId.value;
+      if (client && collectionId) {
+        const snapshot = await client.getVisibleSnapshot(collectionId).catch(() => null);
+        const local = snapshot ? buildOfflineEntityView(snapshot, itemId.value) : null;
+        if (local) {
+          return local;
+        }
+      }
+    }
     const { data, error } = await api.items.get(itemId.value);
     if (error) {
       toast.error(t("items.toast.failed_load_item"));
@@ -88,6 +113,13 @@
   onMounted(() => {
     refresh();
   });
+
+  watch(
+    () => [offlineLocalRead.value, offlineCollectionId.value],
+    () => {
+      void refresh();
+    }
+  );
 
   const lastRoute = ref(route.fullPath);
   watchEffect(() => {
@@ -136,6 +168,8 @@
     originalSrc: string;
     attachmentId: string;
     originalType?: string;
+    thumbnailId?: string;
+    title?: string;
   };
 
   const itemTags = computed(() => {
@@ -149,10 +183,22 @@
     return (
       item.value.attachments.reduce((acc, cur) => {
         if (cur.type === "photo") {
+          if (offlineLocalRead.value) {
+            acc.push({
+              originalSrc: "",
+              originalType: cur.mimeType,
+              attachmentId: cur.id,
+              thumbnailId: cur.thumbnail?.id,
+              title: cur.title,
+            });
+            return acc;
+          }
           const photo: Photo = {
             originalSrc: api.authURL(`/entities/${item.value!.id}/attachments/${cur.id}`),
             originalType: cur.mimeType,
             attachmentId: cur.id,
+            thumbnailId: cur.thumbnail?.id,
+            title: cur.title,
           };
           if (cur.thumbnail) {
             photo.thumbnailSrc = api.authURL(`/entities/${item.value!.id}/attachments/${cur.thumbnail.id}`);
@@ -446,6 +492,13 @@
         thumbnailSrc: img.thumbnailSrc,
         attachmentId: img.attachmentId,
         itemId,
+        ...(offlineLocalRead.value && offlineCollectionId.value
+          ? {
+              collectionId: offlineCollectionId.value,
+              thumbnailId: img.thumbnailId,
+              title: img.title,
+            }
+          : {}),
       },
       onClose: result => {
         if (result?.action === "delete") {
@@ -484,7 +537,7 @@
   });
 
   const fullpath = computedAsync(async () => {
-    if (!item.value) {
+    if (!item.value || offlineLocalRead.value) {
       return [];
     }
 
@@ -503,7 +556,7 @@
   const { data: items, refresh: refreshItemList } = useAsyncData(
     () => itemId.value + "_item_list",
     async () => {
-      if (!itemId.value) {
+      if (!itemId.value || offlineLocalRead.value) {
         return [];
       }
 
@@ -837,7 +890,13 @@
             <template #title> {{ $t("items.photos") }} </template>
             <div class="scroll-bg container mx-auto flex max-h-[500px] flex-wrap gap-2 overflow-y-scroll border-t p-4">
               <button v-for="(img, i) in photos" :key="i" @click="openImageDialog(img, item.id)">
-                <img class="max-h-[200px] rounded" :src="img.thumbnailSrc" :alt="$t('items.photo')" loading="lazy" />
+                <ItemAttachmentThumbnail
+                  :offline-local="offlineLocalRead"
+                  :collection-id="offlineCollectionId"
+                  :thumbnail-id="img.thumbnailId"
+                  :fallback-src="img.thumbnailSrc"
+                  :alt="$t('items.photo')"
+                />
               </button>
             </div>
           </BaseCard>
@@ -850,6 +909,8 @@
                   v-if="attachments.manuals.length > 0"
                   :attachments="attachments.manuals"
                   :item-id="item.id"
+                  :offline-local="offlineLocalRead"
+                  :collection-id="offlineCollectionId"
                 />
               </template>
               <template #attachments>
@@ -857,6 +918,8 @@
                   v-if="attachments.attachments.length > 0"
                   :attachments="attachments.attachments"
                   :item-id="item.id"
+                  :offline-local="offlineLocalRead"
+                  :collection-id="offlineCollectionId"
                 />
               </template>
               <template #warranty>
@@ -864,6 +927,8 @@
                   v-if="attachments.warranty.length > 0"
                   :attachments="attachments.warranty"
                   :item-id="item.id"
+                  :offline-local="offlineLocalRead"
+                  :collection-id="offlineCollectionId"
                 />
               </template>
               <template #receipts>
@@ -871,6 +936,8 @@
                   v-if="attachments.receipts.length > 0"
                   :attachments="attachments.receipts"
                   :item-id="item.id"
+                  :offline-local="offlineLocalRead"
+                  :collection-id="offlineCollectionId"
                 />
               </template>
             </DetailsSection>

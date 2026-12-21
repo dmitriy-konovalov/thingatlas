@@ -6,7 +6,10 @@ export {
   type OfflineAccessStatus,
   type OfflineCollectionState,
   type OfflineDisplayStatus,
+  type OfflineFileDownloadOutcome,
   type OfflineFileSelection,
+  type OfflineFileSyncError,
+  type OfflineFileSyncOutcome,
   type OfflineScope,
   type OfflineSnapshotAttachment,
   type OfflineSnapshotCollection,
@@ -26,12 +29,15 @@ export { OfflineSnapshotValidationError, validateSnapshot } from "./snapshot-val
 export { classifySnapshotResponse } from "./outcome";
 
 export {
+  HttpOfflineFileSource,
   HttpOfflineSnapshotSource,
   type HttpOfflineSnapshotSourceOptions,
+  type OfflineFileSource,
   type OfflineSnapshotSource,
   type OfflineTransportOptions,
   type SnapshotFetchOptions,
   offlineFetch,
+  offlineFileRoute,
   offlineRoute,
 } from "./source";
 
@@ -40,12 +46,14 @@ export {
   OFFLINE_DATABASE_VERSION,
   OfflineStore,
   type OfflineCollectionRead,
+  type OfflineFileCommitInput,
   type OfflineFileInput,
   type OfflineStoreOptions,
   type OfflineUpdateBase,
   type OfflineUpdateToken,
   type StoredOfflineCopy,
   type StoredOfflineFile,
+  type StoredOfflineFileSummary,
 } from "./store";
 
 export {
@@ -57,7 +65,18 @@ export {
   type OfflineSyncClientOptions,
 } from "./client";
 
-export { findSnapshotAttachment, requiredOfflineFileIds } from "./files";
+export {
+  classifyFileResponse,
+  findSnapshotAttachment,
+  isAbortError,
+  isBlobBackedAttachment,
+  isQuotaExceededError,
+  listOfflineAttachmentTypes,
+  requiredOfflineFileIds,
+  requiredOfflineFiles,
+  type FileResponseOptions,
+  type OfflineAttachmentTypeSummary,
+} from "./files";
 
 export {
   downloadBackupKitCsv,

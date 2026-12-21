@@ -1,7 +1,25 @@
-import { requiredOfflineFileIds } from "./files";
+import {
+  classifyFileResponse,
+  findSnapshotAttachment,
+  isAbortError,
+  isQuotaExceededError,
+  requiredOfflineFileIds,
+  requiredOfflineFiles,
+} from "./files";
 import { classifySnapshotResponse } from "./outcome";
-import { HttpOfflineSnapshotSource, type OfflineSnapshotSource } from "./source";
-import { OfflineStore, type OfflineUpdateBase, type StoredOfflineFile } from "./store";
+import {
+  HttpOfflineFileSource,
+  HttpOfflineSnapshotSource,
+  type OfflineFileSource,
+  type OfflineSnapshotSource,
+} from "./source";
+import {
+  OfflineStore,
+  type OfflineUpdateBase,
+  type OfflineUpdateToken,
+  type StoredOfflineFile,
+  type StoredOfflineFileSummary,
+} from "./store";
 import {
   DEFAULT_FILE_SELECTION,
   OFFLINE_SCHEMA_VERSION,
@@ -9,7 +27,10 @@ import {
   type OfflineCollectionState,
   type OfflineDisplayStatus,
   type OfflineFileSelection,
+  type OfflineFileSyncError,
+  type OfflineFileSyncOutcome,
   type OfflineScope,
+  type OfflineSnapshotAttachment,
   type OfflineSnapshotV1,
   type SnapshotCheckOutcome,
   type SnapshotOutcome,
@@ -19,6 +40,8 @@ export interface OfflineSyncClientOptions {
   instanceId: string;
   principalId: string;
   source: OfflineSnapshotSource;
+  /** File bytes transport. When provided, confirmed snapshots start file sync automatically. */
+  fileSource?: OfflineFileSource;
   store?: OfflineStore;
   indexedDB?: IDBFactory;
   databaseName?: string;
@@ -48,6 +71,16 @@ interface RuntimeState {
   finalRefusal: boolean;
 }
 
+interface FileSyncRuntime {
+  token: number;
+  controller: AbortController | null;
+  active: boolean;
+  downloadingFileId: string | null;
+  failedFileIds: string[];
+  error: OfflineFileSyncError | null;
+  progressBytes: number;
+}
+
 function newRuntimeState(): RuntimeState {
   return {
     token: 0,
@@ -59,16 +92,24 @@ function newRuntimeState(): RuntimeState {
   };
 }
 
+function newFileSyncRuntime(): FileSyncRuntime {
+  return {
+    token: 0,
+    controller: null,
+    active: false,
+    downloadingFileId: null,
+    failedFileIds: [],
+    error: null,
+    progressBytes: 0,
+  };
+}
+
 function generateId(): string {
   const cryptoApi = globalThis.crypto;
   if (cryptoApi && typeof cryptoApi.randomUUID === "function") {
     return cryptoApi.randomUUID();
   }
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
-}
-
-function isAbortError(error: unknown): boolean {
-  return error instanceof Error && error.name === "AbortError";
 }
 
 /**
@@ -81,6 +122,7 @@ export class OfflineSyncClient {
   private readonly instanceId: string;
   private readonly principalId: string;
   private readonly source: OfflineSnapshotSource;
+  private readonly fileSource?: OfflineFileSource;
   private readonly providedStore?: OfflineStore;
   private readonly indexedDBFactory?: IDBFactory;
   private readonly databaseName?: string;
@@ -96,6 +138,7 @@ export class OfflineSyncClient {
   private nextStagingId = 0;
 
   private readonly runtime = new Map<string, RuntimeState>();
+  private readonly fileRuntime = new Map<string, FileSyncRuntime>();
   private readonly listeners = new Set<(collectionId: string) => void>();
   private readonly pending = new Set<Promise<unknown>>();
   private stopLifecycle: (() => void) | null = null;
@@ -110,6 +153,7 @@ export class OfflineSyncClient {
     this.instanceId = options.instanceId;
     this.principalId = options.principalId;
     this.source = options.source;
+    this.fileSource = options.fileSource;
     this.providedStore = options.store;
     this.indexedDBFactory = options.indexedDB;
     this.databaseName = options.databaseName;
@@ -154,7 +198,8 @@ export class OfflineSyncClient {
     this.closed = true;
     this.stopLifecycle?.();
     this.stopLifecycle = null;
-    for (const collectionId of this.runtime.keys()) {
+    const collectionIds = new Set<string>([...this.runtime.keys(), ...this.fileRuntime.keys()]);
+    for (const collectionId of collectionIds) {
       this.cancelInFlight(collectionId);
     }
     if (this.ownsStore) {
@@ -214,6 +259,27 @@ export class OfflineSyncClient {
     return runtime;
   }
 
+  private fileRuntimeFor(collectionId: string): FileSyncRuntime {
+    let runtime = this.fileRuntime.get(collectionId);
+    if (!runtime) {
+      runtime = newFileSyncRuntime();
+      this.fileRuntime.set(collectionId, runtime);
+    }
+    return runtime;
+  }
+
+  private abortFileSync(collectionId: string): void {
+    const runtime = this.fileRuntimeFor(collectionId);
+    runtime.token += 1;
+    if (runtime.controller) {
+      runtime.controller.abort();
+      runtime.controller = null;
+    }
+    runtime.active = false;
+    runtime.downloadingFileId = null;
+    runtime.progressBytes = 0;
+  }
+
   private track<T>(promise: Promise<T>): Promise<T> {
     this.pending.add(promise);
     void promise.finally(() => {
@@ -236,6 +302,7 @@ export class OfflineSyncClient {
     }
     runtime.token = ++this.nextToken;
     runtime.syncing = false;
+    this.abortFileSync(collectionId);
   }
 
   /** Explicit user action to save a collection for offline reading. */
@@ -277,6 +344,9 @@ export class OfflineSyncClient {
         if (outcome.kind === "confirmed" && outcome.applied) {
           runtime.forcedOffline = false;
           runtime.finalRefusal = false;
+          if (this.fileSource) {
+            void this.startFileSync(collectionId);
+          }
         } else if (outcome.kind === "final_refusal" && outcome.applied) {
           runtime.finalRefusal = true;
         }
@@ -400,16 +470,293 @@ export class OfflineSyncClient {
 
   async setFileSelection(collectionId: string, selection: OfflineFileSelection): Promise<string[]> {
     const store = this.requireStore();
+    this.abortFileSync(collectionId);
     const result = await store.updateFileSelection(this.scope(collectionId), selection);
     if (result.applied) {
       this.emit(collectionId);
+      if (this.fileSource) {
+        void this.startFileSync(collectionId);
+      }
     }
     return result.removedFileIds;
+  }
+
+  /** Start or resume downloading required files for a saved collection. */
+  syncFiles(collectionId: string): Promise<OfflineFileSyncOutcome> {
+    return this.startFileSync(collectionId);
+  }
+
+  /** Cancel the active file transfer; a late response cannot commit after this. */
+  cancelFileSync(collectionId: string): void {
+    this.abortFileSync(collectionId);
+    const runtime = this.fileRuntimeFor(collectionId);
+    runtime.failedFileIds = [];
+    runtime.error = null;
+    this.emit(collectionId);
+  }
+
+  private startFileSync(collectionId: string): Promise<OfflineFileSyncOutcome> {
+    return this.track(this.runFileSync(collectionId));
+  }
+
+  private async runFileSync(collectionId: string): Promise<OfflineFileSyncOutcome> {
+    const store = this.requireStore();
+    const scope = this.scope(collectionId);
+    const fileRuntime = this.fileRuntimeFor(collectionId);
+    if (fileRuntime.controller) {
+      fileRuntime.controller.abort();
+      fileRuntime.controller = null;
+    }
+    fileRuntime.token += 1;
+    const token = fileRuntime.token;
+    const controller = new AbortController();
+    fileRuntime.controller = controller;
+    fileRuntime.active = true;
+    fileRuntime.downloadingFileId = null;
+    fileRuntime.failedFileIds = [];
+    fileRuntime.error = null;
+    fileRuntime.progressBytes = 0;
+    const current = () => fileRuntime.token === token && !controller.signal.aborted;
+    const emit = () => {
+      if (current()) {
+        this.emit(collectionId);
+      }
+    };
+    emit();
+
+    const source = this.fileSource ?? new HttpOfflineFileSource();
+    let downloaded = 0;
+    let skipped = 0;
+    let result: OfflineFileSyncOutcome | null = null;
+
+    try {
+      const read = await store.readCollection(scope);
+      if (!current()) {
+        return { kind: "skipped", reason: "superseded" };
+      }
+      if (!read.active) {
+        return { kind: "skipped", reason: "principal_changed" };
+      }
+      if (!read.copy) {
+        return { kind: "skipped", reason: "not_saved" };
+      }
+      if (read.copy.visibility !== "visible") {
+        return { kind: "skipped", reason: "hidden" };
+      }
+
+      const snapshot = read.copy.snapshot;
+      const required = requiredOfflineFileIds(snapshot, read.copy.selection);
+      const committed = new Set(read.committedFiles.map(file => file.fileId));
+      const missing = required.filter(fileId => !committed.has(fileId));
+      if (missing.length === 0) {
+        return { kind: "completed", downloaded: 0, skipped: 0 };
+      }
+
+      const updateToken: OfflineUpdateToken = {
+        generation: read.generation ?? 0,
+        revision: read.revision,
+        sequence: read.sequence,
+      };
+
+      for (const fileId of missing) {
+        if (!current()) {
+          return { kind: "skipped", reason: "superseded" };
+        }
+        const attachment = findSnapshotAttachment(snapshot, fileId);
+        if (!attachment || attachment.externalLink) {
+          skipped += 1;
+          continue;
+        }
+
+        fileRuntime.downloadingFileId = fileId;
+        fileRuntime.progressBytes = 0;
+        emit();
+
+        let response: Response;
+        try {
+          response = await source.fetchFile(collectionId, fileId, { signal: controller.signal });
+        } catch (error) {
+          if (!current()) {
+            return { kind: "skipped", reason: "superseded" };
+          }
+          const reason = isAbortError(error) ? "aborted" : "network_error";
+          const runtime = this.runtimeFor(collectionId);
+          runtime.lastOutcome = { kind: "unknown", reason };
+          this.markFileFailed(fileRuntime, fileId, "interrupted");
+          result = { kind: "interrupted", reason };
+          this.emit(collectionId);
+          break;
+        }
+
+        if (!current()) {
+          return { kind: "skipped", reason: "superseded" };
+        }
+
+        const outcome = await classifyFileResponse(response, attachment, {
+          signal: controller.signal,
+          onProgress: bytes => {
+            if (fileRuntime.token !== token) {
+              return;
+            }
+            fileRuntime.progressBytes = bytes;
+            this.emit(collectionId);
+          },
+        });
+
+        if (!current()) {
+          return { kind: "skipped", reason: "superseded" };
+        }
+
+        if (outcome.kind === "completed") {
+          try {
+            const committedResult = await store.commitFileSuccess(
+              scope,
+              {
+                fileId,
+                blob: outcome.blob,
+                mimeType: outcome.mimeType,
+                sizeBytes: outcome.sizeBytes,
+                kind: attachment.kind,
+                ...(attachment.parentAttachmentId !== undefined
+                  ? { parentAttachmentId: attachment.parentAttachmentId }
+                  : {}),
+                snapshotVersion: snapshot.snapshotVersion,
+                committedAt: this.now().toISOString(),
+              },
+              { generation: updateToken.generation }
+            );
+            if (!committedResult.applied) {
+              if (!current()) {
+                return { kind: "skipped", reason: "superseded" };
+              }
+              result = { kind: "skipped", reason: "superseded" };
+              break;
+            }
+          } catch (error) {
+            if (!current()) {
+              return { kind: "skipped", reason: "superseded" };
+            }
+            if (isQuotaExceededError(error)) {
+              this.markFileFailed(fileRuntime, fileId, "quota_exceeded");
+              result = { kind: "quota_exceeded" };
+            } else {
+              this.markFileFailed(fileRuntime, fileId, "interrupted");
+              result = { kind: "interrupted", reason: "storage_error" };
+            }
+            break;
+          }
+
+          downloaded += 1;
+          fileRuntime.downloadingFileId = null;
+          fileRuntime.progressBytes = 0;
+          const runtime = this.runtimeFor(collectionId);
+          runtime.lastOutcome = { kind: "confirmed", snapshot, applied: true };
+          runtime.forcedOffline = false;
+          runtime.finalRefusal = false;
+          emit();
+          continue;
+        }
+
+        if (outcome.kind === "temporary_refusal") {
+          let applied = false;
+          try {
+            const application = await store.applyTemporaryRefusal(
+              scope,
+              outcome.code,
+              updateToken,
+              this.now().toISOString()
+            );
+            applied = application.applied;
+            if (applied) {
+              const runtime = this.runtimeFor(collectionId);
+              runtime.lastOutcome = { kind: "temporary_refusal", code: outcome.code, applied: true };
+              fileRuntime.error = "temporary_refusal";
+              this.emit(collectionId);
+            }
+          } catch {
+            applied = false;
+          }
+          result = applied
+            ? { kind: "temporary_refusal", code: outcome.code, applied }
+            : { kind: "skipped", reason: "superseded" };
+          break;
+        }
+
+        if (outcome.kind === "final_refusal") {
+          let applied = false;
+          try {
+            const application = await store.applyFinalRefusal(scope, updateToken);
+            applied = application.applied;
+            if (applied) {
+              const runtime = this.runtimeFor(collectionId);
+              runtime.finalRefusal = true;
+              runtime.lastOutcome = { kind: "final_refusal", code: outcome.code, applied: true };
+              fileRuntime.error = "final_refusal";
+              this.emit(collectionId);
+            }
+          } catch {
+            applied = false;
+          }
+          result = applied
+            ? { kind: "final_refusal", code: outcome.code, applied }
+            : { kind: "skipped", reason: "superseded" };
+          break;
+        }
+
+        if (outcome.kind === "session_unverified") {
+          const runtime = this.runtimeFor(collectionId);
+          runtime.lastOutcome = { kind: "session_unverified" };
+          fileRuntime.error = "session_unverified";
+          result = { kind: "session_unverified" };
+          this.emit(collectionId);
+          break;
+        }
+
+        if (outcome.kind === "file_unavailable") {
+          this.markFileFailed(fileRuntime, fileId, "file_unavailable");
+          result = { kind: "file_unavailable" };
+          break;
+        }
+
+        if (outcome.kind === "invalid_request") {
+          this.markFileFailed(fileRuntime, fileId, "invalid_request");
+          result = { kind: "invalid_request" };
+          break;
+        }
+
+        const runtime = this.runtimeFor(collectionId);
+        runtime.lastOutcome = outcome;
+        this.markFileFailed(fileRuntime, fileId, "interrupted");
+        result = { kind: "interrupted", reason: outcome.reason };
+        this.emit(collectionId);
+        break;
+      }
+
+      return result ?? { kind: "completed", downloaded, skipped };
+    } finally {
+      if (fileRuntime.token === token) {
+        fileRuntime.active = false;
+        fileRuntime.controller = null;
+        fileRuntime.downloadingFileId = null;
+        fileRuntime.progressBytes = 0;
+        this.emit(collectionId);
+      }
+    }
+  }
+
+  private markFileFailed(runtime: FileSyncRuntime, fileId: string, error: OfflineFileSyncError): void {
+    if (!runtime.failedFileIds.includes(fileId)) {
+      runtime.failedFileIds = [...runtime.failedFileIds, fileId];
+    }
+    runtime.error = error;
   }
 
   async removeCollection(collectionId: string): Promise<void> {
     const store = this.requireStore();
     this.cancelInFlight(collectionId);
+    const fileRuntime = this.fileRuntimeFor(collectionId);
+    fileRuntime.failedFileIds = [];
+    fileRuntime.error = null;
     await store.removeCollection(this.scope(collectionId));
     const runtime = this.runtimeFor(collectionId);
     runtime.lastOutcome = null;
@@ -421,7 +768,7 @@ export class OfflineSyncClient {
   /** Explicit sign-out: clears every copy of this principal even without network. */
   async logout(): Promise<void> {
     const store = this.requireStore();
-    const collectionIds = new Set<string>(this.runtime.keys());
+    const collectionIds = new Set<string>([...this.runtime.keys(), ...this.fileRuntime.keys()]);
     if (this.activeCollectionId) {
       collectionIds.add(this.activeCollectionId);
     }
@@ -429,6 +776,7 @@ export class OfflineSyncClient {
       this.cancelInFlight(collectionId);
     }
     this.runtime.clear();
+    this.fileRuntime.clear();
     await store.clearPrincipal(this.instanceId, this.principalId);
     for (const collectionId of collectionIds) {
       this.emit(collectionId);
@@ -439,6 +787,7 @@ export class OfflineSyncClient {
     const store = this.requireStore();
     const read = await store.readCollection(this.scope(collectionId));
     const runtime = this.runtime.get(collectionId) ?? newRuntimeState();
+    const fileRuntime = this.fileRuntime.get(collectionId) ?? newFileSyncRuntime();
     const copy = read.active ? read.copy : null;
     const selection = copy?.selection ?? DEFAULT_FILE_SELECTION;
     const required = copy ? requiredOfflineFileIds(copy.snapshot, selection) : [];
@@ -449,8 +798,29 @@ export class OfflineSyncClient {
     const visible = copy?.visibility === "visible";
     const readAvailable = read.active && copy !== null && visible;
 
+    const requiredAttachments: OfflineSnapshotAttachment[] = copy ? requiredOfflineFiles(copy.snapshot, selection) : [];
+    const committedSizes = new Map(read.committedFiles.map(file => [file.fileId, file.sizeBytes]));
+    let downloadedBytes = 0;
+    let requiredBytes = 0;
+    for (const attachment of requiredAttachments) {
+      const committedSize = committedSizes.get(attachment.id);
+      if (committedSize !== undefined) {
+        downloadedBytes += committedSize;
+        requiredBytes += committedSize;
+      } else {
+        requiredBytes += Math.max(0, attachment.sizeBytes);
+      }
+    }
+    if (fileRuntime.active && fileRuntime.downloadingFileId && fileRuntime.progressBytes > 0) {
+      downloadedBytes += fileRuntime.progressBytes;
+      const currentAttachment = requiredAttachments.find(entry => entry.id === fileRuntime.downloadingFileId);
+      if (currentAttachment && currentAttachment.sizeBytes < fileRuntime.progressBytes) {
+        requiredBytes += fileRuntime.progressBytes - currentAttachment.sizeBytes;
+      }
+    }
+
     let status: OfflineDisplayStatus = "offline";
-    if (read.active && runtime.syncing) {
+    if (read.active && (runtime.syncing || fileRuntime.active)) {
       status = "syncing";
     } else if (read.active && readAvailable && runtime.lastOutcome?.kind === "confirmed" && !runtime.forcedOffline) {
       status = "online";
@@ -490,6 +860,12 @@ export class OfflineSyncClient {
       confirmedAt: copy?.lastConfirmedAt ?? null,
       requiredFileCount: required.length,
       committedFileCount: committedCount,
+      filesSyncing: read.active && fileRuntime.active,
+      downloadedBytes,
+      requiredBytes,
+      downloadingFileId: read.active && fileRuntime.active ? fileRuntime.downloadingFileId : null,
+      failedFileIds: read.active ? [...fileRuntime.failedFileIds] : [],
+      fileSyncError: read.active ? fileRuntime.error : null,
       lastOutcome: runtime.lastOutcome?.kind ?? null,
     };
   }
@@ -497,6 +873,18 @@ export class OfflineSyncClient {
   async listSavedCollectionIds(): Promise<string[]> {
     const store = this.requireStore();
     return store.listSavedCollectionIds(this.instanceId, this.principalId);
+  }
+
+  async getCommittedFiles(collectionId: string): Promise<StoredOfflineFileSummary[]> {
+    const store = this.requireStore();
+    const read = await store.readCollection(this.scope(collectionId));
+    return read.active ? read.committedFiles : [];
+  }
+
+  async getFileSelection(collectionId: string): Promise<OfflineFileSelection | null> {
+    const store = this.requireStore();
+    const read = await store.readCollection(this.scope(collectionId));
+    return read.active && read.copy ? read.copy.selection : null;
   }
 
   async getVisibleSnapshot(collectionId: string): Promise<OfflineSnapshotV1 | null> {
@@ -551,7 +939,15 @@ export class OfflineSyncClient {
     for (const id of this.runtime.keys()) {
       ids.add(id);
     }
+    for (const id of this.fileRuntime.keys()) {
+      ids.add(id);
+    }
     for (const id of ids) {
+      const fileRuntime = this.fileRuntime.get(id);
+      if (fileRuntime?.active) {
+        this.abortFileSync(id);
+        fileRuntime.error = "interrupted";
+      }
       const runtime = this.runtimeFor(id);
       runtime.forcedOffline = true;
       this.emit(id);

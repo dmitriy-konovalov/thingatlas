@@ -55,6 +55,9 @@ export type DialogParamsMap = {
         originalSrc: string;
         originalType?: string;
         thumbnailSrc?: string;
+        collectionId?: string;
+        thumbnailId?: string;
+        title?: string;
       }
     | {
         type: "attachment";

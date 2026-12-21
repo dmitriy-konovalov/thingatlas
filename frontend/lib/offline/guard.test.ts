@@ -26,6 +26,12 @@ function makeState(overrides: Partial<OfflineCollectionState> = {}): OfflineColl
     confirmedAt: "2026-12-21T12:00:00Z",
     requiredFileCount: 0,
     committedFileCount: 0,
+    filesSyncing: false,
+    downloadedBytes: 0,
+    requiredBytes: 0,
+    downloadingFileId: null,
+    failedFileIds: [],
+    fileSyncError: null,
     lastOutcome: "confirmed",
     ...overrides,
   };

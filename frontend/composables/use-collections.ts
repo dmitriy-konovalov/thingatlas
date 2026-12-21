@@ -23,7 +23,7 @@ const statusRefreshing = ref(false);
 // Account screens stay reachable without a collection. The hosted build offers
 // its Corresponding Source on the profile page, so that page must not redirect
 // to the empty-collection state.
-const collectionIndependentPaths = ["/no-collections", "/profile"];
+const collectionIndependentPaths = ["/no-collections", "/profile", "/offline"];
 
 export const useCollections = () => {
   const load = async () => {
