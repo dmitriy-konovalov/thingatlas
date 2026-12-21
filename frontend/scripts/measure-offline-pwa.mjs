@@ -15,7 +15,7 @@
 // only /api/v1/offline responses; the PWA shell is already loaded before the
 // measured actions. Request bytes are the response Content-Length values.
 
-import { createServer } from "node:http";
+import { createServer, request as httpRequest } from "node:http";
 import { writeFile, mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
 import zlib from "node:zlib";
@@ -47,9 +47,8 @@ const networkProfile = {
   name: "Fast 4G (latency + download shaping on /api/v1/offline)",
   latencyMs: 40,
   downloadMbps: 9,
-  uploadMbps: 1.5,
   cpuSlowdown: 4,
-  device: "Pixel 7 (Playwright emulation)",
+  device: "Pixel 7",
   shapedRoutes: ["/api/v1/offline/collections/{id}/snapshot", "/api/v1/offline/collections/{id}/files/{fileId}"],
 };
 
@@ -89,9 +88,9 @@ function makePng(width = 320, height = 240, seed = 42) {
     raw[off] = 0;
     for (let x = 0; x < width; x += 1) {
       const p = off + 1 + x * 3;
-      raw[p] = (x * 255 / width + rnd() * 0.4) | 0;
-      raw[p + 1] = (y * 255 / height + rnd() * 0.4) | 0;
-      raw[p + 2] = ((x + y) * 255 / (width + height) + rnd() * 0.4) | 0;
+      raw[p] = ((x * 255) / width + rnd() * 0.4) | 0;
+      raw[p + 1] = ((y * 255) / height + rnd() * 0.4) | 0;
+      raw[p + 2] = (((x + y) * 255) / (width + height) + rnd() * 0.4) | 0;
     }
   }
   const ihdr = Buffer.alloc(13);
@@ -140,7 +139,9 @@ async function api(token, tenant, method, path, body, form) {
 }
 
 async function seedCollection(token, name, profile) {
-  log(`seeding ${name}: ${profile.items} items, ${profile.locations} locations, ${profile.tags} tags, ${profile.photos} photos, ${profile.documents} documents`);
+  log(
+    `seeding ${name}: ${profile.items} items, ${profile.locations} locations, ${profile.tags} tags, ${profile.photos} photos, ${profile.documents} documents`
+  );
   const group = await api(token, "", "POST", "/groups", { name });
   const groupId = group.id;
   const types = await api(token, groupId, "GET", "/entity-types");
@@ -204,10 +205,7 @@ async function seedCollection(token, name, profile) {
     let ready = false;
     for (let attempt = 0; attempt < 60; attempt += 1) {
       const probe = await api(token, groupId, "GET", `/offline/collections/${groupId}/snapshot`);
-      const count = probe.entities.reduce(
-        (total, entity) => total + entity.attachments.filter(entry => entry.kind === "thumbnail").length,
-        0
-      );
+      const count = countThumbnails(probe);
       if (count >= i + 1) {
         ready = true;
         break;
@@ -222,21 +220,11 @@ async function seedCollection(token, name, profile) {
     form.append("name", `note-${String(i + 1).padStart(3, "0")}.txt`);
     form.append("type", "attachment");
     form.append("primary", "false");
-    await api(
-      token,
-      groupId,
-      "POST",
-      `/entities/${items[profile.photos + i].id}/attachments`,
-      undefined,
-      form
-    );
+    await api(token, groupId, "POST", `/entities/${items[profile.photos + i].id}/attachments`, undefined, form);
   }
 
   const snapshot = await api(token, groupId, "GET", `/offline/collections/${groupId}/snapshot`);
-  const thumbnailCount = snapshot.entities.reduce(
-    (count, entity) => count + entity.attachments.filter(entry => entry.kind === "thumbnail").length,
-    0
-  );
+  const thumbnailCount = countThumbnails(snapshot);
   if (thumbnailCount < profile.photos) {
     throw new Error(`thumbnails incomplete for ${name}: ${thumbnailCount}/${profile.photos}`);
   }
@@ -298,54 +286,35 @@ function startThrottleProxy(targetBaseUrl) {
 
   const server = createServer((req, res) => {
     const shaped = req.url.startsWith("/api/v1/offline/");
-    const upstream = (() => {
-      try {
-        return import("node:http").then(http => http.request({
-          hostname: target.hostname,
-          port: target.port || 80,
-          path: req.url,
-          method: req.method,
-          headers: { ...req.headers, host: target.host },
-        }));
-      } catch (error) {
-        return Promise.reject(error);
-      }
-    })();
+    const request = httpRequest({
+      hostname: target.hostname,
+      port: target.port || 80,
+      path: req.url,
+      method: req.method,
+      headers: { ...req.headers, host: target.host },
+    });
 
     let settled = false;
-    upstream
-      .then(request => {
-        request.on("response", upstreamRes => {
-          if (!shaped) {
-            res.writeHead(upstreamRes.statusCode || 502, upstreamRes.headers);
-            upstreamRes.pipe(res);
-            settled = true;
-            return;
-          }
-          const chunks = [];
-          upstreamRes.on("data", chunk => chunks.push(chunk));
-          upstreamRes.on("end", () => {
-            void writeShaped(
-              res,
-              Buffer.concat(chunks),
-              upstreamRes.statusCode || 502,
-              upstreamRes.headers
-            );
-            settled = true;
-          });
-        });
-        request.on("error", () => {
-          if (settled) return;
-          res.writeHead(502, { "Content-Type": "text/plain" });
-          res.end("bad gateway");
-        });
-        req.pipe(request);
-      })
-      .catch(() => {
-        if (settled) return;
-        res.writeHead(502, { "Content-Type": "text/plain" });
-        res.end("bad gateway");
+    request.on("response", upstreamRes => {
+      if (!shaped) {
+        res.writeHead(upstreamRes.statusCode || 502, upstreamRes.headers);
+        upstreamRes.pipe(res);
+        settled = true;
+        return;
+      }
+      const chunks = [];
+      upstreamRes.on("data", chunk => chunks.push(chunk));
+      upstreamRes.on("end", () => {
+        settled = true;
+        void writeShaped(res, Buffer.concat(chunks), upstreamRes.statusCode || 502, upstreamRes.headers);
       });
+    });
+    request.on("error", () => {
+      if (settled) return;
+      res.writeHead(502, { "Content-Type": "text/plain" });
+      res.end("bad gateway");
+    });
+    req.pipe(request);
   });
 
   return new Promise((resolve, reject) => {
@@ -360,6 +329,13 @@ function startThrottleProxy(targetBaseUrl) {
   });
 }
 
+function countThumbnails(snapshot) {
+  return snapshot.entities.reduce(
+    (total, entity) => total + entity.attachments.filter(entry => entry.kind === "thumbnail").length,
+    0
+  );
+}
+
 function median(values) {
   const sorted = [...values].sort((a, b) => a - b);
   const mid = Math.floor(sorted.length / 2);
@@ -372,7 +348,12 @@ function summarize(samples) {
   const bodyBytes = samples.map(sample => sample.bodyBytes);
   return {
     runs: samples.length,
-    durationMs: { median: median(durations), min: Math.min(...durations), max: Math.max(...durations), samples: durations },
+    durationMs: {
+      median: median(durations),
+      min: Math.min(...durations),
+      max: Math.max(...durations),
+      samples: durations,
+    },
     requests: { median: median(requestCounts), samples: requestCounts },
     bodyBytes: { median: median(bodyBytes), samples: bodyBytes },
     requestsDetail: samples[0].detail,
@@ -381,7 +362,7 @@ function summarize(samples) {
 
 async function measureCollection(browser, login, collection, origin) {
   const context = await browser.newContext({
-    ...devices["Pixel 7"],
+    ...devices[networkProfile.device],
     locale: "ru-RU",
     serviceWorkers: "block",
   });
@@ -392,12 +373,12 @@ async function measureCollection(browser, login, collection, origin) {
   });
   if (!loginResponse.ok()) throw new Error(`browser login failed: ${loginResponse.status()}`);
 
-  await page.addInitScript(({ collectionId }) => {
-    localStorage.setItem(
-      "homebox/preferences/location",
-      JSON.stringify({ collectionId, language: "ru" })
-    );
-  }, { collectionId: collection.groupId });
+  await page.addInitScript(
+    ({ collectionId }) => {
+      localStorage.setItem("homebox/preferences/location", JSON.stringify({ collectionId, language: "ru" }));
+    },
+    { collectionId: collection.groupId }
+  );
 
   let phase = null;
   const entryByRequest = new WeakMap();
@@ -468,14 +449,8 @@ async function measureCollection(browser, login, collection, origin) {
   }
 
   async function waitForFilesReady(timeout = 180000) {
-    await card
-      .getByTestId("offline-collection-status")
-      .filter({ hasText: "Онлайн" })
-      .waitFor({ timeout });
-    await card
-      .getByTestId("offline-files-readiness")
-      .filter({ hasText: "Файлы готовы" })
-      .waitFor({ timeout });
+    await card.getByTestId("offline-collection-status").filter({ hasText: "Онлайн" }).waitFor({ timeout });
+    await card.getByTestId("offline-files-readiness").filter({ hasText: "Файлы готовы" }).waitFor({ timeout });
   }
 
   async function waitChecked(locator, timeout = 30000) {
@@ -514,9 +489,7 @@ async function measureCollection(browser, login, collection, origin) {
       await waitForFilesReady();
     }
     if (collection.expected.documentOriginals > 0) {
-      const attachmentType = card
-        .locator('[data-testid^="offline-type-"][data-testid$="-attachment"]')
-        .first();
+      const attachmentType = card.locator('[data-testid^="offline-type-"][data-testid$="-attachment"]').first();
       await attachmentType.click();
       await waitChecked(attachmentType);
       requested += collection.expected.documentOriginals;

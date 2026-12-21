@@ -52,11 +52,11 @@ Vitest и Playwright проходят.
 | Frontend: типы и линт | `cd frontend && pnpm run lint:ci && pnpm run typecheck` | `eslint --max-warnings 1`: 0 ошибок, одно существующее предупреждение `locales/zh-TW.test.ts` (prettier); `nuxi typecheck --noEmit` без ошибок. | Пройдено |
 | Frontend: интеграция SQLite | `cd backend && go build -o api ./app/api`, запустить `./api` с SQLite, затем `cd frontend && pnpm run test:ci` | 48 файлов, 285 тестов прошли; включая `lib/offline/*`, `parity.test.ts`, бэкап-комплект, PWA cache/manifest/icons, локализацию. | Пройдено |
 | Frontend: интеграция PostgreSQL | Запустить `./api` с `HBOX_DATABASE_DRIVER=postgres` на PostgreSQL 17 и `cd frontend && pnpm run test:ci` | 48 файлов, 285 тестов прошли; `parity.test.ts` сравнил локальный поиск со снимком и серверным запросом на PostgreSQL. | Пройдено |
-| Playwright, полный набор | `E2E_BASE_URL=http://localhost:7748 pnpm exec playwright test -c ./test/playwright.config.ts --reporter=line` (свежий demo-backend) | **386 passed, 25 skipped, 0 failed** за 1.1 мин: Chromium, Firefox, WebKit и iphone-webkit. Пропуски — платформенные/стендовые тесты, явно помеченные в спеках. | Пройдено |
-| Сквозной офлайн-путь | Playwright: `offline-pwa-reading.browser.spec.ts`, `offline-pwa-files.browser.spec.ts`, `offline-pwa-qr-ar.browser.spec.ts`, `offline-pwa-status.browser.spec.ts`, `backup-kit.browser.spec.ts`; полный набор выше | Карточки, дерево мест, список, сохранённый запрос, переключение коллекций, локальный поиск (фильтры/сортировки/пагинация/цена), QR-метки UUID и старые `/a/...`, неоднозначность, явная коллекция, AR-оверлей, скан через встроенный сканер (Chromium, fake camera), холодный офлайн-старт, сохранение фото/файла из локальной копии, отключение офлайна офлайн, бэкап-комплект CSV/ZIP — PASS. В WebKit ожидаемо пропущены холодный старт SW и fake-camera сканер (помечены в спеках). Один первый параллельный прогон дал flake `offline-pwa-qr-ar:475` (диалог сканера не успел стать visible); 3/3 повтора и полный прогон прошли. | Пройдено (с оговоркой о flake) |
+| Playwright, полный набор | `E2E_BASE_URL=http://localhost:7748 pnpm exec playwright test -c ./test/playwright.config.ts --reporter=line` (свежий demo-backend) | **389 passed, 25 skipped, 0 failed** за 1.1 мин: Chromium, Firefox, WebKit и iphone-webkit. Пропуски — платформенные/стендовые тесты, явно помеченные в спеках. | Пройдено |
+| Сквозной офлайн-путь | Playwright: `offline-pwa-reading.browser.spec.ts`, `offline-pwa-files.browser.spec.ts`, `offline-pwa-qr-ar.browser.spec.ts`, `offline-pwa-status.browser.spec.ts`, `backup-kit.browser.spec.ts`; полный набор выше | Карточки, дерево мест, список, сохранённый запрос, переключение коллекций, локальный поиск (фильтры/сортировки/пагинация/цена), QR-метки UUID и старые `/a/...`, неоднозначность, явная коллекция, AR-оверлей, скан через встроенный сканер (Chromium, fake camera), холодный офлайн-старт, сохранение фото/файла из локальной копии, отключение офлайна офлайн, бэкап-комплект CSV/ZIP — PASS. В WebKit ожидаемо пропущены холодный старт SW и fake-camera сканер (помечены в спеках). | Пройдено |
 | Частичная загрузка, место, сессия, доступ | Vitest (`client.test.ts`, `file-sync.test.ts`, `backup-kit.test.ts`, `search.test.ts`, `files.test.ts`, `guard.test.ts`), Go offline API-тесты | Покрыты: прерванная/неполная загрузка и атомарная замена, сохранение последней копии, нехватка квоты и возобновление, `401`/сессия без удаления копии, временный отказ (hide до подтверждения), окончательный отказ (удаление), журнал отзыва, consent-gate, restore-gate, смена пользователя/коллекции, явный выход без сети, отсутствие очереди записи, внешние ссылки только метаданными, `Cache-Control: no-store`. Все 285 Vitest-тестов и Go-тесты прошли. | Пройдено |
-| Hosted / self-host профили | Go: `offline_snapshot_test.go`, `offline_files_test.go`, `offline_backup_kit_test.go` (оба профиля, hosted outcomes/revocation/deletion/consent/restore/App-key отказ; self-host access/headers/isolation/mid-stream отказ); self-host браузерные прогоны выше | Hosted-матрица и self-host-контракты подтверждены in-process тестами на SQLite и PostgreSQL; production не использовался. Отдельный полный Docker-стенд `stand/hosted-readiness/run.sh` с Keycloak в этом проходе **не запускался** (см. «Пропуски»). | Автотесты пройдены; стенд не запускался |
-| Независимый резервный комплект | `backup-kit.browser.spec.ts`, Go `offline_backup_kit_test.go`, `backup-kit.test.ts` | CSV и ZIP создаются только явным онлайн-запросом, ZIP — только с явно выбранными оригиналами; внешние ссылки не входят; содержимое читается из скачанного файла вне PWA (Playwright читает `download.path()`), офлайн-копия этими действиями не создаётся. Отдельный сценарий «скачать → очистить хранилище браузера → открыть файл» не выполнялся; это покрыто чтением файла вне страницы PWA. | Пройдено с оговоркой |
+| Hosted / self-host профили | Go: `offline_snapshot_test.go`, `offline_files_test.go`, `offline_backup_kit_test.go` (`TestOffline*HostedOutcomes`, `HostedDeletionAndAppKey`, `HostedConsentGate`, `HostedRestore`, `HostedJournalRevocation`, `HostedRevocationAndDeletion`, `HostedRestoreFileGate`; self-host access/headers/isolation/mid-stream отказ); self-host браузерные прогоны выше | Hosted-матрица и self-host-контракты подтверждены in-process тестами на SQLite и PostgreSQL; production не использовался. Отдельный полный Docker-стенд `stand/hosted-readiness/run.sh` с Keycloak в этом проходе **не запускался** (см. «Пропуски»). | Автотесты пройдены; стенд не запускался |
+| Независимый резервный комплект | `backup-kit.browser.spec.ts`, Go `offline_backup_kit_test.go`, `backup-kit.test.ts` | CSV и ZIP создаются только явным онлайн-запросом, ZIP — только с явно выбранными оригиналами; внешние ссылки не входят. Добавлен и пройден в Chromium/Firefox/WebKit тест `keeps downloads readable after clearing browser storage without creating an offline copy`: скачанные CSV и ZIP читаются с диска после очистки `localStorage`, `sessionStorage`, cookies, кэшей и IndexedDB и после закрытия страницы; в IndexedDB `copies` — 0 записей (офлайн-копия не создана). Снимок читается только для списка оригиналов ZIP и не сохраняется как копия. Все 15 тестов `backup-kit.browser.spec.ts` прошли. | Пройдено |
 | Xcode iOS Simulator: установка | iPhone 17 Pro, iOS 26.5. Safari → «Ещё» → «Поделиться» → «Показать больше» → «Добавить на экран „Домой“»; переключатель «Открыть как веб-приложение» включён; имя «Атлас вещей»; «Добавить». `xcrun simctl io booted screenshot ...` | В `data/Library/WebClips/*.webclip/Info.plist`: `Title=Атлас вещей`, `URL=http://localhost:7745/home`, `FullScreen=true`. После установки standalone-приложение открыло форму входа (отдельное хранилище от Safari), вход выполнен внутри PWA. | Пройдено |
 | Xcode iOS Simulator: запуск без адресной строки | Запуск иконки с домашнего экрана; проверка accessibility-дерева `com.apple.webapp` | В дереве нет `TabBarItemTitle` и `MoreMenuButton` Safari; WebView занимает экран 402×874, заголовок standalone-приложения. | Пройдено |
 | Xcode iOS Simulator: офлайн-копия и IndexedDB | `http://localhost:7745/offline` в PWA: «Сохранить офлайн», затем выбрать тип «Фото» и поштучно `offline-note.txt`; `xcrun simctl terminate booted com.apple.webapp`, остановить локальный backend, запустить иконку заново | После сохранения: «Данные готовы», миниатюра сохранена автоматически, после выбора — «Файлы готовы», 6.5 KB из 6.5 KB. После kill процесса и повторного холодного запуска без сервера: статус «Офлайн», те же сохранённые предметы и данные из IndexedDB; вкладка «Места хранения» открывает дерево (`Места хранения`, `Attic`). | Пройдено |
@@ -115,7 +115,11 @@ MEASURE_BASE_URL=http://127.0.0.1:7747 MEASURE_RUNS=3 \
 - Выбор типов «Фото» и «Вложение» догружает ровно 20/30 и 50/50 оригиналов
   для типовой и большой коллекции; каждый файл — отдельный запрос.
 - Обновление готовой копии с неизменными вложениями делает ровно **1** запрос
-  снимка и не перекачивает файлы; объём равен размеру снимка.
+  снимка и не перекачивает файлы; объём равен размеру снимка. Изменение данных
+  на сервере использует тот же маршрут и полный снимок (объём меняется на
+  размер изменённых записей), а foreground-проверка при возврате связи
+  перезапускает этот же сценарий; в Simulator переход «Синхронизация → Онлайн»
+  с обновлённым снимком подтверждён отдельно.
 - Длительность включает CPU 4×, последовательные запросы файлов и запись в
   IndexedDB; это не бенчмарк разных устройств. Порог в #169 не задан.
 
@@ -124,7 +128,8 @@ MEASURE_BASE_URL=http://127.0.0.1:7747 MEASURE_RUNS=3 \
 Проверяемый продуктовый diff #170–#177 относительно последнего `main` до
 офлайн-PWA (`f14fbc35`): 124 файла, +24 930 / −632 строки. Ветка приёмки
 поверх `origin/main` `d7dd138c` не меняет продуктовый код (только эта
-матрица, инструкция для физических устройств и скрипт замеров).
+матрица, инструкция для физических устройств, скрипт замеров и тесты
+Playwright).
 
 **Что изменилось в общих файлах (точки для будущих слияний HomeBox):**
 
@@ -198,10 +203,10 @@ HomeBox конфликтными местами остаются перечис�
   installed PWA: кнопка «Открыть» у сохранённого документа не открывает
   файл; «Скачать» открывает встроенный просмотр, фото открывается в диалоге.
 
-Наблюдение по тесту: в одном параллельном прогоне `offline-pwa-qr-ar:475`
-(открытие диалога сканера) не успел появиться диалог; 3/3 повтора и полный
-прогон 386 тестов прошли. Отдельный дефект не заводился, но при нестабильности
-в CI стоит стабилизировать ожидание.
+Стабилизация теста: в `offline-pwa-qr-ar:475` убрано race-ожидание диалога
+сканера перед переходом на карточку (декодирование успевало закрыть диалог);
+после исправления 40/40 повторов Chromium (`--repeat-each=5`) и полный прогон
+Playwright прошли.
 
 ## Пропуски и что они не доказывают
 
@@ -210,7 +215,6 @@ HomeBox конфликтными местами остаются перечис�
 | Физические iPhone и Android | Нет устройств у агента. Инструкция опубликована в [`docs/offline-pwa-client.md`](offline-pwa-client.md#real-device-acceptance-scenarios-for-178); приёмка открыта до результата человека. Проверить холодный запуск, QR/AR, вложения, ограничения iOS/Android; Playwright и Simulator не заменяют. |
 | Камера, QR/AR, реальная производительность, фон и вытеснение хранилища в Simulator | Simulator не даёт камеру/датчики, сеть идёт через Mac. Эти пункты остаются на физических устройствах; synthetic Playwright-проверки не являются доказательством. |
 | Полный hosted Docker-стенд `stand/hosted-readiness/run.sh` | Не запускался в этом локальном проходе; hosted-контракты покрыты Go-тестами `TestOffline*Hosted*` на обоих движках, но реальный Keycloak/HTTPS-стенд и его PWA-сценарий остаются отдельной проверкой на тестовом окружении, не production. |
-| Очистка хранилища браузера после скачивания независимого CSV/ZIP | Файл читается вне страницы PWA из `download.path()` (Playwright), офлайн-копия не создаётся; отдельный сценарий «очистить всё хранилище браузера и открыть файл» не выполнялся. |
 | `task generate` и перенос релиза HomeBox | `task`/`swag`/`goose` не установлены; реальное слияние HomeBox, проверка дрейфа генерации, обновление копии последней БД и откат относятся к отдельному релизному циклу по `docs/agents/homebox-release-integration.md`. Дифф офлайн-функции не меняет миграции и существующие операции OpenAPI. |
 
 ## Физические устройства — заполнить после ручной приёмки
