@@ -1,5 +1,5 @@
-import { classifySnapshotResponse } from "./outcome";
-import { HttpOfflineSnapshotSource, type OfflineSnapshotSource } from "./source";
+import { classifyOfflineFailure, classifySnapshotResponse, readOfflineErrorCode } from "./outcome";
+import { HttpOfflineSnapshotSource, offlineFetch, offlineRoute, type OfflineSnapshotSource } from "./source";
 import type { SnapshotOutcome, TemporaryRefusalCode } from "./types";
 
 export interface BackupKitOriginal {
@@ -12,18 +12,7 @@ export interface BackupKitOriginal {
   sizeBytes: number;
 }
 
-export type BackupKitFailure =
-  | { kind: "session_unverified" }
-  | { kind: "temporary_refusal"; code: TemporaryRefusalCode }
-  | { kind: "final_refusal"; code: "collection_access_lost" }
-  | { kind: "invalid_request" }
-  | { kind: "file_unavailable" }
-  | {
-      kind: "unknown";
-      reason: string;
-      status?: number;
-      retryAfter?: string | null;
-    };
+export type BackupKitFailure = Exclude<SnapshotOutcome, { kind: "confirmed" }> | { kind: "file_unavailable" };
 
 export type BackupKitOutcome = { kind: "completed"; filename: string; byteSize: number } | BackupKitFailure;
 
@@ -34,37 +23,11 @@ export interface BackupKitOptions {
   baseUrl?: string;
   signal?: AbortSignal;
   /** Test seam for the browser save; the default creates a download anchor. */
-  save?: (blob: Blob, filename: string) => void;
+  save?: (blob: Blob, filename: string) => void | Promise<void>;
 }
 
 export interface BackupKitOriginalsOptions extends BackupKitOptions {
   source?: OfflineSnapshotSource;
-}
-
-const TEMPORARY_REFUSAL_CODES = new Set<TemporaryRefusalCode>([
-  "personal_data_consent_required",
-  "personal_data_consent_unavailable",
-  "collection_suspended",
-]);
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-async function readErrorCode(response: Response): Promise<string | null> {
-  try {
-    const text = await response.text();
-    if (text.length === 0) {
-      return null;
-    }
-    const body: unknown = JSON.parse(text);
-    if (!isRecord(body) || typeof body.code !== "string") {
-      return null;
-    }
-    return body.code;
-  } catch {
-    return null;
-  }
 }
 
 export function filenameFromContentDisposition(header: string | null): string | null {
@@ -88,108 +51,52 @@ export function filenameFromContentDisposition(header: string | null): string | 
   return null;
 }
 
-function defaultSaveBlob(blob: Blob, filename: string): void {
+async function defaultSaveBlob(blob: Blob, filename: string): Promise<void> {
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
   anchor.href = url;
   anchor.download = filename;
+  anchor.style.display = "none";
+  document.body.appendChild(anchor);
   anchor.click();
   anchor.remove();
+  // Let the browser start the download before releasing the object URL.
+  await new Promise<void>(resolve => setTimeout(resolve, 0));
   URL.revokeObjectURL(url);
 }
 
-function fetchImplOf(options: BackupKitOptions): typeof fetch {
-  return options.fetch ?? globalThis.fetch.bind(globalThis);
-}
-
-function baseUrlOf(options: BackupKitOptions): string {
-  return (options.baseUrl ?? "").replace(/\/+$/, "");
-}
-
-function backupKitPath(collectionId: string, suffix: "backup-kit.csv" | "backup-kit.zip" | "snapshot"): string {
-  return `/api/v1/offline/collections/${encodeURIComponent(collectionId)}/${suffix}`;
-}
-
 async function classifyFailure(response: Response): Promise<BackupKitFailure> {
-  if (response.status === 401) {
-    return { kind: "session_unverified" };
-  }
-  if (response.status === 403) {
-    const code = await readErrorCode(response);
-    if (code !== null && TEMPORARY_REFUSAL_CODES.has(code as TemporaryRefusalCode)) {
-      return { kind: "temporary_refusal", code: code as TemporaryRefusalCode };
-    }
-    if (code === "collection_access_lost") {
-      return { kind: "final_refusal", code };
-    }
-    return {
-      kind: "unknown",
-      reason: "unlisted_forbidden_outcome",
-      status: response.status,
-    };
-  }
-  if (response.status === 400 || response.status === 422) {
-    const code = await readErrorCode(response);
-    if (code === "invalid_request") {
-      return { kind: "invalid_request" };
-    }
-    return {
-      kind: "unknown",
-      reason: "unlisted_client_error",
-      status: response.status,
-    };
-  }
   if (response.status === 404) {
-    const code = await readErrorCode(response);
+    const code = await readOfflineErrorCode(response);
     if (code === "file_unavailable") {
       return { kind: "file_unavailable" };
     }
-    return {
-      kind: "unknown",
-      reason: "unlisted_not_found",
-      status: response.status,
-    };
+    return { kind: "unknown", reason: "unlisted_not_found", status: response.status };
   }
-  if (response.status === 429) {
-    return {
-      kind: "unknown",
-      reason: "rate_limited",
-      status: response.status,
-      retryAfter: response.headers.get("Retry-After"),
-    };
+  return classifyOfflineFailure(response);
+}
+
+function failureFromSnapshotOutcome(
+  outcome: Exclude<SnapshotOutcome, { kind: "confirmed" }>
+): Exclude<BackupKitFailure, { kind: "file_unavailable" }> {
+  if (outcome.kind === "temporary_refusal") {
+    return { kind: "temporary_refusal", code: outcome.code as TemporaryRefusalCode };
   }
-  if (response.status >= 500 && response.status <= 599) {
-    return {
-      kind: "unknown",
-      reason: "server_unavailable",
-      status: response.status,
-    };
+  if (outcome.kind === "final_refusal") {
+    return { kind: "final_refusal", code: outcome.code };
+  }
+  if (outcome.kind === "session_unverified") {
+    return { kind: "session_unverified" };
+  }
+  if (outcome.kind === "invalid_request") {
+    return { kind: "invalid_request" };
   }
   return {
     kind: "unknown",
-    reason: "unlisted_status",
-    status: response.status,
+    reason: outcome.reason,
+    status: outcome.status,
+    retryAfter: outcome.retryAfter,
   };
-}
-
-function failureFromSnapshotOutcome(outcome: Exclude<SnapshotOutcome, { kind: "confirmed" }>): BackupKitFailure {
-  switch (outcome.kind) {
-    case "temporary_refusal":
-      return outcome;
-    case "final_refusal":
-      return outcome;
-    case "session_unverified":
-      return { kind: "session_unverified" };
-    case "invalid_request":
-      return { kind: "invalid_request" };
-    case "unknown":
-      return {
-        kind: "unknown",
-        reason: outcome.reason,
-        status: outcome.status,
-        retryAfter: outcome.retryAfter,
-      };
-  }
 }
 
 /**
@@ -210,9 +117,7 @@ export async function loadBackupKitOriginals(
 
   let response: Response;
   try {
-    response = await source.fetchSnapshot(collectionId, {
-      signal: options.signal,
-    });
+    response = await source.fetchSnapshot(collectionId, { signal: options.signal });
   } catch {
     return { kind: "unknown", reason: "network_error" };
   }
@@ -252,37 +157,25 @@ async function receiveBackupKit(
     return classifyFailure(response);
   }
 
-  const contentType = response.headers.get("Content-Type");
-  if (contentType && !contentType.toLowerCase().includes(expectedContentType)) {
-    return {
-      kind: "unknown",
-      reason: "unexpected_content_type",
-      status: response.status,
-    };
+  const contentType = response.headers.get("Content-Type") ?? "";
+  if (!contentType.toLowerCase().includes(expectedContentType)) {
+    return { kind: "unknown", reason: "unexpected_content_type", status: response.status };
   }
 
   let blob: Blob;
   try {
     blob = await response.blob();
   } catch {
-    return {
-      kind: "unknown",
-      reason: "interrupted_download",
-      status: response.status,
-    };
+    return { kind: "unknown", reason: "interrupted_download", status: response.status };
   }
   if (blob.size === 0) {
-    return {
-      kind: "unknown",
-      reason: "empty_download",
-      status: response.status,
-    };
+    return { kind: "unknown", reason: "empty_download", status: response.status };
   }
 
   const filename = filenameFromContentDisposition(response.headers.get("Content-Disposition")) ?? fallbackFilename;
   const save = options.save ?? defaultSaveBlob;
   try {
-    save(blob, filename);
+    await save(blob, filename);
   } catch {
     return { kind: "unknown", reason: "save_failed", status: response.status };
   }
@@ -294,10 +187,9 @@ export async function downloadBackupKitCsv(
   collectionId: string,
   options: BackupKitOptions = {}
 ): Promise<BackupKitOutcome> {
-  const fetchImpl = fetchImplOf(options);
   let response: Response;
   try {
-    response = await fetchImpl(`${baseUrlOf(options)}${backupKitPath(collectionId, "backup-kit.csv")}`, {
+    response = await offlineFetch(options)(offlineRoute(options, collectionId, "backup-kit.csv"), {
       method: "GET",
       credentials: "same-origin",
       cache: "no-store",
@@ -319,10 +211,9 @@ export async function downloadBackupKitZip(
   if (attachmentIds.length === 0) {
     return { kind: "invalid_request" };
   }
-  const fetchImpl = fetchImplOf(options);
   let response: Response;
   try {
-    response = await fetchImpl(`${baseUrlOf(options)}${backupKitPath(collectionId, "backup-kit.zip")}`, {
+    response = await offlineFetch(options)(offlineRoute(options, collectionId, "backup-kit.zip"), {
       method: "POST",
       credentials: "same-origin",
       cache: "no-store",

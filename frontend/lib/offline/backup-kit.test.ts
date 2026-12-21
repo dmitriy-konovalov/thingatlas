@@ -91,6 +91,55 @@ describe("backup kit transport", () => {
     expect(save).not.toHaveBeenCalled();
   });
 
+  test("rejects a success response without the expected content type", async () => {
+    const save = vi.fn();
+    const result = await downloadBackupKitCsv(COLLECTION_A, {
+      fetch: vi.fn<typeof fetch>().mockResolvedValue(new Response("not declared", { status: 200 })),
+      save,
+    });
+
+    expect(result).toEqual({ kind: "unknown", reason: "unexpected_content_type", status: 200 });
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  test("waits for the save step and reports a save failure as incomplete", async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+      blobResponse("HB.name\nДрель\n", {
+        "Content-Type": "text/csv; charset=utf-8",
+        "Content-Disposition": 'attachment; filename="kit.csv"',
+      })
+    );
+    let releaseSave!: () => void;
+    const save = vi.fn(
+      () =>
+        new Promise<void>(resolve => {
+          releaseSave = resolve;
+        })
+    );
+    let settled = false;
+    const pending = downloadBackupKitCsv(COLLECTION_A, { fetch: fetchMock, save }).then(result => {
+      settled = true;
+      return result;
+    });
+    await vi.waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    expect(settled).toBe(false);
+    releaseSave();
+    expect(await pending).toMatchObject({ kind: "completed", filename: "kit.csv" });
+
+    const failing = await downloadBackupKitCsv(COLLECTION_A, {
+      fetch: vi.fn<typeof fetch>().mockResolvedValue(
+        blobResponse("HB.name\nДрель\n", {
+          "Content-Type": "text/csv; charset=utf-8",
+          "Content-Disposition": 'attachment; filename="kit.csv"',
+        })
+      ),
+      save: vi.fn(() => {
+        throw new Error("download blocked");
+      }),
+    });
+    expect(failing).toEqual({ kind: "unknown", reason: "save_failed", status: 200 });
+  });
+
   test("maps CSV refusals and failures without saving a file", async () => {
     const cases: Array<[Response, unknown]> = [
       [errorResponse(401, "session_unverified"), { kind: "session_unverified" }],

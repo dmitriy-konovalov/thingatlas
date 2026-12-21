@@ -72,7 +72,7 @@
                 size="lg"
                 data-testid="backup-kit-csv"
                 :disabled="!backupKitOnlineAvailable || backupKitBusy !== null"
-                @click="downloadBackupKitCsvFile"
+                @click="downloadBackupKit('csv')"
               >
                 {{ backupKitBusy === "csv" ? $t("tools.backup_kit.preparing") : $t("tools.backup_kit.csv_button") }}
               </Button>
@@ -93,7 +93,7 @@
                   size="lg"
                   data-testid="backup-kit-choose-originals"
                   :disabled="!backupKitOnlineAvailable || backupKitBusy !== null"
-                  @click="loadBackupKitOriginalsList"
+                  @click="chooseBackupKitOriginals"
                 >
                   {{
                     backupKitBusy === "originals"
@@ -120,6 +120,7 @@
                   kind:
                     backupKitResult.kind === "zip" ? $t("tools.backup_kit.zip_kind") : $t("tools.backup_kit.csv_kind"),
                   date: backupKitSavedAt,
+                  filename: backupKitResult.filename,
                 })
               }}
             </p>
@@ -153,7 +154,7 @@
                     class="min-w-52"
                     data-testid="backup-kit-zip"
                     :disabled="!backupKitOnlineAvailable || backupKitBusy !== null || selectedOriginalIds.length === 0"
-                    @click="downloadBackupKitZipFile"
+                    @click="downloadBackupKit('zip')"
                   >
                     {{ backupKitBusy === "zip" ? $t("tools.backup_kit.preparing") : $t("tools.backup_kit.zip_button") }}
                     ({{ selectedOriginalIds.length }})
@@ -317,7 +318,7 @@
   import {
     downloadBackupKitCsv,
     downloadBackupKitZip,
-    loadBackupKitOriginals as fetchBackupKitOriginals,
+    loadBackupKitOriginals,
     type BackupKitFailure,
     type BackupKitOriginal,
   } from "@/lib/offline/backup-kit";
@@ -424,7 +425,7 @@
     selectedOriginalIds.value = [...next];
   }
 
-  async function loadBackupKitOriginalsList() {
+  async function chooseBackupKitOriginals() {
     if (!backupKitOnlineAvailable.value || backupKitBusy.value !== null || !backupKitCollectionId.value) {
       return;
     }
@@ -432,7 +433,7 @@
     backupKitResult.value = null;
     backupKitBusy.value = "originals";
     try {
-      const outcome = await fetchBackupKitOriginals(backupKitCollectionId.value);
+      const outcome = await loadBackupKitOriginals(backupKitCollectionId.value);
       if (outcome.kind === "ready") {
         backupKitOriginals.value = outcome.originals;
         backupKitOriginalsLoaded.value = true;
@@ -445,50 +446,24 @@
     }
   }
 
-  async function downloadBackupKitCsvFile() {
+  async function downloadBackupKit(kind: "csv" | "zip") {
     if (!backupKitOnlineAvailable.value || backupKitBusy.value !== null || !backupKitCollectionId.value) {
       return;
     }
-    backupKitError.value = null;
-    backupKitResult.value = null;
-    backupKitBusy.value = "csv";
-    try {
-      const outcome = await downloadBackupKitCsv(backupKitCollectionId.value);
-      if (outcome.kind === "completed") {
-        backupKitResult.value = {
-          kind: "csv",
-          at: new Date(),
-          filename: outcome.filename,
-        };
-        toast.success(t("tools.backup_kit.toast.completed"));
-      } else {
-        backupKitError.value = backupKitFailureMessage(outcome);
-      }
-    } finally {
-      backupKitBusy.value = null;
-    }
-  }
-
-  async function downloadBackupKitZipFile() {
-    if (
-      !backupKitOnlineAvailable.value ||
-      backupKitBusy.value !== null ||
-      !backupKitCollectionId.value ||
-      selectedOriginalIds.value.length === 0
-    ) {
+    if (kind === "zip" && selectedOriginalIds.value.length === 0) {
       return;
     }
     backupKitError.value = null;
     backupKitResult.value = null;
-    backupKitBusy.value = "zip";
+    backupKitBusy.value = kind;
     try {
-      const outcome = await downloadBackupKitZip(backupKitCollectionId.value, selectedOriginalIds.value);
+      const collectionId = backupKitCollectionId.value;
+      const outcome =
+        kind === "csv"
+          ? await downloadBackupKitCsv(collectionId)
+          : await downloadBackupKitZip(collectionId, selectedOriginalIds.value);
       if (outcome.kind === "completed") {
-        backupKitResult.value = {
-          kind: "zip",
-          at: new Date(),
-          filename: outcome.filename,
-        };
+        backupKitResult.value = { kind, at: new Date(), filename: outcome.filename };
         toast.success(t("tools.backup_kit.toast.completed"));
       } else {
         backupKitError.value = backupKitFailureMessage(outcome);

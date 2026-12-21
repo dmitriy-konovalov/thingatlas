@@ -1148,7 +1148,7 @@
             "zip_button": "Download ZIP",
             "csv_kind": "CSV backup kit",
             "zip_kind": "ZIP backup kit",
-            "saved_status": "{kind} downloaded to your browser on {date}. It is a snapshot at download date stored outside the PWA.",
+            "saved_status": "{kind} saved as {filename} in your browser on {date}. It is a snapshot at download date stored outside the PWA.",
             "online_only": "The backup kit can only be prepared online. Connect to the server and try again.",
             "no_originals": "This collection has no original attachments available for the ZIP. Use the CSV-only download instead.",
             "selection_note": "Only checked originals are included in the ZIP together with the CSV.",

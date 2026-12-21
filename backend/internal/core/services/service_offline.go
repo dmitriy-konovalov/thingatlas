@@ -14,6 +14,9 @@ var (
 	// ErrOfflineCollectionSuspended is a temporary refusal while ordinary
 	// hosted access is paused or the collection is closing.
 	ErrOfflineCollectionSuspended = errors.New("collection access is temporarily suspended")
+	// ErrOfflineCollectionUnavailable is an unknown/unavailable outcome, such
+	// as an instance restore that has not been prepared yet.
+	ErrOfflineCollectionUnavailable = errors.New("collection access is temporarily unavailable")
 )
 
 // OfflineCollectionAccess applies the ordinary-access rules of the offline PWA
@@ -40,7 +43,7 @@ func (svc *GroupService) OfflineCollectionAccess(auth Context, collectionID uuid
 			return err
 		}
 		if found && run.PreparedAt == nil {
-			return errors.New("restore is not prepared")
+			return ErrOfflineCollectionUnavailable
 		}
 	}
 	usable, err := svc.repos.Groups.HostedCollectionUsable(auth, collectionID)

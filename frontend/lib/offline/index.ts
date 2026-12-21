@@ -29,7 +29,10 @@ export {
   HttpOfflineSnapshotSource,
   type HttpOfflineSnapshotSourceOptions,
   type OfflineSnapshotSource,
+  type OfflineTransportOptions,
   type SnapshotFetchOptions,
+  offlineFetch,
+  offlineRoute,
 } from "./source";
 
 export {
