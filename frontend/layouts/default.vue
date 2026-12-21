@@ -337,7 +337,7 @@
   import AppHeaderDecor from "~/components/App/HeaderDecor.vue";
   import AppOfflineStatus from "~/components/App/OfflineStatus.vue";
   import { useOfflineMode } from "~/composables/use-offline-mode";
-  import { isWriteOrAdminRoute, readOnlyRedirectPath } from "~/lib/offline/guard";
+  import { isBrowserOffline, isWriteOrAdminRoute, readOnlyRedirectPath } from "~/lib/offline/guard";
   import CollectionSelector from "~/components/Collection/Selector.vue";
   import CollectionStatusBadge from "~/components/Collection/StatusBadge.vue";
   import CollectionCreateModal from "~/components/Collection/CreateModal.vue";
@@ -709,7 +709,10 @@
       return true;
     }
     const state = offlineMode.state.value;
-    return Boolean(state && state.saved && (!state.principalActive || !state.readAvailable));
+    if (!state || !state.saved) {
+      return isBrowserOffline();
+    }
+    return !state.principalActive || !state.readAvailable;
   });
   const collectionContentKey = computed(
     () => offlineMode.activeCollectionId.value ?? preferences.value.collectionId ?? "none"

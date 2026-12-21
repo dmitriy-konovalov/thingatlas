@@ -108,6 +108,7 @@
   import { useDialog } from "~/components/ui/dialog-provider";
   import CollectionStatusBadge from "~/components/Collection/StatusBadge.vue";
   import { useOfflineMode } from "~/composables/use-offline-mode";
+  import { isBrowserOffline } from "~/lib/offline/guard";
 
   const offline = useOfflineMode();
   const { openDialog } = useDialog();
@@ -122,7 +123,7 @@
 
   async function selectCollection(collection: CollectionSummary) {
     if (selectedCollection.value?.id !== collection.id) {
-      const switchInApp = offline.isReadOnly.value || (typeof navigator !== "undefined" && !navigator.onLine);
+      const switchInApp = offline.isReadOnly.value || isBrowserOffline();
       set(collection.id);
       if (switchInApp) {
         offline.setUnavailableCollection(null);

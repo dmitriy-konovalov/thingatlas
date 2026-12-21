@@ -103,6 +103,7 @@ export {
 
 export {
   isBlockedApiWrite,
+  isBrowserOffline,
   isOfflineWriteBlocked,
   isWriteDialogId,
   isWriteOrAdminRoute,

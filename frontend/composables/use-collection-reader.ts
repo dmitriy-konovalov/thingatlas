@@ -13,6 +13,7 @@ import type { PaginationResult } from "~~/lib/api/types/non-generated";
 import {
   OfflineQueryError,
   createOfflineCollectionReader,
+  isBrowserOffline,
   type OfflineCollectionReader,
   type OfflineItemQuery,
 } from "~~/lib/offline";
@@ -76,13 +77,16 @@ export function useCollectionReader() {
   async function resolveSource(): Promise<
     { kind: "online" } | { kind: "local"; reader: OfflineCollectionReader } | { kind: "unavailable" }
   > {
+    if (offline.unavailableCollectionId.value) {
+      return { kind: "unavailable" };
+    }
     const collectionId = activeCollectionId();
     const client = offline.getClient();
     const liveState = client && collectionId ? await client.getState(collectionId).catch(() => null) : null;
     const state = liveState ?? offline.state.value;
     const saved = Boolean(state && state.collectionId === collectionId && state.principalActive && state.saved);
     if (!saved) {
-      return { kind: "online" };
+      return isBrowserOffline() ? { kind: "unavailable" } : { kind: "online" };
     }
 
     const localOnly = offline.isReadOnly.value || !state!.readAvailable || state!.status !== "online";

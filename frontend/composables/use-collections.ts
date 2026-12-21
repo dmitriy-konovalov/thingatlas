@@ -159,6 +159,9 @@ export const useCollections = () => {
             selectedId.value = saved[0]!.id;
             prefs.value.collectionId = selectedId.value;
           }
+          if (selectedId.value) {
+            await offline.setActiveCollection(selectedId.value);
+          }
         }
       } catch (offlineError) {
         console.error("[useCollections] Offline collections fallback failed:", offlineError);

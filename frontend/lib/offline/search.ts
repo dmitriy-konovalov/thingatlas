@@ -9,7 +9,7 @@ import type { OfflineSnapshotEntity, OfflineSnapshotEntityType, OfflineSnapshotT
  */
 
 const MAX_TOKENS = 8;
-const MAX_ANCESTOR_DEPTH = 64;
+export const MAX_ANCESTOR_DEPTH = 64;
 const MAX_TREE_LEVEL = 10;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -242,11 +242,11 @@ export function buildOfflineQueryPlan(query: OfflineItemQuery = {}): OfflineQuer
   };
 }
 
-function hasId(value: string | null | undefined): value is string {
+export function hasId(value: string | null | undefined): value is string {
   return typeof value === "string" && value.length > 0;
 }
 
-function compareStrings(left: string, right: string): number {
+export function compareStrings(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
 }
 

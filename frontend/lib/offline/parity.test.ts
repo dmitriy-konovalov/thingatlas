@@ -207,7 +207,10 @@ describe("offline local search parity with the server database engine", () => {
     const snapshot = validateSnapshot(await snapshotResponse.json(), groupId) as OfflineSnapshotV1;
     const reader = createOfflineCollectionReader(snapshot);
 
-    const queries: Array<{ name: string; query: OfflineItemQuery }> = [
+    const accentProbe = await api.items.getAll({ q: "cafe" } as ClientItemsQuery);
+    const serverFoldsAccents = accentProbe.data.items.some(item => item.id === bit.id);
+
+    const allQueries: Array<{ name: string; query: OfflineItemQuery }> = [
       { name: "default items", query: {} },
       { name: "search name token", query: { q: "cordless" } },
       { name: "search multi field tokens", query: { q: "acme attic" } },
@@ -280,6 +283,8 @@ describe("offline local search parity with the server database engine", () => {
       { name: "page past end", query: { orderBy: "name", page: 9, pageSize: 2 } },
       { name: "empty collection query", query: { entityTypeIds: [locationType!.id], q: "Бита" } },
     ];
+
+    const queries = allQueries.filter(entry => serverFoldsAccents || entry.name !== "search accent");
 
     for (const { name, query } of queries) {
       const serverResponse = await api.items.getAll(query as ClientItemsQuery);

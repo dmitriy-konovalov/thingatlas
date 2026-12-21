@@ -13,9 +13,12 @@ import type {
 } from "../api/types/data-contracts";
 import type { PaginationResult } from "../api/types/non-generated";
 import {
+  MAX_ANCESTOR_DEPTH,
   OfflineQueryError,
   OfflineSearchIndex,
   buildOfflineTree,
+  compareStrings,
+  hasId,
   parseAssetIdString,
   snapshotAssetIdNumber,
   type OfflineItemQuery,
@@ -29,14 +32,6 @@ import type {
 } from "./types";
 
 const NIL_UUID = "00000000-0000-0000-0000-000000000000";
-
-function hasId(value: string | null | undefined): value is string {
-  return typeof value === "string" && value.length > 0;
-}
-
-function compareStrings(left: string, right: string): number {
-  return left < right ? -1 : left > right ? 1 : 0;
-}
 
 export interface OfflineStats {
   totalUsers: number;
@@ -169,7 +164,7 @@ export class OfflineCollectionReader {
       return this.index.getEntity(entity.locationId);
     }
     let current = hasId(entity.parentId) ? this.index.getEntity(entity.parentId) : null;
-    for (let depth = 0; current && depth < 64; depth += 1) {
+    for (let depth = 0; current && depth < MAX_ANCESTOR_DEPTH; depth += 1) {
       if (this.index.isLocationEntity(current)) {
         return current;
       }
@@ -351,7 +346,7 @@ export class OfflineCollectionReader {
     const path: EntityPath[] = [];
     const visited = new Set<string>();
     let current: OfflineSnapshotEntity | null = entity;
-    for (let depth = 0; current && depth < 64 && !visited.has(current.id); depth += 1) {
+    for (let depth = 0; current && depth < MAX_ANCESTOR_DEPTH && !visited.has(current.id); depth += 1) {
       visited.add(current.id);
       path.push({ id: current.id, name: current.name, type: EntityPathType.EntityPathTypeLocation });
       current = hasId(current.parentId) ? this.index.getEntity(current.parentId) : null;

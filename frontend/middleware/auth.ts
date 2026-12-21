@@ -3,7 +3,7 @@ import type { UserOut } from "~~/lib/api/types/data-contracts";
 import { linkedCollectionId } from "~/lib/collection-link";
 import { resetSilentLoginSuppression } from "~/composables/use-silent-login";
 import { useOfflineMode } from "~/composables/use-offline-mode";
-import { isWriteOrAdminRoute, readOnlyRedirectPath } from "~/lib/offline/guard";
+import { isBrowserOffline, isWriteOrAdminRoute, readOnlyRedirectPath } from "~/lib/offline/guard";
 import {
   offlineInstanceId,
   readActiveOfflinePrincipal,
@@ -135,8 +135,7 @@ export default defineNuxtRouteMiddleware(async to => {
             await offline.refresh();
           }
         } else {
-          const browserOffline = typeof navigator !== "undefined" && !navigator.onLine;
-          if (offline.isReadOnly.value || browserOffline) {
+          if (offline.isReadOnly.value || isBrowserOffline()) {
             offline.setUnavailableCollection(requested);
           } else {
             offline.setUnavailableCollection(null);

@@ -300,7 +300,7 @@ backend database search engine rather than Meilisearch:
   profile;
 - `#<assetId>` lookup, all current filters (type/location/subtree/parent,
   tag descendants with any/all/negation, archive modes, exact custom-field
-  values, photo presence from server attachment metadata, item/location mode
+  values, photo presence from server attachment metadata (`primary` photo attachment), item/location mode
   and child filtering), all current sort fields/directions including the
   nearest-location sort with nulls last and name tie-break, and local
   pagination/total price match `repo_entity_selector.go` and the database

@@ -15,6 +15,7 @@ const DRILL_A = "20000000-0000-4000-8000-000000000001";
 const SPARE_A = "20000000-0000-4000-8000-000000000002";
 const DOCK_B = "10000000-0000-4000-8000-000000000010";
 const KAYAK_B = "20000000-0000-4000-8000-000000000010";
+const COLLECTION_C = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
 
 const preferencesKey = "homebox/preferences/location";
 const sessionCacheKey = "homebox/offline/session";
@@ -137,6 +138,22 @@ function snapshotA(): OfflineSnapshotV1 {
         tagIds: [TAG_ELECTRONICS],
       }),
     ],
+  };
+}
+
+function snapshotC(): OfflineSnapshotV1 {
+  return {
+    contractVersion: 1,
+    snapshotVersion: "snap_empty",
+    collectionId: COLLECTION_C,
+    capturedAt: "2026-12-21T12:00:00Z",
+    collection: { id: COLLECTION_C, name: "Пустая", currency: "RUB" },
+    tags: [],
+    entityTypes: [
+      { id: ITEM_TYPE, name: "Item", description: "", isLocation: false, icon: "" },
+      { id: LOCATION_TYPE, name: "Location", description: "", isLocation: true, icon: "" },
+    ],
+    entities: [],
   };
 }
 
@@ -299,7 +316,7 @@ async function prepareOfflineApp(page: Page, context: BrowserContext) {
   await page.goto("/");
   await page.locator("#login-form").waitFor();
   await context.addCookies([{ url: new URL(page.url()).origin, name: "hb.auth.session", value: "true" }]);
-  await seedOfflineCopies(page, [snapshotA(), snapshotB()]);
+  await seedOfflineCopies(page, [snapshotA(), snapshotB(), snapshotC()]);
 }
 
 test.describe("Offline PWA cards, tree, list and local search", () => {
@@ -320,6 +337,12 @@ test.describe("Offline PWA cards, tree, list and local search", () => {
     await expect(page.getByText("Инструменты").first()).toBeVisible();
     await expect(page.getByText("Voltage")).toBeVisible();
     await expect(page.getByTestId("offline-status")).toContainText("Офлайн");
+
+    // The home summary reads recent items, locations and tags from the snapshot.
+    await page.goto("/home");
+    await expect(page.getByText("Cordless drill").first()).toBeVisible();
+    await expect(page.getByText("Чердак").first()).toBeVisible();
+    await expect(page.getByText("Инструменты").first()).toBeVisible();
 
     // The location card lists child locations and items from the snapshot.
     await page.goto(`/location/${ATTIC_A}`);
@@ -388,6 +411,12 @@ test.describe("Offline PWA cards, tree, list and local search", () => {
     await page.goto(`/search?collection=${COLLECTION_B}`);
     await expect(page.getByRole("combobox", { name: "Выбрать коллекцию" })).toContainText("Дача");
     await expect(page.getByRole("heading", { name: "Cabin kayak" })).toBeVisible();
+    await page.goto(`/search?collection=${COLLECTION_C}`);
+    await expect(page.getByRole("combobox", { name: "Выбрать коллекцию" })).toContainText("Пустая");
+    await expect(page.getByText("Предметы не найдены").first()).toBeVisible();
+    await page.goto("/locations?showItems=true");
+    await expect(page.getByText(/Мест хранения пока нет/)).toBeVisible();
+
     await page.goto(`/search?collection=cccccccc-cccc-4ccc-8ccc-cccccccccccc`);
     await expect(page.getByTestId("offline-collection-unavailable")).toBeVisible();
     await expect(page.getByRole("heading", { name: "Cabin kayak" })).toHaveCount(0);
