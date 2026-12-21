@@ -14,7 +14,9 @@ conforming.
 ## Terms
 
 - **Offline collection copy**: the snapshot metadata and downloaded files of
-  one collection stored in IndexedDB for one user on one browser profile.
+  one chosen collection stored in IndexedDB for one user's read-only use on one
+  browser profile without a network. This contract also refers to the same
+  thing as the local copy.
 - **Collection snapshot**: the consistent server answer about one collection
   at one read point, returned by the snapshot route. A snapshot is not stored
   on the server and has no server-side lifetime.
@@ -264,10 +266,10 @@ old local copy or an old permission cache.
 | `401` | `session_unverified` | unknown / not a refusal | Session is expired, missing, revoked on the server or its status cannot be proved; this does not prove loss of collection membership | Keep copy and its last visibility; do not delete or hide; require fresh sign-in for another check |
 | `403` | `personal_data_consent_required` | temporary explicit refusal | Repeat personal-data consent is required | Hide copy (keep its data and files); stop updates; restore only after a confirmed success |
 | `403` | `personal_data_consent_unavailable` | temporary explicit refusal | Consent status cannot be obtained; hosted work stays closed | Hide copy until a confirmed success; failed checks are never cached as allowed |
-| `403` | `collection_suspended` | temporary explicit refusal | Membership may still exist, but ordinary access is temporarily closed, e.g. an active hosted closure, paused/expired commercial ordinary access or a temporary restore/read gate | Hide copy (keep data and files); restore only after a confirmed success |
+| `403` | `collection_suspended` | temporary explicit refusal | Membership remains, but ordinary access is temporarily closed by an active hosted closure or paused/expired/missing commercial ordinary access | Hide copy (keep data and files); restore only after a confirmed success |
 | `403` | `collection_access_lost` | final explicit refusal | Membership is absent/revoked, the collection is deleted/inaccessible, or the explicit collection ID is unknown/another collection's | Delete all local metadata, files and staging for that collection immediately and cancel updates |
 | `404` | `file_unavailable` | file-level conflict | A listed file ID is no longer downloadable in that collection (removed, not blob-backed, blocked by the restore file gate, or not in this collection) | Abort this update attempt; keep the last complete copy and current visibility; request a fresh snapshot next online check |
-| `400`/`422` | `invalid_request` | not a refusal | Malformed request or unsupported contract shape | Do not change copy or visibility; report a client error |
+| `400`/`422` | `invalid_request` | not a refusal | Malformed request or unsupported contract shape, or a backup kit selection that is empty, foreign, external, derived or removed | Do not change copy or visibility; reject the whole request and produce no file; report a client error |
 | `503`/other `5xx` | `snapshot_unavailable` or unlisted | unknown / not a refusal | Server, dependency or storage temporarily unavailable | Do not change copy or visibility; retry later |
 | `429` | rate limit | unknown / not a refusal | Request throttled; `Retry-After` may be present | Do not change copy or visibility; retry later |
 | Any unlisted status, unparsable body, truncated body, wrong `contractVersion`, missing required fields or non-matching collection/file JSON | — | unknown / not a refusal | Ambiguous result | Keep the last complete copy and last visibility; never apply a partial response |
@@ -384,7 +386,7 @@ same ordinary-access requirement with the stronger rule in its section.
 | Expired, revoked or unverifiable session | `401 session_unverified` | `401 session_unverified` | Not a refusal: keep copy and visibility; sign in again for a fresh check |
 | Network unreachable, timeout, `5xx`, `429`, malformed/truncated response | Unknown | Unknown | Not a refusal: keep copy and visibility; no partial update |
 | Repeat personal-data consent required or status unavailable | `403 personal_data_consent_required` / `personal_data_consent_unavailable` | Not applicable (no hosted identity gate) | Temporary refusal: hide until confirmed success; every permission/update request reaches the server and never uses old cached permission |
-| Commercial pause, expired/missing owner scope, active closure or temporary restore/read gate | `403 collection_suspended` | Restore gate not applicable; ordinary self-host reads are not commercially gated | Temporary refusal: hide until confirmed success |
+| Commercial pause, expired/missing owner scope or active closure | `403 collection_suspended` | Not applicable; ordinary self-host reads are not commercially gated and self-host has no hosted closure | Temporary refusal: hide until confirmed success |
 | Confirmed membership revocation | `403 collection_access_lost` | `403 collection_access_lost` | Final refusal: delete copy and files |
 | Collection deletion confirmed / deleted group / unknown UUID / another collection | `403 collection_access_lost` (same generic answer) | `403 collection_access_lost` (same generic answer) | Final refusal: delete copy and files; no foreign data leak |
 | Explicit sign-out or logout-all, even offline | Local user action plus server logout when reachable | Local user action plus server logout when reachable | Delete all copies of the current user immediately without waiting for network |
@@ -392,9 +394,12 @@ same ordinary-access requirement with the stronger rule in its section.
 | Local disable offline for a collection | Local only | Local only | Delete that collection's copy; server data and other copies unchanged |
 
 `collection_suspended` is used only when the server can authoritatively
-identify a temporary closed state. Before a restore has verified the
-collection or when the database/storage is unavailable, the server answers
-`503 snapshot_unavailable`/unknown instead; the client keeps its last state.
+identify a temporary closed state while membership remains. Before a restore
+has prepared and verified reads for the collection, or when the
+database/storage is unavailable, the server answers `503 snapshot_unavailable`
+or an unlisted `5xx` (unknown) instead; the client keeps its last state. Once
+record reads are open, a restore file gate closes only file delivery and the
+file route answers `file_unavailable`.
 Revocation journals and collection lifecycle records remain the server
 authority: after a restore replay, the next online check gets the explicit
 final answer. The local copy itself never authorizes any server request and
@@ -430,13 +435,13 @@ or other collections. It is a snapshot at download date.
 **ZIP with selected originals** —
 `POST /api/v1/offline/collections/{collectionId}/backup-kit.zip` accepts JSON
 `{"attachmentIds": ["<fileId>", ...]}` with an explicit non-empty selection of
-original attachment IDs from that collection (an empty selection uses the CSV
-only form). Each ID must be an
+original attachment IDs from that collection; the CSV-only form is used for no
+selection. Each ID must be an
 original blob-backed attachment of this collection; thumbnails/derived files
 and external links cannot be selected. The whole selection is validated before
-the response body is produced; an invalid, removed, external or foreign ID
-rejects the request with a generic `invalid_request`/`file_unavailable` answer
-and no collection leak. The ZIP streams directly to the requester with
+the response body is produced; an empty, malformed, removed, external, derived
+or foreign ID rejects the whole request with `422 invalid_request` and no
+collection leak. The ZIP streams directly to the requester with
 `Content-Type: application/zip` and contains:
 
 - `inventory.csv` — the same CSV as the CSV-only form at that request time;
@@ -514,7 +519,8 @@ of #169.
    visibility. An old permission cache is never used to answer a consent or
    access check; the next online request reaches the server.
 10. Hosted temporary blocks (repeat consent, commercial pause/expiry, active
-    closure, temporary restore gate) hide until confirmed restoration; hosted
+    closure) hide until confirmed restoration; restore not yet prepared is
+    unknown/`503` and a restore file gate is `file_unavailable`; hosted
     confirmed membership revocation and collection/account deletion delete;
     self-host membership removal/deletion delete when confirmed; expired
     self-host sessions are not refusals. The hosted/self-host matrix is tested
@@ -549,9 +555,9 @@ of #169.
     collection at the request time. ZIP contains exactly `inventory.csv`,
     `manifest.json` and only the explicitly selected blob-backed originals at
     the documented paths; thumbnails, derived files and external links are
-    never included. Foreign/invalid/removed IDs reject the whole request
-    without leaking another collection; a truncated/failed download is not
-    accepted as a kit.
+    never included. Empty, foreign, invalid, derived or removed IDs reject the
+    whole request with `422 invalid_request` without leaking another
+    collection; a truncated/failed download is not accepted as a kit.
 16. After download, clearing IndexedDB/browser storage, signing out, revoking
     membership or deleting the collection does not delete or hide the
     downloaded kit; the PWA has no mechanism to manage it afterwards. Its

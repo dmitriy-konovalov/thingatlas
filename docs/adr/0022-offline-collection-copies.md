@@ -75,9 +75,11 @@ lost or merely unverified, so the new contract defines typed outcomes.
    separately. Disabling a type frees its unselected files while preserving
    individually selected files; disabling offline for a collection deletes the
    copy. There is no artificial expiry for a local copy: only the user's
-   actions, an explicit final loss of access, a user change or browser storage
-   eviction remove or hide it. There are no background sync, periodic sync,
-   push or other new background rights in this decision.
+   actions, an explicit temporary refusal (which hides it until confirmed
+   restoration), an explicit final loss of access (which deletes it), a user
+   change or browser storage eviction remove or hide it. There are no
+   background sync, periodic sync, push or other new background rights in this
+   decision.
 
 3. **Keep the last complete copy through network loss and unknown answers, but
    keep the boundary of offline availability explicit.** A device cannot know
@@ -180,8 +182,10 @@ outside this decision.
   update request must reach the server; when consent is required the typed
   refusal hides the copy until a confirmed fresh grant, and the PWA never uses
   an old `allowed` result from local storage.
-- ADR 0019's `no-store` SPA/analytics policy is unchanged. The new routes
-  explicitly opt in to the same `no-store` policy in both deployment modes.
+- ADR 0019's `no-store` and `Vary: Cookie` rule for hosted analytics SPA
+  documents is unchanged, as is the existing hosted API `no-store` policy. The
+  new routes explicitly carry `Cache-Control: no-store` in both deployment
+  modes.
 - ADRs 0020 and 0021 add no offline rights for App keys or MCP. The offline PWA
   uses the interactive browser session; App keys and MCP are not new offline
   credentials.
