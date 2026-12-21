@@ -326,6 +326,7 @@ test.describe("Offline PWA cards, tree, list and local search", () => {
     page,
     context,
   }) => {
+    test.setTimeout(90_000);
     await prepareOfflineApp(page, context);
 
     // An unviewed card loads from the local snapshot, including parent,

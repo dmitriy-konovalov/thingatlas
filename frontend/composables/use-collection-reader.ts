@@ -30,9 +30,14 @@ export interface CollectionReadResult<T> {
 
 export type CollectionReadMode = "online" | "local" | "unavailable";
 
-const readerCacheByClient = new WeakMap<object, Map<string, { version: string; reader: OfflineCollectionReader }>>();
+interface CachedLocalReader {
+  reader: OfflineCollectionReader | null;
+  pending: Promise<OfflineCollectionReader | null> | null;
+}
 
-function cacheForClient(client: object): Map<string, { version: string; reader: OfflineCollectionReader }> {
+const readerCacheByClient = new WeakMap<object, Map<string, CachedLocalReader>>();
+
+function cacheForClient(client: object): Map<string, CachedLocalReader> {
   let cache = readerCacheByClient.get(client);
   if (!cache) {
     cache = new Map();
@@ -82,8 +87,10 @@ export function useCollectionReader() {
     }
     const collectionId = activeCollectionId();
     const client = offline.getClient();
-    const liveState = client && collectionId ? await client.getState(collectionId).catch(() => null) : null;
-    const state = liveState ?? offline.state.value;
+    let state = offline.state.value;
+    if (client && collectionId && (!state || state.collectionId !== collectionId)) {
+      state = await client.getState(collectionId).catch(() => null);
+    }
     const saved = Boolean(state && state.collectionId === collectionId && state.principalActive && state.saved);
     if (!saved) {
       return isBrowserOffline() ? { kind: "unavailable" } : { kind: "online" };
@@ -99,18 +106,36 @@ export function useCollectionReader() {
     if (!client || !collectionId) {
       return { kind: "unavailable" };
     }
-    const snapshot = await client.getVisibleSnapshot(collectionId).catch(() => null);
-    if (!snapshot) {
-      return { kind: "unavailable" };
-    }
+
     const cache = cacheForClient(client);
+    const snapshotVersion = state!.snapshotVersion ?? "";
     const cached = cache.get(collectionId);
-    if (cached && cached.version === snapshot.snapshotVersion) {
+    if (cached && cached.reader && cached.reader.snapshot.snapshotVersion === snapshotVersion) {
       return { kind: "local", reader: cached.reader };
     }
-    const reader = createOfflineCollectionReader(snapshot);
-    cache.set(collectionId, { version: snapshot.snapshotVersion, reader });
-    return { kind: "local", reader };
+    if (cached?.pending) {
+      const pendingReader = await cached.pending;
+      return pendingReader ? { kind: "local", reader: pendingReader } : { kind: "unavailable" };
+    }
+
+    const entry: CachedLocalReader = { reader: null, pending: null };
+    entry.pending = client
+      .getVisibleSnapshot(collectionId)
+      .then(snapshot => {
+        if (!snapshot) {
+          return null;
+        }
+        const reader = createOfflineCollectionReader(snapshot);
+        entry.reader = reader;
+        return reader;
+      })
+      .catch(() => null)
+      .finally(() => {
+        entry.pending = null;
+      });
+    cache.set(collectionId, entry);
+    const reader = await entry.pending;
+    return reader ? { kind: "local", reader } : { kind: "unavailable" };
   }
 
   function getMode(): CollectionReadMode {
