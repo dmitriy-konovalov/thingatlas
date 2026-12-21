@@ -214,3 +214,12 @@ func TestMailerPreservesQuitErrorButMarksMessageAccepted(t *testing.T) {
 	_, _, messages := server.snapshot()
 	assert.Len(t, messages, 1)
 }
+
+func TestMailerSenderNameUsesConfiguredDisplayNameWithFallback(t *testing.T) {
+	configured := &Mailer{From: "noreply@thingatlas.ru", FromName: "  Атлас Вещей  "}
+	assert.Equal(t, "Атлас Вещей", configured.SenderName("ThingAtlas"))
+
+	defaulted := &Mailer{From: "noreply@thingatlas.ru"}
+	assert.Equal(t, "ThingAtlas", defaulted.SenderName("ThingAtlas"))
+	assert.Equal(t, "Homebox", defaulted.SenderName("Homebox"))
+}

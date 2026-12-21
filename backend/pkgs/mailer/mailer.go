@@ -21,6 +21,7 @@ type Mailer struct {
 	Username string `json:"username,omitempty"`
 	Password string `json:"password,omitempty"`
 	From     string `json:"from,omitempty"`
+	FromName string `json:"from_name,omitempty"`
 }
 
 func (m *Mailer) Ready() bool {
@@ -31,6 +32,15 @@ func (m *Mailer) Ready() bool {
 // mail sent by this instance.
 func (m *Mailer) SenderAddress() string {
 	return m.From
+}
+
+// SenderName returns the configured display name shared by service mail, or
+// the caller's existing default when the deployment did not set one.
+func (m *Mailer) SenderName(fallback string) string {
+	if name := strings.TrimSpace(m.FromName); name != "" {
+		return name
+	}
+	return fallback
 }
 
 func (m *Mailer) server() string {

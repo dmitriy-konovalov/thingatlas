@@ -30,6 +30,7 @@ const (
 type MaintenanceMailer interface {
 	Ready() bool
 	SenderAddress() string
+	SenderName(fallback string) string
 	Send(*mailer.Message) error
 }
 
@@ -289,6 +290,7 @@ func (svc *MaintenanceReminderService) sendClaimed(
 		return
 	}
 	msg := buildMaintenanceSummaryMessage(
+		svc.mailer.SenderName("ThingAtlas"),
 		svc.mailer.SenderAddress(),
 		strings.TrimSpace(contact.Email),
 		localDate,
@@ -346,7 +348,7 @@ func maintenanceCollectionLink(baseURL string, gid uuid.UUID) string {
 	return baseURL + "/maintenance?collection=" + url.QueryEscape(gid.String())
 }
 
-func buildMaintenanceSummaryMessage(from, to, date string, count int, link string) *mailer.Message {
+func buildMaintenanceSummaryMessage(fromName, from, to, date string, count int, link string) *mailer.Message {
 	subject := fmt.Sprintf("Обслуживание на %s", date)
 	body := fmt.Sprintf(`<!doctype html>
 <html><body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; line-height: 1.5; color: #1f2937;">
@@ -356,7 +358,7 @@ func buildMaintenanceSummaryMessage(from, to, date string, count int, link strin
 </body></html>`, html.EscapeString(date), count, html.EscapeString(link))
 	return mailer.NewMessageBuilder().
 		SetTo("", to).
-		SetFrom("ThingAtlas", from).
+		SetFrom(fromName, from).
 		SetSubject(subject).
 		SetBody(body).
 		Build()

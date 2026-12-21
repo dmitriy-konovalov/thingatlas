@@ -36,6 +36,7 @@ func new(conf *config.Config) *app {
 		Username: s.conf.Mailer.Username,
 		Password: s.conf.Mailer.Password,
 		From:     s.conf.Mailer.From,
+		FromName: s.conf.Mailer.FromName,
 	}
 
 	s.authLimiter = newAuthRateLimiter(s.conf.Auth.RateLimit)
