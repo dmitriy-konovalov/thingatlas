@@ -36,6 +36,7 @@
   import FormTextField from "~/components/Form/TextField.vue";
   import FormTextArea from "~/components/Form/TextArea.vue";
   import Button from "@/components/ui/button/Button.vue";
+  import { hasMaintenanceDate } from "~/lib/maintenance";
 
   const { closeDialog, registerOpenDialogCallback } = useDialog();
 
@@ -53,6 +54,11 @@
   });
 
   async function dispatchFormSubmit() {
+    if (!hasMaintenanceDate(entry)) {
+      toast.error(t("maintenance.toast.dates_required"));
+      return;
+    }
+
     if (entry.id) {
       await editEntry();
       return;
