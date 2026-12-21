@@ -29,7 +29,10 @@ export {
   HttpOfflineSnapshotSource,
   type HttpOfflineSnapshotSourceOptions,
   type OfflineSnapshotSource,
+  type OfflineTransportOptions,
   type SnapshotFetchOptions,
+  offlineFetch,
+  offlineRoute,
 } from "./source";
 
 export {
@@ -55,3 +58,16 @@ export {
 } from "./client";
 
 export { findSnapshotAttachment, requiredOfflineFileIds } from "./files";
+
+export {
+  downloadBackupKitCsv,
+  downloadBackupKitZip,
+  filenameFromContentDisposition,
+  loadBackupKitOriginals,
+  type BackupKitFailure,
+  type BackupKitOptions,
+  type BackupKitOriginalsOptions,
+  type BackupKitOriginalsOutcome,
+  type BackupKitOriginal,
+  type BackupKitOutcome,
+} from "./backup-kit";

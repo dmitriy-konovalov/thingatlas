@@ -194,6 +194,8 @@ func (a *app) mountRoutes(r *chi.Mux, chain *errchain.ErrChain, repos *repo.AllR
 			a.mwOfflineCollection,
 		}
 		r.Get("/offline/collections/{collectionId}/snapshot", chain.ToHandlerFunc(v1Ctrl.HandleOfflineCollectionSnapshot(), offlineMW...))
+		r.Get("/offline/collections/{collectionId}/backup-kit.csv", chain.ToHandlerFunc(v1Ctrl.HandleOfflineBackupKitCSV(), offlineMW...))
+		r.Post("/offline/collections/{collectionId}/backup-kit.zip", chain.ToHandlerFunc(v1Ctrl.HandleOfflineBackupKitZIP(), offlineMW...))
 
 		// User management endpoints
 		verifiedAccountMW := slices.Concat(accountMW, []errchain.Middleware{a.mwVerifiedAccountCollections})

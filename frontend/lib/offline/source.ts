@@ -11,24 +11,36 @@ export interface OfflineSnapshotSource {
   fetchSnapshot(collectionId: string, options?: SnapshotFetchOptions): Promise<Response>;
 }
 
-export interface HttpOfflineSnapshotSourceOptions {
+export interface OfflineTransportOptions {
   fetch?: typeof fetch;
   /** Origin/prefix prepended to the route; empty for the current origin. */
   baseUrl?: string;
 }
 
-export class HttpOfflineSnapshotSource implements OfflineSnapshotSource {
-  private readonly fetchImpl: typeof fetch;
-  private readonly baseUrl: string;
+export type HttpOfflineSnapshotSourceOptions = OfflineTransportOptions;
 
-  constructor(options: HttpOfflineSnapshotSourceOptions = {}) {
-    this.fetchImpl = options.fetch ?? globalThis.fetch.bind(globalThis);
-    this.baseUrl = (options.baseUrl ?? "").replace(/\/+$/, "");
+export function offlineFetch(options: OfflineTransportOptions = {}): typeof fetch {
+  return options.fetch ?? globalThis.fetch.bind(globalThis);
+}
+
+export function offlineRoute(
+  options: OfflineTransportOptions,
+  collectionId: string,
+  suffix: "snapshot" | "backup-kit.csv" | "backup-kit.zip"
+): string {
+  const baseUrl = (options.baseUrl ?? "").replace(/\/+$/, "");
+  return `${baseUrl}/api/v1/offline/collections/${encodeURIComponent(collectionId)}/${suffix}`;
+}
+
+export class HttpOfflineSnapshotSource implements OfflineSnapshotSource {
+  private readonly options: OfflineTransportOptions;
+
+  constructor(options: OfflineTransportOptions = {}) {
+    this.options = options;
   }
 
   fetchSnapshot(collectionId: string, options?: SnapshotFetchOptions): Promise<Response> {
-    const path = `/api/v1/offline/collections/${encodeURIComponent(collectionId)}/snapshot`;
-    return this.fetchImpl(`${this.baseUrl}${path}`, {
+    return offlineFetch(this.options)(offlineRoute(this.options, collectionId, "snapshot"), {
       method: "GET",
       credentials: "same-origin",
       cache: "no-store",
