@@ -884,6 +884,107 @@ describe("offline snapshot storage and sync", () => {
     expect(source.calls).toHaveLength(callsAfterStop);
   });
 
+  test("cancels an in-flight foreground check and reports offline when connectivity is lost", async () => {
+    const factory = new IDBFactory();
+    const source = new TestOfflineSnapshotSource();
+    const client = makeClient(factory, source);
+    await client.open();
+    source.enqueue(jsonResponse(makeSnapshot(COLLECTION_A, "snap_v1")));
+    await client.saveCollection(COLLECTION_A);
+    expect((await client.getState(COLLECTION_A)).status).toBe("online");
+
+    let aborted = false;
+    source.enqueue(
+      (_collectionId, options) =>
+        new Promise<Response>((_resolve, reject) => {
+          options?.signal?.addEventListener("abort", () => {
+            aborted = true;
+            reject(new DOMException("Aborted", "AbortError"));
+          });
+        })
+    );
+    const pending = client.refreshCollection(COLLECTION_A);
+    await waitForCalls(source, 2);
+    expect((await client.getState(COLLECTION_A)).status).toBe("syncing");
+
+    client.handleOffline();
+    expect(await pending).toMatchObject({ kind: "skipped", reason: "superseded" });
+    expect(aborted).toBe(true);
+    expect(await client.getState(COLLECTION_A)).toMatchObject({
+      status: "offline",
+      syncing: false,
+      readAvailable: true,
+      lastOutcome: "confirmed",
+    });
+  });
+
+  test("skips foreground checks while the browser reports offline and catches up when online", async () => {
+    const factory = new IDBFactory();
+    const source = new TestOfflineSnapshotSource();
+    const client = makeClient(factory, source);
+    await client.open();
+    source.enqueue(jsonResponse(makeSnapshot(COLLECTION_A, "snap_v1")));
+    await client.saveCollection(COLLECTION_A);
+
+    client.setActiveCollection(COLLECTION_A);
+    let online = false;
+    class MockWindow extends EventTarget {}
+    class MockDocument extends EventTarget {
+      visibilityState = "visible";
+    }
+    const win = new MockWindow();
+    const doc = new MockDocument();
+    const stop = client.startLifecycle({
+      window: win as unknown as OfflineEventTarget,
+      document: doc as unknown as OfflineDocumentTarget,
+      isOnline: () => online,
+    });
+    await client.waitForIdle();
+    expect(source.calls).toHaveLength(1);
+    expect(await client.getState(COLLECTION_A)).toMatchObject({ status: "offline", readAvailable: true });
+
+    doc.dispatchEvent(new Event("visibilitychange"));
+    win.dispatchEvent(new Event("pageshow"));
+    await client.waitForIdle();
+    expect(source.calls).toHaveLength(1);
+
+    online = true;
+    source.enqueue(jsonResponse(makeSnapshot(COLLECTION_A, "snap_v2")));
+    doc.dispatchEvent(new Event("visibilitychange"));
+    await client.waitForIdle();
+    expect(source.calls).toHaveLength(2);
+    expect(await client.getState(COLLECTION_A)).toMatchObject({
+      status: "online",
+      snapshotVersion: "snap_v2",
+    });
+    stop();
+  });
+
+  test("times out a hanging foreground snapshot check as offline", async () => {
+    const factory = new IDBFactory();
+    const source = new TestOfflineSnapshotSource();
+    const client = makeClient(factory, source, { snapshotTimeoutMs: 20 });
+    await client.open();
+    source.enqueue(jsonResponse(makeSnapshot(COLLECTION_A, "snap_v1")));
+    await client.saveCollection(COLLECTION_A);
+
+    source.enqueue(
+      (_collectionId, options) =>
+        new Promise<Response>((_resolve, reject) => {
+          options?.signal?.addEventListener("abort", () => {
+            reject(new DOMException("Aborted", "AbortError"));
+          });
+        })
+    );
+    expect(await client.refreshCollection(COLLECTION_A)).toMatchObject({ kind: "unknown", reason: "timeout" });
+    expect(await client.getState(COLLECTION_A)).toMatchObject({
+      status: "offline",
+      syncing: false,
+      readAvailable: true,
+      snapshotVersion: "snap_v1",
+    });
+  });
+
   test("cleared browser storage means the copy is no longer ready", async () => {
     const factory = new IDBFactory();
     const source = new TestOfflineSnapshotSource();
