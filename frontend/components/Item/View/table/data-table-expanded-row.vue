@@ -4,6 +4,7 @@
   import TagChip from "@/components/Tag/Chip.vue";
   import Badge from "~/components/ui/badge/Badge.vue";
   import ItemCoverPlaceholder from "~/components/Item/CoverPlaceholder.vue";
+  import { useOfflineStoredFileUrl } from "~/composables/use-offline-collection-files";
 
   const props = defineProps<{
     item: EntitySummary;
@@ -16,10 +17,32 @@
   });
 
   const api = useUserApi();
+  const offline = useOfflineMode();
+  const offlineCollectionId = computed(() => offline.activeCollectionId.value ?? undefined);
+  const offlineLocalRead = computed(() => {
+    const state = offline.state.value;
+    return Boolean(
+      state &&
+      state.principalActive &&
+      state.saved &&
+      state.readAvailable &&
+      state.collectionId === offlineCollectionId.value &&
+      offline.status.value !== "online"
+    );
+  });
+  const localImageId = computed(() => props.item.thumbnailId ?? props.item.imageId ?? null);
+  const localImageUrl = useOfflineStoredFileUrl({
+    offlineLocal: offlineLocalRead,
+    collectionId: offlineCollectionId,
+    fileId: localImageId,
+  });
 
   const imageUrl = computed(() => {
     if (!props.item.imageId) {
       return null;
+    }
+    if (offlineLocalRead.value) {
+      return localImageUrl.value;
     }
     if (props.item.thumbnailId) {
       return api.authURL(`/entities/${props.item.id}/attachments/${props.item.thumbnailId}`);

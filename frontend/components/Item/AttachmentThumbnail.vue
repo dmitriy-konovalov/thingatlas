@@ -1,8 +1,7 @@
 <script setup lang="ts">
-  import { onUnmounted, ref, watch } from "vue";
   import { useI18n } from "vue-i18n";
   import MdiImageOffOutline from "~icons/mdi/image-off-outline";
-  import { useOfflineCollectionFiles } from "~/composables/use-offline-collection-files";
+  import { useOfflineStoredFileUrl } from "~/composables/use-offline-collection-files";
 
   const props = defineProps<{
     offlineLocal?: boolean;
@@ -14,57 +13,11 @@
   }>();
 
   const { t } = useI18n();
-  const offlineFiles = useOfflineCollectionFiles(() =>
-    props.offlineLocal && props.collectionId ? props.collectionId : null
-  );
-  const localUrl = ref<string | null>(null);
-
-  function revokeLocalUrl() {
-    if (localUrl.value) {
-      URL.revokeObjectURL(localUrl.value);
-      localUrl.value = null;
-    }
-  }
-
-  async function loadLocalThumbnail() {
-    if (!props.offlineLocal) {
-      revokeLocalUrl();
-      return;
-    }
-    const id = props.thumbnailId;
-    const collectionId = props.collectionId;
-    const client = offlineFiles.client.value;
-    if (!id || !collectionId || !client) {
-      revokeLocalUrl();
-      return;
-    }
-    const committed = offlineFiles.committedFiles.value.some(file => file.fileId === id);
-    if (!committed) {
-      revokeLocalUrl();
-      return;
-    }
-    const stored = await client.getFile(collectionId, id).catch(() => null);
-    if (!stored || props.thumbnailId !== id || props.collectionId !== collectionId) {
-      return;
-    }
-    revokeLocalUrl();
-    localUrl.value = URL.createObjectURL(stored.blob);
-  }
-
-  watch(
-    () => [
-      props.offlineLocal,
-      props.collectionId,
-      props.thumbnailId,
-      offlineFiles.committedFiles.value.map(file => file.fileId).join(","),
-    ],
-    () => {
-      void loadLocalThumbnail();
-    },
-    { immediate: true }
-  );
-
-  onUnmounted(revokeLocalUrl);
+  const localUrl = useOfflineStoredFileUrl({
+    offlineLocal: () => Boolean(props.offlineLocal),
+    collectionId: () => props.collectionId,
+    fileId: () => props.thumbnailId,
+  });
 </script>
 
 <template>

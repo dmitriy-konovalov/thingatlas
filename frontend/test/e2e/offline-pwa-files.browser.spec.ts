@@ -522,6 +522,29 @@ test.describe("Offline PWA collection files and settings", () => {
     expect(api.allRequests.length).toBe(requestsBeforeOffline);
   });
 
+  test("shows saved photo thumbnails on item cards from the local copy without network", async ({ page, baseURL }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await signIn(page, baseURL);
+    const snapshot = buildSnapshot();
+    snapshot.entityTypes[0]!.isLocation = false;
+    snapshot.entityTypes[0]!.name = "Item";
+    const api = await mockFilesApp(page, snapshot);
+    await seedCopyThroughSettings(page, api);
+
+    api.setOffline(true);
+    await page.evaluate(() => window.dispatchEvent(new Event("offline")));
+    await expect(page.getByTestId("offline-status")).toContainText("Офлайн");
+
+    await page.locator('a[href="/home"]').first().click();
+    await expect(page).toHaveURL(/\/home$/);
+    const card = page.locator(".item-card").filter({ hasText: "Дрель" }).first();
+    await expect(card).toBeVisible();
+    const image = card.getByTestId("item-card-image");
+    await expect(image).toBeVisible();
+    await expect(image).toHaveAttribute("src", /^blob:/);
+    expect(api.allRequests.filter(request => request.includes("/attachments/"))).toEqual([]);
+  });
+
   test("disabling offline for a collection removes its copy while offline", async ({ page, context, baseURL }) => {
     await signIn(page, baseURL);
     const api = await mockFilesApp(page);
