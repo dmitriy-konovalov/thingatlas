@@ -1,4 +1,6 @@
 import { computed, onScopeDispose, ref, toValue, watch, type MaybeRefOrGetter } from "vue";
+import { useDialog } from "@/components/ui/dialog-provider";
+import { DialogID } from "@/components/ui/dialog-provider/utils";
 import type {
   OfflineCollectionState,
   OfflineFileSelection,
@@ -9,14 +11,14 @@ import type {
 import { useOfflineMode } from "./use-offline-mode";
 
 /**
- * Open or download a committed offline file from local IndexedDB without a
- * network request. Returns false when the file is not committed for the copy.
+ * Download a committed offline file from local IndexedDB without a network
+ * request. Returns false when the file is not committed for the copy.
  */
-export async function openOfflineStoredFile(
+export async function downloadOfflineStoredFile(
   client: OfflineSyncClient,
   collectionId: string,
   fileId: string,
-  options: { mode: "open" | "download"; title?: string }
+  options: { title?: string } = {}
 ): Promise<boolean> {
   const stored = await client.getFile(collectionId, fileId).catch(() => null);
   if (!stored) {
@@ -26,17 +28,11 @@ export async function openOfflineStoredFile(
   const anchor = document.createElement("a");
   anchor.href = url;
   anchor.style.display = "none";
+  anchor.download = options.title || "attachment";
   document.body.appendChild(anchor);
-  if (options.mode === "download") {
-    anchor.download = options.title || "attachment";
-    anchor.click();
-  } else {
-    anchor.target = "_blank";
-    anchor.rel = "noopener noreferrer";
-    anchor.click();
-  }
+  anchor.click();
   anchor.remove();
-  // Keep the object URL alive long enough for a new tab or download to start.
+  // Keep the object URL alive long enough for the download to start.
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
   return true;
 }
@@ -47,6 +43,7 @@ export async function openOfflineStoredFile(
  */
 export function useOfflineCollectionFiles(collectionId: MaybeRefOrGetter<string | null | undefined>) {
   const offline = useOfflineMode();
+  const { openDialog } = useDialog();
   const client = computed(() => offline.getClient());
   const state = ref<OfflineCollectionState | null>(null);
   const snapshot = ref<OfflineSnapshotV1 | null>(null);
@@ -136,18 +133,19 @@ export function useOfflineCollectionFiles(collectionId: MaybeRefOrGetter<string 
     unsubscribe = null;
   });
 
-  function openFile(fileId: string, title?: string): Promise<boolean> {
+  function openFile(fileId: string, title?: string): void {
     const current = client.value;
     const id = toValue(collectionId);
-    return current && id ? openOfflineStoredFile(current, id, fileId, { mode: "open", title }) : Promise.resolve(false);
+    if (!current || !id) {
+      return;
+    }
+    openDialog(DialogID.OfflineFile, { params: { collectionId: id, fileId, title } });
   }
 
   function downloadFile(fileId: string, title?: string): Promise<boolean> {
     const current = client.value;
     const id = toValue(collectionId);
-    return current && id
-      ? openOfflineStoredFile(current, id, fileId, { mode: "download", title })
-      : Promise.resolve(false);
+    return current && id ? downloadOfflineStoredFile(current, id, fileId, { title }) : Promise.resolve(false);
   }
 
   return {

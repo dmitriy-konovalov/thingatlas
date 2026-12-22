@@ -136,7 +136,13 @@
             "downloading": "File is still downloading",
             "failed": "File download failed",
             "placeholder": "Thumbnail is unavailable",
-            "original_not_saved": "Original is not saved for offline use"
+            "original_not_saved": "Original is not saved for offline use",
+            "preview_title": "File preview",
+            "preview_loading": "Opening file…",
+            "preview_missing": "The file was not found in the offline copy.",
+            "preview_unavailable": "This file type cannot be previewed inside the app. Download the file to open it.",
+            "close": "Close",
+            "preview_pdf_hint": "If the preview does not render, download the file to open it."
         }
     },
     "profile": {

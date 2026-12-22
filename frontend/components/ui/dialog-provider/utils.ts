@@ -29,6 +29,7 @@ export enum DialogID {
   Import = "import",
   ItemImage = "item-image",
   ItemTableSettings = "item-table-settings",
+  OfflineFile = "offline-file",
   PrintLabel = "print-label",
   ProductImport = "product-import",
   QuickMenu = "quick-menu",
@@ -68,6 +69,7 @@ export type DialogParamsMap = {
     itemId: string;
     attachmentId: string;
   };
+  [DialogID.OfflineFile]: { collectionId: string; fileId: string; title?: string };
   [DialogID.CreateEntity]: { baseType: "item"; product?: BarcodeProduct; subItem?: true } | { baseType: "location" };
   [DialogID.ProductImport]?: { barcode?: string };
   [DialogID.EditMaintenance]:
