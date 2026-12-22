@@ -46,6 +46,8 @@ export interface OfflineSyncClientOptions {
   indexedDB?: IDBFactory;
   databaseName?: string;
   now?: () => Date;
+  /** Upper bound for a foreground snapshot check before it is treated as offline. */
+  snapshotTimeoutMs?: number;
 }
 
 export interface OfflineEventTarget {
@@ -60,7 +62,11 @@ export interface OfflineDocumentTarget extends OfflineEventTarget {
 export interface OfflineLifecycleEnvironment {
   window?: OfflineEventTarget;
   document?: OfflineDocumentTarget;
+  /** Connectivity probe used before foreground checks; defaults to navigator.onLine in browsers. */
+  isOnline?: () => boolean;
 }
+
+const DEFAULT_SNAPSHOT_TIMEOUT_MS = 15_000;
 
 interface RuntimeState {
   token: number;
@@ -127,6 +133,7 @@ export class OfflineSyncClient {
   private readonly indexedDBFactory?: IDBFactory;
   private readonly databaseName?: string;
   private readonly now: () => Date;
+  private readonly snapshotTimeoutMs: number;
 
   private store: OfflineStore | null = null;
   private ownsStore = false;
@@ -158,6 +165,7 @@ export class OfflineSyncClient {
     this.indexedDBFactory = options.indexedDB;
     this.databaseName = options.databaseName;
     this.now = options.now ?? (() => new Date());
+    this.snapshotTimeoutMs = Math.max(1, options.snapshotTimeoutMs ?? DEFAULT_SNAPSHOT_TIMEOUT_MS);
   }
 
   async open(): Promise<void> {
@@ -373,6 +381,13 @@ export class OfflineSyncClient {
     const runtime = this.runtimeFor(collectionId);
 
     let outcome: SnapshotOutcome;
+    let timedOut = false;
+    const timeout = setTimeout(() => {
+      if (runtime.token === token) {
+        timedOut = true;
+        controller.abort();
+      }
+    }, this.snapshotTimeoutMs);
     try {
       const response = await this.source.fetchSnapshot(collectionId, { signal: controller.signal });
       if (runtime.token !== token) {
@@ -383,8 +398,10 @@ export class OfflineSyncClient {
       if (runtime.token !== token) {
         return { kind: "skipped", reason: "superseded" };
       }
-      const reason = isAbortError(error) ? "aborted" : "network_error";
+      const reason = timedOut ? "timeout" : isAbortError(error) ? "aborted" : "network_error";
       return { kind: "unknown", reason };
+    } finally {
+      clearTimeout(timeout);
     }
 
     if (runtime.token !== token) {
@@ -949,6 +966,15 @@ export class OfflineSyncClient {
         fileRuntime.error = "interrupted";
       }
       const runtime = this.runtimeFor(id);
+      if (runtime.controller || runtime.syncing) {
+        // Returning to the app without connectivity can leave a foreground
+        // snapshot request hanging on mobile WebKit; cancel it so the status
+        // falls back to "offline" instead of spinning forever.
+        runtime.controller?.abort();
+        runtime.controller = null;
+        runtime.token = ++this.nextToken;
+        runtime.syncing = false;
+      }
       runtime.forcedOffline = true;
       this.emit(id);
     }
@@ -966,7 +992,15 @@ export class OfflineSyncClient {
     const doc =
       environment.document ??
       (typeof document !== "undefined" ? (document as unknown as OfflineDocumentTarget) : undefined);
+    const isOnline = environment.isOnline ?? (() => typeof navigator === "undefined" || navigator.onLine !== false);
 
+    const runForegroundCheck = (check: () => Promise<SnapshotCheckOutcome | null>): void => {
+      if (!isOnline()) {
+        this.handleOffline();
+        return;
+      }
+      void check();
+    };
     const onOnline = () => {
       void this.handleOnline();
     };
@@ -974,11 +1008,11 @@ export class OfflineSyncClient {
       this.handleOffline();
     };
     const onPageShow = () => {
-      void this.handlePageShow();
+      runForegroundCheck(() => this.handlePageShow());
     };
     const onVisibilityChange = () => {
       if (doc?.visibilityState === "visible") {
-        void this.handleVisibilityVisible();
+        runForegroundCheck(() => this.handleVisibilityVisible());
       }
     };
 
@@ -995,7 +1029,7 @@ export class OfflineSyncClient {
     };
     this.stopLifecycle = stop;
 
-    void this.handleLaunch();
+    runForegroundCheck(() => this.handleLaunch());
     return stop;
   }
 }
