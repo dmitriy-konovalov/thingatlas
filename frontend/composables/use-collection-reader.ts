@@ -5,6 +5,7 @@ import type {
   EntityPath,
   EntitySummary,
   EntityTypeSummary,
+  Group,
   GroupStatistics,
   TagOut,
   TreeItem,
@@ -172,6 +173,14 @@ export function useCollectionReader() {
 
   return {
     getMode,
+
+    group: {
+      get: (): Promise<CollectionReadResult<Group>> =>
+        localRead(
+          () => api().group.get() as Promise<CollectionReadResult<Group>>,
+          reader => reader.getGroup()
+        ),
+    },
 
     items: {
       getAll: (query: ItemsQuery & OfflineItemQuery = {}): Promise<CollectionReadResult<EntityListResult>> =>

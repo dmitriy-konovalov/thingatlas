@@ -18,18 +18,22 @@ export function setCurrency(currency: string) {
 }
 
 export async function useFormatCurrency() {
+  const reader = useCollectionReader();
   if (cache.currency === "") {
-    const client = useUserApi();
-
-    const { data: group } = await client.group.get();
-
-    if (group && cache.currency === "") {
-      cache.currency = group.currency;
+    try {
+      const { data: group, error } = await reader.group.get();
+      if (!error && group && cache.currency === "") {
+        cache.currency = group.currency;
+      }
+    } catch (error) {
+      console.debug("Collection currency request failed (non-fatal):", error);
     }
   }
 
-  // Pre-load currency decimals for better formatting (optional, non-blocking)
-  if (cache.currency && cache.currency.trim() !== "") {
+  // Pre-load currency decimals for better formatting (optional, non-blocking).
+  // Saved collection copies already carry their currency and format without a
+  // network request.
+  if (cache.currency && cache.currency.trim() !== "" && reader.getMode() === "online") {
     try {
       await fmtCurrencyAsync(0, cache.currency, getLocaleCode());
     } catch (error) {

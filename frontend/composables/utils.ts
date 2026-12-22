@@ -138,8 +138,16 @@ export function fmtCurrency(value: number | string, currency = "USD", locale = "
   // Normalize and validate currency code
   const normalizedCurrency = String(currency).toUpperCase();
   const safeCurrency = /^[A-Z]{3}$/.test(normalizedCurrency) ? normalizedCurrency : "USD";
-  // Derive fraction digits using the same clamp helper
-  const fractionDigits = clampDecimals(safeCurrency, currencyDecimalsCache[safeCurrency] ?? 2);
+  // Derive fraction digits using the same clamp helper. When the server
+  // decimals are not loaded (for example in an offline saved collection), use
+  // the currency's default fraction digits from Intl.
+  const fractionDigits = clampDecimals(
+    safeCurrency,
+    currencyDecimalsCache[safeCurrency] ??
+      new Intl.NumberFormat(locale, { style: "currency", currency: safeCurrency }).resolvedOptions()
+        .maximumFractionDigits ??
+      2
+  );
 
   const formatter = new Intl.NumberFormat(locale, {
     style: "currency",

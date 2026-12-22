@@ -504,4 +504,12 @@ describe("offline collection reader mapping", () => {
     expect(reader.getAsset("000-042").items.map(item => item.id)).toEqual([ID_DRILL]);
     expect(reader.getAsset("42").items.map(item => item.id)).toEqual([ID_DRILL]);
   });
+
+  test("maps the snapshot collection into group metadata with its currency", () => {
+    expect(reader.getGroup()).toMatchObject({
+      id: COLLECTION,
+      name: "Home",
+      currency: "RUB",
+    });
+  });
 });
