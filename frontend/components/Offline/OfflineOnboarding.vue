@@ -196,6 +196,10 @@
     });
 
     try {
+      if (typeof navigator !== "undefined" && navigator.storage?.persist) {
+        // Best effort: ask the browser to keep the copy out of eviction.
+        void navigator.storage.persist().catch(() => false);
+      }
       await offline.setActiveCollection(target.id).catch(() => undefined);
       const outcome = await client.saveCollection(target.id);
       if (outcome.kind === "confirmed" && outcome.applied) {

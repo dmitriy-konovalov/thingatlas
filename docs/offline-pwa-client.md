@@ -199,9 +199,13 @@ State rules implemented by the module:
 starts its lifecycle after the authenticated layout/middleware has a user.
 `instanceId` is `window.location.origin` and `principalId` is `UserOut.id`.
 The minimal user identity is cached in local storage under
-`homebox/offline/session`; when that cache is missing during a cold offline
-start, the active principal stored in IndexedDB (`getActivePrincipal`) is used
-instead. The store also exposes `listSavedCollectionIds`, and the client
+`homebox/offline/session` without an expiry; when that cache is missing during
+a cold offline start, the active principal stored in IndexedDB
+(`getActivePrincipal`) is used instead. The offline copy also has no artificial
+expiry: on a cold offline start the cached identity opens it even after the
+browser session cookie expired, because only an explicit sign-out clears the
+cache and copies. Browser/OS storage eviction is outside the contract; the
+offline screen requests persistent storage best-effort when a copy is saved. The store also exposes `listSavedCollectionIds`, and the client
 mirrors it as `client.listSavedCollectionIds()` for saved-collection discovery.
 These identifiers are not credentials; only `UserOut` identity fields are
 cached, never tokens.
@@ -365,6 +369,15 @@ says `ready`, and verify it on the device before testing a cold offline launch.
 The service worker precaches the shell on first install; `navigator.onLine`,
 IndexedDB or an installed manifest alone do not make a cold offline start
 work.
+
+The auth middleware and the collections loader must not block the SPA shell on
+a network request during a cold start: when the browser reports offline they
+open the saved copy with the cached local identity immediately without calling
+`/api/v1/users/self` or `/api/v1/groups/*`, and when the browser reports online
+but those requests hang they fall back to the cached identity and saved
+snapshots after a short timeout (4 s). This prevents iOS from leaving a blank
+page or an empty collection selector while an Airplane Mode request stays
+pending.
 
 ## Local screens and database-equivalent search (#174)
 
