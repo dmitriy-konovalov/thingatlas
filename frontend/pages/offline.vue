@@ -17,8 +17,10 @@
   import { Button } from "@/components/ui/button";
   import { Badge } from "@/components/ui/badge";
   import { Checkbox } from "@/components/ui/checkbox";
+  import { useDialog } from "@/components/ui/dialog-provider";
+  import { DialogID } from "@/components/ui/dialog-provider/utils";
   import { useOfflineMode } from "~/composables/use-offline-mode";
-  import { openOfflineStoredFile } from "~/composables/use-offline-collection-files";
+  import { downloadOfflineStoredFile } from "~/composables/use-offline-collection-files";
   import {
     DEFAULT_FILE_SELECTION,
     type OfflineCollectionState,
@@ -37,6 +39,7 @@
 
   const { t } = useI18n();
   const offline = useOfflineMode();
+  const { openDialog } = useDialog();
   const { collections, load: loadCollections } = useCollections();
 
   useHead({ title: () => t("offline.settings.title") });
@@ -426,8 +429,12 @@
   ): Promise<void> {
     const current = client();
     if (!current) return;
-    const opened = await openOfflineStoredFile(current, collectionId, fileId, { mode, title });
-    if (!opened) {
+    if (mode === "open") {
+      openDialog(DialogID.OfflineFile, { params: { collectionId, fileId, title } });
+      return;
+    }
+    const downloaded = await downloadOfflineStoredFile(current, collectionId, fileId, { title });
+    if (!downloaded) {
       toast.error(t("offline.settings.status_missing"));
     }
   }

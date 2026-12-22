@@ -8,6 +8,7 @@ const MANUAL_ID = "99999999-9999-4999-8999-999999999901";
 const UNPREPARED_ID = "99999999-9999-4999-8999-999999999902";
 const EXTERNAL_ID = "99999999-9999-4999-8999-999999999903";
 const NO_THUMB_PHOTO_ID = "99999999-9999-4999-8999-999999999904";
+const OFFLINE_NOTE_ID = "99999999-9999-4999-8999-999999999905";
 
 const preferencesKey = "homebox/preferences/location";
 
@@ -112,6 +113,17 @@ function buildSnapshot(): OfflineSnapshotV1 {
       sizeBytes: 13,
       externalLink: false,
       url: null,
+    },
+    {
+      id: OFFLINE_NOTE_ID,
+      kind: "original",
+      type: "attachment",
+      primary: false,
+      title: "offline-note.txt",
+      mimeType: "text/plain",
+      sizeBytes: 33,
+      externalLink: false,
+      url: null,
     }
   );
   return snapshot;
@@ -206,6 +218,15 @@ function buildOnlineEntity() {
         path: "",
         ...timestamps,
       },
+      {
+        id: OFFLINE_NOTE_ID,
+        title: "offline-note.txt",
+        type: "attachment",
+        primary: false,
+        mimeType: "text/plain",
+        path: "",
+        ...timestamps,
+      },
     ],
   };
 }
@@ -216,6 +237,7 @@ const fileBodies: Record<string, { body: string; contentType: string }> = {
   [MANUAL_ID]: { body: "%PDF-1.4 manual", contentType: "application/pdf" },
   [UNPREPARED_ID]: { body: "check txt", contentType: "text/plain" },
   [NO_THUMB_PHOTO_ID]: { body: "lantern-bytes", contentType: "image/jpeg" },
+  [OFFLINE_NOTE_ID]: { body: "offline note saved without network", contentType: "text/plain" },
 };
 
 async function mockFilesApp(page: Page, snapshot = buildSnapshot()) {
@@ -380,6 +402,20 @@ test.describe("Offline PWA collection files and settings", () => {
     await expect.poll(() => api.fileRequests).toContain(MANUAL_ID);
     await expect(card.getByTestId(`offline-file-row-${MANUAL_ID}`)).toContainText("Сохранён");
 
+    // Opening a saved file uses the in-app preview instead of a delayed popup,
+    // which standalone iOS PWAs block.
+    await card.getByTestId(`offline-file-open-${MANUAL_ID}`).click();
+    const settingsPreview = page.getByTestId("offline-file-preview");
+    await expect(settingsPreview).toBeVisible();
+    await expect(settingsPreview).toContainText("инструкция.pdf");
+    const previewDownloadPromise = page.waitForEvent("download");
+    await settingsPreview.getByTestId("offline-file-preview-download").click();
+    const previewDownload = await previewDownloadPromise;
+    expect(previewDownload.suggestedFilename()).toBe("инструкция.pdf");
+    await expect(settingsPreview).toBeVisible();
+    await page.getByTestId("offline-file-preview-close").click();
+    await expect(settingsPreview).toHaveCount(0);
+
     // Marking the manual individually keeps it when the type is disabled.
     await card.getByTestId(`offline-file-individual-${MANUAL_ID}`).click();
     await card.getByTestId(`offline-type-${COLLECTION_A}-manual`).click();
@@ -425,6 +461,9 @@ test.describe("Offline PWA collection files and settings", () => {
     await card.getByTestId(`offline-file-individual-${MANUAL_ID}`).click();
     await expect.poll(() => api.fileRequests).toContain(MANUAL_ID);
     await expect(card.getByTestId(`offline-file-row-${MANUAL_ID}`)).toContainText("Сохранён");
+    await card.getByTestId(`offline-file-individual-${OFFLINE_NOTE_ID}`).click();
+    await expect.poll(() => api.fileRequests).toContain(OFFLINE_NOTE_ID);
+    await expect(card.getByTestId(`offline-file-row-${OFFLINE_NOTE_ID}`)).toContainText("Сохранён");
 
     await page.goto(`/item/${ENTITY_ID}`);
     await expect(page.getByTestId("entity-header")).toContainText("Дрель", { timeout: 15_000 });
@@ -453,6 +492,16 @@ test.describe("Offline PWA collection files and settings", () => {
     const filePath = await download.path();
     expect(filePath).toBeTruthy();
     expect(await readFile(filePath!, "utf8")).toBe("%PDF-1.4 manual");
+
+    const noteRow = page.getByTestId(`attachment-row-${OFFLINE_NOTE_ID}`);
+    await expect(noteRow.getByTestId("offline-attachment-status")).toContainText("Сохранён");
+    await noteRow.getByTestId(`attachment-open-${OFFLINE_NOTE_ID}`).click();
+    const filePreview = page.getByTestId("offline-file-preview");
+    await expect(filePreview).toBeVisible();
+    await expect(filePreview).toContainText("offline-note.txt");
+    await expect(filePreview.getByTestId("offline-file-preview-text")).toHaveText("offline note saved without network");
+    await filePreview.getByTestId("offline-file-preview-close").click();
+    await expect(filePreview).toHaveCount(0);
 
     const unpreparedRow = page.getByTestId(`attachment-row-${UNPREPARED_ID}`);
     await expect(unpreparedRow.getByTestId("offline-attachment-status")).toContainText("не подготовлен");

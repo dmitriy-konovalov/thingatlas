@@ -88,6 +88,7 @@ describe("offline read-only guard", () => {
 
     for (const id of [
       "item-image",
+      "offline-file",
       "scanner",
       "quick-menu",
       "item-table-settings",

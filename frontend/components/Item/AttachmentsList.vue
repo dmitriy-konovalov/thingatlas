@@ -199,7 +199,7 @@
     if (mode === "download") {
       await offlineFiles.downloadFile(attachment.id, attachment.title);
     } else {
-      await offlineFiles.openFile(attachment.id, attachment.title);
+      offlineFiles.openFile(attachment.id, attachment.title);
     }
   }
 </script>
