@@ -406,6 +406,9 @@ test.describe("Offline PWA cold start", () => {
       )
       .toBe("activated");
 
+    await page.goto("/offline");
+    await expect(page.getByTestId("offline-cold-start-readiness")).toHaveAttribute("data-state", "ready");
+
     const seeded = await page.evaluate(async collectionId => {
       const user = (await (await fetch("/api/v1/users/self")).json()).item;
       const groups = (await (await fetch("/api/v1/groups/all")).json()) as Array<{ id: string }>;

@@ -23,6 +23,8 @@
   import { downloadOfflineStoredFile } from "~/composables/use-offline-collection-files";
   import {
     DEFAULT_FILE_SELECTION,
+    checkOfflineColdStartReadiness,
+    type OfflineColdStartState,
     type OfflineCollectionState,
     type OfflineFileSelection,
     type OfflineSnapshotAttachment,
@@ -52,9 +54,11 @@
   const busy = reactive<Record<string, boolean>>({});
   const storageEstimate = ref<{ usage: number; quota: number } | null>(null);
   const loading = ref(true);
+  const coldStartState = ref<OfflineColdStartState>("pending");
 
   let unsubscribe: (() => void) | null = null;
   let subscribedClient: OfflineSyncClient | null = null;
+  let coldStartTimer: ReturnType<typeof setInterval> | undefined;
 
   type CollectionEntry = { id: string; name: string; fromServer: boolean };
 
@@ -286,6 +290,30 @@
     }
   }
 
+  function stopColdStartWatch(): void {
+    if (coldStartTimer) {
+      clearInterval(coldStartTimer);
+      coldStartTimer = undefined;
+    }
+  }
+
+  async function refreshColdStartReadiness(): Promise<void> {
+    const readiness = await checkOfflineColdStartReadiness();
+    coldStartState.value = readiness.state;
+    if (readiness.state !== "pending" && readiness.state !== "shell_missing") {
+      stopColdStartWatch();
+    }
+  }
+
+  async function startColdStartWatch(): Promise<void> {
+    await refreshColdStartReadiness();
+    if (!coldStartTimer && (coldStartState.value === "pending" || coldStartState.value === "shell_missing")) {
+      coldStartTimer = setInterval(() => {
+        void refreshColdStartReadiness();
+      }, 1500);
+    }
+  }
+
   function attachSubscription(): void {
     const current = client();
     if (subscribedClient === current) return;
@@ -316,12 +344,14 @@
       attachSubscription();
       await refreshAll();
       await refreshStorageEstimate();
+      await startColdStartWatch();
     } finally {
       loading.value = false;
     }
   });
 
   onUnmounted(() => {
+    stopColdStartWatch();
     unsubscribe?.();
     unsubscribe = null;
   });
@@ -464,6 +494,22 @@
         </p>
       </div>
     </BaseCard>
+
+    <div
+      class="rounded-md border p-4 text-sm"
+      :class="{
+        'border-destructive/40 bg-destructive/10':
+          coldStartState === 'insecure_context' || coldStartState === 'unsupported',
+        'border-amber-500/40 bg-amber-500/10': coldStartState === 'pending' || coldStartState === 'shell_missing',
+        'border-primary/40 bg-primary/5': coldStartState === 'ready',
+      }"
+      role="status"
+      data-testid="offline-cold-start-readiness"
+      :data-state="coldStartState"
+    >
+      <p class="font-medium">{{ t("offline.cold_start.title") }}</p>
+      <p class="mt-1 text-muted-foreground">{{ t(`offline.cold_start.${coldStartState}`) }}</p>
+    </div>
 
     <div v-if="loading" class="flex items-center gap-2 rounded-md border bg-card p-4 text-sm text-muted-foreground">
       <MdiLoading class="size-4 animate-spin" />
