@@ -315,6 +315,9 @@ test.describe("Offline PWA status and write blocking", () => {
     await api.firstSnapshotRequested;
     const statusBadge = page.getByTestId("offline-status");
     await expect(statusBadge).toContainText("Синхронизация");
+    const syncIcon = statusBadge.locator("svg");
+    await expect(syncIcon).toHaveClass(/animate-spin/);
+    await expect(syncIcon).toHaveCSS("animation-direction", "reverse");
     await page.keyboard.press("Shift+Digit1");
     await expect(page.getByRole("dialog")).toHaveCount(0);
 

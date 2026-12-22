@@ -11,7 +11,7 @@
     <component
       :is="icon"
       class="size-4 shrink-0"
-      :class="{ 'animate-spin': status === 'syncing' }"
+      :class="{ 'animate-spin [animation-direction:reverse]': status === 'syncing' }"
       aria-hidden="true"
     />
     <span>{{ $t(`offline.status.${status}`) }}</span>
