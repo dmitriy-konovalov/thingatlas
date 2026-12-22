@@ -520,6 +520,6 @@ test.describe("Offline PWA cold start", () => {
       await page.locator(`a[href="${entityPath}/edit"]`).click();
     }
     await expect(page).toHaveURL(new RegExp(`${entityPath}/edit$`));
-    await expect(page.getByRole("button", { name: "Сохранить" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Сохранить" }).first()).toBeVisible();
   });
 });

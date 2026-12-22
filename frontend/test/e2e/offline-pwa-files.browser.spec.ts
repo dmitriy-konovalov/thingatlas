@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
-import type { Page, Route } from "@playwright/test";
+import type { Locator, Page, Route } from "@playwright/test";
 import { COLLECTION_A, ENTITY_ID, ORIGINAL_ID, THUMBNAIL_ID, USER_A, makeSnapshot } from "../support/offline-fixtures";
 import type { OfflineSnapshotV1 } from "../../lib/offline/types";
 
@@ -364,6 +364,12 @@ async function seedCopyThroughSettings(page: Page, api: Awaited<ReturnType<typeo
   return card;
 }
 
+async function openFilesPage(page: Page, card: Locator) {
+  await card.getByTestId("offline-open-files").click();
+  await expect(page).toHaveURL(/\/offline\/files\?collection=/);
+  await expect(page.getByTestId("offline-files-overview")).toBeVisible();
+}
+
 test.describe("Offline PWA collection files and settings", () => {
   test.use({ serviceWorkers: "block", locale: "ru-RU" });
   test.skip(
@@ -381,30 +387,36 @@ test.describe("Offline PWA collection files and settings", () => {
     const snapshot = buildSnapshot();
     expect(snapshot.collectionId).toBe(COLLECTION_A);
 
+    // The overview keeps the file list off the collection card.
+    await expect(card.getByTestId(`offline-file-row-${ORIGINAL_ID}`)).toHaveCount(0);
+    await expect(card.getByTestId("offline-open-files")).toBeVisible();
+    await openFilesPage(page, card);
+    await expect(page.getByTestId("offline-files-count")).toContainText("Показано");
+
     // Default: only the available thumbnail is fetched, never an original,
     // external link or a photo without a thumbnail.
     expect(api.fileRequests).toEqual([THUMBNAIL_ID]);
     expect(api.fileRequests).not.toContain(EXTERNAL_ID);
-    await expect(card.getByTestId(`offline-file-row-${ORIGINAL_ID}`)).toContainText("Не загружен");
-    await expect(card.getByTestId(`offline-file-row-${EXTERNAL_ID}`)).toContainText("Внешняя ссылка");
-    await expect(card.getByTestId(`offline-file-row-${NO_THUMB_PHOTO_ID}`)).toContainText("без миниатюры");
+    await expect(page.getByTestId(`offline-file-row-${ORIGINAL_ID}`)).toContainText("Не загружен");
+    await expect(page.getByTestId(`offline-file-row-${EXTERNAL_ID}`)).toContainText("Внешняя ссылка");
+    await expect(page.getByTestId(`offline-file-row-${NO_THUMB_PHOTO_ID}`)).toContainText("без миниатюры");
 
     // Selecting the photo type downloads originals of that type only.
-    await card.getByTestId(`offline-type-${COLLECTION_A}-photo`).click();
+    await page.getByTestId(`offline-type-${COLLECTION_A}-photo`).click();
     await expect
       .poll(() => [...api.fileRequests].sort())
       .toEqual([ORIGINAL_ID, THUMBNAIL_ID, NO_THUMB_PHOTO_ID].sort());
-    await expect(card.getByTestId(`offline-file-row-${ORIGINAL_ID}`)).toContainText("Сохранён");
-    await expect(card.getByTestId(`offline-file-row-${NO_THUMB_PHOTO_ID}`)).toContainText("Сохранён");
+    await expect(page.getByTestId(`offline-file-row-${ORIGINAL_ID}`)).toContainText("Сохранён");
+    await expect(page.getByTestId(`offline-file-row-${NO_THUMB_PHOTO_ID}`)).toContainText("Сохранён");
 
     // Selecting the manual type downloads the manual PDF.
-    await card.getByTestId(`offline-type-${COLLECTION_A}-manual`).click();
+    await page.getByTestId(`offline-type-${COLLECTION_A}-manual`).click();
     await expect.poll(() => api.fileRequests).toContain(MANUAL_ID);
-    await expect(card.getByTestId(`offline-file-row-${MANUAL_ID}`)).toContainText("Сохранён");
+    await expect(page.getByTestId(`offline-file-row-${MANUAL_ID}`)).toContainText("Сохранён");
 
     // Opening a saved file uses the in-app preview instead of a delayed popup,
     // which standalone iOS PWAs block.
-    await card.getByTestId(`offline-file-open-${MANUAL_ID}`).click();
+    await page.getByTestId(`offline-file-open-${MANUAL_ID}`).click();
     const settingsPreview = page.getByTestId("offline-file-preview");
     await expect(settingsPreview).toBeVisible();
     await expect(settingsPreview).toContainText("инструкция.pdf");
@@ -417,12 +429,14 @@ test.describe("Offline PWA collection files and settings", () => {
     await expect(settingsPreview).toHaveCount(0);
 
     // Marking the manual individually keeps it when the type is disabled.
-    await card.getByTestId(`offline-file-individual-${MANUAL_ID}`).click();
-    await card.getByTestId(`offline-type-${COLLECTION_A}-manual`).click();
-    await card.getByTestId(`offline-type-${COLLECTION_A}-photo`).click();
-    await expect(card.getByTestId(`offline-file-row-${MANUAL_ID}`)).toContainText("Сохранён");
-    await expect(card.getByTestId(`offline-file-row-${ORIGINAL_ID}`)).toContainText("Не загружен");
-    await expect(card.getByTestId(`offline-file-row-${NO_THUMB_PHOTO_ID}`)).toContainText("Не загружен");
+    await page.getByTestId(`offline-file-individual-${MANUAL_ID}`).click();
+    await page.getByTestId(`offline-type-${COLLECTION_A}-manual`).click();
+    await page.getByTestId(`offline-type-${COLLECTION_A}-photo`).click();
+    await expect(page.getByTestId(`offline-file-row-${MANUAL_ID}`)).toContainText("Сохранён");
+    await expect(page.getByTestId(`offline-file-row-${ORIGINAL_ID}`)).toContainText("Не загружен");
+    await expect(page.getByTestId(`offline-file-row-${NO_THUMB_PHOTO_ID}`)).toContainText("Не загружен");
+    await page.getByTestId("offline-files-back").click();
+    await expect(page).toHaveURL(/\/offline$/);
     await expect(card.getByTestId("offline-files-readiness")).toContainText("Файлы готовы");
     expect(api.fileRequests).not.toContain(EXTERNAL_ID);
 
@@ -456,14 +470,15 @@ test.describe("Offline PWA collection files and settings", () => {
     await signIn(page, baseURL);
     const api = await mockFilesApp(page);
     const card = await seedCopyThroughSettings(page, api);
+    await openFilesPage(page, card);
 
     // Prepare only the manual individually; the photo original stays unprepared.
-    await card.getByTestId(`offline-file-individual-${MANUAL_ID}`).click();
+    await page.getByTestId(`offline-file-individual-${MANUAL_ID}`).click();
     await expect.poll(() => api.fileRequests).toContain(MANUAL_ID);
-    await expect(card.getByTestId(`offline-file-row-${MANUAL_ID}`)).toContainText("Сохранён");
-    await card.getByTestId(`offline-file-individual-${OFFLINE_NOTE_ID}`).click();
+    await expect(page.getByTestId(`offline-file-row-${MANUAL_ID}`)).toContainText("Сохранён");
+    await page.getByTestId(`offline-file-individual-${OFFLINE_NOTE_ID}`).click();
     await expect.poll(() => api.fileRequests).toContain(OFFLINE_NOTE_ID);
-    await expect(card.getByTestId(`offline-file-row-${OFFLINE_NOTE_ID}`)).toContainText("Сохранён");
+    await expect(page.getByTestId(`offline-file-row-${OFFLINE_NOTE_ID}`)).toContainText("Сохранён");
 
     await page.goto(`/item/${ENTITY_ID}`);
     await expect(page.getByTestId("entity-header")).toContainText("Дрель", { timeout: 15_000 });

@@ -126,39 +126,48 @@
     <div class="grid grid-cols-1 gap-6 md:grid-cols-3">
       <StatCard v-for="stat in stats" :key="stat.id" :title="stat.title" :value="stat.value" :type="stat.type" />
     </div>
-    <div class="flex">
-      <ButtonGroup>
-        <Button
-          size="sm"
-          :variant="
-            maintenanceFilterStatus == MaintenanceFilterStatus.MaintenanceFilterStatusScheduled ? 'default' : 'outline'
-          "
-          @click="maintenanceFilterStatus = MaintenanceFilterStatus.MaintenanceFilterStatusScheduled"
-        >
-          {{ $t("maintenance.filter.scheduled") }}
-        </Button>
-        <Button
-          size="sm"
-          :variant="
-            maintenanceFilterStatus == MaintenanceFilterStatus.MaintenanceFilterStatusCompleted ? 'default' : 'outline'
-          "
-          @click="maintenanceFilterStatus = MaintenanceFilterStatus.MaintenanceFilterStatusCompleted"
-        >
-          {{ $t("maintenance.filter.completed") }}
-        </Button>
-        <Button
-          size="sm"
-          :variant="
-            maintenanceFilterStatus == MaintenanceFilterStatus.MaintenanceFilterStatusBoth ? 'default' : 'outline'
-          "
-          @click="maintenanceFilterStatus = MaintenanceFilterStatus.MaintenanceFilterStatusBoth"
-        >
-          {{ $t("maintenance.filter.both") }}
-        </Button>
-      </ButtonGroup>
+    <div class="flex flex-col gap-3 sm:flex-row sm:items-center">
+      <div class="min-w-0 overflow-x-auto pb-0.5">
+        <ButtonGroup class="whitespace-nowrap">
+          <Button
+            size="sm"
+            class="h-9"
+            :variant="
+              maintenanceFilterStatus == MaintenanceFilterStatus.MaintenanceFilterStatusScheduled
+                ? 'default'
+                : 'outline'
+            "
+            @click="maintenanceFilterStatus = MaintenanceFilterStatus.MaintenanceFilterStatusScheduled"
+          >
+            {{ $t("maintenance.filter.scheduled") }}
+          </Button>
+          <Button
+            size="sm"
+            class="h-9"
+            :variant="
+              maintenanceFilterStatus == MaintenanceFilterStatus.MaintenanceFilterStatusCompleted
+                ? 'default'
+                : 'outline'
+            "
+            @click="maintenanceFilterStatus = MaintenanceFilterStatus.MaintenanceFilterStatusCompleted"
+          >
+            {{ $t("maintenance.filter.completed") }}
+          </Button>
+          <Button
+            size="sm"
+            class="h-9"
+            :variant="
+              maintenanceFilterStatus == MaintenanceFilterStatus.MaintenanceFilterStatusBoth ? 'default' : 'outline'
+            "
+            @click="maintenanceFilterStatus = MaintenanceFilterStatus.MaintenanceFilterStatusBoth"
+          >
+            {{ $t("maintenance.filter.both") }}
+          </Button>
+        </ButtonGroup>
+      </div>
       <Button
         v-if="props.currentItemId"
-        class="ml-auto"
+        class="h-10 w-full shrink-0 sm:ml-auto sm:h-9 sm:w-auto"
         size="sm"
         :disabled="isReadOnly"
         @click="

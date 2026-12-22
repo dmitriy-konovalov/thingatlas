@@ -743,14 +743,27 @@
         <template #title>
           <BaseSectionHeader>
             <MdiCloudDownloadOutline class="-mt-1 mr-2" />
-            <span>{{ $t("offline.settings.title") }}</span>
-            <template #description>{{ $t("offline.settings.profile_summary") }}</template>
+            <span>{{ $t("offline.settings.nav") }}</span>
           </BaseSectionHeader>
         </template>
         <div class="p-4">
-          <Button as-child variant="secondary" size="sm" data-testid="profile-offline-settings-link">
-            <NuxtLink to="/offline">{{ $t("offline.settings.open_settings") }}</NuxtLink>
-          </Button>
+          <div
+            class="offline-shell offline-tile flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"
+          >
+            <div class="flex min-w-0 items-start gap-3">
+              <span
+                class="grid size-10 shrink-0 place-items-center rounded-xl bg-[color:var(--offline-selection)] text-[color:var(--offline-text)]"
+              >
+                <MdiCloudDownloadOutline class="size-5" aria-hidden="true" />
+              </span>
+              <p class="max-w-md text-sm leading-relaxed text-[color:var(--offline-muted)]">
+                {{ $t("offline.settings.profile_summary") }}
+              </p>
+            </div>
+            <Button as-child class="h-10 shrink-0" data-testid="profile-offline-settings-link">
+              <NuxtLink to="/offline">{{ $t("offline.settings.open_settings") }}</NuxtLink>
+            </Button>
+          </div>
         </div>
       </BaseCard>
 

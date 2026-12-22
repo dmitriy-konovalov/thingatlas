@@ -467,9 +467,7 @@ test.describe("Offline PWA QR routes and AR", () => {
     await prepareOfflineApp(page, context, { snapshots: [], browserOnline: false });
 
     await page.goto("/scanner-ar");
-    await expect(page.getByTestId("ar-overlay-card")).toContainText(
-      "Эта коллекция недоступна в сохранённых офлайн-копиях"
-    );
+    await expect(page.getByTestId("ar-overlay-card")).toContainText("Эта коллекция не сохранена на устройстве");
   });
 
   test("uses the built-in scanner to resolve QR labels from saved copies", async ({ page, context, browserName }) => {
@@ -497,7 +495,7 @@ test.describe("Offline PWA QR routes and AR", () => {
     await setQrMatrix(page, "/a/999-999");
     await page.getByRole("button", { name: "Сканер" }).click();
     const dialog = page.getByRole("dialog");
-    await expect(dialog.getByRole("alert")).toContainText("В сохранённой офлайн-копии", { timeout: 30_000 });
+    await expect(dialog.getByRole("alert")).toContainText("В офлайн-копии нет такой записи", { timeout: 30_000 });
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
 
@@ -506,7 +504,7 @@ test.describe("Offline PWA QR routes and AR", () => {
     await page.goto("/home");
     await setQrMatrix(page, `/search?collection=${UNSAVED_COLLECTION}`);
     await page.getByRole("button", { name: "Сканер" }).click();
-    await expect(dialog.getByRole("alert")).toContainText("Эта коллекция недоступна", { timeout: 30_000 });
+    await expect(dialog.getByRole("alert")).toContainText("Эта коллекция не сохранена", { timeout: 30_000 });
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
 

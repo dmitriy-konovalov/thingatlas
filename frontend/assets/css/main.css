@@ -1333,3 +1333,213 @@ h6 {
 .theme-atlas .status-dot-info {
   background-color: hsl(var(--atlas-info-text));
 }
+
+/*
+ * Offline "field kit" surfaces. Role variables prefer Atlas when the theme
+ * defines it and fall back to the shared theme tokens so every theme keeps
+ * readable contrast without hard-coded brand colors.
+ */
+.offline-shell {
+  --offline-ink: hsl(var(--atlas-header, var(--secondary)));
+  --offline-ink-fg: hsl(var(--atlas-selection, var(--secondary-foreground)));
+  --offline-surface: hsl(var(--atlas-surface, var(--card)));
+  --offline-canvas: hsl(var(--atlas-canvas, var(--background-accent)));
+  --offline-line: hsl(var(--atlas-card-border, var(--border)));
+  --offline-line-strong: hsl(var(--atlas-field-border, var(--input)));
+  --offline-text: hsl(var(--atlas-text, var(--foreground)));
+  --offline-muted: hsl(var(--atlas-disabled-text, var(--muted-foreground)));
+  --offline-action: hsl(var(--atlas-action, var(--primary)));
+  --offline-action-hover: hsl(var(--atlas-action-hover, var(--atlas-action, var(--primary))));
+  --offline-selection: hsl(var(--atlas-selection, var(--accent)));
+  --offline-ok: hsl(var(--atlas-success-text, 149 58% 27%));
+  --offline-ok-bg: hsl(var(--atlas-success-bg, 141 40% 92%));
+  --offline-warn: hsl(var(--atlas-warning-text, 34 95% 26%));
+  --offline-warn-bg: hsl(var(--atlas-warning-bg, 42 88% 91%));
+  --offline-danger: hsl(var(--atlas-error-text, 0 64% 39%));
+  --offline-danger-bg: hsl(var(--atlas-error-bg, 0 70% 95%));
+  --offline-info: hsl(var(--atlas-info-text, 212 58% 37%));
+  --offline-info-bg: hsl(var(--atlas-info-bg, 211 74% 94%));
+}
+
+.offline-display {
+  font-family: ui-rounded, "SF Pro Rounded", "Segoe UI", ui-sans-serif, system-ui, sans-serif;
+  letter-spacing: -0.025em;
+  font-variant-numeric: tabular-nums;
+}
+
+.offline-status-rail {
+  border-bottom: 1px solid hsl(var(--border));
+  background-color: var(--offline-surface);
+  color: var(--offline-text);
+}
+
+.offline-status-rail[data-status="online"] {
+  --offline-state-fg: var(--offline-ok);
+}
+
+.offline-status-rail[data-status="offline"] {
+  --offline-state-fg: var(--offline-warn);
+}
+
+.offline-status-rail[data-status="syncing"] {
+  --offline-state-fg: var(--offline-info);
+}
+
+.offline-status-state {
+  color: var(--offline-state-fg, var(--offline-text));
+}
+
+.offline-status-rail a:focus-visible {
+  outline: 2px solid var(--offline-action);
+  outline-offset: -2px;
+}
+
+.offline-details-chevron {
+  transition: transform 160ms ease;
+}
+
+details[open] > summary .offline-details-chevron {
+  transform: rotate(90deg);
+}
+
+.offline-ink-panel {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  background-color: var(--offline-ink);
+  color: var(--offline-ink-fg);
+  background-image:
+    linear-gradient(to right, hsl(0 0% 100% / 0.055) 1px, transparent 1px),
+    linear-gradient(to bottom, hsl(0 0% 100% / 0.045) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
+.offline-gauge {
+  display: flex;
+  height: 1.375rem;
+  align-items: flex-end;
+  gap: 0.1875rem;
+}
+
+.offline-gauge span {
+  width: 0.25rem;
+  border-radius: 999px;
+  background-color: currentColor;
+  opacity: 0.2;
+}
+
+.offline-gauge span:nth-child(1) { height: 35%; }
+.offline-gauge span:nth-child(2) { height: 50%; }
+.offline-gauge span:nth-child(3) { height: 65%; }
+.offline-gauge span:nth-child(4) { height: 82%; }
+.offline-gauge span:nth-child(5) { height: 100%; }
+
+.offline-gauge span[data-lit="true"] {
+  opacity: 0.96;
+}
+
+.offline-meter {
+  position: relative;
+  height: 0.5rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background-color: hsl(var(--muted));
+}
+
+.offline-meter__fill {
+  height: 100%;
+  border-radius: 999px;
+  background-color: var(--offline-action);
+  background-image: repeating-linear-gradient(
+    to right,
+    transparent 0,
+    transparent 9px,
+    hsl(var(--card) / 0.35) 9px,
+    hsl(var(--card) / 0.35) 10px
+  );
+  transition: width 240ms ease;
+}
+
+.offline-card {
+  border: 1px solid var(--offline-line);
+  border-radius: 1.25rem;
+  background-color: var(--offline-surface);
+  box-shadow: 0 1px 2px hsl(var(--foreground) / 0.04);
+}
+
+.offline-tile {
+  border: 1px solid var(--offline-line);
+  border-radius: 1rem;
+  background-color: var(--offline-surface);
+}
+
+.offline-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  border: 1px solid var(--offline-line);
+  border-radius: 999px;
+  padding: 0.25rem 0.625rem;
+  font-size: 0.75rem;
+  line-height: 1rem;
+  font-weight: 600;
+}
+
+.offline-callout {
+  border: 1px solid var(--offline-warn);
+  color: var(--offline-warn);
+  background-color: var(--offline-warn-bg);
+  border-radius: 1rem;
+}
+
+.offline-callout-danger {
+  border-color: var(--offline-danger);
+  color: var(--offline-danger);
+  background-color: var(--offline-danger-bg);
+}
+
+.offline-callout-info {
+  border-color: var(--offline-info);
+  color: var(--offline-info);
+  background-color: var(--offline-info-bg);
+}
+
+.offline-callout-ok {
+  border-color: var(--offline-ok);
+  color: var(--offline-ok);
+  background-color: var(--offline-ok-bg);
+}
+
+@keyframes offline-sheet-in {
+  from {
+    opacity: 0;
+    transform: translateY(20px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes offline-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.offline-onboarding-backdrop {
+  animation: offline-fade-in 180ms ease-out;
+}
+
+.offline-onboarding-sheet {
+  animation: offline-sheet-in 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .offline-onboarding-backdrop,
+  .offline-onboarding-sheet,
+  .offline-meter__fill,
+  .offline-details-chevron {
+    animation: none;
+    transition: none;
+  }
+}

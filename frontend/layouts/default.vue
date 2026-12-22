@@ -13,6 +13,7 @@
     <ItemBarcodeModal />
     <AppQuickMenuModal :actions="quickMenuActions" />
     <AppScannerModal />
+    <AppOfflineOnboarding />
     <CollectionCreateModal />
     <CollectionJoinModal />
     <CollectionConfirmPreparationModal />
@@ -261,9 +262,22 @@
             v-if="offlineUnavailable && !offlineSettingsRoute"
             role="status"
             data-testid="offline-collection-unavailable"
-            class="mx-3 mt-3 rounded-md border border-border bg-card p-4 text-center text-sm text-muted-foreground sm:mx-6"
+            class="offline-shell mx-auto mt-4 w-[calc(100%-1.5rem)] max-w-xl rounded-2xl border border-[color:var(--offline-line)] bg-[color:var(--offline-surface)] p-6 text-center shadow-sm sm:mt-8"
           >
-            {{ $t("offline.collection_unavailable") }}
+            <span
+              class="mx-auto grid size-12 place-items-center rounded-2xl bg-[color:var(--offline-canvas)] text-[color:var(--offline-muted)]"
+            >
+              <MdiCloudOffOutline class="size-6" aria-hidden="true" />
+            </span>
+            <p class="offline-display mt-3 text-lg font-semibold text-[color:var(--offline-text)]">
+              {{ $t("offline.unavailable.title") }}
+            </p>
+            <p class="mx-auto mt-1 max-w-sm text-sm leading-relaxed text-[color:var(--offline-muted)]">
+              {{ $t("offline.collection_unavailable") }}
+            </p>
+            <Button as-child class="mt-4 h-10 px-4">
+              <NuxtLink to="/offline">{{ $t("offline.unavailable.open") }}</NuxtLink>
+            </Button>
           </div>
           <div v-else-if="canRenderCollectionContent" :key="collectionContentKey" class="contents">
             <slot />
@@ -292,6 +306,8 @@
   import MdiPlus from "~icons/mdi/plus";
   import MdiLogout from "~icons/mdi/logout";
   import MdiFileDocumentMultiple from "~icons/mdi/file-document-multiple";
+  import MdiCloudDownloadOutline from "~icons/mdi/cloud-download-outline";
+  import MdiCloudOffOutline from "~icons/mdi/cloud-off-outline";
   import MdiChevronRight from "~icons/mdi/chevron-right";
 
   import {
@@ -336,6 +352,7 @@
   import AppBrandLogo from "~/components/App/BrandLogo.vue";
   import AppHeaderDecor from "~/components/App/HeaderDecor.vue";
   import AppOfflineStatus from "~/components/App/OfflineStatus.vue";
+  import AppOfflineOnboarding from "~/components/Offline/OfflineOnboarding.vue";
   import { useOfflineMode } from "~/composables/use-offline-mode";
   import { isBrowserOffline, isWriteOrAdminRoute, readOnlyRedirectPath } from "~/lib/offline/guard";
   import CollectionSelector from "~/components/Collection/Selector.vue";
@@ -523,6 +540,13 @@
       active: computed(() => route.path === "/maintenance"),
       name: computed(() => t("menu.maintenance")),
       to: "/maintenance",
+    },
+    {
+      icon: MdiCloudDownloadOutline,
+      id: 8,
+      active: computed(() => route.path === "/offline"),
+      name: computed(() => t("offline.settings.nav")),
+      to: "/offline",
     },
     {
       icon: MdiAccount,

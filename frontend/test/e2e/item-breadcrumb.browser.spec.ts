@@ -295,7 +295,7 @@ test.describe("item header layout", () => {
     await mockApp(page, [...longRoute, { id: itemId, name: itemName, type: EntityPathType.EntityPathTypeItem }]);
 
     const screens = [
-      { path: `/item/${itemId}`, content: page.getByText("Показывать пустые разделы и поля") },
+      { path: `/item/${itemId}`, content: page.getByTestId("details-controls") },
       { path: `/item/${itemId}/edit`, content: page.getByText("Изменить данные") },
       { path: `/item/${itemId}/maintenance`, content: page.getByText("Всего записей") },
     ];
