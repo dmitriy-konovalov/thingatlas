@@ -365,6 +365,10 @@
         await current.removeCollection(entry.id);
         toast.success(t("offline.settings.toast_removed"));
       } else {
+        if (typeof navigator !== "undefined" && navigator.storage?.persist) {
+          // Best effort: ask the browser to keep the copy out of eviction.
+          void navigator.storage.persist().catch(() => false);
+        }
         const outcome = await current.saveCollection(entry.id);
         if (outcome.kind === "confirmed") {
           toast.success(t("offline.settings.toast_saved"));

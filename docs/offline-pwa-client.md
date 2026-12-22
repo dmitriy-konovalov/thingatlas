@@ -199,9 +199,13 @@ State rules implemented by the module:
 starts its lifecycle after the authenticated layout/middleware has a user.
 `instanceId` is `window.location.origin` and `principalId` is `UserOut.id`.
 The minimal user identity is cached in local storage under
-`homebox/offline/session`; when that cache is missing during a cold offline
-start, the active principal stored in IndexedDB (`getActivePrincipal`) is used
-instead. The store also exposes `listSavedCollectionIds`, and the client
+`homebox/offline/session` without an expiry; when that cache is missing during
+a cold offline start, the active principal stored in IndexedDB
+(`getActivePrincipal`) is used instead. The offline copy also has no artificial
+expiry: on a cold offline start the cached identity opens it even after the
+browser session cookie expired, because only an explicit sign-out clears the
+cache and copies. Browser/OS storage eviction is outside the contract; the
+offline screen requests persistent storage best-effort when a copy is saved. The store also exposes `listSavedCollectionIds`, and the client
 mirrors it as `client.listSavedCollectionIds()` for saved-collection discovery.
 These identifiers are not credentials; only `UserOut` identity fields are
 cached, never tokens.

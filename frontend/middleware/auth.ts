@@ -55,14 +55,26 @@ export default defineNuxtRouteMiddleware(async to => {
 
   if (!ctx.isAuthorized()) {
     if (to.path !== "/") {
-      console.debug("[middleware/auth] isAuthorized returned false, redirecting to /");
-      redirectTo.value = redirectTarget(to);
-      return navigateTo("/");
+      if (import.meta.client && isBrowserOffline()) {
+        // The session cookie may expire while the saved IndexedDB copy is
+        // still valid. Without network the local identity opens that copy;
+        // an explicit sign-out removes both the cache and the copy.
+        const cached = await readOfflineUser(offlineInstanceId());
+        if (cached) {
+          ctx.user = cached;
+        }
+      }
+      if (!ctx.user) {
+        console.debug("[middleware/auth] isAuthorized returned false, redirecting to /");
+        redirectTo.value = redirectTarget(to);
+        return navigateTo("/");
+      }
+    } else {
+      // A cold start without a local session must not call the authenticated
+      // endpoint: its expected anonymous 401 would invalidate the session and
+      // suppress the single hosted silent sign-in attempt on the login screen.
+      return;
     }
-    // A cold start without a local session must not call the authenticated
-    // endpoint: its expected anonymous 401 would invalidate the session and
-    // suppress the single hosted silent sign-in attempt on the login screen.
-    return;
   }
 
   // A link may name the collection it opens (for example the maintenance
@@ -148,7 +160,7 @@ export default defineNuxtRouteMiddleware(async to => {
     }
   }
 
-  if (ctx.user && ctx.isAuthorized() && import.meta.client) {
+  if (ctx.user && import.meta.client) {
     try {
       const offline = useOfflineMode();
       const prefs = useViewPreferences();

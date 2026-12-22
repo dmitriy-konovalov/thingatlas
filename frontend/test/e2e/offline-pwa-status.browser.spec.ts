@@ -417,6 +417,22 @@ test.describe("Offline PWA cold start identity", () => {
     expect(api.userSelfCalls).toEqual([]);
   });
 
+  test("opens the saved copy offline after the session cookie has expired", async ({ page }) => {
+    const snapshot = makeSnapshot(COLLECTION_A, "snap_offline_expired_session", { name: "Home" });
+    const api = await mockOfflineApi(page, { snapshot, holdUserSelf: true });
+
+    await page.goto("/");
+    await expect(page.locator("#login-form")).toBeVisible();
+    await seedOfflineCopy(page, COLLECTION_A, USER_A, snapshot);
+    await page.addInitScript(() => {
+      Object.defineProperty(Navigator.prototype, "onLine", { configurable: true, get: () => false });
+    });
+
+    await page.goto("/home", { waitUntil: "domcontentloaded" });
+    await expect(page.getByText("Cordless drill").first()).toBeVisible();
+    expect(api.userSelfCalls).toEqual([]);
+  });
+
   test("falls back to the cached identity when the auth request hangs", async ({ page, context, baseURL }) => {
     const snapshot = makeSnapshot(COLLECTION_A, "snap_offline_identity_timeout", { name: "Home" });
     const api = await mockOfflineApi(page, { snapshot, holdUserSelf: true });
