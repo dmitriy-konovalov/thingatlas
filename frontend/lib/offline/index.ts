@@ -138,6 +138,17 @@ export {
 } from "./session-cache";
 
 export {
+  checkOfflineColdStartReadiness,
+  type OfflineColdStartCache,
+  type OfflineColdStartCacheStorage,
+  type OfflineColdStartEnvironment,
+  type OfflineColdStartReadiness,
+  type OfflineColdStartServiceWorkerContainer,
+  type OfflineColdStartServiceWorkerRegistration,
+  type OfflineColdStartState,
+} from "./cold-start";
+
+export {
   isBlockedApiWrite,
   isBrowserOffline,
   isOfflineWriteBlocked,

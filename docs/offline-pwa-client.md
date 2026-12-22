@@ -345,6 +345,27 @@ routed to `NetworkOnly` before the existing self-hosted `/api` `NetworkFirst`
 rule. Snapshot/file/access responses therefore never come from the runtime
 cache; the validated snapshot is stored only in IndexedDB.
 
+### Cold offline start prerequisites
+
+IndexedDB copies are readable only while the PWA process is alive. After the
+user force-quits the installed PWA, the browser must load the SPA shell from
+the service worker precache, so cold offline start requires a **secure
+context**: HTTPS (or `localhost`) and a supported service worker. On a plain
+`http://` origin outside `localhost` browsers do not register a service
+worker; iOS then shows its own network error page («Включите Wi-Fi…») after a
+force-quit even though IndexedDB already holds the copies.
+
+`/offline` shows a «Холодный запуск без сети» readiness card driven by
+`checkOfflineColdStartReadiness()` in
+`frontend/lib/offline/cold-start.ts`. It reports `ready` only when the service
+worker is activated and the revisioned root shell `/` is in the Workbox
+precache; otherwise it explains `pending`, `shell_missing`,
+`insecure_context` or `unsupported`. Keep the PWA open online until the card
+says `ready`, and verify it on the device before testing a cold offline launch.
+The service worker precaches the shell on first install; `navigator.onLine`,
+IndexedDB or an installed manifest alone do not make a cold offline start
+work.
+
 ## Local screens and database-equivalent search (#174)
 
 `useCollectionReader()` is the shared read interface for cards, location
@@ -452,11 +473,13 @@ the synthetic Playwright checks.
 
 **iPhone (Safari, installed PWA):**
 
-1. Install the PWA from Safari (`Поделиться` → «На экран “Домой”»), sign in,
-   enable the offline copy of a collection that contains at least one item
-   with an item QR label, at least one photo thumbnail and one document
-   attachment selected for offline use, and one storage location with a
-   location QR label; wait for «Онлайн» after the copy is ready.
+1. Open the site over HTTPS (or `localhost`), install the PWA from Safari
+   (`Поделиться` → «На экран “Домой”»), sign in, enable the offline copy of a
+   collection that contains at least one item with an item QR label, at least
+   one photo thumbnail and one document attachment selected for offline use,
+   and one storage location with a location QR label; wait for «Онлайн» after
+   the copy is ready and confirm that `/offline` shows «Холодный запуск без
+   сети» as ready.
 2. Open the installed PWA from the Home Screen for the first time with camera
    permission still undecided; open «Сканер» and allow camera access. Expected:
    the live camera preview appears without an error or repeated permission
@@ -484,9 +507,10 @@ the synthetic Playwright checks.
 
 **Android (Chrome, installed PWA):**
 
-1. Install the PWA from Chrome («Установить приложение»), sign in, enable
-   and finish the offline copy as above (including a selected photo and
-   document attachment), and confirm «Онлайн».
+1. Open the site over HTTPS (or `localhost`), install the PWA from Chrome
+   («Установить приложение»), sign in, enable and finish the offline copy as
+   above (including a selected photo and document attachment), confirm
+   «Онлайн» and check that `/offline` shows the cold-start readiness as ready.
 2. Clear the camera permission for the site or app, open «Сканер» and grant
    permission in the Android prompt. Expected: camera preview starts; denying
    permission shows the localized camera-permission error.

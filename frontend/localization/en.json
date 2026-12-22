@@ -64,6 +64,14 @@
         "collection_unavailable": "This collection is not available in the saved offline copies on this device.",
         "label_not_found_in_copy": "This label was not found in the saved offline copy of the collection. Check it on the server when the connection returns.",
         "read_only_action": "Changes are unavailable while the collection is read-only. Restore the connection and wait for online access to be confirmed.",
+        "cold_start": {
+            "title": "Offline cold start",
+            "ready": "The app shell is cached by the service worker. You can close the PWA and open it without a network.",
+            "pending": "The app shell is still being cached. Keep the PWA open until loading completes.",
+            "shell_missing": "The app shell is not cached yet. Open the PWA online and wait for caching to finish.",
+            "unsupported": "This browser does not support service workers, so cold offline start is unavailable.",
+            "insecure_context": "Cold offline start works only over HTTPS (or localhost): browsers do not register a service worker on plain HTTP. Enable HTTPS on the server or reverse proxy."
+        },
         "status": {
             "offline": "Offline",
             "online": "Online",
