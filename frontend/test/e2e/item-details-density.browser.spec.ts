@@ -327,6 +327,44 @@ test.describe("Item view details density", () => {
     await expect(showEmpty).not.toHaveAttribute("aria-checked", initiallyChecked ?? "true");
   });
 
+  test("keeps the details controls on one row on phones", async ({ page, baseURL }) => {
+    await signIn(page, baseURL);
+    await mockItemApp(page);
+
+    for (const viewport of [
+      { width: 320, height: 800 },
+      { width: 390, height: 844 },
+      { width: 416, height: 930 },
+    ]) {
+      await page.setViewportSize(viewport);
+      await page.goto(`/item/${itemId}`);
+
+      const controls = page.getByTestId("details-controls");
+      await expect(controls).toBeVisible({ timeout: 15000 });
+      const titleToggle = page.locator('button:has(h3:has-text("Подробности"))');
+      const switchControl = controls.getByRole("switch");
+      const copyButton = controls.getByRole("button", { name: "Скопировать ссылку" });
+      await expect(titleToggle).toBeVisible();
+      await expect(switchControl).toBeVisible();
+      await expect(copyButton).toBeVisible();
+
+      const boxes = await Promise.all([
+        titleToggle.boundingBox(),
+        switchControl.boundingBox(),
+        copyButton.boundingBox(),
+      ]);
+      for (const box of boxes) {
+        expect(box, `controls must be measurable at ${viewport.width}px`).not.toBeNull();
+      }
+      const centers = boxes.map(box => box!.y + box!.height / 2);
+      expect(Math.max(...centers) - Math.min(...centers), `single row at ${viewport.width}px`).toBeLessThanOrEqual(4);
+      const rowTop = Math.min(...boxes.map(box => box!.y));
+      const rowBottom = Math.max(...boxes.map(box => box!.y + box!.height));
+      expect(rowBottom - rowTop, `no wrapped controls at ${viewport.width}px`).toBeLessThanOrEqual(44);
+      await expectNoHorizontalOverflow(page);
+    }
+  });
+
   test("keeps the previous detail row padding on desktop", async ({ page, baseURL }) => {
     await signIn(page, baseURL);
     await mockItemApp(page);

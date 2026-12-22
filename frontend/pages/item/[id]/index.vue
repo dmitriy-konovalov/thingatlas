@@ -840,14 +840,25 @@
         <BaseCard v-if="!hasNested" collapsable>
           <template #title> {{ $t("items.details") }} </template>
           <template #title-actions>
-            <div class="mt-2 flex flex-wrap items-center justify-between gap-4">
-              <Label class="flex cursor-pointer items-center gap-2">
-                <Switch v-model="preferences.showEmpty" />
-                {{ $t("items.show_empty") }}
+            <div class="flex items-center gap-1.5 sm:gap-2" data-testid="details-controls">
+              <Label
+                class="flex cursor-pointer items-center gap-1.5 whitespace-nowrap text-xs font-medium text-foreground/80"
+                :title="$t('items.show_empty')"
+              >
+                <Switch
+                  v-model="preferences.showEmpty"
+                  class="h-5 w-9 [&>span]:size-4 [&>span]:data-[state=checked]:translate-x-4"
+                  :aria-label="$t('items.show_empty')"
+                />
+                <span class="min-[380px]:hidden">{{ $t("items.show_empty_compact") }}</span>
+                <span class="hidden min-[380px]:inline">{{ $t("items.show_empty_short") }}</span>
               </Label>
-              <div class="space-x-1">
-                <CopyText :text="currentUrl" :icon-size="16" />
-              </div>
+              <CopyText
+                :text="currentUrl"
+                :icon-size="16"
+                :tooltip="$t('items.copy_link')"
+                button-class="size-8 shrink-0"
+              />
             </div>
           </template>
           <DetailsSection :details="itemDetails" compact>

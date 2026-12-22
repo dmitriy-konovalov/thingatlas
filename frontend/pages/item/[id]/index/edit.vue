@@ -29,6 +29,7 @@
   import ItemSelector from "~/components/Item/Selector.vue";
   import TagSelector from "~/components/Tag/Selector.vue";
   import BaseCard from "@/components/Base/Card.vue";
+  import EditSaveFooter from "~/components/Item/EditSaveFooter.vue";
   import { Card } from "~/components/ui/card";
   import DropZone from "~/components/global/DropZone.vue";
   import EntitySelector from "~/components/Entity/Selector.vue";
@@ -789,6 +790,7 @@
               </div>
             </div>
           </div>
+          <EditSaveFooter :saving="saving" test-id="item-save-details" @save="saveItem(true)" />
         </BaseCard>
 
         <BaseCard v-if="preferences.editorAdvancedView">
@@ -814,9 +816,11 @@
               </div>
             </div>
           </div>
-          <div class="mt-4 flex justify-end px-5 pb-4">
-            <Button size="sm" @click="addField"> {{ $t("global.add") }} </Button>
-          </div>
+          <EditSaveFooter :saving="saving" test-id="item-save-custom-fields" @save="saveItem(true)">
+            <Button type="button" size="sm" variant="outline" class="h-10" @click="addField">
+              {{ $t("global.add") }}
+            </Button>
+          </EditSaveFooter>
         </BaseCard>
 
         <Card
@@ -853,15 +857,19 @@
               <li
                 v-for="attachment in item.attachments"
                 :key="attachment.id"
-                class="grid grid-cols-6 justify-between py-3 pl-3 pr-4 text-sm"
+                class="flex flex-col gap-3 p-3 text-sm sm:flex-row sm:items-center sm:gap-4 sm:py-3 sm:pl-3 sm:pr-4"
               >
-                <p class="col-span-4 my-auto">
-                  {{ attachment.title }}
-                </p>
-                <p class="my-auto">
-                  {{ $t(`items.${attachment.type}`) }}
-                </p>
-                <div class="flex justify-end gap-2">
+                <div class="flex min-w-0 flex-1 flex-col gap-1 sm:flex-row sm:items-center sm:gap-4">
+                  <p class="min-w-0 flex-1 break-words font-medium leading-snug sm:font-normal">
+                    {{ attachment.title }}
+                  </p>
+                  <p
+                    class="shrink-0 whitespace-nowrap text-xs text-muted-foreground sm:w-28 sm:text-sm sm:text-foreground"
+                  >
+                    {{ $t(`items.${attachment.type}`) }}
+                  </p>
+                </div>
+                <div class="flex shrink-0 justify-end gap-2">
                   <Tooltip v-if="attachment.type === 'photo'">
                     <TooltipTrigger as-child>
                       <Button
@@ -976,6 +984,7 @@
               </div>
             </div>
           </div>
+          <EditSaveFooter :saving="saving" test-id="item-save-purchase" @save="saveItem(true)" />
         </Card>
 
         <Card v-if="preferences.editorAdvancedView" class="overflow-visible shadow-xl">
@@ -1025,6 +1034,7 @@
               </div>
             </div>
           </div>
+          <EditSaveFooter :saving="saving" test-id="item-save-warranty" @save="saveItem(true)" />
         </Card>
 
         <Card v-if="preferences.editorAdvancedView" class="overflow-visible shadow-xl">
@@ -1074,6 +1084,7 @@
               </div>
             </div>
           </div>
+          <EditSaveFooter :saving="saving" test-id="item-save-sold" @save="saveItem(true)" />
         </Card>
       </div>
     </section>

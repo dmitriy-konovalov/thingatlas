@@ -361,7 +361,7 @@
             "open_settings": "Открыть офлайн-копии",
             "read_only": "Только чтение",
             "checking": "Проверяем доступ",
-            "offline_saved_at": "Загружена {date}",
+            "offline_saved_at": "Версия от {date}",
             "synced": "Синхронизировано",
             "problems": "Есть проблемы"
         },
@@ -556,7 +556,10 @@
             "saved_search_saved": "Поиск сохранён",
             "sync_child_location": "Для предмета выбрано то же место хранения, что и у родительского предмета: у него включена синхронизация."
         },
-        "updated_at": "Обновлено"
+        "updated_at": "Обновлено",
+        "show_empty_short": "Пустые поля",
+        "copy_link": "Скопировать ссылку",
+        "show_empty_compact": "Пустые"
     },
     "languages": {
         "el-GR": "Греческий"

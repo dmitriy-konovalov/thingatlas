@@ -84,7 +84,7 @@
             "open_settings": "Open offline copies",
             "read_only": "Read only",
             "checking": "Checking access",
-            "offline_saved_at": "Saved {date}",
+            "offline_saved_at": "Version from {date}",
             "synced": "Synced",
             "problems": "Sync issues"
         },
@@ -259,5 +259,10 @@
             "completed": "Ready to download",
             "failed": "Failed"
         }
+    },
+    "items": {
+        "show_empty_short": "Empty fields",
+        "copy_link": "Copy link",
+        "show_empty_compact": "Empty"
     }
 }
