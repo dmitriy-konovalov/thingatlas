@@ -241,7 +241,7 @@
         "unsupported_format": "Unsupported barcode format"
     },
     "scanner_ar": {
-        "collection_unavailable": "This collection is not available in the saved offline copies on this device.",
+        "collection_unavailable": "This collection is not saved on this device for offline use.",
         "more_count": "{count} more",
         "not_found_in_copy": "Not in the saved offline copy"
     },
