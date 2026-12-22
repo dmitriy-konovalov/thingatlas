@@ -12,6 +12,17 @@ import {
   syntheticCachedUser,
 } from "~/lib/offline/session-cache";
 
+const USER_SELF_TIMEOUT_MS = 4_000;
+
+async function readOfflineUser(instanceId: string): Promise<UserOut | null> {
+  const cached = readCachedUser(instanceId);
+  if (cached) {
+    return cached;
+  }
+  const principalId = await readActiveOfflinePrincipal(instanceId);
+  return principalId ? syntheticCachedUser(principalId) : null;
+}
+
 // Keep the whole internal route for a later sign-in, but never carry the
 // silent-attempt marker itself into the next login.
 function redirectTarget(to: RouteLocationNormalized): string {
@@ -59,7 +70,7 @@ export default defineNuxtRouteMiddleware(async to => {
   // requests so the previous selection cannot win the first load.
   if (ctx.isAuthorized() && import.meta.client) {
     const requested = linkedCollectionId(to.query);
-    if (requested) {
+    if (requested && !isBrowserOffline()) {
       try {
         const { data: status } = await usePublicApi().status();
         if (status?.cloud === true) {
@@ -75,38 +86,58 @@ export default defineNuxtRouteMiddleware(async to => {
   }
 
   if (!ctx.user) {
-    console.log("Fetching user data");
-    let fetchedUser: UserOut | undefined;
-    let networkError = false;
-    try {
-      const { data, error } = await api.user.self();
-      if (!error && data?.item) {
-        fetchedUser = data.item;
-      }
-    } catch {
-      networkError = true;
-    }
-
-    if (fetchedUser) {
-      // An authenticated session was established, so a later sign-out may
-      // start a fresh silent attempt.
-      resetSilentLoginSuppression();
-      silentLoginBlocked.value = false;
-      ctx.user = fetchedUser;
-      storeCachedUser(offlineInstanceId(), fetchedUser);
-    } else if (networkError && ctx.isAuthorized() && import.meta.client) {
-      // Cold offline start: the session cookie is still present but the server
-      // cannot be reached. Reuse the last local identity to open the copy.
-      const instanceId = offlineInstanceId();
-      let cached = readCachedUser(instanceId);
-      if (!cached) {
-        const principalId = await readActiveOfflinePrincipal(instanceId);
-        if (principalId) {
-          cached = syntheticCachedUser(principalId);
-        }
-      }
+    const instanceId = offlineInstanceId();
+    const browserOffline = import.meta.client && isBrowserOffline();
+    if (browserOffline && ctx.isAuthorized()) {
+      // A cold offline start must not wait for a network request that iOS can
+      // leave pending in Airplane Mode. Reuse the locally cached identity and
+      // let IndexedDB serve the saved collection copy.
+      const cached = await readOfflineUser(instanceId);
       if (cached) {
         ctx.user = cached;
+      }
+    } else {
+      console.log("Fetching user data");
+      let fetchedUser: UserOut | undefined;
+      let networkError = false;
+      let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
+      try {
+        const request = api.user.self();
+        const timeout = new Promise<"timeout">(resolve => {
+          timeoutHandle = setTimeout(() => resolve("timeout"), USER_SELF_TIMEOUT_MS);
+        });
+        const result = await Promise.race([request, timeout]);
+        if (result === "timeout") {
+          networkError = true;
+        } else {
+          const { data, error } = result;
+          if (!error && data?.item) {
+            fetchedUser = data.item;
+          }
+        }
+      } catch {
+        networkError = true;
+      } finally {
+        if (timeoutHandle) {
+          clearTimeout(timeoutHandle);
+        }
+      }
+
+      if (fetchedUser) {
+        // An authenticated session was established, so a later sign-out may
+        // start a fresh silent attempt.
+        resetSilentLoginSuppression();
+        silentLoginBlocked.value = false;
+        ctx.user = fetchedUser;
+        storeCachedUser(instanceId, fetchedUser);
+      } else if (networkError && ctx.isAuthorized() && import.meta.client) {
+        // Cold offline start: the session cookie is still present but the
+        // server cannot be reached or does not answer in time. Reuse the last
+        // local identity to open the copy.
+        const cached = await readOfflineUser(instanceId);
+        if (cached) {
+          ctx.user = cached;
+        }
       }
     }
 

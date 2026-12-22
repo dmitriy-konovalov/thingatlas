@@ -170,10 +170,12 @@ async function seedOfflineCopy(
 type MockOptions = {
   snapshot: OfflineSnapshotV1;
   holdFirstSnapshot?: boolean;
+  holdUserSelf?: boolean;
 };
 
 async function mockOfflineApi(page: Page, options: MockOptions) {
   const writes: Array<{ method: string; path: string }> = [];
+  const userSelfCalls: string[] = [];
   let offline = false;
   let snapshotCalls = 0;
   let releaseFirstSnapshot: (() => void) | null = null;
@@ -221,6 +223,11 @@ async function mockOfflineApi(page: Page, options: MockOptions) {
       return;
     }
     if (path === "/api/v1/users/self") {
+      userSelfCalls.push(path);
+      if (options.holdUserSelf) {
+        await new Promise<void>(() => {});
+        return;
+      }
       await route.fulfill({ json: { item: user } });
       return;
     }
@@ -285,6 +292,7 @@ async function mockOfflineApi(page: Page, options: MockOptions) {
 
   return {
     writes,
+    userSelfCalls,
     setOffline(value: boolean) {
       offline = value;
     },
@@ -379,6 +387,45 @@ test.describe("Offline PWA status and write blocking", () => {
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth
     );
     expect(overflow).toBeLessThanOrEqual(0);
+  });
+});
+
+test.describe("Offline PWA cold start identity", () => {
+  test.use({ serviceWorkers: "block", locale: "ru-RU" });
+
+  test("uses the cached identity without waiting for the auth request when the browser is offline", async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    const snapshot = makeSnapshot(COLLECTION_A, "snap_offline_identity", { name: "Home" });
+    const api = await mockOfflineApi(page, { snapshot, holdUserSelf: true });
+
+    await page.goto("/");
+    await expect(page.locator("#login-form")).toBeVisible();
+    await context.addCookies([{ url: baseURL!, name: "hb.auth.session", value: "true" }]);
+    await seedOfflineCopy(page, COLLECTION_A, USER_A, snapshot);
+    await page.addInitScript(() => {
+      Object.defineProperty(Navigator.prototype, "onLine", { configurable: true, get: () => false });
+    });
+
+    await page.goto("/home", { waitUntil: "domcontentloaded" });
+    await expect(page.getByText("Cordless drill").first()).toBeVisible();
+    expect(api.userSelfCalls).toEqual([]);
+  });
+
+  test("falls back to the cached identity when the auth request hangs", async ({ page, context, baseURL }) => {
+    const snapshot = makeSnapshot(COLLECTION_A, "snap_offline_identity_timeout", { name: "Home" });
+    const api = await mockOfflineApi(page, { snapshot, holdUserSelf: true });
+
+    await page.goto("/");
+    await expect(page.locator("#login-form")).toBeVisible();
+    await context.addCookies([{ url: baseURL!, name: "hb.auth.session", value: "true" }]);
+    await seedOfflineCopy(page, COLLECTION_A, USER_A, snapshot);
+
+    await page.goto("/home", { waitUntil: "domcontentloaded" });
+    await expect(page.getByText("Cordless drill").first()).toBeVisible({ timeout: 10_000 });
+    expect(api.userSelfCalls.length).toBeGreaterThan(0);
   });
 });
 

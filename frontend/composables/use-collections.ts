@@ -6,7 +6,26 @@ import { linkedCollectionId } from "~/lib/collection-link";
 import { matchesRoutePrefix } from "~/lib/utils";
 import type { CollectionClosure, CommercialStatus } from "~/lib/api/types/non-generated";
 import { useOfflineMode } from "~/composables/use-offline-mode";
+import { isBrowserOffline } from "~/lib/offline/guard";
 import { useRoute, useRouter, navigateTo } from "#imports";
+
+const COLLECTIONS_REQUEST_TIMEOUT_MS = 4_000;
+
+async function withTimeout<T>(request: Promise<T>): Promise<T | "timeout"> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      request,
+      new Promise<"timeout">(resolve => {
+        timer = setTimeout(() => resolve("timeout"), COLLECTIONS_REQUEST_TIMEOUT_MS);
+      }),
+    ]);
+  } finally {
+    if (timer) {
+      clearTimeout(timer);
+    }
+  }
+}
 
 export type CollectionSummary = {
   id: string;
@@ -44,8 +63,16 @@ export const useCollections = () => {
       const api = useUserApi();
       const prefs = useViewPreferences();
 
+      if (import.meta.client && isBrowserOffline()) {
+        throw new Error("browser is offline");
+      }
+
       console.debug("[useCollections] Fetching current user");
-      const { data: userResp, error: userError } = await api.user.self();
+      const userResult = await withTimeout(api.user.self());
+      if (userResult === "timeout") {
+        throw new Error("current user request timed out");
+      }
+      const { data: userResp, error: userError } = userResult;
       const user = userResp?.item;
       if (userError || !user) {
         throw new Error("current user is unavailable");
@@ -53,7 +80,11 @@ export const useCollections = () => {
       console.debug("[useCollections] User loaded", { userId: user?.id, defaultGroupId: user?.defaultGroupId });
 
       console.debug("[useCollections] Fetching all groups");
-      const { data: allGroups, error: groupsError } = await api.group.getAll();
+      const groupsResult = await withTimeout(api.group.getAll());
+      if (groupsResult === "timeout") {
+        throw new Error("collections request timed out");
+      }
+      const { data: allGroups, error: groupsError } = groupsResult;
       if (groupsError || !Array.isArray(allGroups)) {
         throw new Error("collections are unavailable");
       }

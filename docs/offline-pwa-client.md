@@ -366,6 +366,15 @@ The service worker precaches the shell on first install; `navigator.onLine`,
 IndexedDB or an installed manifest alone do not make a cold offline start
 work.
 
+The auth middleware and the collections loader must not block the SPA shell on
+a network request during a cold start: when the browser reports offline they
+open the saved copy with the cached local identity immediately without calling
+`/api/v1/users/self` or `/api/v1/groups/*`, and when the browser reports online
+but those requests hang they fall back to the cached identity and saved
+snapshots after a short timeout (4 s). This prevents iOS from leaving a blank
+page or an empty collection selector while an Airplane Mode request stays
+pending.
+
 ## Local screens and database-equivalent search (#174)
 
 `useCollectionReader()` is the shared read interface for cards, location
