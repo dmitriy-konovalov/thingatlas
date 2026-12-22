@@ -444,16 +444,19 @@ streams and fake AR workers are not physical-device tests.
 
 ### Real-device acceptance scenarios for #178
 
-Run these on a physical iPhone and a physical Android phone before closing the
-map; record the device, OS, browser and result for each item. Do not replace a
-physical run with the synthetic Playwright checks.
+The acceptance matrix, measurements and open findings are in
+[offline-pwa-acceptance.md](offline-pwa-acceptance.md). Run these scenarios on a
+physical iPhone and a physical Android phone before closing the map; record the
+device, OS, browser and result for each item. Do not replace a physical run with
+the synthetic Playwright checks.
 
 **iPhone (Safari, installed PWA):**
 
 1. Install the PWA from Safari (`Поделиться` → «На экран “Домой”»), sign in,
    enable the offline copy of a collection that contains at least one item
-   with an item QR label and one storage location with a location QR label,
-   and wait for «Онлайн» after the copy is ready.
+   with an item QR label, at least one photo thumbnail and one document
+   attachment selected for offline use, and one storage location with a
+   location QR label; wait for «Онлайн» after the copy is ready.
 2. Open the installed PWA from the Home Screen for the first time with camera
    permission still undecided; open «Сканер» and allow camera access. Expected:
    the live camera preview appears without an error or repeated permission
@@ -461,7 +464,10 @@ physical run with the synthetic Playwright checks.
 3. Enable Airplane Mode, close the PWA from the app switcher, and launch it
    again from the Home Screen. Expected: the shell starts offline, shows
    «Офлайн», and opens the saved collection's item, location and search
-   screens; nothing is queued for upload.
+   screens; nothing is queued for upload. Open the item with saved
+   attachments and verify that the photo preview and the saved document open
+   or download from the local copy without network access; record both
+   «Открыть» and «Скачать» results (known open defects: #187, #188).
 4. In offline mode open «Сканер» and scan the printed item QR label (UUID or
    legacy `/a/...` number). Expected: the matching item card opens from the
    saved copy. For an `/a/...` number shared by two items, the list of matches
@@ -479,13 +485,16 @@ physical run with the synthetic Playwright checks.
 **Android (Chrome, installed PWA):**
 
 1. Install the PWA from Chrome («Установить приложение»), sign in, enable
-   and finish the offline copy as above, and confirm «Онлайн».
+   and finish the offline copy as above (including a selected photo and
+   document attachment), and confirm «Онлайн».
 2. Clear the camera permission for the site or app, open «Сканер» and grant
    permission in the Android prompt. Expected: camera preview starts; denying
    permission shows the localized camera-permission error.
 3. Turn on Airplane Mode, force-stop or close the installed PWA, then launch
    it from the app drawer. Expected: cold offline launch shows «Офлайн» and
-   reads the saved collection without API requests.
+   reads the saved collection without API requests. Open the item's saved
+   photo and document offline; verify that both can be read without a network
+   request.
 4. Scan the item QR label, then the storage-location QR label. Expected: the
    item opens its card; the location opens its screen; AR shows the location
    name with saved contents and tapping opens the location. Verify the same

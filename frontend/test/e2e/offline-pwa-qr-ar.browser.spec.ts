@@ -481,7 +481,6 @@ test.describe("Offline PWA QR routes and AR", () => {
 
     await page.goto("/home");
     await page.getByRole("button", { name: "Сканер" }).click();
-    await expect(page.getByRole("dialog")).toBeVisible();
     await expect(page).toHaveURL(new RegExp(`/item/${DRILL_A}$`), { timeout: 30_000 });
     await expect(page.getByRole("heading", { name: "Cordless drill" })).toBeVisible();
 

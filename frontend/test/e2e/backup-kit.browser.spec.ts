@@ -285,4 +285,67 @@ test.describe("independent backup kit", () => {
     await expect(page.getByTestId("backup-kit-zip")).toContainText("Скачать ZIP");
     await expect(page.getByTestId("backup-kit-zip")).toContainText("(0)");
   });
+
+  test("keeps downloads readable after clearing browser storage without creating an offline copy", async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await signIn(context, baseURL);
+    const { offlineRequests } = await mockBackupKitApp(page);
+    await page.goto("/collection/tools");
+
+    const csvDownloadPromise = page.waitForEvent("download");
+    await page.getByTestId("backup-kit-csv").click();
+    const csvPath = await (await csvDownloadPromise).path();
+    expect(csvPath).toBeTruthy();
+
+    await page.getByTestId("backup-kit-choose-originals").click();
+    await page.locator(`#backup-kit-original-${originalId}`).click();
+    const zipDownloadPromise = page.waitForEvent("download");
+    await page.getByTestId("backup-kit-zip").click();
+    const zipPath = await (await zipDownloadPromise).path();
+    expect(zipPath).toBeTruthy();
+
+    const offlineCopies = await page.evaluate(async () => {
+      const database = await new Promise<IDBDatabase>((resolve, reject) => {
+        const request = indexedDB.open("thingatlas-offline");
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      let count = 0;
+      if (database.objectStoreNames.contains("copies")) {
+        count = await new Promise<number>((resolve, reject) => {
+          const tx = database.transaction("copies", "readonly");
+          const request = tx.objectStore("copies").count();
+          request.onsuccess = () => resolve(request.result);
+          request.onerror = () => reject(request.error);
+        });
+      }
+      database.close();
+      await new Promise<void>(resolve => {
+        const request = indexedDB.deleteDatabase("thingatlas-offline");
+        request.onsuccess = () => resolve();
+        request.onerror = () => resolve();
+        request.onblocked = () => resolve();
+      });
+      localStorage.clear();
+      sessionStorage.clear();
+      for (const key of await caches.keys()) {
+        await caches.delete(key);
+      }
+      return count;
+    });
+    expect(offlineCopies).toBe(0);
+    await context.clearCookies();
+    await page.close();
+
+    expect(await readFile(csvPath!, "utf8")).toContain("Дрель,Дом / Кладовка");
+    expect(await readFile(zipPath!, "utf8")).toBe("PK-selected-kit");
+    expect(offlineRequests.map(request => `${request.method} ${new URL(request.path, baseURL).pathname}`)).toEqual([
+      `GET /api/v1/offline/collections/${collectionId}/backup-kit.csv`,
+      `GET /api/v1/offline/collections/${collectionId}/snapshot`,
+      `POST /api/v1/offline/collections/${collectionId}/backup-kit.zip`,
+    ]);
+  });
 });
