@@ -103,7 +103,11 @@
                 </Button>
               </div>
             </div>
-            <p v-if="!isOnline" class="mt-3 text-sm text-muted-foreground" data-testid="backup-kit-online-only">
+            <p
+              v-if="!isOnline"
+              class="offline-shell offline-callout-info mt-3 rounded-xl p-3 text-sm"
+              data-testid="backup-kit-online-only"
+            >
               {{ $t("tools.backup_kit.online_only") }}
             </p>
             <p v-if="backupKitError" class="mt-3 text-sm text-destructive" role="alert" data-testid="backup-kit-error">

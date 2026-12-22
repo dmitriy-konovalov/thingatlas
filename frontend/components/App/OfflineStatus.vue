@@ -6,29 +6,93 @@
     aria-atomic="true"
     data-testid="offline-status"
     :data-status="status"
-    class="flex min-h-8 shrink-0 items-center justify-center gap-2 border-b border-border bg-card px-3 py-1.5 text-center text-sm font-medium text-foreground"
+    class="offline-shell offline-status-rail shrink-0"
   >
-    <component
-      :is="icon"
-      class="size-4 shrink-0"
-      :class="{ 'animate-spin [animation-direction:reverse]': status === 'syncing' }"
-      aria-hidden="true"
-    />
-    <span>{{ $t(`offline.status.${status}`) }}</span>
+    <NuxtLink
+      to="/offline"
+      class="mx-auto flex min-h-9 w-full max-w-7xl items-center gap-2 px-3 py-1.5 sm:px-6"
+      :aria-label="$t('offline.status.open_settings')"
+    >
+      <span class="offline-status-state inline-flex shrink-0 items-center gap-2">
+        <component
+          :is="icon"
+          class="size-4 shrink-0"
+          :class="{ 'animate-spin [animation-direction:reverse]': status === 'syncing' }"
+          aria-hidden="true"
+        />
+        <span class="offline-display text-sm font-semibold">{{ $t(`offline.status.${status}`) }}</span>
+      </span>
+      <span v-if="collectionName" class="hidden min-w-0 truncate text-xs text-[color:var(--offline-muted)] sm:inline">
+        {{ collectionName }}
+      </span>
+      <span class="ml-auto flex min-w-0 items-center gap-2 pl-2 text-xs font-medium text-[color:var(--offline-muted)]">
+        <span class="truncate">{{ detail }}</span>
+        <span
+          class="size-1.5 shrink-0 -rotate-45 border-b-[1.5px] border-r-[1.5px] border-current opacity-70"
+          aria-hidden="true"
+        />
+      </span>
+    </NuxtLink>
   </div>
 </template>
 
 <script setup lang="ts">
   import { computed } from "vue";
+  import { useI18n } from "vue-i18n";
   import MdiCloudCheckOutline from "~icons/mdi/cloud-check-outline";
   import MdiCloudOffOutline from "~icons/mdi/cloud-off-outline";
   import MdiSync from "~icons/mdi/sync";
   import { useOfflineMode } from "~/composables/use-offline-mode";
+  import { useCollections } from "~/composables/use-collections";
+  import { fmtDate } from "~/composables/use-formatters";
 
+  const { t } = useI18n();
   const offline = useOfflineMode();
+  const { selectedCollection } = useCollections();
 
   const status = computed(() => offline.status.value);
   const visible = computed(() => offline.saved.value && status.value !== null);
+  const collectionName = computed(() => selectedCollection.value?.name ?? "");
+
+  const progress = computed(() => {
+    const state = offline.state.value;
+    if (!state) return 0;
+    if (state.requiredBytes > 0) {
+      return Math.min(100, Math.round((state.downloadedBytes / state.requiredBytes) * 100));
+    }
+    if (state.requiredFileCount > 0) {
+      return Math.min(100, Math.round((state.committedFileCount / state.requiredFileCount) * 100));
+    }
+    return state.dataReady ? 100 : 0;
+  });
+
+  const offlineSavedAt = computed(() => {
+    const state = offline.state.value;
+    const date = state?.confirmedAt ?? state?.capturedAt;
+    return date ? fmtDate(date, "short", "date") : "";
+  });
+
+  const detail = computed(() => {
+    if (status.value === "syncing") {
+      if (offline.state.value?.filesSyncing) return `${progress.value}%`;
+      return t("offline.status.checking");
+    }
+    if (status.value === "online") {
+      const state = offline.state.value;
+      if (state?.filesSyncing || state?.syncing) return t("offline.status.syncing");
+      if (
+        !state ||
+        state.visibility !== "visible" ||
+        Boolean(state.fileSyncError) ||
+        (state.dataReady && !state.filesReady)
+      ) {
+        return t("offline.status.problems");
+      }
+      return t("offline.status.synced");
+    }
+    if (offlineSavedAt.value) return t("offline.status.offline_saved_at", { date: offlineSavedAt.value });
+    return t("offline.status.read_only");
+  });
 
   const icon = computed(() => {
     if (status.value === "online") return MdiCloudCheckOutline;
