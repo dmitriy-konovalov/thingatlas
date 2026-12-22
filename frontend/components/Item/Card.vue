@@ -24,6 +24,7 @@
             loading="lazy"
             :src="imageUrl"
             :alt="item.name"
+            data-testid="item-card-image"
           />
         </template>
         <ItemCoverPlaceholder v-else class="absolute inset-0 h-[200px] w-full" />
@@ -90,6 +91,7 @@
   import QuantityBadge from "~/components/Item/QuantityBadge.vue";
   import TagChip from "@/components/Tag/Chip.vue";
   import ItemCoverPlaceholder from "~/components/Item/CoverPlaceholder.vue";
+  import { useOfflineStoredFileUrl } from "~/composables/use-offline-collection-files";
   import type { Row } from "@tanstack/vue-table";
   import { Checkbox } from "@/components/ui/checkbox";
 
@@ -97,17 +99,6 @@
   const preferences = useViewPreferences();
   const offline = useOfflineMode();
   const isReadOnly = computed(() => offline.isReadOnly.value);
-
-  const imageUrl = computed(() => {
-    if (!props.item.imageId) {
-      return null;
-    }
-    if (props.item.thumbnailId) {
-      return api.authURL(`/entities/${props.item.id}/attachments/${props.item.thumbnailId}`);
-    } else {
-      return api.authURL(`/entities/${props.item.id}/attachments/${props.item.imageId}`);
-    }
-  });
 
   const itemTags = computed(() => {
     return useTagStore().withAncestors(props.item.tags);
@@ -133,6 +124,39 @@
       required: false,
       default: false,
     },
+  });
+
+  const offlineCollectionId = computed(() => offline.activeCollectionId.value ?? undefined);
+  const offlineLocalRead = computed(() => {
+    const state = offline.state.value;
+    return Boolean(
+      state &&
+      state.principalActive &&
+      state.saved &&
+      state.readAvailable &&
+      state.collectionId === offlineCollectionId.value &&
+      offline.status.value !== "online"
+    );
+  });
+  const localImageId = computed(() => props.item.thumbnailId ?? props.item.imageId ?? null);
+  const localImageUrl = useOfflineStoredFileUrl({
+    offlineLocal: offlineLocalRead,
+    collectionId: offlineCollectionId,
+    fileId: localImageId,
+  });
+
+  const imageUrl = computed(() => {
+    if (!props.item.imageId) {
+      return null;
+    }
+    if (offlineLocalRead.value) {
+      return localImageUrl.value;
+    }
+    if (props.item.thumbnailId) {
+      return api.authURL(`/entities/${props.item.id}/attachments/${props.item.thumbnailId}`);
+    } else {
+      return api.authURL(`/entities/${props.item.id}/attachments/${props.item.imageId}`);
+    }
   });
 
   const isSelected = computed(() => props.tableRow?.getIsSelected() ?? false);

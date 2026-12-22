@@ -38,6 +38,79 @@ export async function downloadOfflineStoredFile(
 }
 
 /**
+ * Resolve one committed offline file to an object URL without a network
+ * request. The URL is refreshed when the offline state changes and revoked
+ * when the id changes or the calling component is disposed.
+ */
+export function useOfflineStoredFileUrl(options: {
+  offlineLocal: MaybeRefOrGetter<boolean>;
+  collectionId: MaybeRefOrGetter<string | null | undefined>;
+  fileId: MaybeRefOrGetter<string | null | undefined>;
+}) {
+  const offline = useOfflineMode();
+  const localUrl = ref<string | null>(null);
+  let token = 0;
+
+  function revokeLocalUrl() {
+    if (localUrl.value) {
+      URL.revokeObjectURL(localUrl.value);
+      localUrl.value = null;
+    }
+  }
+
+  async function loadLocalFile() {
+    const currentToken = ++token;
+    if (!toValue(options.offlineLocal)) {
+      revokeLocalUrl();
+      return;
+    }
+    const fileId = toValue(options.fileId);
+    const collectionId = toValue(options.collectionId);
+    const client = offline.getClient();
+    if (!fileId || !collectionId || !client) {
+      revokeLocalUrl();
+      return;
+    }
+    const stored = await client.getFile(collectionId, fileId).catch(() => null);
+    if (
+      currentToken !== token ||
+      !toValue(options.offlineLocal) ||
+      toValue(options.collectionId) !== collectionId ||
+      toValue(options.fileId) !== fileId
+    ) {
+      return;
+    }
+    if (!stored) {
+      revokeLocalUrl();
+      return;
+    }
+    revokeLocalUrl();
+    localUrl.value = URL.createObjectURL(stored.blob);
+  }
+
+  watch(
+    () => [
+      toValue(options.offlineLocal),
+      toValue(options.collectionId),
+      toValue(options.fileId),
+      offline.ready.value,
+      offline.state.value,
+    ],
+    () => {
+      void loadLocalFile();
+    },
+    { immediate: true }
+  );
+
+  onScopeDispose(() => {
+    token += 1;
+    revokeLocalUrl();
+  });
+
+  return localUrl;
+}
+
+/**
  * Reactive view of one collection's offline copy, file selection and committed
  * files for the collection settings screen and attachment components.
  */
