@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { fmtNumber, maybeUrl } from "./utils";
+import { fmtCurrency, fmtNumber, maybeUrl } from "./utils";
 
 describe("fmtNumber follows the requested locale", () => {
   test("uses Russian decimal and grouping separators", () => {
@@ -10,6 +10,12 @@ describe("fmtNumber follows the requested locale", () => {
   test("keeps English formatting", () => {
     expect(fmtNumber(2, "en-US", 1)).toBe("2.0");
     expect(fmtNumber(1000, "en-US", 0)).toBe("1,000");
+  });
+});
+
+describe("fmtCurrency uses currency defaults when decimals are not cached", () => {
+  test("keeps zero-decimal currencies without a network preload", () => {
+    expect(fmtCurrency(1234.5, "JPY", "en-US")).toBe("¥1,235");
   });
 });
 

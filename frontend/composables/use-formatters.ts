@@ -33,13 +33,9 @@ export async function useFormatCurrency() {
   // Pre-load currency decimals for better formatting (optional, non-blocking).
   // Saved collection copies already carry their currency and format without a
   // network request.
-  if (cache.currency && cache.currency.trim() !== "") {
+  if (cache.currency && cache.currency.trim() !== "" && reader.getMode() === "online") {
     try {
-      if (reader.getMode() === "online") {
-        await fmtCurrencyAsync(0, cache.currency, getLocaleCode());
-      } else {
-        fmtCurrency(0, cache.currency, getLocaleCode());
-      }
+      await fmtCurrencyAsync(0, cache.currency, getLocaleCode());
     } catch (error) {
       // Silently swallow preload errors - formatter will still work, just without pre-cached decimals
       console.debug("Currency preload failed (non-fatal):", error);
