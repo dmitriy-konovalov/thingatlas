@@ -6,6 +6,7 @@ import type {
   EntityPath,
   EntitySummary,
   EntityTypeSummary,
+  Group,
   ItemAttachment,
   TagOut,
   TagSummary,
@@ -68,6 +69,17 @@ export class OfflineCollectionReader {
 
   get collection() {
     return this.snapshot.collection;
+  }
+
+  getGroup(): Group {
+    return {
+      id: this.snapshot.collection.id,
+      name: this.snapshot.collection.name,
+      currency: this.snapshot.collection.currency,
+      role: "",
+      createdAt: this.snapshot.capturedAt,
+      updatedAt: this.snapshot.capturedAt,
+    };
   }
 
   private buildChildItemCounts(): Map<string, number> {

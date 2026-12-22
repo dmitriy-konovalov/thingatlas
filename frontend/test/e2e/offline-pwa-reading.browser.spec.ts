@@ -117,6 +117,8 @@ function snapshotA(): OfflineSnapshotV1 {
         description: "18 V drill",
         parentId: ATTIC_A,
         tagIds: [TAG_TOOLS],
+        purchasePrice: 1234.5,
+        soldPrice: 250.25,
         fields: [
           {
             id: "55555555-5555-4555-8555-555555555555",
@@ -422,5 +424,32 @@ test.describe("Offline PWA cards, tree, list and local search", () => {
     await expect(page.getByTestId("offline-collection-unavailable")).toBeVisible();
     await expect(page.getByRole("heading", { name: "Cabin kayak" })).toHaveCount(0);
     await expect(page.getByRole("heading", { name: "Cordless drill" })).toHaveCount(0);
+  });
+
+  test("formats saved collection amounts offline without requesting the collection", async ({ page, context }) => {
+    test.setTimeout(90_000);
+    await prepareOfflineApp(page, context);
+    const currencyRequests: string[] = [];
+    page.on("request", request => {
+      const pathname = new URL(request.url()).pathname;
+      if (pathname === "/api/v1/groups" || pathname === "/api/v1/currencies") {
+        currencyRequests.push(request.url());
+      }
+    });
+
+    await page.goto(`/item/${DRILL_A}`);
+    await expect(page.getByRole("heading", { name: "Cordless drill" })).toBeVisible();
+    await expect(page.getByTestId("details-row").filter({ hasText: "Стоимость покупки" })).toContainText(
+      /1\s*234,50\s*₽/u
+    );
+    await expect(page.getByTestId("details-row").filter({ hasText: "Цена продажи" })).toContainText(/250,25\s*₽/u);
+    await expect(page.getByText("Загрузка…")).toHaveCount(0);
+
+    await page.goto("/home");
+    const totalValueCard = page.locator("[data-card]").filter({ hasText: "Общая стоимость" });
+    await expect(totalValueCard).toContainText(/1\s*234,50\s*₽/u);
+    await expect(totalValueCard).not.toContainText("Загрузка…");
+    await expect(page.getByText("Загрузка…")).toHaveCount(0);
+    expect(currencyRequests).toEqual([]);
   });
 });
