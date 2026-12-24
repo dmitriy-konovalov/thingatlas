@@ -264,8 +264,11 @@ test("restore upload reports loading state and single-color progress until the s
   const progress = page.getByTestId("restore-progress");
   await expect(progress).toBeVisible();
   await expect(progress).toContainText(/Uploading archive…|Processing upload…/);
-  await expect(progress.getByRole("progressbar")).toBeVisible();
-  const indicator = progress.locator('[role="progressbar"] > div');
+  const progressBar = progress.getByRole("progressbar");
+  await expect(progressBar).toBeVisible();
+  await expect(progressBar).toHaveClass(/bg-primary\/15/);
+  await expect(progressBar).not.toHaveClass(/bg-secondary/);
+  const indicator = progressBar.locator(":scope > div");
   await expect(indicator).toHaveClass(/bg-primary/);
   await expect(indicator).not.toHaveClass(/bg-(?:red|yellow|green)-500/);
   await expect(page.getByTestId("restore-upload")).toBeDisabled();
@@ -280,6 +283,62 @@ test("restore upload reports loading state and single-color progress until the s
   expect(imports).toHaveLength(1);
   expect(imports[0]!.preserveIds).toBe("false");
   expect(imports[0]!.tenant).toBe(collectionId);
+});
+
+test("restore progress fill stays visible against its track in the hosted Atlas theme", async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("homebox/preferences/location", JSON.stringify({ theme: "atlas" }));
+  });
+  let releaseUpload!: () => void;
+  const gate = new Promise<void>(resolve => {
+    releaseUpload = resolve;
+  });
+  await mockApp(page, {
+    cloud: true,
+    role: "owner",
+    onImport: async () => {
+      await gate;
+      return { status: 202, json: importJob };
+    },
+  });
+
+  await page.goto("/collection/tools");
+  await expect(page.locator("html")).toHaveClass(/theme-atlas/);
+  await chooseRestoreFile(page, "atlas.zip");
+  await page.getByTestId("restore-confirm").click();
+
+  const progress = page.getByTestId("restore-progress");
+  await expect(progress.getByRole("progressbar")).toHaveClass(/bg-primary\/15/);
+  const contrast = await progress.evaluate(element => {
+    const root = element.querySelector('[role="progressbar"]') as HTMLElement;
+    const fill = root.firstElementChild as HTMLElement;
+    const parse = (value: string) => {
+      const parts = value.match(/[\d.]+/g)?.map(Number) ?? [];
+      return { r: parts[0] ?? 0, g: parts[1] ?? 0, b: parts[2] ?? 0, a: parts[3] ?? 1 };
+    };
+    const blend = (foreground: ReturnType<typeof parse>, background: ReturnType<typeof parse>) => ({
+      r: foreground.r * foreground.a + background.r * (1 - foreground.a),
+      g: foreground.g * foreground.a + background.g * (1 - foreground.a),
+      b: foreground.b * foreground.a + background.b * (1 - foreground.a),
+    });
+    const luminance = (color: { r: number; g: number; b: number }) => {
+      const channel = (value: number) => {
+        const normalized = value / 255;
+        return normalized <= 0.03928 ? normalized / 12.92 : ((normalized + 0.055) / 1.055) ** 2.4;
+      };
+      return 0.2126 * channel(color.r) + 0.7152 * channel(color.g) + 0.0722 * channel(color.b);
+    };
+    const card = parse(getComputedStyle(element).backgroundColor);
+    const track = blend(parse(getComputedStyle(root).backgroundColor), card);
+    const indicator = blend(parse(getComputedStyle(fill).backgroundColor), card);
+    const lighter = Math.max(luminance(track), luminance(indicator));
+    const darker = Math.min(luminance(track), luminance(indicator));
+    return (lighter + 0.05) / (darker + 0.05);
+  });
+  expect(contrast).toBeGreaterThan(2.5);
+
+  releaseUpload();
+  await expect(page.getByTestId("restore-job")).toBeVisible();
 });
 
 test("preserveIds can be checked during review and is sent only after confirmation", async ({ page }) => {
@@ -406,6 +465,7 @@ test("import progress reaches 100% and completed without reloading the page", as
 
   const job = page.getByTestId("restore-job");
   await expect(job).toBeVisible();
+  await expect(job.getByTestId("restore-job-progress")).toHaveClass(/bg-primary\/15/);
   await expect(job.getByTestId("restore-job-status")).toHaveText("Restore completed", { timeout: 10000 });
   await expect(job.getByTestId("restore-job-progress")).toHaveAttribute("aria-valuenow", "100");
   await expect(job.getByTestId("restore-job-hint")).toContainText("Refresh the page");

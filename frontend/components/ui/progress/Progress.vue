@@ -8,6 +8,7 @@
       ProgressRootProps & {
         class?: HTMLAttributes["class"];
         indicatorClass?: string;
+        trackClass?: string;
       }
     >(),
     {
@@ -20,7 +21,7 @@
   });
 
   const delegatedProps = computed(() => {
-    const { class: _, indicatorClass: __, ...delegated } = props;
+    const { class: _, indicatorClass: __, trackClass: ___, ...delegated } = props;
 
     return delegated;
   });
@@ -40,7 +41,7 @@
 <template>
   <ProgressRoot
     v-bind="delegatedProps"
-    :class="cn('relative h-2 w-full overflow-hidden rounded-full bg-secondary', props.class)"
+    :class="cn('relative h-2 w-full overflow-hidden rounded-full bg-secondary', props.trackClass, props.class)"
   >
     <ProgressIndicator :class="indicatorClasses" :style="`transform: translateX(-${100 - value}%);`" />
   </ProgressRoot>

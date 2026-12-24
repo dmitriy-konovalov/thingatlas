@@ -347,7 +347,7 @@
                   {{ restorePercent }}%
                 </span>
               </div>
-              <Progress :model-value="restorePercent" indicator-class="bg-primary" />
+              <Progress :model-value="restorePercent" indicator-class="bg-primary" track-class="bg-primary/15" />
             </div>
 
             <div v-if="restoreJob" class="mt-4 rounded-md border bg-card p-4" role="status" data-testid="restore-job">
@@ -366,6 +366,7 @@
                 class="mt-2"
                 :model-value="restoreJobProgress"
                 indicator-class="bg-primary"
+                track-class="bg-primary/15"
                 data-testid="restore-job-progress"
               />
               <p
