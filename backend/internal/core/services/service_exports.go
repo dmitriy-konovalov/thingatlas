@@ -123,6 +123,11 @@ type tableSpec struct {
 	// time this row is inserted (self-references and forward-circular refs).
 	// They are nulled on insert and patched in a second pass.
 	deferCols map[string]string
+	// jsonFKCols are JSON-array columns containing foreign keys: { column →
+	// target table }. The column is held back from the INSERT and rewritten
+	// after the target table's id map is complete; every element must name a
+	// row from that table in the same archive.
+	jsonFKCols map[string]string
 }
 
 // exportTables defines the export/import schema. Order matters: imports run
@@ -142,10 +147,9 @@ type tableSpec struct {
 // entity_templates.entity_template_location) live in deferCols so the first
 // INSERT pass can succeed; the second pass patches them with remapped IDs.
 //
-// Known gap: entity_templates.default_tag_ids is a JSON list of tag UUIDs.
-// We do not currently rewrite UUIDs nested inside JSON columns, so that
-// reference is lost on import. Templates and tags both still come across
-// individually; only the template→tag default association is dropped.
+// entity_templates.default_tag_ids is a JSON array of tag UUIDs. It is
+// rewritten after tags are inserted so each reference resolves through the
+// import id map and cannot point outside the archive.
 var exportTables = []tableSpec{
 	{
 		name:      "entity_types",
@@ -155,11 +159,12 @@ var exportTables = []tableSpec{
 		deferCols: map[string]string{"entity_type_default_template": "entity_templates"},
 	},
 	{
-		name:      "entity_templates",
-		scope:     "group_entity_templates = ?",
-		pkCol:     "id",
-		groupCols: []string{"group_entity_templates"},
-		deferCols: map[string]string{"entity_template_location": entitiesTable},
+		name:       "entity_templates",
+		scope:      "group_entity_templates = ?",
+		pkCol:      "id",
+		groupCols:  []string{"group_entity_templates"},
+		deferCols:  map[string]string{"entity_template_location": entitiesTable},
+		jsonFKCols: map[string]string{"default_tag_ids": "tags"},
 	},
 	{
 		name:   "template_fields",
@@ -1867,6 +1872,11 @@ func enforceZipUncompressedLimit(zr *zip.Reader, uploadSize int64) error {
 	return nil
 }
 
+type deferredJSONUpdate struct {
+	table, col, newID, targetTable string
+	rawValue                       any
+}
+
 // replayImportRows reads each table file from the zip, regenerates every PK
 // (or preserves valid source UUIDs when preserveIDs is set), remaps group/user/
 // FK columns, rewrites attachment blob paths from the source gid prefix to the
@@ -1900,10 +1910,11 @@ func (s *ExportService) replayImportRows(ctx context.Context, tx *sql.Tx, zr *zi
 		if s == "" {
 			return nil, nil
 		}
-		if newID, found := lookupRemappedID(idMap, target, s); found {
-			return newID, nil
+		newID, err := resolveImportFK(idMap, target, s)
+		if err != nil {
+			return nil, err
 		}
-		return nil, fmt.Errorf("foreign key %q references a %s row that is not part of this export", s, target)
+		return newID, nil
 	}
 
 	// specFKCols is the set of FK columns the spec knows how to remap for
@@ -1924,6 +1935,9 @@ func (s *ExportService) replayImportRows(ctx context.Context, tx *sql.Tx, zr *zi
 		for c := range spec.deferCols {
 			out[c] = struct{}{}
 		}
+		for c := range spec.jsonFKCols {
+			out[c] = struct{}{}
+		}
 		return out
 	}
 
@@ -1931,6 +1945,26 @@ func (s *ExportService) replayImportRows(ctx context.Context, tx *sql.Tx, zr *zi
 		table, col, newID, oldFKValue, targetTable string
 	}
 	var deferred []deferredUpdate
+	var deferredJSON []deferredJSONUpdate
+	processedTables := make(map[string]struct{}, len(exportTables))
+
+	// JSON foreign-key arrays are rewritten as soon as their target table has
+	// been fully replayed, so every source UUID is validated against the
+	// archive's id map rather than trusted or passed through.
+	flushDeferredJSON := func() error {
+		remaining := deferredJSON[:0]
+		for _, d := range deferredJSON {
+			if _, ready := processedTables[d.targetTable]; !ready {
+				remaining = append(remaining, d)
+				continue
+			}
+			if err := applyDeferredJSONFKUpdate(ctx, tx, s.dialect, idMap, d); err != nil {
+				return err
+			}
+		}
+		deferredJSON = remaining
+		return nil
+	}
 
 	for _, spec := range exportTables {
 		rows, err := readTableJSON(zr, spec.name+".json")
@@ -1938,6 +1972,10 @@ func (s *ExportService) replayImportRows(ctx context.Context, tx *sql.Tx, zr *zi
 			return nil, fmt.Errorf("read %s.json: %w", spec.name, err)
 		}
 		if len(rows) == 0 {
+			processedTables[spec.name] = struct{}{}
+			if err := flushDeferredJSON(); err != nil {
+				return nil, err
+			}
 			continue
 		}
 		// Introspected once per table, not per row: the shape is fixed for the
@@ -1962,6 +2000,25 @@ func (s *ExportService) replayImportRows(ctx context.Context, tx *sql.Tx, zr *zi
 			if err != nil {
 				return nil, fmt.Errorf("insert %s: %w", spec.name, err)
 			}
+			for col, target := range spec.jsonFKCols {
+				v, ok := row[col]
+				if !ok {
+					continue
+				}
+				if v != nil {
+					if newID == "" {
+						return nil, fmt.Errorf("insert %s: column %q requires a primary key", spec.name, col)
+					}
+					deferredJSON = append(deferredJSON, deferredJSONUpdate{
+						table:       spec.name,
+						col:         col,
+						newID:       newID,
+						targetTable: target,
+						rawValue:    v,
+					})
+				}
+				delete(row, col)
+			}
 			for col, target := range spec.deferCols {
 				if v, ok := row[col]; ok && v != nil && v != "" {
 					if newID != "" {
@@ -1980,6 +2037,13 @@ func (s *ExportService) replayImportRows(ctx context.Context, tx *sql.Tx, zr *zi
 				return nil, fmt.Errorf("insert %s: %w", spec.name, err)
 			}
 		}
+		processedTables[spec.name] = struct{}{}
+		if err := flushDeferredJSON(); err != nil {
+			return nil, err
+		}
+	}
+	if len(deferredJSON) > 0 {
+		return nil, fmt.Errorf("JSON foreign-key target was not replayed for %s.%s", deferredJSON[0].table, deferredJSON[0].col)
 	}
 
 	// Apply deferred updates (self-referential and forward-circular FKs).
@@ -1988,9 +2052,7 @@ func (s *ExportService) replayImportRows(ctx context.Context, tx *sql.Tx, zr *zi
 		if err != nil {
 			return nil, fmt.Errorf("deferred update %s.%s: %w", d.table, d.col, err)
 		}
-		q := fmt.Sprintf("UPDATE %s SET %s = %s WHERE id = %s",
-			d.table, d.col, placeholder(s.dialect, 1), placeholder(s.dialect, 2))
-		if _, err := tx.ExecContext(ctx, q, newFK, d.newID); err != nil {
+		if err := updateImportRowColumn(ctx, tx, s.dialect, d.table, d.col, newFK, d.newID); err != nil {
 			return nil, fmt.Errorf("deferred update %s.%s: %w", d.table, d.col, err)
 		}
 	}
@@ -2015,6 +2077,86 @@ func lookupRemappedID(idMap map[string]map[string]string, target, value string) 
 	}
 	newID, found := mapping[parsed.String()]
 	return newID, found
+}
+
+// resolveImportFK resolves an FK value or returns the shared archive-membership
+// error used by scalar and JSON-array foreign keys.
+func resolveImportFK(idMap map[string]map[string]string, target, value string) (string, error) {
+	newID, found := lookupRemappedID(idMap, target, value)
+	if !found {
+		return "", fmt.Errorf("foreign key %q references a %s row that is not part of this export", value, target)
+	}
+	return newID, nil
+}
+
+// updateImportRowColumn patches one imported row by its new primary key.
+func updateImportRowColumn(ctx context.Context, tx *sql.Tx, dialect, table, col string, value any, newID string) error {
+	q := fmt.Sprintf("UPDATE %s SET %s = %s WHERE id = %s",
+		quoteIdent(dialect, table), quoteIdent(dialect, col),
+		placeholder(dialect, 1), placeholder(dialect, 2))
+	_, err := tx.ExecContext(ctx, q, value, newID)
+	return err
+}
+
+// applyDeferredJSONFKUpdate rewrites a JSON array of foreign-key UUIDs after
+// its target table has been replayed. Every element must be a valid UUID that
+// resolves through the target table's id map, so the array cannot keep raw
+// archive IDs or point outside the imported collection.
+func applyDeferredJSONFKUpdate(
+	ctx context.Context,
+	tx *sql.Tx,
+	dialect string,
+	idMap map[string]map[string]string,
+	d deferredJSONUpdate,
+) error {
+	values, err := decodeJSONStringArray(d.rawValue)
+	if err != nil {
+		return fmt.Errorf("deferred update %s.%s: %w", d.table, d.col, err)
+	}
+	mapped := make([]string, 0, len(values))
+	for _, value := range values {
+		if _, err := uuid.Parse(value); err != nil {
+			return fmt.Errorf("deferred update %s.%s: %q is not a valid UUID", d.table, d.col, value)
+		}
+		newValue, err := resolveImportFK(idMap, d.targetTable, value)
+		if err != nil {
+			return fmt.Errorf("deferred update %s.%s: %w", d.table, d.col, err)
+		}
+		mapped = append(mapped, newValue)
+	}
+	encoded, err := json.Marshal(mapped)
+	if err != nil {
+		return fmt.Errorf("deferred update %s.%s: encode JSON array: %w", d.table, d.col, err)
+	}
+	if err := updateImportRowColumn(ctx, tx, dialect, d.table, d.col, string(encoded), d.newID); err != nil {
+		return fmt.Errorf("deferred update %s.%s: %w", d.table, d.col, err)
+	}
+	return nil
+}
+
+// decodeJSONStringArray accepts the shapes a JSON column can have in an
+// archive: the JSON-encoded string HomeBox writes, or a decoded JSON array.
+func decodeJSONStringArray(raw any) ([]string, error) {
+	switch v := raw.(type) {
+	case string:
+		var values []string
+		if err := json.Unmarshal([]byte(v), &values); err != nil {
+			return nil, fmt.Errorf("column value must be a JSON array of UUID strings: %w", err)
+		}
+		return values, nil
+	case []any:
+		values := make([]string, len(v))
+		for i, item := range v {
+			s, ok := item.(string)
+			if !ok {
+				return nil, fmt.Errorf("array element %d must be a string, got %T", i, item)
+			}
+			values[i] = s
+		}
+		return values, nil
+	default:
+		return nil, fmt.Errorf("unsupported JSON array value type %T", raw)
+	}
 }
 
 // remapImportRow rewrites a single row in place: regenerates its PK (or keeps

@@ -503,6 +503,17 @@ func tamperedImportZip(t *testing.T, ctx context.Context, srcKey string, dst uui
 
 	raw, err := bk.ReadAll(ctx, att.GetFullPath(srcKey))
 	require.NoError(t, err)
+	out := rewriteZipTable(t, raw, table, mutate)
+
+	importKey := dst.String() + "/imports/" + uuid.New().String() + ".zip"
+	require.NoError(t, bk.WriteAll(ctx, att.GetFullPath(importKey), out, nil))
+	return importKey, int64(len(out))
+}
+
+// rewriteZipTable rebuilds an archive with one table's rows rewritten by
+// mutate, leaving every other entry untouched.
+func rewriteZipTable(t *testing.T, raw []byte, table string, mutate func(rows []map[string]any)) []byte {
+	t.Helper()
 	zr, err := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
 	require.NoError(t, err)
 
@@ -512,7 +523,7 @@ func tamperedImportZip(t *testing.T, ctx context.Context, srcKey string, dst uui
 		rc, err := f.Open()
 		require.NoError(t, err)
 		data, err := io.ReadAll(rc)
-		_ = rc.Close()
+		require.NoError(t, rc.Close())
 		require.NoError(t, err)
 		if f.Name == table+".json" {
 			var rows []map[string]any
@@ -527,10 +538,7 @@ func tamperedImportZip(t *testing.T, ctx context.Context, srcKey string, dst uui
 		require.NoError(t, err)
 	}
 	require.NoError(t, zw.Close())
-
-	importKey := dst.String() + "/imports/" + uuid.New().String() + ".zip"
-	require.NoError(t, bk.WriteAll(ctx, att.GetFullPath(importKey), out.Bytes(), nil))
-	return importKey, int64(out.Len())
+	return out.Bytes()
 }
 
 // TestImportRejectsForeignKeyOutsideArchive asserts that an import cannot
