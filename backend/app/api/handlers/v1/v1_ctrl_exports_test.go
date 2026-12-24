@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +15,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"gocloud.dev/blob"
 
 	"github.com/sysadminsmedia/homebox/backend/internal/core/services"
 	"github.com/sysadminsmedia/homebox/backend/internal/core/services/reporting/eventbus"
@@ -103,7 +107,6 @@ func TestHandleCollectionImportParsesPreserveIDsQuery(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := context.Background()
 			ctrl, repos := newExportHandlerController(t, 1)
-			ctrl.maxParseMemory = 1
 
 			group, err := repos.Groups.GroupCreate(ctx, "import-http-"+uuid.NewString()[:8], uuid.Nil)
 			require.NoError(t, err)
@@ -141,6 +144,7 @@ func TestHandleCollectionImportParsesPreserveIDsQuery(t *testing.T) {
 			}
 			require.NoError(t, err)
 			require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
+			assertNoParsedMultipartForm(t, req)
 
 			var out repo.ExportOut
 			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &out))
@@ -150,4 +154,136 @@ func TestHandleCollectionImportParsesPreserveIDsQuery(t *testing.T) {
 			assert.Equal(t, tc.want, stored.PreserveIDs, "stored import row must persist preserveIds")
 		})
 	}
+}
+
+func newImportHandlerFixture(t *testing.T) (*V1Controller, *repo.AllRepos, uuid.UUID, repo.UserOut) {
+	t.Helper()
+	ctx := context.Background()
+	ctrl, repos := newExportHandlerController(t, 1)
+
+	group, err := repos.Groups.GroupCreate(ctx, "import-http-"+uuid.NewString()[:8], uuid.Nil)
+	require.NoError(t, err)
+	user, err := repos.Users.Create(ctx, repo.UserCreate{
+		Name:           "Import Owner",
+		Email:          uuid.NewString() + "@example.test",
+		DefaultGroupID: group.ID,
+		IsOwner:        true,
+	})
+	require.NoError(t, err)
+	return ctrl, repos, group.ID, user
+}
+
+func importMultipartBody(t *testing.T, field, filename string, payload []byte) ([]byte, string) {
+	t.Helper()
+	var body bytes.Buffer
+	form := multipart.NewWriter(&body)
+	part, err := form.CreateFormFile(field, filename)
+	require.NoError(t, err)
+	_, err = part.Write(payload)
+	require.NoError(t, err)
+	require.NoError(t, form.Close())
+	return body.Bytes(), form.FormDataContentType()
+}
+
+func assertNoParsedMultipartForm(t *testing.T, req *http.Request) {
+	t.Helper()
+	// MultipartReader stores an empty sentinel in MultipartForm so a later
+	// ParseMultipartForm/FormFile call is refused. Parsed fields or files
+	// mean the handler fell back to ParseMultipartForm and buffered the zip.
+	if req.MultipartForm != nil {
+		assert.Empty(t, req.MultipartForm.Value, "streaming import must not parse form fields")
+		assert.Empty(t, req.MultipartForm.File, "streaming import must not parse multipart files")
+	}
+}
+
+func importBlobKeys(t *testing.T, repos *repo.AllRepos, gid uuid.UUID) []string {
+	t.Helper()
+	ctx := context.Background()
+	bucket, err := blob.OpenBucket(ctx, repos.Attachments.GetConnString())
+	require.NoError(t, err)
+	defer func() { _ = bucket.Close() }()
+
+	prefix := repos.Attachments.GetFullPath(gid.String() + "/imports/")
+	iter := bucket.List(&blob.ListOptions{Prefix: prefix})
+	var keys []string
+	for {
+		obj, err := iter.Next(ctx)
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		require.NoError(t, err)
+		if obj.IsDir {
+			continue
+		}
+		keys = append(keys, obj.Key)
+	}
+	return keys
+}
+
+// failingReadCloser returns data and then fails instead of ending at EOF, like
+// a client connection dropping mid-upload.
+type failingReadCloser struct {
+	data []byte
+	err  error
+}
+
+func (f *failingReadCloser) Read(p []byte) (int, error) {
+	if len(f.data) == 0 {
+		return 0, f.err
+	}
+	n := copy(p, f.data)
+	f.data = f.data[n:]
+	return n, nil
+}
+
+func (f *failingReadCloser) Close() error { return nil }
+
+func TestHandleCollectionImportCleansStagedBlobOnOversize(t *testing.T) {
+	ctx := context.Background()
+	ctrl, repos, gid, user := newImportHandlerFixture(t)
+	body, contentType := importMultipartBody(t, "file", "archive.zip", bytes.Repeat([]byte("z"), 4096))
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/group/import", nil)
+	req.Header.Set("Content-Type", contentType)
+	req.Body = http.MaxBytesReader(httptest.NewRecorder(), io.NopCloser(bytes.NewReader(body)), 512)
+	req = req.WithContext(services.SetUserCtx(services.SetTenantCtx(req.Context(), gid), &user, ""))
+	w := httptest.NewRecorder()
+
+	err := ctrl.HandleCollectionImport()(w, req)
+	var requestErr *validate.RequestError
+	require.ErrorAs(t, err, &requestErr)
+	assert.Equal(t, http.StatusRequestEntityTooLarge, requestErr.Status)
+	assertNoParsedMultipartForm(t, req)
+	assert.Empty(t, importBlobKeys(t, repos, gid), "oversized upload must not leave a staged blob")
+
+	rows, listErr := repos.Exports.ListByGroup(ctx, gid)
+	require.NoError(t, listErr)
+	assert.Empty(t, rows, "oversized upload must not enqueue an import job")
+}
+
+func TestHandleCollectionImportCleansStagedBlobOnBrokenBody(t *testing.T) {
+	ctx := context.Background()
+	ctrl, repos, gid, user := newImportHandlerFixture(t)
+	body, contentType := importMultipartBody(t, "file", "archive.zip", bytes.Repeat([]byte("z"), 4096))
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/group/import", nil)
+	req.Header.Set("Content-Type", contentType)
+	req.Body = &failingReadCloser{
+		data: body[:len(body)-50],
+		err:  errors.New("connection reset by peer"),
+	}
+	req.ContentLength = int64(len(body))
+	req = req.WithContext(services.SetUserCtx(services.SetTenantCtx(req.Context(), gid), &user, ""))
+	w := httptest.NewRecorder()
+
+	err := ctrl.HandleCollectionImport()(w, req)
+	var requestErr *validate.RequestError
+	require.ErrorAs(t, err, &requestErr)
+	assert.Equal(t, http.StatusBadRequest, requestErr.Status)
+	assertNoParsedMultipartForm(t, req)
+	assert.Empty(t, importBlobKeys(t, repos, gid), "aborted upload must not leave a staged blob")
+
+	rows, listErr := repos.Exports.ListByGroup(ctx, gid)
+	require.NoError(t, listErr)
+	assert.Empty(t, rows, "aborted upload must not enqueue an import job")
 }

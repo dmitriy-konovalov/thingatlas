@@ -190,8 +190,8 @@ type WebConfig struct {
 	// MaxImportSize is the body cap (in MB) for collection-restore uploads
 	// (POST /v1/group/import). Set independently because a full collection
 	// backup including attachments can be much larger than a single asset
-	// upload. Defaults to 1 GB.
-	MaxImportSize int64 `yaml:"max_import_size" conf:"default:1024"`
+	// upload. Defaults to 2 GiB.
+	MaxImportSize int64 `yaml:"max_import_size" conf:"default:2048"`
 	// MaxParseMemory is the amount of memory used when parsing multipart form
 	// the data that does not fit into this memory will spil to temp files.
 	// Defaults to 64 MB.
