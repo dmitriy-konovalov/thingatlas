@@ -80,6 +80,8 @@
   const updateForm = reactive({
     id: "",
     name: "",
+    originalName: "",
+    initialDisplayName: "",
     icon: "",
     isLocation: false,
     originalIsItem: false,
@@ -87,8 +89,11 @@
   const updateTemplate = ref<EntityTemplateSummary | null>(null);
 
   function openEdit(et: EntityTypeSummary) {
+    const displayName = entityTypeName(et, entityTypeStore.defaultTypeIds, t);
     updateForm.id = et.id;
-    updateForm.name = et.name;
+    updateForm.originalName = et.name;
+    updateForm.initialDisplayName = displayName;
+    updateForm.name = displayName;
     updateForm.icon = et.icon;
     updateForm.isLocation = et.isLocation;
     updateForm.originalIsItem = !et.isLocation;
@@ -110,7 +115,8 @@
 
     const payload = {
       id: updateForm.id,
-      name: updateForm.name,
+      // Keep the stored system name when the localized label was not edited.
+      name: updateForm.name === updateForm.initialDisplayName ? updateForm.originalName : updateForm.name,
       icon: updateForm.icon,
       isLocation: updateForm.isLocation,
       ...(updateTemplate.value?.id ? { defaultTemplateId: updateTemplate.value.id } : {}),

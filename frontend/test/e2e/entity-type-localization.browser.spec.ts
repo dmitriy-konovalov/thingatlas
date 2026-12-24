@@ -68,7 +68,12 @@ const item = {
   locationId: null,
 };
 
-async function mockApp(page: Page, options: { language: "ru" | "en" }) {
+type MockOptions = {
+  language: "ru" | "en";
+  onEntityTypeUpdate?: (body: Record<string, unknown>) => void;
+};
+
+async function mockApp(page: Page, options: MockOptions) {
   await page.route("**/api/v1/**", async (route: Route) => {
     const url = new URL(route.request().url());
     const path = url.pathname;
@@ -103,6 +108,11 @@ async function mockApp(page: Page, options: { language: "ru" | "en" }) {
       });
     }
     if (path === "/api/v1/entity-types") return route.fulfill({ json: [locationType, itemType] });
+    if (path === `/api/v1/entity-types/${itemType.id}` && method === "PUT") {
+      const body = (route.request().postDataJSON() ?? {}) as Record<string, unknown>;
+      options.onEntityTypeUpdate?.(body);
+      return route.fulfill({ json: { ...itemType, ...body } });
+    }
     if (path === "/api/v1/tags") return route.fulfill({ json: [] });
     if (path === "/api/v1/entities/tree") return route.fulfill({ json: [] });
     if (path === "/api/v1/entities") return route.fulfill({ json: { items: [], total: 0 } });
@@ -145,5 +155,34 @@ test.describe("Default entity type labels", () => {
     await expect(page.getByRole("option", { name: "Item", exact: true })).toBeVisible();
     await expect(page.getByRole("option", { name: "Location", exact: true })).toBeVisible();
     await expect(page.getByText(/global\.(?:item|location)/u)).toHaveCount(0);
+  });
+
+  test("localizes the entity type settings and preserves the stored name when the label is unchanged", async ({
+    page,
+    baseURL,
+  }) => {
+    const updates: Record<string, unknown>[] = [];
+    await page.context().addCookies([{ url: baseURL!, name: "hb.auth.session", value: "true" }]);
+    await mockApp(page, { language: "ru", onEntityTypeUpdate: body => updates.push(body) });
+    await page.goto("/collection/entity-types");
+
+    await expect(page.getByText("Предмет", { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText("Место хранения", { exact: true })).toBeVisible();
+    await expect(page.getByText(/global\.(?:item|location)/u)).toHaveCount(0);
+
+    const card = page
+      .getByText("Предмет", { exact: true })
+      .locator("xpath=ancestor::div[contains(concat(' ', normalize-space(@class), ' '), ' p-4 ')][1]");
+    await card.getByRole("button").first().click();
+
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toBeVisible();
+    const nameInput = dialog.getByRole("textbox");
+    await expect(nameInput).toHaveValue("Предмет");
+    await dialog.getByRole("button", { name: "Обновить", exact: true }).click();
+
+    await expect.poll(() => updates.length).toBe(1);
+    expect(updates[0]).toMatchObject({ id: itemType.id, name: "global.item", isLocation: false });
+    await expect(dialog).toBeHidden();
   });
 });
