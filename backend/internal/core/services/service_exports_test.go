@@ -103,6 +103,12 @@ func TestExportRoundTrip(t *testing.T) {
 	require.NoError(t, err)
 
 	// --- Export --------------------------------------------------------
+	src, err = tRepos.Groups.GroupUpdate(ctx, src.ID, repo.GroupUpdate{
+		Name:               src.Name,
+		Currency:           src.Currency,
+		LegacyLabelOrigins: []string{testHomeboxOrigin},
+	})
+	require.NoError(t, err)
 	expRow, err := tRepos.Exports.Create(ctx, src.ID)
 	require.NoError(t, err)
 
@@ -114,6 +120,27 @@ func TestExportRoundTrip(t *testing.T) {
 	// Artifact must live under the source group's prefix.
 	assert.True(t, strings.HasPrefix(artifactPath, src.ID.String()+"/exports/"),
 		"artifact path %q must be scoped to source group", artifactPath)
+
+	bkForExport, err := blob.OpenBucket(ctx, tRepos.Attachments.GetConnString())
+	require.NoError(t, err)
+	artifactBytes, err := bkForExport.ReadAll(ctx, tRepos.Attachments.GetFullPath(artifactPath))
+	require.NoError(t, err)
+	require.NoError(t, bkForExport.Close())
+	artifactZip, err := zip.NewReader(bytes.NewReader(artifactBytes), int64(len(artifactBytes)))
+	require.NoError(t, err)
+	for _, entry := range artifactZip.File {
+		assert.NotEqual(t, "groups.json", entry.Name)
+		if entry.FileInfo().IsDir() {
+			continue
+		}
+		rc, err := entry.Open()
+		require.NoError(t, err)
+		content, err := io.ReadAll(rc)
+		require.NoError(t, rc.Close())
+		require.NoError(t, err)
+		assert.NotContains(t, string(content), "legacyLabelOrigins", "export entry %s must not include legacyLabelOrigins", entry.Name)
+		assert.NotContains(t, string(content), "homebox.example.com", "export entry %s must not include collection origins", entry.Name)
+	}
 
 	// --- Destination: fresh group with seeded defaults -----------------
 	// Mirror what real registration does: a new group has default locations

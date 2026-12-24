@@ -10,6 +10,7 @@ import (
 
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
+	"entgo.io/ent/dialect/sql/sqljson"
 	"entgo.io/ent/schema/field"
 	"github.com/google/uuid"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/appkeycollection"
@@ -341,6 +342,18 @@ func (_u *GroupUpdate) SetNillableMaintenanceRemindersEnabled(v *bool) *GroupUpd
 	if v != nil {
 		_u.SetMaintenanceRemindersEnabled(*v)
 	}
+	return _u
+}
+
+// SetLegacyLabelOrigins sets the "legacy_label_origins" field.
+func (_u *GroupUpdate) SetLegacyLabelOrigins(v []string) *GroupUpdate {
+	_u.mutation.SetLegacyLabelOrigins(v)
+	return _u
+}
+
+// AppendLegacyLabelOrigins appends value to the "legacy_label_origins" field.
+func (_u *GroupUpdate) AppendLegacyLabelOrigins(v []string) *GroupUpdate {
+	_u.mutation.AppendLegacyLabelOrigins(v)
 	return _u
 }
 
@@ -899,6 +912,14 @@ func (_u *GroupUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if value, ok := _u.mutation.MaintenanceRemindersEnabled(); ok {
 		_spec.SetField(group.FieldMaintenanceRemindersEnabled, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.LegacyLabelOrigins(); ok {
+		_spec.SetField(group.FieldLegacyLabelOrigins, field.TypeJSON, value)
+	}
+	if value, ok := _u.mutation.AppendedLegacyLabelOrigins(); ok {
+		_spec.AddModifier(func(u *sql.UpdateBuilder) {
+			sqljson.Append(u, group.FieldLegacyLabelOrigins, value)
+		})
 	}
 	if _u.mutation.UsersCleared() {
 		edge := &sqlgraph.EdgeSpec{
@@ -1731,6 +1752,18 @@ func (_u *GroupUpdateOne) SetNillableMaintenanceRemindersEnabled(v *bool) *Group
 	return _u
 }
 
+// SetLegacyLabelOrigins sets the "legacy_label_origins" field.
+func (_u *GroupUpdateOne) SetLegacyLabelOrigins(v []string) *GroupUpdateOne {
+	_u.mutation.SetLegacyLabelOrigins(v)
+	return _u
+}
+
+// AppendLegacyLabelOrigins appends value to the "legacy_label_origins" field.
+func (_u *GroupUpdateOne) AppendLegacyLabelOrigins(v []string) *GroupUpdateOne {
+	_u.mutation.AppendLegacyLabelOrigins(v)
+	return _u
+}
+
 // AddUserIDs adds the "users" edge to the User entity by IDs.
 func (_u *GroupUpdateOne) AddUserIDs(ids ...uuid.UUID) *GroupUpdateOne {
 	_u.mutation.AddUserIDs(ids...)
@@ -2316,6 +2349,14 @@ func (_u *GroupUpdateOne) sqlSave(ctx context.Context) (_node *Group, err error)
 	}
 	if value, ok := _u.mutation.MaintenanceRemindersEnabled(); ok {
 		_spec.SetField(group.FieldMaintenanceRemindersEnabled, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.LegacyLabelOrigins(); ok {
+		_spec.SetField(group.FieldLegacyLabelOrigins, field.TypeJSON, value)
+	}
+	if value, ok := _u.mutation.AppendedLegacyLabelOrigins(); ok {
+		_spec.AddModifier(func(u *sql.UpdateBuilder) {
+			sqljson.Append(u, group.FieldLegacyLabelOrigins, value)
+		})
 	}
 	if _u.mutation.UsersCleared() {
 		edge := &sqlgraph.EdgeSpec{

@@ -542,6 +542,8 @@ export interface EntGroup {
   edges: EntGroupEdges;
   /** ID of the ent. */
   id: string;
+  /** Origin URLs of earlier label QR/AR links */
+  legacy_label_origins: string[];
   /** Name holds the value of the "name" field. */
   name: string;
   /** UpdatedAt holds the value of the "updated_at" field. */
@@ -1439,6 +1441,7 @@ export interface Group {
   createdAt: Date | string;
   currency: string;
   id: string;
+  legacyLabelOrigins: string[];
   name: string;
   /**
    * Role is the acting user's role in this collection. It is set by list
@@ -1485,6 +1488,7 @@ export interface GroupStatistics {
 
 export interface GroupUpdate {
   currency: string;
+  legacyLabelOrigins: string[];
   name: string;
 }
 

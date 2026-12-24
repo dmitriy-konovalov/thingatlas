@@ -15281,6 +15281,8 @@ type GroupMutation struct {
 	preparation_confirmed_at      *time.Time
 	deletion_confirmed_at         *time.Time
 	maintenance_reminders_enabled *bool
+	legacy_label_origins          *[]string
+	appendlegacy_label_origins    []string
 	clearedFields                 map[string]struct{}
 	users                         map[uuid.UUID]struct{}
 	removedusers                  map[uuid.UUID]struct{}
@@ -16242,6 +16244,57 @@ func (m *GroupMutation) ResetMaintenanceRemindersEnabled() {
 	m.maintenance_reminders_enabled = nil
 }
 
+// SetLegacyLabelOrigins sets the "legacy_label_origins" field.
+func (m *GroupMutation) SetLegacyLabelOrigins(s []string) {
+	m.legacy_label_origins = &s
+	m.appendlegacy_label_origins = nil
+}
+
+// LegacyLabelOrigins returns the value of the "legacy_label_origins" field in the mutation.
+func (m *GroupMutation) LegacyLabelOrigins() (r []string, exists bool) {
+	v := m.legacy_label_origins
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldLegacyLabelOrigins returns the old "legacy_label_origins" field's value of the Group entity.
+// If the Group object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupMutation) OldLegacyLabelOrigins(ctx context.Context) (v []string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldLegacyLabelOrigins is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldLegacyLabelOrigins requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldLegacyLabelOrigins: %w", err)
+	}
+	return oldValue.LegacyLabelOrigins, nil
+}
+
+// AppendLegacyLabelOrigins adds s to the "legacy_label_origins" field.
+func (m *GroupMutation) AppendLegacyLabelOrigins(s []string) {
+	m.appendlegacy_label_origins = append(m.appendlegacy_label_origins, s...)
+}
+
+// AppendedLegacyLabelOrigins returns the list of values that were appended to the "legacy_label_origins" field in this mutation.
+func (m *GroupMutation) AppendedLegacyLabelOrigins() ([]string, bool) {
+	if len(m.appendlegacy_label_origins) == 0 {
+		return nil, false
+	}
+	return m.appendlegacy_label_origins, true
+}
+
+// ResetLegacyLabelOrigins resets all changes to the "legacy_label_origins" field.
+func (m *GroupMutation) ResetLegacyLabelOrigins() {
+	m.legacy_label_origins = nil
+	m.appendlegacy_label_origins = nil
+}
+
 // AddUserIDs adds the "users" edge to the User entity by ids.
 func (m *GroupMutation) AddUserIDs(ids ...uuid.UUID) {
 	if m.users == nil {
@@ -16870,7 +16923,7 @@ func (m *GroupMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *GroupMutation) Fields() []string {
-	fields := make([]string, 0, 18)
+	fields := make([]string, 0, 19)
 	if m.created_at != nil {
 		fields = append(fields, group.FieldCreatedAt)
 	}
@@ -16925,6 +16978,9 @@ func (m *GroupMutation) Fields() []string {
 	if m.maintenance_reminders_enabled != nil {
 		fields = append(fields, group.FieldMaintenanceRemindersEnabled)
 	}
+	if m.legacy_label_origins != nil {
+		fields = append(fields, group.FieldLegacyLabelOrigins)
+	}
 	return fields
 }
 
@@ -16969,6 +17025,8 @@ func (m *GroupMutation) Field(name string) (ent.Value, bool) {
 		return m.DeletionConfirmedAt()
 	case group.FieldMaintenanceRemindersEnabled:
 		return m.MaintenanceRemindersEnabled()
+	case group.FieldLegacyLabelOrigins:
+		return m.LegacyLabelOrigins()
 	}
 	return nil, false
 }
@@ -17014,6 +17072,8 @@ func (m *GroupMutation) OldField(ctx context.Context, name string) (ent.Value, e
 		return m.OldDeletionConfirmedAt(ctx)
 	case group.FieldMaintenanceRemindersEnabled:
 		return m.OldMaintenanceRemindersEnabled(ctx)
+	case group.FieldLegacyLabelOrigins:
+		return m.OldLegacyLabelOrigins(ctx)
 	}
 	return nil, fmt.Errorf("unknown Group field %s", name)
 }
@@ -17148,6 +17208,13 @@ func (m *GroupMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetMaintenanceRemindersEnabled(v)
+		return nil
+	case group.FieldLegacyLabelOrigins:
+		v, ok := value.([]string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetLegacyLabelOrigins(v)
 		return nil
 	}
 	return fmt.Errorf("unknown Group field %s", name)
@@ -17341,6 +17408,9 @@ func (m *GroupMutation) ResetField(name string) error {
 		return nil
 	case group.FieldMaintenanceRemindersEnabled:
 		m.ResetMaintenanceRemindersEnabled()
+		return nil
+	case group.FieldLegacyLabelOrigins:
+		m.ResetLegacyLabelOrigins()
 		return nil
 	}
 	return fmt.Errorf("unknown Group field %s", name)

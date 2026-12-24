@@ -611,6 +611,7 @@ var (
 		{Name: "preparation_confirmed_at", Type: field.TypeTime, Nullable: true},
 		{Name: "deletion_confirmed_at", Type: field.TypeTime, Nullable: true},
 		{Name: "maintenance_reminders_enabled", Type: field.TypeBool, Default: false},
+		{Name: "legacy_label_origins", Type: field.TypeJSON},
 	}
 	// GroupsTable holds the schema information for the "groups" table.
 	GroupsTable = &schema.Table{
