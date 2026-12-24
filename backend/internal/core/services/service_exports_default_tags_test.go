@@ -8,7 +8,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"gocloud.dev/blob"
 
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entitytemplate"
@@ -84,11 +83,9 @@ func rejectTemplateDefaultTagOutsideArchive(
 ) {
 	t.Helper()
 	archive := homeBoxFixtureWithDefaultTags(t, []string{victimTagID.String()})
-	importKey, size := stageImportArchive(t, ctx, repos, dstID, archive)
-	impRow, err := repos.Exports.CreateImport(ctx, dstID, importKey, size, preserveIDs)
-	require.NoError(t, err)
-	err = svc.runImport(ctx, dstID, userID, impRow.ID, importKey, preserveIDs)
-	require.ErrorContains(t, err, "not part of this export")
+	_, finished := runStagedImport(t, ctx, repos, svc, dstID, userID, archive, preserveIDs)
+	require.Equal(t, "failed", finished.Status, "import referencing a tag outside the archive must fail")
+	require.Contains(t, finished.Error, "not part of this export")
 	assertDefaultTagImportRolledBack(t, ctx, client, dstID, victimTagID)
 }
 
@@ -104,16 +101,6 @@ func homeBoxFixtureWithDefaultTags(t *testing.T, tagIDs []string) []byte {
 			row["default_tag_ids"] = string(encodedTagIDs)
 		}
 	})
-}
-
-func stageImportArchive(t *testing.T, ctx context.Context, repos *repo.AllRepos, gid uuid.UUID, archive []byte) (string, int64) {
-	t.Helper()
-	importKey := gid.String() + "/imports/" + uuid.NewString() + ".zip"
-	bucket, err := blob.OpenBucket(ctx, repos.Attachments.GetConnString())
-	require.NoError(t, err)
-	defer func() { _ = bucket.Close() }()
-	require.NoError(t, bucket.WriteAll(ctx, repos.Attachments.GetFullPath(importKey), archive, nil))
-	return importKey, int64(len(archive))
 }
 
 func assertDefaultTagImportRolledBack(t *testing.T, ctx context.Context, client *ent.Client, gid, victimTagID uuid.UUID) {

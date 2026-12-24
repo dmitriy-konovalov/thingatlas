@@ -70,19 +70,11 @@ func TestPostgresImportHomeBoxV0271FixturePreserveIDs(t *testing.T) {
 			ctx := context.Background()
 			client, repos, svc := newPostgresImportTestEnv(t)
 
-			dst, err := repos.Groups.GroupCreate(ctx, "pg-fixture-import-"+fk.Str(6), uuid.Nil)
-			require.NoError(t, err)
-			password := "postgres-fixture-test"
-			user, err := repos.Users.Create(ctx, repo.UserCreate{
-				Name:           "PostgreSQL Import User",
-				Email:          "pg-import-" + uuid.NewString() + "@example.test",
-				Password:       &password,
-				DefaultGroupID: dst.ID,
-			})
-			require.NoError(t, err)
+			dst := createImportSandboxGroup(t, ctx, client.Sql(), "postgres", repos, "pg-fixture-import-")
+			user := createPostgresImportUser(t, ctx, repos, dst)
 
-			importHomeBoxFixtureForTest(t, ctx, repos, svc, dst.ID, user.ID, "postgres", tc.preserveIDs)
-			assertHomeBoxFixtureImported(t, ctx, client.Sql(), "postgres", repos, dst.ID, user.ID, tc.preserveIDs)
+			importHomeBoxFixtureForTest(t, ctx, repos, svc, dst, user.ID, "postgres", tc.preserveIDs)
+			assertHomeBoxFixtureImported(t, ctx, client.Sql(), "postgres", repos, dst, user.ID, tc.preserveIDs)
 		})
 	}
 }
@@ -135,14 +127,7 @@ func importHomeBoxFixtureForTest(
 	t.Helper()
 	archive, err := homeboxfixture.Bytes()
 	require.NoError(t, err)
-	importKey, size := stageImportArchive(t, ctx, repos, gid, archive)
-
-	row, err := repos.Exports.CreateImport(ctx, gid, importKey, size, preserveIDs)
-	require.NoError(t, err)
-	svc.RunImport(ctx, gid, userID, row.ID)
-
-	finished, err := repos.Exports.Get(ctx, gid, row.ID)
-	require.NoError(t, err)
+	_, finished := runStagedImport(t, ctx, repos, svc, gid, userID, archive, preserveIDs)
 	require.Equal(t, "completed", finished.Status, "fixture import failed on %s: %s", dialect, finished.Error)
 }
 
@@ -407,6 +392,14 @@ func queryImportScopedRows(t *testing.T, ctx context.Context, db *sql.DB, dialec
 	}
 	rows, err := db.QueryContext(ctx, q, args...)
 	require.NoError(t, err)
+	return scanImportRows(t, rows)
+}
+
+// scanImportRows reads every row as a column map, closing rows before
+// returning. SQLite drivers may hand back []byte for text columns; normalize
+// those to strings so callers get stable values across engines.
+func scanImportRows(t *testing.T, rows *sql.Rows) []map[string]any {
+	t.Helper()
 	defer func() { _ = rows.Close() }()
 
 	columns, err := rows.Columns()

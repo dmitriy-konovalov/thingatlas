@@ -63,6 +63,9 @@ const (
 // FK/scope reference that points back at it.
 const entitiesTable = "entities"
 
+// dialectPostgres names the PostgreSQL SQL dialect used across export/import.
+const dialectPostgres = "postgres"
+
 // Pubsub topic name used by the import worker. Exports are queued in the
 // database instead, so they survive a restart even with the in-memory pubsub
 // transport used by the hosted pilot.
@@ -1167,7 +1170,7 @@ func normalizeScan(v any) any {
 // rebindPlaceholders rewrites "?" to "$1", "$2", … for postgres. SQLite uses
 // "?" natively. Assumes scope clauses use a single placeholder per occurrence.
 func rebindPlaceholders(s, dialect string) string {
-	if dialect != "postgres" {
+	if dialect != dialectPostgres {
 		return s
 	}
 	var b strings.Builder
@@ -1614,7 +1617,7 @@ func boolColumns(ctx context.Context, db sqlQuerier, dialect, table string) (map
 	}
 
 	query := `SELECT name FROM pragma_table_info(?) WHERE lower(type) IN ('bool', 'boolean')`
-	if dialect == "postgres" {
+	if dialect == dialectPostgres {
 		query = `SELECT column_name FROM information_schema.columns
 			WHERE table_schema = current_schema() AND table_name = $1 AND data_type = 'boolean'`
 	}
@@ -1649,7 +1652,7 @@ func fkColumns(ctx context.Context, db sqlQuerier, dialect, table string) (map[s
 	}
 
 	query := `SELECT "from" FROM pragma_foreign_key_list(?)`
-	if dialect == "postgres" {
+	if dialect == dialectPostgres {
 		query = `SELECT kcu.column_name
 			FROM information_schema.table_constraints tc
 			JOIN information_schema.key_column_usage kcu
@@ -1679,6 +1682,98 @@ func fkColumns(ctx context.Context, db sqlQuerier, dialect, table string) (map[s
 		return nil, fmt.Errorf("introspect foreign keys on %q: %w", table, err)
 	}
 	return cols, nil
+}
+
+// primaryKeyColumns returns the table's primary-key columns in key order.
+// Unlike tableSpec.pkCol (used when remapping single-column IDs), this
+// introspects the destination schema so composite keys such as
+// tag_entities(tag_id, entity_id) are checked as a whole pair on collision.
+func primaryKeyColumns(ctx context.Context, db sqlQuerier, dialect, table string) ([]string, error) {
+	if !isValidSQLIdent(table) {
+		return nil, fmt.Errorf("invalid table identifier %q", table)
+	}
+
+	query := `SELECT name FROM pragma_table_info(?) WHERE pk > 0 ORDER BY pk`
+	if dialect == dialectPostgres {
+		query = `SELECT kcu.column_name
+			FROM information_schema.table_constraints tc
+			JOIN information_schema.key_column_usage kcu
+			  ON kcu.constraint_name = tc.constraint_name
+			 AND kcu.constraint_schema = tc.constraint_schema
+			 AND kcu.table_name = tc.table_name
+			WHERE tc.constraint_type = 'PRIMARY KEY'
+			  AND tc.table_schema = current_schema()
+			  AND tc.table_name = $1
+			ORDER BY kcu.ordinal_position`
+	}
+
+	rows, err := db.QueryContext(ctx, query, table)
+	if err != nil {
+		return nil, fmt.Errorf("introspect primary key on %q: %w", table, err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	cols := make([]string, 0, 1)
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, fmt.Errorf("introspect primary key on %q: %w", table, err)
+		}
+		cols = append(cols, name)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("introspect primary key on %q: %w", table, err)
+	}
+	if len(cols) == 0 {
+		return nil, fmt.Errorf("introspect primary key on %q: table has no primary key", table)
+	}
+	return cols, nil
+}
+
+// checkPreservedPKCollision rejects a preserved row when the same primary key
+// already exists in table. The caller runs this inside the import transaction
+// after the target collection has been wiped, so any existing row belongs to
+// another collection; an earlier inserted row of the same archive also
+// matches. The error names the table and value(s) so the failed import row is
+// actionable without parsing a driver constraint message.
+func checkPreservedPKCollision(ctx context.Context, db sqlQuerier, dialect, table string, pkCols []string, row map[string]any) error {
+	predicates := make([]string, len(pkCols))
+	args := make([]any, len(pkCols))
+	values := make([]string, len(pkCols))
+	for i, col := range pkCols {
+		v, ok := row[col]
+		if !ok || v == nil || fmt.Sprint(v) == "" {
+			return fmt.Errorf("preserved primary key collision check on %q: column %q is missing", table, col)
+		}
+		predicates[i] = quoteIdent(dialect, col) + " = " + placeholder(dialect, i+1)
+		args[i] = v
+		values[i] = fmt.Sprint(v)
+	}
+
+	query := "SELECT 1 FROM " + quoteIdent(dialect, table) +
+		" WHERE " + strings.Join(predicates, " AND ") + " LIMIT 1"
+	rows, err := db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return fmt.Errorf("check primary key collision on %q: %w", table, err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	if rows.Next() {
+		if len(pkCols) == 1 {
+			return fmt.Errorf("preserved primary key collision in table %q: %s=%q already exists",
+				table, pkCols[0], values[0])
+		}
+		quotedValues := make([]string, len(values))
+		for i, value := range values {
+			quotedValues[i] = strconv.Quote(value)
+		}
+		return fmt.Errorf("preserved primary key collision in table %q: (%s)=(%s) already exists",
+			table, strings.Join(pkCols, ", "), strings.Join(quotedValues, ", "))
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("check primary key collision on %q: %w", table, err)
+	}
+	return nil
 }
 
 // rejectUnmappedFKColumns fails if row carries a non-null value in a
@@ -1784,7 +1879,7 @@ func insertRow(ctx context.Context, db sqlExecer, dialect, table string, row map
 
 // placeholder returns the dialect-specific positional placeholder.
 func placeholder(dialect string, n int) string {
-	if dialect == "postgres" {
+	if dialect == dialectPostgres {
 		return fmt.Sprintf("$%d", n)
 	}
 	return "?"
@@ -1896,6 +1991,30 @@ type importReplay struct {
 	processedTables map[string]struct{}
 }
 
+// specFKCols is the set of FK columns the spec knows how to remap for each
+// table. Any other FK column found on the destination schema is rejected if a
+// row carries it: without a remap entry its value would be inserted verbatim
+// and could point at another group's row.
+func specFKCols(spec tableSpec) map[string]struct{} {
+	out := make(map[string]struct{})
+	for _, c := range spec.groupCols {
+		out[c] = struct{}{}
+	}
+	for _, c := range spec.userCols {
+		out[c] = struct{}{}
+	}
+	for c := range spec.fkCols {
+		out[c] = struct{}{}
+	}
+	for c := range spec.deferCols {
+		out[c] = struct{}{}
+	}
+	for c := range spec.jsonFKCols {
+		out[c] = struct{}{}
+	}
+	return out
+}
+
 // replayImportRows reads each table file from the zip, regenerates every PK
 // (or preserves valid source UUIDs when preserveIDs is set), remaps group/user/
 // FK columns, rewrites attachment blob paths from the source gid prefix to the
@@ -1960,30 +2079,6 @@ func (r *importReplay) remapFK(target string, v any) (any, error) {
 	return newID, nil
 }
 
-// importSpecFKCols is the set of FK columns the spec knows how to remap for
-// each table. Any other FK column found on the destination schema is rejected
-// if a row carries it: without a remap entry its value would be inserted
-// verbatim and could point at another group's row.
-func importSpecFKCols(spec tableSpec) map[string]struct{} {
-	out := make(map[string]struct{})
-	for _, c := range spec.groupCols {
-		out[c] = struct{}{}
-	}
-	for _, c := range spec.userCols {
-		out[c] = struct{}{}
-	}
-	for c := range spec.fkCols {
-		out[c] = struct{}{}
-	}
-	for c := range spec.deferCols {
-		out[c] = struct{}{}
-	}
-	for c := range spec.jsonFKCols {
-		out[c] = struct{}{}
-	}
-	return out
-}
-
 func (r *importReplay) replayTable(zr *zip.Reader, spec tableSpec) error {
 	rows, err := readTableJSON(zr, spec.name+".json")
 	if err != nil {
@@ -2000,9 +2095,20 @@ func (r *importReplay) replayTable(zr *zip.Reader, spec tableSpec) error {
 		if err != nil {
 			return err
 		}
-		knownFKCols := importSpecFKCols(spec)
+		// The target collection was wiped above in this transaction, so a
+		// preserved primary-key match belongs to another collection (or an
+		// earlier row of this import). Introspect the destination PK shape
+		// once per table so composite keys are checked as complete tuples.
+		var pkCols []string
+		if r.preserveIDs {
+			pkCols, err = primaryKeyColumns(r.ctx, r.tx, r.dialect, spec.name)
+			if err != nil {
+				return err
+			}
+		}
+		knownFKCols := specFKCols(spec)
 		for _, row := range rows {
-			if err := r.replayRow(spec, row, boolCols, dbFKCols, knownFKCols); err != nil {
+			if err := r.replayRow(spec, row, boolCols, dbFKCols, knownFKCols, pkCols); err != nil {
 				return err
 			}
 		}
@@ -2015,6 +2121,7 @@ func (r *importReplay) replayRow(
 	spec tableSpec,
 	row map[string]any,
 	boolCols, dbFKCols, knownFKCols map[string]struct{},
+	pkCols []string,
 ) error {
 	if err := rejectUnmappedFKColumns(row, spec.name, dbFKCols, knownFKCols); err != nil {
 		return err
@@ -2025,6 +2132,11 @@ func (r *importReplay) replayRow(
 	newID, err := remapImportRow(row, spec, r.gid, r.userID, r.srcGroupID, r.preserveIDs, r.remapFK, r.rememberID)
 	if err != nil {
 		return fmt.Errorf("insert %s: %w", spec.name, err)
+	}
+	if r.preserveIDs {
+		if err := checkPreservedPKCollision(r.ctx, r.tx, r.dialect, spec.name, pkCols, row); err != nil {
+			return err
+		}
 	}
 	if err := r.stashJSONFKColumns(spec, row, newID); err != nil {
 		return err

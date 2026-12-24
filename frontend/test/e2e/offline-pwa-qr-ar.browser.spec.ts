@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { BrowserContext, Page } from "@playwright/test";
 import { encode } from "uqr";
 import { COLLECTION_A, COLLECTION_B, USER_A } from "../support/offline-fixtures";
+import { installFakeAr, installFakeQrCamera, setFakeArValue, setQrMatrix } from "../support/scanner-fakes";
 import type { OfflineSnapshotEntity, OfflineSnapshotV1 } from "../../lib/offline/types";
 
 const ITEM_TYPE = "11111111-1111-4111-8111-111111111111";
@@ -17,6 +18,9 @@ const DOCK_B = "10000000-0000-4000-8000-000000000010";
 const KAYAK_B = "20000000-0000-4000-8000-000000000010";
 const MISSING_ID = "99999999-9999-4999-8999-999999999999";
 const UNSAVED_COLLECTION = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+const LEGACY_HTTPS = "https://homebox.tazik.pro";
+const LEGACY_HTTP = "http://homebox.local:7745";
+const LEGACY_B = "https://cabin.example";
 
 const preferencesKey = "homebox/preferences/location";
 const sessionCacheKey = "homebox/offline/session";
@@ -65,13 +69,13 @@ function entity(overrides: Partial<OfflineSnapshotEntity> & { id: string; name: 
   };
 }
 
-function snapshotA(): OfflineSnapshotV1 {
+function snapshotA(legacyLabelOrigins: string[] = []): OfflineSnapshotV1 {
   return {
     contractVersion: 1,
     snapshotVersion: "snap_home",
     collectionId: COLLECTION_A,
     capturedAt: "2026-12-21T12:00:00Z",
-    collection: { id: COLLECTION_A, name: "Дом", currency: "RUB", legacyLabelOrigins: [] },
+    collection: { id: COLLECTION_A, name: "Дом", currency: "RUB", legacyLabelOrigins },
     tags: [],
     entityTypes: [
       { id: ITEM_TYPE, name: "Item", description: "", isLocation: false, icon: "" },
@@ -101,13 +105,13 @@ function snapshotA(): OfflineSnapshotV1 {
   };
 }
 
-function snapshotB(): OfflineSnapshotV1 {
+function snapshotB(legacyLabelOrigins: string[] = []): OfflineSnapshotV1 {
   return {
     contractVersion: 1,
     snapshotVersion: "snap_cabin",
     collectionId: COLLECTION_B,
     capturedAt: "2026-12-21T12:00:00Z",
-    collection: { id: COLLECTION_B, name: "Дача", currency: "RUB", legacyLabelOrigins: [] },
+    collection: { id: COLLECTION_B, name: "Дача", currency: "RUB", legacyLabelOrigins },
     tags: [],
     entityTypes: [
       { id: ITEM_TYPE, name: "Item", description: "", isLocation: false, icon: "" },
@@ -255,115 +259,6 @@ async function prepareOfflineApp(
   await page.locator("#login-form").waitFor();
   await context.addCookies([{ url: new URL(page.url()).origin, name: "hb.auth.session", value: "true" }]);
   await seedOfflineCopies(page, options.snapshots);
-}
-
-async function installFakeAr(page: Page, qrValue: string) {
-  await page.addInitScript(value => {
-    (window as unknown as { __fakeQrValue: string }).__fakeQrValue = value;
-    class FakeWorker {
-      onmessage: ((event: { data: unknown }) => void) | null = null;
-      onerror: ((event: unknown) => void) | null = null;
-      constructor() {
-        setTimeout(() => {
-          this.onmessage?.({ data: { type: "ready" } });
-        }, 0);
-      }
-      postMessage(message: { type?: string; id?: number; frame?: { close?: () => void } }) {
-        if (message.type !== "detect") return;
-        const rawValue = (window as unknown as { __fakeQrValue?: string }).__fakeQrValue;
-        const barcodes = rawValue
-          ? [
-              {
-                rawValue,
-                format: "qr_code",
-                boundingBox: { x: 100, y: 100, width: 100, height: 100 },
-                cornerPoints: [
-                  { x: 100, y: 100 },
-                  { x: 200, y: 100 },
-                  { x: 200, y: 200 },
-                  { x: 100, y: 200 },
-                ],
-              },
-            ]
-          : [];
-        message.frame?.close?.();
-        setTimeout(() => {
-          this.onmessage?.({ data: { type: "result", id: message.id, barcodes } });
-        }, 0);
-      }
-      terminate() {}
-    }
-    Object.defineProperty(window, "Worker", { configurable: true, writable: true, value: FakeWorker });
-    const stream = new MediaStream();
-    Object.defineProperty(navigator, "mediaDevices", {
-      configurable: true,
-      value: {
-        getUserMedia: async () => stream,
-        enumerateDevices: async () => [{ kind: "videoinput", deviceId: "fake-camera", label: "Fake camera" }],
-      },
-    });
-    Object.defineProperty(HTMLMediaElement.prototype, "readyState", { configurable: true, get: () => 4 });
-    HTMLMediaElement.prototype.play = () => Promise.resolve();
-    (window as unknown as { createImageBitmap: () => Promise<{ close: () => void }> }).createImageBitmap =
-      async () => ({ close() {} });
-  }, qrValue);
-}
-
-async function installFakeQrCamera(page: Page, matrix: boolean[][]) {
-  await page.addInitScript(initialMatrix => {
-    const state = window as unknown as { __qrMatrix: boolean[][] };
-    state.__qrMatrix = initialMatrix;
-
-    Object.defineProperty(navigator, "mediaDevices", {
-      configurable: true,
-      value: {
-        getUserMedia: async () => {
-          const canvas = document.createElement("canvas");
-          canvas.width = 360;
-          canvas.height = 360;
-          const context = canvas.getContext("2d");
-          if (!context) {
-            return new MediaStream();
-          }
-          const paint = () => {
-            const data = state.__qrMatrix;
-            const size = data.length;
-            const scale = Math.max(1, Math.floor(320 / size));
-            const offset = Math.floor((360 - size * scale) / 2);
-            context.fillStyle = "#ffffff";
-            context.fillRect(0, 0, canvas.width, canvas.height);
-            context.fillStyle = "#000000";
-            for (let y = 0; y < size; y += 1) {
-              for (let x = 0; x < size; x += 1) {
-                if (data[y]?.[x]) {
-                  context.fillRect(offset + x * scale, offset + y * scale, scale, scale);
-                }
-              }
-            }
-          };
-          paint();
-          const stream = canvas.captureStream(15);
-          const timer = setInterval(paint, 100);
-          stream.getTracks().forEach(track => {
-            const stop = track.stop.bind(track);
-            track.stop = () => {
-              clearInterval(timer);
-              stop();
-            };
-          });
-          return stream;
-        },
-        enumerateDevices: async () => [{ kind: "videoinput", deviceId: "fake-camera", label: "Fake camera" }],
-      },
-    });
-  }, matrix);
-}
-
-async function setQrMatrix(page: Page, value: string) {
-  const matrix = encode(value, { border: 4, ecc: "M" }).data;
-  await page.evaluate(data => {
-    (window as unknown as { __qrMatrix: boolean[][] }).__qrMatrix = data;
-  }, matrix);
 }
 
 test.describe("Offline PWA QR routes and AR", () => {
@@ -514,6 +409,111 @@ test.describe("Offline PWA QR routes and AR", () => {
     await page.getByRole("button", { name: "Сканер" }).click();
     await expect(page).toHaveURL(new RegExp(`/item/${KAYAK_B}\\?collection=${COLLECTION_B}$`), { timeout: 30_000 });
     await expect(page.getByRole("heading", { name: "Cabin kayak" })).toBeVisible();
+  });
+
+  test("resolves legacy label origins in the scanner and rejects foreign origins and unknown paths", async ({
+    page,
+    context,
+    browserName,
+  }) => {
+    test.skip(browserName !== "chromium", "Canvas-backed fake camera stream is verified in Chromium");
+    test.setTimeout(120_000);
+    const firstMatrix = encode(`${LEGACY_HTTPS}/item/${DRILL_A}`, { border: 4, ecc: "M" }).data;
+    await installFakeQrCamera(page, firstMatrix);
+    await prepareOfflineApp(page, context, {
+      snapshots: [snapshotA([LEGACY_HTTPS, LEGACY_HTTP]), snapshotB([LEGACY_B])],
+    });
+
+    await page.goto("/home");
+    await page.getByRole("button", { name: "Сканер" }).click();
+    await expect(page).toHaveURL(new RegExp(`/item/${DRILL_A}$`), { timeout: 30_000 });
+    await expect(page.getByRole("heading", { name: "Cordless drill" })).toBeVisible();
+
+    await page.goto("/home");
+    await setQrMatrix(page, `${LEGACY_HTTPS}/location/${ATTIC_A}`);
+    await page.getByRole("button", { name: "Сканер" }).click();
+    await expect(page).toHaveURL(new RegExp(`/location/${ATTIC_A}$`), { timeout: 30_000 });
+    await expect(page.getByRole("heading", { name: "Чердак" })).toBeVisible();
+
+    await page.goto("/home");
+    await setQrMatrix(page, `${LEGACY_HTTP}/a/000-042`);
+    await page.getByRole("button", { name: "Сканер" }).click();
+    await expect(page).toHaveURL(new RegExp(`/item/${DRILL_A}$`), { timeout: 30_000 });
+    await expect(page.getByRole("heading", { name: "Cordless drill" })).toBeVisible();
+
+    await page.goto("/home");
+    await setQrMatrix(page, `https://evil.example/item/${DRILL_A}`);
+    await page.getByRole("button", { name: "Сканер" }).click();
+    let dialog = page.getByRole("dialog");
+    await expect(dialog.getByRole("alert")).toContainText("Недействительный URL штрих-кода", { timeout: 30_000 });
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+
+    await page.goto("/home");
+    await setQrMatrix(page, `${LEGACY_HTTPS}/search?q=drill`);
+    await page.getByRole("button", { name: "Сканер" }).click();
+    dialog = page.getByRole("dialog");
+    await expect(dialog.getByRole("alert")).toContainText("Недействительный URL штрих-кода", { timeout: 30_000 });
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+
+    // An explicit saved collection uses its own legacy origins, not the active list.
+    await page.goto("/home");
+    await setQrMatrix(page, `${LEGACY_HTTPS}/item/${KAYAK_B}?collection=${COLLECTION_B}`);
+    await page.getByRole("button", { name: "Сканер" }).click();
+    dialog = page.getByRole("dialog");
+    await expect(dialog.getByRole("alert")).toContainText("Недействительный URL штрих-кода", { timeout: 30_000 });
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+
+    await page.goto("/home");
+    await setQrMatrix(page, `${LEGACY_B}/item/${KAYAK_B}?collection=${COLLECTION_B}`);
+    await page.getByRole("button", { name: "Сканер" }).click();
+    await expect(page).toHaveURL(new RegExp(`/item/${KAYAK_B}\\?collection=${COLLECTION_B}$`), { timeout: 30_000 });
+    await expect(page.getByRole("heading", { name: "Cabin kayak" })).toBeVisible();
+  });
+
+  test("resolves legacy item, location and asset labels in AR and rejects unknown origins and paths", async ({
+    page,
+    context,
+  }) => {
+    test.setTimeout(120_000);
+    await installFakeAr(page, `${LEGACY_HTTPS}/item/${DRILL_A}`);
+    await prepareOfflineApp(page, context, {
+      snapshots: [snapshotA([LEGACY_HTTPS, LEGACY_HTTP]), snapshotB([LEGACY_B])],
+    });
+
+    await page.goto("/scanner-ar");
+    let card = page.getByTestId("ar-overlay-card");
+    await expect(card).toContainText("Cordless drill");
+    await card.click();
+    await expect(page).toHaveURL(new RegExp(`/item/${DRILL_A}$`));
+    await expect(page.getByRole("heading", { name: "Cordless drill" })).toBeVisible();
+
+    await setFakeArValue(page, `${LEGACY_HTTPS}/location/${ATTIC_A}`);
+    await page.goto("/scanner-ar");
+    card = page.getByTestId("ar-overlay-card");
+    await expect(card).toContainText("Чердак");
+    await card.click();
+    await expect(page).toHaveURL(new RegExp(`/location/${ATTIC_A}$`));
+    await expect(page.getByRole("heading", { name: "Чердак" })).toBeVisible();
+
+    await setFakeArValue(page, `${LEGACY_HTTP}/a/000-042`);
+    await page.goto("/scanner-ar");
+    card = page.getByTestId("ar-overlay-card");
+    await expect(card).toContainText("Cordless drill");
+    await card.click();
+    await expect(page).toHaveURL(new RegExp(`/item/${DRILL_A}$`));
+
+    await setFakeArValue(page, `https://evil.example/item/${DRILL_A}`);
+    await page.goto("/scanner-ar");
+    await page.waitForTimeout(1_000);
+    await expect(page.getByTestId("ar-overlay-card")).toHaveCount(0);
+
+    await setFakeArValue(page, `${LEGACY_HTTPS}/search?q=drill`);
+    await page.goto("/scanner-ar");
+    await page.waitForTimeout(1_000);
+    await expect(page.getByTestId("ar-overlay-card")).toHaveCount(0);
   });
 });
 
