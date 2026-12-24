@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -296,31 +297,58 @@ func assertFixtureAttachments(
 	t.Helper()
 	attachments := queryImportScopedRows(t, ctx, db, dialect, gid, tableSpecByExportName(t, "attachments"))
 	attachmentsByID := make(map[string]map[string]any, len(attachments))
-	actualPaths := make(map[string]struct{}, len(attachments))
+	attachmentsByPath := make(map[string]map[string]any, len(attachments))
 	for _, actual := range attachments {
 		attachmentsByID[importValueString(actual["id"])] = actual
-		actualPaths[importValueString(actual["path"])] = struct{}{}
+		attachmentsByPath[importValueString(actual["path"])] = actual
 	}
 	bucket, err := blob.OpenBucket(ctx, repos.Attachments.GetConnString())
 	require.NoError(t, err)
 	defer func() { _ = bucket.Close() }()
+	expectedBlobBytes := make(map[string]int64)
 	for _, fixtureRow := range fixtureTables["attachments"] {
 		fixtureID := importValueString(fixtureRow["id"])
 		fixturePath := importValueString(fixtureRow["path"])
 		expectedPath := strings.Replace(fixturePath, homeboxfixture.GroupID+"/", gid.String()+"/", 1)
+		var actual map[string]any
 		if preserveIDs {
-			actual := attachmentsByID[fixtureID]
+			actual = attachmentsByID[fixtureID]
 			require.NotNil(t, actual, "attachment %s must keep its archive id", fixtureID)
-			assert.Equal(t, expectedPath, importValueString(actual["path"]),
-				"attachment path must be rewritten to the destination collection")
 		} else {
-			assert.Contains(t, actualPaths, expectedPath,
-				"attachment path must be rewritten to the destination collection")
+			actual = attachmentsByPath[expectedPath]
+			require.NotNil(t, actual, "attachment path %s must be inserted", expectedPath)
 		}
+		assert.Equal(t, expectedPath, importValueString(actual["path"]),
+			"attachment path must be rewritten to the destination collection")
 		stored, err := bucket.ReadAll(ctx, repos.Attachments.GetFullPath(expectedPath))
 		require.NoError(t, err, "attachment blob for %s must be restored", fixtureID)
 		assert.Equal(t, entries["attachments/"+fixtureID], stored)
+		expectedSize := int64(len(entries["attachments/"+fixtureID]))
+		assert.Equal(t, expectedSize, importValueInt64(t, actual["size_bytes"]),
+			"attachment %s size_bytes must match restored blob", fixtureID)
+		if expectedSize > expectedBlobBytes[expectedPath] {
+			expectedBlobBytes[expectedPath] = expectedSize
+		}
 	}
+
+	var expectedTotal int64
+	for _, size := range expectedBlobBytes {
+		expectedTotal += size
+	}
+	var groupAttachmentBytes int64
+	err = db.QueryRowContext(ctx,
+		"SELECT attachment_bytes FROM groups WHERE id = "+placeholder(dialect, 1), gid.String()).
+		Scan(&groupAttachmentBytes)
+	require.NoError(t, err)
+	assert.Equal(t, expectedTotal, groupAttachmentBytes,
+		"groups.attachment_bytes must match unique restored blob paths including thumbnails")
+}
+
+func importValueInt64(t *testing.T, v any) int64 {
+	t.Helper()
+	n, err := strconv.ParseInt(importValueString(v), 10, 64)
+	require.NoError(t, err, "value %v must be an integer", v)
+	return n
 }
 
 func tableSpecByExportName(t *testing.T, name string) tableSpec {

@@ -24,6 +24,7 @@ import (
 
 	"github.com/sysadminsmedia/homebox/backend/internal/core/services/reporting/eventbus"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/attachment"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entity"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entitytemplate"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entitytype"
@@ -1426,17 +1427,14 @@ func (s *ExportService) runImport(ctx context.Context, gid, userID, importID uui
 		}
 		setProgress(80 + int(float64(done)/float64(total)*15))
 	}
-	if err := s.restoreAttachmentBlobs(ctx, zr, idMap["attachments"], blobProgress); err != nil {
-		// Compensating cleanup. The tx is already committed, so a partial blob
-		// restore leaves rows pointing at blobs that don't exist on disk and —
-		// because IsGroupReadyForImport rejects non-empty groups — blocks any
-		// retry. Wipe the freshly-imported rows so the group goes back to its
-		// pre-import (empty) state. Successfully uploaded blobs are left on
-		// disk; on retry the same content hashes will write to the same paths.
-		if werr := wipeGroup(ctx, s.db.Sql(), s.dialect, gid); werr != nil {
-			log.Error().Str("event", oplog.EventBackgroundExport).Str("error_type", oplog.ErrorType(werr)).Stringer("gid", gid).Msg("import job: blob restore failed and rollback wipe also failed; group left in partially imported state")
-		}
+	blobSizes, err := s.restoreAttachmentBlobs(ctx, zr, idMap["attachments"], blobProgress)
+	if err != nil {
+		s.rollbackImportedGroup(ctx, gid, "blob restore failed")
 		return fmt.Errorf("restore attachments: %w", err)
+	}
+	if err := s.accountImportedAttachments(ctx, gid, blobSizes); err != nil {
+		s.rollbackImportedGroup(ctx, gid, "attachment accounting failed")
+		return fmt.Errorf("account imported attachments: %w", err)
 	}
 	setProgress(95)
 
@@ -1451,14 +1449,16 @@ func (s *ExportService) runImport(ctx context.Context, gid, userID, importID uui
 // restoreAttachmentBlobs iterates attachments/* in the zip and writes each
 // file to blob storage at the path recorded on the matching attachment row.
 // Filenames in the zip use the source-side attachment UUID; idMap translates
-// to the new UUID assigned during the row import. The optional onProgress
-// callback is invoked after each blob is written so the import row's
-// progress field stays current during what can be the slowest phase of a
-// restore.
-func (s *ExportService) restoreAttachmentBlobs(ctx context.Context, zr *zip.Reader, idMap map[string]string, onProgress func(done, total int)) error {
+// to the new UUID assigned during the row import. It returns the measured
+// size of every restored blob keyed by the destination attachment ID so the
+// accounting pass can record the real file size even for archives (v0.27.1)
+// that carry no size_bytes column. The optional onProgress callback is invoked
+// after each blob is written so the import row's progress field stays current
+// during what can be the slowest phase of a restore.
+func (s *ExportService) restoreAttachmentBlobs(ctx context.Context, zr *zip.Reader, idMap map[string]string, onProgress func(done, total int)) (map[uuid.UUID]int64, error) {
 	bucket, err := blob.OpenBucket(ctx, s.repos.Attachments.GetConnString())
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer func() { _ = bucket.Close() }()
 
@@ -1469,6 +1469,7 @@ func (s *ExportService) restoreAttachmentBlobs(ctx context.Context, zr *zip.Read
 			total++
 		}
 	}
+	sizes := make(map[uuid.UUID]int64)
 	done := 0
 
 	for _, f := range zr.File {
@@ -1498,29 +1499,107 @@ func (s *ExportService) restoreAttachmentBlobs(ctx context.Context, zr *zip.Read
 		}
 		zf, err := f.Open()
 		if err != nil {
-			return err
+			return nil, err
 		}
 		w, err := bucket.NewWriter(ctx, s.repos.Attachments.GetFullPath(att.Path), &blob.WriterOptions{
 			ContentType: att.MimeType,
 		})
 		if err != nil {
 			_ = zf.Close()
-			return err
+			return nil, err
 		}
-		if _, err := io.Copy(w, zf); err != nil {
+		written, err := io.Copy(w, zf)
+		if err != nil {
 			_ = w.Close()
 			_ = zf.Close()
-			return err
+			return nil, err
 		}
 		if err := w.Close(); err != nil {
 			_ = zf.Close()
-			return err
+			return nil, err
 		}
 		_ = zf.Close()
+		sizes[id] = written
 		done++
 		if onProgress != nil {
 			onProgress(done, total)
 		}
+	}
+	return sizes, nil
+}
+
+// rollbackImportedGroup undoes the post-commit import phase. The row tx is
+// already committed, so a failed blob restore or accounting write leaves rows
+// that would block any retry (IsGroupReadyForImport rejects non-empty groups).
+// Wipe the freshly-imported rows so the group goes back to its pre-import
+// state. Successfully uploaded blobs are left on disk; on retry the same
+// content hashes write to the same paths.
+func (s *ExportService) rollbackImportedGroup(ctx context.Context, gid uuid.UUID, cause string) {
+	if werr := wipeGroup(ctx, s.db.Sql(), s.dialect, gid); werr != nil {
+		log.Error().Str("event", oplog.EventBackgroundExport).Str("error_type", oplog.ErrorType(werr)).Stringer("gid", gid).Str("cause", cause).Msg("import job: rollback wipe failed; group left in partially imported state")
+		return
+	}
+	// The initial wipe leaves attachment_bytes untouched, and an accounting
+	// failure may have committed ambiguously. Reset the counter so a retry
+	// starts from the group's pre-import usage.
+	if uerr := s.db.Group.UpdateOneID(gid).SetAttachmentBytes(0).Exec(ctx); uerr != nil {
+		log.Error().Str("event", oplog.EventBackgroundExport).Str("error_type", oplog.ErrorType(uerr)).Stringer("gid", gid).Str("cause", cause).Msg("import job: rollback failed to reset collection attachment accounting")
+	}
+}
+
+// accountImportedAttachments records the actual sizes of the restored blobs on
+// their attachment rows and recomputes groups.attachment_bytes from the
+// imported rows. Rows without a restored blob keep size 0. The counter follows
+// the same accounting rules as uploads: each distinct blob path is counted
+// once (using the largest recorded row size for shared paths), together with
+// thumbnails attached to the collection's rows. All updates run in one
+// transaction so a write failure leaves the counter and rows unchanged; the
+// caller then wipes the imported rows as in a blob restore failure.
+func (s *ExportService) accountImportedAttachments(ctx context.Context, gid uuid.UUID, restored map[uuid.UUID]int64) error {
+	tx, err := s.db.Tx(ctx)
+	if err != nil {
+		return fmt.Errorf("begin attachment accounting tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	for id, size := range restored {
+		if _, err := tx.Attachment.UpdateOneID(id).SetSizeBytes(size).Save(ctx); err != nil {
+			return fmt.Errorf("record attachment %s size: %w", id, err)
+		}
+	}
+
+	rows, err := tx.Attachment.Query().
+		Where(attachment.HasEntityWith(entity.HasGroupWith(group.ID(gid)))).
+		WithThumbnail().
+		All(ctx)
+	if err != nil {
+		return fmt.Errorf("load collection attachments: %w", err)
+	}
+
+	blobs := make(map[string]int64)
+	addBlob := func(row *ent.Attachment) {
+		if row == nil || row.SizeBytes <= 0 || row.Path == "" || row.MimeType == repo.MimeTypeLinkURL {
+			return
+		}
+		path := strings.ReplaceAll(row.Path, "\\", "/")
+		if row.SizeBytes > blobs[path] {
+			blobs[path] = row.SizeBytes
+		}
+	}
+	for _, row := range rows {
+		addBlob(row)
+		addBlob(row.Edges.Thumbnail)
+	}
+	var total int64
+	for _, size := range blobs {
+		total += size
+	}
+
+	if _, err := tx.Group.UpdateOneID(gid).SetAttachmentBytes(total).Save(ctx); err != nil {
+		return fmt.Errorf("update collection attachment bytes: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit attachment accounting: %w", err)
 	}
 	return nil
 }
@@ -2092,6 +2171,10 @@ func remapImportRow(
 		if err := rewriteAttachmentPath(row, srcGroupID, gid); err != nil {
 			return "", err
 		}
+		// v0.27.1 archives omit size_bytes and newer archives may carry stale
+		// values. Start at zero; the post-commit blob restore measures the
+		// actual restored file and updates the row (missing blobs stay zero).
+		row["size_bytes"] = int64(0)
 	}
 	return newID, nil
 }
