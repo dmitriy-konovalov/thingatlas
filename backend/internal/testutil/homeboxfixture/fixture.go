@@ -6,7 +6,6 @@ import (
 	"archive/zip"
 	"bytes"
 	"embed"
-	"encoding/json"
 	"fmt"
 	"io"
 	"io/fs"
@@ -55,22 +54,9 @@ func ReadFile(name string) ([]byte, error) {
 		return nil, err
 	}
 	for _, file := range zr.File {
-		if file.Name != name {
-			continue
+		if file.Name == name {
+			return readEntry(file)
 		}
-		rc, err := file.Open()
-		if err != nil {
-			return nil, fmt.Errorf("open fixture entry %q: %w", name, err)
-		}
-		data, readErr := io.ReadAll(rc)
-		closeErr := rc.Close()
-		if readErr != nil {
-			return nil, fmt.Errorf("read fixture entry %q: %w", name, readErr)
-		}
-		if closeErr != nil {
-			return nil, fmt.Errorf("close fixture entry %q: %w", name, closeErr)
-		}
-		return data, nil
 	}
 	return nil, fmt.Errorf("fixture entry %q: %w", name, fs.ErrNotExist)
 }
@@ -83,31 +69,27 @@ func Entries() (map[string][]byte, error) {
 	}
 	entries := make(map[string][]byte, len(zr.File))
 	for _, file := range zr.File {
-		rc, err := file.Open()
+		data, err := readEntry(file)
 		if err != nil {
-			return nil, fmt.Errorf("open fixture entry %q: %w", file.Name, err)
-		}
-		data, readErr := io.ReadAll(rc)
-		closeErr := rc.Close()
-		if readErr != nil {
-			return nil, fmt.Errorf("read fixture entry %q: %w", file.Name, readErr)
-		}
-		if closeErr != nil {
-			return nil, fmt.Errorf("close fixture entry %q: %w", file.Name, closeErr)
+			return nil, err
 		}
 		entries[file.Name] = data
 	}
 	return entries, nil
 }
 
-// ReadTable decodes one archive JSON file into dst.
-func ReadTable(name string, dst any) error {
-	data, err := ReadFile(name)
+func readEntry(file *zip.File) ([]byte, error) {
+	rc, err := file.Open()
 	if err != nil {
-		return err
+		return nil, fmt.Errorf("open fixture entry %q: %w", file.Name, err)
 	}
-	if err := json.Unmarshal(data, dst); err != nil {
-		return fmt.Errorf("decode fixture entry %q: %w", name, err)
+	data, readErr := io.ReadAll(rc)
+	closeErr := rc.Close()
+	if readErr != nil {
+		return nil, fmt.Errorf("read fixture entry %q: %w", file.Name, readErr)
 	}
-	return nil
+	if closeErr != nil {
+		return nil, fmt.Errorf("close fixture entry %q: %w", file.Name, closeErr)
+	}
+	return data, nil
 }

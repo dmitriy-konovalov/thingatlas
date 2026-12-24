@@ -25,11 +25,10 @@ var requiredTables = []string{
 }
 
 type fixtureManifest struct {
-	SchemaVersion  int            `json:"schemaVersion"`
-	ExportedAt     time.Time      `json:"exportedAt"`
-	GroupID        string         `json:"groupId"`
-	HomeboxVersion string         `json:"homeboxVersion"`
-	Counts         map[string]int `json:"counts"`
+	SchemaVersion int            `json:"schemaVersion"`
+	ExportedAt    time.Time      `json:"exportedAt"`
+	GroupID       string         `json:"groupId"`
+	Counts        map[string]int `json:"counts"`
 }
 
 func decodeTable(t *testing.T, entries map[string][]byte, table string) []map[string]any {
@@ -88,15 +87,18 @@ func TestFixtureArchiveIntegrity(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, zr.File, len(requiredTables)+1+3, "archive must hold manifest, tables and three attachment blobs")
 
-	manifestData, ok := entries["manifest.json"]
-	require.True(t, ok, "manifest.json must exist")
+	manifestData, err := ReadFile("manifest.json")
+	require.NoError(t, err, "manifest.json must exist")
 	var manifest fixtureManifest
 	require.NoError(t, json.Unmarshal(manifestData, &manifest))
+	var manifestFields map[string]any
+	require.NoError(t, json.Unmarshal(manifestData, &manifestFields))
 	assert.Equal(t, SchemaVersion, manifest.SchemaVersion)
-	assert.Equal(t, HomeboxVersion, manifest.HomeboxVersion)
 	assert.Equal(t, GroupID, manifest.GroupID)
+	assert.NotContains(t, manifestFields, "homeboxVersion", "upstream v0.27.1 manifests omit homeboxVersion")
 	assert.Equal(t, time.Date(2026, 1, 15, 12, 30, 0, 0, time.UTC), manifest.ExportedAt)
 	assert.ElementsMatch(t, requiredTables, mapKeys(manifest.Counts))
+	assert.Equal(t, entries["manifest.json"], manifestData)
 
 	tableRows := make(map[string][]map[string]any, len(requiredTables))
 	for _, table := range requiredTables {

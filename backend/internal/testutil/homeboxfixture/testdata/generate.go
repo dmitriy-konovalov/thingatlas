@@ -322,11 +322,10 @@ func buildEntries() ([]exportEntry, error) {
 	)
 
 	manifestData, err := json.Marshal(map[string]any{
-		"schemaVersion":  1,
-		"exportedAt":     fixtureTime,
-		"groupId":        groupID,
-		"homeboxVersion": "v0.27.1",
-		"counts":         counts,
+		"schemaVersion": 1,
+		"exportedAt":    fixtureTime,
+		"groupId":       groupID,
+		"counts":        counts,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("marshal manifest: %w", err)

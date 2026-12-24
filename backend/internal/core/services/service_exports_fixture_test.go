@@ -143,7 +143,15 @@ func TestImportHomeBoxV0271Fixture(t *testing.T) {
 	require.Len(t, templates, 1)
 	template := templates[0]
 	assert.Equal(t, "Power Tool Kit", template.Name)
-	assert.Len(t, template.DefaultTagIds, 2, "default_tag_ids must survive the import")
+	// The importer currently preserves the raw JSON column without remapping
+	// nested tag UUIDs (known gap tracked as issue #212). Assert the source IDs
+	// remain until that mapping is implemented, rather than claiming the
+	// imported tag association survived.
+	sourceTagIDs := []uuid.UUID{
+		uuid.MustParse("66666666-6666-4666-8666-000000000001"),
+		uuid.MustParse("66666666-6666-4666-8666-000000000002"),
+	}
+	assert.ElementsMatch(t, sourceTagIDs, template.DefaultTagIds, "default_tag_ids keeps raw source tag UUIDs until nested IDs are remapped")
 	templateFields, err := template.QueryFields().All(ctx)
 	require.NoError(t, err)
 	require.Len(t, templateFields, 2)

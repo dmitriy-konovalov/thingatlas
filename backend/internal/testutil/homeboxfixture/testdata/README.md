@@ -27,4 +27,4 @@ go run generate.go
 ```
 
 The package helper in `..` embeds the archive and exposes `Bytes`, `Open`,
-`ReadFile`, `Entries` and `ReadTable` for import tests.
+`ReadFile` and `Entries` for import tests.
