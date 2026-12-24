@@ -497,7 +497,7 @@ test("a commercial pause is explained in an already open tab without a reload", 
   // tab's status poll must explain the denial and unmount unavailable content
   // without a reload or a new sign-in.
   await deliverSnapshot("disabled", revision + 1);
-  const banner = page.getByRole("status").filter({ hasText: /inactive/i });
+  const banner = page.getByRole("status").filter({ hasText: /Access suspended/i });
   await expect(banner).toBeVisible({ timeout: 25_000 });
   await expect(content).toBeHidden({ timeout: 5_000 });
   expect(statusOf(await coreSelf(context)), "the hosted session stays active while commercial access is closed").toBe(
