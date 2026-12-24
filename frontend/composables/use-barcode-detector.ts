@@ -1,8 +1,8 @@
 import { ref, type Ref, watch, onUnmounted } from "vue";
 import { useDocumentVisibility } from "@vueuse/core";
 import type { EntityOut, EntitySummary } from "~~/lib/api/types/data-contracts";
+import type { LabelTarget, ParsedQrLabel } from "~~/lib/offline/labels";
 import type { WorkerResponse } from "~~/workers/barcode-detector";
-import { parseQrValue } from "~~/lib/offline/labels";
 import { useLabelResolver } from "~/composables/use-label-resolver";
 import { useOfflineMode } from "~/composables/use-offline-mode";
 
@@ -49,6 +49,7 @@ interface CachedEntity {
 }
 
 const CACHE_TTL = 60_000;
+const PARSED_CACHE_TTL = 60_000;
 const STALE_TIMEOUT = 1500;
 const MAX_DETECTIONS = 10;
 const SMOOTH = 0.6;
@@ -215,6 +216,7 @@ export function useBarcodeDetector(videoRef: Ref<HTMLVideoElement | undefined>) 
   let sessionId = 0;
 
   const entityCache = new Map<string, CachedEntity>();
+  const parsedCache = new Map<string, { parsed: ParsedQrLabel; expiresAt: number }>();
   const pendingRequests = new Map<string, Promise<{ data: EntityData | null; errorMessage: string | null }>>();
   const trackedEntities = new Map<string, DetectedEntity>();
 
@@ -248,7 +250,9 @@ export function useBarcodeDetector(videoRef: Ref<HTMLVideoElement | undefined>) 
             isSupported.value = false;
             reject(new Error(msg.message));
           } else if (msg.type === "result") {
-            handleDetectionResult(msg.barcodes);
+            void handleDetectionResult(msg.barcodes).catch(error => {
+              console.error("[AR] Detection handling error:", error);
+            });
           }
         };
 
@@ -264,7 +268,22 @@ export function useBarcodeDetector(videoRef: Ref<HTMLVideoElement | undefined>) 
     });
   }
 
-  function handleDetectionResult(
+  async function parseLabel(rawValue: string): Promise<ParsedQrLabel | null> {
+    const now = Date.now();
+    const collectionKey = `${offline.activeCollectionId.value ?? ""}|${offline.state.value?.snapshotVersion ?? ""}`;
+    const cacheKey = `${rawValue}|${collectionKey}`;
+    const cached = parsedCache.get(cacheKey);
+    if (cached && cached.expiresAt > now) {
+      return cached.parsed;
+    }
+    const parsed = await labelResolver.parseQrLabel(rawValue);
+    if (parsed) {
+      parsedCache.set(cacheKey, { parsed, expiresAt: now + PARSED_CACHE_TTL });
+    }
+    return parsed;
+  }
+
+  async function handleDetectionResult(
     barcodes: Array<{
       rawValue: string;
       format: string;
@@ -272,83 +291,94 @@ export function useBarcodeDetector(videoRef: Ref<HTMLVideoElement | undefined>) 
       cornerPoints: Array<{ x: number; y: number }>;
     }>
   ) {
-    detectInFlight = false;
+    const session = sessionId;
+    try {
+      const video = videoRef.value;
+      if (!video || !scanning) return;
 
-    const video = videoRef.value;
-    if (!video || !scanning) return;
-
-    const vt = getVideoTransform(video.videoWidth, video.videoHeight, video.clientWidth, video.clientHeight);
-    const now = Date.now();
-
-    for (const barcode of barcodes.slice(0, MAX_DETECTIONS)) {
-      const parsed = parseQrValue(barcode.rawValue);
-      if (!parsed || parsed.kind === "route") continue;
-
-      const targetId = parsed.kind === "entity" ? parsed.entityId : parsed.assetId;
-      const entityType = parsed.kind === "entity" ? (parsed.entityKindHint ?? "item") : "asset";
-      const key = `${entityType}:${targetId}:${parsed.collectionId ?? ""}`;
-      const mappedBox = mapBox(barcode.boundingBox, vt);
-      const mappedCorners = mapCorners(barcode.cornerPoints, vt);
-      const pose = computePose(mappedCorners);
-      const existing = trackedEntities.get(key);
-
-      if (existing) {
-        existing.boundingBox = lerpRect(existing.boundingBox, mappedBox, SMOOTH);
-        existing.cornerPoints = lerpCorners(existing.cornerPoints, mappedCorners, SMOOTH);
-        existing.pose = {
-          centerX: lerpVal(existing.pose.centerX, pose.centerX, SMOOTH),
-          centerY: lerpVal(existing.pose.centerY, pose.centerY, SMOOTH),
-          rotateZ: lerpVal(existing.pose.rotateZ, pose.rotateZ, SMOOTH),
-          rotateX: lerpVal(existing.pose.rotateX, pose.rotateX, SMOOTH),
-          rotateY: lerpVal(existing.pose.rotateY, pose.rotateY, SMOOTH),
-          scale: lerpVal(existing.pose.scale, pose.scale, SMOOTH),
-        };
-        existing.lastSeen = now;
-      } else {
-        console.debug("[AR] New entity detected:", key);
-        const entity: DetectedEntity = {
-          id: targetId,
-          entityType,
-          rawValue: barcode.rawValue,
-          boundingBox: mappedBox,
-          cornerPoints: mappedCorners,
-          pose,
-          data: null,
-          loading: true,
-          error: false,
-          errorMessage: null,
-          lastSeen: now,
-        };
-        trackedEntities.set(key, entity);
-
-        fetchEntityData(barcode.rawValue).then(result => {
-          const tracked = trackedEntities.get(key);
-          if (tracked) {
-            tracked.data = result.data;
-            tracked.loading = false;
-            tracked.error = result.data === null;
-            tracked.errorMessage = result.errorMessage;
-            console.debug(
-              "[AR] Data fetched for",
-              key,
-              result.data
-                ? `item: ${result.data.item?.name ?? "-"}, location: ${result.data.location?.name ?? "-"}, children: ${result.data.childItems?.length ?? 0}`
-                : (result.errorMessage ?? "not found")
-            );
-            updateDetections();
-          }
-        });
+      const parsedBarcodes: Array<{
+        barcode: (typeof barcodes)[number];
+        parsed: LabelTarget;
+      }> = [];
+      for (const barcode of barcodes.slice(0, MAX_DETECTIONS)) {
+        const parsed = await parseLabel(barcode.rawValue);
+        if (!scanning || sessionId !== session) return;
+        if (!parsed || parsed.kind === "route") continue;
+        parsedBarcodes.push({ barcode, parsed });
       }
-    }
 
-    // Remove stale entries
-    for (const [key, entity] of trackedEntities) {
-      if (now - entity.lastSeen > STALE_TIMEOUT) {
-        trackedEntities.delete(key);
+      const vt = getVideoTransform(video.videoWidth, video.videoHeight, video.clientWidth, video.clientHeight);
+      const now = Date.now();
+
+      for (const { barcode, parsed } of parsedBarcodes) {
+        const targetId = parsed.kind === "entity" ? parsed.entityId : parsed.assetId;
+        const entityType = parsed.kind === "entity" ? (parsed.entityKindHint ?? "item") : "asset";
+        const key = `${entityType}:${targetId}:${parsed.collectionId ?? ""}`;
+        const mappedBox = mapBox(barcode.boundingBox, vt);
+        const mappedCorners = mapCorners(barcode.cornerPoints, vt);
+        const pose = computePose(mappedCorners);
+        const existing = trackedEntities.get(key);
+
+        if (existing) {
+          existing.boundingBox = lerpRect(existing.boundingBox, mappedBox, SMOOTH);
+          existing.cornerPoints = lerpCorners(existing.cornerPoints, mappedCorners, SMOOTH);
+          existing.pose = {
+            centerX: lerpVal(existing.pose.centerX, pose.centerX, SMOOTH),
+            centerY: lerpVal(existing.pose.centerY, pose.centerY, SMOOTH),
+            rotateZ: lerpVal(existing.pose.rotateZ, pose.rotateZ, SMOOTH),
+            rotateX: lerpVal(existing.pose.rotateX, pose.rotateX, SMOOTH),
+            rotateY: lerpVal(existing.pose.rotateY, pose.rotateY, SMOOTH),
+            scale: lerpVal(existing.pose.scale, pose.scale, SMOOTH),
+          };
+          existing.lastSeen = now;
+        } else {
+          console.debug("[AR] New entity detected:", key);
+          const entity: DetectedEntity = {
+            id: targetId,
+            entityType,
+            rawValue: barcode.rawValue,
+            boundingBox: mappedBox,
+            cornerPoints: mappedCorners,
+            pose,
+            data: null,
+            loading: true,
+            error: false,
+            errorMessage: null,
+            lastSeen: now,
+          };
+          trackedEntities.set(key, entity);
+
+          fetchEntityData(barcode.rawValue).then(result => {
+            const tracked = trackedEntities.get(key);
+            if (tracked) {
+              tracked.data = result.data;
+              tracked.loading = false;
+              tracked.error = result.data === null;
+              tracked.errorMessage = result.errorMessage;
+              console.debug(
+                "[AR] Data fetched for",
+                key,
+                result.data
+                  ? `item: ${result.data.item?.name ?? "-"}, location: ${result.data.location?.name ?? "-"}, children: ${result.data.childItems?.length ?? 0}`
+                  : (result.errorMessage ?? "not found")
+              );
+              updateDetections();
+            }
+          });
+        }
       }
-    }
 
-    updateDetections();
+      // Remove stale entries
+      for (const [key, entity] of trackedEntities) {
+        if (now - entity.lastSeen > STALE_TIMEOUT) {
+          trackedEntities.delete(key);
+        }
+      }
+
+      updateDetections();
+    } finally {
+      detectInFlight = false;
+    }
   }
 
   async function fetchEntityData(rawValue: string): Promise<{ data: EntityData | null; errorMessage: string | null }> {
@@ -416,6 +446,7 @@ export function useBarcodeDetector(videoRef: Ref<HTMLVideoElement | undefined>) 
       videoRef.value.srcObject = null;
     }
     trackedEntities.clear();
+    parsedCache.clear();
     detections.value = [];
   }
 
