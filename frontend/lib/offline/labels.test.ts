@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import {
   buildLabelTargetPath,
+  collectionIdFromQrValue,
   entityKindFromSnapshot,
   parseQrValue,
   resolveLabelInSnapshot,
@@ -120,12 +121,84 @@ describe("QR label parsing", () => {
     });
   });
 
+  test("maps record paths under configured legacy label origins to current application routes", () => {
+    const legacyHttps = "https://homebox.tazik.pro";
+    const legacyHttp = "http://homebox.local:7745";
+    const options = {
+      origin: "https://atlas.example",
+      legacyLabelOrigins: [legacyHttps, legacyHttp],
+    };
+
+    expect(parseQrValue(`${legacyHttps}/item/${ITEM_A}`, options)).toEqual({
+      kind: "entity",
+      rawValue: `${legacyHttps}/item/${ITEM_A}`,
+      path: `/item/${ITEM_A}`,
+      entityId: ITEM_A,
+      entityKindHint: "item",
+      collectionId: null,
+    });
+    expect(parseQrValue(`${legacyHttp}/location/${LOCATION_A}?collection=${COLLECTION_B}`, options)).toEqual({
+      kind: "entity",
+      rawValue: `${legacyHttp}/location/${LOCATION_A}?collection=${COLLECTION_B}`,
+      path: `/location/${LOCATION_A}`,
+      entityId: LOCATION_A,
+      entityKindHint: "location",
+      collectionId: COLLECTION_B,
+    });
+    expect(parseQrValue(`${legacyHttps}/a/000-042`, options)).toMatchObject({
+      kind: "asset",
+      path: "/a/000-042",
+      assetId: "000-042",
+    });
+    expect(parseQrValue(`${legacyHttps}/assets/000-042?collection=${COLLECTION_B}`, options)).toMatchObject({
+      kind: "asset",
+      path: "/assets/000-042",
+      assetId: "000-042",
+      collectionId: COLLECTION_B,
+    });
+    expect(parseQrValue(`${legacyHttps}/item/${ITEM_A}/`, options)).toMatchObject({
+      kind: "entity",
+      entityId: ITEM_A,
+      path: `/item/${ITEM_A}`,
+    });
+
+    // Supported records under legacy origins work without an explicit origin option too.
+    expect(parseQrValue(`${legacyHttps}/item/${ITEM_A}`, { legacyLabelOrigins: [legacyHttps] })).toMatchObject({
+      kind: "entity",
+      entityId: ITEM_A,
+    });
+  });
+
+  test("rejects unknown origins, unknown schemes and unsupported paths for legacy labels", () => {
+    const legacyOrigin = "https://homebox.tazik.pro";
+    const options = {
+      origin: "https://atlas.example",
+      legacyLabelOrigins: [legacyOrigin],
+    };
+
+    expect(parseQrValue(`https://evil.example/item/${ITEM_A}`, options)).toBeNull();
+    expect(parseQrValue(`http://homebox.tazik.pro/item/${ITEM_A}`, options)).toBeNull();
+    expect(parseQrValue(`https://homebox.tazik.pro/search?q=drill`, options)).toBeNull();
+    expect(parseQrValue(`https://homebox.tazik.pro/item/not-a-uuid`, options)).toBeNull();
+    expect(parseQrValue(`https://homebox.tazik.pro/a/000-042<script>`, options)).toBeNull();
+    expect(parseQrValue(`https://evil.example/item/${ITEM_A}`, { legacyLabelOrigins: [legacyOrigin] })).toBeNull();
+  });
+
   test("keeps other internal routes and their valid collection query", () => {
     expect(parseQrValue(`/search?q=drill&collection=${COLLECTION_B}`)).toMatchObject({
       kind: "route",
       path: "/search",
       collectionId: COLLECTION_B,
     });
+  });
+
+  test("reads an explicit collection query before origin checks", () => {
+    expect(collectionIdFromQrValue(`https://homebox.tazik.pro/item/${ITEM_A}?collection=${COLLECTION_B}`)).toBe(
+      COLLECTION_B
+    );
+    expect(collectionIdFromQrValue(`/a/000-042?collection=${COLLECTION_A}`)).toBe(COLLECTION_A);
+    expect(collectionIdFromQrValue("/a/000-042?collection=not-a-uuid")).toBeNull();
+    expect(collectionIdFromQrValue("not a label")).toBeNull();
   });
 
   test("rejects product barcodes, external schemes, foreign hosts and malformed values", () => {

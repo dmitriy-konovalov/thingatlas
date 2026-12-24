@@ -17,6 +17,9 @@ const DOCK_B = "10000000-0000-4000-8000-000000000010";
 const KAYAK_B = "20000000-0000-4000-8000-000000000010";
 const MISSING_ID = "99999999-9999-4999-8999-999999999999";
 const UNSAVED_COLLECTION = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+const LEGACY_HTTPS = "https://homebox.tazik.pro";
+const LEGACY_HTTP = "http://homebox.local:7745";
+const LEGACY_B = "https://cabin.example";
 
 const preferencesKey = "homebox/preferences/location";
 const sessionCacheKey = "homebox/offline/session";
@@ -65,13 +68,13 @@ function entity(overrides: Partial<OfflineSnapshotEntity> & { id: string; name: 
   };
 }
 
-function snapshotA(): OfflineSnapshotV1 {
+function snapshotA(legacyLabelOrigins: string[] = []): OfflineSnapshotV1 {
   return {
     contractVersion: 1,
     snapshotVersion: "snap_home",
     collectionId: COLLECTION_A,
     capturedAt: "2026-12-21T12:00:00Z",
-    collection: { id: COLLECTION_A, name: "Дом", currency: "RUB", legacyLabelOrigins: [] },
+    collection: { id: COLLECTION_A, name: "Дом", currency: "RUB", legacyLabelOrigins },
     tags: [],
     entityTypes: [
       { id: ITEM_TYPE, name: "Item", description: "", isLocation: false, icon: "" },
@@ -101,13 +104,13 @@ function snapshotA(): OfflineSnapshotV1 {
   };
 }
 
-function snapshotB(): OfflineSnapshotV1 {
+function snapshotB(legacyLabelOrigins: string[] = []): OfflineSnapshotV1 {
   return {
     contractVersion: 1,
     snapshotVersion: "snap_cabin",
     collectionId: COLLECTION_B,
     capturedAt: "2026-12-21T12:00:00Z",
-    collection: { id: COLLECTION_B, name: "Дача", currency: "RUB", legacyLabelOrigins: [] },
+    collection: { id: COLLECTION_B, name: "Дача", currency: "RUB", legacyLabelOrigins },
     tags: [],
     entityTypes: [
       { id: ITEM_TYPE, name: "Item", description: "", isLocation: false, icon: "" },
@@ -259,7 +262,13 @@ async function prepareOfflineApp(
 
 async function installFakeAr(page: Page, qrValue: string) {
   await page.addInitScript(value => {
-    (window as unknown as { __fakeQrValue: string }).__fakeQrValue = value;
+    let stored: string | null;
+    try {
+      stored = window.sessionStorage.getItem("__fakeQrValue");
+    } catch {
+      stored = null;
+    }
+    (window as unknown as { __fakeQrValue: string }).__fakeQrValue = stored ?? value;
     class FakeWorker {
       onmessage: ((event: { data: unknown }) => void) | null = null;
       onerror: ((event: unknown) => void) | null = null;
@@ -307,6 +316,10 @@ async function installFakeAr(page: Page, qrValue: string) {
     (window as unknown as { createImageBitmap: () => Promise<{ close: () => void }> }).createImageBitmap =
       async () => ({ close() {} });
   }, qrValue);
+}
+
+async function setFakeArValue(page: Page, qrValue: string) {
+  await page.evaluate(value => window.sessionStorage.setItem("__fakeQrValue", value), qrValue);
 }
 
 async function installFakeQrCamera(page: Page, matrix: boolean[][]) {
@@ -514,6 +527,111 @@ test.describe("Offline PWA QR routes and AR", () => {
     await page.getByRole("button", { name: "Сканер" }).click();
     await expect(page).toHaveURL(new RegExp(`/item/${KAYAK_B}\\?collection=${COLLECTION_B}$`), { timeout: 30_000 });
     await expect(page.getByRole("heading", { name: "Cabin kayak" })).toBeVisible();
+  });
+
+  test("resolves legacy label origins in the scanner and rejects foreign origins and unknown paths", async ({
+    page,
+    context,
+    browserName,
+  }) => {
+    test.skip(browserName !== "chromium", "Canvas-backed fake camera stream is verified in Chromium");
+    test.setTimeout(120_000);
+    const firstMatrix = encode(`${LEGACY_HTTPS}/item/${DRILL_A}`, { border: 4, ecc: "M" }).data;
+    await installFakeQrCamera(page, firstMatrix);
+    await prepareOfflineApp(page, context, {
+      snapshots: [snapshotA([LEGACY_HTTPS, LEGACY_HTTP]), snapshotB([LEGACY_B])],
+    });
+
+    await page.goto("/home");
+    await page.getByRole("button", { name: "Сканер" }).click();
+    await expect(page).toHaveURL(new RegExp(`/item/${DRILL_A}$`), { timeout: 30_000 });
+    await expect(page.getByRole("heading", { name: "Cordless drill" })).toBeVisible();
+
+    await page.goto("/home");
+    await setQrMatrix(page, `${LEGACY_HTTPS}/location/${ATTIC_A}`);
+    await page.getByRole("button", { name: "Сканер" }).click();
+    await expect(page).toHaveURL(new RegExp(`/location/${ATTIC_A}$`), { timeout: 30_000 });
+    await expect(page.getByRole("heading", { name: "Чердак" })).toBeVisible();
+
+    await page.goto("/home");
+    await setQrMatrix(page, `${LEGACY_HTTP}/a/000-042`);
+    await page.getByRole("button", { name: "Сканер" }).click();
+    await expect(page).toHaveURL(new RegExp(`/item/${DRILL_A}$`), { timeout: 30_000 });
+    await expect(page.getByRole("heading", { name: "Cordless drill" })).toBeVisible();
+
+    await page.goto("/home");
+    await setQrMatrix(page, `https://evil.example/item/${DRILL_A}`);
+    await page.getByRole("button", { name: "Сканер" }).click();
+    let dialog = page.getByRole("dialog");
+    await expect(dialog.getByRole("alert")).toContainText("Недействительный URL штрих-кода", { timeout: 30_000 });
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+
+    await page.goto("/home");
+    await setQrMatrix(page, `${LEGACY_HTTPS}/search?q=drill`);
+    await page.getByRole("button", { name: "Сканер" }).click();
+    dialog = page.getByRole("dialog");
+    await expect(dialog.getByRole("alert")).toContainText("Недействительный URL штрих-кода", { timeout: 30_000 });
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+
+    // An explicit saved collection uses its own legacy origins, not the active list.
+    await page.goto("/home");
+    await setQrMatrix(page, `${LEGACY_HTTPS}/item/${KAYAK_B}?collection=${COLLECTION_B}`);
+    await page.getByRole("button", { name: "Сканер" }).click();
+    dialog = page.getByRole("dialog");
+    await expect(dialog.getByRole("alert")).toContainText("Недействительный URL штрих-кода", { timeout: 30_000 });
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+
+    await page.goto("/home");
+    await setQrMatrix(page, `${LEGACY_B}/item/${KAYAK_B}?collection=${COLLECTION_B}`);
+    await page.getByRole("button", { name: "Сканер" }).click();
+    await expect(page).toHaveURL(new RegExp(`/item/${KAYAK_B}\\?collection=${COLLECTION_B}$`), { timeout: 30_000 });
+    await expect(page.getByRole("heading", { name: "Cabin kayak" })).toBeVisible();
+  });
+
+  test("resolves legacy item, location and asset labels in AR and rejects unknown origins and paths", async ({
+    page,
+    context,
+  }) => {
+    test.setTimeout(120_000);
+    await installFakeAr(page, `${LEGACY_HTTPS}/item/${DRILL_A}`);
+    await prepareOfflineApp(page, context, {
+      snapshots: [snapshotA([LEGACY_HTTPS, LEGACY_HTTP]), snapshotB([LEGACY_B])],
+    });
+
+    await page.goto("/scanner-ar");
+    let card = page.getByTestId("ar-overlay-card");
+    await expect(card).toContainText("Cordless drill");
+    await card.click();
+    await expect(page).toHaveURL(new RegExp(`/item/${DRILL_A}$`));
+    await expect(page.getByRole("heading", { name: "Cordless drill" })).toBeVisible();
+
+    await setFakeArValue(page, `${LEGACY_HTTPS}/location/${ATTIC_A}`);
+    await page.goto("/scanner-ar");
+    card = page.getByTestId("ar-overlay-card");
+    await expect(card).toContainText("Чердак");
+    await card.click();
+    await expect(page).toHaveURL(new RegExp(`/location/${ATTIC_A}$`));
+    await expect(page.getByRole("heading", { name: "Чердак" })).toBeVisible();
+
+    await setFakeArValue(page, `${LEGACY_HTTP}/a/000-042`);
+    await page.goto("/scanner-ar");
+    card = page.getByTestId("ar-overlay-card");
+    await expect(card).toContainText("Cordless drill");
+    await card.click();
+    await expect(page).toHaveURL(new RegExp(`/item/${DRILL_A}$`));
+
+    await setFakeArValue(page, `https://evil.example/item/${DRILL_A}`);
+    await page.goto("/scanner-ar");
+    await page.waitForTimeout(1_000);
+    await expect(page.getByTestId("ar-overlay-card")).toHaveCount(0);
+
+    await setFakeArValue(page, `${LEGACY_HTTPS}/search?q=drill`);
+    await page.goto("/scanner-ar");
+    await page.waitForTimeout(1_000);
+    await expect(page.getByTestId("ar-overlay-card")).toHaveCount(0);
   });
 });
 
