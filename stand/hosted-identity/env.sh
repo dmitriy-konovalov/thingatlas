@@ -76,3 +76,28 @@ export THINGATLAS_BUILD_TIME="${THINGATLAS_BUILD_TIME:-$(date -u +%Y-%m-%dT%H:%M
 
 export THINGATLAS_IDENTITY_PROJECT="${THINGATLAS_IDENTITY_PROJECT:-thingatlas-hosted-identity}"
 export PLAYWRIGHT_ARTIFACTS="$RUNTIME_DIR/artifacts"
+
+# Call curl with *.localhost resolved to loopback on host-side scripts. Some
+# Linux runners do not map wildcard localhost names in every resolver, while
+# the URL Host header and TLS SNI must stay unchanged for Caddy routing.
+stand_curl() {
+  local url="" arg host port authority rest
+  for arg in "$@"; do
+    case "$arg" in
+      http://*|https://*) url="$arg" ;;
+    esac
+  done
+  local -a resolve_args=()
+  if [[ -n "$url" ]]; then
+    rest="${url#*://}"
+    authority="${rest%%/*}"
+    if [[ "$authority" == *:* ]]; then
+      host="${authority%%:*}"
+      port="${authority##*:}"
+      if [[ "$host" == "localhost" || "$host" == *.localhost ]]; then
+        resolve_args=(--resolve "$host:$port:127.0.0.1")
+      fi
+    fi
+  fi
+  curl ${resolve_args[@]+"${resolve_args[@]}"} "$@"
+}

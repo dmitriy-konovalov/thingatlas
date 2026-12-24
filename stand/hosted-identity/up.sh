@@ -27,7 +27,7 @@ wait_for_url() {
   local url="$1"
   local name="$2"
   for _ in $(seq 1 240); do
-    if curl -fsSk "$url" >/dev/null 2>&1; then
+    if stand_curl -fsSk "$url" >/dev/null 2>&1; then
       return 0
     fi
     sleep 1
