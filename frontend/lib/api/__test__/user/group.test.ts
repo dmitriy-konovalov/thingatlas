@@ -14,6 +14,7 @@ describe("first time user workflow (register, login, join group)", () => {
       {
         name,
         currency: "eur",
+        legacyLabelOrigins: [],
       },
       user.item.defaultGroupId
     );

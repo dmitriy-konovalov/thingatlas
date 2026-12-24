@@ -79,6 +79,7 @@ export class OfflineCollectionReader {
       // The snapshot carries only collection identity and currency; these
       // fields satisfy the API shape with placeholder metadata.
       role: "",
+      legacyLabelOrigins: [],
       createdAt: this.snapshot.capturedAt,
       updatedAt: this.snapshot.capturedAt,
     };

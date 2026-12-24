@@ -826,6 +826,10 @@ func init() {
 	groupDescMaintenanceRemindersEnabled := groupFields[15].Descriptor()
 	// group.DefaultMaintenanceRemindersEnabled holds the default value on creation for the maintenance_reminders_enabled field.
 	group.DefaultMaintenanceRemindersEnabled = groupDescMaintenanceRemindersEnabled.Default.(bool)
+	// groupDescLegacyLabelOrigins is the schema descriptor for legacy_label_origins field.
+	groupDescLegacyLabelOrigins := groupFields[16].Descriptor()
+	// group.DefaultLegacyLabelOrigins holds the default value on creation for the legacy_label_origins field.
+	group.DefaultLegacyLabelOrigins = groupDescLegacyLabelOrigins.Default.([]string)
 	// groupDescID is the schema descriptor for id field.
 	groupDescID := groupMixinFields0[0].Descriptor()
 	// group.DefaultID holds the default value on creation for the id field.

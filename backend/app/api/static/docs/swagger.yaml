@@ -686,6 +686,11 @@ definitions:
       id:
         description: ID of the ent.
         type: string
+      legacy_label_origins:
+        description: Origin URLs of earlier label QR/AR links
+        items:
+          type: string
+        type: array
       name:
         description: Name holds the value of the "name" field.
         type: string
@@ -2395,6 +2400,10 @@ definitions:
         type: string
       id:
         type: string
+      legacyLabelOrigins:
+        items:
+          type: string
+        type: array
       name:
         type: string
       role:
@@ -2472,6 +2481,10 @@ definitions:
     properties:
       currency:
         type: string
+      legacyLabelOrigins:
+        items:
+          type: string
+        type: array
       name:
         type: string
     type: object

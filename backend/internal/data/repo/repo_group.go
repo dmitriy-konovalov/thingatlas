@@ -111,12 +111,17 @@ func (r *GroupRepository) LockGuestAcceptance(ctx context.Context, gid uuid.UUID
 
 func NewGroupRepository(db *ent.Client, attachments *AttachmentRepo) *GroupRepository {
 	gmap := func(g *ent.Group) Group {
+		legacyLabelOrigins := g.LegacyLabelOrigins
+		if legacyLabelOrigins == nil {
+			legacyLabelOrigins = []string{}
+		}
 		return Group{
 			ID:                  g.ID,
 			Name:                g.Name,
 			CreatedAt:           g.CreatedAt,
 			UpdatedAt:           g.UpdatedAt,
 			Currency:            strings.ToUpper(g.Currency),
+			LegacyLabelOrigins:  legacyLabelOrigins,
 			Hosted:              g.Hosted,
 			ClosureRevision:     g.ClosureRevision,
 			ProvisioningIssuer:  g.ProvisioningIssuer,
@@ -151,13 +156,14 @@ func NewGroupRepository(db *ent.Client, attachments *AttachmentRepo) *GroupRepos
 
 type (
 	Group struct {
-		ID               uuid.UUID        `json:"id,omitempty"`
-		Name             string           `json:"name,omitempty"`
-		CreatedAt        time.Time        `json:"createdAt,omitempty"`
-		UpdatedAt        time.Time        `json:"updatedAt,omitempty"`
-		Currency         string           `json:"currency,omitempty"`
-		CommercialStatus CommercialStatus `json:"commercialStatus,omitempty" enums:"unconfirmed,active,inactive"`
-		Hosted           bool             `json:"-"`
+		ID                 uuid.UUID        `json:"id,omitempty"`
+		Name               string           `json:"name,omitempty"`
+		CreatedAt          time.Time        `json:"createdAt,omitempty"`
+		UpdatedAt          time.Time        `json:"updatedAt,omitempty"`
+		Currency           string           `json:"currency,omitempty"`
+		LegacyLabelOrigins []string         `json:"legacyLabelOrigins"`
+		CommercialStatus   CommercialStatus `json:"commercialStatus,omitempty" enums:"unconfirmed,active,inactive"`
+		Hosted             bool             `json:"-"`
 		// ClosureRevision is the last recorded closure or cancellation
 		// revision, exposed internally so an owner action can continue the same
 		// stream when no closure row is present.
@@ -175,8 +181,9 @@ type (
 	}
 
 	GroupUpdate struct {
-		Name     string `json:"name"`
-		Currency string `json:"currency"`
+		Name               string   `json:"name"`
+		Currency           string   `json:"currency"`
+		LegacyLabelOrigins []string `json:"legacyLabelOrigins,omitempty"`
 	}
 
 	GroupInvitationCreate struct {
@@ -457,9 +464,17 @@ func (r *GroupRepository) GroupCreate(ctx context.Context, name string, userID u
 }
 
 func (r *GroupRepository) GroupUpdate(ctx context.Context, id uuid.UUID, data GroupUpdate) (Group, error) {
+	// The repository stores the value it receives; service callers resolve
+	// omitted request fields before reaching this method. A nil slice becomes
+	// an empty list so the column never stores JSON null.
+	legacyLabelOrigins := data.LegacyLabelOrigins
+	if legacyLabelOrigins == nil {
+		legacyLabelOrigins = []string{}
+	}
 	entity, err := r.db.Group.UpdateOneID(id).
 		SetName(data.Name).
 		SetCurrency(strings.ToLower(data.Currency)).
+		SetLegacyLabelOrigins(legacyLabelOrigins).
 		Save(ctx)
 
 	return r.groupMapper.MapErr(entity, err)

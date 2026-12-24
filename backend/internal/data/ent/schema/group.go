@@ -85,6 +85,12 @@ func (Group) Fields() []ent.Field {
 		field.Bool("maintenance_reminders_enabled").
 			Default(false).
 			StructTag(`json:"-"`),
+		// legacy_label_origins lists the origin URLs of earlier label QR/AR
+		// links whose scans should resolve inside this collection. The API
+		// validates and normalizes entries before storage.
+		field.JSON("legacy_label_origins", []string{}).
+			Default([]string{}).
+			Comment("Origin URLs of earlier label QR/AR links"),
 	}
 }
 

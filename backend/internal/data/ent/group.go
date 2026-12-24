@@ -3,6 +3,7 @@
 package ent
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -54,6 +55,8 @@ type Group struct {
 	DeletionConfirmedAt *time.Time `json:"-"`
 	// MaintenanceRemindersEnabled holds the value of the "maintenance_reminders_enabled" field.
 	MaintenanceRemindersEnabled bool `json:"-"`
+	// Origin URLs of earlier label QR/AR links
+	LegacyLabelOrigins []string `json:"legacy_label_origins,omitempty"`
 	// Edges holds the relations/edges for other nodes in the graph.
 	// The values are being populated by the GroupQuery when eager-loading is set.
 	Edges        GroupEdges `json:"edges"`
@@ -206,6 +209,8 @@ func (*Group) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case group.FieldProvisioningOperationID:
 			values[i] = &sql.NullScanner{S: new(uuid.UUID)}
+		case group.FieldLegacyLabelOrigins:
+			values[i] = new([]byte)
 		case group.FieldHosted, group.FieldMaintenanceRemindersEnabled:
 			values[i] = new(sql.NullBool)
 		case group.FieldAttachmentBytes, group.FieldClosureRevision:
@@ -352,6 +357,14 @@ func (_m *Group) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field maintenance_reminders_enabled", values[i])
 			} else if value.Valid {
 				_m.MaintenanceRemindersEnabled = value.Bool
+			}
+		case group.FieldLegacyLabelOrigins:
+			if value, ok := values[i].(*[]byte); !ok {
+				return fmt.Errorf("unexpected type %T for field legacy_label_origins", values[i])
+			} else if value != nil && len(*value) > 0 {
+				if err := json.Unmarshal(*value, &_m.LegacyLabelOrigins); err != nil {
+					return fmt.Errorf("unmarshal field legacy_label_origins: %w", err)
+				}
 			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
@@ -518,6 +531,9 @@ func (_m *Group) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("maintenance_reminders_enabled=")
 	builder.WriteString(fmt.Sprintf("%v", _m.MaintenanceRemindersEnabled))
+	builder.WriteString(", ")
+	builder.WriteString("legacy_label_origins=")
+	builder.WriteString(fmt.Sprintf("%v", _m.LegacyLabelOrigins))
 	builder.WriteByte(')')
 	return builder.String()
 }
