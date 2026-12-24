@@ -162,9 +162,25 @@ describe("Russian ThingAtlas locale", () => {
     expect(updated.global.t("collection.no_collections.hosted_empty")).toBe(
       "Создайте коллекцию, если подписка это позволяет, или попросите владельца коллекции прислать вам приглашение."
     );
-    expect(updated.global.t("tools.hosted_exports.csv_title")).toBe("Экспорт в CSV");
+    expect(updated.global.t("tools.hosted_exports.csv_title")).toBe("Импорт и экспорт CSV");
 
-    expect(createApp({}, "en").global.t("tools.hosted_exports.csv_title")).toBe("CSV export");
+    expect(createApp({}, "en").global.t("tools.hosted_exports.csv_title")).toBe("CSV import and export");
+  });
+
+  test("describes opt-in preserved IDs, upload progress and restore errors", () => {
+    expect(russianMessages.get("tools.backups_set.preserve_ids")).toBe("Сохранять исходные идентификаторы");
+    expect(russianMessages.get("tools.backups_set.preserve_ids_hint")).toContain("UUID");
+    expect(russianMessages.get("tools.backups_set.preserve_ids_hint")).toContain("отменены");
+    expect(englishMessages.get("tools.backups_set.preserve_ids")).toBe("Preserve original identifiers");
+    expect(englishMessages.get("tools.backups_set.preserve_ids_hint")).toContain("UUID");
+    expect(englishMessages.get("tools.backups_set.preserve_ids_hint")).toContain("rolled back");
+    expect(russianMessages.get("tools.backups_set.restore_uploading")).toBe("Загрузка архива…");
+    expect(russianMessages.get("tools.backups_set.restore_processing")).toBe("Обработка загрузки…");
+    expect(englishMessages.get("tools.backups_set.restore_uploading")).toBe("Uploading archive…");
+    expect(russianMessages.get("tools.toast.restore_too_large")).toContain("лимит импорта");
+    expect(englishMessages.get("tools.toast.restore_too_large")).toContain("import size limit");
+    expect(russianMessages.get("tools.toast.restore_network")).toContain("подключение к сети");
+    expect(englishMessages.get("tools.toast.restore_network")).toContain("network connection");
   });
 
   test("resolves nested and formerly dotted locale keys", () => {

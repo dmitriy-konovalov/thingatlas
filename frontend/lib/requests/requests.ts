@@ -34,6 +34,34 @@ export type RequestArgs<T> = {
   headers?: Record<string, string>;
 };
 
+export type UploadProgress = {
+  loaded: number;
+  total: number;
+};
+
+export type UploadRequestArgs = {
+  url: string;
+  data: FormData;
+  headers?: Record<string, string>;
+  onUploadProgress?: (progress: UploadProgress) => void;
+  onUploadComplete?: () => void;
+  signal?: AbortSignal;
+};
+
+export class UploadNetworkError extends Error {
+  constructor(message = "Network error during upload") {
+    super(message);
+    this.name = "UploadNetworkError";
+  }
+}
+
+export class UploadAbortError extends Error {
+  constructor(message = "Upload aborted") {
+    super(message);
+    this.name = "UploadAbortError";
+  }
+}
+
 export class Requests {
   private baseUrl: string;
   private token: () => string;
@@ -81,6 +109,117 @@ export class Requests {
 
   public delete<T>(args: RequestArgs<T>): Promise<TResponse<T>> {
     return this.do<T>(Method.DELETE, args);
+  }
+
+  /**
+   * Upload multipart form data while reporting browser upload progress.
+   * XMLHttpRequest exposes upload progress events and, with no timeout set,
+   * lets large imports finish without a client-side deadline. The browser
+   * streams a File/Blob body from disk instead of buffering it in JS.
+   */
+  public postUpload<T>(args: UploadRequestArgs): Promise<TResponse<T>> {
+    const headers: Record<string, string> = {
+      ...args.headers,
+      ...this.headers,
+    };
+    const token = this.token();
+    if (token !== "") {
+      headers["Authorization"] = token;
+    }
+    // Leave Content-Type unset so the browser writes the multipart boundary.
+
+    const blocked = this.requestGuard?.({
+      method: Method.POST,
+      url: args.url,
+      headers: { ...headers },
+    });
+    if (blocked) {
+      this.callResponseInterceptors(blocked, { method: Method.POST, headers });
+      return this.readResponseData<T>(blocked).then(data => ({
+        status: blocked.status,
+        error: !blocked.ok,
+        data,
+        response: blocked,
+      }));
+    }
+
+    return new Promise<TResponse<T>>((resolve, reject) => {
+      if (args.signal?.aborted) {
+        reject(new UploadAbortError());
+        return;
+      }
+
+      const xhr = new XMLHttpRequest();
+      const cleanup = () => {
+        args.signal?.removeEventListener("abort", handleSignalAbort);
+      };
+      const handleSignalAbort = () => {
+        xhr.abort();
+      };
+      const fail = (error: Error) => {
+        cleanup();
+        reject(error);
+      };
+
+      xhr.open(Method.POST, this.url(args.url), true);
+      for (const [key, value] of Object.entries(headers)) {
+        xhr.setRequestHeader(key, value);
+      }
+
+      xhr.upload.onprogress = event => {
+        if (!event.lengthComputable) {
+          return;
+        }
+        args.onUploadProgress?.({
+          loaded: event.loaded,
+          total: event.total,
+        });
+      };
+      xhr.upload.onload = () => {
+        args.onUploadComplete?.();
+      };
+
+      xhr.onerror = () => fail(new UploadNetworkError());
+      xhr.onabort = () => fail(new UploadAbortError());
+      xhr.onload = () => {
+        cleanup();
+        const responseHeaders = new Headers();
+        for (const line of xhr
+          .getAllResponseHeaders()
+          .trim()
+          .split(/[\r\n]+/)) {
+          if (!line) {
+            continue;
+          }
+          const separator = line.indexOf(":");
+          if (separator > 0) {
+            responseHeaders.append(line.slice(0, separator).trim(), line.slice(separator + 1).trim());
+          }
+        }
+        const response = new Response(xhr.responseText || null, {
+          status: xhr.status,
+          statusText: xhr.statusText,
+          headers: responseHeaders,
+        });
+        this.callResponseInterceptors(response.clone(), {
+          method: Method.POST,
+          headers,
+        });
+        void this.readResponseData<T>(response)
+          .then(data => {
+            resolve({
+              status: xhr.status,
+              error: !(xhr.status >= 200 && xhr.status < 300),
+              data,
+              response,
+            });
+          })
+          .catch(reject);
+      };
+
+      args.signal?.addEventListener("abort", handleSignalAbort, { once: true });
+      xhr.send(args.data);
+    });
   }
 
   private methodSupportsBody(method: Method): boolean {

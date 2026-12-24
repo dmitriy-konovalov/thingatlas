@@ -1,6 +1,6 @@
 <template>
   <div>
-    <AppImportDialog v-if="!isCloud" />
+    <AppImportDialog v-if="inventoryAvailable" />
     <BaseContainer class="m-0 flex flex-col gap-4 px-0">
       <BaseCard v-if="inventoryAvailable">
         <template #title>
@@ -31,13 +31,13 @@
           <BaseSectionHeader>
             <MdiDatabase class="mr-2" />
             <span> {{ $t(isCloud ? "tools.hosted_exports.csv_title" : "tools.import_export") }} </span>
-            <template v-if="!isCloud" #description>
+            <template #description>
               {{ $t("tools.import_export_sub") }}
             </template>
           </BaseSectionHeader>
         </template>
         <div class="divide-y border-t px-6 pb-3">
-          <DetailAction v-if="!isCloud" @action="openDialog(DialogID.Import)">
+          <DetailAction @action="openDialog(DialogID.Import)">
             <template #title> {{ $t("tools.import_export_set.import") }} </template>
             <!-- eslint-disable-next-line vue/no-v-html -->
             <div v-html="DOMPurify.sanitize($t('tools.import_export_set.import_sub'))" />
@@ -242,16 +242,99 @@
               {{ $t("tools.backups_set.list_empty") }}
             </p>
           </div>
-          <DetailAction v-if="!isCloud">
-            <template #title>{{ $t("tools.backups_set.restore") }}</template>
-            {{ $t("tools.backups_set.restore_sub") }}
-            <template #button>
-              <input ref="restoreInput" type="file" accept=".zip" class="hidden" @change="onRestoreFile" />
-              <button class="rounded bg-primary px-3 py-1 text-primary-foreground" @click="restoreInput?.click()">
-                {{ $t("tools.backups_set.restore_button") }}
-              </button>
-            </template>
-          </DetailAction>
+          <div v-if="canRestoreZip" class="py-6" data-testid="restore-section">
+            <div class="flex flex-col gap-4 md:flex-row">
+              <div class="flex-1">
+                <h4 class="mb-1 text-lg font-semibold">
+                  {{ $t("tools.backups_set.restore") }}
+                </h4>
+                <p class="text-sm">{{ $t("tools.backups_set.restore_sub") }}</p>
+                <div class="mt-4 rounded-md border bg-muted/40 p-3">
+                  <div class="flex items-start gap-3">
+                    <Checkbox
+                      id="restore-preserve-ids"
+                      data-testid="restore-preserve-ids"
+                      :model-value="restorePreserveIds"
+                      :disabled="restoreBusy"
+                      @update:model-value="value => (restorePreserveIds = value === true)"
+                    />
+                    <div class="space-y-1">
+                      <label
+                        for="restore-preserve-ids"
+                        class="block text-sm font-medium"
+                        :class="restoreBusy ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'"
+                      >
+                        {{ $t("tools.backups_set.preserve_ids") }}
+                      </label>
+                      <p class="text-xs leading-relaxed text-muted-foreground">
+                        {{ $t("tools.backups_set.preserve_ids_hint") }}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div class="flex flex-col justify-center gap-2 md:w-64">
+                <input
+                  ref="restoreInput"
+                  type="file"
+                  accept=".zip,application/zip"
+                  class="hidden"
+                  data-testid="restore-file-input"
+                  @change="onRestoreFile"
+                />
+                <Button
+                  size="lg"
+                  class="min-w-52"
+                  data-testid="restore-upload"
+                  :disabled="restoreBusy || !canRestoreZip"
+                  @click="restoreInput?.click()"
+                >
+                  {{
+                    restoreBusy
+                      ? $t(
+                          restorePhase === "processing"
+                            ? "tools.backups_set.restore_processing"
+                            : "tools.backups_set.restore_uploading"
+                        )
+                      : $t("tools.backups_set.restore_button")
+                  }}
+                </Button>
+                <Button
+                  v-if="restorePhase === 'uploading'"
+                  variant="outline"
+                  data-testid="restore-cancel"
+                  @click="cancelRestore"
+                >
+                  {{ $t("tools.backups_set.restore_cancel") }}
+                </Button>
+              </div>
+            </div>
+            <div
+              v-if="restoreBusy"
+              class="mt-4 rounded-md border bg-card p-3"
+              role="status"
+              data-testid="restore-progress"
+            >
+              <div class="mb-2 flex items-center justify-between gap-3 text-sm">
+                <span>{{ restoreStatusLabel }}</span>
+                <span v-if="restorePhase === 'uploading'" class="tabular-nums text-muted-foreground">
+                  {{ restorePercent }}%
+                </span>
+              </div>
+              <Progress :model-value="restorePercent" />
+            </div>
+            <p
+              v-if="restoreError"
+              class="mt-3 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive"
+              role="alert"
+              data-testid="restore-error"
+            >
+              {{ restoreError }}
+            </p>
+            <p v-if="restoreInfo" class="mt-3 text-sm text-muted-foreground" role="status" data-testid="restore-status">
+              {{ restoreInfo }}
+            </p>
+          </div>
         </div>
       </BaseCard>
       <BaseCard v-if="inventoryAvailable">
@@ -319,6 +402,8 @@
   import { useOnline } from "@vueuse/core";
   import { Button } from "@/components/ui/button";
   import { Checkbox } from "@/components/ui/checkbox";
+  import { Progress } from "@/components/ui/progress";
+  import { UploadAbortError, UploadNetworkError } from "@/lib/requests";
   import {
     downloadBackupKitCsv,
     downloadBackupKitZip,
@@ -356,6 +441,10 @@
   const { selectedCollection } = useCollections();
   const inventoryAvailable = computed(() => !isCloud.value || !isCollectionBlocked(selectedCollection.value));
   const exportAvailable = computed(() => !isCloud.value || isCollectionExportAvailable(selectedCollection.value));
+  const isOwner = computed(() => selectedCollection.value?.role === "owner");
+  // ZIP restore is owner-only on the server; hide the action where the API
+  // would refuse it instead of letting the user pick a file just to fail.
+  const canRestoreZip = computed(() => isOwner.value && inventoryAvailable.value);
 
   const getBillOfMaterials = () => {
     const url = api.reports.billOfMaterialsURL(prefs.value.collectionId ?? undefined);
@@ -568,6 +657,18 @@
 
   const backups = ref<CollectionExport[]>([]);
   const restoreInput = ref<HTMLInputElement | null>(null);
+  const restorePreserveIds = ref(false);
+  const restorePhase = ref<"uploading" | "processing" | null>(null);
+  const restorePercent = ref(0);
+  const restoreError = ref<string | null>(null);
+  const restoreInfo = ref<string | null>(null);
+  const restoreController = shallowRef<AbortController | null>(null);
+  const restoreBusy = computed(() => restorePhase.value !== null);
+  const restoreStatusLabel = computed(() =>
+    restorePhase.value === "processing"
+      ? t("tools.backups_set.restore_processing")
+      : t("tools.backups_set.restore_uploading")
+  );
 
   async function refreshBackups() {
     const { data, error } = await api.backups.list();
@@ -631,25 +732,100 @@
     await refreshBackups();
   }
 
+  function restoreErrorMessage(status: number): string {
+    switch (status) {
+      case 413:
+        return t("tools.toast.restore_too_large");
+      case 409:
+        return t("tools.toast.restore_requires_empty");
+      case 403:
+        return t("tools.toast.restore_forbidden");
+      default:
+        return t("tools.toast.restore_failed");
+    }
+  }
+
+  function cancelRestore() {
+    if (restorePhase.value !== "uploading") {
+      return;
+    }
+    restoreController.value?.abort();
+  }
+
+  watch(
+    () => selectedCollection.value?.id,
+    () => {
+      restoreController.value?.abort();
+      restoreController.value = null;
+      restorePhase.value = null;
+      restorePercent.value = 0;
+      restorePreserveIds.value = false;
+      restoreError.value = null;
+      restoreInfo.value = null;
+    }
+  );
+
   async function onRestoreFile(e: Event) {
     const input = e.target as HTMLInputElement;
     const file = input.files?.[0];
     // Reset so the user can re-pick the same file later if needed.
     input.value = "";
-    if (!file) {
+    if (!file || !canRestoreZip.value || restoreBusy.value) {
       return;
     }
-    const { error, status } = await api.backups.importZip(file);
-    if (error) {
-      // 409 = empty-group precondition failed.
-      if (status === 409) {
-        toast.error(t("tools.toast.restore_requires_empty"));
-      } else {
-        toast.error(t("tools.toast.restore_failed"));
+
+    restoreError.value = null;
+    restoreInfo.value = null;
+    restorePercent.value = 0;
+    restorePhase.value = "uploading";
+    const controller = new AbortController();
+    restoreController.value = controller;
+
+    try {
+      const result = await api.backups.importZip(file, {
+        preserveIds: restorePreserveIds.value,
+        signal: controller.signal,
+        onUploadProgress: progress => {
+          if (restoreController.value === controller && restorePhase.value === "uploading") {
+            restorePercent.value = progress.percent;
+          }
+        },
+        onUploadComplete: () => {
+          if (restoreController.value === controller && restorePhase.value === "uploading") {
+            restorePercent.value = 100;
+            restorePhase.value = "processing";
+          }
+        },
+      });
+
+      if (restoreController.value !== controller) {
+        return;
       }
-      return;
+      if (result.error) {
+        restoreError.value = restoreErrorMessage(result.status);
+        return;
+      }
+
+      restoreInfo.value = t("tools.toast.restore_started");
+      toast.success(restoreInfo.value);
+      await refreshBackups();
+    } catch (error) {
+      if (restoreController.value !== controller) {
+        return;
+      }
+      if (error instanceof UploadAbortError || controller.signal.aborted) {
+        restoreInfo.value = t("tools.toast.restore_cancelled");
+      } else if (error instanceof UploadNetworkError) {
+        restoreError.value = t("tools.toast.restore_network");
+      } else {
+        restoreError.value = t("tools.toast.restore_failed");
+      }
+    } finally {
+      if (restoreController.value === controller) {
+        restoreController.value = null;
+        restorePhase.value = null;
+      }
     }
-    toast.success(t("tools.toast.restore_started"));
   }
 
   const wipeInventory = async () => {

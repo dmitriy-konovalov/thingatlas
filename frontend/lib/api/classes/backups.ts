@@ -7,6 +7,20 @@ import type { ExportOut, ResultsRepoExportOut } from "../types/data-contracts";
  */
 export type CollectionExport = ExportOut;
 
+export type ImportZipProgress = {
+  loaded: number;
+  total: number;
+  percent: number;
+};
+
+export type ImportZipOptions = {
+  /** Keep every original record UUID from the archive (default false). */
+  preserveIds?: boolean;
+  onUploadProgress?: (progress: ImportZipProgress) => void;
+  onUploadComplete?: () => void;
+  signal?: AbortSignal;
+};
+
 /**
  * Client for the collection backup/restore endpoints. Always group-scoped:
  * the server reads the tenant from the auth token and refuses to act on
@@ -49,13 +63,29 @@ export class BackupsAPI extends BaseAPI {
   /**
    * Upload a previously-produced export zip and enqueue an import job. The
    * destination group must be empty; the server returns 409 otherwise.
+   * `preserveIds` is passed as a query flag because the body streams the file.
    */
-  importZip(file: File | Blob) {
+  importZip(file: File | Blob, options: ImportZipOptions = {}) {
     const formData = new FormData();
     formData.append("file", file);
-    return this.http.post<FormData, void>({
-      url: route("/group/import"),
+    return this.http.postUpload<void>({
+      url: route("/group/import", {
+        preserveIds: options.preserveIds === true,
+      }),
       data: formData,
+      signal: options.signal,
+      onUploadComplete: options.onUploadComplete,
+      onUploadProgress: options.onUploadProgress
+        ? progress => {
+            const percent =
+              progress.total > 0 ? Math.min(100, Math.round((progress.loaded / progress.total) * 100)) : 0;
+            options.onUploadProgress?.({
+              loaded: progress.loaded,
+              total: progress.total,
+              percent,
+            });
+          }
+        : undefined,
     });
   }
 }
