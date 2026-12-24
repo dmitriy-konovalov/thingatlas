@@ -305,9 +305,10 @@ func assertFixtureAttachments(
 	bucket, err := blob.OpenBucket(ctx, repos.Attachments.GetConnString())
 	require.NoError(t, err)
 	defer func() { _ = bucket.Close() }()
-	expectedBlobBytes := make(map[string]int64)
+	expectedSizes, expectedTotal := fixtureAttachmentSizes(t)
 	for _, fixtureRow := range fixtureTables["attachments"] {
 		fixtureID := importValueString(fixtureRow["id"])
+		fixtureTitle := importValueString(fixtureRow["title"])
 		fixturePath := importValueString(fixtureRow["path"])
 		expectedPath := strings.Replace(fixturePath, homeboxfixture.GroupID+"/", gid.String()+"/", 1)
 		var actual map[string]any
@@ -323,18 +324,12 @@ func assertFixtureAttachments(
 		stored, err := bucket.ReadAll(ctx, repos.Attachments.GetFullPath(expectedPath))
 		require.NoError(t, err, "attachment blob for %s must be restored", fixtureID)
 		assert.Equal(t, entries["attachments/"+fixtureID], stored)
-		expectedSize := int64(len(entries["attachments/"+fixtureID]))
+		expectedSize, ok := expectedSizes[fixtureTitle]
+		require.True(t, ok, "fixture attachment %q missing from expected sizes", fixtureTitle)
 		assert.Equal(t, expectedSize, importValueInt64(t, actual["size_bytes"]),
 			"attachment %s size_bytes must match restored blob", fixtureID)
-		if expectedSize > expectedBlobBytes[expectedPath] {
-			expectedBlobBytes[expectedPath] = expectedSize
-		}
 	}
 
-	var expectedTotal int64
-	for _, size := range expectedBlobBytes {
-		expectedTotal += size
-	}
 	var groupAttachmentBytes int64
 	err = db.QueryRowContext(ctx,
 		"SELECT attachment_bytes FROM groups WHERE id = "+placeholder(dialect, 1), gid.String()).

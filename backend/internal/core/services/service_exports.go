@@ -24,7 +24,6 @@ import (
 
 	"github.com/sysadminsmedia/homebox/backend/internal/core/services/reporting/eventbus"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent"
-	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/attachment"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entity"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entitytemplate"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entitytype"
@@ -1432,7 +1431,7 @@ func (s *ExportService) runImport(ctx context.Context, gid, userID, importID uui
 		s.rollbackImportedGroup(ctx, gid, "blob restore failed")
 		return fmt.Errorf("restore attachments: %w", err)
 	}
-	if err := s.accountImportedAttachments(ctx, gid, blobSizes); err != nil {
+	if err := s.repos.Attachments.RecordImportedAttachmentAccounting(ctx, gid, blobSizes); err != nil {
 		s.rollbackImportedGroup(ctx, gid, "attachment accounting failed")
 		return fmt.Errorf("account imported attachments: %w", err)
 	}
@@ -1542,66 +1541,9 @@ func (s *ExportService) rollbackImportedGroup(ctx context.Context, gid uuid.UUID
 	// The initial wipe leaves attachment_bytes untouched, and an accounting
 	// failure may have committed ambiguously. Reset the counter so a retry
 	// starts from the group's pre-import usage.
-	if uerr := s.db.Group.UpdateOneID(gid).SetAttachmentBytes(0).Exec(ctx); uerr != nil {
+	if uerr := s.repos.Attachments.ResetCollectionAttachmentBytes(ctx, gid); uerr != nil {
 		log.Error().Str("event", oplog.EventBackgroundExport).Str("error_type", oplog.ErrorType(uerr)).Stringer("gid", gid).Str("cause", cause).Msg("import job: rollback failed to reset collection attachment accounting")
 	}
-}
-
-// accountImportedAttachments records the actual sizes of the restored blobs on
-// their attachment rows and recomputes groups.attachment_bytes from the
-// imported rows. Rows without a restored blob keep size 0. The counter follows
-// the same accounting rules as uploads: each distinct blob path is counted
-// once (using the largest recorded row size for shared paths), together with
-// thumbnails attached to the collection's rows. All updates run in one
-// transaction so a write failure leaves the counter and rows unchanged; the
-// caller then wipes the imported rows as in a blob restore failure.
-func (s *ExportService) accountImportedAttachments(ctx context.Context, gid uuid.UUID, restored map[uuid.UUID]int64) error {
-	tx, err := s.db.Tx(ctx)
-	if err != nil {
-		return fmt.Errorf("begin attachment accounting tx: %w", err)
-	}
-	defer func() { _ = tx.Rollback() }()
-
-	for id, size := range restored {
-		if _, err := tx.Attachment.UpdateOneID(id).SetSizeBytes(size).Save(ctx); err != nil {
-			return fmt.Errorf("record attachment %s size: %w", id, err)
-		}
-	}
-
-	rows, err := tx.Attachment.Query().
-		Where(attachment.HasEntityWith(entity.HasGroupWith(group.ID(gid)))).
-		WithThumbnail().
-		All(ctx)
-	if err != nil {
-		return fmt.Errorf("load collection attachments: %w", err)
-	}
-
-	blobs := make(map[string]int64)
-	addBlob := func(row *ent.Attachment) {
-		if row == nil || row.SizeBytes <= 0 || row.Path == "" || row.MimeType == repo.MimeTypeLinkURL {
-			return
-		}
-		path := strings.ReplaceAll(row.Path, "\\", "/")
-		if row.SizeBytes > blobs[path] {
-			blobs[path] = row.SizeBytes
-		}
-	}
-	for _, row := range rows {
-		addBlob(row)
-		addBlob(row.Edges.Thumbnail)
-	}
-	var total int64
-	for _, size := range blobs {
-		total += size
-	}
-
-	if _, err := tx.Group.UpdateOneID(gid).SetAttachmentBytes(total).Save(ctx); err != nil {
-		return fmt.Errorf("update collection attachment bytes: %w", err)
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit attachment accounting: %w", err)
-	}
-	return nil
 }
 
 // deleteUpload removes the staged import zip from blob storage.

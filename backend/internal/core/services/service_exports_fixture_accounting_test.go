@@ -224,7 +224,7 @@ func TestImportHomeBoxV0271FixtureMissingBlobLeavesZeroSize(t *testing.T) {
 	row := stageAndRunFixtureArchive(t, ctx, repos, svc, dst.ID, tUser.ID, archive)
 	require.Equal(t, "completed", row.Status, "missing blob must not fail the import: %s", row.Error)
 
-	expectedSizes, _ := fixtureAttachmentSizes(t)
+	expectedSizes, expectedTotal := fixtureAttachmentSizes(t)
 
 	rows, err := tClient.Attachment.Query().
 		Where(attachment.HasEntityWith(entity.HasGroupWith(group.ID(dst.ID)))).
@@ -239,20 +239,17 @@ func TestImportHomeBoxV0271FixtureMissingBlobLeavesZeroSize(t *testing.T) {
 		}
 	}
 	require.Len(t, allRows, 3)
-	var total int64
 	for _, attachmentRow := range allRows {
 		if attachmentRow.Title == "Cordless Drill Manual" {
 			assert.Zero(t, attachmentRow.SizeBytes, "missing blob must leave size_bytes at zero")
 			continue
 		}
 		assert.Equal(t, expectedSizes[attachmentRow.Title], attachmentRow.SizeBytes)
-		total += attachmentRow.SizeBytes
 	}
 	groupRow, err := tClient.Group.Get(ctx, dst.ID)
 	require.NoError(t, err)
-	assert.Equal(t, total, groupRow.AttachmentBytes)
-	assert.Equal(t, expectedSizes["Cordless Drill Photo"]+expectedSizes["Cordless Drill Photo Thumbnail"],
-		groupRow.AttachmentBytes, "missing blob %s must not be counted", missingID)
+	assert.Equal(t, expectedTotal-expectedSizes["Cordless Drill Manual"], groupRow.AttachmentBytes,
+		"missing blob %s must not be counted", missingID)
 }
 
 // TestImportHomeBoxV0271FixtureAccountingFailureRollsBack simulates an
@@ -281,14 +278,7 @@ func TestImportHomeBoxV0271FixtureAccountingFailureRollsBack(t *testing.T) {
 
 	archive, err := homeboxfixture.Bytes()
 	require.NoError(t, err)
-	importKey := dst.ID.String() + "/imports/" + uuid.NewString() + ".zip"
-	bucket, err := blob.OpenBucket(ctx, repos.Attachments.GetConnString())
-	require.NoError(t, err)
-	require.NoError(t, bucket.WriteAll(ctx, repos.Attachments.GetFullPath(importKey), archive, nil))
-	require.NoError(t, bucket.Close())
-
-	row, err := repos.Exports.CreateImport(ctx, dst.ID, importKey, int64(len(archive)), false)
-	require.NoError(t, err)
+	importKey, row := stageFixtureArchive(t, ctx, repos, dst.ID, archive)
 	svc.RunImport(ctx, dst.ID, tUser.ID, row.ID)
 
 	finished, err := repos.Exports.Get(ctx, dst.ID, row.ID)
@@ -305,12 +295,31 @@ func TestImportHomeBoxV0271FixtureAccountingFailureRollsBack(t *testing.T) {
 	require.NoError(t, err)
 	assert.Zero(t, groupRow.AttachmentBytes, "rolled back import must leave the counter unchanged")
 
-	bucket, err = blob.OpenBucket(ctx, repos.Attachments.GetConnString())
+	bucket, err := blob.OpenBucket(ctx, repos.Attachments.GetConnString())
 	require.NoError(t, err)
 	defer func() { _ = bucket.Close() }()
 	_, err = bucket.ReadAll(ctx, repos.Attachments.GetFullPath(importKey))
 	require.Error(t, err)
 	assert.Equal(t, gcerrors.NotFound, gcerrors.Code(err), "staged upload must be removed after accounting failure")
+}
+
+func stageFixtureArchive(
+	t *testing.T,
+	ctx context.Context,
+	repos *repo.AllRepos,
+	gid uuid.UUID,
+	archive []byte,
+) (string, repo.ExportOut) {
+	t.Helper()
+	importKey := gid.String() + "/imports/" + uuid.NewString() + ".zip"
+	bucket, err := blob.OpenBucket(ctx, repos.Attachments.GetConnString())
+	require.NoError(t, err)
+	require.NoError(t, bucket.WriteAll(ctx, repos.Attachments.GetFullPath(importKey), archive, nil))
+	require.NoError(t, bucket.Close())
+
+	row, err := repos.Exports.CreateImport(ctx, gid, importKey, int64(len(archive)), false)
+	require.NoError(t, err)
+	return importKey, row
 }
 
 func stageAndRunFixtureArchive(
@@ -322,14 +331,7 @@ func stageAndRunFixtureArchive(
 	archive []byte,
 ) repo.ExportOut {
 	t.Helper()
-	importKey := gid.String() + "/imports/" + uuid.NewString() + ".zip"
-	bucket, err := blob.OpenBucket(ctx, repos.Attachments.GetConnString())
-	require.NoError(t, err)
-	require.NoError(t, bucket.WriteAll(ctx, repos.Attachments.GetFullPath(importKey), archive, nil))
-	require.NoError(t, bucket.Close())
-
-	row, err := repos.Exports.CreateImport(ctx, gid, importKey, int64(len(archive)), false)
-	require.NoError(t, err)
+	_, row := stageFixtureArchive(t, ctx, repos, gid, archive)
 	svc.RunImport(ctx, gid, userID, row.ID)
 	finished, err := repos.Exports.Get(ctx, gid, row.ID)
 	require.NoError(t, err)
