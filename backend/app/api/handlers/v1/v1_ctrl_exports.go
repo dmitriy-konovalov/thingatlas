@@ -1,9 +1,11 @@
 package v1
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"path"
 	"strings"
@@ -14,6 +16,7 @@ import (
 	"github.com/hay-kot/httpkit/server"
 	"github.com/rs/zerolog/log"
 	"gocloud.dev/blob"
+	"gocloud.dev/gcerrors"
 
 	"github.com/sysadminsmedia/homebox/backend/internal/core/services"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent"
@@ -26,6 +29,59 @@ import (
 // exportQueueRetryAfterSeconds tells clients how long to wait before retrying
 // a request that found the export queue full.
 const exportQueueRetryAfterSeconds = "60"
+
+// importCleanupTimeout bounds the best-effort removal of a staged import blob
+// after a failed upload. A fresh context keeps cleanup working when the client
+// disconnected and canceled the request context.
+const importCleanupTimeout = 30 * time.Second
+
+// importFilePart returns the multipart "file" part from a streaming multipart
+// reader, skipping any other fields. It returns (nil, nil) when the field is
+// absent.
+func importFilePart(mr *multipart.Reader) (*multipart.Part, error) {
+	for {
+		part, err := mr.NextPart()
+		if errors.Is(err, io.EOF) {
+			return nil, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		if part.FormName() == "file" {
+			return part, nil
+		}
+		_ = part.Close()
+	}
+}
+
+// uploadWriteError marks a failure from the staging blob writer so the import
+// handler can keep storage failures as 500 instead of reporting them as a
+// malformed multipart body.
+type uploadWriteError struct {
+	err error
+}
+
+func (e *uploadWriteError) Error() string { return e.err.Error() }
+
+func (e *uploadWriteError) Unwrap() error { return e.err }
+
+// uploadWriter forwards writes to the blob writer and labels write failures
+// with uploadWriteError. It deliberately does not implement io.ReaderFrom so
+// io.Copy keeps the source and destination errors distinguishable.
+type uploadWriter struct {
+	w io.Writer
+}
+
+func (u *uploadWriter) Write(p []byte) (int, error) {
+	n, err := u.w.Write(p)
+	if err != nil {
+		return n, &uploadWriteError{err: err}
+	}
+	if n != len(p) {
+		return n, &uploadWriteError{err: io.ErrShortWrite}
+	}
+	return n, nil
+}
 
 // HandleExportsList godoc
 //
@@ -272,6 +328,8 @@ type collectionImportQuery struct {
 //	@Security		Bearer
 func (ctrl *V1Controller) HandleCollectionImport() errchain.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) error {
+		allowSlowUpload(w, r)
+
 		if ctrl.isDemo {
 			return validate.NewRequestError(errors.New("import is not allowed in demo mode"), http.StatusForbidden)
 		}
@@ -304,24 +362,23 @@ func (ctrl *V1Controller) HandleCollectionImport() errchain.HandlerFunc {
 				http.StatusConflict)
 		}
 
-		// maxImportSize is in MB and applies to the whole request body via the
-		// path-aware middleware; here we pass `maxParseMemory` to ParseMultipartForm
-		// as the memory-vs-disk threshold so larger archives spool gracefully.
-		if err := r.ParseMultipartForm(ctrl.maxParseMemory << 20); err != nil {
-			log.Error().Str("event", oplog.EventBackgroundExport).Str("error_type", oplog.ErrorType(err)).Msg("import: parse multipart")
+		// Stream the file part directly into the staging blob. The
+		// path-aware body middleware already caps the request at
+		// Web.MaxImportSize + 1 MiB, and avoiding ParseMultipartForm keeps the
+		// archive from being copied to a temporary file first. A
+		// MaxBytesError surfaces as 413 from multipartFormError.
+		mr, err := r.MultipartReader()
+		if err != nil {
+			log.Error().Str("event", oplog.EventBackgroundExport).Str("error_type", oplog.ErrorType(err)).Msg("import: open multipart reader")
 			return multipartFormError(err)
 		}
-		// Remove any spooled temp files the multipart parser may have created.
-		// Registered before file.Close so the close (LIFO) runs first — on
-		// Windows os.Remove fails while the handle is still open.
-		defer func() {
-			if r.MultipartForm != nil {
-				_ = r.MultipartForm.RemoveAll()
-			}
-		}()
-		file, _, err := r.FormFile("file")
+		file, err := importFilePart(mr)
 		if err != nil {
-			return validate.NewRequestError(err, http.StatusBadRequest)
+			log.Error().Str("event", oplog.EventBackgroundExport).Str("error_type", oplog.ErrorType(err)).Msg("import: read multipart file")
+			return multipartFormError(err)
+		}
+		if file == nil {
+			return validate.NewRequestError(errors.New("missing file part"), http.StatusBadRequest)
 		}
 		defer func() { _ = file.Close() }()
 
@@ -330,6 +387,7 @@ func (ctrl *V1Controller) HandleCollectionImport() errchain.HandlerFunc {
 		// another's, and the worker enforces the same prefix as a safety net.
 		uploadID := uuid.New()
 		uploadKey := fmt.Sprintf("%s/imports/%s.zip", ctx.GID.String(), uploadID.String())
+		fullKey := ctrl.repo.Attachments.GetFullPath(uploadKey)
 
 		bucket, err := blob.OpenBucket(r.Context(), ctrl.repo.Attachments.GetConnString())
 		if err != nil {
@@ -338,29 +396,61 @@ func (ctrl *V1Controller) HandleCollectionImport() errchain.HandlerFunc {
 		}
 		defer func() { _ = bucket.Close() }()
 
-		bw, err := bucket.NewWriter(r.Context(), ctrl.repo.Attachments.GetFullPath(uploadKey),
+		writeCtx, cancelWrite := context.WithCancel(r.Context())
+		defer cancelWrite()
+
+		bw, err := bucket.NewWriter(writeCtx, fullKey,
 			&blob.WriterOptions{ContentType: "application/zip"})
 		if err != nil {
 			log.Error().Str("event", oplog.EventBackgroundExport).Str("error_type", oplog.ErrorType(err)).Msg("import: open writer")
 			return validate.NewRequestError(err, http.StatusInternalServerError)
 		}
+
+		writerClosed := false
+		staged := false
+		defer func() {
+			if staged {
+				return
+			}
+			// Cancel before aborting/removing the archive so a failed Close or
+			// an in-flight driver write cannot race the cleanup delete.
+			cancelWrite()
+			if !writerClosed {
+				writerClosed = true
+				// Canceled context makes drivers abort the temporary write
+				// instead of committing a partial archive.
+				_ = bw.Close()
+			}
+			cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), importCleanupTimeout)
+			defer cancel()
+			if err := bucket.Delete(cleanupCtx, fullKey); err != nil && gcerrors.Code(err) != gcerrors.NotFound {
+				log.Warn().Str("event", oplog.EventBackgroundExport).Str("error_type", oplog.ErrorType(err)).Msg("import: failed to remove staged upload")
+			}
+		}()
+
 		// io.Copy returns the staged byte count; we record it on the import
 		// row so the UI can render "X MB queued" before the worker starts.
-		uploadSize, err := io.Copy(bw, file)
+		uploadSize, err := io.Copy(&uploadWriter{w: bw}, file)
 		if err != nil {
-			_ = bw.Close()
-			return validate.NewRequestError(err, http.StatusInternalServerError)
+			log.Error().Str("event", oplog.EventBackgroundExport).Str("error_type", oplog.ErrorType(err)).Msg("import: stream upload")
+			var writeErr *uploadWriteError
+			if errors.As(err, &writeErr) {
+				return validate.NewRequestError(writeErr.Unwrap(), http.StatusInternalServerError)
+			}
+			return multipartFormError(err)
 		}
+		writerClosed = true
 		if err := bw.Close(); err != nil {
+			log.Error().Str("event", oplog.EventBackgroundExport).Str("error_type", oplog.ErrorType(err)).Msg("import: close writer")
 			return validate.NewRequestError(err, http.StatusInternalServerError)
 		}
 
 		row, err := ctrl.svc.Exports.EnqueueImport(r.Context(), ctx.GID, ctx.UID, uploadKey, uploadSize, preserveIDs)
 		if err != nil {
-			// Best-effort cleanup of the staged upload if we couldn't enqueue.
-			_ = bucket.Delete(r.Context(), ctrl.repo.Attachments.GetFullPath(uploadKey))
+			// The deferred cleanup removes the staged upload if enqueue fails.
 			return validate.NewRequestError(err, http.StatusInternalServerError)
 		}
+		staged = true
 
 		return server.JSON(w, http.StatusAccepted, row)
 	}

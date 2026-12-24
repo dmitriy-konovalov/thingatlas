@@ -6,6 +6,7 @@ import { isBrowserOffline } from "~/lib/offline/guard";
 import {
   buildAssetListPath,
   buildLabelTargetPath,
+  collectionIdFromQrValue,
   entityKindFromSnapshot,
   parseQrValue,
   resolveLabelInSnapshot,
@@ -322,8 +323,40 @@ export function useLabelResolver() {
     return online;
   }
 
+  async function legacyLabelOriginsFor(explicitCollectionId: string | null): Promise<string[]> {
+    const activeId = activeCollectionId();
+    if (explicitCollectionId && explicitCollectionId !== activeId) {
+      const explicitContext = await resolveContext(explicitCollectionId);
+      if (!("type" in explicitContext) && explicitContext.mode === "local" && explicitContext.snapshot) {
+        return [...explicitContext.snapshot.collection.legacyLabelOrigins];
+      }
+      // The explicit collection is not available on this device; its URL
+      // still parses with the active origins so the caller gets the usual
+      // unavailable state instead of an invalid-label error.
+    }
+
+    const context = await resolveContext(null);
+    if ("type" in context) {
+      return [];
+    }
+    if (context.mode === "local" && context.snapshot) {
+      return [...context.snapshot.collection.legacyLabelOrigins];
+    }
+    const response = await reader.group.get();
+    if (response.error || !response.data) {
+      return [];
+    }
+    return [...(response.data.legacyLabelOrigins ?? [])];
+  }
+
+  const parseQrLabel = async (rawValue: string): Promise<ParsedQrLabel | null> => {
+    const explicitCollectionId = collectionIdFromQrValue(rawValue);
+    const legacyLabelOrigins = await legacyLabelOriginsFor(explicitCollectionId);
+    return parseQrValue(rawValue, { legacyLabelOrigins });
+  };
+
   const resolveQrValue = async (rawValue: string): Promise<LabelResolution> => {
-    const parsed = parseQrValue(rawValue);
+    const parsed = await parseQrLabel(rawValue);
     if (!parsed) {
       return { type: "invalid" };
     }
@@ -358,6 +391,7 @@ export function useLabelResolver() {
   };
 
   return {
+    parseQrLabel,
     resolveQrValue,
     resolveAsset,
     resolveEntity,

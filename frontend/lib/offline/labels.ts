@@ -39,6 +39,8 @@ export type LabelTarget = ParsedEntityLabel | ParsedAssetLabel;
 export interface ParseQrOptions {
   /** Origin to require for absolute http(s) label URLs; defaults to the browser origin when available. */
   origin?: string | null;
+  /** Previous label address origins of the target collection. */
+  legacyLabelOrigins?: readonly string[];
 }
 
 export type SnapshotLabelResolution =
@@ -66,6 +68,66 @@ export type SnapshotLabelResolution =
 function collectionIdFromSearch(search: string): string | null {
   const params = new URLSearchParams(search);
   return linkedCollectionId({ collection: params.get("collection") ?? undefined });
+}
+
+function parseLabelUrl(rawValue: string): URL | null {
+  if (/^https?:\/\//i.test(rawValue)) {
+    try {
+      return new URL(rawValue);
+    } catch {
+      return null;
+    }
+  }
+  if (rawValue.startsWith("/")) {
+    return new URL(rawValue, "http://thingatlas.local");
+  }
+  return null;
+}
+
+/** Return the valid collection query of a QR label value before origin checks. */
+export function collectionIdFromQrValue(input: string): string | null {
+  const rawValue = input.trim();
+  if (!rawValue) {
+    return null;
+  }
+  const url = parseLabelUrl(rawValue);
+  return url ? collectionIdFromSearch(url.search) : null;
+}
+
+function normalizeOrigin(value: string | null | undefined): string | null {
+  if (!value) {
+    return null;
+  }
+  try {
+    const url = new URL(value.trim());
+    if (url.protocol !== "http:" && url.protocol !== "https:") {
+      return null;
+    }
+    if (url.username || url.password || url.search || url.hash || url.pathname !== "/") {
+      return null;
+    }
+    return url.origin;
+  } catch {
+    return null;
+  }
+}
+
+function normalizeExpectedOrigin(value: string | null | undefined): string | null {
+  if (!value) {
+    return null;
+  }
+  return normalizeOrigin(value) ?? value.trim();
+}
+
+function legacyOriginSet(origins: readonly string[] | undefined): Set<string> {
+  const result = new Set<string>();
+  for (const entry of origins ?? []) {
+    const origin = normalizeOrigin(entry);
+    if (origin) {
+      result.add(origin);
+    }
+  }
+  return result;
 }
 
 function cleanPath(pathname: string): string {
@@ -114,7 +176,10 @@ function parseAssetPath(pathname: string): ParsedAssetLabel | null {
  * Parse the text of a scanned QR code into a typed internal target.
  * Labels already printed by the server contain `/item/<uuid>`,
  * `/location/<uuid>` or the legacy `/a/<assetId>` route; other internal app
- * routes keep working as before. Product barcodes are not part of this parser.
+ * routes keep working as before. Absolute http(s) URLs from an origin listed
+ * in `legacyLabelOrigins` are mapped to those same internal routes and only
+ * accept `/item/<uuid>`, `/location/<uuid>`, `/a/<assetId>` and
+ * `/assets/<assetId>`. Product barcodes are not part of this parser.
  */
 export function parseQrValue(input: string, options: ParseQrOptions = {}): ParsedQrLabel | null {
   const rawValue = input.trim();
@@ -133,26 +198,32 @@ export function parseQrValue(input: string, options: ParseQrOptions = {}): Parse
     };
   }
 
-  let url: URL;
-  if (/^https?:\/\//i.test(rawValue)) {
-    try {
-      url = new URL(rawValue);
-    } catch {
-      return null;
-    }
-    const expectedOrigin =
+  const legacyOrigins = legacyOriginSet(options.legacyLabelOrigins);
+  const hasLegacyOption = options.legacyLabelOrigins !== undefined;
+  const isAbsoluteUrl = /^https?:\/\//i.test(rawValue);
+  const parsedUrl = parseLabelUrl(rawValue);
+  if (!parsedUrl) {
+    return null;
+  }
+  const url = parsedUrl;
+  let legacyOrigin = false;
+  if (isAbsoluteUrl) {
+    const expectedOrigin = normalizeExpectedOrigin(
       options.origin !== undefined
         ? options.origin
         : typeof globalThis.location !== "undefined"
           ? globalThis.location.origin
-          : null;
-    if (expectedOrigin && url.origin !== expectedOrigin) {
+          : null
+    );
+    if (expectedOrigin && url.origin === expectedOrigin) {
+      legacyOrigin = false;
+    } else if (legacyOrigins.has(url.origin)) {
+      legacyOrigin = true;
+    } else if (expectedOrigin || hasLegacyOption) {
       return null;
+    } else {
+      legacyOrigin = false;
     }
-  } else if (rawValue.startsWith("/")) {
-    url = new URL(rawValue, "http://thingatlas.local");
-  } else {
-    return null;
   }
 
   if (!SAFE_PATH_PATTERN.test(url.pathname)) {
@@ -167,6 +238,9 @@ export function parseQrValue(input: string, options: ParseQrOptions = {}): Parse
   const asset = parseAssetPath(pathname);
   if (asset) {
     return { ...asset, rawValue, collectionId };
+  }
+  if (legacyOrigin) {
+    return null;
   }
   return {
     kind: "route",
