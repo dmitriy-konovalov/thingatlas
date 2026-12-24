@@ -1872,9 +1872,28 @@ func enforceZipUncompressedLimit(zr *zip.Reader, uploadSize int64) error {
 	return nil
 }
 
+type deferredImportUpdate struct {
+	table, col, newID, oldFKValue, targetTable string
+}
+
 type deferredJSONUpdate struct {
 	table, col, newID, targetTable string
 	rawValue                       any
+}
+
+// importReplay carries the state shared while replaying archive tables into
+// one transaction.
+type importReplay struct {
+	ctx             context.Context
+	tx              *sql.Tx
+	dialect         string
+	gid, userID     uuid.UUID
+	srcGroupID      uuid.UUID
+	preserveIDs     bool
+	idMap           map[string]map[string]string
+	deferred        []deferredImportUpdate
+	deferredJSON    []deferredJSONUpdate
+	processedTables map[string]struct{}
 }
 
 // replayImportRows reads each table file from the zip, regenerates every PK
@@ -1887,177 +1906,206 @@ type deferredJSONUpdate struct {
 // attachment file names back to the just-inserted rows. preserveIDs is the
 // persisted opt-in mode for retaining original primary keys.
 func (s *ExportService) replayImportRows(ctx context.Context, tx *sql.Tx, zr *zip.Reader, gid, userID, srcGroupID uuid.UUID, preserveIDs bool) (map[string]map[string]string, error) {
-	idMap := make(map[string]map[string]string)
-	rememberID := func(table, oldID, newID string) {
-		if _, ok := idMap[table]; !ok {
-			idMap[table] = make(map[string]string)
-		}
-		idMap[table][oldID] = newID
+	r := &importReplay{
+		ctx:             ctx,
+		tx:              tx,
+		dialect:         s.dialect,
+		gid:             gid,
+		userID:          userID,
+		srcGroupID:      srcGroupID,
+		preserveIDs:     preserveIDs,
+		idMap:           make(map[string]map[string]string),
+		processedTables: make(map[string]struct{}, len(exportTables)),
 	}
-
-	// remapFK substitutes an old FK value with its remapped new value. A
-	// value that is not in the id map is a hard error: every row an export
-	// can legitimately reference lives in the same zip, so an unknown id can
-	// only come from a hand-crafted archive. Passing the original value
-	// through would let it satisfy the DB FK constraint against a row owned
-	// by a different group (the FKs are id-only, with no group component),
-	// which is a cross-tenant write.
-	remapFK := func(target string, v any) (any, error) {
-		if v == nil {
-			return nil, nil
-		}
-		s := fmt.Sprint(v)
-		if s == "" {
-			return nil, nil
-		}
-		newID, err := resolveImportFK(idMap, target, s)
-		if err != nil {
+	for _, spec := range exportTables {
+		if err := r.replayTable(zr, spec); err != nil {
 			return nil, err
 		}
-		return newID, nil
 	}
-
-	// specFKCols is the set of FK columns the spec knows how to remap for
-	// each table. Any other FK column found on the destination schema is
-	// rejected if a row carries it: without a remap entry its value would be
-	// inserted verbatim and could point at another group's row.
-	specFKCols := func(spec tableSpec) map[string]struct{} {
-		out := make(map[string]struct{})
-		for _, c := range spec.groupCols {
-			out[c] = struct{}{}
-		}
-		for _, c := range spec.userCols {
-			out[c] = struct{}{}
-		}
-		for c := range spec.fkCols {
-			out[c] = struct{}{}
-		}
-		for c := range spec.deferCols {
-			out[c] = struct{}{}
-		}
-		for c := range spec.jsonFKCols {
-			out[c] = struct{}{}
-		}
-		return out
+	if len(r.deferredJSON) > 0 {
+		return nil, fmt.Errorf("JSON foreign-key target was not replayed for %s.%s", r.deferredJSON[0].table, r.deferredJSON[0].col)
 	}
-
-	type deferredUpdate struct {
-		table, col, newID, oldFKValue, targetTable string
+	if err := r.applyDeferredFKUpdates(); err != nil {
+		return nil, err
 	}
-	var deferred []deferredUpdate
-	var deferredJSON []deferredJSONUpdate
-	processedTables := make(map[string]struct{}, len(exportTables))
+	return r.idMap, nil
+}
 
-	// JSON foreign-key arrays are rewritten as soon as their target table has
-	// been fully replayed, so every source UUID is validated against the
-	// archive's id map rather than trusted or passed through.
-	flushDeferredJSON := func() error {
-		remaining := deferredJSON[:0]
-		for _, d := range deferredJSON {
-			if _, ready := processedTables[d.targetTable]; !ready {
-				remaining = append(remaining, d)
-				continue
-			}
-			if err := applyDeferredJSONFKUpdate(ctx, tx, s.dialect, idMap, d); err != nil {
+func (r *importReplay) rememberID(table, oldID, newID string) {
+	if _, ok := r.idMap[table]; !ok {
+		r.idMap[table] = make(map[string]string)
+	}
+	r.idMap[table][oldID] = newID
+}
+
+// remapFK substitutes an old FK value with its remapped new value. A value
+// that is not in the id map is a hard error: every row an export can
+// legitimately reference lives in the same zip, so an unknown id can only
+// come from a hand-crafted archive. Passing the original value through would
+// let it satisfy the DB FK constraint against a row owned by a different group
+// (the FKs are id-only, with no group component), which is a cross-tenant
+// write.
+func (r *importReplay) remapFK(target string, v any) (any, error) {
+	if v == nil {
+		return nil, nil
+	}
+	s := fmt.Sprint(v)
+	if s == "" {
+		return nil, nil
+	}
+	newID, err := resolveImportFK(r.idMap, target, s)
+	if err != nil {
+		return nil, err
+	}
+	return newID, nil
+}
+
+// importSpecFKCols is the set of FK columns the spec knows how to remap for
+// each table. Any other FK column found on the destination schema is rejected
+// if a row carries it: without a remap entry its value would be inserted
+// verbatim and could point at another group's row.
+func importSpecFKCols(spec tableSpec) map[string]struct{} {
+	out := make(map[string]struct{})
+	for _, c := range spec.groupCols {
+		out[c] = struct{}{}
+	}
+	for _, c := range spec.userCols {
+		out[c] = struct{}{}
+	}
+	for c := range spec.fkCols {
+		out[c] = struct{}{}
+	}
+	for c := range spec.deferCols {
+		out[c] = struct{}{}
+	}
+	for c := range spec.jsonFKCols {
+		out[c] = struct{}{}
+	}
+	return out
+}
+
+func (r *importReplay) replayTable(zr *zip.Reader, spec tableSpec) error {
+	rows, err := readTableJSON(zr, spec.name+".json")
+	if err != nil {
+		return fmt.Errorf("read %s.json: %w", spec.name, err)
+	}
+	if len(rows) > 0 {
+		// Introspected once per table, not per row: the shape is fixed for the
+		// whole file and an inventory can carry tens of thousands of entities.
+		boolCols, err := boolColumns(r.ctx, r.tx, r.dialect, spec.name)
+		if err != nil {
+			return err
+		}
+		dbFKCols, err := fkColumns(r.ctx, r.tx, r.dialect, spec.name)
+		if err != nil {
+			return err
+		}
+		knownFKCols := importSpecFKCols(spec)
+		for _, row := range rows {
+			if err := r.replayRow(spec, row, boolCols, dbFKCols, knownFKCols); err != nil {
 				return err
 			}
 		}
-		deferredJSON = remaining
-		return nil
 	}
+	r.processedTables[spec.name] = struct{}{}
+	return r.flushDeferredJSON()
+}
 
-	for _, spec := range exportTables {
-		rows, err := readTableJSON(zr, spec.name+".json")
-		if err != nil {
-			return nil, fmt.Errorf("read %s.json: %w", spec.name, err)
-		}
-		if len(rows) == 0 {
-			processedTables[spec.name] = struct{}{}
-			if err := flushDeferredJSON(); err != nil {
-				return nil, err
-			}
+func (r *importReplay) replayRow(
+	spec tableSpec,
+	row map[string]any,
+	boolCols, dbFKCols, knownFKCols map[string]struct{},
+) error {
+	if err := rejectUnmappedFKColumns(row, spec.name, dbFKCols, knownFKCols); err != nil {
+		return err
+	}
+	if err := coerceBoolColumns(row, boolCols); err != nil {
+		return fmt.Errorf("insert %s: %w", spec.name, err)
+	}
+	newID, err := remapImportRow(row, spec, r.gid, r.userID, r.srcGroupID, r.preserveIDs, r.remapFK, r.rememberID)
+	if err != nil {
+		return fmt.Errorf("insert %s: %w", spec.name, err)
+	}
+	if err := r.stashJSONFKColumns(spec, row, newID); err != nil {
+		return err
+	}
+	r.stashDeferredFKColumns(spec, row, newID)
+	if err := insertRow(r.ctx, r.tx, r.dialect, spec.name, row); err != nil {
+		return fmt.Errorf("insert %s: %w", spec.name, err)
+	}
+	return nil
+}
+
+func (r *importReplay) stashJSONFKColumns(spec tableSpec, row map[string]any, newID string) error {
+	for col, target := range spec.jsonFKCols {
+		v, ok := row[col]
+		if !ok {
 			continue
 		}
-		// Introspected once per table, not per row: the shape is fixed for the
-		// whole file and an inventory can carry tens of thousands of entities.
-		boolCols, err := boolColumns(ctx, tx, s.dialect, spec.name)
-		if err != nil {
-			return nil, err
+		if v != nil {
+			if newID == "" {
+				return fmt.Errorf("insert %s: column %q requires a primary key", spec.name, col)
+			}
+			r.deferredJSON = append(r.deferredJSON, deferredJSONUpdate{
+				table:       spec.name,
+				col:         col,
+				newID:       newID,
+				targetTable: target,
+				rawValue:    v,
+			})
 		}
-		dbFKCols, err := fkColumns(ctx, tx, s.dialect, spec.name)
-		if err != nil {
-			return nil, err
-		}
-		knownFKCols := specFKCols(spec)
-		for _, row := range rows {
-			if err := rejectUnmappedFKColumns(row, spec.name, dbFKCols, knownFKCols); err != nil {
-				return nil, err
-			}
-			if err := coerceBoolColumns(row, boolCols); err != nil {
-				return nil, fmt.Errorf("insert %s: %w", spec.name, err)
-			}
-			newID, err := remapImportRow(row, spec, gid, userID, srcGroupID, preserveIDs, remapFK, rememberID)
-			if err != nil {
-				return nil, fmt.Errorf("insert %s: %w", spec.name, err)
-			}
-			for col, target := range spec.jsonFKCols {
-				v, ok := row[col]
-				if !ok {
-					continue
-				}
-				if v != nil {
-					if newID == "" {
-						return nil, fmt.Errorf("insert %s: column %q requires a primary key", spec.name, col)
-					}
-					deferredJSON = append(deferredJSON, deferredJSONUpdate{
-						table:       spec.name,
-						col:         col,
-						newID:       newID,
-						targetTable: target,
-						rawValue:    v,
-					})
-				}
-				delete(row, col)
-			}
-			for col, target := range spec.deferCols {
-				if v, ok := row[col]; ok && v != nil && v != "" {
-					if newID != "" {
-						deferred = append(deferred, deferredUpdate{
-							table:       spec.name,
-							col:         col,
-							newID:       newID,
-							oldFKValue:  fmt.Sprint(v),
-							targetTable: target,
-						})
-					}
-					row[col] = nil
-				}
-			}
-			if err := insertRow(ctx, tx, s.dialect, spec.name, row); err != nil {
-				return nil, fmt.Errorf("insert %s: %w", spec.name, err)
-			}
-		}
-		processedTables[spec.name] = struct{}{}
-		if err := flushDeferredJSON(); err != nil {
-			return nil, err
-		}
+		delete(row, col)
 	}
-	if len(deferredJSON) > 0 {
-		return nil, fmt.Errorf("JSON foreign-key target was not replayed for %s.%s", deferredJSON[0].table, deferredJSON[0].col)
-	}
+	return nil
+}
 
-	// Apply deferred updates (self-referential and forward-circular FKs).
-	for _, d := range deferred {
-		newFK, err := remapFK(d.targetTable, d.oldFKValue)
-		if err != nil {
-			return nil, fmt.Errorf("deferred update %s.%s: %w", d.table, d.col, err)
-		}
-		if err := updateImportRowColumn(ctx, tx, s.dialect, d.table, d.col, newFK, d.newID); err != nil {
-			return nil, fmt.Errorf("deferred update %s.%s: %w", d.table, d.col, err)
+func (r *importReplay) stashDeferredFKColumns(spec tableSpec, row map[string]any, newID string) {
+	for col, target := range spec.deferCols {
+		if v, ok := row[col]; ok && v != nil && v != "" {
+			if newID != "" {
+				r.deferred = append(r.deferred, deferredImportUpdate{
+					table:       spec.name,
+					col:         col,
+					newID:       newID,
+					oldFKValue:  fmt.Sprint(v),
+					targetTable: target,
+				})
+			}
+			row[col] = nil
 		}
 	}
+}
 
-	return idMap, nil
+// flushDeferredJSON rewrites JSON foreign-key arrays as soon as their target
+// table has been fully replayed, so every source UUID is validated against the
+// archive's id map rather than trusted or passed through.
+func (r *importReplay) flushDeferredJSON() error {
+	remaining := r.deferredJSON[:0]
+	for _, d := range r.deferredJSON {
+		if _, ready := r.processedTables[d.targetTable]; !ready {
+			remaining = append(remaining, d)
+			continue
+		}
+		if err := applyDeferredJSONFKUpdate(r.ctx, r.tx, r.dialect, r.idMap, d); err != nil {
+			return err
+		}
+	}
+	r.deferredJSON = remaining
+	return nil
+}
+
+// applyDeferredFKUpdates patches self-referential and forward-circular FKs.
+func (r *importReplay) applyDeferredFKUpdates() error {
+	for _, d := range r.deferred {
+		newFK, err := r.remapFK(d.targetTable, d.oldFKValue)
+		if err != nil {
+			return fmt.Errorf("deferred update %s.%s: %w", d.table, d.col, err)
+		}
+		if err := updateImportRowColumn(r.ctx, r.tx, r.dialect, d.table, d.col, newFK, d.newID); err != nil {
+			return fmt.Errorf("deferred update %s.%s: %w", d.table, d.col, err)
+		}
+	}
+	return nil
 }
 
 // lookupRemappedID resolves an FK value through the import id map. Exact
