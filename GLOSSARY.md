@@ -20,6 +20,9 @@ One occurrence of a collection membership. Removing a member and inviting them a
 **Collection owner**:
 The member responsible for a collection who can invite people and revoke their membership.
 
+**Legacy label origins**:
+A collection setting (`legacyLabelOrigins`) listing the origin URLs of earlier label QR/AR links that should resolve inside this collection. Supported values are `http://` and `https://` origins with a host and optional port, without path, query, fragment or user information; a bare host is normalized to `https://<host>`. Only the collection owner can change it.
+
 **Collection isolation**:
 The rule that membership and access apply to one collection at a time. Permission in one collection does not give a user access to another collection's data or operations.
 

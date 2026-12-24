@@ -25,6 +25,8 @@ func TestGroupService_UpdateGroup_NormalizesLegacyLabelOrigins(t *testing.T) {
 		LegacyLabelOrigins: []string{
 			"homebox.example.com",
 			testLocalhostOrigin,
+			"http://[::1]:7745",
+			testHomeboxOrigin + "/",
 			"https://HomeBox.Example.COM",
 			"homebox.example.com",
 		},
@@ -33,6 +35,7 @@ func TestGroupService_UpdateGroup_NormalizesLegacyLabelOrigins(t *testing.T) {
 	assert.Equal(t, []string{
 		testHomeboxOrigin,
 		testLocalhostOrigin,
+		"http://[::1]:7745",
 	}, updated.LegacyLabelOrigins)
 
 	reloaded, err := tRepos.Groups.GroupByID(f.ownerCtx, f.group.ID)
@@ -95,6 +98,11 @@ func TestGroupService_UpdateGroup_RejectsInvalidLegacyLabelOrigins(t *testing.T)
 		"javascript:alert(1)",
 		"http://localhost:7745/items",
 		"https://homebox.example.com:99999",
+		"https://homebox.example.com//path",
+		"https://bad!host",
+		"https://-bad-.example.com",
+		"https://example..com",
+		"https://.",
 		"",
 	}
 	for _, origin := range invalid {

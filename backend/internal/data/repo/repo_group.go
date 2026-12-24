@@ -464,6 +464,9 @@ func (r *GroupRepository) GroupCreate(ctx context.Context, name string, userID u
 }
 
 func (r *GroupRepository) GroupUpdate(ctx context.Context, id uuid.UUID, data GroupUpdate) (Group, error) {
+	// The repository stores the value it receives; service callers resolve
+	// omitted request fields before reaching this method. A nil slice becomes
+	// an empty list so the column never stores JSON null.
 	legacyLabelOrigins := data.LegacyLabelOrigins
 	if legacyLabelOrigins == nil {
 		legacyLabelOrigins = []string{}

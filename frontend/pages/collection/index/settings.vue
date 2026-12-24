@@ -6,6 +6,7 @@
   import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
   import MdiLoading from "~icons/mdi/loading";
   import FormTextField from "~/components/Form/TextField.vue";
+  import FormTextArea from "~/components/Form/TextArea.vue";
   import CollectionStatusBadge from "~/components/Collection/StatusBadge.vue";
   import { collectionClosureBodyKey, isCollectionBlocked } from "~/lib/collection-status";
   import type { CurrenciesCurrency, Group } from "~~/lib/api/types/data-contracts";
@@ -35,6 +36,7 @@
   const name = ref("");
   const currencyCode = ref("USD");
   const currencyExample = ref("");
+  const legacyLabelOriginsInput = ref("");
 
   const ordinaryAccessBlocked = computed(() => isCollectionBlocked(selectedCollection.value));
   const closure = computed(() => group.value?.closure ?? selectedCollection.value?.closure ?? null);
@@ -92,6 +94,7 @@
       group.value = res.data;
       name.value = res.data.name;
       currencyCode.value = res.data.currency;
+      legacyLabelOriginsInput.value = (res.data.legacyLabelOrigins ?? []).join("\n");
     } catch (e) {
       const msg = (e as Error).message ?? String(e);
       error.value = msg;
@@ -129,11 +132,16 @@
     error.value = null;
 
     try {
+      const legacyLabelOrigins = legacyLabelOriginsInput.value
+        .split(/[\n,]+/)
+        .map(origin => origin.trim())
+        .filter(Boolean);
+
       const res = await api.group.update(
         {
           name: name.value,
           currency: currencyCode.value,
-          legacyLabelOrigins: group.value?.legacyLabelOrigins ?? [],
+          legacyLabelOrigins,
         },
         selectedCollection.value.id
       );
@@ -146,6 +154,7 @@
       }
 
       group.value = res.data;
+      legacyLabelOriginsInput.value = (res.data.legacyLabelOrigins ?? []).join("\n");
       setCurrency(res.data.currency);
       toast.success(t("profile.toast.group_updated"));
 
@@ -254,6 +263,17 @@
             </SelectContent>
           </Select>
           <p class="m-2 text-sm">{{ $t("profile.example") }}: {{ currencyExample }}</p>
+        </div>
+
+        <div>
+          <FormTextArea
+            v-model="legacyLabelOriginsInput"
+            :label="$t('collection.legacy_label_origins')"
+            :placeholder="$t('collection.legacy_label_origins_placeholder')"
+          />
+          <p class="mt-1 px-1 text-sm text-muted-foreground">
+            {{ $t("collection.legacy_label_origins_hint") }}
+          </p>
         </div>
 
         <div v-if="!ordinaryAccessBlocked" class="mt-4">

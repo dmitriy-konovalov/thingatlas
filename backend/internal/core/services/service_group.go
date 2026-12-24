@@ -163,6 +163,8 @@ func (svc *GroupService) UpdateGroup(ctx Context, data repo.GroupUpdate) (repo.G
 		return repo.Group{}, errors.New("currency cannot be empty")
 	}
 
+	// An omitted legacyLabelOrigins keeps the stored list, while an explicit
+	// empty array clears it.
 	if data.LegacyLabelOrigins == nil {
 		existing, err := svc.repos.Groups.GroupByID(ctx.Context, ctx.GID)
 		if err != nil {

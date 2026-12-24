@@ -2,6 +2,7 @@ package services
 
 import (
 	"fmt"
+	"net"
 	"net/url"
 	"strconv"
 	"strings"
@@ -86,7 +87,7 @@ func normalizeLegacyLabelOrigin(raw string) (string, error) {
 	if parsed.Host == "" || parsed.Hostname() == "" {
 		return "", fmt.Errorf("origin %q must include a host", raw)
 	}
-	if parsed.Path != "" || parsed.RawPath != "" {
+	if (parsed.Path != "" && parsed.Path != "/") || parsed.RawPath != "" {
 		return "", fmt.Errorf("origin %q must not include a path", raw)
 	}
 	if parsed.RawQuery != "" || parsed.ForceQuery || parsed.Fragment != "" || parsed.RawFragment != "" {
@@ -94,7 +95,7 @@ func normalizeLegacyLabelOrigin(raw string) (string, error) {
 	}
 
 	host := strings.ToLower(parsed.Host)
-	if strings.ContainsAny(host, " \t\r\n\\") {
+	if !validOriginHost(host, parsed.Hostname()) {
 		return "", fmt.Errorf("origin %q contains an invalid host", raw)
 	}
 	if port := parsed.Port(); port != "" {
@@ -107,6 +108,46 @@ func normalizeLegacyLabelOrigin(raw string) (string, error) {
 	}
 
 	return scheme + "://" + host, nil
+}
+
+func validOriginHost(rawHost, hostname string) bool {
+	if hostname == "" {
+		return false
+	}
+	if ip := net.ParseIP(hostname); ip != nil {
+		return !strings.Contains(hostname, ":") || strings.HasPrefix(rawHost, "[")
+	}
+	if strings.ContainsAny(hostname, ":[]") {
+		return false
+	}
+	hostname = strings.TrimSuffix(hostname, ".")
+	if hostname == "" || len(hostname) > 253 {
+		return false
+	}
+	labels := strings.Split(hostname, ".")
+	allNumeric := true
+	for _, label := range labels {
+		if len(label) == 0 || len(label) > 63 {
+			return false
+		}
+		if label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for _, r := range label {
+			switch {
+			case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '-':
+			default:
+				return false
+			}
+		}
+		for _, r := range label {
+			if r < '0' || r > '9' {
+				allNumeric = false
+				break
+			}
+		}
+	}
+	return !allNumeric
 }
 
 // schemeWithoutSlashes detects scheme-like prefixes (for example ftp: or
