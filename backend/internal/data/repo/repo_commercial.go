@@ -3,7 +3,6 @@ package repo
 import (
 	"context"
 	"errors"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -975,10 +974,7 @@ func commercialAttachmentBytes(ctx context.Context, tx *ent.Tx, ownerID uuid.UUI
 	// change the maximum.
 	blobs := make(map[string]int64, len(rows))
 	for _, row := range rows {
-		path := strings.ReplaceAll(row.Path, "\\", "/")
-		if row.SizeBytes > blobs[path] {
-			blobs[path] = row.SizeBytes
-		}
+		addBlobSize(blobs, row.Path, row.SizeBytes)
 	}
 	var total int64
 	for _, size := range blobs {
