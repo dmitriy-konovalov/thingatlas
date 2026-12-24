@@ -1,0 +1,485 @@
+package services
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"os"
+	"strings"
+	"testing"
+
+	entdialect "entgo.io/ent/dialect"
+	entsql "entgo.io/ent/dialect/sql"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/stdlib"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"gocloud.dev/blob"
+
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
+	"github.com/sysadminsmedia/homebox/backend/internal/sys/config"
+	"github.com/sysadminsmedia/homebox/backend/internal/testutil/homeboxfixture"
+)
+
+const tagsGroupColumn = "group_tags"
+
+// TestImportHomeBoxV0271FixturePreservesIDs replays the synthetic fixture with
+// preserveIds=true and verifies that every table with a primary key keeps its
+// archive UUID while group/user columns and attachment paths are still
+// rewritten, and that every FK (including deferred/self/thumbnail links)
+// resolves to the original value.
+func TestImportHomeBoxV0271FixturePreservesIDs(t *testing.T) {
+	runSQLiteFixtureImportMode(t, "fixture-preserve-ids-", true)
+}
+
+// TestImportHomeBoxV0271FixtureRegeneratesIDs covers the default preserveIds=
+// false mode: every imported row receives a fresh UUID and still references
+// the imported rows in its collection.
+func TestImportHomeBoxV0271FixtureRegeneratesIDs(t *testing.T) {
+	runSQLiteFixtureImportMode(t, "fixture-regenerate-ids-", false)
+}
+
+func runSQLiteFixtureImportMode(t *testing.T, groupPrefix string, preserveIDs bool) {
+	t.Helper()
+	ctx := context.Background()
+	dst, err := tRepos.Groups.GroupCreate(ctx, groupPrefix+fk.Str(6), uuid.Nil)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		require.NoError(t, wipeGroup(ctx, tClient.Sql(), "sqlite3", dst.ID))
+	})
+
+	importHomeBoxFixtureForTest(t, ctx, tRepos, tSvc.Exports, dst.ID, tUser.ID, "sqlite3", preserveIDs)
+	assertHomeBoxFixtureImported(t, ctx, tClient.Sql(), "sqlite3", tRepos, dst.ID, tUser.ID, preserveIDs)
+}
+
+// TestPostgresImportHomeBoxV0271FixturePreserveIDs runs the same fixture checks
+// on PostgreSQL. Each mode gets its own disposable database and is opt-in via
+// TEST_POSTGRES_URL, matching the other PostgreSQL test suites.
+func TestPostgresImportHomeBoxV0271FixturePreserveIDs(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		preserveIDs bool
+	}{
+		{name: "preserve IDs", preserveIDs: true},
+		{name: "regenerate IDs", preserveIDs: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			client, repos, svc := newPostgresImportTestEnv(t)
+
+			dst, err := repos.Groups.GroupCreate(ctx, "pg-fixture-import-"+fk.Str(6), uuid.Nil)
+			require.NoError(t, err)
+			password := "postgres-fixture-test"
+			user, err := repos.Users.Create(ctx, repo.UserCreate{
+				Name:           "PostgreSQL Import User",
+				Email:          "pg-import-" + uuid.NewString() + "@example.test",
+				Password:       &password,
+				DefaultGroupID: dst.ID,
+			})
+			require.NoError(t, err)
+
+			importHomeBoxFixtureForTest(t, ctx, repos, svc, dst.ID, user.ID, "postgres", tc.preserveIDs)
+			assertHomeBoxFixtureImported(t, ctx, client.Sql(), "postgres", repos, dst.ID, user.ID, tc.preserveIDs)
+		})
+	}
+}
+
+func newPostgresImportTestEnv(t *testing.T) (*ent.Client, *repo.AllRepos, *ExportService) {
+	t.Helper()
+	dsn := os.Getenv("TEST_POSTGRES_URL")
+	if dsn == "" {
+		t.Skip("TEST_POSTGRES_URL not set; skipping PostgreSQL import check")
+	}
+
+	cfg, err := pgx.ParseConfig(dsn)
+	require.NoError(t, err)
+	root := stdlib.OpenDB(*cfg)
+	name := "import_preserve_ids_" + strings.ReplaceAll(uuid.NewString(), "-", "")
+	identifier := pgx.Identifier{name}.Sanitize()
+	_, err = root.ExecContext(t.Context(), "CREATE DATABASE "+identifier)
+	require.NoError(t, err)
+
+	cfg.Database = name
+	db := stdlib.OpenDB(*cfg)
+	client := ent.NewClient(ent.Driver(entsql.OpenDB(entdialect.Postgres, db)))
+	require.NoError(t, client.Schema.Create(t.Context()))
+	t.Cleanup(func() {
+		_ = client.Close()
+		_, _ = root.Exec("DROP DATABASE " + identifier + " WITH (FORCE)")
+		_ = root.Close()
+	})
+
+	storage := config.Storage{
+		PrefixPath: "/",
+		ConnString: "file://" + t.TempDir(),
+	}
+	repos := repo.New(client, tbus, storage, "mem://{{ .Topic }}", config.Thumbnail{}, nil)
+	svc := New(repos,
+		WithExportPlumbing(tbus, client, storage, "mem://{{ .Topic }}", "postgres"),
+	).Exports
+	return client, repos, svc
+}
+
+func importHomeBoxFixtureForTest(
+	t *testing.T,
+	ctx context.Context,
+	repos *repo.AllRepos,
+	svc *ExportService,
+	gid, userID uuid.UUID,
+	dialect string,
+	preserveIDs bool,
+) {
+	t.Helper()
+	archive, err := homeboxfixture.Bytes()
+	require.NoError(t, err)
+	importKey := gid.String() + "/imports/" + uuid.NewString() + ".zip"
+	bucket, err := blob.OpenBucket(ctx, repos.Attachments.GetConnString())
+	require.NoError(t, err)
+	require.NoError(t, bucket.WriteAll(ctx, repos.Attachments.GetFullPath(importKey), archive, nil))
+	require.NoError(t, bucket.Close())
+
+	row, err := repos.Exports.CreateImport(ctx, gid, importKey, int64(len(archive)), preserveIDs)
+	require.NoError(t, err)
+	svc.RunImport(ctx, gid, userID, row.ID)
+
+	finished, err := repos.Exports.Get(ctx, gid, row.ID)
+	require.NoError(t, err)
+	require.Equal(t, "completed", finished.Status, "fixture import failed on %s: %s", dialect, finished.Error)
+}
+
+func loadHomeBoxFixtureTables(t *testing.T) (map[string][]map[string]any, map[string][]byte) {
+	t.Helper()
+	entries, err := homeboxfixture.Entries()
+	require.NoError(t, err)
+	tables := make(map[string][]map[string]any, len(exportTables))
+	for _, spec := range exportTables {
+		data, ok := entries[spec.name+".json"]
+		if !ok {
+			continue
+		}
+		var rows []map[string]any
+		require.NoError(t, json.Unmarshal(data, &rows))
+		tables[spec.name] = rows
+	}
+	return tables, entries
+}
+
+func assertHomeBoxFixtureImported(
+	t *testing.T,
+	ctx context.Context,
+	db *sql.DB,
+	dialect string,
+	repos *repo.AllRepos,
+	gid, userID uuid.UUID,
+	preserveIDs bool,
+) {
+	t.Helper()
+	fixtureTables, entries := loadHomeBoxFixtureTables(t)
+	actualIDsByTable := assertFixtureRowsAndRelations(t, ctx, db, dialect, gid, userID, preserveIDs, fixtureTables)
+	assertFixtureTagEntities(t, ctx, db, dialect, gid, preserveIDs, fixtureTables, actualIDsByTable)
+	assertFixtureAttachments(t, ctx, db, dialect, repos, gid, preserveIDs, fixtureTables, entries)
+}
+
+func assertFixtureRowsAndRelations(
+	t *testing.T,
+	ctx context.Context,
+	db *sql.DB,
+	dialect string,
+	gid, userID uuid.UUID,
+	preserveIDs bool,
+	fixtureTables map[string][]map[string]any,
+) map[string]map[string]struct{} {
+	t.Helper()
+	actualIDsByTable := make(map[string]map[string]struct{}, len(exportTables))
+	for _, spec := range exportTables {
+		fixtureRows := fixtureTables[spec.name]
+		actualRows := queryImportScopedRows(t, ctx, db, dialect, gid, spec)
+		require.Len(t, actualRows, len(fixtureRows), "%s row count", spec.name)
+		if spec.pkCol == "" {
+			continue
+		}
+
+		actualByID := make(map[string]map[string]any, len(actualRows))
+		actualIDs := make(map[string]struct{}, len(actualRows))
+		for _, actual := range actualRows {
+			id := importValueString(actual[spec.pkCol])
+			require.NotEmpty(t, id, "%s.%s must not be empty", spec.name, spec.pkCol)
+			_, parseErr := uuid.Parse(id)
+			require.NoError(t, parseErr, "%s.%s must be a UUID, got %q", spec.name, spec.pkCol, id)
+			_, duplicate := actualByID[id]
+			require.False(t, duplicate, "%s has duplicate id %s", spec.name, id)
+			actualByID[id] = actual
+			actualIDs[id] = struct{}{}
+		}
+		actualIDsByTable[spec.name] = actualIDs
+
+		fixtureIDs := make(map[string]struct{}, len(fixtureRows))
+		for _, fixtureRow := range fixtureRows {
+			fixtureID := importValueString(fixtureRow[spec.pkCol])
+			fixtureIDs[fixtureID] = struct{}{}
+			if !preserveIDs {
+				continue
+			}
+
+			actual, ok := actualByID[fixtureID]
+			require.True(t, ok, "%s must keep archive id %s", spec.name, fixtureID)
+			assertFixtureRowRelations(t, spec, gid, userID, fixtureRow, actual)
+		}
+		if preserveIDs {
+			assert.Equal(t, fixtureIDs, actualIDs, "%s must preserve every archive primary key", spec.name)
+		} else {
+			for fixtureID := range fixtureIDs {
+				assert.NotContains(t, actualIDs, fixtureID, "%s must not keep archive id %s", spec.name, fixtureID)
+			}
+		}
+	}
+	return actualIDsByTable
+}
+
+func assertFixtureRowRelations(t *testing.T, spec tableSpec, gid, userID uuid.UUID, fixtureRow, actual map[string]any) {
+	t.Helper()
+	for _, col := range spec.groupCols {
+		assert.Equal(t, gid.String(), importValueString(actual[col]),
+			"%s.%s must be rewritten to the destination collection", spec.name, col)
+	}
+	for _, col := range spec.userCols {
+		assert.Equal(t, userID.String(), importValueString(actual[col]),
+			"%s.%s must be rewritten to the importing user", spec.name, col)
+	}
+	for col := range spec.fkCols {
+		assert.Equal(t, importValueString(fixtureRow[col]), importValueString(actual[col]),
+			"%s.%s must keep the source FK value", spec.name, col)
+	}
+	for col := range spec.deferCols {
+		assert.Equal(t, importValueString(fixtureRow[col]), importValueString(actual[col]),
+			"%s.%s must resolve the deferred FK to the source value", spec.name, col)
+	}
+}
+
+func assertFixtureTagEntities(
+	t *testing.T,
+	ctx context.Context,
+	db *sql.DB,
+	dialect string,
+	gid uuid.UUID,
+	preserveIDs bool,
+	fixtureTables map[string][]map[string]any,
+	actualIDsByTable map[string]map[string]struct{},
+) {
+	t.Helper()
+	tagEntities := queryImportScopedRows(t, ctx, db, dialect, gid, tableSpecByExportName(t, "tag_entities"))
+	if preserveIDs {
+		assert.ElementsMatch(t, importRelationPairs(fixtureTables["tag_entities"]), importRelationPairs(tagEntities),
+			"tag_entities links must survive unchanged")
+		return
+	}
+	for _, actual := range tagEntities {
+		assert.Contains(t, actualIDsByTable["tags"], importValueString(actual["tag_id"]))
+		assert.Contains(t, actualIDsByTable[entitiesTable], importValueString(actual["entity_id"]))
+	}
+}
+
+func assertFixtureAttachments(
+	t *testing.T,
+	ctx context.Context,
+	db *sql.DB,
+	dialect string,
+	repos *repo.AllRepos,
+	gid uuid.UUID,
+	preserveIDs bool,
+	fixtureTables map[string][]map[string]any,
+	entries map[string][]byte,
+) {
+	t.Helper()
+	attachments := queryImportScopedRows(t, ctx, db, dialect, gid, tableSpecByExportName(t, "attachments"))
+	attachmentsByID := make(map[string]map[string]any, len(attachments))
+	actualPaths := make(map[string]struct{}, len(attachments))
+	for _, actual := range attachments {
+		attachmentsByID[importValueString(actual["id"])] = actual
+		actualPaths[importValueString(actual["path"])] = struct{}{}
+	}
+	bucket, err := blob.OpenBucket(ctx, repos.Attachments.GetConnString())
+	require.NoError(t, err)
+	defer func() { _ = bucket.Close() }()
+	for _, fixtureRow := range fixtureTables["attachments"] {
+		fixtureID := importValueString(fixtureRow["id"])
+		fixturePath := importValueString(fixtureRow["path"])
+		expectedPath := strings.Replace(fixturePath, homeboxfixture.GroupID+"/", gid.String()+"/", 1)
+		if preserveIDs {
+			actual := attachmentsByID[fixtureID]
+			require.NotNil(t, actual, "attachment %s must keep its archive id", fixtureID)
+			assert.Equal(t, expectedPath, importValueString(actual["path"]),
+				"attachment path must be rewritten to the destination collection")
+		} else {
+			assert.Contains(t, actualPaths, expectedPath,
+				"attachment path must be rewritten to the destination collection")
+		}
+		stored, err := bucket.ReadAll(ctx, repos.Attachments.GetFullPath(expectedPath))
+		require.NoError(t, err, "attachment blob for %s must be restored", fixtureID)
+		assert.Equal(t, entries["attachments/"+fixtureID], stored)
+	}
+}
+
+func tableSpecByExportName(t *testing.T, name string) tableSpec {
+	t.Helper()
+	for _, spec := range exportTables {
+		if spec.name == name {
+			return spec
+		}
+	}
+	t.Fatalf("export table %q not found", name)
+	return tableSpec{}
+}
+
+func queryImportScopedRows(t *testing.T, ctx context.Context, db *sql.DB, dialect string, gid uuid.UUID, spec tableSpec) []map[string]any {
+	t.Helper()
+	q := "SELECT * FROM " + quoteIdent(dialect, spec.name)
+	var args []any
+	if spec.scope != "" {
+		q += " WHERE " + rebindPlaceholders(spec.scope, dialect)
+		for i := 0; i < strings.Count(spec.scope, "?"); i++ {
+			args = append(args, gid.String())
+		}
+	}
+	rows, err := db.QueryContext(ctx, q, args...)
+	require.NoError(t, err)
+	defer func() { _ = rows.Close() }()
+
+	columns, err := rows.Columns()
+	require.NoError(t, err)
+	out := make([]map[string]any, 0)
+	for rows.Next() {
+		values := make([]any, len(columns))
+		pointers := make([]any, len(columns))
+		for i := range values {
+			pointers[i] = &values[i]
+		}
+		require.NoError(t, rows.Scan(pointers...))
+		row := make(map[string]any, len(columns))
+		for i, column := range columns {
+			switch value := values[i].(type) {
+			case []byte:
+				row[column] = string(value)
+			default:
+				row[column] = value
+			}
+		}
+		out = append(out, row)
+	}
+	require.NoError(t, rows.Err())
+	return out
+}
+
+func importValueString(v any) string {
+	if v == nil {
+		return ""
+	}
+	return fmt.Sprint(v)
+}
+
+type tagEntityRelation struct {
+	tagID    string
+	entityID string
+}
+
+func importRelationPairs(rows []map[string]any) []tagEntityRelation {
+	pairs := make([]tagEntityRelation, 0, len(rows))
+	for _, row := range rows {
+		pairs = append(pairs, tagEntityRelation{
+			tagID:    importValueString(row["tag_id"]),
+			entityID: importValueString(row["entity_id"]),
+		})
+	}
+	return pairs
+}
+
+func TestRemapImportRowPreserveIDs(t *testing.T) {
+	gid := uuid.New()
+	userID := uuid.New()
+	srcGID := uuid.New()
+	spec := tableSpec{
+		name:      "tags",
+		pkCol:     "id",
+		groupCols: []string{tagsGroupColumn},
+	}
+	remapFK := func(_ string, v any) (any, error) { return v, nil }
+
+	t.Run("preserve valid UUID and identity mapping", func(t *testing.T) {
+		oldID := uuid.NewString()
+		row := map[string]any{"id": oldID, tagsGroupColumn: srcGID.String()}
+		var mappedOld, mappedNew string
+		newID, err := remapImportRow(row, spec, gid, userID, srcGID, true, remapFK,
+			func(table, oldID, newID string) {
+				assert.Equal(t, "tags", table)
+				mappedOld, mappedNew = oldID, newID
+			})
+		require.NoError(t, err)
+		assert.Equal(t, oldID, newID)
+		assert.Equal(t, oldID, row["id"])
+		assert.Equal(t, gid.String(), row[tagsGroupColumn])
+		assert.Equal(t, oldID, mappedOld)
+		assert.Equal(t, oldID, mappedNew)
+	})
+
+	t.Run("preserve canonicalizes non-canonical UUID and maps both forms", func(t *testing.T) {
+		canonical := uuid.NewString()
+		row := map[string]any{"id": strings.ToUpper(canonical), tagsGroupColumn: srcGID.String()}
+		mappings := make(map[string]string)
+		newID, err := remapImportRow(row, spec, gid, userID, srcGID, true, remapFK,
+			func(_ string, oldID, newID string) { mappings[oldID] = newID })
+		require.NoError(t, err)
+		assert.Equal(t, canonical, newID)
+		assert.Equal(t, canonical, row["id"])
+		assert.Equal(t, canonical, mappings[strings.ToUpper(canonical)])
+		assert.Equal(t, canonical, mappings[canonical])
+	})
+
+	t.Run("preserve rejects invalid UUID", func(t *testing.T) {
+		row := map[string]any{"id": "not-a-uuid", tagsGroupColumn: srcGID.String()}
+		_, err := remapImportRow(row, spec, gid, userID, srcGID, true, remapFK,
+			func(string, string, string) {})
+		require.ErrorContains(t, err, "not a valid UUID")
+	})
+
+	t.Run("preserve rejects missing primary key", func(t *testing.T) {
+		row := map[string]any{tagsGroupColumn: srcGID.String()}
+		_, err := remapImportRow(row, spec, gid, userID, srcGID, true, remapFK,
+			func(string, string, string) {})
+		require.ErrorContains(t, err, "is missing")
+	})
+
+	t.Run("default mode generates a new UUID", func(t *testing.T) {
+		oldID := uuid.NewString()
+		row := map[string]any{"id": oldID, tagsGroupColumn: srcGID.String()}
+		var mappedOld, mappedNew string
+		newID, err := remapImportRow(row, spec, gid, userID, srcGID, false, remapFK,
+			func(table, oldID, newID string) {
+				assert.Equal(t, "tags", table)
+				mappedOld, mappedNew = oldID, newID
+			})
+		require.NoError(t, err)
+		assert.NotEqual(t, oldID, newID)
+		_, err = uuid.Parse(newID)
+		require.NoError(t, err)
+		assert.Equal(t, newID, row["id"])
+		assert.Equal(t, oldID, mappedOld)
+		assert.Equal(t, newID, mappedNew)
+	})
+}
+
+func TestLookupRemappedIDResolvesCanonicalRepresentation(t *testing.T) {
+	id := uuid.NewString()
+	idMap := map[string]map[string]string{"tags": {id: id}}
+
+	got, ok := lookupRemappedID(idMap, "tags", strings.ToUpper(id))
+	require.True(t, ok)
+	assert.Equal(t, id, got)
+
+	_, ok = lookupRemappedID(idMap, "tags", "not-a-uuid")
+	assert.False(t, ok)
+	_, ok = lookupRemappedID(idMap, "missing", id)
+	assert.False(t, ok)
+}
