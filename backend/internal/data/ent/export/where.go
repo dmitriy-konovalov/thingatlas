@@ -86,6 +86,11 @@ func SizeBytes(v int64) predicate.Export {
 	return predicate.Export(sql.FieldEQ(FieldSizeBytes, v))
 }
 
+// PreserveIds applies equality check predicate on the "preserve_ids" field. It's identical to PreserveIdsEQ.
+func PreserveIds(v bool) predicate.Export {
+	return predicate.Export(sql.FieldEQ(FieldPreserveIds, v))
+}
+
 // Error applies equality check predicate on the "error" field. It's identical to ErrorEQ.
 func Error(v string) predicate.Export {
 	return predicate.Export(sql.FieldEQ(FieldError, v))
@@ -394,6 +399,16 @@ func SizeBytesLT(v int64) predicate.Export {
 // SizeBytesLTE applies the LTE predicate on the "size_bytes" field.
 func SizeBytesLTE(v int64) predicate.Export {
 	return predicate.Export(sql.FieldLTE(FieldSizeBytes, v))
+}
+
+// PreserveIdsEQ applies the EQ predicate on the "preserve_ids" field.
+func PreserveIdsEQ(v bool) predicate.Export {
+	return predicate.Export(sql.FieldEQ(FieldPreserveIds, v))
+}
+
+// PreserveIdsNEQ applies the NEQ predicate on the "preserve_ids" field.
+func PreserveIdsNEQ(v bool) predicate.Export {
+	return predicate.Export(sql.FieldNEQ(FieldPreserveIds, v))
 }
 
 // ErrorEQ applies the EQ predicate on the "error" field.

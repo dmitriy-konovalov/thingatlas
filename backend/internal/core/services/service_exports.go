@@ -354,12 +354,13 @@ func (s *ExportService) Enqueue(ctx context.Context, gid uuid.UUID) (repo.Export
 // staged at uploadKey and publishes a job for the worker to pick up. The
 // returned row carries the ID the frontend can poll for progress.
 // uploadKey must live under "{gid}/imports/" — the worker re-validates
-// this before reading.
-func (s *ExportService) EnqueueImport(ctx context.Context, gid uuid.UUID, userID uuid.UUID, uploadKey string, sizeBytes int64) (repo.ExportOut, error) {
+// this before reading. preserveIDs records the opt-in request to retain the
+// archive's original identifiers during replay.
+func (s *ExportService) EnqueueImport(ctx context.Context, gid uuid.UUID, userID uuid.UUID, uploadKey string, sizeBytes int64, preserveIDs bool) (repo.ExportOut, error) {
 	ctx, span := otel.Tracer("services").Start(ctx, "ExportService.EnqueueImport")
 	defer span.End()
 
-	row, err := s.repos.Exports.CreateImport(ctx, gid, uploadKey, sizeBytes)
+	row, err := s.repos.Exports.CreateImport(ctx, gid, uploadKey, sizeBytes, preserveIDs)
 	if err != nil {
 		return row, err
 	}
@@ -1204,7 +1205,7 @@ func (s *ExportService) RunImport(ctx context.Context, gid, userID, importID uui
 	}
 	s.publishImportFinished(gid)
 
-	if err := s.runImport(ctx, gid, userID, importID, uploadKey); err != nil {
+	if err := s.runImport(ctx, gid, userID, importID, uploadKey, row.PreserveIDs); err != nil {
 		log.Error().Str("event", oplog.EventBackgroundExport).Str("error_type", oplog.ErrorType(err)).Stringer("gid", gid).Msg("import job: failed")
 		_ = s.repos.Exports.SetFailed(ctx, gid, importID, err.Error())
 	} else {
@@ -1224,7 +1225,7 @@ func (s *ExportService) RunImport(ctx context.Context, gid, userID, importID uui
 	s.publishImportFinished(gid)
 }
 
-func (s *ExportService) runImport(ctx context.Context, gid, userID, importID uuid.UUID, uploadKey string) error {
+func (s *ExportService) runImport(ctx context.Context, gid, userID, importID uuid.UUID, uploadKey string, preserveIDs bool) error {
 	// setProgress is best-effort: a failed status update is logged but never
 	// aborts the import itself — progress is observability, not correctness.
 	setProgress := func(pct int) {
@@ -1316,7 +1317,7 @@ func (s *ExportService) runImport(ctx context.Context, gid, userID, importID uui
 		return fmt.Errorf("wipe before import: %w", err)
 	}
 
-	idMap, err := s.replayImportRows(ctx, tx, zr, gid, userID, mf.GroupID)
+	idMap, err := s.replayImportRows(ctx, tx, zr, gid, userID, mf.GroupID, preserveIDs)
 	if err != nil {
 		return err
 	}
@@ -1778,8 +1779,10 @@ func enforceZipUncompressedLimit(zr *zip.Reader, uploadSize int64) error {
 // and forward-circular FKs are stashed and patched in a second pass so the
 // first INSERT can succeed before the referenced row exists. Returns
 // idMap[table][oldID]=newID so the post-commit blob restore can resolve
-// attachment file names back to the just-inserted rows.
-func (s *ExportService) replayImportRows(ctx context.Context, tx *sql.Tx, zr *zip.Reader, gid, userID, srcGroupID uuid.UUID) (map[string]map[string]string, error) {
+// attachment file names back to the just-inserted rows. preserveIDs is the
+// persisted opt-in mode for retaining original primary keys (applied in #210).
+func (s *ExportService) replayImportRows(ctx context.Context, tx *sql.Tx, zr *zip.Reader, gid, userID, srcGroupID uuid.UUID, preserveIDs bool) (map[string]map[string]string, error) {
+	_ = preserveIDs
 	idMap := make(map[string]map[string]string)
 	rememberID := func(table, oldID, newID string) {
 		if _, ok := idMap[table]; !ok {

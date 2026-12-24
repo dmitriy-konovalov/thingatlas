@@ -50,6 +50,10 @@ func (Export) Fields() []ent.Field {
 			Optional(),
 		field.Int64("size_bytes").
 			Default(0),
+		// preserve_ids records the opt-in preserveIds request flag for import
+		// jobs. Exports ignore it and all rows default to false.
+		field.Bool("preserve_ids").
+			Default(false),
 		field.String("error").
 			MaxLen(1000).
 			Optional(),

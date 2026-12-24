@@ -1,13 +1,17 @@
 package v1
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/sysadminsmedia/homebox/backend/internal/core/services"
@@ -80,4 +84,70 @@ func TestExportArtifactExpired(t *testing.T) {
 		"an archive inside the retention window must stay downloadable")
 	require.True(t, exportArtifactExpired(now.Add(-services.CollectionExportRetention-time.Minute)),
 		"an archive past the retention window must be refused")
+}
+
+func TestHandleCollectionImportParsesPreserveIDsQuery(t *testing.T) {
+	cases := []struct {
+		name       string
+		query      string
+		want       bool
+		wantStatus int
+	}{
+		{name: "default false", query: "", want: false, wantStatus: http.StatusAccepted},
+		{name: "preserve true", query: "?preserveIds=true", want: true, wantStatus: http.StatusAccepted},
+		{name: "explicit false", query: "?preserveIds=false", want: false, wantStatus: http.StatusAccepted},
+		{name: "invalid bool", query: "?preserveIds=definitely", want: false, wantStatus: http.StatusBadRequest},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			ctrl, repos := newExportHandlerController(t, 1)
+			ctrl.maxParseMemory = 1
+
+			group, err := repos.Groups.GroupCreate(ctx, "import-http-"+uuid.NewString()[:8], uuid.Nil)
+			require.NoError(t, err)
+			user, err := repos.Users.Create(ctx, repo.UserCreate{
+				Name:           "Import Owner",
+				Email:          uuid.NewString() + "@example.test",
+				DefaultGroupID: group.ID,
+				IsOwner:        true,
+			})
+			require.NoError(t, err)
+
+			var body bytes.Buffer
+			form := multipart.NewWriter(&body)
+			part, err := form.CreateFormFile("file", "fixture.zip")
+			require.NoError(t, err)
+			_, err = part.Write([]byte("staged archive bytes"))
+			require.NoError(t, err)
+			require.NoError(t, form.Close())
+
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/group/import"+tc.query, &body)
+			req.Header.Set("Content-Type", form.FormDataContentType())
+			req = req.WithContext(services.SetUserCtx(
+				services.SetTenantCtx(req.Context(), group.ID), &user, ""))
+
+			w := httptest.NewRecorder()
+			err = ctrl.HandleCollectionImport()(w, req)
+			if tc.wantStatus != http.StatusAccepted {
+				var requestErr *validate.RequestError
+				require.ErrorAs(t, err, &requestErr)
+				assert.Equal(t, tc.wantStatus, requestErr.Status)
+				rows, listErr := repos.Exports.ListByGroup(ctx, group.ID)
+				require.NoError(t, listErr)
+				assert.Empty(t, rows, "a rejected query must not create an import job")
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
+
+			var out repo.ExportOut
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &out))
+			assert.Equal(t, tc.want, out.PreserveIDs, "response must expose preserveIds")
+			stored, err := repos.Exports.Get(ctx, group.ID, out.ID)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, stored.PreserveIDs, "stored import row must persist preserveIds")
+		})
+	}
 }

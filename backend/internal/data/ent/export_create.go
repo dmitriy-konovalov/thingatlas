@@ -126,6 +126,20 @@ func (_c *ExportCreate) SetNillableSizeBytes(v *int64) *ExportCreate {
 	return _c
 }
 
+// SetPreserveIds sets the "preserve_ids" field.
+func (_c *ExportCreate) SetPreserveIds(v bool) *ExportCreate {
+	_c.mutation.SetPreserveIds(v)
+	return _c
+}
+
+// SetNillablePreserveIds sets the "preserve_ids" field if the given value is not nil.
+func (_c *ExportCreate) SetNillablePreserveIds(v *bool) *ExportCreate {
+	if v != nil {
+		_c.SetPreserveIds(*v)
+	}
+	return _c
+}
+
 // SetError sets the "error" field.
 func (_c *ExportCreate) SetError(v string) *ExportCreate {
 	_c.mutation.SetError(v)
@@ -260,6 +274,10 @@ func (_c *ExportCreate) defaults() {
 		v := export.DefaultSizeBytes
 		_c.mutation.SetSizeBytes(v)
 	}
+	if _, ok := _c.mutation.PreserveIds(); !ok {
+		v := export.DefaultPreserveIds
+		_c.mutation.SetPreserveIds(v)
+	}
 	if _, ok := _c.mutation.ID(); !ok {
 		v := export.DefaultID()
 		_c.mutation.SetID(v)
@@ -298,6 +316,9 @@ func (_c *ExportCreate) check() error {
 	}
 	if _, ok := _c.mutation.SizeBytes(); !ok {
 		return &ValidationError{Name: "size_bytes", err: errors.New(`ent: missing required field "Export.size_bytes"`)}
+	}
+	if _, ok := _c.mutation.PreserveIds(); !ok {
+		return &ValidationError{Name: "preserve_ids", err: errors.New(`ent: missing required field "Export.preserve_ids"`)}
 	}
 	if v, ok := _c.mutation.Error(); ok {
 		if err := export.ErrorValidator(v); err != nil {
@@ -374,6 +395,10 @@ func (_c *ExportCreate) createSpec() (*Export, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.SizeBytes(); ok {
 		_spec.SetField(export.FieldSizeBytes, field.TypeInt64, value)
 		_node.SizeBytes = value
+	}
+	if value, ok := _c.mutation.PreserveIds(); ok {
+		_spec.SetField(export.FieldPreserveIds, field.TypeBool, value)
+		_node.PreserveIds = value
 	}
 	if value, ok := _c.mutation.Error(); ok {
 		_spec.SetField(export.FieldError, field.TypeString, value)

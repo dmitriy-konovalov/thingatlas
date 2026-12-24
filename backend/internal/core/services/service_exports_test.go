@@ -174,7 +174,7 @@ func TestExportRoundTrip(t *testing.T) {
 
 	// Create the tracked import row the worker reads to find the upload key
 	// and to report status/progress against.
-	impRow, err := tRepos.Exports.CreateImport(ctx, dst.ID, importKey, sizeBytes)
+	impRow, err := tRepos.Exports.CreateImport(ctx, dst.ID, importKey, sizeBytes, false)
 	require.NoError(t, err)
 	tSvc.Exports.RunImport(ctx, dst.ID, tUser.ID, impRow.ID)
 
@@ -584,10 +584,10 @@ func TestImportRejectsForeignKeyOutsideArchive(t *testing.T) {
 					}
 				}
 			})
-			impRow, err := tRepos.Exports.CreateImport(ctx, dst.ID, importKey, size)
+			impRow, err := tRepos.Exports.CreateImport(ctx, dst.ID, importKey, size, false)
 			require.NoError(t, err)
 
-			err = tSvc.Exports.runImport(ctx, dst.ID, tUser.ID, impRow.ID, importKey)
+			err = tSvc.Exports.runImport(ctx, dst.ID, tUser.ID, impRow.ID, importKey, false)
 			require.Error(t, err, "import pointing at another group's row must fail")
 			require.ErrorContains(t, err, "not part of this export")
 

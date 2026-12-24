@@ -32,6 +32,8 @@ const (
 	FieldArtifactPath = "artifact_path"
 	// FieldSizeBytes holds the string denoting the size_bytes field in the database.
 	FieldSizeBytes = "size_bytes"
+	// FieldPreserveIds holds the string denoting the preserve_ids field in the database.
+	FieldPreserveIds = "preserve_ids"
 	// FieldError holds the string denoting the error field in the database.
 	FieldError = "error"
 	// FieldSessionID holds the string denoting the session_id field in the database.
@@ -64,6 +66,7 @@ var Columns = []string{
 	FieldProgress,
 	FieldArtifactPath,
 	FieldSizeBytes,
+	FieldPreserveIds,
 	FieldError,
 	FieldSessionID,
 	FieldAppKeyID,
@@ -91,6 +94,8 @@ var (
 	DefaultProgress int
 	// DefaultSizeBytes holds the default value on creation for the "size_bytes" field.
 	DefaultSizeBytes int64
+	// DefaultPreserveIds holds the default value on creation for the "preserve_ids" field.
+	DefaultPreserveIds bool
 	// ErrorValidator is a validator for the "error" field. It is called by the builders before save.
 	ErrorValidator func(string) error
 	// DefaultID holds the default value on creation for the "id" field.
@@ -220,6 +225,11 @@ func ByArtifactPath(opts ...sql.OrderTermOption) OrderOption {
 // BySizeBytes orders the results by the size_bytes field.
 func BySizeBytes(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldSizeBytes, opts...).ToFunc()
+}
+
+// ByPreserveIds orders the results by the preserve_ids field.
+func ByPreserveIds(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldPreserveIds, opts...).ToFunc()
 }
 
 // ByError orders the results by the error field.

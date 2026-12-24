@@ -251,6 +251,13 @@ func (ctrl *V1Controller) HandleExportDelete() errchain.HandlerFunc {
 	return adapters.CommandID("id", fn, http.StatusNoContent)
 }
 
+// collectionImportQuery holds the optional query parameters for an archive
+// import. DecodeQuery validates bool syntax so a typo cannot silently fall
+// back to the default ID-regenerating mode.
+type collectionImportQuery struct {
+	PreserveIDs bool `schema:"preserveIds"`
+}
+
 // HandleCollectionImport godoc
 //
 //	@Summary		Import a Collection Zip
@@ -258,8 +265,9 @@ func (ctrl *V1Controller) HandleExportDelete() errchain.HandlerFunc {
 //	@Tags			Group
 //	@Accept			multipart/form-data
 //	@Produce		json
-//	@Param			file	formData	file	true	"Export zip"
-//	@Success		202		{object}	repo.ExportOut
+//	@Param			file		formData	file	true	"Export zip"
+//	@Param			preserveIds	query		bool	false	"Preserve original record IDs from the archive"
+//	@Success		202			{object}	repo.ExportOut
 //	@Router			/v1/group/import [POST]
 //	@Security		Bearer
 func (ctrl *V1Controller) HandleCollectionImport() errchain.HandlerFunc {
@@ -268,6 +276,11 @@ func (ctrl *V1Controller) HandleCollectionImport() errchain.HandlerFunc {
 			return validate.NewRequestError(errors.New("import is not allowed in demo mode"), http.StatusForbidden)
 		}
 
+		query, err := adapters.DecodeQuery[collectionImportQuery](r)
+		if err != nil {
+			return validate.NewRequestError(err, http.StatusBadRequest)
+		}
+		preserveIDs := query.PreserveIDs
 		ctx := services.NewContext(r.Context())
 
 		isOwner, err := ctrl.repo.Groups.IsOwnerOf(ctx, ctx.UID, ctx.GID)
@@ -342,7 +355,7 @@ func (ctrl *V1Controller) HandleCollectionImport() errchain.HandlerFunc {
 			return validate.NewRequestError(err, http.StatusInternalServerError)
 		}
 
-		row, err := ctrl.svc.Exports.EnqueueImport(r.Context(), ctx.GID, ctx.UID, uploadKey, uploadSize)
+		row, err := ctrl.svc.Exports.EnqueueImport(r.Context(), ctx.GID, ctx.UID, uploadKey, uploadSize, preserveIDs)
 		if err != nil {
 			// Best-effort cleanup of the staged upload if we couldn't enqueue.
 			_ = bucket.Delete(r.Context(), ctrl.repo.Attachments.GetFullPath(uploadKey))

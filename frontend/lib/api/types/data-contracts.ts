@@ -513,6 +513,8 @@ export interface EntExport {
   kind: ExportKind;
   /** Origin holds the value of the "origin" field. */
   origin: ExportOrigin;
+  /** PreserveIds holds the value of the "preserve_ids" field. */
+  preserve_ids: boolean;
   /** Progress holds the value of the "progress" field. */
   progress: number;
   /** SessionID holds the value of the "session_id" field. */
@@ -1428,6 +1430,11 @@ export interface ExportOut {
    * same for both.
    */
   kind: string;
+  /**
+   * PreserveIDs records whether an import job was admitted with the opt-in
+   * preserveIds query flag. Exports always report false.
+   */
+  preserveIds: boolean;
   progress: number;
   sessionId: string;
   sizeBytes: number;
