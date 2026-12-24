@@ -6,7 +6,10 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/hay-kot/httpkit/graceful"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"github.com/sysadminsmedia/homebox/backend/internal/sys/config"
 )
 
 const (
@@ -61,6 +64,34 @@ func TestHandleThumbnailMessageSkipsInvalidMetadata(t *testing.T) {
 
 			assert.Equal(t, 1, acked, "the message must be acknowledged so it is not redelivered")
 			assert.Zero(t, created, "CreateThumbnail must not run with unusable identifiers")
+		})
+	}
+}
+
+type recordingRunner struct {
+	funcs   []string
+	plugins []graceful.Plugin
+}
+
+func (r *recordingRunner) AddFunc(name string, fn func(ctx context.Context) error) {
+	r.funcs = append(r.funcs, name)
+}
+
+func (r *recordingRunner) AddPlugin(p ...graceful.Plugin) {
+	r.plugins = append(r.plugins, p...)
+}
+
+func TestRecurringRegistersCollectionImportConsumerInHostedAndSelfHostedMode(t *testing.T) {
+	a, _ := newAuthTestApp(t)
+	for name, cloud := range map[string]bool{"hosted": true, "self-hosted": false} {
+		t.Run(name, func(t *testing.T) {
+			cfg := &config.Config{}
+			cfg.Cloud.Enabled = cloud
+			cfg.Database.PubSubConnString = "mem://{{ .Topic }}"
+			runner := &recordingRunner{}
+			registerRecurringTasks(a, cfg, runner)
+			require.Contains(t, runner.funcs, "collection-import-subscription")
+			require.Contains(t, runner.funcs, "collection-export-worker")
 		})
 	}
 }

@@ -137,8 +137,10 @@ func TestCloudInventoryFollowsSelectedCollection(t *testing.T) {
 	f.request("GET", "/api/v1/notifiers", f.shared, f.first, "", http.StatusNotFound)
 	f.request("GET", "/api/v1/users/self/api-keys", f.shared, f.first, "", http.StatusNotFound)
 	f.request("GET", "/api/v1/users/login/oidc", "", uuid.Nil, "", http.StatusNotFound)
-	f.request("POST", "/api/v1/group/import", f.shared, f.first, "", http.StatusNotFound)
-	f.request("POST", "/api/v1/entities/import", f.shared, f.first, "", http.StatusMethodNotAllowed)
+	f.request("POST", "/api/v1/group/import", "", f.first, "", http.StatusUnauthorized)
+	f.request("POST", "/api/v1/entities/import", "", f.first, "", http.StatusUnauthorized)
+	f.request("POST", "/api/v1/group/import", f.shared, f.second, "", http.StatusForbidden)
+	f.request("POST", "/api/v1/entities/import", f.otherOwner, f.first, "", http.StatusForbidden)
 
 	firstType := f.create(entityTypes, f.shared, f.first, `{"name":"First type"}`)
 	secondType := f.create(entityTypes, f.shared, f.second, `{"name":"Second type"}`)

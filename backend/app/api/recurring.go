@@ -18,8 +18,13 @@ import (
 	"gocloud.dev/pubsub"
 )
 
+type recurringRunner interface {
+	AddFunc(name string, fn func(ctx context.Context) error)
+	AddPlugin(p ...graceful.Plugin)
+}
+
 //nolint:gocyclo // flat registry of independently optional tasks; branches are not nested logic
-func registerRecurringTasks(app *app, cfg *config.Config, runner *graceful.Runner) {
+func registerRecurringTasks(app *app, cfg *config.Config, runner recurringRunner) {
 	runner.AddFunc("eventbus", app.bus.Run)
 
 	runner.AddFunc("seed_database", func(ctx context.Context) error {
@@ -98,30 +103,30 @@ func registerRecurringTasks(app *app, cfg *config.Config, runner *graceful.Runne
 		return app.services.Exports.RunWorker(ctx)
 	})
 
-	// Cloud mode forbids user-facing bulk import, so the collection import
-	// consumer is not registered and queued import jobs are never executed.
-	if !cfg.Cloud.Enabled {
-		runner.AddFunc("collection-import-subscription", func(ctx context.Context) error {
-			return runJobSubscription(ctx, cfg, "collection_import", func(ctx context.Context, msg *pubsub.Message) {
-				gid, err := uuid.Parse(msg.Metadata["group_id"])
-				if err != nil {
-					log.Error().Str("event", oplog.EventBackground).Str("error_type", oplog.ErrorType(err)).Str("code", "invalid_group_id").Msg("import job: bad group_id")
-					return
-				}
-				userID, err := uuid.Parse(msg.Metadata["user_id"])
-				if err != nil {
-					log.Error().Str("event", oplog.EventBackground).Str("error_type", oplog.ErrorType(err)).Str("code", "invalid_user_id").Msg("import job: bad user_id")
-					return
-				}
-				importID, err := uuid.Parse(msg.Metadata["import_id"])
-				if err != nil {
-					log.Error().Str("event", oplog.EventBackground).Str("error_type", oplog.ErrorType(err)).Str("code", "invalid_import_id").Msg("import job: bad import_id")
-					return
-				}
-				app.services.Exports.RunImport(ctx, gid, userID, importID)
-			})
+	// Hosted mode opens collection import with collection-role checks enforced
+	// by the HTTP handler and the import worker; self-hosted mode keeps the
+	// same consumer. Queued imports are only applied when their origin still
+	// has current authorization.
+	runner.AddFunc("collection-import-subscription", func(ctx context.Context) error {
+		return runJobSubscription(ctx, cfg, "collection_import", func(ctx context.Context, msg *pubsub.Message) {
+			gid, err := uuid.Parse(msg.Metadata["group_id"])
+			if err != nil {
+				log.Error().Str("event", oplog.EventBackground).Str("error_type", oplog.ErrorType(err)).Str("code", "invalid_group_id").Msg("import job: bad group_id")
+				return
+			}
+			userID, err := uuid.Parse(msg.Metadata["user_id"])
+			if err != nil {
+				log.Error().Str("event", oplog.EventBackground).Str("error_type", oplog.ErrorType(err)).Str("code", "invalid_user_id").Msg("import job: bad user_id")
+				return
+			}
+			importID, err := uuid.Parse(msg.Metadata["import_id"])
+			if err != nil {
+				log.Error().Str("event", oplog.EventBackground).Str("error_type", oplog.ErrorType(err)).Str("code", "invalid_import_id").Msg("import job: bad import_id")
+				return
+			}
+			app.services.Exports.RunImport(ctx, gid, userID, importID)
 		})
-	}
+	})
 
 	if cfg.Thumbnail.Enabled {
 		runner.AddFunc("create-thumbnails-subscription", func(ctx context.Context) error {
@@ -226,7 +231,7 @@ func handleThumbnailMessage(ctx context.Context, metadata map[string]string, ack
 }
 
 // registerDebugServer starts the pprof/expvar server on loopback.
-func registerDebugServer(app *app, cfg *config.Config, runner *graceful.Runner) {
+func registerDebugServer(app *app, cfg *config.Config, runner recurringRunner) {
 	runner.AddFunc("debug", func(ctx context.Context) error {
 		// Bind to loopback only. pprof/expvar are unauthenticated and would
 		// otherwise expose heap snapshots, goroutine dumps, and runtime

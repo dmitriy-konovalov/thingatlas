@@ -103,6 +103,20 @@ func (r *ExportRepository) CreateForSession(ctx context.Context, gid uuid.UUID, 
 // origin and the collection before publishing the archive.
 func (r *ExportRepository) CreateForOrigin(ctx context.Context, gid uuid.UUID, sessionID, appKeyID *uuid.UUID, origins ...ExportOrigin) (ExportOut, error) {
 	create := r.db.Export.Create().SetGroupID(gid)
+	if err := applyExportAttribution(create, sessionID, appKeyID, origins...); err != nil {
+		return ExportOut{}, err
+	}
+	e, err := create.Save(ctx)
+	if err != nil {
+		return ExportOut{}, err
+	}
+	return mapExport(e), nil
+}
+
+// applyExportAttribution records the hosted origin columns shared by export
+// and import task rows. An empty origin or nil identifiers leave the columns
+// unset for legacy and self-hosted callers.
+func applyExportAttribution(create *ent.ExportCreate, sessionID, appKeyID *uuid.UUID, origins ...ExportOrigin) error {
 	if sessionID != nil && *sessionID != uuid.Nil {
 		create.SetSessionID(*sessionID)
 	}
@@ -112,15 +126,11 @@ func (r *ExportRepository) CreateForOrigin(ctx context.Context, gid uuid.UUID, s
 	if len(origins) > 0 && origins[0] != "" {
 		origin := export.Origin(origins[0])
 		if err := export.OriginValidator(origin); err != nil {
-			return ExportOut{}, err
+			return err
 		}
 		create.SetOrigin(origin)
 	}
-	e, err := create.Save(ctx)
-	if err != nil {
-		return ExportOut{}, err
-	}
-	return mapExport(e), nil
+	return nil
 }
 
 // CreateImport stages a new pending row representing an upload that the
@@ -129,13 +139,24 @@ func (r *ExportRepository) CreateForOrigin(ctx context.Context, gid uuid.UUID, s
 // size so the UI can show "X MB queued" before the worker even starts.
 // preserveIDs records the opt-in request to keep the archive's original IDs.
 func (r *ExportRepository) CreateImport(ctx context.Context, gid uuid.UUID, uploadKey string, sizeBytes int64, preserveIDs bool) (ExportOut, error) {
-	e, err := r.db.Export.Create().
+	return r.CreateImportForSession(ctx, gid, uploadKey, sizeBytes, preserveIDs, nil)
+}
+
+// CreateImportForSession stages an import job and records the hosted session
+// that admitted it. The worker refuses to apply the staged archive when that
+// session is no longer authorized or the actor no longer owns the collection.
+// Self-hosted imports leave the session unset.
+func (r *ExportRepository) CreateImportForSession(ctx context.Context, gid uuid.UUID, uploadKey string, sizeBytes int64, preserveIDs bool, sessionID *uuid.UUID) (ExportOut, error) {
+	create := r.db.Export.Create().
 		SetGroupID(gid).
 		SetKind(export.KindImport).
 		SetArtifactPath(uploadKey).
 		SetSizeBytes(sizeBytes).
-		SetPreserveIds(preserveIDs).
-		Save(ctx)
+		SetPreserveIds(preserveIDs)
+	if err := applyExportAttribution(create, sessionID, nil); err != nil {
+		return ExportOut{}, err
+	}
+	e, err := create.Save(ctx)
 	if err != nil {
 		return ExportOut{}, err
 	}

@@ -31,10 +31,11 @@ func newAuthTestApp(t *testing.T) (*app, services.UserAuthTokenDetail) {
 	require.NoError(t, client.Schema.Create(ctx))
 
 	bus := eventbus.New()
-	repos := repo.New(client, bus, config.Storage{
+	storage := config.Storage{
 		PrefixPath: "/",
 		ConnString: "file://" + t.TempDir(),
-	}, "mem://{{ .Topic }}", config.Thumbnail{}, nil)
+	}
+	repos := repo.New(client, bus, storage, "mem://{{ .Topic }}", config.Thumbnail{}, nil)
 
 	group, err := repos.Groups.GroupCreate(ctx, "auth-test", uuid.Nil)
 	require.NoError(t, err)
@@ -50,13 +51,21 @@ func newAuthTestApp(t *testing.T) (*app, services.UserAuthTokenDetail) {
 	})
 	require.NoError(t, err)
 
-	svc := services.New(repos)
+	svc := services.New(repos, services.WithExportPlumbing(bus, client, storage, "mem://{{ .Topic }}", "sqlite3"))
 	tokens, err := svc.User.Login(ctx, email, password, false)
 	require.NoError(t, err)
 	require.NotEmpty(t, tokens.Raw)
 	require.NotEmpty(t, tokens.AttachmentToken)
 
-	return &app{conf: &config.Config{}, db: client, repos: repos, services: svc, bus: bus}, tokens
+	conf := &config.Config{
+		Web: config.WebConfig{
+			MaxUploadSize:  10,
+			MaxImportSize:  2048,
+			MaxParseMemory: 64,
+		},
+		Database: config.Database{PubSubConnString: "mem://{{ .Topic }}"},
+	}
+	return &app{conf: conf, db: client, repos: repos, services: svc, bus: bus}, tokens
 }
 
 func TestAuthTokenQueryStringOnlyAcceptsAttachmentTokens(t *testing.T) {

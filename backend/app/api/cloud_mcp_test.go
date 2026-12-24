@@ -181,6 +181,14 @@ func TestCloudMCPDiscoveryAdmission(t *testing.T) {
 	mcpTestRequest(t, internal, http.MethodGet, "/api/v1/users/self",
 		key.Token, uuid.Nil, testCloudMCPChannelToken, "", http.StatusOK)
 
+	// Collection import stays outside the hosted MCP route allowlist even
+	// when the personal mcp capability is granted.
+	for _, path := range []string{"/api/v1/group/import", "/api/v1/entities/import"} {
+		refusedImport := mcpTestRequest(t, internal, http.MethodPost, path,
+			key.Token, collection, testCloudMCPChannelToken, "", http.StatusForbidden)
+		require.Equal(t, "app_key_forbidden", responseCode(t, refusedImport))
+	}
+
 	// Unknown keys are refused with invalid_app_key.
 	unknown := mcpTestRequest(t, internal, http.MethodPost, "/api/internal/mcp/v1/discovery-check",
 		"hbx_app_unknown_secret_token", uuid.Nil, testCloudMCPChannelToken, "", http.StatusUnauthorized)
