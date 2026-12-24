@@ -83,13 +83,9 @@
               <Check
                 :class="cn('mr-2 h-4 w-4', selectedCollection?.id === collection.id ? 'opacity-100' : 'opacity-0')"
               />
-              <div class="flex w-full items-center justify-between gap-2">
+              <div class="flex w-full min-w-0 flex-col gap-1">
                 <span class="truncate">{{ collection.name }}</span>
-                <CollectionStatusBadge
-                  :status="collection.commercialStatus"
-                  :closure="collection.closure?.state"
-                  compact
-                />
+                <StatusIndicator :status="collection.commercialStatus" :closure="collection.closure?.state" compact />
               </div>
             </CommandItem>
           </CommandGroup>
@@ -112,7 +108,7 @@
   import { useI18n } from "vue-i18n";
   import { DialogID } from "@/components/ui/dialog-provider/utils";
   import { useDialog } from "~/components/ui/dialog-provider";
-  import CollectionStatusBadge from "~/components/Collection/StatusBadge.vue";
+  import StatusIndicator from "~/components/Collection/StatusIndicator.vue";
   import { useOfflineMode } from "~/composables/use-offline-mode";
   import { isBrowserOffline } from "~/lib/offline/guard";
 

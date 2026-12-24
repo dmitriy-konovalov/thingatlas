@@ -29,6 +29,18 @@
             "enabled_toast": "Morning maintenance summary enabled.",
             "disabled_toast": "Morning maintenance summary disabled."
         },
+        "availability": {
+            "closed": "Collection closed",
+            "closed_body": "The download period has ended. The collection's data is no longer available.",
+            "closing": "Collection closing",
+            "closing_body": "Access is closed. The owner can download its data until the deadline.",
+            "download": "Download data",
+            "inactive": "Access suspended",
+            "inactive_body": "The collection is temporarily unavailable. The owner can still manage it and download its data.",
+            "manage": "Manage collection",
+            "unconfirmed": "Collection unavailable",
+            "unconfirmed_body": "The collection will open after access is confirmed. Try again later."
+        },
         "no_collections": {
             "hosted_empty": "Create a collection if your subscription allows it, or ask a collection owner to invite you.",
             "places_available": "Collection places: {used} of {limit} used, {available} free.",
@@ -249,7 +261,21 @@
         "backups_set": {
             "preserve_ids": "Preserve original identifiers",
             "preserve_ids_hint": "Keeps every original UUID from the archive. If any identifier collides with an existing record, the import fails and all changes are rolled back.",
+            "restore_change_file": "Choose another file",
+            "restore_choose_file": "Choose ZIP archive",
+            "restore_clear_selection": "Cancel selection",
+            "restore_confirm": "Restore collection",
+            "restore_job_completed": "Restore completed",
+            "restore_job_completed_hint": "Refresh the page to see the imported items.",
+            "restore_job_failed": "Restore failed",
+            "restore_job_failed_hint": "The archive was not applied. The collection was rolled back to its previous state.",
+            "restore_job_queued": "Queued",
+            "restore_job_refresh": "Refresh page",
+            "restore_job_running": "Restoring archive…",
+            "restore_job_title": "Collection restore",
             "restore_processing": "Processing upload…",
+            "restore_review_title": "Check restore options",
+            "restore_review_warning": "The collection's default locations and tags will be replaced. Restore cannot be cancelled after it starts.",
             "restore_uploading": "Uploading archive…"
         },
         "hosted_exports": {
@@ -263,6 +289,7 @@
         "toast": {
             "restore_forbidden": "Only the collection owner can restore an archive.",
             "restore_network": "The connection to the server was interrupted. Check your network connection and try again.",
+            "restore_started": "Restore started. Follow the progress below.",
             "restore_too_large": "The archive exceeds the import size limit. Upload a smaller archive or ask the administrator to raise the limit."
         },
         "export_status": {

@@ -249,29 +249,6 @@
                   {{ $t("tools.backups_set.restore") }}
                 </h4>
                 <p class="text-sm">{{ $t("tools.backups_set.restore_sub") }}</p>
-                <div class="mt-4 rounded-md border bg-muted/40 p-3">
-                  <div class="flex items-start gap-3">
-                    <Checkbox
-                      id="restore-preserve-ids"
-                      data-testid="restore-preserve-ids"
-                      :model-value="restorePreserveIds"
-                      :disabled="restoreBusy"
-                      @update:model-value="value => (restorePreserveIds = value === true)"
-                    />
-                    <div class="space-y-1">
-                      <label
-                        for="restore-preserve-ids"
-                        class="block text-sm font-medium"
-                        :class="restoreBusy ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'"
-                      >
-                        {{ $t("tools.backups_set.preserve_ids") }}
-                      </label>
-                      <p class="text-xs leading-relaxed text-muted-foreground">
-                        {{ $t("tools.backups_set.preserve_ids_hint") }}
-                      </p>
-                    </div>
-                  </div>
-                </div>
               </div>
               <div class="flex flex-col justify-center gap-2 md:w-64">
                 <input
@@ -284,15 +261,80 @@
                 />
                 <Button
                   size="lg"
+                  :variant="restoreChooseVariant"
                   class="min-w-52"
                   data-testid="restore-upload"
                   :disabled="restoreBusy"
                   @click="restoreInput?.click()"
                 >
-                  {{ restoreBusy ? restoreStatusLabel : $t("tools.backups_set.restore_button") }}
+                  {{
+                    restoreBusy
+                      ? restoreStatusLabel
+                      : restoreFile
+                        ? $t("tools.backups_set.restore_change_file")
+                        : $t("tools.backups_set.restore_choose_file")
+                  }}
                 </Button>
               </div>
             </div>
+
+            <div
+              v-if="restoreFile && !restoreBusy"
+              class="mt-4 rounded-lg border bg-muted/30 p-4"
+              data-testid="restore-confirm-panel"
+            >
+              <h5 class="text-sm font-semibold">{{ $t("tools.backups_set.restore_review_title") }}</h5>
+              <p class="mt-1 text-xs leading-relaxed text-muted-foreground">
+                {{ $t("tools.backups_set.restore_review_warning") }}
+              </p>
+
+              <div
+                class="mt-3 flex items-center justify-between gap-3 rounded-md border bg-background px-3 py-2 text-sm"
+                data-testid="restore-selected-file"
+              >
+                <span class="min-w-0 truncate font-medium" :title="restoreFile.name">{{ restoreFile.name }}</span>
+                <span class="shrink-0 tabular-nums text-muted-foreground">{{ formatBytes(restoreFile.size) }}</span>
+              </div>
+
+              <div class="mt-3 rounded-md border bg-background p-3">
+                <div class="flex items-start gap-3">
+                  <Checkbox
+                    id="restore-preserve-ids"
+                    data-testid="restore-preserve-ids"
+                    :model-value="restorePreserveIds"
+                    :disabled="restoreBusy"
+                    @update:model-value="value => (restorePreserveIds = value === true)"
+                  />
+                  <div class="space-y-1">
+                    <label
+                      for="restore-preserve-ids"
+                      class="block text-sm font-medium"
+                      :class="restoreBusy ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'"
+                    >
+                      {{ $t("tools.backups_set.preserve_ids") }}
+                    </label>
+                    <p class="text-xs leading-relaxed text-muted-foreground">
+                      {{ $t("tools.backups_set.preserve_ids_hint") }}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div class="mt-4 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                <Button
+                  variant="outline"
+                  data-testid="restore-clear-selection"
+                  :disabled="restoreBusy"
+                  @click="clearRestoreSelection"
+                >
+                  {{ $t("tools.backups_set.restore_clear_selection") }}
+                </Button>
+                <Button data-testid="restore-confirm" :disabled="restoreBusy" @click="confirmRestore">
+                  {{ $t("tools.backups_set.restore_confirm") }}
+                </Button>
+              </div>
+            </div>
+
             <div
               v-if="restoreBusy"
               class="mt-4 rounded-md border bg-card p-3"
@@ -305,8 +347,48 @@
                   {{ restorePercent }}%
                 </span>
               </div>
-              <Progress :model-value="restorePercent" />
+              <Progress :model-value="restorePercent" indicator-class="bg-primary" track-class="bg-primary/15" />
             </div>
+
+            <div v-if="restoreJob" class="mt-4 rounded-md border bg-card p-4" role="status" data-testid="restore-job">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="text-sm font-medium">{{ $t("tools.backups_set.restore_job_title") }}</span>
+                <span
+                  v-if="!restoreJobFailed"
+                  class="text-sm tabular-nums text-muted-foreground"
+                  data-testid="restore-job-percent"
+                >
+                  {{ restoreJobProgress }}%
+                </span>
+              </div>
+              <Progress
+                v-if="!restoreJobFailed"
+                class="mt-2"
+                :model-value="restoreJobProgress"
+                indicator-class="bg-primary"
+                track-class="bg-primary/15"
+                data-testid="restore-job-progress"
+              />
+              <p
+                class="mt-2 text-sm"
+                :class="restoreJobFailed ? 'text-destructive' : 'text-foreground'"
+                data-testid="restore-job-status"
+              >
+                {{ restoreJobStatus }}
+              </p>
+              <p v-if="restoreJobCompleted" class="mt-1 text-xs text-muted-foreground" data-testid="restore-job-hint">
+                {{ $t("tools.backups_set.restore_job_completed_hint") }}
+              </p>
+              <p v-else-if="restoreJobFailed" class="mt-1 text-xs text-muted-foreground" data-testid="restore-job-hint">
+                {{ $t("tools.backups_set.restore_job_failed_hint") }}
+              </p>
+              <div v-if="restoreJobCompleted" class="mt-3">
+                <Button size="sm" variant="outline" data-testid="restore-job-refresh" @click="refreshPage">
+                  {{ $t("tools.backups_set.restore_job_refresh") }}
+                </Button>
+              </div>
+            </div>
+
             <p
               v-if="restoreError"
               class="mt-3 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive"
@@ -314,9 +396,6 @@
               data-testid="restore-error"
             >
               {{ restoreError }}
-            </p>
-            <p v-if="restoreInfo" class="mt-3 text-sm text-muted-foreground" role="status" data-testid="restore-status">
-              {{ restoreInfo }}
             </p>
           </div>
         </div>
@@ -639,34 +718,120 @@
   // Backup & Restore
   // ---------------------------------------------------------------------------
 
-  const backups = ref<CollectionExport[]>([]);
+  const jobs = ref<CollectionExport[]>([]);
+  const backups = computed(() => jobs.value.filter(job => job.kind !== "import"));
   const restoreInput = ref<HTMLInputElement | null>(null);
+  const restoreFile = ref<File | null>(null);
   const restorePreserveIds = ref(false);
   const restorePhase = ref<"uploading" | "processing" | null>(null);
   const restorePercent = ref(0);
   const restoreError = ref<string | null>(null);
-  const restoreInfo = ref<string | null>(null);
+  const trackedImport = ref<CollectionExport | null>(null);
   let restoreGeneration = 0;
+  let backupRefreshGeneration = 0;
+  let importPollTimer: ReturnType<typeof setInterval> | null = null;
   const restoreBusy = computed(() => restorePhase.value !== null);
+  const restoreChooseVariant = computed(() => (restoreFile.value && !restoreBusy.value ? "outline" : "default"));
   const restoreStatusLabel = computed(() => {
     if (restorePhase.value === "processing") {
       return t("tools.backups_set.restore_processing");
     }
     return restorePhase.value === "uploading" ? t("tools.backups_set.restore_uploading") : "";
   });
-
-  async function refreshBackups() {
-    const { data, error } = await api.backups.list();
-    if (error || !data) {
-      return;
+  function isActiveImportJob(job: CollectionExport | null | undefined) {
+    return job?.status === "pending" || job?.status === "running";
+  }
+  const restoreJob = computed<CollectionExport | null>(() => {
+    const active = jobs.value.find(job => job.kind === "import" && isActiveImportJob(job));
+    if (active) {
+      return active;
     }
-    backups.value = data.items ?? [];
+    if (!trackedImport.value) {
+      return null;
+    }
+    return jobs.value.find(job => job.id === trackedImport.value?.id) ?? trackedImport.value;
+  });
+  const restoreJobProgress = computed(() => {
+    const job = restoreJob.value;
+    if (!job) {
+      return 0;
+    }
+    if (job.status === "completed") {
+      return 100;
+    }
+    return Math.min(100, Math.max(0, job.progress));
+  });
+  const restoreJobStatus = computed(() => {
+    switch (restoreJob.value?.status) {
+      case "pending":
+        return t("tools.backups_set.restore_job_queued");
+      case "running":
+        return t("tools.backups_set.restore_job_running");
+      case "completed":
+        return t("tools.backups_set.restore_job_completed");
+      case "failed":
+        return t("tools.backups_set.restore_job_failed");
+      default:
+        return "";
+    }
+  });
+  const restoreJobActive = computed(() => isActiveImportJob(restoreJob.value));
+  const restoreJobCompleted = computed(() => restoreJob.value?.status === "completed");
+  const restoreJobFailed = computed(() => restoreJob.value?.status === "failed");
+
+  function stopImportPolling() {
+    if (importPollTimer !== null) {
+      clearInterval(importPollTimer);
+      importPollTimer = null;
+    }
   }
 
-  // Initial fetch + live refresh on export/import lifecycle events.
+  function startImportPolling() {
+    if (importPollTimer !== null) {
+      return;
+    }
+    importPollTimer = setInterval(() => {
+      void refreshBackups();
+    }, 1000);
+  }
+
+  watch(
+    restoreJobActive,
+    active => {
+      if (active) {
+        startImportPolling();
+      } else {
+        stopImportPolling();
+      }
+    },
+    { immediate: true }
+  );
+
+  onUnmounted(stopImportPolling);
+
+  async function refreshBackups() {
+    const generation = ++backupRefreshGeneration;
+    const { data, error } = await api.backups.list();
+    if (error || !data || generation !== backupRefreshGeneration) {
+      return;
+    }
+    jobs.value = data.items ?? [];
+  }
+
+  // Initial fetch + live refresh on export/import lifecycle events. Polling
+  // while a restore is active is a fallback for dropped WebSocket events.
   refreshBackups();
   onServerEvent(ServerEvent.ExportMutation, refreshBackups);
   onServerEvent(ServerEvent.ImportMutation, refreshBackups);
+
+  function refreshPage() {
+    window.location.reload();
+  }
+
+  function clearRestoreSelection() {
+    restoreFile.value = null;
+    restoreError.value = null;
+  }
 
   function downloadUrl(id: string): string {
     return api.backups.downloadURL(id);
@@ -738,23 +903,36 @@
       restorePercent.value = 0;
       restorePreserveIds.value = false;
       restoreError.value = null;
-      restoreInfo.value = null;
+      restoreFile.value = null;
+      trackedImport.value = null;
+      jobs.value = [];
+      stopImportPolling();
+      void refreshBackups();
     }
   );
 
-  async function onRestoreFile(e: Event) {
+  function onRestoreFile(e: Event) {
     const input = e.target as HTMLInputElement;
-    const file = input.files?.[0];
+    const file = input.files?.[0] ?? null;
     // Reset so the user can re-pick the same file later if needed.
     input.value = "";
     if (!file || !canRestoreZip.value || restoreBusy.value) {
       return;
     }
+    restoreError.value = null;
+    restoreFile.value = file;
+  }
+
+  async function confirmRestore() {
+    const file = restoreFile.value;
+    if (!file || !canRestoreZip.value || restoreBusy.value) {
+      return;
+    }
 
     restoreError.value = null;
-    restoreInfo.value = null;
     restorePercent.value = 0;
     restorePhase.value = "uploading";
+    trackedImport.value = null;
     const generation = ++restoreGeneration;
 
     try {
@@ -782,8 +960,11 @@
         return;
       }
 
-      restoreInfo.value = t("tools.toast.restore_started");
-      toast.success(restoreInfo.value);
+      restoreFile.value = null;
+      if (result.data?.id) {
+        trackedImport.value = result.data;
+      }
+      toast.success(t("tools.toast.restore_started"));
       await refreshBackups();
     } catch (error) {
       if (generation !== restoreGeneration) {

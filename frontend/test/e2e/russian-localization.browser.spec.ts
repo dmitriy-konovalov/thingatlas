@@ -1,3 +1,4 @@
+import { Buffer } from "node:buffer";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
@@ -292,6 +293,12 @@ test.describe("signed in to the hosted app", () => {
     await expect(page.getByRole("cell", { name: "Готов к скачиванию" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Импортировать инвентарь" }).first()).toBeVisible();
     await expect(page.getByText("Восстановить из резервной копии", { exact: true })).toBeVisible();
+    await expect(page.getByTestId("restore-upload")).toContainText("Выбрать ZIP-архив");
+    await page.getByTestId("restore-file-input").setInputFiles({
+      name: "backup.zip",
+      mimeType: "application/zip",
+      buffer: Buffer.from("PK-restore"),
+    });
     await expect(page.getByText("Сохранять исходные идентификаторы", { exact: true })).toBeVisible();
   });
 

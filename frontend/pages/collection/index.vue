@@ -15,6 +15,7 @@
   import MdiDelete from "~icons/mdi/delete";
   import type { UserSummary } from "~/lib/api/types/data-contracts";
   import { useAppStatus } from "~/composables/use-app-status";
+  import { isCollectionBlocked } from "~/lib/collection-status";
 
   definePageMeta({
     middleware: ["auth"],
@@ -94,7 +95,7 @@
   const isActionDisabled = computed(() => !selectedCollection.value || membersLoading.value || actionLoading.value);
 
   const loadMembers = async () => {
-    if (!selectedCollection.value) {
+    if (!selectedCollection.value || isCloud.value || isCollectionBlocked(selectedCollection.value)) {
       members.value = [];
       return;
     }

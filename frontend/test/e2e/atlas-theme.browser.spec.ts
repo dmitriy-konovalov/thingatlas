@@ -19,6 +19,7 @@ const status = {
 };
 
 type MockOptions = {
+  closure?: { state: string } | null;
   commercialStatus?: string;
   cloud?: boolean;
   settings?: Record<string, unknown>;
@@ -105,6 +106,7 @@ async function mockApp(page: Page, options: MockOptions = {}) {
           name: "Моя коллекция",
           currency: "RUB",
           commercialStatus,
+          closure: options.closure ?? undefined,
         },
       });
     }
@@ -115,6 +117,7 @@ async function mockApp(page: Page, options: MockOptions = {}) {
             id: "00000000-0000-4000-8000-000000000002",
             name: "Моя коллекция",
             commercialStatus,
+            closure: options.closure ?? undefined,
           },
         ],
       });
@@ -456,7 +459,7 @@ test.describe("Atlas theme", () => {
     }
   });
 
-  test("uses the Atlas status text and background pairs", async ({ page, baseURL }) => {
+  test("uses the Atlas info color for collection notices", async ({ page, baseURL }) => {
     await signIn(page, baseURL);
     await page.addInitScript(key => {
       localStorage.setItem(key, JSON.stringify({ theme: "atlas" }));
@@ -465,12 +468,30 @@ test.describe("Atlas theme", () => {
 
     await page.goto("/profile");
 
-    const badge = page.getByTestId("collection-status-badge");
-    await expect(badge).toBeVisible({ timeout: 15000 });
-    await expect.poll(async () => badge.evaluate(el => getComputedStyle(el).color)).toBe("rgb(163, 36, 36)");
+    const notice = page.getByTestId("collection-access-notice");
+    await expect(notice).toBeVisible({ timeout: 15000 });
+    const info = notice.getByTestId("collection-status-indicator");
+    await expect(info).toContainText("Доступ приостановлен");
+    await expect.poll(async () => info.evaluate(el => getComputedStyle(el).color)).toBe("rgb(40, 91, 149)");
     await expect
-      .poll(async () => badge.evaluate(el => getComputedStyle(el).backgroundColor))
-      .toBe("rgb(251, 232, 232)");
+      .poll(async () => notice.evaluate(el => getComputedStyle(el).backgroundColor))
+      .toBe("rgb(228, 239, 251)");
+  });
+
+  test("uses the Atlas danger color for a closed collection", async ({ page, baseURL }) => {
+    await signIn(page, baseURL);
+    await page.addInitScript(key => {
+      localStorage.setItem(key, JSON.stringify({ theme: "atlas" }));
+    }, preferencesKey);
+    await mockApp(page, { commercialStatus: "active", closure: { state: "expired" } });
+
+    await page.goto("/profile");
+
+    const notice = page.getByTestId("collection-access-notice");
+    await expect(notice).toBeVisible({ timeout: 15000 });
+    const danger = notice.getByTestId("collection-status-indicator");
+    await expect(danger).toContainText("Коллекция закрыта");
+    await expect.poll(async () => danger.evaluate(el => getComputedStyle(el).color)).toBe("rgb(163, 36, 36)");
   });
 
   test("starts a hosted deployment in Atlas from the first paint", async ({ page, baseURL }) => {

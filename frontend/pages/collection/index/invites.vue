@@ -50,6 +50,12 @@
   });
 
   const loadInvites = async () => {
+    if (!selectedCollection.value || createBlocked.value) {
+      invites.value = [];
+      loading.value = false;
+      return;
+    }
+
     loading.value = true;
     error.value = null;
 
@@ -119,9 +125,13 @@
     }
   };
 
-  onMounted(() => {
-    loadInvites();
-  });
+  watch(
+    () => selectedCollection.value?.id,
+    () => {
+      void loadInvites();
+    },
+    { immediate: true }
+  );
 </script>
 
 <template>

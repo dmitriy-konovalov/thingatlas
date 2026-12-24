@@ -62,7 +62,7 @@ export class BackupsAPI extends BaseAPI {
   importZip(file: File | Blob, options: ImportZipOptions = {}) {
     const formData = new FormData();
     formData.append("file", file);
-    return this.http.postUpload<void>({
+    return this.http.postUpload<ExportOut>({
       url: route("/group/import", {
         preserveIds: options.preserveIds === true,
       }),

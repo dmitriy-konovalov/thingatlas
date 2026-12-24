@@ -7,8 +7,7 @@
   import MdiLoading from "~icons/mdi/loading";
   import FormTextField from "~/components/Form/TextField.vue";
   import FormTextArea from "~/components/Form/TextArea.vue";
-  import CollectionStatusBadge from "~/components/Collection/StatusBadge.vue";
-  import { collectionClosureBodyKey, isCollectionBlocked } from "~/lib/collection-status";
+  import { isCollectionBlocked } from "~/lib/collection-status";
   import type { CurrenciesCurrency, Group } from "~~/lib/api/types/data-contracts";
   import { fmtCurrencyAsync } from "~/composables/utils";
 
@@ -54,14 +53,6 @@
     if (closureState.value === "open") return "collection.lifecycle.open_body";
     if (closureState.value === "expired") return "collection.lifecycle.expired_body";
     return "collection.lifecycle.none_body";
-  });
-  const statusBodyKey = computed(() => {
-    const closureBody = collectionClosureBodyKey(selectedCollection.value?.closure?.state);
-    if (closureBody) return closureBody;
-    const status = selectedCollection.value?.commercialStatus;
-    if (status === "active") return "collection.status.active_body";
-    if (status === "inactive") return "collection.status.inactive_body";
-    return "collection.status.unconfirmed_body";
   });
 
   const loadSettings = async () => {
@@ -231,20 +222,6 @@
 
       <div v-else class="space-y-4 rounded-md border bg-card p-4">
         <FormTextField v-model="name" :label="$t('global.title')" />
-
-        <div
-          v-if="selectedCollection.commercialStatus || selectedCollection.closure"
-          class="flex flex-wrap items-center gap-2 text-sm"
-        >
-          <span class="text-muted-foreground">{{ $t("collection.status.label") }}</span>
-          <CollectionStatusBadge
-            :status="selectedCollection.commercialStatus"
-            :closure="selectedCollection.closure?.state"
-          />
-          <span class="text-muted-foreground">
-            {{ $t(statusBodyKey) }}
-          </span>
-        </div>
 
         <div>
           <Label for="currency"> {{ $t("profile.currency_format") }} </Label>

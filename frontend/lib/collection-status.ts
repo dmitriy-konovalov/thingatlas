@@ -7,18 +7,62 @@ export type CollectionStatusSource = {
 
 export type BlockedClosureState = Exclude<CollectionClosureState, "cancelled">;
 
-export const closureStatusKeys = {
-  open: {
-    label: "collection.status.closing",
-    title: "collection.status.closing_title",
-    body: "collection.status.closing_body",
-  },
-  expired: {
-    label: "collection.status.closed",
-    title: "collection.status.closed_title",
-    body: "collection.status.closed_body",
-  },
-} as const satisfies Record<BlockedClosureState, { label: string; title: string; body: string }>;
+export type CollectionAvailability =
+  | { kind: "ready" }
+  | {
+      kind: "unavailable";
+      reason: "unconfirmed" | "inactive" | "closing";
+      labelKey: string;
+      bodyKey: string;
+    }
+  | {
+      kind: "forbidden";
+      reason: "closed";
+      labelKey: string;
+      bodyKey: string;
+    };
+
+/**
+ * Maps internal commercial and closure states to the user-facing availability.
+ * A normal collection has no status UI at all.
+ */
+export function collectionAvailability(collection?: CollectionStatusSource | null): CollectionAvailability {
+  const closure = blockedClosureState(collection?.closure?.state);
+  if (closure === "open") {
+    return {
+      kind: "unavailable",
+      reason: "closing",
+      labelKey: "collection.availability.closing",
+      bodyKey: "collection.availability.closing_body",
+    };
+  }
+  if (closure === "expired") {
+    return {
+      kind: "forbidden",
+      reason: "closed",
+      labelKey: "collection.availability.closed",
+      bodyKey: "collection.availability.closed_body",
+    };
+  }
+  switch (collection?.commercialStatus) {
+    case "unconfirmed":
+      return {
+        kind: "unavailable",
+        reason: "unconfirmed",
+        labelKey: "collection.availability.unconfirmed",
+        bodyKey: "collection.availability.unconfirmed_body",
+      };
+    case "inactive":
+      return {
+        kind: "unavailable",
+        reason: "inactive",
+        labelKey: "collection.availability.inactive",
+        bodyKey: "collection.availability.inactive_body",
+      };
+    default:
+      return { kind: "ready" };
+  }
+}
 
 /**
  * A hosted collection blocks ordinary access until the owner has a fresh
@@ -60,19 +104,4 @@ export function isCollectionBlocked(collection?: CollectionStatusSource | null):
  */
 export function isCollectionExportAvailable(collection?: CollectionStatusSource | null): boolean {
   return collection?.closure?.state !== "expired";
-}
-
-export function collectionClosureLabelKey(closure?: CollectionClosureState | null): string | null {
-  const state = blockedClosureState(closure);
-  return state ? closureStatusKeys[state].label : null;
-}
-
-export function collectionClosureTitleKey(closure?: CollectionClosureState | null): string | null {
-  const state = blockedClosureState(closure);
-  return state ? closureStatusKeys[state].title : null;
-}
-
-export function collectionClosureBodyKey(closure?: CollectionClosureState | null): string | null {
-  const state = blockedClosureState(closure);
-  return state ? closureStatusKeys[state].body : null;
 }

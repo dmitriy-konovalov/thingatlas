@@ -5,6 +5,7 @@
   import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
   import MdiDelete from "~icons/mdi/delete";
   import { toast } from "@/components/ui/sonner";
+  import { isCollectionBlocked } from "~/lib/collection-status";
   import type { UserSummary } from "~~/lib/api/types/data-contracts";
 
   definePageMeta({
@@ -18,7 +19,7 @@
   const api = useUserApi();
   const auth = useAuthContext();
   const confirm = useConfirm();
-  const { selectedId } = useCollections();
+  const { selectedCollection, selectedId } = useCollections();
   const viewPreferences = useViewPreferences();
 
   // Match the tenant that useUserApi() sends in X-Tenant so the idempotency
@@ -35,6 +36,12 @@
   const isLastMember = computed(() => members.value.length <= 1);
 
   const loadMembers = async () => {
+    if (!selectedCollection.value || isCollectionBlocked(selectedCollection.value)) {
+      members.value = [];
+      loading.value = false;
+      return;
+    }
+
     loading.value = true;
     error.value = null;
 
@@ -90,9 +97,13 @@
     }
   };
 
-  onMounted(() => {
-    loadMembers();
-  });
+  watch(
+    () => selectedCollection.value?.id,
+    () => {
+      void loadMembers();
+    },
+    { immediate: true }
+  );
 </script>
 
 <template>

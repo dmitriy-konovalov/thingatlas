@@ -1,9 +1,7 @@
 import { describe, expect, test } from "vitest";
 import {
   blockedClosureState,
-  collectionClosureBodyKey,
-  collectionClosureLabelKey,
-  collectionClosureTitleKey,
+  collectionAvailability,
   isCollectionBlocked,
   isCollectionClosureBlocked,
   isCollectionExportAvailable,
@@ -44,14 +42,40 @@ describe("collection closure access", () => {
     expect(isCollectionExportAvailable({ closure: { state: "expired" } })).toBe(false);
   });
 
-  test("closure labels and messages come from one state map", () => {
-    expect(collectionClosureLabelKey("open")).toBe("collection.status.closing");
-    expect(collectionClosureTitleKey("open")).toBe("collection.status.closing_title");
-    expect(collectionClosureBodyKey("open")).toBe("collection.status.closing_body");
-    expect(collectionClosureLabelKey("expired")).toBe("collection.status.closed");
-    expect(collectionClosureTitleKey("expired")).toBe("collection.status.closed_title");
-    expect(collectionClosureBodyKey("expired")).toBe("collection.status.closed_body");
-    expect(collectionClosureLabelKey("cancelled")).toBeNull();
-    expect(collectionClosureLabelKey(undefined)).toBeNull();
+  test("maps technical status and closure states to user-facing availability", () => {
+    expect(collectionAvailability(null)).toEqual({ kind: "ready" });
+    expect(collectionAvailability({ commercialStatus: "active" })).toEqual({ kind: "ready" });
+    expect(collectionAvailability({ commercialStatus: "active", closure: { state: "cancelled" } })).toEqual({
+      kind: "ready",
+    });
+    expect(collectionAvailability({ commercialStatus: "unconfirmed" })).toEqual({
+      kind: "unavailable",
+      reason: "unconfirmed",
+      labelKey: "collection.availability.unconfirmed",
+      bodyKey: "collection.availability.unconfirmed_body",
+    });
+    expect(collectionAvailability({ commercialStatus: "inactive" })).toEqual({
+      kind: "unavailable",
+      reason: "inactive",
+      labelKey: "collection.availability.inactive",
+      bodyKey: "collection.availability.inactive_body",
+    });
+    expect(collectionAvailability({ commercialStatus: "active", closure: { state: "open" } })).toEqual({
+      kind: "unavailable",
+      reason: "closing",
+      labelKey: "collection.availability.closing",
+      bodyKey: "collection.availability.closing_body",
+    });
+    expect(collectionAvailability({ commercialStatus: "active", closure: { state: "expired" } })).toEqual({
+      kind: "forbidden",
+      reason: "closed",
+      labelKey: "collection.availability.closed",
+      bodyKey: "collection.availability.closed_body",
+    });
+    // A closure hides the commercial status while the download window is open.
+    expect(collectionAvailability({ commercialStatus: "inactive", closure: { state: "open" } })).toMatchObject({
+      kind: "unavailable",
+      reason: "closing",
+    });
   });
 });
