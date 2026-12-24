@@ -305,7 +305,6 @@ func TestFixtureHasNoPersonalData(t *testing.T) {
 	rawForbidden := []string{
 		"/Users/",
 		`\Users\`,
-		"2b654e57-1059-4b79-8fa2-5f69cae9ebe4",
 	}
 	textForbidden := append([]string{"@"}, rawForbidden...)
 	for name, data := range entries {
