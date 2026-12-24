@@ -105,7 +105,7 @@ services:
       CORE_BACKCHANNEL_URL: http://core:7745/api/v1/users/login/oidc/backchannel-logout
       CLIENT_BACKCHANNEL_URL: http://testclient:8080/backchannel-logout
     ports:
-      - "127.0.0.1:18081:8080"
+      - "127.0.0.1:${THINGATLAS_GATEWAY_PORT:-18081}:8080"
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
       interval: 2s
@@ -163,10 +163,10 @@ services:
       HBOX_CLOUD_SERVICE_TOKEN: stand-service-token-0123456789abcdef0123456789abcdef
       HBOX_CLOUD_COMMERCIAL_TOKEN: stand-commercial-token-0123456789abcdef0123456789abcdef
       HBOX_CLOUD_USAGE_TOKEN: stand-usage-token-0123456789abcdef0123456789abcdef0123
-      HBOX_CLOUD_HOSTED_ACCOUNT_STATUS_URL: https://client.localhost:9443/api/service/v1/hosted-account/status
+      HBOX_CLOUD_HOSTED_ACCOUNT_STATUS_URL: ${THINGATLAS_TEST_CLIENT_URL}/api/service/v1/hosted-account/status
       HBOX_CLOUD_HOSTED_ACCOUNT_STATUS_TOKEN: stand-account-status-token-0123456789abcdef0123456789
       HBOX_CLOUD_HOSTED_ACCOUNT_STATUS_LEASE_SECONDS: "5"
-      HBOX_CLOUD_SUBSCRIPTION_URL: https://client.localhost:9443/api/service/v1/current-subscription
+      HBOX_CLOUD_SUBSCRIPTION_URL: ${THINGATLAS_TEST_CLIENT_URL}/api/service/v1/current-subscription
       HBOX_CLOUD_SUBSCRIPTION_TOKEN: stand-subscription-token-0123456789abcdef0123456789ab
       HBOX_CLOUD_CORRESPONDING_SOURCE_URL: https://source.example.test/thingatlas/tree/{commit}
       HBOX_CLOUD_CABINET_HOME_URL: ${THINGATLAS_TEST_CLIENT_URL}/account
@@ -190,6 +190,7 @@ services:
       HBOX_STORAGE_PREFIX_PATH: data
       HBOX_SEARCH_DRIVER: database
       HBOX_OIDC_ENABLED: "true"
+      THINGATLAS_ISSUER: ${THINGATLAS_ISSUER}
       HBOX_OIDC_ISSUER_URL: ${THINGATLAS_ISSUER}
       HBOX_OIDC_CLIENT_ID: ${THINGATLAS_CORE_CLIENT_ID}
       HBOX_OIDC_CLIENT_SECRET: ${THINGATLAS_CORE_CLIENT_SECRET}
@@ -229,8 +230,10 @@ services:
 
   caddy:
     image: caddy:2.10-alpine
+    environment:
+      THINGATLAS_IDENTITY_PORT: ${THINGATLAS_IDENTITY_PORT:-9443}
     ports:
-      - "${THINGATLAS_IDENTITY_PORT}:9443"
+      - "${THINGATLAS_IDENTITY_PORT:-9443}:${THINGATLAS_IDENTITY_PORT:-9443}"
     volumes:
       - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
       - ./.data/certs:/certs:ro

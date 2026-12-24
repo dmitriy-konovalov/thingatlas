@@ -131,7 +131,11 @@ jobs:
           merge-multiple: true
 
       - name: Merge into HTML Report
-        run: pnpm exec playwright merge-reports --reporter html,github ./all-blob-reports
+        run: >-
+          pnpm exec playwright merge-reports
+          --config playwright.merge.config.ts
+          --reporter html,github
+          ./all-blob-reports
         working-directory: frontend
 
       - name: Upload HTML report

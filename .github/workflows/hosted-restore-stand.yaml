@@ -20,11 +20,15 @@ jobs:
       # Browser system libraries are installed once on the runner; see
       # .github/SELF_HOSTED_RUNNER.md.
       PLAYWRIGHT_SKIP_INSTALL_DEPS: "1"
+      THINGATLAS_IDENTITY_PROJECT: thingatlas-restore-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - name: Checkout
         uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8
         with:
           fetch-depth: 0
+
+      - name: Allocate isolated stand ports
+        run: .github/scripts/allocate-stand-ports.sh 2 >> "$GITHUB_ENV"
 
       - uses: actions/setup-node@395ad3262231945c25e8478fd5baf05154b1d79f
         with:

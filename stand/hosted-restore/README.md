@@ -9,11 +9,16 @@ volume, and checks the result through the real HTTPS boundary.
 
 | Piece | Source (before the copy) | Target (after the restore) |
 | --- | --- | --- |
-| Working database | `postgres` volume | fresh `thingatlas-restore-postgres` |
-| Private files | `core-data` volume | fresh `thingatlas-restore-files` |
+| Working database | `postgres` volume | fresh `<project>-restore-postgres` |
+| Private files | `core-data` volume | fresh `<project>-restore-files` |
 | Journal | `revocation-postgres`, `revocation-data` | the same current journal |
 | Identity | Keycloak realm | the same provider |
-| HTTPS | Caddy on `https://localhost:9443` | the same origin |
+| HTTPS | Caddy on `https://localhost:<port>` (`9443` by default) | the same origin |
+
+The source and target run in one `THINGATLAS_IDENTITY_PROJECT` with unique
+project-derived volumes; CI assigns a unique project, HTTPS port and gateway
+port per job/run so a rehearsal can run beside another identity or restore job.
+`down.sh` removes only the resources of its own project.
 
 The source core is stopped while the copy is taken and is fenced by the
 journal's writer generation before the target serves traffic. The source

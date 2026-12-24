@@ -76,13 +76,7 @@ jobs:
   integration-tests-pgsql:
     strategy:
       matrix:
-        include:
-          - database_version: 17
-            database_port: 25432
-          - database_version: 16
-            database_port: 25433
-          - database_version: 15
-            database_port: 25434
+        database_version: [17,16,15]
     name: Integration Tests PGSQL ${{ matrix.database_version }}
     runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 20
@@ -98,8 +92,10 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
+        # Let Docker pick a free host port per job. A fixed port such as 5432
+        # or 25432-25434 collides when several runners share the Docker host.
         ports:
-          - "${{ matrix.database_port }}:5432"
+          - 5432/tcp
     steps:
       - name: Checkout
         uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8
@@ -133,5 +129,5 @@ jobs:
 
       - name: Run Integration Tests
         env:
-          HBOX_DATABASE_PORT: ${{ matrix.database_port }}
+          HBOX_DATABASE_PORT: ${{ job.services.postgres.ports['5432'] }}
         run: task test:ci:postgresql

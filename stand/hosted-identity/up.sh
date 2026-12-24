@@ -17,6 +17,8 @@ sed \
   -e "s/__ACCOUNT_STATUS_SECRET__/$THINGATLAS_ACCOUNT_STATUS_CLIENT_SECRET/g" \
   -e "s/__USER_PASSWORD__/$THINGATLAS_TEST_USER_PASSWORD/g" \
   -e "s/__INVITEE_EMAIL__/$THINGATLAS_INVITEE_USER/g" \
+  -e "s|__E2E_BASE_URL__|$E2E_BASE_URL|g" \
+  -e "s|__TEST_CLIENT_URL__|$THINGATLAS_TEST_CLIENT_URL|g" \
   "$STAND_DIR/keycloak/realm.template.json" >"$IMPORT_DIR/realm.json"
 
 compose up -d --build --wait --wait-timeout 900

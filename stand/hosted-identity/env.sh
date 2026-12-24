@@ -45,14 +45,16 @@ export THINGATLAS_RESTORE_OWNER2="${THINGATLAS_RESTORE_OWNER2:-restore-owner@exa
 export THINGATLAS_CORE_CLIENT_ID="thingatlas-core"
 export THINGATLAS_TEST_CLIENT_ID="thingatlas-test-client"
 
-# One Caddy origin for browser-facing HTTPS. The whole stand uses port 9443 so
-# *.localhost resolves without changing system DNS.
+# One Caddy origin for browser-facing HTTPS. The whole stand defaults to port
+# 9443 so *.localhost resolves without changing system DNS; CI overrides it
+# per run so concurrent stands do not share the Docker host port.
 export THINGATLAS_IDENTITY_PORT="${THINGATLAS_IDENTITY_PORT:-9443}"
 export E2E_BASE_URL="https://localhost:${THINGATLAS_IDENTITY_PORT}"
 export THINGATLAS_TEST_CLIENT_URL="https://client.localhost:${THINGATLAS_IDENTITY_PORT}"
 export THINGATLAS_KEYCLOAK_URL="https://keycloak.localhost:${THINGATLAS_IDENTITY_PORT}"
 export THINGATLAS_ISSUER="${THINGATLAS_KEYCLOAK_URL}/realms/${THINGATLAS_IDENTITY_REALM}"
-export THINGATLAS_GATEWAY_URL="${THINGATLAS_GATEWAY_URL:-http://127.0.0.1:18081}"
+export THINGATLAS_GATEWAY_PORT="${THINGATLAS_GATEWAY_PORT:-18081}"
+export THINGATLAS_GATEWAY_URL="${THINGATLAS_GATEWAY_URL:-http://127.0.0.1:${THINGATLAS_GATEWAY_PORT}}"
 
 # The lease is deliberately shorter than the contract ceiling so CI can prove
 # the protected route stops access without a five-minute wait. The Go suite

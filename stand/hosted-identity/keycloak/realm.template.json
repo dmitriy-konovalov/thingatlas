@@ -150,13 +150,13 @@
       "serviceAccountsEnabled": false,
       "consentRequired": false,
       "redirectUris": [
-        "https://localhost:9443/api/v1/users/login/oidc/callback"
+        "__E2E_BASE_URL__/api/v1/users/login/oidc/callback"
       ],
       "webOrigins": [
-        "https://localhost:9443"
+        "__E2E_BASE_URL__"
       ],
       "attributes": {
-        "post.logout.redirect.uris": "https://localhost:9443/*",
+        "post.logout.redirect.uris": "__E2E_BASE_URL__/*",
         "backchannel.logout.url": "http://gateway:8080/core",
         "backchannel.logout.session.required": "true",
         "backchannel.logout.revoke.offline.tokens": "true"
@@ -193,13 +193,13 @@
       "serviceAccountsEnabled": false,
       "consentRequired": false,
       "redirectUris": [
-        "https://client.localhost:9443/callback"
+        "__TEST_CLIENT_URL__/callback"
       ],
       "webOrigins": [
-        "https://client.localhost:9443"
+        "__TEST_CLIENT_URL__"
       ],
       "attributes": {
-        "post.logout.redirect.uris": "https://client.localhost:9443/*",
+        "post.logout.redirect.uris": "__TEST_CLIENT_URL__/*",
         "backchannel.logout.url": "http://testclient:8080/backchannel-logout",
         "backchannel.logout.session.required": "true",
         "backchannel.logout.revoke.offline.tokens": "true"
