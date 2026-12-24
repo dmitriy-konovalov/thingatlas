@@ -133,6 +133,7 @@
         {
           name: name.value,
           currency: currencyCode.value,
+          legacyLabelOrigins: group.value?.legacyLabelOrigins ?? [],
         },
         selectedCollection.value.id
       );

@@ -51,6 +51,8 @@ const (
 	FieldDeletionConfirmedAt = "deletion_confirmed_at"
 	// FieldMaintenanceRemindersEnabled holds the string denoting the maintenance_reminders_enabled field in the database.
 	FieldMaintenanceRemindersEnabled = "maintenance_reminders_enabled"
+	// FieldLegacyLabelOrigins holds the string denoting the legacy_label_origins field in the database.
+	FieldLegacyLabelOrigins = "legacy_label_origins"
 	// EdgeUsers holds the string denoting the users edge name in mutations.
 	EdgeUsers = "users"
 	// EdgeEntityTypes holds the string denoting the entity_types edge name in mutations.
@@ -182,6 +184,7 @@ var Columns = []string{
 	FieldPreparationConfirmedAt,
 	FieldDeletionConfirmedAt,
 	FieldMaintenanceRemindersEnabled,
+	FieldLegacyLabelOrigins,
 }
 
 var (
@@ -223,6 +226,8 @@ var (
 	ProvisioningSubjectValidator func(string) error
 	// DefaultMaintenanceRemindersEnabled holds the default value on creation for the "maintenance_reminders_enabled" field.
 	DefaultMaintenanceRemindersEnabled bool
+	// DefaultLegacyLabelOrigins holds the default value on creation for the "legacy_label_origins" field.
+	DefaultLegacyLabelOrigins []string
 	// DefaultID holds the default value on creation for the "id" field.
 	DefaultID func() uuid.UUID
 )

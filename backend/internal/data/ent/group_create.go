@@ -276,6 +276,12 @@ func (_c *GroupCreate) SetNillableMaintenanceRemindersEnabled(v *bool) *GroupCre
 	return _c
 }
 
+// SetLegacyLabelOrigins sets the "legacy_label_origins" field.
+func (_c *GroupCreate) SetLegacyLabelOrigins(v []string) *GroupCreate {
+	_c.mutation.SetLegacyLabelOrigins(v)
+	return _c
+}
+
 // SetID sets the "id" field.
 func (_c *GroupCreate) SetID(v uuid.UUID) *GroupCreate {
 	_c.mutation.SetID(v)
@@ -518,6 +524,10 @@ func (_c *GroupCreate) defaults() {
 		v := group.DefaultMaintenanceRemindersEnabled
 		_c.mutation.SetMaintenanceRemindersEnabled(v)
 	}
+	if _, ok := _c.mutation.LegacyLabelOrigins(); !ok {
+		v := group.DefaultLegacyLabelOrigins
+		_c.mutation.SetLegacyLabelOrigins(v)
+	}
 	if _, ok := _c.mutation.ID(); !ok {
 		v := group.DefaultID()
 		_c.mutation.SetID(v)
@@ -564,6 +574,9 @@ func (_c *GroupCreate) check() error {
 	}
 	if _, ok := _c.mutation.MaintenanceRemindersEnabled(); !ok {
 		return &ValidationError{Name: "maintenance_reminders_enabled", err: errors.New(`ent: missing required field "Group.maintenance_reminders_enabled"`)}
+	}
+	if _, ok := _c.mutation.LegacyLabelOrigins(); !ok {
+		return &ValidationError{Name: "legacy_label_origins", err: errors.New(`ent: missing required field "Group.legacy_label_origins"`)}
 	}
 	return nil
 }
@@ -671,6 +684,10 @@ func (_c *GroupCreate) createSpec() (*Group, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.MaintenanceRemindersEnabled(); ok {
 		_spec.SetField(group.FieldMaintenanceRemindersEnabled, field.TypeBool, value)
 		_node.MaintenanceRemindersEnabled = value
+	}
+	if value, ok := _c.mutation.LegacyLabelOrigins(); ok {
+		_spec.SetField(group.FieldLegacyLabelOrigins, field.TypeJSON, value)
+		_node.LegacyLabelOrigins = value
 	}
 	if nodes := _c.mutation.UsersIDs(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{

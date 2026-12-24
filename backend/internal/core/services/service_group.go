@@ -163,6 +163,19 @@ func (svc *GroupService) UpdateGroup(ctx Context, data repo.GroupUpdate) (repo.G
 		return repo.Group{}, errors.New("currency cannot be empty")
 	}
 
+	if data.LegacyLabelOrigins == nil {
+		existing, err := svc.repos.Groups.GroupByID(ctx.Context, ctx.GID)
+		if err != nil {
+			return repo.Group{}, err
+		}
+		data.LegacyLabelOrigins = existing.LegacyLabelOrigins
+	}
+	origins, err := normalizeLegacyLabelOrigins(data.LegacyLabelOrigins)
+	if err != nil {
+		return repo.Group{}, err
+	}
+	data.LegacyLabelOrigins = origins
+
 	return svc.repos.Groups.GroupUpdate(ctx.Context, ctx.GID, data)
 }
 

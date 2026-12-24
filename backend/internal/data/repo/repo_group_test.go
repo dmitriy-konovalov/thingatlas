@@ -58,6 +58,47 @@ func Test_Group_Update(t *testing.T) {
 	assert.Equal(t, "EUR", g.Currency)
 }
 
+func Test_Group_LegacyLabelOrigins(t *testing.T) {
+	ctx := context.Background()
+	g, err := tRepos.Groups.GroupCreate(ctx, "legacy-label-origins", uuid.Nil)
+	require.NoError(t, err)
+	require.NotNil(t, g.LegacyLabelOrigins)
+	assert.Empty(t, g.LegacyLabelOrigins)
+
+	origins := []string{"https://homebox.example.com", "http://localhost:7745"}
+	g, err = tRepos.Groups.GroupUpdate(ctx, g.ID, GroupUpdate{
+		Name:               "legacy-label-origins-updated",
+		Currency:           "eur",
+		LegacyLabelOrigins: origins,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, origins, g.LegacyLabelOrigins)
+
+	found, err := tRepos.Groups.GroupByID(ctx, g.ID)
+	require.NoError(t, err)
+	assert.Equal(t, origins, found.LegacyLabelOrigins)
+
+	all, err := tRepos.Groups.GetAllGroups(ctx, uuid.Nil)
+	require.NoError(t, err)
+	var matched *Group
+	for i := range all {
+		if all[i].ID == g.ID {
+			matched = &all[i]
+			break
+		}
+	}
+	require.NotNil(t, matched)
+	assert.Equal(t, origins, matched.LegacyLabelOrigins)
+
+	g, err = tRepos.Groups.GroupUpdate(ctx, g.ID, GroupUpdate{
+		Name:     "legacy-label-origins-cleared",
+		Currency: "eur",
+	})
+	require.NoError(t, err)
+	require.NotNil(t, g.LegacyLabelOrigins)
+	assert.Empty(t, g.LegacyLabelOrigins)
+}
+
 // TODO: Fix this test at some point, the data itself in production/development is working fine, it only fails on the test
 /*func Test_Group_GroupStatistics(t *testing.T) {
 	useItems(t, 20)
