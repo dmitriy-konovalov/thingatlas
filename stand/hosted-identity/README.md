@@ -23,6 +23,11 @@ Everything listens on one HTTPS port (`9443` by default): Caddy routes
 The provider's internal back-channel URL is HTTP to the gateway or the second
 client, because it never leaves the Compose network.
 
+Local runs use `THINGATLAS_IDENTITY_PROJECT=thingatlas-hosted-identity`,
+`THINGATLAS_IDENTITY_PORT=9443` and `THINGATLAS_GATEWAY_PORT=18081` unless
+overridden. CI assigns a unique Compose project, volumes and ports per job/run
+with these same variables. Cleanup removes only that project's resources.
+
 ## Usage
 
 Prerequisites: Docker with Compose, Node 24, pnpm, and Playwright's

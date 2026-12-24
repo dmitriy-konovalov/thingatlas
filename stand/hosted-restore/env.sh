@@ -30,8 +30,8 @@ export RESTORE_TIMINGS_FILE="$RESTORE_RUNTIME_DIR/timings.json"
 export RESTORE_OWNER_STATE="$RESTORE_RUNTIME_DIR/owner.storage.json"
 export RESTORE_INVITEE_STATE="$RESTORE_RUNTIME_DIR/invitee.storage.json"
 
-export RESTORE_POSTGRES_VOLUME="thingatlas-restore-postgres"
-export RESTORE_FILES_VOLUME="thingatlas-restore-files"
+export RESTORE_POSTGRES_VOLUME="${RESTORE_POSTGRES_VOLUME:-${THINGATLAS_IDENTITY_PROJECT}-restore-postgres}"
+export RESTORE_FILES_VOLUME="${RESTORE_FILES_VOLUME:-${THINGATLAS_IDENTITY_PROJECT}-restore-files}"
 
 # The identity stand's compose file already uses these test-only credentials.
 export THINGATLAS_CLOUD_SERVICE_TOKEN="stand-service-token-0123456789abcdef0123456789abcdef"
