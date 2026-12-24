@@ -103,18 +103,8 @@ func (r *ExportRepository) CreateForSession(ctx context.Context, gid uuid.UUID, 
 // origin and the collection before publishing the archive.
 func (r *ExportRepository) CreateForOrigin(ctx context.Context, gid uuid.UUID, sessionID, appKeyID *uuid.UUID, origins ...ExportOrigin) (ExportOut, error) {
 	create := r.db.Export.Create().SetGroupID(gid)
-	if sessionID != nil && *sessionID != uuid.Nil {
-		create.SetSessionID(*sessionID)
-	}
-	if appKeyID != nil && *appKeyID != uuid.Nil {
-		create.SetAppKeyID(*appKeyID)
-	}
-	if len(origins) > 0 && origins[0] != "" {
-		origin := export.Origin(origins[0])
-		if err := export.OriginValidator(origin); err != nil {
-			return ExportOut{}, err
-		}
-		create.SetOrigin(origin)
+	if err := applyExportAttribution(create, sessionID, appKeyID, origins...); err != nil {
+		return ExportOut{}, err
 	}
 	e, err := create.Save(ctx)
 	if err != nil {
@@ -123,26 +113,10 @@ func (r *ExportRepository) CreateForOrigin(ctx context.Context, gid uuid.UUID, s
 	return mapExport(e), nil
 }
 
-// CreateImport stages a new pending row representing an upload that the
-// worker will restore. The uploadKey points at the blob already written
-// to "{gid}/imports/{uuid}.zip", and sizeBytes is the streamed upload
-// size so the UI can show "X MB queued" before the worker even starts.
-// preserveIDs records the opt-in request to keep the archive's original IDs.
-func (r *ExportRepository) CreateImport(ctx context.Context, gid uuid.UUID, uploadKey string, sizeBytes int64, preserveIDs bool) (ExportOut, error) {
-	return r.CreateImportForOrigin(ctx, gid, uploadKey, sizeBytes, preserveIDs, nil, nil)
-}
-
-// CreateImportForOrigin stages an import job and records the hosted session
-// or App key that admitted it, plus its admission channel. Imports created by
-// older callers keep the same pre-migration semantics. The worker rechecks the
-// recorded origin and the collection before applying the staged archive.
-func (r *ExportRepository) CreateImportForOrigin(ctx context.Context, gid uuid.UUID, uploadKey string, sizeBytes int64, preserveIDs bool, sessionID, appKeyID *uuid.UUID, origins ...ExportOrigin) (ExportOut, error) {
-	create := r.db.Export.Create().
-		SetGroupID(gid).
-		SetKind(export.KindImport).
-		SetArtifactPath(uploadKey).
-		SetSizeBytes(sizeBytes).
-		SetPreserveIds(preserveIDs)
+// applyExportAttribution records the hosted origin columns shared by export
+// and import task rows. An empty origin or nil identifiers leave the columns
+// unset for legacy and self-hosted callers.
+func applyExportAttribution(create *ent.ExportCreate, sessionID, appKeyID *uuid.UUID, origins ...ExportOrigin) error {
 	if sessionID != nil && *sessionID != uuid.Nil {
 		create.SetSessionID(*sessionID)
 	}
@@ -152,9 +126,35 @@ func (r *ExportRepository) CreateImportForOrigin(ctx context.Context, gid uuid.U
 	if len(origins) > 0 && origins[0] != "" {
 		origin := export.Origin(origins[0])
 		if err := export.OriginValidator(origin); err != nil {
-			return ExportOut{}, err
+			return err
 		}
 		create.SetOrigin(origin)
+	}
+	return nil
+}
+
+// CreateImport stages a new pending row representing an upload that the
+// worker will restore. The uploadKey points at the blob already written
+// to "{gid}/imports/{uuid}.zip", and sizeBytes is the streamed upload
+// size so the UI can show "X MB queued" before the worker even starts.
+// preserveIDs records the opt-in request to keep the archive's original IDs.
+func (r *ExportRepository) CreateImport(ctx context.Context, gid uuid.UUID, uploadKey string, sizeBytes int64, preserveIDs bool) (ExportOut, error) {
+	return r.CreateImportForSession(ctx, gid, uploadKey, sizeBytes, preserveIDs, nil)
+}
+
+// CreateImportForSession stages an import job and records the hosted session
+// that admitted it. The worker refuses to apply the staged archive when that
+// session is no longer authorized or the actor no longer owns the collection.
+// Self-hosted imports leave the session unset.
+func (r *ExportRepository) CreateImportForSession(ctx context.Context, gid uuid.UUID, uploadKey string, sizeBytes int64, preserveIDs bool, sessionID *uuid.UUID) (ExportOut, error) {
+	create := r.db.Export.Create().
+		SetGroupID(gid).
+		SetKind(export.KindImport).
+		SetArtifactPath(uploadKey).
+		SetSizeBytes(sizeBytes).
+		SetPreserveIds(preserveIDs)
+	if err := applyExportAttribution(create, sessionID, nil); err != nil {
+		return ExportOut{}, err
 	}
 	e, err := create.Save(ctx)
 	if err != nil {

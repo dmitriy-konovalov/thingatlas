@@ -16,35 +16,37 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/testutil/homeboxfixture"
 )
 
-func cloudImportRequest(
-	t *testing.T,
-	handler http.Handler,
-	path, token string,
-	collection uuid.UUID,
-	field, filename string,
-	content []byte,
-	status int,
-) *httptest.ResponseRecorder {
+type cloudImportUpload struct {
+	path       string
+	token      string
+	collection uuid.UUID
+	field      string
+	filename   string
+	content    []byte
+	status     int
+}
+
+func serveCloudImport(t *testing.T, handler http.Handler, upload cloudImportUpload) *httptest.ResponseRecorder {
 	t.Helper()
 	var body bytes.Buffer
 	form := multipart.NewWriter(&body)
-	part, err := form.CreateFormFile(field, filename)
+	part, err := form.CreateFormFile(upload.field, upload.filename)
 	require.NoError(t, err)
-	_, err = part.Write(content)
+	_, err = part.Write(upload.content)
 	require.NoError(t, err)
 	require.NoError(t, form.Close())
 
-	request := httptest.NewRequest(http.MethodPost, "https://pilot.example.test"+path, &body)
+	request := httptest.NewRequest(http.MethodPost, "https://pilot.example.test"+upload.path, &body)
 	request.Header.Set("Content-Type", form.FormDataContentType())
-	if token != "" {
-		request.Header.Set("Authorization", "Bearer "+token)
+	if upload.token != "" {
+		request.Header.Set("Authorization", "Bearer "+upload.token)
 	}
-	if collection != uuid.Nil {
-		request.Header.Set("X-Tenant", collection.String())
+	if upload.collection != uuid.Nil {
+		request.Header.Set("X-Tenant", upload.collection.String())
 	}
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, request)
-	require.Equal(t, status, response.Code, "%s: %s", path, response.Body.String())
+	require.Equal(t, upload.status, response.Code, "%s: %s", upload.path, response.Body.String())
 	return response
 }
 
@@ -59,22 +61,36 @@ func TestCloudHostedImportRolesAndIsolation(t *testing.T) {
 	)
 
 	// An unauthenticated request is refused before parsing the upload.
-	cloudImportRequest(t, f.router, collectionImportPath, "", f.first, "file", "archive.zip", archive, http.StatusUnauthorized)
-	cloudImportRequest(t, f.router, csvImportPath, "", f.first, "csv", "inventory.csv", csv, http.StatusUnauthorized)
+	serveCloudImport(t, f.router, cloudImportUpload{
+		path: collectionImportPath, collection: f.first, field: "file", filename: "archive.zip", content: archive, status: http.StatusUnauthorized,
+	})
+	serveCloudImport(t, f.router, cloudImportUpload{
+		path: csvImportPath, collection: f.first, field: "csv", filename: "inventory.csv", content: csv, status: http.StatusUnauthorized,
+	})
 
 	// A user outside the selected collection cannot reach either route.
-	cloudImportRequest(t, f.router, collectionImportPath, f.otherOwner, f.first, "file", "archive.zip", archive, http.StatusForbidden)
-	cloudImportRequest(t, f.router, csvImportPath, f.otherOwner, f.first, "csv", "inventory.csv", csv, http.StatusForbidden)
+	serveCloudImport(t, f.router, cloudImportUpload{
+		path: collectionImportPath, token: f.otherOwner, collection: f.first, field: "file", filename: "archive.zip", content: archive, status: http.StatusForbidden,
+	})
+	serveCloudImport(t, f.router, cloudImportUpload{
+		path: csvImportPath, token: f.otherOwner, collection: f.first, field: "csv", filename: "inventory.csv", content: csv, status: http.StatusForbidden,
+	})
 
 	// A member cannot import an archive, but may import CSV.
-	cloudImportRequest(t, f.router, collectionImportPath, f.shared, f.second, "file", "archive.zip", archive, http.StatusForbidden)
-	cloudImportRequest(t, f.router, csvImportPath, f.shared, f.second, "csv", "inventory.csv", csv, http.StatusNoContent)
+	serveCloudImport(t, f.router, cloudImportUpload{
+		path: collectionImportPath, token: f.shared, collection: f.second, field: "file", filename: "archive.zip", content: archive, status: http.StatusForbidden,
+	})
+	serveCloudImport(t, f.router, cloudImportUpload{
+		path: csvImportPath, token: f.shared, collection: f.second, field: "csv", filename: "inventory.csv", content: csv, status: http.StatusNoContent,
+	})
 	listed := f.request("GET", "/api/v1/entities?q=Imported", f.shared, f.second, "", http.StatusOK)
 	require.Contains(t, listed.Body.String(), "Imported CSV item")
 
 	// The owner may import an archive into an empty collection; the job is
 	// recorded in the requested collection and queued for the worker.
-	accepted := cloudImportRequest(t, f.router, collectionImportPath, f.shared, f.first, "file", "archive.zip", archive, http.StatusAccepted)
+	accepted := serveCloudImport(t, f.router, cloudImportUpload{
+		path: collectionImportPath, token: f.shared, collection: f.first, field: "file", filename: "archive.zip", content: archive, status: http.StatusAccepted,
+	})
 	var row repo.ExportOut
 	require.NoError(t, json.Unmarshal(accepted.Body.Bytes(), &row))
 	require.NotEqual(t, uuid.Nil, row.ID)
@@ -84,7 +100,9 @@ func TestCloudHostedImportRolesAndIsolation(t *testing.T) {
 
 	// Once the collection has user-created data, another archive import is
 	// refused with the conflict precondition.
-	cloudImportRequest(t, f.router, collectionImportPath, f.otherOwner, f.second, "file", "archive.zip", archive, http.StatusConflict)
+	serveCloudImport(t, f.router, cloudImportUpload{
+		path: collectionImportPath, token: f.otherOwner, collection: f.second, field: "file", filename: "archive.zip", content: archive, status: http.StatusConflict,
+	})
 }
 
 func TestCloudHostedCollectionImportRespectsRestoreWriteGate(t *testing.T) {
@@ -100,8 +118,12 @@ func TestCloudHostedCollectionImportRespectsRestoreWriteGate(t *testing.T) {
 
 	// The owner of the collection is still authenticated, but writes are
 	// closed until the restore reconciliation completes.
-	cloudImportRequest(t, f.router, "/api/v1/group/import", token, f.second, "file", "archive.zip", archive, http.StatusServiceUnavailable)
-	cloudImportRequest(t, f.router, "/api/v1/entities/import", token, f.second, "csv", "inventory.csv", csv, http.StatusServiceUnavailable)
+	serveCloudImport(t, f.router, cloudImportUpload{
+		path: "/api/v1/group/import", token: token, collection: f.second, field: "file", filename: "archive.zip", content: archive, status: http.StatusServiceUnavailable,
+	})
+	serveCloudImport(t, f.router, cloudImportUpload{
+		path: "/api/v1/entities/import", token: token, collection: f.second, field: "csv", filename: "inventory.csv", content: csv, status: http.StatusServiceUnavailable,
+	})
 }
 
 func TestCollectionImportRefusedInDemoMode(t *testing.T) {
@@ -111,5 +133,9 @@ func TestCollectionImportRefusedInDemoMode(t *testing.T) {
 	archive, err := homeboxfixture.Bytes()
 	require.NoError(t, err)
 
-	cloudImportRequest(t, router, "/api/v1/group/import", session.Raw, uuid.Nil, "file", "archive.zip", archive, http.StatusForbidden)
+	// Archive import keeps its existing demo restriction. CSV import stays
+	// available in demo mode as in upstream.
+	serveCloudImport(t, router, cloudImportUpload{
+		path: "/api/v1/group/import", token: session.Raw, field: "file", filename: "archive.zip", content: archive, status: http.StatusForbidden,
+	})
 }

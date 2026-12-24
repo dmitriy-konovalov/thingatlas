@@ -180,7 +180,6 @@ func TestHostedImportWorkerExecutesJobAndRechecksSession(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, queued.SessionID)
 	require.Equal(t, session.ID, *queued.SessionID)
-	require.Equal(t, repo.ExportOriginREST, queued.Origin)
 
 	tSvc.Exports.RunImport(ctx, collection.ID, owner.ID, queued.ID)
 	completed, err := tRepos.Exports.Get(ctx, collection.ID, queued.ID)
@@ -206,4 +205,25 @@ func TestHostedImportWorkerExecutesJobAndRechecksSession(t *testing.T) {
 	remaining, err := tClient.Entity.Query().Where(entity.HasGroupWith(group.ID(revokedCollection.ID))).Count(ctx)
 	require.NoError(t, err)
 	assert.Zero(t, remaining, "a revoked session must not apply the archived data")
+
+	// A hosted import row without a recorded session still rechecks the
+	// collection role: a member's queued archive is refused.
+	member, err := tRepos.Users.CreateHostedProfile(ctx, "Hosted Member", uuid.NewString()+"@example.test", hostedTestIssuer, uuid.NewString())
+	require.NoError(t, err)
+	sessionlessCollection, err := tSvc.Group.CreateHostedCollection(ownerCtx, "Hosted import sessionless "+uuid.NewString()[:8])
+	require.NoError(t, err)
+	_, err = tClient.UserGroup.Create().
+		SetUserID(member.ID).SetGroupID(sessionlessCollection.ID).SetRole(usergroup.RoleUser).Save(ctx)
+	require.NoError(t, err)
+	sessionless, err := tRepos.Exports.CreateImport(
+		ctx, sessionlessCollection.ID, stage(sessionlessCollection.ID), int64(len(archive)), false)
+	require.NoError(t, err)
+	tSvc.Exports.RunImport(ctx, sessionlessCollection.ID, member.ID, sessionless.ID)
+	refused, err := tRepos.Exports.Get(ctx, sessionlessCollection.ID, sessionless.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "failed", refused.Status)
+	assert.Contains(t, refused.Error, "only group owners can import")
+	remaining, err = tClient.Entity.Query().Where(entity.HasGroupWith(group.ID(sessionlessCollection.ID))).Count(ctx)
+	require.NoError(t, err)
+	assert.Zero(t, remaining)
 }

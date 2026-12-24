@@ -360,19 +360,11 @@ func (s *ExportService) EnqueueImport(ctx context.Context, gid uuid.UUID, userID
 	ctx, span := otel.Tracer("services").Start(ctx, "ExportService.EnqueueImport")
 	defer span.End()
 
-	var sessionID, appKeyID *uuid.UUID
+	var sessionID *uuid.UUID
 	if id := UseHostedSessionCtx(ctx); id != uuid.Nil {
 		sessionID = &id
 	}
-	if key := UseAppKeyCtx(ctx); key != nil && key.ID != uuid.Nil {
-		id := key.ID
-		appKeyID = &id
-	}
-	origin := repo.ExportOriginREST
-	if IsMCPChannel(ctx) {
-		origin = repo.ExportOriginMCP
-	}
-	row, err := s.repos.Exports.CreateImportForOrigin(ctx, gid, uploadKey, sizeBytes, preserveIDs, sessionID, appKeyID, origin)
+	row, err := s.repos.Exports.CreateImportForSession(ctx, gid, uploadKey, sizeBytes, preserveIDs, sessionID)
 	if err != nil {
 		return row, err
 	}
@@ -739,6 +731,23 @@ func (s *ExportService) recordedExportOriginAccessError(ctx context.Context, gid
 	return s.exportOriginAccessError(ctx, gid, row)
 }
 
+// verifyHostedSession rechecks a recorded hosted session before background
+// work relies on it. A failed lookup fails closed because the session cannot
+// be verified.
+func (s *ExportService) verifyHostedSession(ctx context.Context, sessionID uuid.UUID) (repo.HostedSessionOut, error) {
+	if s.hostedSessions == nil {
+		return repo.HostedSessionOut{}, fmt.Errorf("session status could not be verified: %w", ErrHostedSessionUnverified)
+	}
+	if err := s.hostedSessions.Authorize(ctx, sessionID); err != nil {
+		return repo.HostedSessionOut{}, fmt.Errorf("session no longer authorized: %w", err)
+	}
+	session, err := s.repos.HostedSessions.Get(ctx, sessionID)
+	if err != nil {
+		return repo.HostedSessionOut{}, fmt.Errorf("session status could not be verified: %w", err)
+	}
+	return session, nil
+}
+
 // exportOriginAccessError rechecks the rights a queued hosted export needs
 // before it is built and again before its artifact is published. A session
 // must still be authorized; a member also needs ordinary collection access at
@@ -765,15 +774,9 @@ func (s *ExportService) exportOriginAccessError(ctx context.Context, gid uuid.UU
 
 	sessionID, appKeyID := row.SessionID, row.AppKeyID
 	if sessionID != nil && *sessionID != uuid.Nil {
-		if s.hostedSessions == nil {
-			return fmt.Errorf("session status could not be verified: %w", ErrHostedSessionUnverified)
-		}
-		if err := s.hostedSessions.Authorize(ctx, *sessionID); err != nil {
-			return fmt.Errorf("session no longer authorized: %w", err)
-		}
-		session, err := s.repos.HostedSessions.Get(ctx, *sessionID)
+		session, err := s.verifyHostedSession(ctx, *sessionID)
 		if err != nil {
-			return fmt.Errorf("session status could not be verified: %w", err)
+			return err
 		}
 		allowed, err := s.repos.Groups.HostedOwnerOrUsable(ctx, session.UserID, gid)
 		if err != nil {
@@ -1253,39 +1256,47 @@ func (s *ExportService) RunImport(ctx context.Context, gid, userID, importID uui
 // importOriginAccessError rechecks the rights a queued hosted import needs
 // before the worker applies it. The restore write gate closes all writes;
 // App-key and MCP import stay refused until their own tasks open them; a
-// hosted session must still be authorized and its user must still own the
-// collection, which must still be open for ordinary use.
+// hosted session must still be authorized and its actor must still own the
+// collection, which must still be open for ordinary use. A hosted row without
+// a recorded session still requires the job actor to own a usable collection.
 func (s *ExportService) importOriginAccessError(ctx context.Context, gid, userID uuid.UUID, row repo.ExportOut) error {
 	if !s.writesAllowed() {
 		return fmt.Errorf("collection writes are closed until restore reconciliation: %w", ErrRestoreWritesClosed)
 	}
 	switch row.Origin {
 	case "", repo.ExportOriginREST:
+	case repo.ExportOriginMCP:
+		return fmt.Errorf("MCP import is not enabled: %w", ErrAppKeyForbidden)
 	default:
-		return fmt.Errorf("import origin %q is not allowed: %w", row.Origin, ErrAppKeyForbidden)
+		return fmt.Errorf("import origin %q is not recognized", row.Origin)
 	}
 	if row.AppKeyID != nil && *row.AppKeyID != uuid.Nil {
 		return fmt.Errorf("app key import is not enabled: %w", ErrAppKeyForbidden)
 	}
 
+	actorID := userID
 	sessionID := row.SessionID
-	if sessionID == nil || *sessionID == uuid.Nil {
+	if sessionID != nil && *sessionID != uuid.Nil {
+		session, err := s.verifyHostedSession(ctx, *sessionID)
+		if err != nil {
+			return err
+		}
+		if userID != uuid.Nil && session.UserID != userID {
+			return fmt.Errorf("import actor does not match the recorded session: %w", ErrHostedSessionRevoked)
+		}
+		actorID = session.UserID
+	}
+	collection, err := s.repos.Groups.GroupByID(ctx, gid)
+	if err != nil {
+		return fmt.Errorf("collection could not be verified: %w", err)
+	}
+	if !collection.Hosted {
 		return nil
 	}
-	if s.hostedSessions == nil {
-		return fmt.Errorf("session status could not be verified: %w", ErrHostedSessionUnverified)
+	if actorID == uuid.Nil {
+		return fmt.Errorf("import actor could not be verified: %w", ErrHostedSessionUnverified)
 	}
-	if err := s.hostedSessions.Authorize(ctx, *sessionID); err != nil {
-		return fmt.Errorf("session no longer authorized: %w", err)
-	}
-	session, err := s.repos.HostedSessions.Get(ctx, *sessionID)
-	if err != nil {
-		return fmt.Errorf("session status could not be verified: %w", err)
-	}
-	if userID != uuid.Nil && session.UserID != userID {
-		return fmt.Errorf("import actor does not match the recorded session: %w", ErrHostedSessionRevoked)
-	}
-	owner, err := s.repos.Groups.IsOwnerOf(ctx, session.UserID, gid)
+	owner, err := s.repos.Groups.IsOwnerOf(ctx, actorID, gid)
 	if err != nil {
 		return fmt.Errorf("collection ownership could not be verified: %w", err)
 	}
