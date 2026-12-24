@@ -252,10 +252,10 @@
             </div>
             <div class="flex shrink-0 flex-wrap gap-2">
               <Button size="sm" variant="secondary" @click="openCollectionSettings">
-                {{ $t("collection.status.manage") }}
+                {{ $t("collection.availability.manage") }}
               </Button>
               <Button v-if="exportAvailable" size="sm" @click="openCollectionTools">
-                {{ $t("collection.status.export") }}
+                {{ $t("collection.availability.download") }}
               </Button>
             </div>
           </div>
@@ -403,7 +403,7 @@
   const blockedNoticeClass = computed(() =>
     blockedNotice.value?.kind === "forbidden"
       ? "border-destructive/40 bg-destructive/10"
-      : "border-amber-500/40 bg-amber-500/10"
+      : "collection-notice-info border-sky-500/40 bg-sky-500/10"
   );
 
   // Only account, collection management, and export screens stay usable while

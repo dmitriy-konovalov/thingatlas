@@ -459,7 +459,7 @@ test.describe("Atlas theme", () => {
     }
   });
 
-  test("uses the Atlas warning color for collection notices", async ({ page, baseURL }) => {
+  test("uses the Atlas info color for collection notices", async ({ page, baseURL }) => {
     await signIn(page, baseURL);
     await page.addInitScript(key => {
       localStorage.setItem(key, JSON.stringify({ theme: "atlas" }));
@@ -470,9 +470,12 @@ test.describe("Atlas theme", () => {
 
     const notice = page.getByTestId("collection-access-notice");
     await expect(notice).toBeVisible({ timeout: 15000 });
-    const warning = notice.getByTestId("collection-status-indicator");
-    await expect(warning).toContainText("Доступ приостановлен");
-    await expect.poll(async () => warning.evaluate(el => getComputedStyle(el).color)).toBe("rgb(122, 75, 0)");
+    const info = notice.getByTestId("collection-status-indicator");
+    await expect(info).toContainText("Доступ приостановлен");
+    await expect.poll(async () => info.evaluate(el => getComputedStyle(el).color)).toBe("rgb(40, 91, 149)");
+    await expect
+      .poll(async () => notice.evaluate(el => getComputedStyle(el).backgroundColor))
+      .toBe("rgb(228, 239, 251)");
   });
 
   test("uses the Atlas danger color for a closed collection", async ({ page, baseURL }) => {
@@ -487,7 +490,7 @@ test.describe("Atlas theme", () => {
     const notice = page.getByTestId("collection-access-notice");
     await expect(notice).toBeVisible({ timeout: 15000 });
     const danger = notice.getByTestId("collection-status-indicator");
-    await expect(danger).toContainText("Доступ закрыт");
+    await expect(danger).toContainText("Коллекция закрыта");
     await expect.poll(async () => danger.evaluate(el => getComputedStyle(el).color)).toBe("rgb(163, 36, 36)");
   });
 

@@ -50,6 +50,12 @@
   });
 
   const loadInvites = async () => {
+    if (createBlocked.value) {
+      invites.value = [];
+      loading.value = false;
+      return;
+    }
+
     loading.value = true;
     error.value = null;
 

@@ -137,8 +137,8 @@ test.describe("signed in to the hosted app", () => {
     ).toHaveCount(0);
     const closingStatus = page.getByRole("option", { name: /Closing home/ }).getByTestId("collection-status-indicator");
     await expect(closingStatus).toBeVisible();
-    await expect(closingStatus).toContainText("Closing");
-    await expect(closingStatus).toHaveAttribute("title", "Closing");
+    await expect(closingStatus).toContainText("Collection closing");
+    await expect(closingStatus).toHaveAttribute("title", "Collection closing");
     await expect(closingStatus).toHaveAttribute("data-status", "closing");
     await page.getByRole("option", { name: "Create New Collection" }).click();
 

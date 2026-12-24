@@ -51,7 +51,11 @@ const collections: MockCollection[] = [
   },
 ];
 
-async function mockStatusApp(page: Page, defaultGroupId = collections[0]!.id) {
+async function mockStatusApp(
+  page: Page,
+  collectionList: MockCollection[] = collections,
+  defaultGroupId = collections[0]!.id
+) {
   await page.route("**/api/v1/**", route => {
     const request = route.request();
     const url = new URL(request.url());
@@ -90,11 +94,14 @@ async function mockStatusApp(page: Page, defaultGroupId = collections[0]!.id) {
       return route.fulfill({ json: { item: { language: "ru" } } });
     }
     if (path === "/api/v1/groups/all") {
-      return route.fulfill({ json: collections });
+      return route.fulfill({ json: collectionList });
+    }
+    if (path === "/api/v1/groups/members" || path === "/api/v1/groups/invitations") {
+      return route.fulfill({ status: 403, json: { error: "collection unavailable" } });
     }
     if (path === "/api/v1/groups" && request.method() === "GET") {
       const tenant = request.headers()["x-tenant"] ?? defaultGroupId;
-      const collection = collections.find(item => item.id === tenant) ?? collections[0];
+      const collection = collectionList.find(item => item.id === tenant) ?? collectionList[0];
       return route.fulfill({
         json: {
           ...collection,
@@ -127,10 +134,10 @@ test("shows only non-healthy collections in the switcher", async ({ page }) => {
   await expect(option("Cancelled closure home").getByTestId("collection-status-indicator")).toHaveCount(0);
 
   for (const [name, label, reason] of [
-    ["Pending home", "Доступ ещё не открыт", "unconfirmed"],
+    ["Pending home", "Коллекция пока недоступна", "unconfirmed"],
     ["Paused home", "Доступ приостановлен", "inactive"],
-    ["Closing home", "Закрывается", "closing"],
-    ["Closed home", "Доступ закрыт", "closed"],
+    ["Closing home", "Коллекция закрывается", "closing"],
+    ["Closed home", "Коллекция закрыта", "closed"],
   ] as const) {
     const indicator = option(name).getByTestId("collection-status-indicator");
     await expect(indicator).toContainText(label);
@@ -147,13 +154,23 @@ test("hides the status notice for a healthy collection in settings", async ({ pa
   await expect(page.getByText("Доступ приостановлен")).toHaveCount(0);
 });
 
-test("shows a plain-language status notice for a blocked collection in settings", async ({ page }) => {
-  await mockStatusApp(page, collections[1]!.id);
+test("shows one status notice for a blocked collection without toasts or duplicates", async ({ page }) => {
+  await mockStatusApp(page, collections, collections[1]!.id);
   await page.goto("/collection/settings");
 
-  const notice = page.getByTestId("collection-status-notice");
+  const notice = page.getByTestId("collection-access-notice");
   await expect(notice).toBeVisible();
-  await expect(notice.getByTestId("collection-status-indicator")).toContainText("Доступ ещё не открыт");
-  await expect(notice).toContainText("Доступ к коллекции ещё не открыт. Попробуйте позже.");
+  await expect(notice.getByTestId("collection-status-indicator")).toContainText("Коллекция пока недоступна");
+  await expect(notice).toContainText("Коллекция откроется, когда доступ подтвердят. Попробуйте позже.");
   await expect(notice).not.toContainText(/снимок|коммерч|подписк|активац/i);
+  await expect(page.getByTestId("collection-status-indicator")).toHaveCount(1);
+  await expect(page.getByTestId("collection-status-notice")).toHaveCount(0);
+  await expect(page.locator("[data-sonner-toast]")).toHaveCount(0);
+
+  for (const route of ["/collection/members", "/collection/invites", "/collection/tools"]) {
+    await page.goto(route);
+    await expect(page.getByTestId("collection-access-notice")).toBeVisible();
+    await expect(page.getByTestId("collection-status-indicator")).toHaveCount(1);
+    await expect(page.locator("[data-sonner-toast]")).toHaveCount(0);
+  }
 });

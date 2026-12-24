@@ -6,7 +6,7 @@
       compact ? 'text-[11px]' : 'text-[13px]',
       availability.kind === 'forbidden'
         ? 'collection-status-danger text-destructive'
-        : 'collection-status-warning text-amber-700 dark:text-amber-400',
+        : 'collection-status-info text-sky-700 dark:text-sky-300',
     ]"
     :title="t(availability.labelKey)"
     data-testid="collection-status-indicator"

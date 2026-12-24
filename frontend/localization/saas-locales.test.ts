@@ -83,11 +83,20 @@ describe("Russian ThingAtlas locale", () => {
     expect(russianMessages.get("components.entityTypes.update_dialog.is_container_location_type_label")).toBe(
       "Является местом хранения"
     );
-    expect(russianMessages.get("collection.availability.closing_body")).toMatch(/^Доступ к коллекции закрыт\./);
-    expect(russianMessages.get("collection.availability.inactive_body")).toMatch(
-      /^Работа с коллекцией временно приостановлена\./
+    expect(russianMessages.get("collection.availability.closing_body")).toBe(
+      "Доступ уже закрыт. Владелец может скачать данные до окончания срока."
     );
-    expect(russianMessages.get("collection.availability.unconfirmed")).toBe("Доступ ещё не открыт");
+    expect(russianMessages.get("collection.availability.inactive_body")).toBe(
+      "Коллекция временно не работает. Владелец может управлять ею и скачать данные."
+    );
+    expect(russianMessages.get("collection.availability.unconfirmed")).toBe("Коллекция пока недоступна");
+    expect(russianMessages.get("collection.availability.unconfirmed_body")).toBe(
+      "Коллекция откроется, когда доступ подтвердят. Попробуйте позже."
+    );
+    expect(russianMessages.get("collection.availability.closed")).toBe("Коллекция закрыта");
+    expect(russianMessages.get("collection.availability.closed_body")).toBe(
+      "Срок скачивания истёк. Данные коллекции больше недоступны."
+    );
     for (const key of [
       "collection.availability.unconfirmed",
       "collection.availability.unconfirmed_body",
@@ -97,6 +106,8 @@ describe("Russian ThingAtlas locale", () => {
       "collection.availability.closing_body",
       "collection.availability.closed",
       "collection.availability.closed_body",
+      "collection.availability.manage",
+      "collection.availability.download",
     ]) {
       expect(russianMessages.get(key), key).toBeTruthy();
       expect(englishMessages.get(key), key).toBeTruthy();

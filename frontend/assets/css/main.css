@@ -1294,12 +1294,17 @@ h6 {
   color: hsl(var(--atlas-disabled-nav));
 }
 
-.theme-atlas .collection-status-warning {
-  color: hsl(var(--atlas-warning-text));
+.theme-atlas .collection-status-info {
+  color: hsl(var(--atlas-info-text));
 }
 
 .theme-atlas .collection-status-danger {
   color: hsl(var(--atlas-error-text));
+}
+
+.theme-atlas .collection-notice-info {
+  border-color: hsl(var(--atlas-info-text) / 0.35);
+  background-color: hsl(var(--atlas-info-bg));
 }
 
 /*

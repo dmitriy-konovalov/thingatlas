@@ -7,8 +7,7 @@
   import MdiLoading from "~icons/mdi/loading";
   import FormTextField from "~/components/Form/TextField.vue";
   import FormTextArea from "~/components/Form/TextArea.vue";
-  import StatusIndicator from "~/components/Collection/StatusIndicator.vue";
-  import { collectionAvailability, isCollectionBlocked } from "~/lib/collection-status";
+  import { isCollectionBlocked } from "~/lib/collection-status";
   import type { CurrenciesCurrency, Group } from "~~/lib/api/types/data-contracts";
   import { fmtCurrencyAsync } from "~/composables/utils";
 
@@ -55,12 +54,6 @@
     if (closureState.value === "expired") return "collection.lifecycle.expired_body";
     return "collection.lifecycle.none_body";
   });
-  const availability = computed(() =>
-    collectionAvailability({
-      commercialStatus: selectedCollection.value?.commercialStatus,
-      closure: closure.value,
-    })
-  );
 
   const loadSettings = async () => {
     if (!selectedCollection.value) {
@@ -229,22 +222,6 @@
 
       <div v-else class="space-y-4 rounded-md border bg-card p-4">
         <FormTextField v-model="name" :label="$t('global.title')" />
-
-        <div
-          v-if="availability.kind !== 'ready'"
-          class="rounded-md border p-3"
-          :class="
-            availability.kind === 'forbidden'
-              ? 'border-destructive/30 bg-destructive/5'
-              : 'border-amber-500/30 bg-amber-500/5'
-          "
-          data-testid="collection-status-notice"
-        >
-          <StatusIndicator :status="selectedCollection.commercialStatus" :closure="closure?.state" />
-          <p class="mt-1 text-sm text-muted-foreground">
-            {{ $t(availability.bodyKey) }}
-          </p>
-        </div>
 
         <div>
           <Label for="currency"> {{ $t("profile.currency_format") }} </Label>
