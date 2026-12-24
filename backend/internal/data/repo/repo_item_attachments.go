@@ -184,6 +184,94 @@ func (r *AttachmentRepo) releaseBytes(ctx context.Context, gid uuid.UUID, size i
 	return err
 }
 
+// addBlobSize records size under path's normalized spelling, keeping the
+// largest value when multiple rows share one blob. It is the shared shape for
+// unique-path accounting so imports and uploads cannot drift.
+func addBlobSize(blobs map[string]int64, path string, size int64) {
+	if size <= 0 || path == "" {
+		return
+	}
+	normalized := normalizePath(path)
+	if size > blobs[normalized] {
+		blobs[normalized] = size
+	}
+}
+
+// RecordImportedAttachmentAccounting records the actual sizes of restored
+// blobs on their attachment rows and recomputes groups.attachment_bytes from
+// the imported rows. Rows without a restored blob keep size 0. The counter
+// follows the same accounting rules as uploads: each distinct blob path is
+// counted once (using the largest recorded row size for shared paths),
+// together with thumbnails attached to the collection's rows. All updates run
+// in one transaction so a write failure leaves the counter and rows unchanged.
+func (r *AttachmentRepo) RecordImportedAttachmentAccounting(ctx context.Context, gid uuid.UUID, restored map[uuid.UUID]int64) error {
+	tx, err := r.db.Tx(ctx)
+	if err != nil {
+		return fmt.Errorf("begin attachment accounting tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	rows, err := tx.Attachment.Query().
+		Where(attachment.HasEntityWith(entity.HasGroupWith(group.ID(gid)))).
+		WithThumbnail().
+		All(ctx)
+	if err != nil {
+		return fmt.Errorf("load collection attachments: %w", err)
+	}
+	scoped := make(map[uuid.UUID]*ent.Attachment)
+	for _, row := range rows {
+		scoped[row.ID] = row
+		if thumb := row.Edges.Thumbnail; thumb != nil {
+			scoped[thumb.ID] = thumb
+		}
+	}
+
+	for id, size := range restored {
+		row, ok := scoped[id]
+		if !ok {
+			return fmt.Errorf("attachment %s does not belong to collection %s", id, gid)
+		}
+		updated, err := tx.Attachment.Update().
+			Where(attachment.ID(id)).
+			SetSizeBytes(size).
+			Save(ctx)
+		if err != nil {
+			return fmt.Errorf("record attachment %s size: %w", id, err)
+		}
+		if updated != 1 {
+			return fmt.Errorf("attachment %s is not part of collection %s", id, gid)
+		}
+		row.SizeBytes = size
+	}
+
+	blobs := make(map[string]int64)
+	for _, row := range scoped {
+		if isExternalLink(row.MimeType) {
+			continue
+		}
+		addBlobSize(blobs, row.Path, row.SizeBytes)
+	}
+	var total int64
+	for _, size := range blobs {
+		total += size
+	}
+
+	if _, err := tx.Group.UpdateOneID(gid).SetAttachmentBytes(total).Save(ctx); err != nil {
+		return fmt.Errorf("update collection attachment bytes: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit attachment accounting: %w", err)
+	}
+	return nil
+}
+
+// ResetCollectionAttachmentBytes zeroes the collection's attachment counter.
+// Import rollback calls it after wiping the collection's attachment rows so a
+// retry starts from the pre-import state.
+func (r *AttachmentRepo) ResetCollectionAttachmentBytes(ctx context.Context, gid uuid.UUID) error {
+	return r.db.Group.UpdateOneID(gid).SetAttachmentBytes(0).Exec(ctx)
+}
+
 // deleteBlob removes a blob written by an upload that did not become a row.
 func (r *AttachmentRepo) deleteBlob(ctx context.Context, relativePath string) {
 	if err := r.DeleteBlob(ctx, relativePath); err != nil {
