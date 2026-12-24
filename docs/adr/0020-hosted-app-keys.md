@@ -5,7 +5,11 @@ Status: Accepted for the hosted SaaS
 For hosted MCP access, [ADR 0021](0021-hosted-mcp-app-key-channel.md) narrows
 the MCP prohibition below: an App key may use the dedicated hosted MCP channel
 only when the acting user has a fresh, restore-valid enabled
-`personalCapabilities` scope containing `mcp`. The rest of this decision is
+`personalCapabilities` scope containing `mcp`. For collection import,
+[ADR 0023](0023-collection-import-and-legacy-label-origins.md) narrows the
+import prohibition below: a key with `write` may use CSV import over public
+REST, and an owner's key with `write` may use collection archive import over
+public REST; import stays excluded from MCP. The rest of this decision is
 unchanged.
 
 Hosted SaaS needs long-lived credentials for scripts and automations that can
@@ -69,13 +73,16 @@ permission set to which the owner still has ordinary access.
 Only an exact method/path allowlist is accepted for `read` (inventory,
 statistics, labels as images, reports, exports and attachment/file reads) and
 `write` (the listed inventory mutations). Labelmaker server-side `print` is
-refused. Key management, profile changes, password/email, subscription
-changes, sessions, members, invitations, collection settings, import, bulk
-`/actions/*`, notifiers, WebSocket and service API are not available to App
-keys. MCP is available only through the separate hosted MCP channel and the
-fresh personal `mcp` grant defined in [ADR 0021](0021-hosted-mcp-app-key-channel.md)
-and the [hosted MCP contract](../hosted-mcp-v1.md); the same Allowlist and
-collection permissions still apply there.
+refused. Collection import follows [ADR 0023](0023-collection-import-and-legacy-label-origins.md):
+CSV import is available to any permitted key with `write`, collection archive
+import only to the owner's key with `write`, and `read` keys are refused.
+Key management, profile changes, password/email, subscription changes,
+sessions, members, invitations, collection settings, bulk `/actions/*`,
+notifiers, WebSocket and service API are not available to App keys. MCP is
+available only through the separate hosted MCP channel and the fresh personal
+`mcp` grant defined in [ADR 0021](0021-hosted-mcp-app-key-channel.md) and the
+[hosted MCP contract](../hosted-mcp-v1.md); the same Allowlist and collection
+permissions still apply there, and import remains excluded from MCP.
 
 Background exports remember the App key ID and collection, recheck access
 before building and immediately before publishing, and delete a produced

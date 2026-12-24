@@ -33,7 +33,14 @@ server {
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
 
-        # Timeouts for long-lived WebSocket connections
+        # Allow large collection archive uploads; match HBOX_WEB_MAX_IMPORT_SIZE.
+        client_max_body_size 2048m;
+        # Stream large uploads to the core instead of buffering them in Nginx.
+        proxy_request_buffering off;
+        # Give large or slow imports time to finish (WebSocket connections also
+        # rely on this long read timeout).
+        proxy_connect_timeout 60s;
+        proxy_send_timeout 3600s;
         proxy_read_timeout 86400;
     }
 }
@@ -57,10 +64,37 @@ server {
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
+        client_max_body_size 2048m;
+        proxy_request_buffering off;
+        proxy_connect_timeout 60s;
+        proxy_send_timeout 3600s;
         proxy_read_timeout 86400;
     }
 }
 ```
+
+### Large collection imports
+
+Collection archive uploads (`POST /api/v1/group/import`) have their own limit,
+`HBOX_WEB_MAX_IMPORT_SIZE` (2048 MiB by default). Match it at the reverse
+proxy:
+
+- Set `client_max_body_size` at least to the configured import limit plus a
+  little multipart overhead, for example `2048m` for the default; raise both
+  values together if you increase the core limit. Ordinary uploads and CSV
+  import still use the smaller `max_file_upload` limit (10 MiB by default).
+- Set `proxy_request_buffering off` so the proxy streams the archive to the
+  core instead of first writing a temporary copy to its own disk. The core
+  streams the archive to staging storage and lifts its absolute request
+  timeouts for import requests.
+- Increase `proxy_read_timeout` and `proxy_send_timeout` (for example to
+  3600s) so a large or slow upload is not cut off by the proxy. Keep
+  WebSocket support as shown above.
+- Make sure the worker has enough free temporary disk space for the largest
+  archive it will import, with headroom; see
+  [Import limits and temporary storage](../configure/#import-limits-and-temporary-storage).
+  The temporary directory is separate from persistent storage for the
+  imported collection.
 
 ---
 

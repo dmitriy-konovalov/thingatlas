@@ -47,6 +47,24 @@ Vitest и Playwright проходят. Физическая проверка iPh
 Порог производительности в #169 не согласован; ниже зафиксированы базовые
 измерения, а не обещание SLA.
 
+## Расширение контракта #204: `legacyLabelOrigins`
+
+Карта [#204](https://github.com/dmitriy-konovalov/thingatlas/issues/204) и
+[ADR 0023](adr/0023-collection-import-and-legacy-label-origins.md) добавили в
+контракт офлайн-снимка поле `collection.legacyLabelOrigins` — нормализованный
+список прежних адресов этикеток коллекции (API `legacyLabelOrigins`, UI
+«Прежние адреса этикеток»). Оно нужно, чтобы QR/AR-сканер и офлайн-резолвер
+принимали старые адреса `/item/<uuid>`, `/location/<uuid>`, `/a/<assetId>` и
+`/assets/<assetId>` и открывали объект в текущей коллекции без сети; чужие
+origin'ы и прочие пути отклоняются. Старые сохранённые снимки без этого поля
+читаются как пустой список.
+
+Задачи реализации и приёмки этого расширения: #207 (поле в снимке и
+валидаторе), #208 (QR/AR и офлайн-резолвер) и #218 (приёмка на стенде). В
+таблице ниже зафиксирован предыдущий срез `origin/main` `d7dd138c` до #207 и
+#208; после их влития в матрицу нужно добавить отдельные проверки поля
+снимка, обратной совместимости старых снимков и старых адресов этикеток.
+
 ## Окружение проверки
 
 | Что | Значение |
@@ -71,6 +89,7 @@ Vitest и Playwright проходят. Физическая проверка iPh
 | Frontend: интеграция SQLite | `cd backend && go build -o api ./app/api`, запустить `./api` с SQLite, затем `cd frontend && pnpm run test:ci` | 48 файлов, 285 тестов прошли; включая `lib/offline/*`, `parity.test.ts`, бэкап-комплект, PWA cache/manifest/icons, локализацию. | Пройдено |
 | Frontend: интеграция PostgreSQL | Запустить `./api` с `HBOX_DATABASE_DRIVER=postgres` на PostgreSQL 17 и `cd frontend && pnpm run test:ci` | 48 файлов, 285 тестов прошли; `parity.test.ts` сравнил локальный поиск со снимком и серверным запросом на PostgreSQL. | Пройдено |
 | Playwright, полный набор | `E2E_BASE_URL=http://localhost:7748 pnpm exec playwright test -c ./test/playwright.config.ts --reporter=line` (свежий demo-backend) | **389 passed, 25 skipped, 0 failed** за 1.1 мин: Chromium, Firefox, WebKit и iphone-webkit. Пропуски — платформенные/стендовые тесты, явно помеченные в спеках. | Пройдено |
+| Расширение контракта #204: `legacyLabelOrigins` | Контракт: `docs/offline-pwa-v1.md`, `docs/offline-pwa-client.md`, этот документ; задачи #207/#208/#218 | Поле `collection.legacyLabelOrigins` описано в контракте снимка: список нормализованных прежних origin'ов, старые снимки без поля читаются как `[]`, QR/AR и офлайн-резолвер принимают старые адреса только перечисленных origin'ов и только для `/item/<uuid>`, `/location/<uuid>`, `/a/<assetId>` и `/assets/<assetId>`. Реализация и приёмочный прогон относятся к #207, #208 и #218 и в срезе ниже ещё не выполнялись. | Контракт обновлён; проверки ожидаются в #207/#208/#218 |
 | Сквозной офлайн-путь | Playwright: `offline-pwa-reading.browser.spec.ts`, `offline-pwa-files.browser.spec.ts`, `offline-pwa-qr-ar.browser.spec.ts`, `offline-pwa-status.browser.spec.ts`, `backup-kit.browser.spec.ts`; полный набор выше | Карточки, дерево мест, список, сохранённый запрос, переключение коллекций, локальный поиск (фильтры/сортировки/пагинация/цена), QR-метки UUID и старые `/a/...`, неоднозначность, явная коллекция, AR-оверлей, скан через встроенный сканер (Chromium, fake camera), холодный офлайн-старт, сохранение фото/файла из локальной копии, отключение офлайна офлайн, бэкап-комплект CSV/ZIP — PASS. В WebKit ожидаемо пропущены холодный старт SW и fake-camera сканер (помечены в спеках). | Пройдено |
 | Частичная загрузка, место, сессия, доступ | Vitest (`client.test.ts`, `file-sync.test.ts`, `backup-kit.test.ts`, `search.test.ts`, `files.test.ts`, `guard.test.ts`), Go offline API-тесты | Покрыты: прерванная/неполная загрузка и атомарная замена, сохранение последней копии, нехватка квоты и возобновление, `401`/сессия без удаления копии, временный отказ (hide до подтверждения), окончательный отказ (удаление), журнал отзыва, consent-gate, restore-gate, смена пользователя/коллекции, явный выход без сети, отсутствие очереди записи, внешние ссылки только метаданными, `Cache-Control: no-store`. Все 285 Vitest-тестов и Go-тесты прошли. | Пройдено |
 | Hosted / self-host профили | Go: `offline_snapshot_test.go`, `offline_files_test.go`, `offline_backup_kit_test.go` (`TestOffline*HostedOutcomes`, `HostedDeletionAndAppKey`, `HostedConsentGate`, `HostedRestore`, `HostedJournalRevocation`, `HostedRevocationAndDeletion`, `HostedRestoreFileGate`; self-host access/headers/isolation/mid-stream отказ); self-host браузерные прогоны выше | Hosted-матрица и self-host-контракты подтверждены in-process тестами на SQLite и PostgreSQL; production не использовался. Отдельный полный Docker-стенд `stand/hosted-readiness/run.sh` с Keycloak в этом проходе **не запускался** (см. «Пропуски»). | Автотесты пройдены; стенд не запускался |
