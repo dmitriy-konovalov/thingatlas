@@ -235,17 +235,19 @@
           </nav>
 
           <div
-            v-if="isCollectionBlocked"
+            v-if="blockedNotice"
             role="status"
-            class="mx-3 mt-3 flex flex-col gap-3 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm sm:mx-6 sm:flex-row sm:items-center"
+            data-testid="collection-access-notice"
+            class="mx-3 mt-3 flex flex-col gap-3 rounded-md border p-3 text-sm sm:mx-6 sm:flex-row sm:items-center"
+            :class="blockedNoticeClass"
           >
             <div class="min-w-0 grow">
-              <div class="flex flex-wrap items-center gap-2 font-medium">
-                <CollectionStatusBadge :status="blockedStatus" :closure="blockedClosure" />
-                <span>{{ $t(blockedTitleKey) }}</span>
-              </div>
+              <StatusIndicator
+                :status="selectedCollection?.commercialStatus"
+                :closure="selectedCollection?.closure?.state"
+              />
               <p class="mt-1 text-muted-foreground">
-                {{ $t(blockedBodyKey) }}
+                {{ $t(blockedNotice.bodyKey) }}
               </p>
             </div>
             <div class="flex shrink-0 flex-wrap gap-2">
@@ -356,7 +358,7 @@
   import { useOfflineMode } from "~/composables/use-offline-mode";
   import { isBrowserOffline, isWriteOrAdminRoute, readOnlyRedirectPath } from "~/lib/offline/guard";
   import CollectionSelector from "~/components/Collection/Selector.vue";
-  import CollectionStatusBadge from "~/components/Collection/StatusBadge.vue";
+  import StatusIndicator from "~/components/Collection/StatusIndicator.vue";
   import CollectionCreateModal from "~/components/Collection/CreateModal.vue";
   import CollectionJoinModal from "~/components/Collection/JoinModal.vue";
   import CollectionConfirmPreparationModal from "~/components/Collection/ConfirmPreparationModal.vue";
@@ -364,8 +366,7 @@
   import { useAppStatus } from "~/composables/use-app-status";
   import { useCommercialErrorToast } from "~/composables/use-commercial-error";
   import {
-    collectionClosureBodyKey,
-    collectionClosureTitleKey,
+    collectionAvailability,
     isCollectionBlocked as collectionAccessBlocked,
     isCollectionExportAvailable,
   } from "~/lib/collection-status";
@@ -395,19 +396,14 @@
 
   const { selectedCollection, refreshStatuses } = useCollections();
 
-  const blockedStatus = computed(() => selectedCollection.value?.commercialStatus ?? null);
-  const blockedClosure = computed(() => selectedCollection.value?.closure?.state ?? null);
+  const availability = computed(() => collectionAvailability(selectedCollection.value));
   const isCollectionBlocked = computed(() => collectionAccessBlocked(selectedCollection.value));
   const exportAvailable = computed(() => isCollectionExportAvailable(selectedCollection.value));
-  const blockedTitleKey = computed(
-    () =>
-      collectionClosureTitleKey(blockedClosure.value) ??
-      (blockedStatus.value === "inactive" ? "collection.status.inactive_title" : "collection.status.unconfirmed_title")
-  );
-  const blockedBodyKey = computed(
-    () =>
-      collectionClosureBodyKey(blockedClosure.value) ??
-      (blockedStatus.value === "inactive" ? "collection.status.inactive_body" : "collection.status.unconfirmed_body")
+  const blockedNotice = computed(() => (availability.value.kind === "ready" ? null : availability.value));
+  const blockedNoticeClass = computed(() =>
+    blockedNotice.value?.kind === "forbidden"
+      ? "border-destructive/40 bg-destructive/10"
+      : "border-amber-500/40 bg-amber-500/10"
   );
 
   // Only account, collection management, and export screens stay usable while

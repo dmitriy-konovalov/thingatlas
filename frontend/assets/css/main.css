@@ -1294,44 +1294,12 @@ h6 {
   color: hsl(var(--atlas-disabled-nav));
 }
 
-.theme-atlas .status-success {
-  color: hsl(var(--atlas-success-text));
-  background-color: hsl(var(--atlas-success-bg));
-  border-color: hsl(var(--atlas-success-text) / 0.4);
-}
-
-.theme-atlas .status-dot-success {
-  background-color: hsl(var(--atlas-success-text));
-}
-
-.theme-atlas .status-warning {
+.theme-atlas .collection-status-warning {
   color: hsl(var(--atlas-warning-text));
-  background-color: hsl(var(--atlas-warning-bg));
-  border-color: hsl(var(--atlas-warning-text) / 0.4);
 }
 
-.theme-atlas .status-dot-warning {
-  background-color: hsl(var(--atlas-warning-text));
-}
-
-.theme-atlas .status-error {
+.theme-atlas .collection-status-danger {
   color: hsl(var(--atlas-error-text));
-  background-color: hsl(var(--atlas-error-bg));
-  border-color: hsl(var(--atlas-error-text) / 0.4);
-}
-
-.theme-atlas .status-dot-error {
-  background-color: hsl(var(--atlas-error-text));
-}
-
-.theme-atlas .status-info {
-  color: hsl(var(--atlas-info-text));
-  background-color: hsl(var(--atlas-info-bg));
-  border-color: hsl(var(--atlas-info-text) / 0.4);
-}
-
-.theme-atlas .status-dot-info {
-  background-color: hsl(var(--atlas-info-text));
 }
 
 /*

@@ -128,16 +128,18 @@ test.describe("signed in to the hosted app", () => {
     const trigger = page.getByRole("combobox", { name: "Select Collection" });
     await expect(trigger).toContainText("Family home");
 
-    // The closed trigger carries the selected name only; status stays in the list.
-    await expect(trigger.getByTestId("collection-status-badge")).toHaveCount(0);
+    // A healthy collection has no status UI anywhere.
+    await expect(trigger.getByTestId("collection-status-indicator")).toHaveCount(0);
 
     await trigger.click();
-    await expect(page.getByRole("option", { name: "Family home" }).getByTestId("collection-status-badge")).toHaveCount(
-      1
-    );
     await expect(
-      page.getByRole("option", { name: "Closing home" }).getByTestId("collection-status-badge")
-    ).toHaveAttribute("title", "Closing");
+      page.getByRole("option", { name: /Family home/ }).getByTestId("collection-status-indicator")
+    ).toHaveCount(0);
+    const closingStatus = page.getByRole("option", { name: /Closing home/ }).getByTestId("collection-status-indicator");
+    await expect(closingStatus).toBeVisible();
+    await expect(closingStatus).toContainText("Closing");
+    await expect(closingStatus).toHaveAttribute("title", "Closing");
+    await expect(closingStatus).toHaveAttribute("data-status", "closing");
     await page.getByRole("option", { name: "Create New Collection" }).click();
 
     const dialog = page.getByRole("dialog", { name: "Create Collection" });

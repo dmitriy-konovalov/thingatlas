@@ -29,6 +29,16 @@
             "enabled_toast": "Morning maintenance summary enabled.",
             "disabled_toast": "Morning maintenance summary disabled."
         },
+        "availability": {
+            "closed": "Access closed",
+            "closed_body": "The download period has ended. The collection and its data are no longer accessible.",
+            "closing": "Closing",
+            "closing_body": "Access to the collection is closed. The owner can still download its data until the deadline.",
+            "inactive": "Access suspended",
+            "inactive_body": "Work with the collection is temporarily suspended. The owner can still manage the collection and export its data.",
+            "unconfirmed": "Access not open yet",
+            "unconfirmed_body": "Access to the collection is not open yet. Try again later."
+        },
         "no_collections": {
             "hosted_empty": "Create a collection if your subscription allows it, or ask a collection owner to invite you.",
             "places_available": "Collection places: {used} of {limit} used, {available} free.",

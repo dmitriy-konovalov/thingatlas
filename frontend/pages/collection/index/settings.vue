@@ -7,8 +7,8 @@
   import MdiLoading from "~icons/mdi/loading";
   import FormTextField from "~/components/Form/TextField.vue";
   import FormTextArea from "~/components/Form/TextArea.vue";
-  import CollectionStatusBadge from "~/components/Collection/StatusBadge.vue";
-  import { collectionClosureBodyKey, isCollectionBlocked } from "~/lib/collection-status";
+  import StatusIndicator from "~/components/Collection/StatusIndicator.vue";
+  import { collectionAvailability, isCollectionBlocked } from "~/lib/collection-status";
   import type { CurrenciesCurrency, Group } from "~~/lib/api/types/data-contracts";
   import { fmtCurrencyAsync } from "~/composables/utils";
 
@@ -55,14 +55,12 @@
     if (closureState.value === "expired") return "collection.lifecycle.expired_body";
     return "collection.lifecycle.none_body";
   });
-  const statusBodyKey = computed(() => {
-    const closureBody = collectionClosureBodyKey(selectedCollection.value?.closure?.state);
-    if (closureBody) return closureBody;
-    const status = selectedCollection.value?.commercialStatus;
-    if (status === "active") return "collection.status.active_body";
-    if (status === "inactive") return "collection.status.inactive_body";
-    return "collection.status.unconfirmed_body";
-  });
+  const availability = computed(() =>
+    collectionAvailability({
+      commercialStatus: selectedCollection.value?.commercialStatus,
+      closure: closure.value,
+    })
+  );
 
   const loadSettings = async () => {
     if (!selectedCollection.value) {
@@ -233,17 +231,19 @@
         <FormTextField v-model="name" :label="$t('global.title')" />
 
         <div
-          v-if="selectedCollection.commercialStatus || selectedCollection.closure"
-          class="flex flex-wrap items-center gap-2 text-sm"
+          v-if="availability.kind !== 'ready'"
+          class="rounded-md border p-3"
+          :class="
+            availability.kind === 'forbidden'
+              ? 'border-destructive/30 bg-destructive/5'
+              : 'border-amber-500/30 bg-amber-500/5'
+          "
+          data-testid="collection-status-notice"
         >
-          <span class="text-muted-foreground">{{ $t("collection.status.label") }}</span>
-          <CollectionStatusBadge
-            :status="selectedCollection.commercialStatus"
-            :closure="selectedCollection.closure?.state"
-          />
-          <span class="text-muted-foreground">
-            {{ $t(statusBodyKey) }}
-          </span>
+          <StatusIndicator :status="selectedCollection.commercialStatus" :closure="closure?.state" />
+          <p class="mt-1 text-sm text-muted-foreground">
+            {{ $t(availability.bodyKey) }}
+          </p>
         </div>
 
         <div>

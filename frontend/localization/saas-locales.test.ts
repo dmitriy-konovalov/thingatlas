@@ -83,8 +83,26 @@ describe("Russian ThingAtlas locale", () => {
     expect(russianMessages.get("components.entityTypes.update_dialog.is_container_location_type_label")).toBe(
       "Является местом хранения"
     );
-    expect(russianMessages.get("collection.status.closing_body")).toMatch(/^Доступ к коллекции закрыт\./);
-    expect(russianMessages.get("collection.status.inactive_body")).toMatch(/^Доступ к коллекции приостановлен\./);
+    expect(russianMessages.get("collection.availability.closing_body")).toMatch(/^Доступ к коллекции закрыт\./);
+    expect(russianMessages.get("collection.availability.inactive_body")).toMatch(
+      /^Работа с коллекцией временно приостановлена\./
+    );
+    expect(russianMessages.get("collection.availability.unconfirmed")).toBe("Доступ ещё не открыт");
+    for (const key of [
+      "collection.availability.unconfirmed",
+      "collection.availability.unconfirmed_body",
+      "collection.availability.inactive",
+      "collection.availability.inactive_body",
+      "collection.availability.closing",
+      "collection.availability.closing_body",
+      "collection.availability.closed",
+      "collection.availability.closed_body",
+    ]) {
+      expect(russianMessages.get(key), key).toBeTruthy();
+      expect(englishMessages.get(key), key).toBeTruthy();
+      expect(russianMessages.get(key)!, key).not.toMatch(/активац|коммерч|снимок|подписк/i);
+      expect(englishMessages.get(key)!, key).not.toMatch(/commercial|snapshot|subscription|scope/i);
+    }
     expect(format("collection.lifecycle.deadline", { date: "10 декабря" })).toContain("10 декабря");
   });
 
