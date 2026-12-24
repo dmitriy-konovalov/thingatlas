@@ -184,6 +184,19 @@ func (r *AttachmentRepo) releaseBytes(ctx context.Context, gid uuid.UUID, size i
 	return err
 }
 
+// addBlobSize records size under path's normalized spelling, keeping the
+// largest value when multiple rows share one blob. It is the shared shape for
+// unique-path accounting so imports and uploads cannot drift.
+func addBlobSize(blobs map[string]int64, path string, size int64) {
+	if size <= 0 || path == "" {
+		return
+	}
+	normalized := normalizePath(path)
+	if size > blobs[normalized] {
+		blobs[normalized] = size
+	}
+}
+
 // RecordImportedAttachmentAccounting records the actual sizes of restored
 // blobs on their attachment rows and recomputes groups.attachment_bytes from
 // the imported rows. Rows without a restored blob keep size 0. The counter
@@ -198,12 +211,6 @@ func (r *AttachmentRepo) RecordImportedAttachmentAccounting(ctx context.Context,
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	for id, size := range restored {
-		if _, err := tx.Attachment.UpdateOneID(id).SetSizeBytes(size).Save(ctx); err != nil {
-			return fmt.Errorf("record attachment %s size: %w", id, err)
-		}
-	}
-
 	rows, err := tx.Attachment.Query().
 		Where(attachment.HasEntityWith(entity.HasGroupWith(group.ID(gid)))).
 		WithThumbnail().
@@ -211,20 +218,38 @@ func (r *AttachmentRepo) RecordImportedAttachmentAccounting(ctx context.Context,
 	if err != nil {
 		return fmt.Errorf("load collection attachments: %w", err)
 	}
-
-	blobs := make(map[string]int64)
-	addBlob := func(row *ent.Attachment) {
-		if row == nil || row.SizeBytes <= 0 || row.Path == "" || isExternalLink(row.MimeType) {
-			return
-		}
-		path := normalizePath(row.Path)
-		if row.SizeBytes > blobs[path] {
-			blobs[path] = row.SizeBytes
+	scoped := make(map[uuid.UUID]*ent.Attachment)
+	for _, row := range rows {
+		scoped[row.ID] = row
+		if thumb := row.Edges.Thumbnail; thumb != nil {
+			scoped[thumb.ID] = thumb
 		}
 	}
-	for _, row := range rows {
-		addBlob(row)
-		addBlob(row.Edges.Thumbnail)
+
+	for id, size := range restored {
+		row, ok := scoped[id]
+		if !ok {
+			return fmt.Errorf("attachment %s does not belong to collection %s", id, gid)
+		}
+		updated, err := tx.Attachment.Update().
+			Where(attachment.ID(id)).
+			SetSizeBytes(size).
+			Save(ctx)
+		if err != nil {
+			return fmt.Errorf("record attachment %s size: %w", id, err)
+		}
+		if updated != 1 {
+			return fmt.Errorf("attachment %s is not part of collection %s", id, gid)
+		}
+		row.SizeBytes = size
+	}
+
+	blobs := make(map[string]int64)
+	for _, row := range scoped {
+		if isExternalLink(row.MimeType) {
+			continue
+		}
+		addBlobSize(blobs, row.Path, row.SizeBytes)
 	}
 	var total int64
 	for _, size := range blobs {
