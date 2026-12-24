@@ -360,7 +360,19 @@ func (s *ExportService) EnqueueImport(ctx context.Context, gid uuid.UUID, userID
 	ctx, span := otel.Tracer("services").Start(ctx, "ExportService.EnqueueImport")
 	defer span.End()
 
-	row, err := s.repos.Exports.CreateImport(ctx, gid, uploadKey, sizeBytes, preserveIDs)
+	var sessionID, appKeyID *uuid.UUID
+	if id := UseHostedSessionCtx(ctx); id != uuid.Nil {
+		sessionID = &id
+	}
+	if key := UseAppKeyCtx(ctx); key != nil && key.ID != uuid.Nil {
+		id := key.ID
+		appKeyID = &id
+	}
+	origin := repo.ExportOriginREST
+	if IsMCPChannel(ctx) {
+		origin = repo.ExportOriginMCP
+	}
+	row, err := s.repos.Exports.CreateImportForOrigin(ctx, gid, uploadKey, sizeBytes, preserveIDs, sessionID, appKeyID, origin)
 	if err != nil {
 		return row, err
 	}
@@ -1199,6 +1211,19 @@ func (s *ExportService) RunImport(ctx context.Context, gid, userID, importID uui
 		return
 	}
 
+	// Recheck the recorded origin and collection before doing any work. A job
+	// admitted before a restore, closure, role change or session revocation
+	// must not apply its archive.
+	if accessErr := s.importOriginAccessError(ctx, gid, userID, row); accessErr != nil {
+		log.Warn().Str("event", oplog.EventBackgroundExport).Str("error_type", oplog.ErrorType(accessErr)).Stringer("import_id", importID).Msg("import job: origin no longer authorized")
+		_ = s.repos.Exports.SetFailed(ctx, gid, importID, accessErr.Error())
+		if err := s.deleteUpload(ctx, uploadKey); err != nil {
+			log.Warn().Str("event", oplog.EventBackgroundExport).Str("error_type", oplog.ErrorType(err)).Msg("import job: failed to clean refused staging upload")
+		}
+		s.publishImportFinished(gid)
+		return
+	}
+
 	if err := s.repos.Exports.SetRunning(ctx, gid, importID); err != nil {
 		log.Error().Str("event", oplog.EventBackgroundExport).Str("error_type", oplog.ErrorType(err)).Stringer("import_id", importID).Msg("import job: failed to mark running")
 		return
@@ -1223,6 +1248,58 @@ func (s *ExportService) RunImport(ctx context.Context, gid, userID, importID uui
 	}
 
 	s.publishImportFinished(gid)
+}
+
+// importOriginAccessError rechecks the rights a queued hosted import needs
+// before the worker applies it. The restore write gate closes all writes;
+// App-key and MCP import stay refused until their own tasks open them; a
+// hosted session must still be authorized and its user must still own the
+// collection, which must still be open for ordinary use.
+func (s *ExportService) importOriginAccessError(ctx context.Context, gid, userID uuid.UUID, row repo.ExportOut) error {
+	if !s.writesAllowed() {
+		return fmt.Errorf("collection writes are closed until restore reconciliation: %w", ErrRestoreWritesClosed)
+	}
+	switch row.Origin {
+	case "", repo.ExportOriginREST:
+	default:
+		return fmt.Errorf("import origin %q is not allowed: %w", row.Origin, ErrAppKeyForbidden)
+	}
+	if row.AppKeyID != nil && *row.AppKeyID != uuid.Nil {
+		return fmt.Errorf("app key import is not enabled: %w", ErrAppKeyForbidden)
+	}
+
+	sessionID := row.SessionID
+	if sessionID == nil || *sessionID == uuid.Nil {
+		return nil
+	}
+	if s.hostedSessions == nil {
+		return fmt.Errorf("session status could not be verified: %w", ErrHostedSessionUnverified)
+	}
+	if err := s.hostedSessions.Authorize(ctx, *sessionID); err != nil {
+		return fmt.Errorf("session no longer authorized: %w", err)
+	}
+	session, err := s.repos.HostedSessions.Get(ctx, *sessionID)
+	if err != nil {
+		return fmt.Errorf("session status could not be verified: %w", err)
+	}
+	if userID != uuid.Nil && session.UserID != userID {
+		return fmt.Errorf("import actor does not match the recorded session: %w", ErrHostedSessionRevoked)
+	}
+	owner, err := s.repos.Groups.IsOwnerOf(ctx, session.UserID, gid)
+	if err != nil {
+		return fmt.Errorf("collection ownership could not be verified: %w", err)
+	}
+	if !owner {
+		return fmt.Errorf("only group owners can import")
+	}
+	usable, err := s.repos.Groups.HostedCollectionUsable(ctx, gid)
+	if err != nil {
+		return fmt.Errorf("collection access could not be verified: %w", err)
+	}
+	if !usable {
+		return fmt.Errorf("collection is no longer available for ordinary use: %w", repo.ErrCollectionUnavailable)
+	}
+	return nil
 }
 
 func (s *ExportService) runImport(ctx context.Context, gid, userID, importID uuid.UUID, uploadKey string, preserveIDs bool) error {

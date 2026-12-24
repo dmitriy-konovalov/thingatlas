@@ -129,13 +129,34 @@ func (r *ExportRepository) CreateForOrigin(ctx context.Context, gid uuid.UUID, s
 // size so the UI can show "X MB queued" before the worker even starts.
 // preserveIDs records the opt-in request to keep the archive's original IDs.
 func (r *ExportRepository) CreateImport(ctx context.Context, gid uuid.UUID, uploadKey string, sizeBytes int64, preserveIDs bool) (ExportOut, error) {
-	e, err := r.db.Export.Create().
+	return r.CreateImportForOrigin(ctx, gid, uploadKey, sizeBytes, preserveIDs, nil, nil)
+}
+
+// CreateImportForOrigin stages an import job and records the hosted session
+// or App key that admitted it, plus its admission channel. Imports created by
+// older callers keep the same pre-migration semantics. The worker rechecks the
+// recorded origin and the collection before applying the staged archive.
+func (r *ExportRepository) CreateImportForOrigin(ctx context.Context, gid uuid.UUID, uploadKey string, sizeBytes int64, preserveIDs bool, sessionID, appKeyID *uuid.UUID, origins ...ExportOrigin) (ExportOut, error) {
+	create := r.db.Export.Create().
 		SetGroupID(gid).
 		SetKind(export.KindImport).
 		SetArtifactPath(uploadKey).
 		SetSizeBytes(sizeBytes).
-		SetPreserveIds(preserveIDs).
-		Save(ctx)
+		SetPreserveIds(preserveIDs)
+	if sessionID != nil && *sessionID != uuid.Nil {
+		create.SetSessionID(*sessionID)
+	}
+	if appKeyID != nil && *appKeyID != uuid.Nil {
+		create.SetAppKeyID(*appKeyID)
+	}
+	if len(origins) > 0 && origins[0] != "" {
+		origin := export.Origin(origins[0])
+		if err := export.OriginValidator(origin); err != nil {
+			return ExportOut{}, err
+		}
+		create.SetOrigin(origin)
+	}
+	e, err := create.Save(ctx)
 	if err != nil {
 		return ExportOut{}, err
 	}

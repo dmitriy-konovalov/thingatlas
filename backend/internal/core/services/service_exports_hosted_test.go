@@ -9,8 +9,13 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gocloud.dev/blob"
+
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entity"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/group"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/usergroup"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
+	"github.com/sysadminsmedia/homebox/backend/internal/testutil/homeboxfixture"
 )
 
 const hostedTestInstanceID = "c303d421-421b-4c4a-964a-586ffb0ddb9a"
@@ -144,4 +149,61 @@ func TestHostedExportBackgroundAccessFollowsCommercialScope(t *testing.T) {
 	ownerExport := run(ownerSession.ID)
 	assert.Equal(t, "completed", ownerExport.Status, "the owner's basic export is exempt from ordinary access")
 	assert.NotEmpty(t, ownerExport.ArtifactPath)
+}
+
+// TestHostedImportWorkerExecutesJobAndRechecksSession verifies that the hosted
+// import worker applies an owner's archive job, records its hosted session,
+// and refuses the archive after that session is revoked.
+func TestHostedImportWorkerExecutesJobAndRechecksSession(t *testing.T) {
+	ctx := context.Background()
+	now := time.Now()
+	owner, ownerCtx := hostedOwner(t)
+	recordSnapshot(t, owner, 1, 5, now.Add(-time.Minute), now.Add(time.Hour), repo.CommercialEnabled)
+
+	archive, err := homeboxfixture.Bytes()
+	require.NoError(t, err)
+	bucket, err := blob.OpenBucket(ctx, tRepos.Attachments.GetConnString())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = bucket.Close() })
+	stage := func(collectionID uuid.UUID) string {
+		t.Helper()
+		key := collectionID.String() + "/imports/" + uuid.NewString() + ".zip"
+		require.NoError(t, bucket.WriteAll(ctx, tRepos.Attachments.GetFullPath(key), archive, nil))
+		return key
+	}
+
+	collection, err := tSvc.Group.CreateHostedCollection(ownerCtx, "Hosted import household "+uuid.NewString()[:8])
+	require.NoError(t, err)
+	session := hostedSessionFor(t, owner.ID)
+	queued, err := tSvc.Exports.EnqueueImport(
+		SetHostedSessionCtx(ctx, session.ID), collection.ID, owner.ID, stage(collection.ID), int64(len(archive)), false)
+	require.NoError(t, err)
+	require.NotNil(t, queued.SessionID)
+	require.Equal(t, session.ID, *queued.SessionID)
+	require.Equal(t, repo.ExportOriginREST, queued.Origin)
+
+	tSvc.Exports.RunImport(ctx, collection.ID, owner.ID, queued.ID)
+	completed, err := tRepos.Exports.Get(ctx, collection.ID, queued.ID)
+	require.NoError(t, err)
+	require.Equal(t, "completed", completed.Status, "hosted import failed: %s", completed.Error)
+	imported, err := tClient.Entity.Query().Where(entity.HasGroupWith(group.ID(collection.ID))).Count(ctx)
+	require.NoError(t, err)
+	require.Equal(t, 4, imported, "the fixture archive must be restored into the hosted collection")
+
+	revokedCollection, err := tSvc.Group.CreateHostedCollection(ownerCtx, "Hosted import revoked "+uuid.NewString()[:8])
+	require.NoError(t, err)
+	revokedSession := hostedSessionFor(t, owner.ID)
+	blocked, err := tSvc.Exports.EnqueueImport(
+		SetHostedSessionCtx(ctx, revokedSession.ID), revokedCollection.ID, owner.ID,
+		stage(revokedCollection.ID), int64(len(archive)), false)
+	require.NoError(t, err)
+	require.NoError(t, tSvc.HostedSessions.Revoke(ctx, revokedSession.ID, "test_revocation"))
+	tSvc.Exports.RunImport(ctx, revokedCollection.ID, owner.ID, blocked.ID)
+	failed, err := tRepos.Exports.Get(ctx, revokedCollection.ID, blocked.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "failed", failed.Status)
+	assert.Contains(t, failed.Error, "session no longer authorized")
+	remaining, err := tClient.Entity.Query().Where(entity.HasGroupWith(group.ID(revokedCollection.ID))).Count(ctx)
+	require.NoError(t, err)
+	assert.Zero(t, remaining, "a revoked session must not apply the archived data")
 }

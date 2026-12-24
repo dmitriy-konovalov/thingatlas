@@ -203,8 +203,13 @@ func TestCloudAppKeyLifecycleAndCollectionScopes(t *testing.T) {
 	} {
 		cloudJSONRequest(t, router, route.method, route.path, created.Token, route.tenant, "", http.StatusForbidden)
 	}
-	// Import and notifiers are not mounted in hosted mode at all.
-	cloudJSONRequest(t, router, http.MethodPost, "/api/v1/group/import", created.Token, first, "", http.StatusNotFound)
+	// Notifiers are not mounted in hosted mode; collection import is mounted
+	// for interactive sessions but stays outside the App-key allowlist until
+	// App-key import is admitted.
+	cloudJSONRequest(t, router, http.MethodPost, "/api/v1/group/import", created.Token, first, "", http.StatusForbidden)
+	cloudJSONRequest(t, router, http.MethodPost, "/api/v1/entities/import", created.Token, first, "", http.StatusForbidden)
+	cloudJSONRequest(t, router, http.MethodPost, "/api/v1/group/import", created.Token, second, "", http.StatusForbidden)
+	cloudJSONRequest(t, router, http.MethodPost, "/api/v1/entities/import", created.Token, second, "", http.StatusForbidden)
 	cloudJSONRequest(t, router, http.MethodGet, "/api/v1/notifiers", created.Token, first, "", http.StatusNotFound)
 
 	// App keys are accepted only via Authorization: Bearer over HTTPS.
