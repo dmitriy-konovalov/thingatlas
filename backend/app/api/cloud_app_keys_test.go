@@ -15,13 +15,18 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/sysadminsmedia/homebox/backend/internal/core/services"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entity"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/group"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/usergroup"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
+	"github.com/sysadminsmedia/homebox/backend/internal/testutil/homeboxfixture"
 )
 
 const (
 	appKeyManagementPath = "/api/v1/users/self/app-keys"
 	groupsCollectionPath = "/api/v1/groups"
+	entities             = "/api/v1/entities"
+	groupExportsPath     = "/api/v1/group/exports"
 )
 
 type appKeyStatusFixture struct {
@@ -203,14 +208,14 @@ func TestCloudAppKeyLifecycleAndCollectionScopes(t *testing.T) {
 	} {
 		cloudJSONRequest(t, router, route.method, route.path, created.Token, route.tenant, "", http.StatusForbidden)
 	}
-	// Notifiers are not mounted in hosted mode; collection import is mounted
-	// for interactive sessions but stays outside the App-key allowlist until
-	// App-key import is admitted.
-	cloudJSONRequest(t, router, http.MethodPost, "/api/v1/group/import", created.Token, first, "", http.StatusForbidden)
-	cloudJSONRequest(t, router, http.MethodPost, "/api/v1/entities/import", created.Token, first, "", http.StatusForbidden)
-	cloudJSONRequest(t, router, http.MethodPost, "/api/v1/group/import", created.Token, second, "", http.StatusForbidden)
-	cloudJSONRequest(t, router, http.MethodPost, "/api/v1/entities/import", created.Token, second, "", http.StatusForbidden)
+	// Notifiers are not mounted in hosted mode. Collection import is mounted
+	// for public REST App keys with write, while a read key and an unselected
+	// collection are refused by the App-key policy.
 	cloudJSONRequest(t, router, http.MethodGet, "/api/v1/notifiers", created.Token, first, "", http.StatusNotFound)
+	for _, path := range []string{collectionImportPath, csvImportPath} {
+		cloudJSONRequest(t, router, http.MethodPost, path, created.Token, first, "", http.StatusForbidden)
+		cloudJSONRequest(t, router, http.MethodPost, path, created.Token, third, "", http.StatusForbidden)
+	}
 
 	// App keys are accepted only via Authorization: Bearer over HTTPS.
 	plain := httptest.NewRequest(http.MethodGet, "http://pilot.example.test/api/v1/users/self", nil)
@@ -243,6 +248,121 @@ func mapKeys(m map[string]any) []string {
 		keys = append(keys, key)
 	}
 	return keys
+}
+
+func TestCloudAppKeyImportPublicRESTRolesAndProvenance(t *testing.T) {
+	a, router, session := newCloudTestApp(t)
+	ctx := context.Background()
+	profile, err := a.services.User.GetSelf(ctx, session.Raw)
+	require.NoError(t, err)
+	subject := hostedIdentityFor(t, a, profile.ID)
+	grantCommercialRight(t, a, subject, 1, 10, true)
+
+	zipCollection := createHostedCollectionHTTP(t, router, session.Raw, "ZIP import", http.StatusCreated)
+	csvCollection := createHostedCollectionHTTP(t, router, session.Raw, "CSV import", http.StatusCreated)
+	foreignCollection := createHostedCollectionHTTP(t, router, session.Raw, "Foreign import", http.StatusCreated)
+
+	member, _ := newHostedProfile(t, a)
+	for _, collectionID := range []uuid.UUID{zipCollection, csvCollection} {
+		_, err = a.db.UserGroup.Create().
+			SetUserID(member.ID).
+			SetGroupID(collectionID).
+			SetRole(usergroup.RoleUser).
+			Save(ctx)
+		require.NoError(t, err)
+	}
+	memberToken := loginHosted(t, a, member)
+
+	clock := newTestClock()
+	newAppKeyStatus(t, a, clock, time.Minute)
+	ownerZIP := createAppKey(t, router, session.Raw,
+		fmt.Sprintf(`{"name":"Owner ZIP","collections":[{"collectionId":%q,"access":"write"}]}`, zipCollection), http.StatusCreated)
+	ownerCSV := createAppKey(t, router, session.Raw,
+		fmt.Sprintf(`{"name":"Owner CSV","collections":[{"collectionId":%q,"access":"write"}]}`, csvCollection), http.StatusCreated)
+	memberZIP := createAppKey(t, router, memberToken,
+		fmt.Sprintf(`{"name":"Member ZIP","collections":[{"collectionId":%q,"access":"write"}]}`, zipCollection), http.StatusCreated)
+	memberCSV := createAppKey(t, router, memberToken,
+		fmt.Sprintf(`{"name":"Member CSV","collections":[{"collectionId":%q,"access":"write"}]}`, csvCollection), http.StatusCreated)
+	readKey := createAppKey(t, router, session.Raw,
+		fmt.Sprintf(`{"name":"Read imports","collections":[{"collectionId":%q,"access":"read"},{"collectionId":%q,"access":"read"}]}`,
+			zipCollection, csvCollection), http.StatusCreated)
+
+	archive, err := homeboxfixture.Bytes()
+	require.NoError(t, err)
+	memberCSVData := []byte("HB.import_ref,HB.location,HB.name,HB.quantity\nmember-csv,Kitchen,Member CSV item,1\n")
+	ownerCSVData := []byte("HB.import_ref,HB.location,HB.name,HB.quantity\nowner-csv,Kitchen,Owner CSV item,1\n")
+
+	// A read key is refused on both import routes, before any upload parsing.
+	for _, collectionID := range []uuid.UUID{zipCollection, csvCollection} {
+		serveCloudImport(t, router, cloudImportUpload{
+			path: collectionImportPath, token: readKey.Token, collection: collectionID,
+			field: archiveField, filename: archiveFilename, content: archive, status: http.StatusForbidden,
+		})
+		serveCloudImport(t, router, cloudImportUpload{
+			path: csvImportPath, token: readKey.Token, collection: collectionID,
+			field: csvField, filename: csvFilename, content: memberCSVData, status: http.StatusForbidden,
+		})
+	}
+
+	// Write keys cannot reach a collection outside their fixed permission.
+	serveCloudImport(t, router, cloudImportUpload{
+		path: collectionImportPath, token: ownerZIP.Token, collection: foreignCollection,
+		field: archiveField, filename: archiveFilename, content: archive, status: http.StatusForbidden,
+	})
+	serveCloudImport(t, router, cloudImportUpload{
+		path: csvImportPath, token: ownerCSV.Token, collection: foreignCollection,
+		field: csvField, filename: csvFilename, content: ownerCSVData, status: http.StatusForbidden,
+	})
+
+	// Any permitted member with write may import CSV, and so may the owner's key.
+	serveCloudImport(t, router, cloudImportUpload{
+		path: csvImportPath, token: memberCSV.Token, collection: csvCollection,
+		field: csvField, filename: csvFilename, content: memberCSVData, status: http.StatusNoContent,
+	})
+	serveCloudImport(t, router, cloudImportUpload{
+		path: csvImportPath, token: ownerCSV.Token, collection: csvCollection,
+		field: csvField, filename: csvFilename, content: ownerCSVData, status: http.StatusNoContent,
+	})
+	listedCSV := cloudJSONRequest(t, router, http.MethodGet, "/api/v1/entities?q=CSV+item", memberCSV.Token, csvCollection, "", http.StatusOK)
+	require.Contains(t, listedCSV.Body.String(), "Member CSV item")
+	require.Contains(t, listedCSV.Body.String(), "Owner CSV item")
+
+	// A member key with write may not import a collection archive.
+	serveCloudImport(t, router, cloudImportUpload{
+		path: collectionImportPath, token: memberZIP.Token, collection: zipCollection,
+		field: archiveField, filename: archiveFilename, content: archive, status: http.StatusForbidden,
+	})
+
+	// The owner's write key may import an archive; provenance records the App
+	// key and public REST origin on the existing export columns.
+	accepted := serveCloudImport(t, router, cloudImportUpload{
+		path: collectionImportPath, token: ownerZIP.Token, collection: zipCollection,
+		field: archiveField, filename: archiveFilename, content: archive, status: http.StatusAccepted,
+	})
+	var queued repo.ExportOut
+	require.NoError(t, json.Unmarshal(accepted.Body.Bytes(), &queued))
+	require.NotEqual(t, uuid.Nil, queued.ID)
+	require.Equal(t, zipCollection, queued.GroupID)
+	require.NotNil(t, queued.AppKeyID)
+	require.Equal(t, ownerZIP.ID, *queued.AppKeyID)
+	require.Nil(t, queued.SessionID)
+
+	stored, err := a.repos.Exports.Get(ctx, zipCollection, queued.ID)
+	require.NoError(t, err)
+	require.NotNil(t, stored.AppKeyID)
+	require.Equal(t, ownerZIP.ID, *stored.AppKeyID)
+	require.Equal(t, repo.ExportOriginREST, stored.Origin)
+	require.Nil(t, stored.SessionID)
+
+	// The queued owner job executes through the worker with the recorded App
+	// key still active and authorized.
+	a.services.Exports.RunImport(ctx, zipCollection, profile.ID, queued.ID)
+	completed, err := a.repos.Exports.Get(ctx, zipCollection, queued.ID)
+	require.NoError(t, err)
+	require.Equal(t, "completed", completed.Status, completed.Error)
+	imported, err := a.db.Entity.Query().Where(entity.HasGroupWith(group.ID(zipCollection))).Count(ctx)
+	require.NoError(t, err)
+	require.Equal(t, 4, imported)
 }
 
 func TestCloudAppKeyIssuanceRejectsPartialAccessAndRechecksAccount(t *testing.T) {
@@ -448,7 +568,7 @@ func TestCloudAppKeyConsentGateAllowsOnlyInteractiveRevoke(t *testing.T) {
 	}{
 		{http.MethodGet, appKeyManagementPath, session.Raw, uuid.Nil},
 		{http.MethodPost, appKeyManagementPath, session.Raw, uuid.Nil},
-		{http.MethodGet, "/api/v1/entities", key.Token, collection},
+		{http.MethodGet, entities, key.Token, collection},
 	} {
 		response := cloudJSONRequest(t, router, route.method, route.path, route.token, route.tenant,
 			fmt.Sprintf(`{"name":"Blocked","collections":[{"collectionId":%q,"access":"read"}]}`, collection),

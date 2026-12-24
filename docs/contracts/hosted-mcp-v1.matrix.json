@@ -2,11 +2,11 @@
   "contract": "hosted-mcp-v1",
   "version": 1,
   "protocolVersion": "2026-07-28",
-  "sourceRevision": "b3b4507362f35e5a64cffab117826ca0e1c226ca",
+  "sourceRevision": "b10f23e43387143fe3e521112f64007f8c85c3ee",
   "sourceFiles": {
-    "backend/app/api/middleware_app_keys.go": "sha256:3a0bbfa082dc86787215997d2e5f608e24777c564afac6bafd51d2b23f4f5d03",
-    "backend/app/api/middleware_app_keys_test.go": "sha256:b1731f43447bc6cbfc885d62f2645289c9ddba16a2d297dbdaacf4da44291150",
-    "backend/app/api/routes.go": "sha256:538284ed24e422550a1fe3e8542672f2134bd009156ecd1ffe9385ac233365c1"
+    "backend/app/api/middleware_app_keys.go": "sha256:4aaa2543ad54ebe7a9d5c626b3d2cde8f10ba0637cff6c8d5f23cb591a9fc04e",
+    "backend/app/api/middleware_app_keys_test.go": "sha256:50baa00b0aed0c96067d02080c1dcb47a531a1508a78bfc6ff2b8c11f39f94a6",
+    "backend/app/api/routes.go": "sha256:1011951b8e21e832d1e2da10447705e775f8823be7ec2dfcfaed3756385bb06e"
   },
   "routeCount": 58,
   "tools": [

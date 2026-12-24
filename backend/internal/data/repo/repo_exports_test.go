@@ -41,3 +41,29 @@ func TestExportCreateImportStoresPreserveIDsFlag(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, exportRow.PreserveIDs, "server exports must keep preserve_ids=false")
 }
+
+func TestExportCreateImportForOriginStoresProvenance(t *testing.T) {
+	ctx := context.Background()
+	group, err := tRepos.Groups.GroupCreate(ctx, "export-import-origin-"+fk.Str(6), uuid.Nil)
+	require.NoError(t, err)
+	sessionID := uuid.New()
+	appKeyID := uuid.New()
+
+	created, err := tRepos.Exports.CreateImportForOrigin(
+		ctx, group.ID, group.ID.String()+"/imports/origin.zip", 512, true, &sessionID, &appKeyID, ExportOriginREST)
+	require.NoError(t, err)
+	require.NotNil(t, created.SessionID)
+	require.Equal(t, sessionID, *created.SessionID)
+	require.NotNil(t, created.AppKeyID)
+	require.Equal(t, appKeyID, *created.AppKeyID)
+	require.Equal(t, ExportOriginREST, created.Origin)
+
+	stored, err := tRepos.Exports.Get(ctx, group.ID, created.ID)
+	require.NoError(t, err)
+	require.NotNil(t, stored.SessionID)
+	assert.Equal(t, sessionID, *stored.SessionID)
+	require.NotNil(t, stored.AppKeyID)
+	assert.Equal(t, appKeyID, *stored.AppKeyID)
+	assert.Equal(t, ExportOriginREST, stored.Origin)
+	assert.True(t, stored.PreserveIDs)
+}
