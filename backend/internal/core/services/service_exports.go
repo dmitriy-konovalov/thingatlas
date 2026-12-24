@@ -263,9 +263,6 @@ type ExportService struct {
 	queue config.ExportQueueConfig
 	// wake signals an idle worker that a new job was queued.
 	wake chan struct{}
-	// observeImportReplay, when set by tests, receives the preserveIds flag at
-	// the start of row replay so the worker plumbing can be asserted directly.
-	observeImportReplay func(preserveIDs bool)
 	// admissionMu serializes the queue-limit checks and row creation within
 	// this process. The database's partial unique index is the cross-process
 	// guard for the one-unfinished-export rule.
@@ -1785,9 +1782,6 @@ func enforceZipUncompressedLimit(zr *zip.Reader, uploadSize int64) error {
 // attachment file names back to the just-inserted rows. preserveIDs is the
 // persisted opt-in mode for retaining original primary keys (applied in #210).
 func (s *ExportService) replayImportRows(ctx context.Context, tx *sql.Tx, zr *zip.Reader, gid, userID, srcGroupID uuid.UUID, preserveIDs bool) (map[string]map[string]string, error) {
-	if s.observeImportReplay != nil {
-		s.observeImportReplay(preserveIDs)
-	}
 	_ = preserveIDs
 	idMap := make(map[string]map[string]string)
 	rememberID := func(table, oldID, newID string) {

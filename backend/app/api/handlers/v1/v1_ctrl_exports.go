@@ -251,6 +251,13 @@ func (ctrl *V1Controller) HandleExportDelete() errchain.HandlerFunc {
 	return adapters.CommandID("id", fn, http.StatusNoContent)
 }
 
+// collectionImportQuery holds the optional query parameters for an archive
+// import. DecodeQuery validates bool syntax so a typo cannot silently fall
+// back to the default ID-regenerating mode.
+type collectionImportQuery struct {
+	PreserveIDs bool `schema:"preserveIds"`
+}
+
 // HandleCollectionImport godoc
 //
 //	@Summary		Import a Collection Zip
@@ -269,7 +276,11 @@ func (ctrl *V1Controller) HandleCollectionImport() errchain.HandlerFunc {
 			return validate.NewRequestError(errors.New("import is not allowed in demo mode"), http.StatusForbidden)
 		}
 
-		preserveIDs := queryBool(r.URL.Query().Get("preserveIds"))
+		query, err := adapters.DecodeQuery[collectionImportQuery](r)
+		if err != nil {
+			return validate.NewRequestError(err, http.StatusBadRequest)
+		}
+		preserveIDs := query.PreserveIDs
 		ctx := services.NewContext(r.Context())
 
 		isOwner, err := ctrl.repo.Groups.IsOwnerOf(ctx, ctx.UID, ctx.GID)

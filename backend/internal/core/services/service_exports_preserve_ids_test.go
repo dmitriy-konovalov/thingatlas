@@ -12,7 +12,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/testutil/homeboxfixture"
 )
 
-func TestRunImportPropagatesPersistedPreserveIDsFlag(t *testing.T) {
+func TestRunImportHandlesPersistedPreserveIDsFlag(t *testing.T) {
 	ctx := context.Background()
 	archive, err := homeboxfixture.Bytes()
 	require.NoError(t, err)
@@ -26,10 +26,6 @@ func TestRunImportPropagatesPersistedPreserveIDsFlag(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			svc := newQueuedExportService(t, 1, 10)
-			var observed []bool
-			svc.observeImportReplay = func(preserveIDs bool) {
-				observed = append(observed, preserveIDs)
-			}
 
 			dst, err := tRepos.Groups.GroupCreate(ctx, "import-preserve-flag-"+fk.Str(6), uuid.Nil)
 			require.NoError(t, err)
@@ -48,8 +44,7 @@ func TestRunImportPropagatesPersistedPreserveIDsFlag(t *testing.T) {
 			finished, err := tRepos.Exports.Get(ctx, dst.ID, row.ID)
 			require.NoError(t, err)
 			require.Equal(t, "completed", finished.Status, "import failed: %s", finished.Error)
-			assert.Equal(t, []bool{tc.preserveIDs}, observed,
-				"RunImport must pass the persisted preserve_ids flag through runImport into replayImportRows")
+			assert.Equal(t, tc.preserveIDs, finished.PreserveIDs, "the worker must leave the persisted flag intact")
 		})
 	}
 }

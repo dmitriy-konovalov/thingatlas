@@ -88,13 +88,15 @@ func TestExportArtifactExpired(t *testing.T) {
 
 func TestHandleCollectionImportParsesPreserveIDsQuery(t *testing.T) {
 	cases := []struct {
-		name  string
-		query string
-		want  bool
+		name       string
+		query      string
+		want       bool
+		wantStatus int
 	}{
-		{name: "default false", query: "", want: false},
-		{name: "preserve true", query: "?preserveIds=true", want: true},
-		{name: "explicit false", query: "?preserveIds=false", want: false},
+		{name: "default false", query: "", want: false, wantStatus: http.StatusAccepted},
+		{name: "preserve true", query: "?preserveIds=true", want: true, wantStatus: http.StatusAccepted},
+		{name: "explicit false", query: "?preserveIds=false", want: false, wantStatus: http.StatusAccepted},
+		{name: "invalid bool", query: "?preserveIds=definitely", want: false, wantStatus: http.StatusBadRequest},
 	}
 
 	for _, tc := range cases {
@@ -127,7 +129,17 @@ func TestHandleCollectionImportParsesPreserveIDsQuery(t *testing.T) {
 				services.SetTenantCtx(req.Context(), group.ID), &user, ""))
 
 			w := httptest.NewRecorder()
-			require.NoError(t, ctrl.HandleCollectionImport()(w, req))
+			err = ctrl.HandleCollectionImport()(w, req)
+			if tc.wantStatus != http.StatusAccepted {
+				var requestErr *validate.RequestError
+				require.ErrorAs(t, err, &requestErr)
+				assert.Equal(t, tc.wantStatus, requestErr.Status)
+				rows, listErr := repos.Exports.ListByGroup(ctx, group.ID)
+				require.NoError(t, listErr)
+				assert.Empty(t, rows, "a rejected query must not create an import job")
+				return
+			}
+			require.NoError(t, err)
 			require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
 
 			var out repo.ExportOut
