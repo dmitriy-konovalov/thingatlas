@@ -129,10 +129,11 @@ type tableSpec struct {
 // in this order, so each table's non-deferred FK targets must already be
 // present.
 //
-// Why every PK is remapped on import: a real "fresh server" import would
-// keep original IDs, but if the user re-imports a backup into the same
-// server (or a server that already received this export once), reusing PKs
-// causes UNIQUE-constraint violations. Remapping always = simpler invariant.
+// By default every PK is remapped on import: if the user re-imports a backup
+// into the same server (or a server that already received this export once),
+// reusing PKs causes UNIQUE-constraint violations. The opt-in preserveIDs
+// mode keeps valid source UUIDs instead so archive IDs and relationships
+// survive.
 //
 // Self-referential FKs (entities.entity_children,
 // entities.entity_location_entities, tags.tag_children,
@@ -1389,6 +1390,11 @@ func (s *ExportService) restoreAttachmentBlobs(ctx context.Context, zr *zip.Read
 		oldIDStr := strings.TrimPrefix(f.Name, attachmentsDir)
 		newIDStr, ok := idMap[oldIDStr]
 		if !ok {
+			if parsed, parseErr := uuid.Parse(oldIDStr); parseErr == nil {
+				newIDStr, ok = idMap[parsed.String()]
+			}
+		}
+		if !ok {
 			log.Warn().Str("event", oplog.EventBackgroundExport).Str("code", "attachment_missing_for_blob").Msg("import: no attachment row matches blob, skipping")
 			continue
 		}
@@ -1773,16 +1779,16 @@ func enforceZipUncompressedLimit(zr *zip.Reader, uploadSize int64) error {
 	return nil
 }
 
-// replayImportRows reads each table file from the zip, regenerates every PK,
-// remaps group/user/FK columns, rewrites attachment blob paths from the source
-// gid prefix to the destination, and inserts the row into tx. Self-referential
-// and forward-circular FKs are stashed and patched in a second pass so the
-// first INSERT can succeed before the referenced row exists. Returns
+// replayImportRows reads each table file from the zip, regenerates every PK
+// (or preserves valid source UUIDs when preserveIDs is set), remaps group/user/
+// FK columns, rewrites attachment blob paths from the source gid prefix to the
+// destination, and inserts the row into tx. Self-referential and
+// forward-circular FKs are stashed and patched in a second pass so the first
+// INSERT can succeed before the referenced row exists. Returns
 // idMap[table][oldID]=newID so the post-commit blob restore can resolve
 // attachment file names back to the just-inserted rows. preserveIDs is the
-// persisted opt-in mode for retaining original primary keys (applied in #210).
+// persisted opt-in mode for retaining original primary keys.
 func (s *ExportService) replayImportRows(ctx context.Context, tx *sql.Tx, zr *zip.Reader, gid, userID, srcGroupID uuid.UUID, preserveIDs bool) (map[string]map[string]string, error) {
-	_ = preserveIDs
 	idMap := make(map[string]map[string]string)
 	rememberID := func(table, oldID, newID string) {
 		if _, ok := idMap[table]; !ok {
@@ -1806,10 +1812,8 @@ func (s *ExportService) replayImportRows(ctx context.Context, tx *sql.Tx, zr *zi
 		if s == "" {
 			return nil, nil
 		}
-		if mapping, ok := idMap[target]; ok {
-			if newID, found := mapping[s]; found {
-				return newID, nil
-			}
+		if newID, found := lookupRemappedID(idMap, target, s); found {
+			return newID, nil
 		}
 		return nil, fmt.Errorf("foreign key %q references a %s row that is not part of this export", s, target)
 	}
@@ -1866,7 +1870,7 @@ func (s *ExportService) replayImportRows(ctx context.Context, tx *sql.Tx, zr *zi
 			if err := coerceBoolColumns(row, boolCols); err != nil {
 				return nil, fmt.Errorf("insert %s: %w", spec.name, err)
 			}
-			newID, err := remapImportRow(row, spec, gid, userID, srcGroupID, remapFK, rememberID)
+			newID, err := remapImportRow(row, spec, gid, userID, srcGroupID, preserveIDs, remapFK, rememberID)
 			if err != nil {
 				return nil, fmt.Errorf("insert %s: %w", spec.name, err)
 			}
@@ -1906,25 +1910,64 @@ func (s *ExportService) replayImportRows(ctx context.Context, tx *sql.Tx, zr *zi
 	return idMap, nil
 }
 
-// remapImportRow rewrites a single row in place: regenerates its PK, swaps
-// group/user/FK columns, and validates+rewrites attachment blob paths from
-// the source gid prefix to the destination gid. Returns the new PK (empty
-// for junction tables with no pkCol) so the caller can record deferred FK
-// updates against it.
+// lookupRemappedID resolves an FK value through the import id map. Exact
+// source strings win; otherwise a valid UUID is retried in canonical form so
+// archives mixing representations of the same preserved UUID still resolve.
+func lookupRemappedID(idMap map[string]map[string]string, target, value string) (string, bool) {
+	mapping, ok := idMap[target]
+	if !ok {
+		return "", false
+	}
+	if newID, found := mapping[value]; found {
+		return newID, true
+	}
+	parsed, err := uuid.Parse(value)
+	if err != nil {
+		return "", false
+	}
+	newID, found := mapping[parsed.String()]
+	return newID, found
+}
+
+// remapImportRow rewrites a single row in place: regenerates its PK (or keeps
+// and validates the source UUID when preserveIDs is set), swaps group/user/FK
+// columns, and validates+rewrites attachment blob paths from the source gid
+// prefix to the destination gid. Returns the new PK (empty for junction tables
+// with no pkCol) so the caller can record deferred FK updates against it.
 func remapImportRow(
 	row map[string]any,
 	spec tableSpec,
 	gid, userID, srcGroupID uuid.UUID,
+	preserveIDs bool,
 	remapFK func(target string, v any) (any, error),
 	rememberID func(table, oldID, newID string),
 ) (string, error) {
 	var newID string
 	if spec.pkCol != "" {
-		if v, ok := row[spec.pkCol]; ok && v != nil {
-			old := fmt.Sprint(v)
+		v, ok := row[spec.pkCol]
+		old := fmt.Sprint(v)
+		switch {
+		case preserveIDs:
+			if !ok || v == nil || old == "" {
+				return "", fmt.Errorf("primary key %q is missing", spec.pkCol)
+			}
+			parsed, err := uuid.Parse(old)
+			if err != nil {
+				return "", fmt.Errorf("primary key %q value %q is not a valid UUID", spec.pkCol, old)
+			}
+			newID = parsed.String()
+		case ok && v != nil:
 			newID = uuid.NewString()
+		}
+		if newID != "" {
 			row[spec.pkCol] = newID
 			rememberID(spec.name, old, newID)
+			if preserveIDs && newID != old {
+				// Uppercase/braced/32-hex source UUIDs are normalized to the
+				// canonical form; map that form too so FKs written either way
+				// resolve to the preserved row.
+				rememberID(spec.name, newID, newID)
+			}
 		}
 	}
 	for _, col := range spec.groupCols {

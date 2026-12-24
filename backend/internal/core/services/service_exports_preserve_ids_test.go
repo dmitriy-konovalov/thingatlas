@@ -29,6 +29,11 @@ func TestRunImportHandlesPersistedPreserveIDsFlag(t *testing.T) {
 
 			dst, err := tRepos.Groups.GroupCreate(ctx, "import-preserve-flag-"+fk.Str(6), uuid.Nil)
 			require.NoError(t, err)
+			t.Cleanup(func() {
+				// Preserve-IDs imports keep fixed fixture UUIDs; remove them so
+				// later tests in the shared SQLite database do not collide.
+				require.NoError(t, wipeGroup(ctx, tClient.Sql(), "sqlite3", dst.ID))
+			})
 			importKey := dst.ID.String() + "/imports/" + uuid.NewString() + ".zip"
 			bucket, err := blob.OpenBucket(ctx, tRepos.Attachments.GetConnString())
 			require.NoError(t, err)
