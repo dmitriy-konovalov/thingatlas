@@ -37,6 +37,14 @@ func TestEntityRepository_OfflineSnapshotComposition(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = tRepos.Groups.GroupDelete(context.Background(), groupB.ID) })
 
+	legacyLabelOrigins := []string{"https://homebox.example.com", "http://localhost:7745"}
+	_, err = tRepos.Groups.GroupUpdate(ctx, groupA.ID, GroupUpdate{
+		Name:               "Snapshot A",
+		Currency:           "usd",
+		LegacyLabelOrigins: legacyLabelOrigins,
+	})
+	require.NoError(t, err)
+
 	itemTypeA, err := tRepos.EntityTypes.GetDefault(ctx, groupA.ID, false)
 	require.NoError(t, err)
 	locationTypeA, err := tRepos.EntityTypes.GetDefault(ctx, groupA.ID, true)
@@ -189,9 +197,10 @@ func TestEntityRepository_OfflineSnapshotComposition(t *testing.T) {
 	assert.Equal(t, time.UTC, capturedAt.Location())
 
 	assert.Equal(t, OfflineSnapshotCollection{
-		ID:       groupA.ID,
-		Name:     "Snapshot A",
-		Currency: "USD",
+		ID:                 groupA.ID,
+		Name:               "Snapshot A",
+		Currency:           "USD",
+		LegacyLabelOrigins: legacyLabelOrigins,
 	}, snapshot.Collection)
 
 	require.NotNil(t, snapshot.Tags)
@@ -365,6 +374,8 @@ func TestEntityRepository_OfflineSnapshotEmptyCollection(t *testing.T) {
 	assert.Equal(t, group.ID, snapshot.CollectionID)
 	assert.Equal(t, group.ID, snapshot.Collection.ID)
 	assert.Equal(t, "Empty snapshot", snapshot.Collection.Name)
+	require.NotNil(t, snapshot.Collection.LegacyLabelOrigins)
+	assert.Empty(t, snapshot.Collection.LegacyLabelOrigins)
 	assert.NotNil(t, snapshot.Tags)
 	assert.Empty(t, snapshot.Tags)
 	assert.NotNil(t, snapshot.EntityTypes)
@@ -417,6 +428,12 @@ func runOfflineSnapshotSingleReadPoint(t *testing.T, client *ent.Client, repos *
 		TagIDs:       []uuid.UUID{tagRow.ID},
 	})
 	require.NoError(t, err)
+	_, err = repos.Groups.GroupUpdate(ctx, group.ID, GroupUpdate{
+		Name:               "Read point",
+		Currency:           "usd",
+		LegacyLabelOrigins: []string{"https://before.example.com"},
+	})
+	require.NoError(t, err)
 	item, err = repos.Entities.UpdateByGroup(ctx, group.ID, EntityUpdate{
 		ID:           item.ID,
 		Name:         "before",
@@ -450,6 +467,12 @@ func runOfflineSnapshotSingleReadPoint(t *testing.T, client *ent.Client, repos *
 			writerErr = err
 			return
 		}
+		if _, err := tx.Group.UpdateOneID(group.ID).
+			SetLegacyLabelOrigins([]string{"https://after.example.com"}).
+			Save(writerCtx); err != nil {
+			writerErr = err
+			return
+		}
 		if _, err := tx.EntityField.UpdateOneID(item.Fields[0].ID).SetTextValue("after").Save(writerCtx); err != nil {
 			writerErr = err
 			return
@@ -471,6 +494,8 @@ func runOfflineSnapshotSingleReadPoint(t *testing.T, client *ent.Client, repos *
 
 	require.Len(t, snapshot.Entities, 1, "an entity committed after the read point must be absent")
 	assert.Equal(t, "before", snapshot.Entities[0].Name, "entity name must come from the snapshot read point")
+	assert.Equal(t, []string{"https://before.example.com"}, snapshot.Collection.LegacyLabelOrigins,
+		"legacy label origins must come from the snapshot read point")
 	assert.Equal(t, []uuid.UUID{tagRow.ID}, snapshot.Entities[0].TagIDs, "tag links must come from the same read point")
 	require.Len(t, snapshot.Entities[0].Fields, 1)
 	assert.Equal(t, "before", snapshot.Entities[0].Fields[0].TextValue, "custom field must match the same read point")
@@ -493,6 +518,7 @@ func runOfflineSnapshotSingleReadPoint(t *testing.T, client *ent.Client, repos *
 	}
 	require.NotNil(t, updatedItem)
 	assert.Equal(t, "after", updatedItem.Name)
+	assert.Equal(t, []string{"https://after.example.com"}, next.Collection.LegacyLabelOrigins)
 	assert.Equal(t, []uuid.UUID{secondTag.ID}, updatedItem.TagIDs)
 	require.Len(t, updatedItem.Fields, 1)
 	assert.Equal(t, "after", updatedItem.Fields[0].TextValue)
@@ -610,6 +636,14 @@ func TestOfflineSnapshotPostgresComposition(t *testing.T) {
 	itemTypeB, err := repos.EntityTypes.GetDefault(ctx, groupB.ID, false)
 	require.NoError(t, err)
 
+	legacyLabelOrigins := []string{"https://postgres-homebox.example.com"}
+	_, err = repos.Groups.GroupUpdate(ctx, groupA.ID, GroupUpdate{
+		Name:               "Postgres A",
+		Currency:           "usd",
+		LegacyLabelOrigins: legacyLabelOrigins,
+	})
+	require.NoError(t, err)
+
 	parentTag, err := repos.Tags.Create(ctx, groupA.ID, TagCreate{Name: "Parent tag"})
 	require.NoError(t, err)
 	childTag, err := repos.Tags.Create(ctx, groupA.ID, TagCreate{Name: "Child tag", ParentID: parentTag.ID})
@@ -647,6 +681,7 @@ func TestOfflineSnapshotPostgresComposition(t *testing.T) {
 	snapshot, err := repos.Entities.OfflineSnapshot(ctx, groupA.ID)
 	require.NoError(t, err)
 	assert.Equal(t, groupA.ID, snapshot.CollectionID)
+	assert.Equal(t, legacyLabelOrigins, snapshot.Collection.LegacyLabelOrigins)
 	require.Len(t, snapshot.Tags, 2)
 	require.Len(t, snapshot.Entities, 2)
 	require.Len(t, snapshot.EntityTypes, 2)

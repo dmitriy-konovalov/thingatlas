@@ -22,6 +22,7 @@ export interface SnapshotFixtureOptions {
   includeThumbnail?: boolean;
   externalLink?: boolean;
   secret?: string;
+  legacyLabelOrigins?: string[];
 }
 
 export function makeSnapshot(
@@ -75,6 +76,7 @@ export function makeSnapshot(
       id: collectionId,
       name: options.name ?? "Home",
       currency: "RUB",
+      legacyLabelOrigins: options.legacyLabelOrigins ?? [],
     },
     tags: [
       {

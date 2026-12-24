@@ -56,7 +56,12 @@ function snapshot(collectionId: string, entities: OfflineSnapshotEntity[]): Offl
     snapshotVersion: `snap_${collectionId}`,
     collectionId,
     capturedAt: "2026-12-21T12:00:00Z",
-    collection: { id: collectionId, name: collectionId === COLLECTION_A ? "Дом" : "Дача", currency: "RUB" },
+    collection: {
+      id: collectionId,
+      name: collectionId === COLLECTION_A ? "Дом" : "Дача",
+      currency: "RUB",
+      legacyLabelOrigins: [],
+    },
     tags: [],
     entityTypes: [
       { id: ITEM_TYPE, name: "Item", description: "", isLocation: false, icon: "" },

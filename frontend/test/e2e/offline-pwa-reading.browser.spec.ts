@@ -70,7 +70,7 @@ function snapshotA(): OfflineSnapshotV1 {
     snapshotVersion: "snap_home",
     collectionId: COLLECTION_A,
     capturedAt: "2026-12-21T12:00:00Z",
-    collection: { id: COLLECTION_A, name: "Дом", currency: "RUB" },
+    collection: { id: COLLECTION_A, name: "Дом", currency: "RUB", legacyLabelOrigins: [] },
     tags: [
       {
         id: TAG_TOOLS,
@@ -149,7 +149,7 @@ function snapshotC(): OfflineSnapshotV1 {
     snapshotVersion: "snap_empty",
     collectionId: COLLECTION_C,
     capturedAt: "2026-12-21T12:00:00Z",
-    collection: { id: COLLECTION_C, name: "Пустая", currency: "RUB" },
+    collection: { id: COLLECTION_C, name: "Пустая", currency: "RUB", legacyLabelOrigins: [] },
     tags: [],
     entityTypes: [
       { id: ITEM_TYPE, name: "Item", description: "", isLocation: false, icon: "" },
@@ -165,7 +165,7 @@ function snapshotB(): OfflineSnapshotV1 {
     snapshotVersion: "snap_cabin",
     collectionId: COLLECTION_B,
     capturedAt: "2026-12-21T12:00:00Z",
-    collection: { id: COLLECTION_B, name: "Дача", currency: "RUB" },
+    collection: { id: COLLECTION_B, name: "Дача", currency: "RUB", legacyLabelOrigins: [] },
     tags: [],
     entityTypes: [
       { id: ITEM_TYPE, name: "Item", description: "", isLocation: false, icon: "" },

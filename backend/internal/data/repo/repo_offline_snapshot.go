@@ -34,9 +34,10 @@ type OfflineCollectionSnapshot struct {
 }
 
 type OfflineSnapshotCollection struct {
-	ID       uuid.UUID `json:"id"`
-	Name     string    `json:"name"`
-	Currency string    `json:"currency"`
+	ID                 uuid.UUID `json:"id"`
+	Name               string    `json:"name"`
+	Currency           string    `json:"currency"`
+	LegacyLabelOrigins []string  `json:"legacyLabelOrigins"`
 }
 
 type OfflineSnapshotTag struct {
@@ -301,15 +302,19 @@ func (r *EntityRepository) OfflineSnapshot(ctx context.Context, gid uuid.UUID) (
 		})
 	}
 
+	legacyLabelOrigins := make([]string, len(groupRow.LegacyLabelOrigins))
+	copy(legacyLabelOrigins, groupRow.LegacyLabelOrigins)
+
 	return OfflineCollectionSnapshot{
 		ContractVersion: 1,
 		SnapshotVersion: newOfflineSnapshotVersion(),
 		CollectionID:    gid,
 		CapturedAt:      capturedAt.Format(time.RFC3339),
 		Collection: OfflineSnapshotCollection{
-			ID:       groupRow.ID,
-			Name:     groupRow.Name,
-			Currency: strings.ToUpper(groupRow.Currency),
+			ID:                 groupRow.ID,
+			Name:               groupRow.Name,
+			Currency:           strings.ToUpper(groupRow.Currency),
+			LegacyLabelOrigins: legacyLabelOrigins,
 		},
 		Tags:        tags,
 		EntityTypes: entityTypes,

@@ -8226,6 +8226,12 @@ const docTemplate = `{
                 "id": {
                     "type": "string"
                 },
+                "legacyLabelOrigins": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "name": {
                     "type": "string"
                 }

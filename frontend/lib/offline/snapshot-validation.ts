@@ -97,10 +97,13 @@ function validateCollection(value: unknown, expectedCollectionId: string): Offli
   if (id !== expectedCollectionId) {
     fail("collection.id does not match the requested collection");
   }
+  const legacyLabelOrigins =
+    input.legacyLabelOrigins === undefined ? [] : stringList(input.legacyLabelOrigins, "collection.legacyLabelOrigins");
   return {
     id,
     name: string(input.name, "collection.name"),
     currency: string(input.currency, "collection.currency"),
+    legacyLabelOrigins,
   };
 }
 

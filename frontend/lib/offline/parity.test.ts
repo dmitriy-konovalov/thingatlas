@@ -205,6 +205,7 @@ describe("offline local search parity with the server database engine", () => {
     });
     expect(snapshotResponse.status, await snapshotResponse.clone().text()).toBe(200);
     const snapshot = validateSnapshot(await snapshotResponse.json(), groupId) as OfflineSnapshotV1;
+    expect(snapshot.collection.legacyLabelOrigins).toEqual([]);
     const reader = createOfflineCollectionReader(snapshot);
 
     const accentProbe = await api.items.getAll({ q: "cafe" } as ClientItemsQuery);

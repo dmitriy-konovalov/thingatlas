@@ -1616,6 +1616,7 @@ export interface OfflineSnapshotAttachment {
 export interface OfflineSnapshotCollection {
   currency: string;
   id: string;
+  legacyLabelOrigins: string[];
   name: string;
 }
 

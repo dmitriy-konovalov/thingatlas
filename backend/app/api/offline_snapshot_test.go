@@ -91,6 +91,14 @@ func TestOfflineSnapshotSelfHostAccessAndHeaders(t *testing.T) {
 	secondGroup, _ := seedOfflineCollection(t, a, "Offline second", profile.ID)
 	foreignGroup, foreignItem := seedOfflineCollection(t, a, "Offline foreign secret", uuid.Nil)
 
+	legacyLabelOrigins := []string{"https://homebox.example.com", "http://localhost:7745"}
+	_, err = a.repos.Groups.GroupUpdate(ctx, firstGroup.ID, repo.GroupUpdate{
+		Name:               firstGroup.Name,
+		Currency:           firstGroup.Currency,
+		LegacyLabelOrigins: legacyLabelOrigins,
+	})
+	require.NoError(t, err)
+
 	// Allowed collection: complete snapshot with no-store and no self-host
 	// service-worker cache advertisement.
 	response := offlineRequest(t, router, http.MethodGet, offlineSnapshotPath(firstGroup.ID), session.Raw, nil)
@@ -103,6 +111,8 @@ func TestOfflineSnapshotSelfHostAccessAndHeaders(t *testing.T) {
 	assert.Equal(t, 1, snapshot.ContractVersion)
 	assert.Equal(t, firstGroup.ID, snapshot.CollectionID)
 	assert.Equal(t, firstGroup.ID, snapshot.Collection.ID)
+	assert.Equal(t, legacyLabelOrigins, snapshot.Collection.LegacyLabelOrigins)
+	assert.Contains(t, response.Body.String(), `"legacyLabelOrigins":["https://homebox.example.com","http://localhost:7745"]`)
 	assert.NotEmpty(t, snapshot.SnapshotVersion)
 	require.Len(t, snapshot.Entities, 1)
 	assert.Equal(t, firstItem.ID, snapshot.Entities[0].ID)
@@ -121,6 +131,9 @@ func TestOfflineSnapshotSelfHostAccessAndHeaders(t *testing.T) {
 	var pathWinsSnapshot repo.OfflineCollectionSnapshot
 	require.NoError(t, json.Unmarshal(pathWins.Body.Bytes(), &pathWinsSnapshot))
 	assert.Equal(t, secondGroup.ID, pathWinsSnapshot.CollectionID)
+	require.NotNil(t, pathWinsSnapshot.Collection.LegacyLabelOrigins)
+	assert.Empty(t, pathWinsSnapshot.Collection.LegacyLabelOrigins)
+	assert.Contains(t, pathWins.Body.String(), `"legacyLabelOrigins":[]`)
 	assert.NotContains(t, pathWins.Body.String(), firstGroup.ID.String())
 
 	// A tenant query switch is never accepted.

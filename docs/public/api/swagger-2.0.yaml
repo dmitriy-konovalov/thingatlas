@@ -2700,6 +2700,10 @@ definitions:
         type: string
       id:
         type: string
+      legacyLabelOrigins:
+        items:
+          type: string
+        type: array
       name:
         type: string
     type: object
