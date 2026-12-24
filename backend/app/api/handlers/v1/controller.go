@@ -66,6 +66,9 @@ func WithMaxImportSize(maxImportSize int64) func(*V1Controller) {
 	}
 }
 
+// WithMaxParseMemory retains the configured multipart memory threshold. The
+// streaming collection ZIP import uses MultipartReader and does not call
+// ParseMultipartForm; this option stays wired for multipart form handlers.
 func WithMaxParseMemory(maxParseMemory int64) func(*V1Controller) {
 	return func(ctrl *V1Controller) {
 		ctrl.maxParseMemory = maxParseMemory
