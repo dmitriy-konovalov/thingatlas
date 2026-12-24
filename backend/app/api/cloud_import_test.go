@@ -16,6 +16,15 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/testutil/homeboxfixture"
 )
 
+const (
+	collectionImportPath = "/api/v1/group/import"
+	csvImportPath        = "/api/v1/entities/import"
+	archiveField         = "file"
+	csvField             = "csv"
+	archiveFilename      = "archive.zip"
+	csvFilename          = "inventory.csv"
+)
+
 type cloudImportUpload struct {
 	path       string
 	token      string
@@ -55,33 +64,29 @@ func TestCloudHostedImportRolesAndIsolation(t *testing.T) {
 	archive, err := homeboxfixture.Bytes()
 	require.NoError(t, err)
 	csv := []byte("HB.import_ref,HB.location,HB.name,HB.quantity\n,Kitchen,Imported CSV item,1\n")
-	const (
-		collectionImportPath = "/api/v1/group/import"
-		csvImportPath        = "/api/v1/entities/import"
-	)
 
 	// An unauthenticated request is refused before parsing the upload.
 	serveCloudImport(t, f.router, cloudImportUpload{
-		path: collectionImportPath, collection: f.first, field: "file", filename: "archive.zip", content: archive, status: http.StatusUnauthorized,
+		path: collectionImportPath, collection: f.first, field: archiveField, filename: archiveFilename, content: archive, status: http.StatusUnauthorized,
 	})
 	serveCloudImport(t, f.router, cloudImportUpload{
-		path: csvImportPath, collection: f.first, field: "csv", filename: "inventory.csv", content: csv, status: http.StatusUnauthorized,
+		path: csvImportPath, collection: f.first, field: csvField, filename: csvFilename, content: csv, status: http.StatusUnauthorized,
 	})
 
 	// A user outside the selected collection cannot reach either route.
 	serveCloudImport(t, f.router, cloudImportUpload{
-		path: collectionImportPath, token: f.otherOwner, collection: f.first, field: "file", filename: "archive.zip", content: archive, status: http.StatusForbidden,
+		path: collectionImportPath, token: f.otherOwner, collection: f.first, field: archiveField, filename: archiveFilename, content: archive, status: http.StatusForbidden,
 	})
 	serveCloudImport(t, f.router, cloudImportUpload{
-		path: csvImportPath, token: f.otherOwner, collection: f.first, field: "csv", filename: "inventory.csv", content: csv, status: http.StatusForbidden,
+		path: csvImportPath, token: f.otherOwner, collection: f.first, field: csvField, filename: csvFilename, content: csv, status: http.StatusForbidden,
 	})
 
 	// A member cannot import an archive, but may import CSV.
 	serveCloudImport(t, f.router, cloudImportUpload{
-		path: collectionImportPath, token: f.shared, collection: f.second, field: "file", filename: "archive.zip", content: archive, status: http.StatusForbidden,
+		path: collectionImportPath, token: f.shared, collection: f.second, field: archiveField, filename: archiveFilename, content: archive, status: http.StatusForbidden,
 	})
 	serveCloudImport(t, f.router, cloudImportUpload{
-		path: csvImportPath, token: f.shared, collection: f.second, field: "csv", filename: "inventory.csv", content: csv, status: http.StatusNoContent,
+		path: csvImportPath, token: f.shared, collection: f.second, field: csvField, filename: csvFilename, content: csv, status: http.StatusNoContent,
 	})
 	listed := f.request("GET", "/api/v1/entities?q=Imported", f.shared, f.second, "", http.StatusOK)
 	require.Contains(t, listed.Body.String(), "Imported CSV item")
@@ -89,7 +94,7 @@ func TestCloudHostedImportRolesAndIsolation(t *testing.T) {
 	// The owner may import an archive into an empty collection; the job is
 	// recorded in the requested collection and queued for the worker.
 	accepted := serveCloudImport(t, f.router, cloudImportUpload{
-		path: collectionImportPath, token: f.shared, collection: f.first, field: "file", filename: "archive.zip", content: archive, status: http.StatusAccepted,
+		path: collectionImportPath, token: f.shared, collection: f.first, field: archiveField, filename: archiveFilename, content: archive, status: http.StatusAccepted,
 	})
 	var row repo.ExportOut
 	require.NoError(t, json.Unmarshal(accepted.Body.Bytes(), &row))
@@ -101,7 +106,7 @@ func TestCloudHostedImportRolesAndIsolation(t *testing.T) {
 	// Once the collection has user-created data, another archive import is
 	// refused with the conflict precondition.
 	serveCloudImport(t, f.router, cloudImportUpload{
-		path: collectionImportPath, token: f.otherOwner, collection: f.second, field: "file", filename: "archive.zip", content: archive, status: http.StatusConflict,
+		path: collectionImportPath, token: f.otherOwner, collection: f.second, field: archiveField, filename: archiveFilename, content: archive, status: http.StatusConflict,
 	})
 }
 
@@ -119,10 +124,10 @@ func TestCloudHostedCollectionImportRespectsRestoreWriteGate(t *testing.T) {
 	// The owner of the collection is still authenticated, but writes are
 	// closed until the restore reconciliation completes.
 	serveCloudImport(t, f.router, cloudImportUpload{
-		path: "/api/v1/group/import", token: token, collection: f.second, field: "file", filename: "archive.zip", content: archive, status: http.StatusServiceUnavailable,
+		path: collectionImportPath, token: token, collection: f.second, field: archiveField, filename: archiveFilename, content: archive, status: http.StatusServiceUnavailable,
 	})
 	serveCloudImport(t, f.router, cloudImportUpload{
-		path: "/api/v1/entities/import", token: token, collection: f.second, field: "csv", filename: "inventory.csv", content: csv, status: http.StatusServiceUnavailable,
+		path: csvImportPath, token: token, collection: f.second, field: csvField, filename: csvFilename, content: csv, status: http.StatusServiceUnavailable,
 	})
 }
 
@@ -136,6 +141,6 @@ func TestCollectionImportRefusedInDemoMode(t *testing.T) {
 	// Archive import keeps its existing demo restriction. CSV import stays
 	// available in demo mode as in upstream.
 	serveCloudImport(t, router, cloudImportUpload{
-		path: "/api/v1/group/import", token: session.Raw, field: "file", filename: "archive.zip", content: archive, status: http.StatusForbidden,
+		path: collectionImportPath, token: session.Raw, field: archiveField, filename: archiveFilename, content: archive, status: http.StatusForbidden,
 	})
 }
