@@ -1,0 +1,80 @@
+---
+title: Importing a collection
+description: Import a CSV inventory or a ThingAtlas/HomeBox collection archive, preserve original identifiers and configure legacy label addresses.
+---
+
+ThingAtlas can bring an existing inventory into a collection in two ways:
+importing a CSV inventory, or importing a collection archive exported by
+ThingAtlas or HomeBox. Both imports are available on self-hosted and hosted
+installations, with the permissions described below.
+
+## Import a CSV inventory
+
+The **Import inventory** action is available to every member of a collection.
+CSV import adds items, locations and tags, and matches existing rows by
+`HB.import_ref`. It does not include attachments or item-to-item
+relationships, and it does not offer preservation of original identifiers.
+The file can be CSV or TSV and is limited by the ordinary upload limit (10 MiB
+by default). See [Import CSV](../advanced/import-csv) for the supported
+columns and rules.
+
+## Import a collection archive
+
+The **Restore from Backup** action imports a collection archive: a ZIP file
+exported by ThingAtlas or HomeBox (`schemaVersion: 1`, including HomeBox
+`v0.27.1`). Only the collection owner can import an archive. The destination
+collection must have no user-created items yet; default locations, tags and
+entity types are replaced by the archive. The import runs as a background job
+and shows its progress in the collection's tools page.
+
+The archive upload limit is 2048 MiB by default (`HBOX_WEB_MAX_IMPORT_SIZE`).
+An upload above the limit is refused with a size error, a collection with
+existing items returns a conflict error, and a lost connection stops the
+upload without starting an import. The archive cannot expand beyond 100 times
+its uploaded size.
+
+### Preserve original identifiers
+
+By default, importing an archive gives all imported records new identifiers.
+Enable **Preserve original IDs** («Сохранять исходные идентификаторы») to keep
+every original identifier from the archive. This is useful when old labels,
+QR codes, bookmarks or scripts must continue to point to the same records
+after a move from another installation.
+
+If any preserved identifier already exists in any collection, the import
+fails and rolls back completely: the destination collection stays empty, no
+existing record is overwritten, and the uploaded archive is removed. The
+option is disabled by default and is not available for CSV import.
+
+### Legacy label addresses
+
+Labels printed earlier by HomeBox or another ThingAtlas site encode the
+address where that site was reachable. After a move, a collection owner can
+list such addresses in the collection settings under **Legacy label addresses**
+(«Прежние адреса этикеток»), for example `https://homebox.example.com`.
+
+Enter only an address origin, not an item path. Both `http://` and `https://`
+are accepted (`http://localhost:7745` works for a local HomeBox installation).
+A bare domain is saved as `https://`, and paths, queries, fragments and
+unsupported schemes are rejected.
+
+After the addresses are saved, scanning an old label with the built-in QR
+scanner or AR mode — or opening an old `/item/...`, `/location/...`,
+`/a/...` or `/assets/...` link under one of those addresses — opens the
+matching record in the current collection. The list applies to the active
+collection and is saved in its offline copy, so old labels keep working
+offline after the copy is refreshed. The setting is not included in the ZIP
+collection export.
+
+## Limits after import
+
+A collection archive import is allowed to exceed item, attachment or storage
+limits. After the import, attachment sizes and the collection's recorded
+attachment usage are recalculated from the restored files. Further creating
+and uploading in an over-limit collection is blocked by the usual limits,
+while existing records remain readable, deletable and exportable.
+
+Large archive uploads may take longer than ordinary requests. Administrators
+should configure the [reverse proxy](../quick-start/configure/proxy) and the
+worker's temporary storage as described in the
+[configuration guide](../quick-start/configure/#import-limits-and-temporary-storage).

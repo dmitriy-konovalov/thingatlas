@@ -5,6 +5,10 @@ Date: 2026-12-21
 Issue: [#170](https://github.com/dmitriy-konovalov/thingatlas/issues/170)
 Map: [#169](https://github.com/dmitriy-konovalov/thingatlas/issues/169)
 
+> The snapshot's `collection` object later gains `legacyLabelOrigins` in
+> [ADR 0023](0023-collection-import-and-legacy-label-origins.md); the rest of
+> this decision is unchanged.
+
 ## Context
 
 The offline PWA map (#169) lets a user choose collections for offline reading on

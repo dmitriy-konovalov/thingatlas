@@ -7,7 +7,9 @@ and the decision in [ADR 0022](adr/0022-offline-collection-copies.md). Examples
 use fictional values.
 
 It does not change the ordinary online REST API, hosted MCP, App keys, the
-existing collection export/import contract or the stored data model. Where
+existing collection export/import contract or the stored data model, except
+for the `collection.legacyLabelOrigins` field added by
+[ADR 0023](adr/0023-collection-import-and-legacy-label-origins.md). Where
 this document says "must", an implementation that does not satisfy it is not
 conforming.
 
@@ -23,6 +25,11 @@ conforming.
 - **Snapshot version**: the opaque `snapshotVersion` string in a snapshot
   response. It identifies that capture to the client only. It is not a bearer
   token, an entitlement, a delta base or an expiry.
+- **Legacy label address**: an address origin used on labels or QR/AR markers
+  before a collection moved to its current site, listed by the collection
+  owner under «Прежние адреса этикеток» (`legacyLabelOrigins`). The snapshot
+  carries the collection's list so old labels keep resolving without a
+  network.
 - **Independent backup kit**: a CSV, or a ZIP with a CSV and explicitly
   selected original attachments, downloaded by an explicit online request.
   It is separate from the offline copy and from the existing collection
@@ -95,7 +102,8 @@ metadata:
   "collection": {
     "id": "11111111-1111-4111-8111-111111111111",
     "name": "Home",
-    "currency": "RUB"
+    "currency": "RUB",
+    "legacyLabelOrigins": ["https://homebox.example.com"]
   },
   "tags": [
     {
@@ -202,8 +210,12 @@ counts or identifiers.
 `entityTypes` carries the public type fields (`id`, `name`, `description`,
 `isLocation`, `icon`) needed to show and filter items and locations. `tags`
 carries the public tag summary fields needed for filtering, sorting and
-display. `collection` carries only `id`, `name` and `currency`. Attachment
-`path` and internal blob keys are never returned. For an external link
+display. `collection` carries only `id`, `name`, `currency` and
+`legacyLabelOrigins`. `legacyLabelOrigins` is the collection's normalized list
+of previous label address origins (same values as the collection API field,
+empty array when unset); clients treat an absent field in a snapshot saved by
+an older version as an empty list. Attachment `path` and internal blob keys
+are never returned. For an external link
 (`externalLink: true`, `mimeType: "link/url"`), `url` is the safe external HTTP
 address shown to the user; it is metadata only and is never downloaded as a
 file. `sizeBytes` is the recorded blob size when known and `0` when unknown;
@@ -220,12 +232,16 @@ custom fields, photo presence, item/location mode, child filtering,
 There is no OCR and no search inside file contents. Self-hosted Meilisearch
 typo/fuzzy behaviour is not required offline; the database search result set is
 the offline target. QR/AR resolution uses the snapshot's `assetId`, entity IDs
-and parent/child links; old labels with `/a/{assetId}` resolve in the selected
-collection, and an explicitly named saved collection in the URL
-(`?collection=<collectionId>`, the existing internal-link convention) may be
-opened only when that collection is saved on the device. The built-in browser
-scanner is the offline camera; the native phone camera is not part of the
-offline acceptance.
+and parent/child links. Old labels with `/a/{assetId}` or `/assets/{assetId}`
+resolve in the selected collection. Labels under any origin listed in the
+active collection's `legacyLabelOrigins` are accepted only for the paths
+`/item/{uuid}`, `/location/{uuid}`, `/a/{assetId}` and `/assets/{assetId}`
+and resolve in that collection; unknown origins and other paths are rejected.
+An explicitly named saved collection in the URL (`?collection=<collectionId>`,
+the existing internal-link convention) may be opened only when that collection
+is saved on the device; when it is explicit, its own `legacyLabelOrigins` are
+used. The built-in browser scanner is the offline camera; the native phone
+camera is not part of the offline acceptance.
 
 ## File reads
 
@@ -479,8 +495,10 @@ of #169.
    session gets the same `collection_access_lost` as an unknown UUID.
 2. The response has `contractVersion: 1`, matching `collectionId`, non-empty
    per-collection `snapshotVersion`, `capturedAt`, and the documented fields;
-   it has no internal blob paths, credentials, members, invitations, settings
-   or commercial/session data.
+   `collection.legacyLabelOrigins` is the collection's normalized list or an
+   empty array, and a snapshot saved by an older version without that field
+   loads as an empty list. It has no internal blob paths, credentials,
+   members, invitations, other settings or commercial/session data.
 3. Concurrent snapshot and write tests show one read point: an entity/update
    is either fully present or fully absent in the response; SQLite and
    PostgreSQL behave the same.
@@ -489,10 +507,14 @@ of #169.
    names/custom-field text, `#assetId`, case/Cyrillic handling, all documented
    filters, archive modes and sort directions. No file-content/OCR search is
    performed and Meilisearch typo matching is not required.
-5. QR/AR old label `/a/{assetId}` resolves in the selected saved collection;
-   an explicit `?collection=<uuid>` resolves only a saved collection; an
-   unsaved/foreign collection shows unavailable without reading another copy.
-   The built-in scanner path works with no network.
+5. QR/AR old labels `/a/{assetId}` and `/assets/{assetId}` resolve in the
+   selected saved collection; a label under an origin in
+   `collection.legacyLabelOrigins` resolves `/item/{uuid}`, `/location/{uuid}`,
+   `/a/{assetId}` and `/assets/{assetId}` while an unknown origin or other path
+   is rejected. An explicit `?collection=<uuid>` resolves only a saved
+   collection and uses its own legacy origins; an unsaved/foreign collection
+   shows unavailable without reading another copy. The built-in scanner path
+   works with no network.
 6. File route returns exact original and thumbnail bytes for listed IDs of
    the path collection, rejects cross-collection IDs, never redirects or
    fetches external links, and returns `file_unavailable` for a missing/blocked

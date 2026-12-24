@@ -94,6 +94,12 @@ HBOX_DATABASE_SSL_MODE=require
 HBOX_DATABASE_PUBSUB_CONN_STRING="mem://{{ .Topic }}"
 HBOX_STORAGE_CONN_STRING=file:///var/lib/thingatlas
 HBOX_SEARCH_DRIVER=database
+# Collection archive (ZIP) import limit in MiB. Match the reverse-proxy body
+# limit and give the worker temporary space for the largest archive.
+HBOX_WEB_MAX_IMPORT_SIZE=2048
+# Ordinary upload and CSV import limit in MiB; multipart memory threshold in MiB.
+HBOX_WEB_MAX_UPLOAD_SIZE=10
+HBOX_WEB_MAX_PARSE_MEMORY=64
 HBOX_MAILER_HOST=smtp.example.com
 HBOX_MAILER_PORT=587
 HBOX_MAILER_USERNAME=<SMTP user>
@@ -113,6 +119,15 @@ HBOX_MAILER_FROM=invites@example.com
   requests and forward WebSocket upgrades. Terminate or redirect plaintext
   requests at the edge. When hosted MCP is enabled, keep its private listener
   off the public origin and reachable only by the MCP adapter.
+- Allow large collection archive uploads at the proxy: set
+  `client_max_body_size` at least to `HBOX_WEB_MAX_IMPORT_SIZE` plus multipart
+  overhead (2048 MiB by default), set `proxy_request_buffering off` so the
+  archive streams to the core, and allow long `proxy_read_timeout` and
+  `proxy_send_timeout` values; see the
+  [Proxying guide](src/content/docs/en/quick-start/configure/proxy.mdx).
+  Give the import worker enough free space in its temporary directory
+  (`TMPDIR`, or the container temporary filesystem) for the largest staged
+  archive with headroom, separate from persistent collection storage.
 - Use an authenticated SMTP relay with STARTTLS. Verify by receiving a member
   invitation and a password-reset email on the deployed instance. The startup
   check validates SMTP settings; successful delivery is verified by the relay.
@@ -129,17 +144,35 @@ HBOX_MAILER_FROM=invites@example.com
   same logical instance. Use a different lowercase UUID only for an independent
   instance; snapshots delivered for another instance are rejected.
 
-Cloud mode disables unaided registration, bulk import, external search
-(including barcode lookup), self-hosted user API keys, and third-party user
-notifications. Hosted SaaS owners use separate hosted App keys described
-below. User sign-in uses the hosted identity admission rules below; optional
-local login remains available for migrating existing accounts. Existing
-self-hosted user API keys are not accepted in this mode. Direct self-service
-collection deletion is disabled; the owner closes the collection and may
-confirm early deletion through the closure endpoints instead.
-Members who do not own collections can delete their accounts from their profile.
-Owners must have their collections closed first (`DELETE /api/v1/users/self`
-returns `409` while they still own a collection).
+Cloud mode disables unaided registration, external search (including barcode
+lookup), self-hosted user API keys, and third-party user notifications.
+Hosted SaaS owners use separate hosted App keys described below. User sign-in
+uses the hosted identity admission rules below; optional local login remains
+available for migrating existing accounts. Existing self-hosted user API keys
+are not accepted in this mode. Direct self-service collection deletion is
+disabled; the owner closes the collection and may confirm early deletion
+through the closure endpoints instead. Members who do not own collections can
+delete their accounts from their profile. Owners must have their collections
+closed first (`DELETE /api/v1/users/self` returns `409` while they still own a
+collection).
+
+Collection import follows [ADR 0023](adr/0023-collection-import-and-legacy-label-origins.md).
+In hosted mode the collection owner may import a HomeBox or ThingAtlas
+collection archive into an empty collection with `POST /api/v1/group/import`;
+any collection member may import a CSV inventory with
+`POST /api/v1/entities/import`, as in self-host. The archive job records its
+origins and the worker rechecks access before running. `preserveIds=true`
+opts in to keeping every original record identifier and rolls the whole import
+back when any identifier already exists; import may exceed item, attachment
+and storage limits and recalculates `attachments.size_bytes` and
+`groups.attachment_bytes` afterwards. Hosted App keys use public REST import
+per ADR 0020/0023 (CSV with `write` to any permitted key, archive only to the
+owner's key with `write`); hosted MCP import remains excluded by ADR 0021.
+The collection field `legacyLabelOrigins` (UI «Прежние адреса этикеток»)
+lets old labels keep working and is included in the offline snapshot. Large
+uploads use `HBOX_WEB_MAX_IMPORT_SIZE` (2048 MiB default), the proxy settings
+and worker temporary space described above; see the [Configuration
+guide](src/content/docs/en/quick-start/configure/index.mdx).
 
 ## Hosted identity sign-in
 

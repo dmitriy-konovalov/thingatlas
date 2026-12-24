@@ -3,13 +3,20 @@ title: Import CSV
 ---
 
 Using the CSV import is the recommended way for adding items to the database. It is always going to be the fastest way
-to import any large number of items and provides the most flexibility when it comes to adding items.
+to import any large number of items and provides the most flexibility when it comes to adding items. CSV import is
+available to every collection member on self-hosted and hosted installations.
 
 ### Current Limitations
 - Imports only support importing items, locations, and labels
-- Imports and Exports do not support attachments. Attachments must be uploaded after import
+- Imports and Exports do not support attachments. Attachments must be uploaded after import; use a
+  [collection archive import](../user-guide/import#import-a-collection-archive) to carry attachments
+- CSV import does not offer preservation of original identifiers; record identifiers are generated on import. Use the
+  collection archive import option **Preserve original IDs** when old labels and links must keep pointing at imported
+  records
 - CSV Exports do not support nested path exports (e.g., Home / Office / Desk) and will only export the Items direct parent (though imports do support nested paths)
 - Cannot specify item-to-item relationships (e.g. `Item A` is a child of `Item B`)
+- The CSV upload is limited by the ordinary upload size (`max_file_upload` / `HBOX_WEB_MAX_UPLOAD_SIZE`, 10 MiB by
+  default); a collection archive has its own `HBOX_WEB_MAX_IMPORT_SIZE` limit
 
 > [!NOTE]
 > The CSV import supports both CSV and TSV files. The only difference is the delimiter used. CSV files use commas as the delimiter,
