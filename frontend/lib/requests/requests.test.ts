@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { Requests } from "./requests";
+import { FakeXMLHttpRequest } from "../../test/support/fake-xmlhttprequest";
+import { Requests, UploadNetworkError } from "./requests";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -45,5 +46,94 @@ describe("Requests write guard", () => {
 
     expect(fetchMock).toHaveBeenCalledOnce();
     expect(result).toMatchObject({ status: 200, error: false, data: { ok: true } });
+  });
+});
+
+describe("Requests multipart upload", () => {
+  test("streams form data with headers, progress and parsed response without a timeout", async () => {
+    vi.stubGlobal("XMLHttpRequest", FakeXMLHttpRequest);
+    const requests = new Requests("", "token-1", { "X-Tenant": "c1" });
+    const progress = vi.fn();
+    const completed = vi.fn();
+    const guardHeaders: Array<Record<string, string>> = [];
+    requests.setRequestGuard(request => {
+      guardHeaders.push(request.headers);
+      return null;
+    });
+    const form = new FormData();
+    form.append("file", new Blob(["zip"]), "backup.zip");
+
+    const promise = requests.postUpload<{ item: { id: string } }>({
+      url: "/api/v1/group/import?preserveIds=true",
+      data: form,
+      onUploadProgress: progress,
+      onUploadComplete: completed,
+    });
+    const xhr = FakeXMLHttpRequest.last!;
+
+    expect(xhr.method).toBe("POST");
+    expect(xhr.url).toBe("/api/v1/group/import?preserveIds=true");
+    expect(xhr.timeout).toBe(0);
+    expect(xhr.headers).toEqual({ "X-Tenant": "c1", Authorization: "token-1" });
+    expect(xhr.headers["Content-Type"]).toBeUndefined();
+    expect(xhr.body).toBe(form);
+    expect(guardHeaders).toEqual([{ "X-Tenant": "c1", Authorization: "token-1" }]);
+    expect(xhr.async).toBe(true);
+
+    xhr.emitProgress(25, 100);
+    xhr.emitProgress(100, 100);
+    xhr.emitUploadComplete();
+    expect(progress.mock.calls).toEqual([[{ loaded: 25, total: 100 }], [{ loaded: 100, total: 100 }]]);
+    expect(completed).toHaveBeenCalledOnce();
+
+    xhr.respond(202, JSON.stringify({ item: { id: "import-1" } }));
+    await expect(promise).resolves.toMatchObject({
+      status: 202,
+      error: false,
+      data: { item: { id: "import-1" } },
+    });
+  });
+
+  test("returns HTTP failures as typed errors", async () => {
+    vi.stubGlobal("XMLHttpRequest", FakeXMLHttpRequest);
+    const requests = new Requests("");
+    const promise = requests.postUpload<void>({ url: "/api/v1/group/import", data: new FormData() });
+    FakeXMLHttpRequest.last!.respond(413, JSON.stringify({ error: "too large" }));
+    await expect(promise).resolves.toMatchObject({ status: 413, error: true });
+  });
+
+  test("reports network failures separately from HTTP errors", async () => {
+    vi.stubGlobal("XMLHttpRequest", FakeXMLHttpRequest);
+    const requests = new Requests("");
+
+    const network = requests.postUpload<void>({ url: "/api/v1/group/import", data: new FormData() });
+    FakeXMLHttpRequest.last!.onerror?.();
+    await expect(network).rejects.toBeInstanceOf(UploadNetworkError);
+  });
+
+  test("runs the request guard before opening XMLHttpRequest", async () => {
+    const constructed = vi.fn();
+    vi.stubGlobal(
+      "XMLHttpRequest",
+      class extends FakeXMLHttpRequest {
+        constructor() {
+          super();
+          constructed();
+        }
+      }
+    );
+    const requests = new Requests("");
+    requests.setRequestGuard(
+      () =>
+        new Response(JSON.stringify({ error: "Read-only mode" }), {
+          status: 423,
+          headers: { "Content-Type": "application/json" },
+        })
+    );
+
+    const result = await requests.postUpload<void>({ url: "/api/v1/group/import", data: new FormData() });
+
+    expect(constructed).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ status: 423, error: true, data: { error: "Read-only mode" } });
   });
 });

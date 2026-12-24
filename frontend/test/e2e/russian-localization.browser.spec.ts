@@ -282,16 +282,17 @@ test.describe("signed in to the hosted app", () => {
     await expect(page.getByRole("button", { name: "Создать новую коллекцию" })).toBeDisabled();
   });
 
-  test("shows localized exports without offering to restore or import", async ({ page }) => {
+  test("shows localized hosted import, exports and owner restore", async ({ page }) => {
     await mockHostedApp(page, { withCollection: true });
     await page.goto("/collection/tools");
 
-    await expect(page.getByText("Экспорт в CSV", { exact: true })).toBeVisible();
+    await expect(page.getByText("Импорт и экспорт CSV", { exact: true })).toBeVisible();
     await expect(page.getByText("Архивы коллекции", { exact: true })).toBeVisible();
     await expect(page.getByRole("cell", { name: "В очереди" })).toBeVisible();
     await expect(page.getByRole("cell", { name: "Готов к скачиванию" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Импортировать инвентарь" })).toHaveCount(0);
-    await expect(page.getByText("Восстановить из резервной копии")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Импортировать инвентарь" }).first()).toBeVisible();
+    await expect(page.getByText("Восстановить из резервной копии", { exact: true })).toBeVisible();
+    await expect(page.getByText("Сохранять исходные идентификаторы", { exact: true })).toBeVisible();
   });
 
   test("shows the hosted deletion confirmation without the last-member warning", async ({ page }) => {

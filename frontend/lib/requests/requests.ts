@@ -34,6 +34,26 @@ export type RequestArgs<T> = {
   headers?: Record<string, string>;
 };
 
+export type UploadProgress = {
+  loaded: number;
+  total: number;
+};
+
+export type UploadRequestArgs = {
+  url: string;
+  data: FormData;
+  headers?: Record<string, string>;
+  onUploadProgress?: (progress: UploadProgress) => void;
+  onUploadComplete?: () => void;
+};
+
+export class UploadNetworkError extends Error {
+  constructor(message = "Network error during upload") {
+    super(message);
+    this.name = "UploadNetworkError";
+  }
+}
+
 export class Requests {
   private baseUrl: string;
   private token: () => string;
@@ -63,6 +83,28 @@ export class Requests {
     this.headers = headers;
   }
 
+  private prepareRequest(method: Method, argsHeaders?: Record<string, string>): RequestInit {
+    const headers: Record<string, string> = {
+      ...argsHeaders,
+      ...this.headers,
+    };
+    const token = this.token();
+    if (token !== "") {
+      headers["Authorization"] = token;
+    }
+    return { method, headers };
+  }
+
+  private async responseResult<T>(response: Response): Promise<TResponse<T>> {
+    const data = await this.readResponseData<T>(response);
+    return {
+      status: response.status,
+      error: !response.ok,
+      data,
+      response,
+    };
+  }
+
   public get<T>(args: RequestArgs<T>): Promise<TResponse<T>> {
     return this.do<T>(Method.GET, args);
   }
@@ -83,36 +125,92 @@ export class Requests {
     return this.do<T>(Method.DELETE, args);
   }
 
+  /**
+   * Upload multipart form data while reporting browser upload progress.
+   * XMLHttpRequest exposes upload progress events and, with no timeout set,
+   * lets large imports finish without a client-side deadline. The browser
+   * streams a File/Blob body from disk instead of buffering it in JS.
+   */
+  public postUpload<T>(args: UploadRequestArgs): Promise<TResponse<T>> {
+    // Content-Type stays unset so the browser writes the multipart boundary.
+    const payload = this.prepareRequest(Method.POST, args.headers);
+    const headers = payload.headers as Record<string, string>;
+
+    const blocked = this.requestGuard?.({
+      method: Method.POST,
+      url: args.url,
+      headers: { ...headers },
+    });
+    if (blocked) {
+      this.callResponseInterceptors(blocked, payload);
+      return this.responseResult<T>(blocked);
+    }
+
+    return new Promise<TResponse<T>>((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open(Method.POST, this.url(args.url), true);
+      for (const [key, value] of Object.entries(headers)) {
+        xhr.setRequestHeader(key, value);
+      }
+
+      xhr.upload.onprogress = event => {
+        if (!event.lengthComputable) {
+          return;
+        }
+        args.onUploadProgress?.({
+          loaded: event.loaded,
+          total: event.total,
+        });
+      };
+      xhr.upload.onload = () => {
+        args.onUploadComplete?.();
+      };
+
+      xhr.onerror = () => reject(new UploadNetworkError());
+      xhr.onload = () => {
+        const responseHeaders = new Headers();
+        for (const line of xhr
+          .getAllResponseHeaders()
+          .trim()
+          .split(/[\r\n]+/)) {
+          if (!line) {
+            continue;
+          }
+          const separator = line.indexOf(":");
+          if (separator > 0) {
+            responseHeaders.append(line.slice(0, separator).trim(), line.slice(separator + 1).trim());
+          }
+        }
+        const response = new Response(xhr.responseText || null, {
+          status: xhr.status,
+          statusText: xhr.statusText,
+          headers: responseHeaders,
+        });
+        this.callResponseInterceptors(response.clone(), payload);
+        void this.responseResult<T>(response).then(resolve).catch(reject);
+      };
+
+      xhr.send(args.data);
+    });
+  }
+
   private methodSupportsBody(method: Method): boolean {
     return method === Method.POST || method === Method.PUT || method === Method.PATCH;
   }
 
   private async do<T>(method: Method, rargs: RequestArgs<unknown>): Promise<TResponse<T>> {
-    const payload: RequestInit = {
-      method,
-      headers: {
-        ...rargs.headers,
-        ...this.headers,
-      } as Record<string, string>,
-    };
-
-    const token = this.token();
-    if (token !== "" && payload.headers !== undefined) {
-      // @ts-expect-error - we know that the header is there
-      payload.headers["Authorization"] = token;
-    }
+    const payload = this.prepareRequest(method, rargs.headers);
+    const headers = payload.headers as Record<string, string>;
 
     if (this.methodSupportsBody(method)) {
       if (rargs.data) {
         payload.body = rargs.data;
       } else {
-        // @ts-expect-error - we know that the header is there
-        payload.headers["Content-Type"] = "application/json";
+        headers["Content-Type"] = "application/json";
         payload.body = JSON.stringify(rargs.body);
       }
     }
 
-    const headers = payload.headers as Record<string, string>;
     const blocked = this.requestGuard?.({
       method,
       url: rargs.url,
@@ -120,26 +218,12 @@ export class Requests {
     });
     if (blocked) {
       this.callResponseInterceptors(blocked, payload);
-      const blockedData = await this.readResponseData<T>(blocked);
-      return {
-        status: blocked.status,
-        error: !blocked.ok,
-        data: blockedData,
-        response: blocked,
-      };
+      return this.responseResult<T>(blocked);
     }
 
     const response = await fetch(this.url(rargs.url), payload);
     this.callResponseInterceptors(response, payload);
-
-    const data = await this.readResponseData<T>(response);
-
-    return {
-      status: response.status,
-      error: !response.ok,
-      data,
-      response,
-    };
+    return this.responseResult<T>(response);
   }
 
   private async readResponseData<T>(response: Response): Promise<T> {

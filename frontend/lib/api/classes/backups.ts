@@ -1,4 +1,5 @@
 import { BaseAPI, route } from "../base";
+import type { UploadProgress } from "../../requests";
 import type { ExportOut, ResultsRepoExportOut } from "../types/data-contracts";
 
 /**
@@ -6,6 +7,13 @@ import type { ExportOut, ResultsRepoExportOut } from "../types/data-contracts";
  * generated from the Go `repo.ExportOut` struct via swagger.
  */
 export type CollectionExport = ExportOut;
+
+export type ImportZipOptions = {
+  /** Keep every original record UUID from the archive (default false). */
+  preserveIds?: boolean;
+  onUploadProgress?: (progress: UploadProgress) => void;
+  onUploadComplete?: () => void;
+};
 
 /**
  * Client for the collection backup/restore endpoints. Always group-scoped:
@@ -49,13 +57,18 @@ export class BackupsAPI extends BaseAPI {
   /**
    * Upload a previously-produced export zip and enqueue an import job. The
    * destination group must be empty; the server returns 409 otherwise.
+   * `preserveIds` is passed as a query flag because the body streams the file.
    */
-  importZip(file: File | Blob) {
+  importZip(file: File | Blob, options: ImportZipOptions = {}) {
     const formData = new FormData();
     formData.append("file", file);
-    return this.http.post<FormData, void>({
-      url: route("/group/import"),
+    return this.http.postUpload<void>({
+      url: route("/group/import", {
+        preserveIds: options.preserveIds === true,
+      }),
       data: formData,
+      onUploadComplete: options.onUploadComplete,
+      onUploadProgress: options.onUploadProgress,
     });
   }
 }
