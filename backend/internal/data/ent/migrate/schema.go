@@ -540,6 +540,7 @@ var (
 		{Name: "progress", Type: field.TypeInt, Default: 0},
 		{Name: "artifact_path", Type: field.TypeString, Nullable: true},
 		{Name: "size_bytes", Type: field.TypeInt64, Default: 0},
+		{Name: "preserve_ids", Type: field.TypeBool, Default: false},
 		{Name: "error", Type: field.TypeString, Nullable: true, Size: 1000},
 		{Name: "session_id", Type: field.TypeUUID, Nullable: true},
 		{Name: "app_key_id", Type: field.TypeUUID, Nullable: true},
@@ -554,7 +555,7 @@ var (
 		ForeignKeys: []*schema.ForeignKey{
 			{
 				Symbol:     "exports_groups_exports",
-				Columns:    []*schema.Column{ExportsColumns[12]},
+				Columns:    []*schema.Column{ExportsColumns[13]},
 				RefColumns: []*schema.Column{GroupsColumns[0]},
 				OnDelete:   schema.Cascade,
 			},
@@ -563,27 +564,27 @@ var (
 			{
 				Name:    "export_group_id",
 				Unique:  false,
-				Columns: []*schema.Column{ExportsColumns[12]},
+				Columns: []*schema.Column{ExportsColumns[13]},
 			},
 			{
 				Name:    "export_group_id_status",
 				Unique:  false,
-				Columns: []*schema.Column{ExportsColumns[12], ExportsColumns[4]},
+				Columns: []*schema.Column{ExportsColumns[13], ExportsColumns[4]},
 			},
 			{
 				Name:    "export_session_id",
 				Unique:  false,
-				Columns: []*schema.Column{ExportsColumns[9]},
+				Columns: []*schema.Column{ExportsColumns[10]},
 			},
 			{
 				Name:    "export_app_key_id",
 				Unique:  false,
-				Columns: []*schema.Column{ExportsColumns[10]},
+				Columns: []*schema.Column{ExportsColumns[11]},
 			},
 			{
 				Name:    "exports_one_unfinished_per_group",
 				Unique:  true,
-				Columns: []*schema.Column{ExportsColumns[12]},
+				Columns: []*schema.Column{ExportsColumns[13]},
 				Annotation: &entsql.IndexAnnotation{
 					Where: "kind = 'export' AND status IN ('pending', 'running')",
 				},

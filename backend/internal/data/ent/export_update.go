@@ -140,6 +140,20 @@ func (_u *ExportUpdate) AddSizeBytes(v int64) *ExportUpdate {
 	return _u
 }
 
+// SetPreserveIds sets the "preserve_ids" field.
+func (_u *ExportUpdate) SetPreserveIds(v bool) *ExportUpdate {
+	_u.mutation.SetPreserveIds(v)
+	return _u
+}
+
+// SetNillablePreserveIds sets the "preserve_ids" field if the given value is not nil.
+func (_u *ExportUpdate) SetNillablePreserveIds(v *bool) *ExportUpdate {
+	if v != nil {
+		_u.SetPreserveIds(*v)
+	}
+	return _u
+}
+
 // SetError sets the "error" field.
 func (_u *ExportUpdate) SetError(v string) *ExportUpdate {
 	_u.mutation.SetError(v)
@@ -339,6 +353,9 @@ func (_u *ExportUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if value, ok := _u.mutation.AddedSizeBytes(); ok {
 		_spec.AddField(export.FieldSizeBytes, field.TypeInt64, value)
 	}
+	if value, ok := _u.mutation.PreserveIds(); ok {
+		_spec.SetField(export.FieldPreserveIds, field.TypeBool, value)
+	}
 	if value, ok := _u.mutation.Error(); ok {
 		_spec.SetField(export.FieldError, field.TypeString, value)
 	}
@@ -519,6 +536,20 @@ func (_u *ExportUpdateOne) SetNillableSizeBytes(v *int64) *ExportUpdateOne {
 // AddSizeBytes adds value to the "size_bytes" field.
 func (_u *ExportUpdateOne) AddSizeBytes(v int64) *ExportUpdateOne {
 	_u.mutation.AddSizeBytes(v)
+	return _u
+}
+
+// SetPreserveIds sets the "preserve_ids" field.
+func (_u *ExportUpdateOne) SetPreserveIds(v bool) *ExportUpdateOne {
+	_u.mutation.SetPreserveIds(v)
+	return _u
+}
+
+// SetNillablePreserveIds sets the "preserve_ids" field if the given value is not nil.
+func (_u *ExportUpdateOne) SetNillablePreserveIds(v *bool) *ExportUpdateOne {
+	if v != nil {
+		_u.SetPreserveIds(*v)
+	}
 	return _u
 }
 
@@ -750,6 +781,9 @@ func (_u *ExportUpdateOne) sqlSave(ctx context.Context) (_node *Export, err erro
 	}
 	if value, ok := _u.mutation.AddedSizeBytes(); ok {
 		_spec.AddField(export.FieldSizeBytes, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.PreserveIds(); ok {
+		_spec.SetField(export.FieldPreserveIds, field.TypeBool, value)
 	}
 	if value, ok := _u.mutation.Error(); ok {
 		_spec.SetField(export.FieldError, field.TypeString, value)

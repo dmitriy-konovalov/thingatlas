@@ -642,6 +642,9 @@ definitions:
         allOf:
         - $ref: '#/definitions/export.Origin'
         description: Origin holds the value of the "origin" field.
+      preserve_ids:
+        description: PreserveIds holds the value of the "preserve_ids" field.
+        type: boolean
       progress:
         description: Progress holds the value of the "progress" field.
         type: integer
@@ -2359,6 +2362,11 @@ definitions:
           user-uploaded restore zips. The lifecycle fields below behave the
           same for both.
         type: string
+      preserveIds:
+        description: |-
+          PreserveIDs records whether an import job was admitted with the opt-in
+          preserveIds query flag. Exports always report false.
+        type: boolean
       progress:
         type: integer
       sessionId:
@@ -4352,6 +4360,10 @@ paths:
         name: file
         required: true
         type: file
+      - description: Preserve original record IDs from the archive
+        in: query
+        name: preserveIds
+        type: boolean
       produces:
       - application/json
       responses:

@@ -1481,6 +1481,12 @@ const docTemplate = `{
                         "name": "file",
                         "in": "formData",
                         "required": true
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Preserve original record IDs from the archive",
+                        "name": "preserveIds",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -5289,6 +5295,10 @@ const docTemplate = `{
                         }
                     ]
                 },
+                "preserve_ids": {
+                    "description": "PreserveIds holds the value of the \"preserve_ids\" field.",
+                    "type": "boolean"
+                },
                 "progress": {
                     "description": "Progress holds the value of the \"progress\" field.",
                     "type": "integer"
@@ -7712,6 +7722,10 @@ const docTemplate = `{
                 "kind": {
                     "description": "Kind is \"export\" for server-produced backup artifacts, \"import\" for\nuser-uploaded restore zips. The lifecycle fields below behave the\nsame for both.",
                     "type": "string"
+                },
+                "preserveIds": {
+                    "description": "PreserveIDs records whether an import job was admitted with the opt-in\npreserveIds query flag. Exports always report false.",
+                    "type": "boolean"
                 },
                 "progress": {
                     "type": "integer"

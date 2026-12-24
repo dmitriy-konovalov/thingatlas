@@ -35,6 +35,8 @@ type Export struct {
 	ArtifactPath string `json:"artifact_path,omitempty"`
 	// SizeBytes holds the value of the "size_bytes" field.
 	SizeBytes int64 `json:"size_bytes,omitempty"`
+	// PreserveIds holds the value of the "preserve_ids" field.
+	PreserveIds bool `json:"preserve_ids,omitempty"`
 	// Error holds the value of the "error" field.
 	Error string `json:"error,omitempty"`
 	// SessionID holds the value of the "session_id" field.
@@ -76,6 +78,8 @@ func (*Export) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case export.FieldSessionID, export.FieldAppKeyID:
 			values[i] = &sql.NullScanner{S: new(uuid.UUID)}
+		case export.FieldPreserveIds:
+			values[i] = new(sql.NullBool)
 		case export.FieldProgress, export.FieldSizeBytes:
 			values[i] = new(sql.NullInt64)
 		case export.FieldKind, export.FieldStatus, export.FieldArtifactPath, export.FieldError, export.FieldOrigin:
@@ -152,6 +156,12 @@ func (_m *Export) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field size_bytes", values[i])
 			} else if value.Valid {
 				_m.SizeBytes = value.Int64
+			}
+		case export.FieldPreserveIds:
+			if value, ok := values[i].(*sql.NullBool); !ok {
+				return fmt.Errorf("unexpected type %T for field preserve_ids", values[i])
+			} else if value.Valid {
+				_m.PreserveIds = value.Bool
 			}
 		case export.FieldError:
 			if value, ok := values[i].(*sql.NullString); !ok {
@@ -244,6 +254,9 @@ func (_m *Export) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("size_bytes=")
 	builder.WriteString(fmt.Sprintf("%v", _m.SizeBytes))
+	builder.WriteString(", ")
+	builder.WriteString("preserve_ids=")
+	builder.WriteString(fmt.Sprintf("%v", _m.PreserveIds))
 	builder.WriteString(", ")
 	builder.WriteString("error=")
 	builder.WriteString(_m.Error)

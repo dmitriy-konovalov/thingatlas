@@ -753,8 +753,12 @@ func init() {
 	exportDescSizeBytes := exportFields[4].Descriptor()
 	// export.DefaultSizeBytes holds the default value on creation for the size_bytes field.
 	export.DefaultSizeBytes = exportDescSizeBytes.Default.(int64)
+	// exportDescPreserveIds is the schema descriptor for preserve_ids field.
+	exportDescPreserveIds := exportFields[5].Descriptor()
+	// export.DefaultPreserveIds holds the default value on creation for the preserve_ids field.
+	export.DefaultPreserveIds = exportDescPreserveIds.Default.(bool)
 	// exportDescError is the schema descriptor for error field.
-	exportDescError := exportFields[5].Descriptor()
+	exportDescError := exportFields[6].Descriptor()
 	// export.ErrorValidator is a validator for the "error" field. It is called by the builders before save.
 	export.ErrorValidator = exportDescError.Validators[0].(func(string) error)
 	// exportDescID is the schema descriptor for id field.

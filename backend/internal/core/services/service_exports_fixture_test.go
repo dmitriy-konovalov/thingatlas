@@ -48,7 +48,7 @@ func TestImportHomeBoxV0271Fixture(t *testing.T) {
 	defer func() { _ = bucket.Close() }()
 	require.NoError(t, bucket.WriteAll(ctx, tRepos.Attachments.GetFullPath(importKey), archive, nil))
 
-	importRow, err := tRepos.Exports.CreateImport(ctx, dst.ID, importKey, int64(len(archive)))
+	importRow, err := tRepos.Exports.CreateImport(ctx, dst.ID, importKey, int64(len(archive)), false)
 	require.NoError(t, err)
 	tSvc.Exports.RunImport(ctx, dst.ID, tUser.ID, importRow.ID)
 

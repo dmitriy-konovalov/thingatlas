@@ -45,16 +45,19 @@ type ExportOut struct {
 	// Kind is "export" for server-produced backup artifacts, "import" for
 	// user-uploaded restore zips. The lifecycle fields below behave the
 	// same for both.
-	Kind         string     `json:"kind"`
-	CreatedAt    time.Time  `json:"createdAt"`
-	UpdatedAt    time.Time  `json:"updatedAt"`
-	Status       string     `json:"status"`
-	Progress     int        `json:"progress"`
-	ArtifactPath string     `json:"artifactPath,omitempty"`
-	SizeBytes    int64      `json:"sizeBytes"`
-	Error        string     `json:"error,omitempty"`
-	SessionID    *uuid.UUID `json:"sessionId,omitempty"`
-	AppKeyID     *uuid.UUID `json:"appKeyId,omitempty"`
+	Kind         string    `json:"kind"`
+	CreatedAt    time.Time `json:"createdAt"`
+	UpdatedAt    time.Time `json:"updatedAt"`
+	Status       string    `json:"status"`
+	Progress     int       `json:"progress"`
+	ArtifactPath string    `json:"artifactPath,omitempty"`
+	SizeBytes    int64     `json:"sizeBytes"`
+	// PreserveIDs records whether an import job was admitted with the opt-in
+	// preserveIds query flag. Exports always report false.
+	PreserveIDs bool       `json:"preserveIds"`
+	Error       string     `json:"error,omitempty"`
+	SessionID   *uuid.UUID `json:"sessionId,omitempty"`
+	AppKeyID    *uuid.UUID `json:"appKeyId,omitempty"`
 	// Origin is internal task provenance used by the background worker. It is
 	// never part of the REST or MCP result projection.
 	Origin ExportOrigin `json:"-"`
@@ -75,6 +78,7 @@ func mapExport(e *ent.Export) ExportOut {
 		Progress:     e.Progress,
 		ArtifactPath: e.ArtifactPath,
 		SizeBytes:    e.SizeBytes,
+		PreserveIDs:  e.PreserveIds,
 		Error:        e.Error,
 		SessionID:    e.SessionID,
 		AppKeyID:     e.AppKeyID,
@@ -123,12 +127,14 @@ func (r *ExportRepository) CreateForOrigin(ctx context.Context, gid uuid.UUID, s
 // worker will restore. The uploadKey points at the blob already written
 // to "{gid}/imports/{uuid}.zip", and sizeBytes is the streamed upload
 // size so the UI can show "X MB queued" before the worker even starts.
-func (r *ExportRepository) CreateImport(ctx context.Context, gid uuid.UUID, uploadKey string, sizeBytes int64) (ExportOut, error) {
+// preserveIDs records the opt-in request to keep the archive's original IDs.
+func (r *ExportRepository) CreateImport(ctx context.Context, gid uuid.UUID, uploadKey string, sizeBytes int64, preserveIDs bool) (ExportOut, error) {
 	e, err := r.db.Export.Create().
 		SetGroupID(gid).
 		SetKind(export.KindImport).
 		SetArtifactPath(uploadKey).
 		SetSizeBytes(sizeBytes).
+		SetPreserveIds(preserveIDs).
 		Save(ctx)
 	if err != nil {
 		return ExportOut{}, err

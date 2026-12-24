@@ -14123,6 +14123,7 @@ type ExportMutation struct {
 	artifact_path *string
 	size_bytes    *int64
 	addsize_bytes *int64
+	preserve_ids  *bool
 	error         *string
 	session_id    *uuid.UUID
 	app_key_id    *uuid.UUID
@@ -14580,6 +14581,42 @@ func (m *ExportMutation) ResetSizeBytes() {
 	m.addsize_bytes = nil
 }
 
+// SetPreserveIds sets the "preserve_ids" field.
+func (m *ExportMutation) SetPreserveIds(b bool) {
+	m.preserve_ids = &b
+}
+
+// PreserveIds returns the value of the "preserve_ids" field in the mutation.
+func (m *ExportMutation) PreserveIds() (r bool, exists bool) {
+	v := m.preserve_ids
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPreserveIds returns the old "preserve_ids" field's value of the Export entity.
+// If the Export object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ExportMutation) OldPreserveIds(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPreserveIds is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPreserveIds requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPreserveIds: %w", err)
+	}
+	return oldValue.PreserveIds, nil
+}
+
+// ResetPreserveIds resets all changes to the "preserve_ids" field.
+func (m *ExportMutation) ResetPreserveIds() {
+	m.preserve_ids = nil
+}
+
 // SetError sets the "error" field.
 func (m *ExportMutation) SetError(s string) {
 	m.error = &s
@@ -14837,7 +14874,7 @@ func (m *ExportMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *ExportMutation) Fields() []string {
-	fields := make([]string, 0, 12)
+	fields := make([]string, 0, 13)
 	if m.created_at != nil {
 		fields = append(fields, export.FieldCreatedAt)
 	}
@@ -14861,6 +14898,9 @@ func (m *ExportMutation) Fields() []string {
 	}
 	if m.size_bytes != nil {
 		fields = append(fields, export.FieldSizeBytes)
+	}
+	if m.preserve_ids != nil {
+		fields = append(fields, export.FieldPreserveIds)
 	}
 	if m.error != nil {
 		fields = append(fields, export.FieldError)
@@ -14898,6 +14938,8 @@ func (m *ExportMutation) Field(name string) (ent.Value, bool) {
 		return m.ArtifactPath()
 	case export.FieldSizeBytes:
 		return m.SizeBytes()
+	case export.FieldPreserveIds:
+		return m.PreserveIds()
 	case export.FieldError:
 		return m.Error()
 	case export.FieldSessionID:
@@ -14931,6 +14973,8 @@ func (m *ExportMutation) OldField(ctx context.Context, name string) (ent.Value, 
 		return m.OldArtifactPath(ctx)
 	case export.FieldSizeBytes:
 		return m.OldSizeBytes(ctx)
+	case export.FieldPreserveIds:
+		return m.OldPreserveIds(ctx)
 	case export.FieldError:
 		return m.OldError(ctx)
 	case export.FieldSessionID:
@@ -15003,6 +15047,13 @@ func (m *ExportMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetSizeBytes(v)
+		return nil
+	case export.FieldPreserveIds:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPreserveIds(v)
 		return nil
 	case export.FieldError:
 		v, ok := value.(string)
@@ -15164,6 +15215,9 @@ func (m *ExportMutation) ResetField(name string) error {
 		return nil
 	case export.FieldSizeBytes:
 		m.ResetSizeBytes()
+		return nil
+	case export.FieldPreserveIds:
+		m.ResetPreserveIds()
 		return nil
 	case export.FieldError:
 		m.ResetError()

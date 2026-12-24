@@ -98,7 +98,7 @@ func TestExportUnfinishedUniqueIndexGuardsCrossProcessAdmission(t *testing.T) {
 	_, err = tRepos.Exports.Create(ctx, gid)
 	require.NoError(t, err, "a failed export must not block a new one")
 
-	_, err = tRepos.Exports.CreateImport(ctx, gid, gid.String()+"/imports/test.zip", 1)
+	_, err = tRepos.Exports.CreateImport(ctx, gid, gid.String()+"/imports/test.zip", 1, false)
 	require.NoError(t, err, "imports are queued separately from exports")
 }
 
