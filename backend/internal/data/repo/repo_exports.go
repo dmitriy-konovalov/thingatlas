@@ -146,21 +146,21 @@ func (r *ExportRepository) CreateImport(ctx context.Context, gid uuid.UUID, uplo
 // that admitted it. The worker refuses to apply the staged archive when that
 // session is no longer authorized. Self-hosted imports leave the session unset.
 func (r *ExportRepository) CreateImportForSession(ctx context.Context, gid uuid.UUID, uploadKey string, sizeBytes int64, preserveIDs bool, sessionID *uuid.UUID) (ExportOut, error) {
-	return r.CreateImportForOrigin(ctx, gid, uploadKey, sizeBytes, preserveIDs, sessionID, nil)
+	return r.CreateImportForOrigin(ctx, gid, uploadKey, sizeBytes, preserveIDs, sessionID, nil, "")
 }
 
 // CreateImportForOrigin stages an import job and records its admission
 // provenance: the hosted session when present, the App key when present and
-// the admission channel. Rows created without provenance keep legacy
-// semantics; the worker rechecks any recorded origin before applying work.
-func (r *ExportRepository) CreateImportForOrigin(ctx context.Context, gid uuid.UUID, uploadKey string, sizeBytes int64, preserveIDs bool, sessionID, appKeyID *uuid.UUID, origins ...ExportOrigin) (ExportOut, error) {
+// the admission channel. Legacy wrappers pass an empty origin; the worker
+// rechecks any recorded origin before applying work.
+func (r *ExportRepository) CreateImportForOrigin(ctx context.Context, gid uuid.UUID, uploadKey string, sizeBytes int64, preserveIDs bool, sessionID, appKeyID *uuid.UUID, origin ExportOrigin) (ExportOut, error) {
 	create := r.db.Export.Create().
 		SetGroupID(gid).
 		SetKind(export.KindImport).
 		SetArtifactPath(uploadKey).
 		SetSizeBytes(sizeBytes).
 		SetPreserveIds(preserveIDs)
-	if err := applyExportAttribution(create, sessionID, appKeyID, origins...); err != nil {
+	if err := applyExportAttribution(create, sessionID, appKeyID, origin); err != nil {
 		return ExportOut{}, err
 	}
 	e, err := create.Save(ctx)

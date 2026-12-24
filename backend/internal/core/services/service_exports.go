@@ -277,6 +277,25 @@ func (s *ExportService) ExportWindowOpen(ctx context.Context, gid uuid.UUID) (bo
 	return s.repos.Groups.ExportWindowOpen(ctx, gid, time.Now())
 }
 
+// exportAdmissionFromContext derives the admission provenance recorded on an
+// export or import job row. The origin records the observed channel even for
+// MCP import so the worker's origin recheck refuses it if a caller reaches the
+// service outside the HTTP policy boundary.
+func exportAdmissionFromContext(ctx context.Context) (sessionID, appKeyID *uuid.UUID, origin repo.ExportOrigin) {
+	if id := UseHostedSessionCtx(ctx); id != uuid.Nil {
+		sessionID = &id
+	}
+	if key := UseAppKeyCtx(ctx); key != nil && key.ID != uuid.Nil {
+		id := key.ID
+		appKeyID = &id
+	}
+	origin = repo.ExportOriginREST
+	if IsMCPChannel(ctx) {
+		origin = repo.ExportOriginMCP
+	}
+	return sessionID, appKeyID, origin
+}
+
 // Enqueue admits and creates a pending Export row for gid. A collection may
 // have only one pending or running export, and the instance accepts at most
 // the configured number of waiting jobs. The worker builds the zip later.
@@ -321,18 +340,7 @@ func (s *ExportService) Enqueue(ctx context.Context, gid uuid.UUID) (repo.Export
 		return repo.ExportOut{}, ErrExportQueueFull
 	}
 
-	var sessionID, appKeyID *uuid.UUID
-	if id := UseHostedSessionCtx(ctx); id != uuid.Nil {
-		sessionID = &id
-	}
-	if key := UseAppKeyCtx(ctx); key != nil && key.ID != uuid.Nil {
-		id := key.ID
-		appKeyID = &id
-	}
-	origin := repo.ExportOriginREST
-	if IsMCPChannel(ctx) {
-		origin = repo.ExportOriginMCP
-	}
+	sessionID, appKeyID, origin := exportAdmissionFromContext(ctx)
 	out, err := s.repos.Exports.CreateForOrigin(ctx, gid, sessionID, appKeyID, origin)
 	if err != nil {
 		// A concurrent request from another process may have won the race
@@ -361,18 +369,7 @@ func (s *ExportService) EnqueueImport(ctx context.Context, gid uuid.UUID, userID
 	ctx, span := otel.Tracer("services").Start(ctx, "ExportService.EnqueueImport")
 	defer span.End()
 
-	var sessionID, appKeyID *uuid.UUID
-	if id := UseHostedSessionCtx(ctx); id != uuid.Nil {
-		sessionID = &id
-	}
-	if key := UseAppKeyCtx(ctx); key != nil && key.ID != uuid.Nil {
-		id := key.ID
-		appKeyID = &id
-	}
-	origin := repo.ExportOriginREST
-	if IsMCPChannel(ctx) {
-		origin = repo.ExportOriginMCP
-	}
+	sessionID, appKeyID, origin := exportAdmissionFromContext(ctx)
 	row, err := s.repos.Exports.CreateImportForOrigin(ctx, gid, uploadKey, sizeBytes, preserveIDs, sessionID, appKeyID, origin)
 	if err != nil {
 		return row, err
@@ -1297,7 +1294,10 @@ func (s *ExportService) importOriginAccessError(ctx context.Context, gid, userID
 		if s.appKeys == nil {
 			return fmt.Errorf("app key status could not be verified: %w", ErrAppKeyUnavailable)
 		}
-		key, err := s.appKeys.AuthorizeActive(ctx, *row.AppKeyID, &gid, repo.AppKeyAccessWrite, true)
+		// The background recheck must refresh account admission, not rely on
+		// any cached positive answer from the request that queued the job.
+		recheckAccount := true
+		key, err := s.appKeys.AuthorizeActive(ctx, *row.AppKeyID, &gid, repo.AppKeyAccessWrite, recheckAccount)
 		if err != nil {
 			return fmt.Errorf("app key is no longer authorized: %w", err)
 		}

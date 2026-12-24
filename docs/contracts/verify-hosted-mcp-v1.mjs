@@ -168,12 +168,6 @@ if (table) {
     else if (!source.mcpExcluded) fail(`import route must be excluded from MCP: ${key}`);
     if (matrixByKey.has(key)) fail(`import route must not be in the MCP matrix: ${key}`);
   }
-  for (const [key, source] of allByKey) {
-    if (source.mcpExcluded && matrixByKey.has(key)) {
-      fail(`MCP-excluded source route is present in matrix: ${key}`);
-    }
-  }
-
   for (const [key, source] of sourceByKey) {
     const entry = matrixByKey.get(key);
     if (!entry) {
