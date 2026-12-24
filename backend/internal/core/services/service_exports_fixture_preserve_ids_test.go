@@ -24,6 +24,8 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/testutil/homeboxfixture"
 )
 
+const tagsGroupColumn = "group_tags"
+
 // TestImportHomeBoxV0271FixturePreservesIDs replays the synthetic fixture with
 // preserveIds=true and verifies that every table with a primary key keeps its
 // archive UUID while group/user columns and attachment paths are still
@@ -401,13 +403,13 @@ func TestRemapImportRowPreserveIDs(t *testing.T) {
 	spec := tableSpec{
 		name:      "tags",
 		pkCol:     "id",
-		groupCols: []string{"group_tags"},
+		groupCols: []string{tagsGroupColumn},
 	}
 	remapFK := func(_ string, v any) (any, error) { return v, nil }
 
 	t.Run("preserve valid UUID and identity mapping", func(t *testing.T) {
 		oldID := uuid.NewString()
-		row := map[string]any{"id": oldID, "group_tags": srcGID.String()}
+		row := map[string]any{"id": oldID, tagsGroupColumn: srcGID.String()}
 		var mappedOld, mappedNew string
 		newID, err := remapImportRow(row, spec, gid, userID, srcGID, true, remapFK,
 			func(table, oldID, newID string) {
@@ -417,14 +419,14 @@ func TestRemapImportRowPreserveIDs(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, oldID, newID)
 		assert.Equal(t, oldID, row["id"])
-		assert.Equal(t, gid.String(), row["group_tags"])
+		assert.Equal(t, gid.String(), row[tagsGroupColumn])
 		assert.Equal(t, oldID, mappedOld)
 		assert.Equal(t, oldID, mappedNew)
 	})
 
 	t.Run("preserve canonicalizes non-canonical UUID and maps both forms", func(t *testing.T) {
 		canonical := uuid.NewString()
-		row := map[string]any{"id": strings.ToUpper(canonical), "group_tags": srcGID.String()}
+		row := map[string]any{"id": strings.ToUpper(canonical), tagsGroupColumn: srcGID.String()}
 		mappings := make(map[string]string)
 		newID, err := remapImportRow(row, spec, gid, userID, srcGID, true, remapFK,
 			func(_ string, oldID, newID string) { mappings[oldID] = newID })
@@ -436,14 +438,14 @@ func TestRemapImportRowPreserveIDs(t *testing.T) {
 	})
 
 	t.Run("preserve rejects invalid UUID", func(t *testing.T) {
-		row := map[string]any{"id": "not-a-uuid", "group_tags": srcGID.String()}
+		row := map[string]any{"id": "not-a-uuid", tagsGroupColumn: srcGID.String()}
 		_, err := remapImportRow(row, spec, gid, userID, srcGID, true, remapFK,
 			func(string, string, string) {})
 		require.ErrorContains(t, err, "not a valid UUID")
 	})
 
 	t.Run("preserve rejects missing primary key", func(t *testing.T) {
-		row := map[string]any{"group_tags": srcGID.String()}
+		row := map[string]any{tagsGroupColumn: srcGID.String()}
 		_, err := remapImportRow(row, spec, gid, userID, srcGID, true, remapFK,
 			func(string, string, string) {})
 		require.ErrorContains(t, err, "is missing")
@@ -451,7 +453,7 @@ func TestRemapImportRowPreserveIDs(t *testing.T) {
 
 	t.Run("default mode generates a new UUID", func(t *testing.T) {
 		oldID := uuid.NewString()
-		row := map[string]any{"id": oldID, "group_tags": srcGID.String()}
+		row := map[string]any{"id": oldID, tagsGroupColumn: srcGID.String()}
 		var mappedOld, mappedNew string
 		newID, err := remapImportRow(row, spec, gid, userID, srcGID, false, remapFK,
 			func(table, oldID, newID string) {
