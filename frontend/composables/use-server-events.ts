@@ -1,3 +1,4 @@
+import { useThrottleFn } from "@vueuse/core";
 import { useViewPreferences } from "./use-preferences";
 import { watch } from "vue";
 
@@ -63,6 +64,17 @@ function scheduleReconnect(onmessage: (m: EventMessage) => void) {
   }, delay);
 }
 
+export function createEventThrottle(onmessage: (m: EventMessage) => void) {
+  return new Map<ServerEvent, (m: EventMessage) => void>([
+    [ServerEvent.EntityMutation, useThrottleFn(onmessage, 1000)],
+    [ServerEvent.TagMutation, useThrottleFn(onmessage, 1000)],
+    [ServerEvent.UserMutation, useThrottleFn(onmessage, 1000)],
+    // Keep trailing events so terminal progress/completion refreshes are not dropped.
+    [ServerEvent.ExportMutation, useThrottleFn(onmessage, 500, true)],
+    [ServerEvent.ImportMutation, useThrottleFn(onmessage, 500, true)],
+  ]);
+}
+
 function connect(onmessage: (m: EventMessage) => void) {
   let protocol = "ws";
   if (window.location.protocol === "https:") {
@@ -101,17 +113,11 @@ function connect(onmessage: (m: EventMessage) => void) {
     console.error("websocket error", err);
   };
 
-  const thorttled = new Map<ServerEvent, (m: EventMessage) => void>();
-
-  thorttled.set(ServerEvent.EntityMutation, useThrottleFn(onmessage, 1000));
-  thorttled.set(ServerEvent.TagMutation, useThrottleFn(onmessage, 1000));
-  thorttled.set(ServerEvent.UserMutation, useThrottleFn(onmessage, 1000));
-  thorttled.set(ServerEvent.ExportMutation, useThrottleFn(onmessage, 500));
-  thorttled.set(ServerEvent.ImportMutation, useThrottleFn(onmessage, 500));
+  const eventThrottle = createEventThrottle(onmessage);
 
   ws.onmessage = msg => {
     const pm = JSON.parse(msg.data);
-    const fn = thorttled.get(pm.event);
+    const fn = eventThrottle.get(pm.event);
     if (fn) {
       fn(pm);
     }

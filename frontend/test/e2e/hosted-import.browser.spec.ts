@@ -1,11 +1,12 @@
 import { Buffer } from "node:buffer";
 import { expect, test } from "@playwright/test";
 import type { Page, Request } from "@playwright/test";
+import type { CollectionExport } from "../../lib/api/classes/backups";
 
 test.use({ serviceWorkers: "block" });
 
 const collectionId = "9dfb0f74-932e-4ff7-b575-bf078b096131";
-const importJob = {
+const importJob: CollectionExport = {
   id: "11111111-1111-4111-8111-111111111111",
   createdAt: "2026-12-20T10:00:00Z",
   updatedAt: "2026-12-20T10:00:00Z",
@@ -15,6 +16,10 @@ const importJob = {
   progress: 0,
   sizeBytes: 0,
   preserveIds: false,
+  appKeyId: "",
+  artifactPath: "",
+  error: "",
+  sessionId: "",
 };
 
 type ImportOutcome = { status: number; json?: unknown; body?: string } | "network";
@@ -24,6 +29,7 @@ type MockOptions = {
   role?: "owner" | "user";
   language?: "en" | "ru";
   onImport?: (request: Request, url: URL) => ImportOutcome | Promise<ImportOutcome>;
+  listJobs?: () => CollectionExport[];
 };
 
 type CapturedImport = {
@@ -111,7 +117,9 @@ async function mockApp(page: Page, options: MockOptions = {}) {
     }
 
     if (path === "/api/v1/group/exports" && request.method() === "GET") {
-      await route.fulfill({ json: { items: [] } });
+      const tenant = request.headers()["x-tenant"];
+      const items = !tenant || tenant === collectionId ? (options.listJobs?.() ?? []) : [];
+      await route.fulfill({ json: { items } });
       return;
     }
 
@@ -153,6 +161,14 @@ async function mockApp(page: Page, options: MockOptions = {}) {
   return { imports, csvImports };
 }
 
+async function chooseRestoreFile(page: Page, name = "restore.zip", buffer = Buffer.from("PK-restore")) {
+  await page.getByTestId("restore-file-input").setInputFiles({
+    name,
+    mimeType: "application/zip",
+    buffer,
+  });
+}
+
 test.beforeEach(async ({ context, baseURL }) => {
   await context.addCookies([{ url: baseURL!, name: "hb.auth.session", value: "true" }]);
 });
@@ -186,18 +202,29 @@ test("hosted member sees CSV import but cannot start ZIP restore", async ({ page
   await expect(page.getByTestId("restore-file-input")).toHaveCount(0);
 });
 
-test("hosted owner sees CSV import and default-off ZIP restore", async ({ page }) => {
-  await mockApp(page, { cloud: true, role: "owner" });
+test("hosted owner chooses a ZIP archive, reviews options, and confirms before upload", async ({ page }) => {
+  const { imports } = await mockApp(page, { cloud: true, role: "owner" });
   await page.goto("/collection/tools");
 
   await expect(page.getByRole("button", { name: "Import Inventory" })).toBeVisible();
   await expect(page.getByTestId("restore-section")).toBeVisible();
   await expect(page.getByTestId("restore-upload")).toBeEnabled();
+  await expect(page.getByTestId("restore-upload")).toContainText("Choose ZIP archive");
+  await expect(page.getByTestId("restore-confirm-panel")).toHaveCount(0);
+  await expect(page.getByTestId("restore-preserve-ids")).toHaveCount(0);
+
+  await chooseRestoreFile(page, "home-export.zip");
+  await expect(page.getByTestId("restore-confirm-panel")).toBeVisible();
+  await expect(page.getByTestId("restore-selected-file")).toContainText("home-export.zip");
   await expect(page.getByTestId("restore-preserve-ids")).not.toBeChecked();
   await expect(page.getByText("Preserve original identifiers", { exact: true })).toBeVisible();
-  await expect(page.getByTestId("restore-section")).toContainText(
-    "Keeps every original UUID from the archive. If any identifier collides with an existing record, the import fails and all changes are rolled back."
-  );
+  await expect(page.getByTestId("restore-confirm")).toContainText("Restore collection");
+  expect(imports, "selecting a file must not upload it").toHaveLength(0);
+
+  await page.getByTestId("restore-clear-selection").click();
+  await expect(page.getByTestId("restore-confirm-panel")).toHaveCount(0);
+  await expect(page.getByTestId("restore-upload")).toContainText("Choose ZIP archive");
+  expect(imports).toHaveLength(0);
 });
 
 test("self-hosted owner still sees ZIP restore and localized copy", async ({ page }) => {
@@ -205,12 +232,16 @@ test("self-hosted owner still sees ZIP restore and localized copy", async ({ pag
   await page.goto("/collection/tools");
 
   await expect(page.getByTestId("restore-section")).toBeVisible();
-  await expect(page.getByTestId("restore-upload")).toContainText("Загрузка и восстановление");
+  await expect(page.getByTestId("restore-upload")).toContainText("Выбрать ZIP-архив");
+  await chooseRestoreFile(page, "backup.zip");
+  await expect(page.getByTestId("restore-confirm-panel")).toBeVisible();
+  await expect(page.getByText("Проверьте параметры восстановления", { exact: true })).toBeVisible();
   await expect(page.getByText("Сохранять исходные идентификаторы", { exact: true })).toBeVisible();
+  await expect(page.getByTestId("restore-confirm")).toContainText("Восстановить коллекцию");
   await expect(page.getByTestId("restore-preserve-ids")).not.toBeChecked();
 });
 
-test("restore upload reports loading state and progress until the server responds", async ({ page }) => {
+test("restore upload reports loading state and single-color progress until the server responds", async ({ page }) => {
   let releaseUpload!: () => void;
   const gate = new Promise<void>(resolve => {
     releaseUpload = resolve;
@@ -225,52 +256,53 @@ test("restore upload reports loading state and progress until the server respond
   });
 
   await page.goto("/collection/tools");
-  const file = {
-    name: "restore.zip",
-    mimeType: "application/zip",
-    buffer: Buffer.from("PK-restore"),
-  };
-  await page.getByTestId("restore-file-input").setInputFiles(file);
+  await chooseRestoreFile(page);
+  await expect(page.getByTestId("restore-confirm-panel")).toBeVisible();
+  expect(imports).toHaveLength(0);
 
+  await page.getByTestId("restore-confirm").click();
   const progress = page.getByTestId("restore-progress");
   await expect(progress).toBeVisible();
   await expect(progress).toContainText(/Uploading archive…|Processing upload…/);
   await expect(progress.getByRole("progressbar")).toBeVisible();
+  const indicator = progress.locator('[role="progressbar"] > div');
+  await expect(indicator).toHaveClass(/bg-primary/);
+  await expect(indicator).not.toHaveClass(/bg-(?:red|yellow|green)-500/);
   await expect(page.getByTestId("restore-upload")).toBeDisabled();
-  await expect(page.getByTestId("restore-preserve-ids")).toBeDisabled();
+  await expect(page.getByTestId("restore-confirm")).toHaveCount(0);
 
   releaseUpload();
-  await expect(page.getByTestId("restore-status")).toContainText("Restore started");
+  await expect(page.getByTestId("restore-job")).toBeVisible();
+  await expect(page.getByTestId("restore-job-status")).toHaveText("Queued");
   await expect(progress).toHaveCount(0);
   await expect(page.getByTestId("restore-upload")).toBeEnabled();
+  await expect(page.getByTestId("restore-upload")).toContainText("Choose ZIP archive");
   expect(imports).toHaveLength(1);
   expect(imports[0]!.preserveIds).toBe("false");
   expect(imports[0]!.tenant).toBe(collectionId);
 });
 
-test("preserveIds is sent only after the user opts in", async ({ page }) => {
+test("preserveIds can be checked during review and is sent only after confirmation", async ({ page }) => {
   const { imports } = await mockApp(page, { cloud: true, role: "owner" });
   await page.goto("/collection/tools");
 
   const checkbox = page.getByTestId("restore-preserve-ids");
-  const input = page.getByTestId("restore-file-input");
+  await chooseRestoreFile(page, "first.zip");
   await expect(checkbox).not.toBeChecked();
+  expect(imports).toHaveLength(0);
 
-  await input.setInputFiles({
-    name: "first.zip",
-    mimeType: "application/zip",
-    buffer: Buffer.from("PK-first"),
-  });
-  await expect(page.getByTestId("restore-status")).toContainText("Restore started");
+  await page.getByTestId("restore-confirm").click();
+  await expect.poll(() => imports.length).toBe(1);
   expect(imports[0]!.preserveIds).toBe("false");
+  await expect(page.getByTestId("restore-job")).toBeVisible();
+  await expect(page.getByTestId("restore-confirm-panel")).toHaveCount(0);
 
+  await chooseRestoreFile(page, "second.zip");
+  await expect(checkbox).not.toBeChecked();
+  expect(imports).toHaveLength(1);
   await checkbox.click();
   await expect(checkbox).toBeChecked();
-  await input.setInputFiles({
-    name: "second.zip",
-    mimeType: "application/zip",
-    buffer: Buffer.from("PK-second"),
-  });
+  await page.getByTestId("restore-confirm").click();
   await expect.poll(() => imports.length).toBe(2);
   expect(imports[1]!.preserveIds).toBe("true");
   expect(imports[1]!.tenant).toBe(collectionId);
@@ -295,30 +327,122 @@ test("restore upload explains 413, 409 and network failures", async ({ page }) =
   });
   await page.goto("/collection/tools");
 
-  const input = page.getByTestId("restore-file-input");
-
-  await input.setInputFiles({
-    name: "too-large.zip",
-    mimeType: "application/zip",
-    buffer: Buffer.from("PK-1"),
-  });
+  await chooseRestoreFile(page, "too-large.zip", Buffer.from("PK-1"));
+  await page.getByTestId("restore-confirm").click();
   await expect(page.getByTestId("restore-error")).toContainText("exceeds the import size limit");
   await expect(page.getByTestId("restore-progress")).toHaveCount(0);
 
-  await input.setInputFiles({
-    name: "not-empty.zip",
-    mimeType: "application/zip",
-    buffer: Buffer.from("PK-2"),
-  });
+  await chooseRestoreFile(page, "not-empty.zip", Buffer.from("PK-2"));
+  await page.getByTestId("restore-confirm").click();
   await expect(page.getByTestId("restore-error")).toContainText("Restore requires a collection with no items");
 
-  await input.setInputFiles({
-    name: "offline.zip",
-    mimeType: "application/zip",
-    buffer: Buffer.from("PK-3"),
-  });
+  await chooseRestoreFile(page, "offline.zip", Buffer.from("PK-3"));
+  await page.getByTestId("restore-confirm").click();
   await expect(page.getByTestId("restore-error")).toContainText("Check your network connection");
   await expect(page.getByTestId("restore-upload")).toBeEnabled();
+});
+
+test("backup table lists only export jobs and never shows completed imports as backups", async ({ page }) => {
+  const exportRow: CollectionExport = {
+    ...importJob,
+    id: "22222222-2222-4222-8222-222222222222",
+    kind: "export",
+    status: "completed",
+    progress: 100,
+    sizeBytes: 2048,
+    createdAt: "2026-12-20T09:00:00Z",
+  };
+  const completedImport: CollectionExport = {
+    ...importJob,
+    id: "33333333-3333-4333-8333-333333333333",
+    kind: "import",
+    status: "completed",
+    progress: 100,
+    sizeBytes: 4096,
+    createdAt: "2026-12-20T10:00:00Z",
+  };
+  await mockApp(page, {
+    cloud: true,
+    role: "owner",
+    listJobs: () => [completedImport, exportRow],
+  });
+
+  await page.goto("/collection/tools");
+  const table = page.locator("table");
+  await expect(table.locator("tbody tr")).toHaveCount(1);
+  await expect(table).toContainText("2.0 KB");
+  await expect(table).not.toContainText("4.0 KB");
+  await expect(table.getByRole("link", { name: "Download" })).toHaveCount(1);
+  await expect(page.getByTestId("restore-job")).toHaveCount(0);
+});
+
+test("import progress reaches 100% and completed without reloading the page", async ({ page }) => {
+  let importStarted = false;
+  let listCalls = 0;
+  const stages = [
+    { ...importJob, status: "pending", progress: 0 },
+    { ...importJob, status: "running", progress: 35 },
+    { ...importJob, status: "running", progress: 85 },
+    { ...importJob, status: "completed", progress: 100, sizeBytes: 1024 },
+  ];
+  await mockApp(page, {
+    cloud: true,
+    role: "owner",
+    onImport: () => {
+      importStarted = true;
+      return { status: 202, json: importJob };
+    },
+    listJobs: () => {
+      if (!importStarted) {
+        return [];
+      }
+      return [stages[Math.min(listCalls++, stages.length - 1)]!];
+    },
+  });
+
+  await page.goto("/collection/tools");
+  await chooseRestoreFile(page, "progress.zip");
+  await page.getByTestId("restore-confirm").click();
+
+  const job = page.getByTestId("restore-job");
+  await expect(job).toBeVisible();
+  await expect(job.getByTestId("restore-job-status")).toHaveText("Restore completed", { timeout: 10000 });
+  await expect(job.getByTestId("restore-job-progress")).toHaveAttribute("aria-valuenow", "100");
+  await expect(job.getByTestId("restore-job-hint")).toContainText("Refresh the page");
+  await expect(job.getByTestId("restore-job-refresh")).toBeVisible();
+  await expect(job.getByTestId("restore-job-percent")).toHaveText("100%");
+  await expect(page.locator("table")).toHaveCount(0);
+});
+
+test("restore job shows running progress and failure without reloading the page", async ({ page }) => {
+  let importStarted = false;
+  let current: CollectionExport = importJob;
+  await mockApp(page, {
+    cloud: true,
+    role: "owner",
+    onImport: () => {
+      importStarted = true;
+      return { status: 202, json: importJob };
+    },
+    listJobs: () => (importStarted ? [current] : []),
+  });
+
+  await page.goto("/collection/tools");
+  await chooseRestoreFile(page, "failing.zip");
+  await page.getByTestId("restore-confirm").click();
+
+  const job = page.getByTestId("restore-job");
+  await expect(job.getByTestId("restore-job-status")).toHaveText("Queued");
+
+  current = { ...importJob, status: "running", progress: 40 };
+  await expect(job.getByTestId("restore-job-status")).toHaveText("Restoring archive…", { timeout: 5000 });
+  await expect(job.getByTestId("restore-job-percent")).toHaveText("40%");
+  await expect(job.getByTestId("restore-job-progress")).toHaveAttribute("aria-valuenow", "40");
+
+  current = { ...importJob, status: "failed", progress: 40, error: "import failed" };
+  await expect(job.getByTestId("restore-job-status")).toHaveText("Restore failed", { timeout: 5000 });
+  await expect(job.getByTestId("restore-job-hint")).toContainText("rolled back");
+  await expect(job.getByTestId("restore-job-progress")).toHaveCount(0);
 });
 
 test("large ZIP archive is uploaded through the browser without truncation", async ({ page, browserName }) => {
@@ -341,13 +465,10 @@ test("large ZIP archive is uploaded through the browser without truncation", asy
   });
 
   await page.goto("/collection/tools");
-  await page.getByTestId("restore-file-input").setInputFiles({
-    name: "large-restore.zip",
-    mimeType: "application/zip",
-    buffer: archive,
-  });
+  await chooseRestoreFile(page, "large-restore.zip", archive);
+  await page.getByTestId("restore-confirm").click();
 
-  await expect(page.getByTestId("restore-status")).toContainText("Restore started");
+  await expect(page.getByTestId("restore-job")).toBeVisible();
   await imported;
   expect(received, "the browser must send the archive").toBeTruthy();
   // Playwright's WebKit route layer exposes only the multipart headers for a

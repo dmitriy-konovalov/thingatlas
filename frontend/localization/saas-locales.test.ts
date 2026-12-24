@@ -176,7 +176,16 @@ describe("Russian ThingAtlas locale", () => {
     expect(englishMessages.get("tools.backups_set.preserve_ids_hint")).toContain("rolled back");
     expect(russianMessages.get("tools.backups_set.restore_uploading")).toBe("Загрузка архива…");
     expect(russianMessages.get("tools.backups_set.restore_processing")).toBe("Обработка загрузки…");
+    expect(russianMessages.get("tools.backups_set.restore_choose_file")).toBe("Выбрать ZIP-архив");
+    expect(russianMessages.get("tools.backups_set.restore_confirm")).toBe("Восстановить коллекцию");
+    expect(russianMessages.get("tools.backups_set.restore_job_completed")).toBe("Восстановление завершено");
+    expect(russianMessages.get("tools.backups_set.restore_job_failed_hint")).toContain("отменены");
     expect(englishMessages.get("tools.backups_set.restore_uploading")).toBe("Uploading archive…");
+    expect(englishMessages.get("tools.backups_set.restore_choose_file")).toBe("Choose ZIP archive");
+    expect(englishMessages.get("tools.backups_set.restore_confirm")).toBe("Restore collection");
+    expect(englishMessages.get("tools.backups_set.restore_job_completed")).toBe("Restore completed");
+    expect(englishMessages.get("tools.backups_set.restore_job_failed_hint")).toContain("rolled back");
+    expect(russianMessages.get("tools.toast.restore_started")).toContain("прогрессом");
     expect(russianMessages.get("tools.toast.restore_too_large")).toContain("лимит импорта");
     expect(englishMessages.get("tools.toast.restore_too_large")).toContain("import size limit");
     expect(russianMessages.get("tools.toast.restore_network")).toContain("подключение к сети");

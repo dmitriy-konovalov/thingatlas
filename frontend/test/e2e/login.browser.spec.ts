@@ -109,6 +109,15 @@ test("self-hosted profile keeps the name greeting and local password form", asyn
   await page.getByTestId("local-password-change").click();
   await expect(page.locator("#current-password")).toBeVisible();
   await expect(page.locator("#new-password")).toBeVisible();
+
+  // Password strength keeps its own red/green signals after the restore
+  // progress bar opted into a single-color indicator.
+  const strength = page.locator("#change-password-form").getByRole("progressbar");
+  const strengthIndicator = strength.locator("> div");
+  await page.locator("#new-password").fill("short");
+  await expect(strengthIndicator).toHaveClass(/bg-red-500/);
+  await page.locator("#new-password").fill("ThisIsAStrongDemoPass123!");
+  await expect(strengthIndicator).toHaveClass(/bg-green-500/);
 });
 
 test("invalid login", async ({ page }) => {
