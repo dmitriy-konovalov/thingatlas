@@ -60,10 +60,12 @@ func TestAppKeyRouteAllowlistExactPairs(t *testing.T) {
 		{http.MethodPost, "/api/v1/group/exports", repo.AppKeyAccessRead, true, false},
 
 		{http.MethodPost, "/api/v1/entities", repo.AppKeyAccessWrite, true, false},
+		{http.MethodPost, "/api/v1/entities/import", repo.AppKeyAccessWrite, true, false},
 		{http.MethodPost, "/api/v1/entities/" + id + "/duplicate", repo.AppKeyAccessWrite, true, false},
 		{http.MethodPost, "/api/v1/tags", repo.AppKeyAccessWrite, true, false},
 		{http.MethodPost, "/api/v1/entity-types", repo.AppKeyAccessWrite, true, false},
 		{http.MethodPost, "/api/v1/templates", repo.AppKeyAccessWrite, true, false},
+		{http.MethodPost, "/api/v1/group/import", repo.AppKeyAccessWrite, true, false},
 		{http.MethodPost, "/api/v1/templates/" + id + "/create-item", repo.AppKeyAccessWrite, true, false},
 		{http.MethodPost, "/api/v1/entities/" + id + "/maintenance", repo.AppKeyAccessWrite, true, false},
 		{http.MethodPost, "/api/v1/entities/" + id + "/attachments", repo.AppKeyAccessWrite, true, false},
@@ -117,8 +119,6 @@ func TestAppKeyRouteAllowlistExactPairs(t *testing.T) {
 		{http.MethodPost, "/api/v1/groups/invitations"},
 		{http.MethodDelete, "/api/v1/groups/invitations/" + id},
 		{http.MethodPost, "/api/v1/groups/invitations/" + id + "/accept"},
-		{http.MethodPost, "/api/v1/group/import"},
-		{http.MethodPost, "/api/v1/entities/import"},
 		{http.MethodPost, "/api/v1/actions/ensure-asset-ids"},
 		{http.MethodPost, "/api/v1/actions/wipe-inventory"},
 		{http.MethodPost, "/api/v1/labelmaker/entity/" + id},
@@ -173,5 +173,30 @@ func TestAppKeyRouteAllowlistExactPairs(t *testing.T) {
 	require.NoError(t, err)
 	for key := range expected {
 		require.True(t, mounted[key], "explicitly allowed route %s is not mounted", key)
+	}
+}
+
+func TestAppKeyMCPPolicyExcludesPublicRESTImportRoutes(t *testing.T) {
+	for _, path := range []string{"/api/v1/entities/import", "/api/v1/group/import"} {
+		publicPolicy, ok := appKeyPolicyFor(http.MethodPost, path)
+		require.True(t, ok, "%s must be allowed on public REST", path)
+		require.Equal(t, repo.AppKeyAccessWrite, publicPolicy.access)
+		require.True(t, publicPolicy.collectionScoped)
+		require.True(t, publicPolicy.mcpExcluded)
+
+		_, ok = appKeyMCPPolicyFor(http.MethodPost, path)
+		require.False(t, ok, "%s must stay excluded from the internal MCP channel", path)
+	}
+
+	for _, route := range []struct{ method, path string }{
+		{http.MethodGet, "/api/v1/entities"},
+		{http.MethodGet, "/api/v1/entities/" + uuid.NewString()},
+		{http.MethodGet, "/api/v1/group/exports"},
+		{http.MethodPost, "/api/v1/group/exports"},
+		{http.MethodPost, "/api/v1/entities"},
+	} {
+		policy, ok := appKeyMCPPolicyFor(route.method, route.path)
+		require.True(t, ok, "%s %s must stay on the MCP App-key allowlist", route.method, route.path)
+		require.False(t, policy.mcpExcluded)
 	}
 }

@@ -21,6 +21,8 @@ type appKeyRoutePolicy struct {
 	access           repo.AppKeyAccess
 	collectionScoped bool
 	labelmaker       bool
+	// mcpExcluded keeps public-REST-only routes out of the trusted MCP channel.
+	mcpExcluded bool
 }
 
 func appKeyAPIParts(path string) ([]string, bool) {
@@ -59,6 +61,9 @@ var (
 	appKeyReadRoute  = appKeyRoutePolicy{access: repo.AppKeyAccessRead, collectionScoped: true}
 	appKeyWriteRoute = appKeyRoutePolicy{access: repo.AppKeyAccessWrite, collectionScoped: true}
 	appKeyLabelRoute = appKeyRoutePolicy{access: repo.AppKeyAccessRead, collectionScoped: true, labelmaker: true}
+	// Collection import is available to App keys only over public REST; the
+	// internal MCP proxy and MCP admission never expose or accept it.
+	appKeyImportRoute = appKeyRoutePolicy{access: repo.AppKeyAccessWrite, collectionScoped: true, mcpExcluded: true}
 
 	// appKeyRouteTable is the exact allowlist. Entries with '*' match one
 	// non-empty path segment; no other method/path pair is accepted.
@@ -100,12 +105,14 @@ var (
 		appKeyRoute(http.MethodGet, "group/exports/*/download", appKeyReadRoute),
 
 		appKeyRoute(http.MethodPost, "entities", appKeyWriteRoute),
+		appKeyRoute(http.MethodPost, "entities/import", appKeyImportRoute),
 		appKeyRoute(http.MethodPost, "tags", appKeyWriteRoute),
 		appKeyRoute(http.MethodPost, "entity-types", appKeyWriteRoute),
 		appKeyRoute(http.MethodPost, "templates", appKeyWriteRoute),
 		// Preparing an archive is listed with read access and is limited to an
 		// open collection by the active-collection middleware.
 		appKeyRoute(http.MethodPost, "group/exports", appKeyReadRoute),
+		appKeyRoute(http.MethodPost, "group/import", appKeyImportRoute),
 		appKeyRoute(http.MethodPost, "entities/*/duplicate", appKeyWriteRoute),
 		appKeyRoute(http.MethodPost, "entities/*/maintenance", appKeyWriteRoute),
 		appKeyRoute(http.MethodPost, "entities/*/attachments", appKeyWriteRoute),
@@ -132,10 +139,11 @@ var (
 )
 
 // appKeyPolicyFor is the exact allowlist of method/path pairs available to a
-// hosted App key. Every other route, including key management, profile
-// changes, subscription changes, sessions, membership, invitations,
-// collection settings, import, actions, printing, WebSocket, service API and
-// MCP, is refused.
+// hosted App key on the public REST listener. Every other route, including key
+// management, profile changes, subscription changes, sessions, membership,
+// invitations, collection settings, actions, printing, WebSocket and service
+// API, is refused. Collection import routes are public-REST-only and are
+// excluded from MCP by appKeyMCPPolicyFor.
 func appKeyPolicyFor(method, path string) (appKeyRoutePolicy, bool) {
 	parts, ok := appKeyAPIParts(path)
 	if !ok {
@@ -157,6 +165,17 @@ func appKeyPolicyFor(method, path string) (appKeyRoutePolicy, bool) {
 		}
 	}
 	return appKeyRoutePolicy{}, false
+}
+
+// appKeyMCPPolicyFor is the App-key policy for the trusted internal MCP
+// channel. It narrows the public REST allowlist by refusing routes that exist
+// only on public REST, such as collection import.
+func appKeyMCPPolicyFor(method, path string) (appKeyRoutePolicy, bool) {
+	policy, ok := appKeyPolicyFor(method, path)
+	if !ok || policy.mcpExcluded {
+		return appKeyRoutePolicy{}, false
+	}
+	return policy, true
 }
 
 func appKeyQueryBool(raw string) bool {

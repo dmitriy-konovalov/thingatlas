@@ -361,11 +361,19 @@ func (s *ExportService) EnqueueImport(ctx context.Context, gid uuid.UUID, userID
 	ctx, span := otel.Tracer("services").Start(ctx, "ExportService.EnqueueImport")
 	defer span.End()
 
-	var sessionID *uuid.UUID
+	var sessionID, appKeyID *uuid.UUID
 	if id := UseHostedSessionCtx(ctx); id != uuid.Nil {
 		sessionID = &id
 	}
-	row, err := s.repos.Exports.CreateImportForSession(ctx, gid, uploadKey, sizeBytes, preserveIDs, sessionID)
+	if key := UseAppKeyCtx(ctx); key != nil && key.ID != uuid.Nil {
+		id := key.ID
+		appKeyID = &id
+	}
+	origin := repo.ExportOriginREST
+	if IsMCPChannel(ctx) {
+		origin = repo.ExportOriginMCP
+	}
+	row, err := s.repos.Exports.CreateImportForOrigin(ctx, gid, uploadKey, sizeBytes, preserveIDs, sessionID, appKeyID, origin)
 	if err != nil {
 		return row, err
 	}
@@ -1255,11 +1263,12 @@ func (s *ExportService) RunImport(ctx context.Context, gid, userID, importID uui
 }
 
 // importOriginAccessError rechecks the rights a queued hosted import needs
-// before the worker applies it. The restore write gate closes all writes;
-// App-key and MCP import stay refused until their own tasks open them; a
-// hosted session must still be authorized and its actor must still own the
-// collection, which must still be open for ordinary use. A hosted row without
-// a recorded session still requires the job actor to own a usable collection.
+// before the worker applies it. The restore write gate closes all writes; MCP
+// import stays refused; an App key must still be active with write access and
+// current account admission; a hosted session must still be authorized and its
+// actor must still own the collection, which must still be open for ordinary
+// use. A hosted row without a recorded session or App key still requires the
+// job actor to own a usable collection.
 func (s *ExportService) importOriginAccessError(ctx context.Context, gid, userID uuid.UUID, row repo.ExportOut) error {
 	if !s.writesAllowed() {
 		return fmt.Errorf("collection writes are closed until restore reconciliation: %w", ErrRestoreWritesClosed)
@@ -1270,9 +1279,6 @@ func (s *ExportService) importOriginAccessError(ctx context.Context, gid, userID
 		return fmt.Errorf("MCP import is not enabled: %w", ErrAppKeyForbidden)
 	default:
 		return fmt.Errorf("import origin %q is not recognized", row.Origin)
-	}
-	if row.AppKeyID != nil && *row.AppKeyID != uuid.Nil {
-		return fmt.Errorf("app key import is not enabled: %w", ErrAppKeyForbidden)
 	}
 
 	actorID := userID
@@ -1286,6 +1292,19 @@ func (s *ExportService) importOriginAccessError(ctx context.Context, gid, userID
 			return fmt.Errorf("import actor does not match the recorded session: %w", ErrHostedSessionRevoked)
 		}
 		actorID = session.UserID
+	}
+	if row.AppKeyID != nil && *row.AppKeyID != uuid.Nil {
+		if s.appKeys == nil {
+			return fmt.Errorf("app key status could not be verified: %w", ErrAppKeyUnavailable)
+		}
+		key, err := s.appKeys.AuthorizeActive(ctx, *row.AppKeyID, &gid, repo.AppKeyAccessWrite, true)
+		if err != nil {
+			return fmt.Errorf("app key is no longer authorized: %w", err)
+		}
+		if actorID != uuid.Nil && actorID != key.UserID {
+			return fmt.Errorf("import actor does not match the recorded app key: %w", ErrAppKeyForbidden)
+		}
+		actorID = key.UserID
 	}
 	collection, err := s.repos.Groups.GroupByID(ctx, gid)
 	if err != nil {

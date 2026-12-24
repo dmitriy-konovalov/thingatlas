@@ -76,7 +76,7 @@ func (a *app) mountMCPInternalRoutes(mux *chi.Mux, public http.Handler, chain *e
 		// Only the exact App-key allowlist reaches the REST handlers. Routes
 		// without App-key authentication (login, registration, OIDC, status)
 		// are never exposed through the trusted MCP channel.
-		if _, allowed := appKeyPolicyFor(r.Method, r.URL.Path); !allowed {
+		if _, allowed := appKeyMCPPolicyFor(r.Method, r.URL.Path); !allowed {
 			return mcpAppKeyServiceError(services.ErrAppKeyForbidden)
 		}
 		public.ServeHTTP(w, r)
@@ -232,7 +232,7 @@ func (a *app) mwAuthMCPToken(next errchain.Handler, w http.ResponseWriter, r *ht
 	}
 	key, usr := admission.Key, admission.Profile
 
-	policy, allowed := appKeyPolicyFor(r.Method, r.URL.Path)
+	policy, allowed := appKeyMCPPolicyFor(r.Method, r.URL.Path)
 	if !allowed {
 		logAppKeyAuth(r, "route_forbidden", key.ID, nil)
 		span.SetAttributes(attribute.String("auth.outcome", "app_key_route_forbidden"))

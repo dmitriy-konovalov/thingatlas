@@ -45,31 +45,42 @@ function sourceRouteTable(commit) {
     let access;
     let collectionScoped;
     let labelmaker;
+    let mcpExcluded;
     switch (policy) {
       case "appKeyRoutePolicy{}":
         access = "account";
         collectionScoped = false;
         labelmaker = false;
+        mcpExcluded = false;
         break;
       case "appKeyReadRoute":
         access = "read";
         collectionScoped = true;
         labelmaker = false;
+        mcpExcluded = false;
         break;
       case "appKeyWriteRoute":
         access = "write";
         collectionScoped = true;
         labelmaker = false;
+        mcpExcluded = false;
         break;
       case "appKeyLabelRoute":
         access = "read";
         collectionScoped = true;
         labelmaker = true;
+        mcpExcluded = false;
+        break;
+      case "appKeyImportRoute":
+        access = "write";
+        collectionScoped = true;
+        labelmaker = false;
+        mcpExcluded = true;
         break;
       default:
         throw new Error(`unknown app-key route policy: ${policy}`);
     }
-    routes.push({ method, path, access, collectionScoped, labelmaker });
+    routes.push({ method, path, access, collectionScoped, labelmaker, mcpExcluded });
   }
   return { path, source, routes };
 }
@@ -127,14 +138,19 @@ if (table) {
     }
   }
 
+  const allByKey = new Map();
   const sourceByKey = new Map();
   for (const route of table.routes) {
     const key = `${route.method} ${normalizePath(route.path)}`;
-    if (sourceByKey.has(key)) fail(`duplicate source route ${key}`);
-    sourceByKey.set(key, route);
+    if (allByKey.has(key)) fail(`duplicate source route ${key}`);
+    allByKey.set(key, route);
+    if (!route.mcpExcluded) {
+      if (sourceByKey.has(key)) fail(`duplicate source MCP route ${key}`);
+      sourceByKey.set(key, route);
+    }
   }
-  if (table.routes.length !== matrix.routeCount) {
-    fail(`source route table has ${table.routes.length} entries, matrix has ${matrix.routeCount}`);
+  if (sourceByKey.size !== matrix.routeCount) {
+    fail(`source MCP route table has ${sourceByKey.size} entries, matrix has ${matrix.routeCount}`);
   }
 
   const matrixByKey = new Map();
@@ -142,6 +158,20 @@ if (table) {
     const key = `${route.method} ${normalizePath(route.path)}`;
     if (matrixByKey.has(key)) fail(`duplicate matrix route ${key}`);
     matrixByKey.set(key, route);
+  }
+
+  // Public-REST-only import routes must exist on the App-key allowlist and must
+  // never appear in the MCP matrix.
+  for (const key of ["POST /api/v1/group/import", "POST /api/v1/entities/import"]) {
+    const source = allByKey.get(key);
+    if (!source) fail(`source route table missing public-REST import route: ${key}`);
+    else if (!source.mcpExcluded) fail(`import route must be excluded from MCP: ${key}`);
+    if (matrixByKey.has(key)) fail(`import route must not be in the MCP matrix: ${key}`);
+  }
+  for (const [key, source] of allByKey) {
+    if (source.mcpExcluded && matrixByKey.has(key)) {
+      fail(`MCP-excluded source route is present in matrix: ${key}`);
+    }
   }
 
   for (const [key, source] of sourceByKey) {
@@ -175,8 +205,8 @@ if (table) {
   for (const key of matrixByKey.keys()) {
     if (!sourceByKey.has(key)) fail(`matrix route not present in source table: ${key}`);
   }
-  if (table.routes.length !== matrix.routeCount || matrixByKey.size !== matrix.routeCount) {
-    fail("route counts differ after normalization");
+  if (sourceByKey.size !== matrix.routeCount || matrixByKey.size !== matrix.routeCount) {
+    fail("MCP route counts differ after normalization");
   }
 }
 

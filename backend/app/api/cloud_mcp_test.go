@@ -431,6 +431,14 @@ func TestCloudMCPWorkingCallsProjectionAndIsolation(t *testing.T) {
 	require.Equal(t, "app_key_forbidden", responseCode(t, deniedHidden))
 	mcpTestRequest(t, internal, http.MethodPost, "/api/v1/entities", key.Token, beta, testCloudMCPChannelToken, `{"name":"allowed"}`, http.StatusCreated)
 
+	// Public REST import routes stay closed through the MCP channel even for
+	// the owner's write key and a personal mcp grant.
+	for _, path := range []string{"/api/v1/group/import", "/api/v1/entities/import"} {
+		refusedImport := mcpTestRequest(t, internal, http.MethodPost, path,
+			key.Token, beta, testCloudMCPChannelToken, "", http.StatusForbidden)
+		require.Equal(t, "app_key_forbidden", responseCode(t, refusedImport))
+	}
+
 	// Routes outside the App-key allowlist and the service API stay closed on
 	// the private MCP interface.
 	outsideAllowlist := mcpTestRequest(t, internal, http.MethodGet, "/api/v1/users/self/settings",
