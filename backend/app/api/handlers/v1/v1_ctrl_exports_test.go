@@ -9,6 +9,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -218,6 +219,20 @@ func importBlobKeys(t *testing.T, repos *repo.AllRepos, gid uuid.UUID) []string 
 		keys = append(keys, obj.Key)
 	}
 	return keys
+}
+
+type failingWriter struct{ err error }
+
+func (f failingWriter) Write([]byte) (int, error) { return 0, f.err }
+
+func TestUploadWriterLabelsWriteFailures(t *testing.T) {
+	diskErr := errors.New("disk full")
+	_, err := io.Copy(&uploadWriter{w: failingWriter{err: diskErr}}, strings.NewReader("archive bytes"))
+	require.Error(t, err)
+
+	var writeErr *uploadWriteError
+	require.ErrorAs(t, err, &writeErr)
+	assert.ErrorIs(t, writeErr, diskErr)
 }
 
 // failingReadCloser returns data and then fails instead of ending at EOF, like

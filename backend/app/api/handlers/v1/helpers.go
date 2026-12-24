@@ -75,11 +75,15 @@ func mapGrowthError(err error) error {
 // the chain wraps the ResponseWriter without an Unwrap method, the deadline
 // stays in place and large downloads keep failing, so the log line is the
 // breadcrumb back to this comment.
-func allowSlowResponse(w http.ResponseWriter, r *http.Request) {
-	if err := http.NewResponseController(w).SetWriteDeadline(time.Time{}); err != nil {
-		log.Warn().Str("event", oplog.EventHTTPError).Str("error_type", oplog.ErrorType(err)).
-			Msg("could not clear write deadline; large downloads may be truncated by web.write_timeout")
+func clearWriteDeadline(rc *http.ResponseController, message string) {
+	if err := rc.SetWriteDeadline(time.Time{}); err != nil {
+		log.Warn().Str("event", oplog.EventHTTPError).Str("error_type", oplog.ErrorType(err)).Msg(message)
 	}
+}
+
+func allowSlowResponse(w http.ResponseWriter, r *http.Request) {
+	clearWriteDeadline(http.NewResponseController(w),
+		"could not clear write deadline; large downloads may be truncated by web.write_timeout")
 }
 
 // allowSlowUpload clears the server's absolute read and write deadlines for
@@ -97,10 +101,8 @@ func allowSlowUpload(w http.ResponseWriter, r *http.Request) {
 		log.Warn().Str("event", oplog.EventHTTPError).Str("error_type", oplog.ErrorType(err)).
 			Msg("could not clear read deadline; slow uploads may be interrupted by web.read_timeout")
 	}
-	if err := rc.SetWriteDeadline(time.Time{}); err != nil {
-		log.Warn().Str("event", oplog.EventHTTPError).Str("error_type", oplog.ErrorType(err)).
-			Msg("could not clear write deadline; large upload responses may be truncated by web.write_timeout")
-	}
+	clearWriteDeadline(rc,
+		"could not clear write deadline; large upload responses may be truncated by web.write_timeout")
 }
 
 // GetHBURL determines the base URL of the Homebox instance using the following priority:

@@ -194,7 +194,8 @@ type WebConfig struct {
 	MaxImportSize int64 `yaml:"max_import_size" conf:"default:2048"`
 	// MaxParseMemory is the amount of memory used when parsing multipart form
 	// the data that does not fit into this memory will spil to temp files.
-	// Defaults to 64 MB.
+	// Retained for multipart form handlers; streaming collection ZIP imports
+	// use MultipartReader instead of ParseMultipartForm. Defaults to 64 MB.
 	MaxParseMemory int64         `yaml:"max_parse_memory" conf:"default:64"`
 	ReadTimeout    time.Duration `yaml:"read_timeout"     conf:"default:10s"`
 	WriteTimeout   time.Duration `yaml:"write_timeout"    conf:"default:10s"`

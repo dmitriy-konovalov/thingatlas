@@ -54,6 +54,35 @@ func importFilePart(mr *multipart.Reader) (*multipart.Part, error) {
 	}
 }
 
+// uploadWriteError marks a failure from the staging blob writer so the import
+// handler can keep storage failures as 500 instead of reporting them as a
+// malformed multipart body.
+type uploadWriteError struct {
+	err error
+}
+
+func (e *uploadWriteError) Error() string { return e.err.Error() }
+
+func (e *uploadWriteError) Unwrap() error { return e.err }
+
+// uploadWriter forwards writes to the blob writer and labels write failures
+// with uploadWriteError. It deliberately does not implement io.ReaderFrom so
+// io.Copy keeps the source and destination errors distinguishable.
+type uploadWriter struct {
+	w io.Writer
+}
+
+func (u *uploadWriter) Write(p []byte) (int, error) {
+	n, err := u.w.Write(p)
+	if err != nil {
+		return n, &uploadWriteError{err: err}
+	}
+	if n != len(p) {
+		return n, &uploadWriteError{err: io.ErrShortWrite}
+	}
+	return n, nil
+}
+
 // HandleExportsList godoc
 //
 //	@Summary		List Collection Exports
@@ -383,10 +412,13 @@ func (ctrl *V1Controller) HandleCollectionImport() errchain.HandlerFunc {
 			if staged {
 				return
 			}
+			// Cancel before aborting/removing the archive so a failed Close or
+			// an in-flight driver write cannot race the cleanup delete.
+			cancelWrite()
 			if !writerClosed {
-				// Cancel before Close so drivers abort the temporary write
+				writerClosed = true
+				// Canceled context makes drivers abort the temporary write
 				// instead of committing a partial archive.
-				cancelWrite()
 				_ = bw.Close()
 			}
 			cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), importCleanupTimeout)
@@ -398,9 +430,13 @@ func (ctrl *V1Controller) HandleCollectionImport() errchain.HandlerFunc {
 
 		// io.Copy returns the staged byte count; we record it on the import
 		// row so the UI can render "X MB queued" before the worker starts.
-		uploadSize, err := io.Copy(bw, file)
+		uploadSize, err := io.Copy(&uploadWriter{w: bw}, file)
 		if err != nil {
 			log.Error().Str("event", oplog.EventBackgroundExport).Str("error_type", oplog.ErrorType(err)).Msg("import: stream upload")
+			var writeErr *uploadWriteError
+			if errors.As(err, &writeErr) {
+				return validate.NewRequestError(writeErr.Unwrap(), http.StatusInternalServerError)
+			}
 			return multipartFormError(err)
 		}
 		writerClosed = true
