@@ -192,6 +192,8 @@ func TestFixtureCoversImportScenarios(t *testing.T) {
 	}
 	require.NotNil(t, locationType, "fixture needs a location entity type")
 	require.NotNil(t, itemType, "fixture needs an item entity type")
+	assert.Equal(t, "global.location", stringValue(t, locationType, "name"))
+	assert.Equal(t, "global.item", stringValue(t, itemType, "name"))
 
 	templates := rowsByID(t, decodeTable(t, entries, "entity_templates"))
 	require.Len(t, templates, 1)

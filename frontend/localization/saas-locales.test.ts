@@ -200,4 +200,31 @@ describe("Russian ThingAtlas locale", () => {
     expect(entityTypeName(customItem, ids, i18n.global.t)).toBe("Item");
     expect(entityTypeName(customPlace, ids, i18n.global.t)).toBe("global.location");
   });
+
+  test("localizes legacy and imported HomeBox default entity type names", () => {
+    const importedItem = { id: "imported-item", name: "global.item", isLocation: false, createdAt: "2025-01-01" };
+    const importedPlace = {
+      id: "imported-place",
+      name: "global.location",
+      isLocation: true,
+      createdAt: "2025-01-01",
+    };
+    const customItem = { id: "custom-item", name: "Item", isLocation: false, createdAt: "2025-02-01" };
+    const customPlace = {
+      id: "custom-place",
+      name: "global.location",
+      isLocation: true,
+      createdAt: "2025-02-01",
+    };
+    const ids = defaultEntityTypeIds([importedItem, importedPlace, customItem, customPlace]);
+
+    expect(entityTypeName(importedPlace, ids, i18n.global.t)).toBe("Место хранения");
+    expect(entityTypeName(importedItem, ids, i18n.global.t)).toBe("Предмет");
+    expect(entityTypeName(customItem, ids, i18n.global.t)).toBe("Item");
+    expect(entityTypeName(customPlace, ids, i18n.global.t)).toBe("global.location");
+
+    const english = createApp({}, "en");
+    expect(entityTypeName(importedPlace, ids, english.global.t)).toBe("Location");
+    expect(entityTypeName(importedItem, ids, english.global.t)).toBe("Item");
+  });
 });

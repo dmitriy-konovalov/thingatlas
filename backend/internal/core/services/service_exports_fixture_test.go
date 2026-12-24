@@ -90,7 +90,7 @@ func TestImportHomeBoxV0271Fixture(t *testing.T) {
 	itemType, err := tClient.EntityType.Query().
 		Where(
 			entitytype.HasGroupWith(group.ID(dst.ID)),
-			entitytype.Name("Item"),
+			entitytype.Name("global.item"),
 		).
 		WithDefaultTemplate().
 		Only(ctx)
