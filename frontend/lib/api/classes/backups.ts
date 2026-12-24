@@ -1,4 +1,5 @@
 import { BaseAPI, route } from "../base";
+import type { UploadProgress } from "../../requests";
 import type { ExportOut, ResultsRepoExportOut } from "../types/data-contracts";
 
 /**
@@ -7,18 +8,11 @@ import type { ExportOut, ResultsRepoExportOut } from "../types/data-contracts";
  */
 export type CollectionExport = ExportOut;
 
-export type ImportZipProgress = {
-  loaded: number;
-  total: number;
-  percent: number;
-};
-
 export type ImportZipOptions = {
   /** Keep every original record UUID from the archive (default false). */
   preserveIds?: boolean;
-  onUploadProgress?: (progress: ImportZipProgress) => void;
+  onUploadProgress?: (progress: UploadProgress) => void;
   onUploadComplete?: () => void;
-  signal?: AbortSignal;
 };
 
 /**
@@ -73,19 +67,8 @@ export class BackupsAPI extends BaseAPI {
         preserveIds: options.preserveIds === true,
       }),
       data: formData,
-      signal: options.signal,
       onUploadComplete: options.onUploadComplete,
-      onUploadProgress: options.onUploadProgress
-        ? progress => {
-            const percent =
-              progress.total > 0 ? Math.min(100, Math.round((progress.loaded / progress.total) * 100)) : 0;
-            options.onUploadProgress?.({
-              loaded: progress.loaded,
-              total: progress.total,
-              percent,
-            });
-          }
-        : undefined,
+      onUploadProgress: options.onUploadProgress,
     });
   }
 }

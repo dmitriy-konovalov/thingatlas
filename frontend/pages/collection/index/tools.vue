@@ -286,26 +286,10 @@
                   size="lg"
                   class="min-w-52"
                   data-testid="restore-upload"
-                  :disabled="restoreBusy || !canRestoreZip"
+                  :disabled="restoreBusy"
                   @click="restoreInput?.click()"
                 >
-                  {{
-                    restoreBusy
-                      ? $t(
-                          restorePhase === "processing"
-                            ? "tools.backups_set.restore_processing"
-                            : "tools.backups_set.restore_uploading"
-                        )
-                      : $t("tools.backups_set.restore_button")
-                  }}
-                </Button>
-                <Button
-                  v-if="restorePhase === 'uploading'"
-                  variant="outline"
-                  data-testid="restore-cancel"
-                  @click="cancelRestore"
-                >
-                  {{ $t("tools.backups_set.restore_cancel") }}
+                  {{ restoreBusy ? restoreStatusLabel : $t("tools.backups_set.restore_button") }}
                 </Button>
               </div>
             </div>
@@ -403,7 +387,7 @@
   import { Button } from "@/components/ui/button";
   import { Checkbox } from "@/components/ui/checkbox";
   import { Progress } from "@/components/ui/progress";
-  import { UploadAbortError, UploadNetworkError } from "@/lib/requests";
+  import { UploadNetworkError } from "@/lib/requests";
   import {
     downloadBackupKitCsv,
     downloadBackupKitZip,
@@ -662,13 +646,14 @@
   const restorePercent = ref(0);
   const restoreError = ref<string | null>(null);
   const restoreInfo = ref<string | null>(null);
-  const restoreController = shallowRef<AbortController | null>(null);
+  let restoreGeneration = 0;
   const restoreBusy = computed(() => restorePhase.value !== null);
-  const restoreStatusLabel = computed(() =>
-    restorePhase.value === "processing"
-      ? t("tools.backups_set.restore_processing")
-      : t("tools.backups_set.restore_uploading")
-  );
+  const restoreStatusLabel = computed(() => {
+    if (restorePhase.value === "processing") {
+      return t("tools.backups_set.restore_processing");
+    }
+    return restorePhase.value === "uploading" ? t("tools.backups_set.restore_uploading") : "";
+  });
 
   async function refreshBackups() {
     const { data, error } = await api.backups.list();
@@ -745,18 +730,10 @@
     }
   }
 
-  function cancelRestore() {
-    if (restorePhase.value !== "uploading") {
-      return;
-    }
-    restoreController.value?.abort();
-  }
-
   watch(
     () => selectedCollection.value?.id,
     () => {
-      restoreController.value?.abort();
-      restoreController.value = null;
+      restoreGeneration += 1;
       restorePhase.value = null;
       restorePercent.value = 0;
       restorePreserveIds.value = false;
@@ -778,27 +755,26 @@
     restoreInfo.value = null;
     restorePercent.value = 0;
     restorePhase.value = "uploading";
-    const controller = new AbortController();
-    restoreController.value = controller;
+    const generation = ++restoreGeneration;
 
     try {
       const result = await api.backups.importZip(file, {
         preserveIds: restorePreserveIds.value,
-        signal: controller.signal,
         onUploadProgress: progress => {
-          if (restoreController.value === controller && restorePhase.value === "uploading") {
-            restorePercent.value = progress.percent;
+          if (generation === restoreGeneration && restorePhase.value === "uploading") {
+            restorePercent.value =
+              progress.total > 0 ? Math.min(100, Math.round((progress.loaded / progress.total) * 100)) : 0;
           }
         },
         onUploadComplete: () => {
-          if (restoreController.value === controller && restorePhase.value === "uploading") {
+          if (generation === restoreGeneration && restorePhase.value === "uploading") {
             restorePercent.value = 100;
             restorePhase.value = "processing";
           }
         },
       });
 
-      if (restoreController.value !== controller) {
+      if (generation !== restoreGeneration) {
         return;
       }
       if (result.error) {
@@ -810,19 +786,16 @@
       toast.success(restoreInfo.value);
       await refreshBackups();
     } catch (error) {
-      if (restoreController.value !== controller) {
+      if (generation !== restoreGeneration) {
         return;
       }
-      if (error instanceof UploadAbortError || controller.signal.aborted) {
-        restoreInfo.value = t("tools.toast.restore_cancelled");
-      } else if (error instanceof UploadNetworkError) {
+      if (error instanceof UploadNetworkError) {
         restoreError.value = t("tools.toast.restore_network");
       } else {
         restoreError.value = t("tools.toast.restore_failed");
       }
     } finally {
-      if (restoreController.value === controller) {
-        restoreController.value = null;
+      if (generation === restoreGeneration) {
         restorePhase.value = null;
       }
     }

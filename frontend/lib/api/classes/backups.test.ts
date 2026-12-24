@@ -1,66 +1,7 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { FakeXMLHttpRequest } from "../../../test/support/fake-xmlhttprequest";
 import { Requests } from "../../requests";
 import { BackupsAPI } from "./backups";
-
-class FakeXMLHttpRequest {
-  static last: FakeXMLHttpRequest | null = null;
-
-  method = "";
-  url = "";
-  headers: Record<string, string> = {};
-  body: unknown = null;
-  status = 0;
-  statusText = "";
-  responseText = "{}";
-  timeout = 0;
-  upload: { onprogress?: (event: ProgressEvent) => void; onload?: () => void } = {};
-  onload: (() => void) | null = null;
-  onerror: (() => void) | null = null;
-  onabort: (() => void) | null = null;
-
-  constructor() {
-    FakeXMLHttpRequest.last = this;
-  }
-
-  open(method: string, url: string) {
-    this.method = method;
-    this.url = url;
-  }
-
-  setRequestHeader(key: string, value: string) {
-    this.headers[key] = value;
-  }
-
-  getAllResponseHeaders() {
-    return "content-type: application/json\r\n";
-  }
-
-  send(body: unknown) {
-    this.body = body;
-  }
-
-  abort() {
-    this.onabort?.();
-  }
-
-  emitProgress(loaded: number, total: number) {
-    this.upload.onprogress?.({
-      lengthComputable: true,
-      loaded,
-      total,
-    } as ProgressEvent);
-  }
-
-  emitUploadComplete() {
-    this.upload.onload?.();
-  }
-
-  respond(status: number) {
-    this.status = status;
-    this.statusText = status >= 400 ? "Error" : "OK";
-    this.onload?.();
-  }
-}
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -90,11 +31,7 @@ describe("BackupsAPI.importZip", () => {
 
     xhr.emitProgress(512, 1024);
     xhr.emitUploadComplete();
-    expect(progress).toHaveBeenCalledWith({
-      loaded: 512,
-      total: 1024,
-      percent: 50,
-    });
+    expect(progress).toHaveBeenCalledWith({ loaded: 512, total: 1024 });
     expect(completed).toHaveBeenCalledOnce();
 
     xhr.respond(202);

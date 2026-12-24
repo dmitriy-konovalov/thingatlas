@@ -33,8 +33,14 @@ type CapturedImport = {
   body: Buffer;
 };
 
+type CapturedCsvImport = {
+  tenant: string | undefined;
+  body: Buffer;
+};
+
 async function mockApp(page: Page, options: MockOptions = {}) {
   const imports: CapturedImport[] = [];
+  const csvImports: CapturedCsvImport[] = [];
 
   await page.route("**/api/v1/**", async route => {
     const request = route.request();
@@ -133,6 +139,10 @@ async function mockApp(page: Page, options: MockOptions = {}) {
     }
 
     if (path === "/api/v1/entities/import" && request.method() === "POST") {
+      csvImports.push({
+        tenant: request.headers()["x-tenant"],
+        body: request.postDataBuffer() ?? Buffer.alloc(0),
+      });
       await route.fulfill({ status: 204, body: "" });
       return;
     }
@@ -140,7 +150,7 @@ async function mockApp(page: Page, options: MockOptions = {}) {
     await route.fulfill({ json: [] });
   });
 
-  return { imports };
+  return { imports, csvImports };
 }
 
 test.beforeEach(async ({ context, baseURL }) => {
@@ -148,7 +158,7 @@ test.beforeEach(async ({ context, baseURL }) => {
 });
 
 test("hosted member sees CSV import but cannot start ZIP restore", async ({ page }) => {
-  await mockApp(page, { cloud: true, role: "user" });
+  const { csvImports } = await mockApp(page, { cloud: true, role: "user" });
   await page.goto("/collection/tools");
 
   await expect(page.getByRole("heading", { name: "CSV import and export" }).first()).toBeVisible();
@@ -156,7 +166,20 @@ test("hosted member sees CSV import but cannot start ZIP restore", async ({ page
   await page.getByRole("button", { name: "Import Inventory" }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByText("Import CSV File", { exact: true })).toBeVisible();
+  await dialog.locator('input[type="file"]').setInputFiles({
+    name: "items.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from("HB.name,HB.location\nDrill,Home\n"),
+  });
+  const submit = dialog.getByRole("button", { name: "Import", exact: true });
+  await expect(submit).toBeEnabled();
+  await submit.click();
+  await expect.poll(() => csvImports.length).toBe(1);
+  expect(csvImports[0]!.tenant).toBe(collectionId);
+  expect(csvImports[0]!.body.length).toBeGreaterThan(0);
+  await expect(page.getByText("Import successful!")).toBeVisible();
   await dialog.getByRole("button", { name: "Close" }).first().click();
+  await expect(dialog).toHaveCount(0);
 
   await expect(page.getByTestId("restore-section")).toHaveCount(0);
   await expect(page.getByTestId("restore-upload")).toHaveCount(0);

@@ -249,7 +249,6 @@
         "backups_set": {
             "preserve_ids": "Preserve original identifiers",
             "preserve_ids_hint": "Keeps every original UUID from the archive. If any identifier collides with an existing record, the import fails and all changes are rolled back.",
-            "restore_cancel": "Cancel upload",
             "restore_processing": "Processing upload…",
             "restore_uploading": "Uploading archive…"
         },
@@ -262,9 +261,8 @@
         },
         "import_export_sub": "Move inventory data in and out with a CSV file.",
         "toast": {
-            "restore_cancelled": "Upload cancelled.",
             "restore_forbidden": "Only the collection owner can restore an archive.",
-            "restore_network": "Could not upload the archive. Check your network connection and try again.",
+            "restore_network": "The connection to the server was interrupted. Check your network connection and try again.",
             "restore_too_large": "The archive exceeds the import size limit. Upload a smaller archive or ask the administrator to raise the limit."
         },
         "export_status": {

@@ -1,74 +1,10 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { Requests, UploadAbortError, UploadNetworkError } from "./requests";
+import { FakeXMLHttpRequest } from "../../test/support/fake-xmlhttprequest";
+import { Requests, UploadNetworkError } from "./requests";
 
 afterEach(() => {
   vi.unstubAllGlobals();
 });
-
-class FakeXMLHttpRequest {
-  static last: FakeXMLHttpRequest | null = null;
-
-  method = "";
-  url = "";
-  async = false;
-  headers: Record<string, string> = {};
-  body: unknown = null;
-  status = 0;
-  statusText = "";
-  responseText = "";
-  responseHeaders = "content-type: application/json\r\n";
-  timeout = 0;
-  aborted = false;
-  upload: {
-    onprogress?: (event: ProgressEvent) => void;
-    onload?: () => void;
-  } = {};
-  onload: (() => void) | null = null;
-  onerror: (() => void) | null = null;
-  onabort: (() => void) | null = null;
-
-  constructor() {
-    FakeXMLHttpRequest.last = this;
-  }
-
-  open(method: string, url: string, async: boolean) {
-    this.method = method;
-    this.url = url;
-    this.async = async;
-  }
-
-  setRequestHeader(key: string, value: string) {
-    this.headers[key] = value;
-  }
-
-  getAllResponseHeaders() {
-    return this.responseHeaders;
-  }
-
-  send(body: unknown) {
-    this.body = body;
-  }
-
-  abort() {
-    this.aborted = true;
-    this.onabort?.();
-  }
-
-  emitProgress(loaded: number, total: number) {
-    this.upload.onprogress?.({ lengthComputable: true, loaded, total } as ProgressEvent);
-  }
-
-  emitUploadComplete() {
-    this.upload.onload?.();
-  }
-
-  respond(status: number, body: string) {
-    this.status = status;
-    this.statusText = status >= 400 ? "Error" : "OK";
-    this.responseText = body;
-    this.onload?.();
-  }
-}
 
 describe("Requests write guard", () => {
   test("returns a typed error without calling fetch when the guard refuses the request", async () => {
@@ -142,6 +78,7 @@ describe("Requests multipart upload", () => {
     expect(xhr.headers["Content-Type"]).toBeUndefined();
     expect(xhr.body).toBe(form);
     expect(guardHeaders).toEqual([{ "X-Tenant": "c1", Authorization: "token-1" }]);
+    expect(xhr.async).toBe(true);
 
     xhr.emitProgress(25, 100);
     xhr.emitProgress(100, 100);
@@ -165,23 +102,13 @@ describe("Requests multipart upload", () => {
     await expect(promise).resolves.toMatchObject({ status: 413, error: true });
   });
 
-  test("reports network failures and aborts separately", async () => {
+  test("reports network failures separately from HTTP errors", async () => {
     vi.stubGlobal("XMLHttpRequest", FakeXMLHttpRequest);
     const requests = new Requests("");
 
     const network = requests.postUpload<void>({ url: "/api/v1/group/import", data: new FormData() });
     FakeXMLHttpRequest.last!.onerror?.();
     await expect(network).rejects.toBeInstanceOf(UploadNetworkError);
-
-    const controller = new AbortController();
-    const aborted = requests.postUpload<void>({
-      url: "/api/v1/group/import",
-      data: new FormData(),
-      signal: controller.signal,
-    });
-    controller.abort();
-    expect(FakeXMLHttpRequest.last!.aborted).toBe(true);
-    await expect(aborted).rejects.toBeInstanceOf(UploadAbortError);
   });
 
   test("runs the request guard before opening XMLHttpRequest", async () => {

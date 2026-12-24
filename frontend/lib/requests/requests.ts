@@ -45,20 +45,12 @@ export type UploadRequestArgs = {
   headers?: Record<string, string>;
   onUploadProgress?: (progress: UploadProgress) => void;
   onUploadComplete?: () => void;
-  signal?: AbortSignal;
 };
 
 export class UploadNetworkError extends Error {
   constructor(message = "Network error during upload") {
     super(message);
     this.name = "UploadNetworkError";
-  }
-}
-
-export class UploadAbortError extends Error {
-  constructor(message = "Upload aborted") {
-    super(message);
-    this.name = "UploadAbortError";
   }
 }
 
@@ -91,6 +83,28 @@ export class Requests {
     this.headers = headers;
   }
 
+  private prepareRequest(method: Method, argsHeaders?: Record<string, string>): RequestInit {
+    const headers: Record<string, string> = {
+      ...argsHeaders,
+      ...this.headers,
+    };
+    const token = this.token();
+    if (token !== "") {
+      headers["Authorization"] = token;
+    }
+    return { method, headers };
+  }
+
+  private async responseResult<T>(response: Response): Promise<TResponse<T>> {
+    const data = await this.readResponseData<T>(response);
+    return {
+      status: response.status,
+      error: !response.ok,
+      data,
+      response,
+    };
+  }
+
   public get<T>(args: RequestArgs<T>): Promise<TResponse<T>> {
     return this.do<T>(Method.GET, args);
   }
@@ -118,15 +132,9 @@ export class Requests {
    * streams a File/Blob body from disk instead of buffering it in JS.
    */
   public postUpload<T>(args: UploadRequestArgs): Promise<TResponse<T>> {
-    const headers: Record<string, string> = {
-      ...args.headers,
-      ...this.headers,
-    };
-    const token = this.token();
-    if (token !== "") {
-      headers["Authorization"] = token;
-    }
-    // Leave Content-Type unset so the browser writes the multipart boundary.
+    // Content-Type stays unset so the browser writes the multipart boundary.
+    const payload = this.prepareRequest(Method.POST, args.headers);
+    const headers = payload.headers as Record<string, string>;
 
     const blocked = this.requestGuard?.({
       method: Method.POST,
@@ -134,33 +142,12 @@ export class Requests {
       headers: { ...headers },
     });
     if (blocked) {
-      this.callResponseInterceptors(blocked, { method: Method.POST, headers });
-      return this.readResponseData<T>(blocked).then(data => ({
-        status: blocked.status,
-        error: !blocked.ok,
-        data,
-        response: blocked,
-      }));
+      this.callResponseInterceptors(blocked, payload);
+      return this.responseResult<T>(blocked);
     }
 
     return new Promise<TResponse<T>>((resolve, reject) => {
-      if (args.signal?.aborted) {
-        reject(new UploadAbortError());
-        return;
-      }
-
       const xhr = new XMLHttpRequest();
-      const cleanup = () => {
-        args.signal?.removeEventListener("abort", handleSignalAbort);
-      };
-      const handleSignalAbort = () => {
-        xhr.abort();
-      };
-      const fail = (error: Error) => {
-        cleanup();
-        reject(error);
-      };
-
       xhr.open(Method.POST, this.url(args.url), true);
       for (const [key, value] of Object.entries(headers)) {
         xhr.setRequestHeader(key, value);
@@ -179,10 +166,8 @@ export class Requests {
         args.onUploadComplete?.();
       };
 
-      xhr.onerror = () => fail(new UploadNetworkError());
-      xhr.onabort = () => fail(new UploadAbortError());
+      xhr.onerror = () => reject(new UploadNetworkError());
       xhr.onload = () => {
-        cleanup();
         const responseHeaders = new Headers();
         for (const line of xhr
           .getAllResponseHeaders()
@@ -201,23 +186,10 @@ export class Requests {
           statusText: xhr.statusText,
           headers: responseHeaders,
         });
-        this.callResponseInterceptors(response.clone(), {
-          method: Method.POST,
-          headers,
-        });
-        void this.readResponseData<T>(response)
-          .then(data => {
-            resolve({
-              status: xhr.status,
-              error: !(xhr.status >= 200 && xhr.status < 300),
-              data,
-              response,
-            });
-          })
-          .catch(reject);
+        this.callResponseInterceptors(response.clone(), payload);
+        void this.responseResult<T>(response).then(resolve).catch(reject);
       };
 
-      args.signal?.addEventListener("abort", handleSignalAbort, { once: true });
       xhr.send(args.data);
     });
   }
@@ -227,31 +199,18 @@ export class Requests {
   }
 
   private async do<T>(method: Method, rargs: RequestArgs<unknown>): Promise<TResponse<T>> {
-    const payload: RequestInit = {
-      method,
-      headers: {
-        ...rargs.headers,
-        ...this.headers,
-      } as Record<string, string>,
-    };
-
-    const token = this.token();
-    if (token !== "" && payload.headers !== undefined) {
-      // @ts-expect-error - we know that the header is there
-      payload.headers["Authorization"] = token;
-    }
+    const payload = this.prepareRequest(method, rargs.headers);
+    const headers = payload.headers as Record<string, string>;
 
     if (this.methodSupportsBody(method)) {
       if (rargs.data) {
         payload.body = rargs.data;
       } else {
-        // @ts-expect-error - we know that the header is there
-        payload.headers["Content-Type"] = "application/json";
+        headers["Content-Type"] = "application/json";
         payload.body = JSON.stringify(rargs.body);
       }
     }
 
-    const headers = payload.headers as Record<string, string>;
     const blocked = this.requestGuard?.({
       method,
       url: rargs.url,
@@ -259,26 +218,12 @@ export class Requests {
     });
     if (blocked) {
       this.callResponseInterceptors(blocked, payload);
-      const blockedData = await this.readResponseData<T>(blocked);
-      return {
-        status: blocked.status,
-        error: !blocked.ok,
-        data: blockedData,
-        response: blocked,
-      };
+      return this.responseResult<T>(blocked);
     }
 
     const response = await fetch(this.url(rargs.url), payload);
     this.callResponseInterceptors(response, payload);
-
-    const data = await this.readResponseData<T>(response);
-
-    return {
-      status: response.status,
-      error: !response.ok,
-      data,
-      response,
-    };
+    return this.responseResult<T>(response);
   }
 
   private async readResponseData<T>(response: Response): Promise<T> {
