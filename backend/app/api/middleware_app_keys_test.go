@@ -32,7 +32,7 @@ func TestAppKeyRouteAllowlistExactPairs(t *testing.T) {
 		{http.MethodGet, "/api/v1/groups/statistics/purchase-price", repo.AppKeyAccessRead, true, false},
 		{http.MethodGet, "/api/v1/groups/statistics/locations", repo.AppKeyAccessRead, true, false},
 		{http.MethodGet, "/api/v1/groups/statistics/tags", repo.AppKeyAccessRead, true, false},
-		{http.MethodGet, "/api/v1/entities", repo.AppKeyAccessRead, true, false},
+		{http.MethodGet, entities, repo.AppKeyAccessRead, true, false},
 		{http.MethodGet, "/api/v1/entities/" + id, repo.AppKeyAccessRead, true, false},
 		{http.MethodGet, "/api/v1/entities/" + id + "/path", repo.AppKeyAccessRead, true, false},
 		{http.MethodGet, "/api/v1/entities/tree", repo.AppKeyAccessRead, true, false},
@@ -54,18 +54,18 @@ func TestAppKeyRouteAllowlistExactPairs(t *testing.T) {
 		{http.MethodGet, "/api/v1/labelmaker/asset/" + id, repo.AppKeyAccessRead, true, true},
 		{http.MethodGet, "/api/v1/entities/export", repo.AppKeyAccessRead, true, false},
 		{http.MethodGet, "/api/v1/reporting/bill-of-materials", repo.AppKeyAccessRead, true, false},
-		{http.MethodGet, "/api/v1/group/exports", repo.AppKeyAccessRead, true, false},
+		{http.MethodGet, groupExportsPath, repo.AppKeyAccessRead, true, false},
 		{http.MethodGet, "/api/v1/group/exports/" + id, repo.AppKeyAccessRead, true, false},
 		{http.MethodGet, "/api/v1/group/exports/" + id + "/download", repo.AppKeyAccessRead, true, false},
-		{http.MethodPost, "/api/v1/group/exports", repo.AppKeyAccessRead, true, false},
+		{http.MethodPost, groupExportsPath, repo.AppKeyAccessRead, true, false},
 
 		{http.MethodPost, "/api/v1/entities", repo.AppKeyAccessWrite, true, false},
-		{http.MethodPost, "/api/v1/entities/import", repo.AppKeyAccessWrite, true, false},
+		{http.MethodPost, csvImportPath, repo.AppKeyAccessWrite, true, false},
 		{http.MethodPost, "/api/v1/entities/" + id + "/duplicate", repo.AppKeyAccessWrite, true, false},
 		{http.MethodPost, "/api/v1/tags", repo.AppKeyAccessWrite, true, false},
 		{http.MethodPost, "/api/v1/entity-types", repo.AppKeyAccessWrite, true, false},
 		{http.MethodPost, "/api/v1/templates", repo.AppKeyAccessWrite, true, false},
-		{http.MethodPost, "/api/v1/group/import", repo.AppKeyAccessWrite, true, false},
+		{http.MethodPost, collectionImportPath, repo.AppKeyAccessWrite, true, false},
 		{http.MethodPost, "/api/v1/templates/" + id + "/create-item", repo.AppKeyAccessWrite, true, false},
 		{http.MethodPost, "/api/v1/entities/" + id + "/maintenance", repo.AppKeyAccessWrite, true, false},
 		{http.MethodPost, "/api/v1/entities/" + id + "/attachments", repo.AppKeyAccessWrite, true, false},
@@ -135,7 +135,7 @@ func TestAppKeyRouteAllowlistExactPairs(t *testing.T) {
 		{http.MethodGet, "/api/v1/groups/statistics/unknown"},
 		{http.MethodGet, "/api/v1/entities/export/extra"},
 		{http.MethodGet, "/api/v1/group/exports/" + id + "/download/extra"},
-		{http.MethodDelete, "/api/v1/group/exports"},
+		{http.MethodDelete, groupExportsPath},
 	}
 	for _, tc := range denied {
 		_, ok := appKeyPolicyFor(tc.method, tc.path)
@@ -177,7 +177,7 @@ func TestAppKeyRouteAllowlistExactPairs(t *testing.T) {
 }
 
 func TestAppKeyMCPPolicyExcludesPublicRESTImportRoutes(t *testing.T) {
-	for _, path := range []string{"/api/v1/entities/import", "/api/v1/group/import"} {
+	for _, path := range []string{csvImportPath, collectionImportPath} {
 		publicPolicy, ok := appKeyPolicyFor(http.MethodPost, path)
 		require.True(t, ok, "%s must be allowed on public REST", path)
 		require.Equal(t, repo.AppKeyAccessWrite, publicPolicy.access)
@@ -189,10 +189,10 @@ func TestAppKeyMCPPolicyExcludesPublicRESTImportRoutes(t *testing.T) {
 	}
 
 	for _, route := range []struct{ method, path string }{
-		{http.MethodGet, "/api/v1/entities"},
+		{http.MethodGet, entities},
 		{http.MethodGet, "/api/v1/entities/" + uuid.NewString()},
-		{http.MethodGet, "/api/v1/group/exports"},
-		{http.MethodPost, "/api/v1/group/exports"},
+		{http.MethodGet, groupExportsPath},
+		{http.MethodPost, groupExportsPath},
 		{http.MethodPost, "/api/v1/entities"},
 	} {
 		policy, ok := appKeyMCPPolicyFor(route.method, route.path)

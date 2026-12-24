@@ -183,7 +183,7 @@ func TestCloudMCPDiscoveryAdmission(t *testing.T) {
 
 	// Collection import stays outside the hosted MCP route allowlist even
 	// when the personal mcp capability is granted.
-	for _, path := range []string{"/api/v1/group/import", "/api/v1/entities/import"} {
+	for _, path := range []string{collectionImportPath, csvImportPath} {
 		refusedImport := mcpTestRequest(t, internal, http.MethodPost, path,
 			key.Token, collection, testCloudMCPChannelToken, "", http.StatusForbidden)
 		require.Equal(t, "app_key_forbidden", responseCode(t, refusedImport))
@@ -433,7 +433,7 @@ func TestCloudMCPWorkingCallsProjectionAndIsolation(t *testing.T) {
 
 	// Public REST import routes stay closed through the MCP channel even for
 	// the owner's write key and a personal mcp grant.
-	for _, path := range []string{"/api/v1/group/import", "/api/v1/entities/import"} {
+	for _, path := range []string{collectionImportPath, csvImportPath} {
 		refusedImport := mcpTestRequest(t, internal, http.MethodPost, path,
 			key.Token, beta, testCloudMCPChannelToken, "", http.StatusForbidden)
 		require.Equal(t, "app_key_forbidden", responseCode(t, refusedImport))

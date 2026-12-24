@@ -25,6 +25,8 @@ import (
 const (
 	appKeyManagementPath = "/api/v1/users/self/app-keys"
 	groupsCollectionPath = "/api/v1/groups"
+	entities             = "/api/v1/entities"
+	groupExportsPath     = "/api/v1/group/exports"
 )
 
 type appKeyStatusFixture struct {
@@ -210,7 +212,7 @@ func TestCloudAppKeyLifecycleAndCollectionScopes(t *testing.T) {
 	// for public REST App keys with write, while a read key and an unselected
 	// collection are refused by the App-key policy.
 	cloudJSONRequest(t, router, http.MethodGet, "/api/v1/notifiers", created.Token, first, "", http.StatusNotFound)
-	for _, path := range []string{"/api/v1/group/import", "/api/v1/entities/import"} {
+	for _, path := range []string{collectionImportPath, csvImportPath} {
 		cloudJSONRequest(t, router, http.MethodPost, path, created.Token, first, "", http.StatusForbidden)
 		cloudJSONRequest(t, router, http.MethodPost, path, created.Token, third, "", http.StatusForbidden)
 	}
@@ -566,7 +568,7 @@ func TestCloudAppKeyConsentGateAllowsOnlyInteractiveRevoke(t *testing.T) {
 	}{
 		{http.MethodGet, appKeyManagementPath, session.Raw, uuid.Nil},
 		{http.MethodPost, appKeyManagementPath, session.Raw, uuid.Nil},
-		{http.MethodGet, "/api/v1/entities", key.Token, collection},
+		{http.MethodGet, entities, key.Token, collection},
 	} {
 		response := cloudJSONRequest(t, router, route.method, route.path, route.token, route.tenant,
 			fmt.Sprintf(`{"name":"Blocked","collections":[{"collectionId":%q,"access":"read"}]}`, collection),
