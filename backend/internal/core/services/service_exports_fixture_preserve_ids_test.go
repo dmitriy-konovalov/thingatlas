@@ -161,8 +161,73 @@ func assertHomeBoxFixtureImported(
 	t.Helper()
 	fixtureTables, entries := loadHomeBoxFixtureTables(t)
 	actualIDsByTable := assertFixtureRowsAndRelations(t, ctx, db, dialect, gid, userID, preserveIDs, fixtureTables)
+	assertFixtureTemplateDefaultTags(t, ctx, db, dialect, gid, preserveIDs, fixtureTables, actualIDsByTable)
 	assertFixtureTagEntities(t, ctx, db, dialect, gid, preserveIDs, fixtureTables, actualIDsByTable)
 	assertFixtureAttachments(t, ctx, db, dialect, repos, gid, preserveIDs, fixtureTables, entries)
+}
+
+func assertFixtureTemplateDefaultTags(
+	t *testing.T,
+	ctx context.Context,
+	db *sql.DB,
+	dialect string,
+	gid uuid.UUID,
+	preserveIDs bool,
+	fixtureTables map[string][]map[string]any,
+	actualIDsByTable map[string]map[string]struct{},
+) {
+	t.Helper()
+	templates := queryImportScopedRows(t, ctx, db, dialect, gid, tableSpecByExportName(t, "entity_templates"))
+	require.Len(t, templates, len(fixtureTables["entity_templates"]))
+	require.Len(t, templates, 1, "fixture assertion expects a single template")
+	actualByID := make(map[string]map[string]any, len(templates))
+	for _, row := range templates {
+		actualByID[importValueString(row["id"])] = row
+	}
+	for _, fixtureRow := range fixtureTables["entity_templates"] {
+		fixtureID := importValueString(fixtureRow["id"])
+		var actual map[string]any
+		if preserveIDs {
+			var ok bool
+			actual, ok = actualByID[fixtureID]
+			require.True(t, ok, "template %s must keep its archive id", fixtureID)
+		} else {
+			actual = templates[0]
+		}
+		actualTagIDs := importUUIDList(t, actual["default_tag_ids"])
+		require.NotEmpty(t, actualTagIDs, "template default_tag_ids must be imported")
+		for _, tagID := range actualTagIDs {
+			assert.Contains(t, actualIDsByTable["tags"], tagID,
+				"template default_tag_ids must reference a tag in the destination collection")
+		}
+		if preserveIDs {
+			expectedTagIDs := importUUIDList(t, fixtureRow["default_tag_ids"])
+			assert.ElementsMatch(t, expectedTagIDs, actualTagIDs,
+				"preserveIds=true must keep the original tag IDs in default_tag_ids")
+		} else {
+			fixtureTagIDs := importUUIDList(t, fixtureRow["default_tag_ids"])
+			for _, tagID := range actualTagIDs {
+				assert.NotContains(t, fixtureTagIDs, tagID,
+					"default mode must remap default_tag_ids to new tag IDs")
+			}
+		}
+	}
+}
+
+func importUUIDList(t *testing.T, value any) []string {
+	t.Helper()
+	var raw []byte
+	switch v := value.(type) {
+	case string:
+		raw = []byte(v)
+	case []byte:
+		raw = v
+	default:
+		t.Fatalf("expected JSON-encoded UUID array, got %T", value)
+	}
+	var out []string
+	require.NoError(t, json.Unmarshal(raw, &out))
+	return out
 }
 
 func assertFixtureRowsAndRelations(
