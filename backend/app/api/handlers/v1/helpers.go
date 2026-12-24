@@ -75,11 +75,34 @@ func mapGrowthError(err error) error {
 // the chain wraps the ResponseWriter without an Unwrap method, the deadline
 // stays in place and large downloads keep failing, so the log line is the
 // breadcrumb back to this comment.
-func allowSlowResponse(w http.ResponseWriter, r *http.Request) {
-	if err := http.NewResponseController(w).SetWriteDeadline(time.Time{}); err != nil {
-		log.Warn().Str("event", oplog.EventHTTPError).Str("error_type", oplog.ErrorType(err)).
-			Msg("could not clear write deadline; large downloads may be truncated by web.write_timeout")
+func clearWriteDeadline(rc *http.ResponseController, message string) {
+	if err := rc.SetWriteDeadline(time.Time{}); err != nil {
+		log.Warn().Str("event", oplog.EventHTTPError).Str("error_type", oplog.ErrorType(err)).Msg(message)
 	}
+}
+
+func allowSlowResponse(w http.ResponseWriter, r *http.Request) {
+	clearWriteDeadline(http.NewResponseController(w),
+		"could not clear write deadline; large downloads may be truncated by web.write_timeout")
+}
+
+// allowSlowUpload clears the server's absolute read and write deadlines for
+// the current request.
+//
+// http.Server.ReadTimeout and WriteTimeout arm deadlines when the request
+// starts, not idle timeouts — they do not extend as bytes arrive. A large
+// collection import can legitimately take longer than Web.ReadTimeout to
+// finish uploading, and its response cannot be written once Web.WriteTimeout
+// has passed. Import handlers call this before reading the body. Failure is
+// non-fatal and logged for the same reason as allowSlowResponse.
+func allowSlowUpload(w http.ResponseWriter, r *http.Request) {
+	rc := http.NewResponseController(w)
+	if err := rc.SetReadDeadline(time.Time{}); err != nil {
+		log.Warn().Str("event", oplog.EventHTTPError).Str("error_type", oplog.ErrorType(err)).
+			Msg("could not clear read deadline; slow uploads may be interrupted by web.read_timeout")
+	}
+	clearWriteDeadline(rc,
+		"could not clear write deadline; large upload responses may be truncated by web.write_timeout")
 }
 
 // GetHBURL determines the base URL of the Homebox instance using the following priority:

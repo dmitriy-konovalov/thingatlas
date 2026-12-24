@@ -499,6 +499,8 @@ func (ctrl *V1Controller) HandleGetAllCustomFieldValues() errchain.HandlerFunc {
 //	@Security	Bearer
 func (ctrl *V1Controller) HandleEntitiesImport() errchain.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) error {
+		allowSlowUpload(w, r)
+
 		spanCtx, span := startEntityCtrlSpan(r.Context(), "controller.V1.HandleEntitiesImport")
 		defer span.End()
 
