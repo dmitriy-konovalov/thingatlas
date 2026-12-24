@@ -12,7 +12,7 @@
         "invites": "Приглашения",
         "invites_delete_confirm": "Вы действительно хотите удалить это приглашение?",
         "legacy_label_origins": "Прежние адреса этикеток",
-        "legacy_label_origins_hint": "По одному адресу в строке, например https://homebox.example.com. Сканирование старых этикеток с этими адресами будет открывать предметы в этой коллекции. Изменять список может только владелец коллекции.",
+        "legacy_label_origins_hint": "Укажите только origin адреса без пути к предмету, по одному в строке. Поддерживаются http:// и https://, например https://homebox.example.com или http://localhost:7745. Домен без схемы сохраняется как https://. Изменять список может только владелец коллекции.",
         "legacy_label_origins_placeholder": "https://homebox.example.com",
         "leave_collection": "Покинуть коллекцию",
         "leave_confirm": "Вы уверены, что хотите покинуть коллекцию?",
