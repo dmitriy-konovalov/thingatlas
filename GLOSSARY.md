@@ -23,6 +23,12 @@ The member responsible for a collection who can invite people and revoke their m
 **Collection isolation**:
 The rule that membership and access apply to one collection at a time. Permission in one collection does not give a user access to another collection's data or operations.
 
+**Collection import**:
+Bringing records into an existing collection from an exported collection archive or a CSV inventory. A collection archive carries the collection records with their attachments; a CSV inventory carries items, locations and tags. An import can optionally keep the original identifiers of the imported records so previously issued labels and links keep pointing at them. In the Russian interface, use «Импорт коллекции».
+
+**Legacy label address**:
+A ThingAtlas or HomeBox site address that was used in labels, QR codes or AR markers before a collection moved to its current site. A collection owner lists such addresses in the collection setting «Прежние адреса этикеток» so opening or scanning an old label resolves the matching record in the current collection. In the Russian interface, use «Прежний адрес этикетки» for the term and «Прежние адреса этикеток» for the collection setting.
+
 In the Russian interface, use «коллекция» for the shared inventory and «доступ
 к коллекции» in access notices. Use «место хранения» for a location (for
 example, a room, cupboard, or shelf) and «предмет» for an item. A tag is

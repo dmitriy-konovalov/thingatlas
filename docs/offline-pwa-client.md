@@ -8,10 +8,14 @@ scanner integration stays in task #176.
 
 ## Files
 
-- `frontend/lib/offline/types.ts` — snapshot contract types, scope, selection,
-  state and outcome types.
+- `frontend/lib/offline/types.ts` — snapshot contract types (including
+  `collection.legacyLabelOrigins`, the #204 contract extension implemented by
+  #207 and #208), scope, selection, state and outcome types.
 - `frontend/lib/offline/snapshot-validation.ts` — complete-response validation
   and field whitelist (unexpected properties such as tokens are dropped).
+  The contract adds `collection.legacyLabelOrigins` as the collection's
+  normalized origin list; a snapshot saved by an older version without the
+  field is accepted with an empty list.
 - `frontend/lib/offline/outcome.ts` — typed HTTP outcome classification.
 - `frontend/lib/offline/source.ts` — `OfflineSnapshotSource` and
   `OfflineFileSource` with HTTP adapters for
@@ -447,6 +451,14 @@ resolver used by the scanner dialog, the AR composable, `/a/{assetId}`,
   in the local copy shows `offline.label_not_found_in_copy` instead of
   claiming server-side absence. It never scans another collection's matching
   number.
+- An absolute `http://` or `https://` label URL is accepted when its origin is
+  in the active collection's `legacyLabelOrigins` list, both online (from the
+  active collection) and offline (from `collection.legacyLabelOrigins` in the
+  saved snapshot). For such a legacy origin only `/item/<uuid>`,
+  `/location/<uuid>`, `/a/<assetId>` and `/assets/<assetId>` are mapped to the
+  current application; unknown origins and unknown paths are rejected. The
+  same rules apply in the scanner dialog, AR mode and offline resolution, and
+  the explicit `?collection=<uuid>` query is preserved.
 - An explicit `?collection=<uuid>` is preserved through scanner, AR clicks
   and redirects. It opens only when that collection has a visible saved copy;
   otherwise the generic unavailable state is shown without falling back to
@@ -469,7 +481,10 @@ network is lost while asserting there are no external requests.
 
 Automated browser checks cover saved and absent copies, old labels, UUIDs,
 ambiguous numbers, explicit collections, scanner UI and AR UI on
-Chromium/Firefox/WebKit (the canvas-camera scanner case is Chromium-only).
+Chromium/Firefox/WebKit (the canvas-camera scanner case is Chromium-only). The
+#204 contract extension requires scanner and AR checks to cover legacy label
+origins too: accepted `http://`/`https://` origins and rejection of foreign
+origins or unknown paths.
 The cold-start Playwright case also checks that the worker and wasm URLs
 requested on the first offline AR open are local URLs present in the
 service-worker precache, that no external request is made, and that the real
@@ -505,10 +520,12 @@ the synthetic Playwright checks.
    or download from the local copy without network access; record both
    «Открыть» and «Скачать» results (known open defects: #187, #188).
 4. In offline mode open «Сканер» and scan the printed item QR label (UUID or
-   legacy `/a/...` number). Expected: the matching item card opens from the
-   saved copy. For an `/a/...` number shared by two items, the list of matches
-   is shown; for a number absent from the saved copy, the message says it is
-   missing from the offline copy rather than that it does not exist.
+   legacy `/a/...` number), and a label printed under an origin listed in the
+   collection's «Прежние адреса этикеток». Expected: the matching item card
+   opens from the saved copy. For an `/a/...` number shared by two items, the
+   list of matches is shown; for a number absent from the saved copy, the
+   message says it is missing from the offline copy rather than that it does
+   not exist.
 5. Scan the storage-location QR label and, when available, open the AR mode.
    Expected: the location name and its saved contents are shown; tapping the
    AR card opens the location screen. Scan a label for another saved

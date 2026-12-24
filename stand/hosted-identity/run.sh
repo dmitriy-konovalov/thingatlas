@@ -26,10 +26,10 @@ collect_artifacts() {
   } >"$PLAYWRIGHT_ARTIFACTS/compose.log"
   {
     echo "# gateway state"
-    curl -fsS "$THINGATLAS_GATEWAY_URL/test/state" || true
+    stand_curl -fsS "$THINGATLAS_GATEWAY_URL/test/state" || true
     echo
     echo "# test client state"
-    curl -fsSk "$THINGATLAS_TEST_CLIENT_URL/test/state" || true
+    stand_curl -fsSk "$THINGATLAS_TEST_CLIENT_URL/test/state" || true
     echo
   } >"$PLAYWRIGHT_ARTIFACTS/session-state.json"
   # Remove bearer values, JWTs, authorization codes and passwords from the

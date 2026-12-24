@@ -10,6 +10,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"crypto/tls"
 	"encoding/json"
@@ -18,6 +19,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"net"
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
@@ -82,12 +84,30 @@ type backgroundStats struct {
 	QueueFull    int `json:"queueFull"`
 }
 
+// standDialAddress resolves *.localhost to loopback for host-side stand
+// clients, like curl and the browser DNS hook. Some runners do not map
+// wildcard localhost names in every resolver; the request URL and TLS SNI stay
+// unchanged so Caddy still routes by hostname.
+func standDialAddress(addr string) string {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return addr
+	}
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
+		return net.JoinHostPort("127.0.0.1", port)
+	}
+	return addr
+}
+
 var (
 	insecure = &http.Client{
 		Transport: &http.Transport{
 			TLSClientConfig:     &tls.Config{InsecureSkipVerify: true}, // stand-local CA
 			MaxIdleConns:        200,
 			MaxIdleConnsPerHost: 200,
+			DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+				return (&net.Dialer{}).DialContext(ctx, network, standDialAddress(addr))
+			},
 		},
 		Timeout: 2 * time.Minute,
 	}

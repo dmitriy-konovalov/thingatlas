@@ -155,10 +155,13 @@ hosted App-key checks from ADR 0020:
    closure/deletion and restore state.
 
 A working call to a route not in the 58-pair allowlist is forbidden exactly
-as it is for REST. The internal MCP interface does not grant the adapter
-billing, lifecycle, interactive-session, membership, invitation or key
-management authority, and the channel service identity never replaces the
-App key.
+as it is for REST. Collection import routes (`POST /api/v1/group/import` and
+`POST /api/v1/entities/import`) remain outside this allowlist and are not
+available over MCP, as decided in
+[ADR 0023](adr/0023-collection-import-and-legacy-label-origins.md). The
+internal MCP interface does not grant the adapter billing, lifecycle,
+interactive-session, membership, invitation or key management authority, and
+the channel service identity never replaces the App key.
 
 ### Personal `mcp` capability
 

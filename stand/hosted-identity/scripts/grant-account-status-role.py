@@ -7,9 +7,25 @@ token limited to viewing users in the test realm.
 """
 import json
 import os
+import socket
 import ssl
 import urllib.parse
 import urllib.request
+
+# Node browsers map *.localhost in the Playwright DNS hook, but this
+# provisioning script runs on the runner host with Python's resolver, which
+# some self-hosted runners do not map to loopback. Keep the original Host/SNI
+# value while connecting to localhost.
+_getaddrinfo = socket.getaddrinfo
+
+
+def _resolve_localhost(host, *args, **kwargs):
+    if isinstance(host, str) and (host == "localhost" or host.endswith(".localhost")):
+        host = "127.0.0.1"
+    return _getaddrinfo(host, *args, **kwargs)
+
+
+socket.getaddrinfo = _resolve_localhost
 
 BASE = os.environ["THINGATLAS_KEYCLOAK_URL"].rstrip("/")
 REALM = os.environ["THINGATLAS_IDENTITY_REALM"]

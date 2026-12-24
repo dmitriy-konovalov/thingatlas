@@ -17,6 +17,8 @@ sed \
   -e "s/__ACCOUNT_STATUS_SECRET__/$THINGATLAS_ACCOUNT_STATUS_CLIENT_SECRET/g" \
   -e "s/__USER_PASSWORD__/$THINGATLAS_TEST_USER_PASSWORD/g" \
   -e "s/__INVITEE_EMAIL__/$THINGATLAS_INVITEE_USER/g" \
+  -e "s|__E2E_BASE_URL__|$E2E_BASE_URL|g" \
+  -e "s|__TEST_CLIENT_URL__|$THINGATLAS_TEST_CLIENT_URL|g" \
   "$STAND_DIR/keycloak/realm.template.json" >"$IMPORT_DIR/realm.json"
 
 compose up -d --build --wait --wait-timeout 900
@@ -25,7 +27,7 @@ wait_for_url() {
   local url="$1"
   local name="$2"
   for _ in $(seq 1 240); do
-    if curl -fsSk "$url" >/dev/null 2>&1; then
+    if stand_curl -fsSk "$url" >/dev/null 2>&1; then
       return 0
     fi
     sleep 1
