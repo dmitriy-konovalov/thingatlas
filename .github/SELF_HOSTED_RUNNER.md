@@ -26,6 +26,26 @@ non-interactive jobs cannot supply.
 The frontend integration jobs use service containers for PostgreSQL, so the
 runner needs Docker and the runner user must be able to use it.
 
+## CI PostgreSQL ports
+
+The `integration-tests-pgsql` matrix in `partial-frontend.yaml` publishes its
+service PostgreSQL container on dedicated host ports instead of `5432`:
+
+| PostgreSQL | Host port |
+| --- | --- |
+| 17 | 25432 |
+| 16 | 25433 |
+| 15 | 25434 |
+
+The runner may already have a system PostgreSQL listening on `5432`, which
+makes Docker fail with `address already in use`. The range `25432-25434` does
+not overlap port `5432` or the ports used by the stands and other CI jobs,
+including `1125`, `8125`, `7711`, `7745`, `8543`, `9443`, `11025`, `15433`,
+`15434`, `18081`, `55432` and `55433`. The workflow passes the selected port to
+`task test:ci:postgresql` through `HBOX_DATABASE_PORT`; when it is unset,
+`test:ci:postgresql` defaults to `5432` for local and GitLab CI PostgreSQL
+containers.
+
 ## Publishing
 
 Docker publishing stays disabled until the image namespace is moved off the

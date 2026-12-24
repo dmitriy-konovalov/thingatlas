@@ -75,8 +75,14 @@ jobs:
         run: task test:ci
   integration-tests-pgsql:
     strategy:
-        matrix:
-            database_version: [17,16,15]
+      matrix:
+        include:
+          - database_version: 17
+            database_port: 25432
+          - database_version: 16
+            database_port: 25433
+          - database_version: 15
+            database_port: 25434
     name: Integration Tests PGSQL ${{ matrix.database_version }}
     runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 20
@@ -93,7 +99,7 @@ jobs:
           --health-timeout 5s
           --health-retries 5
         ports:
-          - 5432:5432
+          - "${{ matrix.database_port }}:5432"
     steps:
       - name: Checkout
         uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8
@@ -126,4 +132,6 @@ jobs:
         working-directory: frontend
 
       - name: Run Integration Tests
+        env:
+          HBOX_DATABASE_PORT: ${{ matrix.database_port }}
         run: task test:ci:postgresql
