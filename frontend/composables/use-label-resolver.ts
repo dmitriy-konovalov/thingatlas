@@ -391,7 +391,7 @@ export function useLabelResolver() {
   };
 
   return {
-    parseQrValue: parseQrLabel,
+    parseQrLabel,
     resolveQrValue,
     resolveAsset,
     resolveEntity,

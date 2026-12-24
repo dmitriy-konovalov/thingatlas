@@ -70,25 +70,28 @@ function collectionIdFromSearch(search: string): string | null {
   return linkedCollectionId({ collection: params.get("collection") ?? undefined });
 }
 
+function parseLabelUrl(rawValue: string): URL | null {
+  if (/^https?:\/\//i.test(rawValue)) {
+    try {
+      return new URL(rawValue);
+    } catch {
+      return null;
+    }
+  }
+  if (rawValue.startsWith("/")) {
+    return new URL(rawValue, "http://thingatlas.local");
+  }
+  return null;
+}
+
 /** Return the valid collection query of a QR label value before origin checks. */
 export function collectionIdFromQrValue(input: string): string | null {
   const rawValue = input.trim();
   if (!rawValue) {
     return null;
   }
-  let url: URL;
-  if (/^https?:\/\//i.test(rawValue)) {
-    try {
-      url = new URL(rawValue);
-    } catch {
-      return null;
-    }
-  } else if (rawValue.startsWith("/")) {
-    url = new URL(rawValue, "http://thingatlas.local");
-  } else {
-    return null;
-  }
-  return collectionIdFromSearch(url.search);
+  const url = parseLabelUrl(rawValue);
+  return url ? collectionIdFromSearch(url.search) : null;
 }
 
 function normalizeOrigin(value: string | null | undefined): string | null {
@@ -107,6 +110,13 @@ function normalizeOrigin(value: string | null | undefined): string | null {
   } catch {
     return null;
   }
+}
+
+function normalizeExpectedOrigin(value: string | null | undefined): string | null {
+  if (!value) {
+    return null;
+  }
+  return normalizeOrigin(value) ?? value.trim();
 }
 
 function legacyOriginSet(origins: readonly string[] | undefined): Set<string> {
@@ -190,15 +200,15 @@ export function parseQrValue(input: string, options: ParseQrOptions = {}): Parse
 
   const legacyOrigins = legacyOriginSet(options.legacyLabelOrigins);
   const hasLegacyOption = options.legacyLabelOrigins !== undefined;
-  let url: URL;
+  const isAbsoluteUrl = /^https?:\/\//i.test(rawValue);
+  const parsedUrl = parseLabelUrl(rawValue);
+  if (!parsedUrl) {
+    return null;
+  }
+  const url = parsedUrl;
   let legacyOrigin = false;
-  if (/^https?:\/\//i.test(rawValue)) {
-    try {
-      url = new URL(rawValue);
-    } catch {
-      return null;
-    }
-    const expectedOrigin = normalizeOrigin(
+  if (isAbsoluteUrl) {
+    const expectedOrigin = normalizeExpectedOrigin(
       options.origin !== undefined
         ? options.origin
         : typeof globalThis.location !== "undefined"
@@ -214,10 +224,6 @@ export function parseQrValue(input: string, options: ParseQrOptions = {}): Parse
     } else {
       legacyOrigin = false;
     }
-  } else if (rawValue.startsWith("/")) {
-    url = new URL(rawValue, "http://thingatlas.local");
-  } else {
-    return null;
   }
 
   if (!SAFE_PATH_PATTERN.test(url.pathname)) {

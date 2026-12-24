@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { BrowserContext, Page } from "@playwright/test";
 import { encode } from "uqr";
 import { COLLECTION_A, COLLECTION_B, USER_A } from "../support/offline-fixtures";
+import { installFakeAr, installFakeQrCamera, setFakeArValue, setQrMatrix } from "../support/scanner-fakes";
 import type { OfflineSnapshotEntity, OfflineSnapshotV1 } from "../../lib/offline/types";
 
 const ITEM_TYPE = "11111111-1111-4111-8111-111111111111";
@@ -258,125 +259,6 @@ async function prepareOfflineApp(
   await page.locator("#login-form").waitFor();
   await context.addCookies([{ url: new URL(page.url()).origin, name: "hb.auth.session", value: "true" }]);
   await seedOfflineCopies(page, options.snapshots);
-}
-
-async function installFakeAr(page: Page, qrValue: string) {
-  await page.addInitScript(value => {
-    let stored: string | null;
-    try {
-      stored = window.sessionStorage.getItem("__fakeQrValue");
-    } catch {
-      stored = null;
-    }
-    (window as unknown as { __fakeQrValue: string }).__fakeQrValue = stored ?? value;
-    class FakeWorker {
-      onmessage: ((event: { data: unknown }) => void) | null = null;
-      onerror: ((event: unknown) => void) | null = null;
-      constructor() {
-        setTimeout(() => {
-          this.onmessage?.({ data: { type: "ready" } });
-        }, 0);
-      }
-      postMessage(message: { type?: string; id?: number; frame?: { close?: () => void } }) {
-        if (message.type !== "detect") return;
-        const rawValue = (window as unknown as { __fakeQrValue?: string }).__fakeQrValue;
-        const barcodes = rawValue
-          ? [
-              {
-                rawValue,
-                format: "qr_code",
-                boundingBox: { x: 100, y: 100, width: 100, height: 100 },
-                cornerPoints: [
-                  { x: 100, y: 100 },
-                  { x: 200, y: 100 },
-                  { x: 200, y: 200 },
-                  { x: 100, y: 200 },
-                ],
-              },
-            ]
-          : [];
-        message.frame?.close?.();
-        setTimeout(() => {
-          this.onmessage?.({ data: { type: "result", id: message.id, barcodes } });
-        }, 0);
-      }
-      terminate() {}
-    }
-    Object.defineProperty(window, "Worker", { configurable: true, writable: true, value: FakeWorker });
-    const stream = new MediaStream();
-    Object.defineProperty(navigator, "mediaDevices", {
-      configurable: true,
-      value: {
-        getUserMedia: async () => stream,
-        enumerateDevices: async () => [{ kind: "videoinput", deviceId: "fake-camera", label: "Fake camera" }],
-      },
-    });
-    Object.defineProperty(HTMLMediaElement.prototype, "readyState", { configurable: true, get: () => 4 });
-    HTMLMediaElement.prototype.play = () => Promise.resolve();
-    (window as unknown as { createImageBitmap: () => Promise<{ close: () => void }> }).createImageBitmap =
-      async () => ({ close() {} });
-  }, qrValue);
-}
-
-async function setFakeArValue(page: Page, qrValue: string) {
-  await page.evaluate(value => window.sessionStorage.setItem("__fakeQrValue", value), qrValue);
-}
-
-async function installFakeQrCamera(page: Page, matrix: boolean[][]) {
-  await page.addInitScript(initialMatrix => {
-    const state = window as unknown as { __qrMatrix: boolean[][] };
-    state.__qrMatrix = initialMatrix;
-
-    Object.defineProperty(navigator, "mediaDevices", {
-      configurable: true,
-      value: {
-        getUserMedia: async () => {
-          const canvas = document.createElement("canvas");
-          canvas.width = 360;
-          canvas.height = 360;
-          const context = canvas.getContext("2d");
-          if (!context) {
-            return new MediaStream();
-          }
-          const paint = () => {
-            const data = state.__qrMatrix;
-            const size = data.length;
-            const scale = Math.max(1, Math.floor(320 / size));
-            const offset = Math.floor((360 - size * scale) / 2);
-            context.fillStyle = "#ffffff";
-            context.fillRect(0, 0, canvas.width, canvas.height);
-            context.fillStyle = "#000000";
-            for (let y = 0; y < size; y += 1) {
-              for (let x = 0; x < size; x += 1) {
-                if (data[y]?.[x]) {
-                  context.fillRect(offset + x * scale, offset + y * scale, scale, scale);
-                }
-              }
-            }
-          };
-          paint();
-          const stream = canvas.captureStream(15);
-          const timer = setInterval(paint, 100);
-          stream.getTracks().forEach(track => {
-            const stop = track.stop.bind(track);
-            track.stop = () => {
-              clearInterval(timer);
-              stop();
-            };
-          });
-          return stream;
-        },
-        enumerateDevices: async () => [{ kind: "videoinput", deviceId: "fake-camera", label: "Fake camera" }],
-      },
-    });
-  }, matrix);
-}
-
-async function setQrMatrix(page: Page, value: string) {
-  const matrix = encode(value, { border: 4, ecc: "M" }).data;
-  await page.evaluate(data => {
-    (window as unknown as { __qrMatrix: boolean[][] }).__qrMatrix = data;
-  }, matrix);
 }
 
 test.describe("Offline PWA QR routes and AR", () => {

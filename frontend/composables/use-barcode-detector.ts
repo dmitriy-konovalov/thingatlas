@@ -270,13 +270,15 @@ export function useBarcodeDetector(videoRef: Ref<HTMLVideoElement | undefined>) 
 
   async function parseLabel(rawValue: string): Promise<ParsedQrLabel | null> {
     const now = Date.now();
-    const cached = parsedCache.get(rawValue);
+    const collectionKey = `${offline.activeCollectionId.value ?? ""}|${offline.state.value?.snapshotVersion ?? ""}`;
+    const cacheKey = `${rawValue}|${collectionKey}`;
+    const cached = parsedCache.get(cacheKey);
     if (cached && cached.expiresAt > now) {
       return cached.parsed;
     }
-    const parsed = await labelResolver.parseQrValue(rawValue);
+    const parsed = await labelResolver.parseQrLabel(rawValue);
     if (parsed) {
-      parsedCache.set(rawValue, { parsed, expiresAt: now + PARSED_CACHE_TTL });
+      parsedCache.set(cacheKey, { parsed, expiresAt: now + PARSED_CACHE_TTL });
     }
     return parsed;
   }

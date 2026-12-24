@@ -207,6 +207,7 @@ describe("QR label parsing", () => {
     expect(parseQrValue("https://atlas.example/a/000-042<script>")).toBeNull();
     expect(parseQrValue("not a label")).toBeNull();
     expect(parseQrValue(`https://other.example/item/${ITEM_A}`, { origin: "https://atlas.example" })).toBeNull();
+    expect(parseQrValue(`https://atlas.example/item/${ITEM_A}`, { origin: "null" })).toBeNull();
     expect(parseQrValue(`https://atlas.example/item/${ITEM_A}`, { origin: "https://atlas.example" })).toMatchObject({
       kind: "entity",
       entityId: ITEM_A,
