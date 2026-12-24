@@ -13,6 +13,7 @@ export interface OfflineSnapshotCollection {
   id: string;
   name: string;
   currency: string;
+  legacyLabelOrigins: string[];
 }
 
 export interface OfflineSnapshotTag {

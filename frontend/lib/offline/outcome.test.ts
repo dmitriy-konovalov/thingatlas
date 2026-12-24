@@ -65,6 +65,23 @@ describe("snapshot validation", () => {
     valid.entities[0]!.attachments[0]!.url = "https://storage.example/file?token=secret";
     expect(() => validateSnapshot(valid, COLLECTION_A)).toThrowError(/url must be null/);
   });
+
+  test("validates collection legacyLabelOrigins and defaults old snapshots without it to an empty list", () => {
+    const origins = ["https://homebox.example.com", "http://localhost:7745"];
+    const current = makeSnapshot(COLLECTION_A, "snap_origins", { legacyLabelOrigins: origins });
+    expect(validateSnapshot(current, COLLECTION_A).collection.legacyLabelOrigins).toEqual(origins);
+
+    const older = structuredClone(current) as unknown as {
+      collection: Record<string, unknown>;
+    };
+    delete older.collection.legacyLabelOrigins;
+    expect(validateSnapshot(older, COLLECTION_A).collection.legacyLabelOrigins).toEqual([]);
+
+    for (const invalid of ["https://homebox.example.com", [""], [42], null]) {
+      const candidate = { ...current, collection: { ...current.collection, legacyLabelOrigins: invalid } };
+      expect(() => validateSnapshot(candidate, COLLECTION_A)).toThrowError(/legacyLabelOrigins/);
+    }
+  });
 });
 
 describe("snapshot outcome classification", () => {

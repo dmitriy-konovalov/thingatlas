@@ -15,7 +15,8 @@ scanner integration stays in task #176.
   and field whitelist (unexpected properties such as tokens are dropped).
   The contract adds `collection.legacyLabelOrigins` as the collection's
   normalized origin list; a snapshot saved by an older version without the
-  field is accepted with an empty list.
+  field is accepted with an empty list, including copies already stored in
+  IndexedDB, which are normalized when read.
 - `frontend/lib/offline/outcome.ts` — typed HTTP outcome classification.
 - `frontend/lib/offline/source.ts` — `OfflineSnapshotSource` and
   `OfflineFileSource` with HTTP adapters for

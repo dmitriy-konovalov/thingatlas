@@ -163,7 +163,12 @@ function makeSearchSnapshot(): OfflineSnapshotV1 {
     snapshotVersion: "snap_test",
     collectionId: COLLECTION,
     capturedAt: "2026-12-21T12:00:00Z",
-    collection: { id: COLLECTION, name: "Home", currency: "RUB" },
+    collection: {
+      id: COLLECTION,
+      name: "Home",
+      currency: "RUB",
+      legacyLabelOrigins: ["https://homebox.example.com"],
+    },
     tags: tags(),
     entityTypes: types(),
     entities: [
@@ -510,6 +515,7 @@ describe("offline collection reader mapping", () => {
       id: COLLECTION,
       name: "Home",
       currency: "RUB",
+      legacyLabelOrigins: ["https://homebox.example.com"],
     });
   });
 });

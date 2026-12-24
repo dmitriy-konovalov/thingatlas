@@ -189,6 +189,29 @@ describe("offline snapshot storage and sync", () => {
     expect(await rawGetAll(factory, "copies")).toHaveLength(1);
   });
 
+  test("reads an older saved snapshot without legacyLabelOrigins as an empty list", async () => {
+    const factory = new IDBFactory();
+    const source = new TestOfflineSnapshotSource();
+    const client = makeClient(factory, source);
+    await client.open();
+
+    source.enqueue(
+      jsonResponse(makeSnapshot(COLLECTION_A, "snap_old", { legacyLabelOrigins: ["https://old.example"] }))
+    );
+    await client.saveCollection(COLLECTION_A);
+
+    const stored = await rawGet<StoredOfflineCopy>(factory, "copies", [INSTANCE_ID, USER_A, COLLECTION_A]);
+    expect(stored).toBeTruthy();
+    const older = structuredClone(stored!) as unknown as { snapshot: { collection: Record<string, unknown> } };
+    delete older.snapshot.collection.legacyLabelOrigins;
+    await rawPut(factory, "copies", older);
+
+    const snapshot = await client.getVisibleSnapshot(COLLECTION_A);
+    expect(snapshot?.collection.legacyLabelOrigins).toEqual([]);
+    const state = await client.getState(COLLECTION_A);
+    expect(state).toMatchObject({ readAvailable: true, dataReady: true });
+  });
+
   test("keeps the last complete copy when an update fails mid-way or storage rejects it", async () => {
     const factory = new IDBFactory();
     const source = new TestOfflineSnapshotSource();

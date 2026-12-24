@@ -155,6 +155,24 @@ async function deleteMatching(store: IDBObjectStore, predicate: (record: JsonRec
   }
 }
 
+function normalizeStoredSnapshot(snapshot: OfflineSnapshotV1): OfflineSnapshotV1 {
+  if (Array.isArray(snapshot.collection.legacyLabelOrigins)) {
+    return snapshot;
+  }
+  return {
+    ...snapshot,
+    collection: { ...snapshot.collection, legacyLabelOrigins: [] },
+  };
+}
+
+function normalizeStoredCopy(copy: StoredOfflineCopy | null): StoredOfflineCopy | null {
+  if (!copy) {
+    return null;
+  }
+  const snapshot = normalizeStoredSnapshot(copy.snapshot);
+  return snapshot === copy.snapshot ? copy : { ...copy, snapshot };
+}
+
 function referencedFileIds(snapshot: OfflineSnapshotV1): Set<string> {
   const ids = new Set<string>();
   for (const entity of snapshot.entities) {
@@ -341,7 +359,9 @@ export class OfflineStore {
       const storedCopy = await requestToPromise<StoredOfflineCopy | undefined>(
         tx.objectStore("copies").get([scope.instanceId, scope.principalId, scope.collectionId])
       );
-      const copy = storedCopy && storedCopy.schemaVersion === OFFLINE_SCHEMA_VERSION ? storedCopy : null;
+      const copy = normalizeStoredCopy(
+        storedCopy && storedCopy.schemaVersion === OFFLINE_SCHEMA_VERSION ? storedCopy : null
+      );
 
       const files = await requestToPromise<StoredOfflineFile[]>(tx.objectStore("files").getAll());
       const committedFiles = files
@@ -405,7 +425,9 @@ export class OfflineStore {
       const storedCopy = await requestToPromise<StoredOfflineCopy | undefined>(
         tx.objectStore("copies").get([scope.instanceId, scope.principalId, scope.collectionId])
       );
-      const copy = storedCopy && storedCopy.schemaVersion === OFFLINE_SCHEMA_VERSION ? storedCopy : null;
+      const copy = normalizeStoredCopy(
+        storedCopy && storedCopy.schemaVersion === OFFLINE_SCHEMA_VERSION ? storedCopy : null
+      );
 
       return {
         generation: principal.generation,
