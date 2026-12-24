@@ -104,7 +104,7 @@ func TestFixtureArchiveIntegrity(t *testing.T) {
 	for _, table := range requiredTables {
 		rows := decodeTable(t, entries, table)
 		tableRows[table] = rows
-		assert.Equal(t, manifest.Counts[table], len(rows), "manifest count for %s", table)
+		assert.Len(t, rows, manifest.Counts[table], "manifest count for %s", table)
 	}
 
 	attachments := tableRows["attachments"]
