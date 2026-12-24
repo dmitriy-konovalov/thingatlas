@@ -36,7 +36,7 @@
   const isLastMember = computed(() => members.value.length <= 1);
 
   const loadMembers = async () => {
-    if (isCollectionBlocked(selectedCollection.value)) {
+    if (!selectedCollection.value || isCollectionBlocked(selectedCollection.value)) {
       members.value = [];
       loading.value = false;
       return;
@@ -97,9 +97,13 @@
     }
   };
 
-  onMounted(() => {
-    loadMembers();
-  });
+  watch(
+    () => selectedCollection.value?.id,
+    () => {
+      void loadMembers();
+    },
+    { immediate: true }
+  );
 </script>
 
 <template>
