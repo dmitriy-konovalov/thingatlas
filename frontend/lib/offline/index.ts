@@ -131,6 +131,25 @@ export {
   type OfflineTreeItem,
 } from "./search";
 
+export {
+  NIL_UUID,
+  buildEntityTypeCreateDraft,
+  buildEntityTypeDeleteDraft,
+  buildEntityTypeUpdateDraft,
+  buildTagCreateDraft,
+  buildTagDeleteDraft,
+  buildTagUpdateDraft,
+  normalizeReferenceParentId,
+  normalizeTemplateId,
+  pendingEntityTypeDependencies,
+  pendingTagDependencies,
+  type EntityTypeRecordInput,
+  type EntityTypeWriteValues,
+  type PendingRecordDependencies,
+  type TagRecordInput,
+  type TagWriteValues,
+} from "./reference-forms";
+
 export { OfflineCollectionReader, createOfflineCollectionReader, type OfflineStats } from "./collection-reader";
 
 export {
