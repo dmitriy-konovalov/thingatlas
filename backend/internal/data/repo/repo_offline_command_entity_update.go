@@ -190,8 +190,20 @@ func handleOfflineEntityUpdate(
 	}
 
 	if len(fieldPlans) > 0 {
-		if err := applyOfflineFieldPlans(c.ctx, c.tx, c.gid, payload.EntityID, fieldPlans); err != nil {
+		conflictID, err := applyOfflineFieldPlans(c.ctx, c.tx, c.gid, payload.EntityID, fieldPlans)
+		if err != nil {
 			return offlineCommandApplyResult{}, err
+		}
+		if conflictID != uuid.Nil {
+			conflicts := []OfflineCommandConflict{{
+				RecordType:     "entityField",
+				RecordID:       conflictID,
+				Field:          "exists",
+				Expected:       false,
+				Current:        true,
+				CurrentVersion: nil,
+			}}
+			return offlineConflict("precondition_conflict", "field_id_conflict", conflicts, targetSelection), nil
 		}
 	}
 
@@ -690,22 +702,6 @@ func planOfflineEntityFieldPatch(
 				}}
 				return nil, conflict(conflicts), nil
 			}
-			exists, idErr := c.tx.EntityField.Query().Where(entityfield.ID(*op.ID)).Exist(c.ctx)
-			if idErr != nil {
-				return nil, nil, idErr
-			}
-			if exists {
-				conflicts := []OfflineCommandConflict{{
-					RecordType:     "entityField",
-					RecordID:       *op.ID,
-					Field:          "exists",
-					Expected:       false,
-					Current:        true,
-					CurrentVersion: nil,
-				}}
-				result := offlineConflict("precondition_conflict", "field_id_conflict", conflicts, targetSelection)
-				return nil, &result, nil
-			}
 			touched[*op.ID] = true
 			if nameOwners[*op.Name] == nil {
 				nameOwners[*op.Name] = map[uuid.UUID]bool{}
@@ -985,7 +981,7 @@ func applyOfflineFieldPlans(
 	tx *ent.Tx,
 	gid, entityID uuid.UUID,
 	plans []offlineFieldPlan,
-) error {
+) (uuid.UUID, error) {
 	for _, plan := range plans {
 		switch {
 		case plan.Delete:
@@ -995,11 +991,15 @@ func applyOfflineFieldPlans(
 					entityfield.HasEntityWith(entity.ID(entityID), entity.HasGroupWith(group.ID(gid))),
 				).
 				Exec(ctx); err != nil {
-				return err
+				return uuid.Nil, err
 			}
 		case plan.Create:
-			if err := createOfflineEntityField(ctx, tx, entityID, plan.ID, plan.Values); err != nil {
-				return err
+			conflict, err := createOfflineEntityFieldChecked(ctx, tx, entityID, plan.ID, plan.Values)
+			if err != nil {
+				return uuid.Nil, err
+			}
+			if conflict {
+				return plan.ID, nil
 			}
 		default:
 			update := tx.EntityField.Update().
@@ -1018,20 +1018,20 @@ func applyOfflineFieldPlans(
 				update.SetBooleanValue(plan.Values.BooleanValue)
 			case fieldTypeTime:
 				if plan.Values.TimeValue == nil {
-					return errors.New("time field value is missing")
+					return uuid.Nil, errors.New("time field value is missing")
 				}
 				parsed, err := time.Parse(time.RFC3339Nano, *plan.Values.TimeValue)
 				if err != nil {
-					return err
+					return uuid.Nil, err
 				}
 				update.SetTimeValue(parsed.UTC())
 			default:
-				return errors.New("unsupported custom field type")
+				return uuid.Nil, errors.New("unsupported custom field type")
 			}
 			if _, err := update.Save(ctx); err != nil {
-				return err
+				return uuid.Nil, err
 			}
 		}
 	}
-	return nil
+	return uuid.Nil, nil
 }

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
-	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -440,31 +439,23 @@ func handleOfflineEntityCreate(
 		return offlineRejected("invalid_request", err.Error()), nil
 	}
 
-	exists, err := c.tx.Entity.Query().Where(entity.ID(payload.EntityID)).Exist(c.ctx)
+	exists, err := c.tx.Entity.Query().
+		Where(entity.ID(payload.EntityID), entity.HasGroupWith(group.ID(c.gid))).
+		Exist(c.ctx)
 	if err != nil {
 		return offlineCommandApplyResult{}, err
 	}
 	if exists {
-		sameCollection, sameErr := c.tx.Entity.Query().
-			Where(entity.ID(payload.EntityID), entity.HasGroupWith(group.ID(c.gid))).
-			Exist(c.ctx)
-		if sameErr != nil {
-			return offlineCommandApplyResult{}, sameErr
+		snapshot, snapErr := c.snapshot()
+		if snapErr != nil {
+			return offlineCommandApplyResult{}, snapErr
 		}
 		var version *string
-		selection := offlineRecordSelection{}
-		if sameCollection {
-			snapshot, snapErr := c.snapshot()
-			if snapErr != nil {
-				return offlineCommandApplyResult{}, snapErr
-			}
-			if current := findOfflineSnapshotEntity(snapshot, payload.EntityID); current != nil {
-				v := current.Version
-				version = &v
-			}
-			selection.EntityIDs = []uuid.UUID{payload.EntityID}
+		if current := findOfflineSnapshotEntity(snapshot, payload.EntityID); current != nil {
+			v := current.Version
+			version = &v
 		}
-		return offlineRecordIDConflict(offlineEntityRecordType, payload.EntityID, selectionEntityID(selection), version), nil
+		return offlineRecordIDConflict(offlineEntityRecordType, payload.EntityID, payload.EntityID, version), nil
 	}
 
 	var entityTypeRow *ent.EntityType
@@ -567,25 +558,6 @@ func handleOfflineEntityCreate(
 		}
 	}
 
-	fieldIDs := make([]uuid.UUID, 0, len(payload.Fields))
-	for _, field := range payload.Fields {
-		fieldIDs = append(fieldIDs, *field.ID)
-	}
-	if len(fieldIDs) > 0 {
-		existingFieldIDs, fieldErr := c.tx.EntityField.Query().
-			Where(entityfield.IDIn(fieldIDs...)).
-			IDs(c.ctx)
-		if fieldErr != nil {
-			return offlineCommandApplyResult{}, fieldErr
-		}
-		if len(existingFieldIDs) > 0 {
-			sort.Slice(existingFieldIDs, func(i, j int) bool {
-				return existingFieldIDs[i].String() < existingFieldIDs[j].String()
-			})
-			return offlineRecordIDConflict("entityField", existingFieldIDs[0], uuid.Nil, nil), nil
-		}
-	}
-
 	if !isLocation {
 		if growthErr := ensureCommercialItemGrowth(c.ctx, c.tx, c.gid); growthErr != nil {
 			if result, ok := offlineLimitFailure(growthErr); ok {
@@ -677,7 +649,23 @@ func handleOfflineEntityCreate(
 	if len(tagIDs) > 0 {
 		create.AddTagIDs(tagIDs...)
 	}
+	const entitySavepoint = "offline_command_entity_create"
+	if _, err := c.tx.ExecContext(c.ctx, "SAVEPOINT "+entitySavepoint); err != nil {
+		return offlineCommandApplyResult{}, err
+	}
 	if _, err := create.Save(c.ctx); err != nil {
+		if ent.IsConstraintError(err) {
+			if _, rbErr := c.tx.ExecContext(c.ctx, "ROLLBACK TO SAVEPOINT "+entitySavepoint); rbErr != nil {
+				return offlineCommandApplyResult{}, rbErr
+			}
+			if _, relErr := c.tx.ExecContext(c.ctx, "RELEASE SAVEPOINT "+entitySavepoint); relErr != nil {
+				return offlineCommandApplyResult{}, relErr
+			}
+			return offlineRecordIDConflict(offlineEntityRecordType, payload.EntityID, uuid.Nil, nil), nil
+		}
+		return offlineCommandApplyResult{}, err
+	}
+	if _, err := c.tx.ExecContext(c.ctx, "RELEASE SAVEPOINT "+entitySavepoint); err != nil {
 		return offlineCommandApplyResult{}, err
 	}
 	for _, field := range payload.Fields {
@@ -688,8 +676,12 @@ func handleOfflineEntityCreate(
 		if valueErr != nil {
 			return offlineRejected("invalid_request", valueErr.Error()), nil
 		}
-		if err := createOfflineEntityField(c.ctx, c.tx, payload.EntityID, *field.ID, values); err != nil {
+		conflict, err := createOfflineEntityFieldChecked(c.ctx, c.tx, payload.EntityID, *field.ID, values)
+		if err != nil {
 			return offlineCommandApplyResult{}, err
+		}
+		if conflict {
+			return offlineRecordIDConflict("entityField", *field.ID, uuid.Nil, nil), nil
 		}
 	}
 
@@ -706,11 +698,33 @@ func handleOfflineEntityCreate(
 	}, nil
 }
 
-func selectionEntityID(selection offlineRecordSelection) uuid.UUID {
-	if len(selection.EntityIDs) == 0 {
-		return uuid.Nil
+func createOfflineEntityFieldChecked(
+	ctx context.Context,
+	tx *ent.Tx,
+	entityID, fieldID uuid.UUID,
+	values offlineFieldValueSet,
+) (bool, error) {
+	const savepoint = "offline_command_field_create"
+	if _, err := tx.ExecContext(ctx, "SAVEPOINT "+savepoint); err != nil {
+		return false, err
 	}
-	return selection.EntityIDs[0]
+	err := createOfflineEntityField(ctx, tx, entityID, fieldID, values)
+	if err != nil {
+		if ent.IsConstraintError(err) {
+			if _, rbErr := tx.ExecContext(ctx, "ROLLBACK TO SAVEPOINT "+savepoint); rbErr != nil {
+				return false, rbErr
+			}
+			if _, relErr := tx.ExecContext(ctx, "RELEASE SAVEPOINT "+savepoint); relErr != nil {
+				return false, relErr
+			}
+			return true, nil
+		}
+		return false, err
+	}
+	if _, err := tx.ExecContext(ctx, "RELEASE SAVEPOINT "+savepoint); err != nil {
+		return false, err
+	}
+	return false, nil
 }
 
 func createOfflineEntityField(

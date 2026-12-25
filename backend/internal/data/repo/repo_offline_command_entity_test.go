@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entity"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entityfield"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/offlinecommandreceipt"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/usergroup"
 )
@@ -544,6 +545,48 @@ func runOfflineCommandMembershipAndDependencies(t *testing.T, client *ent.Client
 		}
 	}
 	assert.True(t, found)
+
+	// An ID already owned by another collection is refused without reading or
+	// modifying that collection; the savepoint keeps the transaction usable
+	// for the conflict response and later commands.
+	collisionGroup, err := repos.Groups.GroupCreate(ctx, "Foreign collision collection", uuid.Nil)
+	require.NoError(t, err)
+	foreignType, err := repos.EntityTypes.GetDefault(ctx, collisionGroup.ID, false)
+	require.NoError(t, err)
+	foreignEntity, err := repos.Entities.Create(ctx, collisionGroup.ID, EntityCreate{
+		Name: "Foreign collision entity", EntityTypeID: foreignType.ID,
+	})
+	require.NoError(t, err)
+	collisionID := uuid.New()
+	foreignFieldID := uuid.New()
+	_, err = client.EntityField.Create().
+		SetID(foreignFieldID).
+		SetEntityID(foreignEntity.ID).
+		SetType(entityfield.TypeText).
+		SetName("Foreign field").
+		SetTextValue("secret").
+		Save(ctx)
+	require.NoError(t, err)
+	foreignCollisionCommand := parseOfflineCommandForTest(t, uuid.New(), "entity.create", fixture.epoch, fixture.membership,
+		createOfflineEntityCommandBody(t, fixture, uuid.New(), foreignEntity.ID, fixture.itemType.ID, &fixture.location.ID, nil, "Collision entity"), nil)
+	foreignCollision := runOfflineCommand(t, repos, fixture, foreignCollisionCommand, OfflineCommandOptions{})
+	require.Equal(t, 409, offlineResponseHTTPStatus(foreignCollision), string(foreignCollision.Body))
+	collisionResult := decodeOfflineCommandResult(t, foreignCollision)
+	assert.Equal(t, "record_id_conflict", collisionResult.Code)
+	require.NotNil(t, collisionResult.Current)
+	assert.Empty(t, collisionResult.Current.Entities)
+	fieldCollisionPayload := createOfflineEntityCommandBody(t, fixture, uuid.New(), collisionID, fixture.itemType.ID, &fixture.location.ID, nil, "Collision field entity")
+	fieldCollisionPayload[testFieldsField] = []map[string]any{{
+		"id": foreignFieldID.String(), "type": "text", "name": "Collision field", testTextValueField: "x",
+	}}
+	fieldCollisionEnvelope := parseOfflineCommandForTest(t, uuid.New(), "entity.create", fixture.epoch, fixture.membership,
+		fieldCollisionPayload, nil)
+	fieldCollision := runOfflineCommand(t, repos, fixture, fieldCollisionEnvelope, OfflineCommandOptions{})
+	require.Equal(t, 409, offlineResponseHTTPStatus(fieldCollision), string(fieldCollision.Body))
+	assert.Equal(t, "record_id_conflict", decodeOfflineCommandResult(t, fieldCollision).Code)
+	stillAbsent, err := client.Entity.Query().Where(entity.ID(collisionID)).Exist(ctx)
+	require.NoError(t, err)
+	assert.False(t, stillAbsent)
 
 	// A new membership incarnation returns membership_changed for old work and
 	// allows a fresh command under the new membership.
