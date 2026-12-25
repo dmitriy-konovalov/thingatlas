@@ -24,6 +24,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/mcpbatchcommand"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/notifier"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/offlinecommandreceipt"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/offlinefiletask"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/predicate"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/tag"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/user"
@@ -49,6 +50,7 @@ type GroupQuery struct {
 	withMcpBatchCommands       *MCPBatchCommandQuery
 	withMaintenanceReminders   *HostedMaintenanceReminderQuery
 	withOfflineCommandReceipts *OfflineCommandReceiptQuery
+	withOfflineFileTasks       *OfflineFileTaskQuery
 	withUserGroups             *UserGroupQuery
 	// intermediate query (i.e. traversal path).
 	sql  *sql.Selector
@@ -350,6 +352,28 @@ func (_q *GroupQuery) QueryOfflineCommandReceipts() *OfflineCommandReceiptQuery 
 	return query
 }
 
+// QueryOfflineFileTasks chains the current query on the "offline_file_tasks" edge.
+func (_q *GroupQuery) QueryOfflineFileTasks() *OfflineFileTaskQuery {
+	query := (&OfflineFileTaskClient{config: _q.config}).Query()
+	query.path = func(ctx context.Context) (fromU *sql.Selector, err error) {
+		if err := _q.prepareQuery(ctx); err != nil {
+			return nil, err
+		}
+		selector := _q.sqlQuery(ctx)
+		if err := selector.Err(); err != nil {
+			return nil, err
+		}
+		step := sqlgraph.NewStep(
+			sqlgraph.From(group.Table, group.FieldID, selector),
+			sqlgraph.To(offlinefiletask.Table, offlinefiletask.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, group.OfflineFileTasksTable, group.OfflineFileTasksColumn),
+		)
+		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
+		return fromU, nil
+	}
+	return query
+}
+
 // QueryUserGroups chains the current query on the "user_groups" edge.
 func (_q *GroupQuery) QueryUserGroups() *UserGroupQuery {
 	query := (&UserGroupClient{config: _q.config}).Query()
@@ -576,6 +600,7 @@ func (_q *GroupQuery) Clone() *GroupQuery {
 		withMcpBatchCommands:       _q.withMcpBatchCommands.Clone(),
 		withMaintenanceReminders:   _q.withMaintenanceReminders.Clone(),
 		withOfflineCommandReceipts: _q.withOfflineCommandReceipts.Clone(),
+		withOfflineFileTasks:       _q.withOfflineFileTasks.Clone(),
 		withUserGroups:             _q.withUserGroups.Clone(),
 		// clone intermediate query.
 		sql:  _q.sql.Clone(),
@@ -715,6 +740,17 @@ func (_q *GroupQuery) WithOfflineCommandReceipts(opts ...func(*OfflineCommandRec
 	return _q
 }
 
+// WithOfflineFileTasks tells the query-builder to eager-load the nodes that are connected to
+// the "offline_file_tasks" edge. The optional arguments are used to configure the query builder of the edge.
+func (_q *GroupQuery) WithOfflineFileTasks(opts ...func(*OfflineFileTaskQuery)) *GroupQuery {
+	query := (&OfflineFileTaskClient{config: _q.config}).Query()
+	for _, opt := range opts {
+		opt(query)
+	}
+	_q.withOfflineFileTasks = query
+	return _q
+}
+
 // WithUserGroups tells the query-builder to eager-load the nodes that are connected to
 // the "user_groups" edge. The optional arguments are used to configure the query builder of the edge.
 func (_q *GroupQuery) WithUserGroups(opts ...func(*UserGroupQuery)) *GroupQuery {
@@ -804,7 +840,7 @@ func (_q *GroupQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*Group,
 	var (
 		nodes       = []*Group{}
 		_spec       = _q.querySpec()
-		loadedTypes = [13]bool{
+		loadedTypes = [14]bool{
 			_q.withUsers != nil,
 			_q.withEntityTypes != nil,
 			_q.withEntities != nil,
@@ -817,6 +853,7 @@ func (_q *GroupQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*Group,
 			_q.withMcpBatchCommands != nil,
 			_q.withMaintenanceReminders != nil,
 			_q.withOfflineCommandReceipts != nil,
+			_q.withOfflineFileTasks != nil,
 			_q.withUserGroups != nil,
 		}
 	)
@@ -925,6 +962,13 @@ func (_q *GroupQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*Group,
 			func(n *Group, e *OfflineCommandReceipt) {
 				n.Edges.OfflineCommandReceipts = append(n.Edges.OfflineCommandReceipts, e)
 			}); err != nil {
+			return nil, err
+		}
+	}
+	if query := _q.withOfflineFileTasks; query != nil {
+		if err := _q.loadOfflineFileTasks(ctx, query, nodes,
+			func(n *Group) { n.Edges.OfflineFileTasks = []*OfflineFileTask{} },
+			func(n *Group, e *OfflineFileTask) { n.Edges.OfflineFileTasks = append(n.Edges.OfflineFileTasks, e) }); err != nil {
 			return nil, err
 		}
 	}
@@ -1319,6 +1363,36 @@ func (_q *GroupQuery) loadOfflineCommandReceipts(ctx context.Context, query *Off
 	}
 	query.Where(predicate.OfflineCommandReceipt(func(s *sql.Selector) {
 		s.Where(sql.InValues(s.C(group.OfflineCommandReceiptsColumn), fks...))
+	}))
+	neighbors, err := query.All(ctx)
+	if err != nil {
+		return err
+	}
+	for _, n := range neighbors {
+		fk := n.GroupID
+		node, ok := nodeids[fk]
+		if !ok {
+			return fmt.Errorf(`unexpected referenced foreign-key "group_id" returned %v for node %v`, fk, n.ID)
+		}
+		assign(node, n)
+	}
+	return nil
+}
+func (_q *GroupQuery) loadOfflineFileTasks(ctx context.Context, query *OfflineFileTaskQuery, nodes []*Group, init func(*Group), assign func(*Group, *OfflineFileTask)) error {
+	fks := make([]driver.Value, 0, len(nodes))
+	nodeids := make(map[uuid.UUID]*Group)
+	for i := range nodes {
+		fks = append(fks, nodes[i].ID)
+		nodeids[nodes[i].ID] = nodes[i]
+		if init != nil {
+			init(nodes[i])
+		}
+	}
+	if len(query.ctx.Fields) > 0 {
+		query.ctx.AppendFieldOnce(offlinefiletask.FieldGroupID)
+	}
+	query.Where(predicate.OfflineFileTask(func(s *sql.Selector) {
+		s.Where(sql.InValues(s.C(group.OfflineFileTasksColumn), fks...))
 	}))
 	neighbors, err := query.All(ctx)
 	if err != nil {

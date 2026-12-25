@@ -104,6 +104,10 @@ func (_m *OfflineCommandReceipt) GetID() uuid.UUID {
 	return _m.ID
 }
 
+func (_m *OfflineFileTask) GetID() uuid.UUID {
+	return _m.ID
+}
+
 func (_m *OfflineWriteState) GetID() uuid.UUID {
 	return _m.ID
 }

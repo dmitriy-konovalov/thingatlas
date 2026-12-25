@@ -22,6 +22,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/mcpbatchcommand"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/notifier"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/offlinecommandreceipt"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/offlinefiletask"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/tag"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/user"
 )
@@ -491,6 +492,21 @@ func (_c *GroupCreate) AddOfflineCommandReceipts(v ...*OfflineCommandReceipt) *G
 	return _c.AddOfflineCommandReceiptIDs(ids...)
 }
 
+// AddOfflineFileTaskIDs adds the "offline_file_tasks" edge to the OfflineFileTask entity by IDs.
+func (_c *GroupCreate) AddOfflineFileTaskIDs(ids ...uuid.UUID) *GroupCreate {
+	_c.mutation.AddOfflineFileTaskIDs(ids...)
+	return _c
+}
+
+// AddOfflineFileTasks adds the "offline_file_tasks" edges to the OfflineFileTask entity.
+func (_c *GroupCreate) AddOfflineFileTasks(v ...*OfflineFileTask) *GroupCreate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _c.AddOfflineFileTaskIDs(ids...)
+}
+
 // Mutation returns the GroupMutation object of the builder.
 func (_c *GroupCreate) Mutation() *GroupMutation {
 	return _c.mutation
@@ -924,6 +940,22 @@ func (_c *GroupCreate) createSpec() (*Group, *sqlgraph.CreateSpec) {
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
 				IDSpec: sqlgraph.NewFieldSpec(offlinecommandreceipt.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges = append(_spec.Edges, edge)
+	}
+	if nodes := _c.mutation.OfflineFileTasksIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   group.OfflineFileTasksTable,
+			Columns: []string{group.OfflineFileTasksColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(offlinefiletask.FieldID, field.TypeUUID),
 			},
 		}
 		for _, k := range nodes {

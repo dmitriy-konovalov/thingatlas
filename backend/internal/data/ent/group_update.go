@@ -24,6 +24,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/mcpbatchcommand"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/notifier"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/offlinecommandreceipt"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/offlinefiletask"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/predicate"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/tag"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/user"
@@ -559,6 +560,21 @@ func (_u *GroupUpdate) AddOfflineCommandReceipts(v ...*OfflineCommandReceipt) *G
 	return _u.AddOfflineCommandReceiptIDs(ids...)
 }
 
+// AddOfflineFileTaskIDs adds the "offline_file_tasks" edge to the OfflineFileTask entity by IDs.
+func (_u *GroupUpdate) AddOfflineFileTaskIDs(ids ...uuid.UUID) *GroupUpdate {
+	_u.mutation.AddOfflineFileTaskIDs(ids...)
+	return _u
+}
+
+// AddOfflineFileTasks adds the "offline_file_tasks" edges to the OfflineFileTask entity.
+func (_u *GroupUpdate) AddOfflineFileTasks(v ...*OfflineFileTask) *GroupUpdate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddOfflineFileTaskIDs(ids...)
+}
+
 // Mutation returns the GroupMutation object of the builder.
 func (_u *GroupUpdate) Mutation() *GroupMutation {
 	return _u.mutation
@@ -814,6 +830,27 @@ func (_u *GroupUpdate) RemoveOfflineCommandReceipts(v ...*OfflineCommandReceipt)
 		ids[i] = v[i].ID
 	}
 	return _u.RemoveOfflineCommandReceiptIDs(ids...)
+}
+
+// ClearOfflineFileTasks clears all "offline_file_tasks" edges to the OfflineFileTask entity.
+func (_u *GroupUpdate) ClearOfflineFileTasks() *GroupUpdate {
+	_u.mutation.ClearOfflineFileTasks()
+	return _u
+}
+
+// RemoveOfflineFileTaskIDs removes the "offline_file_tasks" edge to OfflineFileTask entities by IDs.
+func (_u *GroupUpdate) RemoveOfflineFileTaskIDs(ids ...uuid.UUID) *GroupUpdate {
+	_u.mutation.RemoveOfflineFileTaskIDs(ids...)
+	return _u
+}
+
+// RemoveOfflineFileTasks removes "offline_file_tasks" edges to OfflineFileTask entities.
+func (_u *GroupUpdate) RemoveOfflineFileTasks(v ...*OfflineFileTask) *GroupUpdate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveOfflineFileTaskIDs(ids...)
 }
 
 // Save executes the query and returns the number of nodes affected by the update operation.
@@ -1542,6 +1579,51 @@ func (_u *GroupUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 		}
 		_spec.Edges.Add = append(_spec.Edges.Add, edge)
 	}
+	if _u.mutation.OfflineFileTasksCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   group.OfflineFileTasksTable,
+			Columns: []string{group.OfflineFileTasksColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(offlinefiletask.FieldID, field.TypeUUID),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedOfflineFileTasksIDs(); len(nodes) > 0 && !_u.mutation.OfflineFileTasksCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   group.OfflineFileTasksTable,
+			Columns: []string{group.OfflineFileTasksColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(offlinefiletask.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.OfflineFileTasksIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   group.OfflineFileTasksTable,
+			Columns: []string{group.OfflineFileTasksColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(offlinefiletask.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
 			err = &NotFoundError{group.Label}
@@ -2079,6 +2161,21 @@ func (_u *GroupUpdateOne) AddOfflineCommandReceipts(v ...*OfflineCommandReceipt)
 	return _u.AddOfflineCommandReceiptIDs(ids...)
 }
 
+// AddOfflineFileTaskIDs adds the "offline_file_tasks" edge to the OfflineFileTask entity by IDs.
+func (_u *GroupUpdateOne) AddOfflineFileTaskIDs(ids ...uuid.UUID) *GroupUpdateOne {
+	_u.mutation.AddOfflineFileTaskIDs(ids...)
+	return _u
+}
+
+// AddOfflineFileTasks adds the "offline_file_tasks" edges to the OfflineFileTask entity.
+func (_u *GroupUpdateOne) AddOfflineFileTasks(v ...*OfflineFileTask) *GroupUpdateOne {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddOfflineFileTaskIDs(ids...)
+}
+
 // Mutation returns the GroupMutation object of the builder.
 func (_u *GroupUpdateOne) Mutation() *GroupMutation {
 	return _u.mutation
@@ -2334,6 +2431,27 @@ func (_u *GroupUpdateOne) RemoveOfflineCommandReceipts(v ...*OfflineCommandRecei
 		ids[i] = v[i].ID
 	}
 	return _u.RemoveOfflineCommandReceiptIDs(ids...)
+}
+
+// ClearOfflineFileTasks clears all "offline_file_tasks" edges to the OfflineFileTask entity.
+func (_u *GroupUpdateOne) ClearOfflineFileTasks() *GroupUpdateOne {
+	_u.mutation.ClearOfflineFileTasks()
+	return _u
+}
+
+// RemoveOfflineFileTaskIDs removes the "offline_file_tasks" edge to OfflineFileTask entities by IDs.
+func (_u *GroupUpdateOne) RemoveOfflineFileTaskIDs(ids ...uuid.UUID) *GroupUpdateOne {
+	_u.mutation.RemoveOfflineFileTaskIDs(ids...)
+	return _u
+}
+
+// RemoveOfflineFileTasks removes "offline_file_tasks" edges to OfflineFileTask entities.
+func (_u *GroupUpdateOne) RemoveOfflineFileTasks(v ...*OfflineFileTask) *GroupUpdateOne {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveOfflineFileTaskIDs(ids...)
 }
 
 // Where appends a list predicates to the GroupUpdate builder.
@@ -3085,6 +3203,51 @@ func (_u *GroupUpdateOne) sqlSave(ctx context.Context) (_node *Group, err error)
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
 				IDSpec: sqlgraph.NewFieldSpec(offlinecommandreceipt.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
+	if _u.mutation.OfflineFileTasksCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   group.OfflineFileTasksTable,
+			Columns: []string{group.OfflineFileTasksColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(offlinefiletask.FieldID, field.TypeUUID),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedOfflineFileTasksIDs(); len(nodes) > 0 && !_u.mutation.OfflineFileTasksCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   group.OfflineFileTasksTable,
+			Columns: []string{group.OfflineFileTasksColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(offlinefiletask.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.OfflineFileTasksIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   group.OfflineFileTasksTable,
+			Columns: []string{group.OfflineFileTasksColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(offlinefiletask.FieldID, field.TypeUUID),
 			},
 		}
 		for _, k := range nodes {

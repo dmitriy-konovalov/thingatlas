@@ -30,6 +30,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/mcpbatchcommand"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/notifier"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/offlinecommandreceipt"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/offlinefiletask"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/offlinewritestate"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/passwordresettokens"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/restorerun"
@@ -1366,6 +1367,25 @@ func init() {
 	offlinecommandreceiptDescID := offlinecommandreceiptMixinFields0[0].Descriptor()
 	// offlinecommandreceipt.DefaultID holds the default value on creation for the id field.
 	offlinecommandreceipt.DefaultID = offlinecommandreceiptDescID.Default.(func() uuid.UUID)
+	offlinefiletaskMixin := schema.OfflineFileTask{}.Mixin()
+	offlinefiletaskMixinFields0 := offlinefiletaskMixin[0].Fields()
+	_ = offlinefiletaskMixinFields0
+	offlinefiletaskFields := schema.OfflineFileTask{}.Fields()
+	_ = offlinefiletaskFields
+	// offlinefiletaskDescCreatedAt is the schema descriptor for created_at field.
+	offlinefiletaskDescCreatedAt := offlinefiletaskMixinFields0[1].Descriptor()
+	// offlinefiletask.DefaultCreatedAt holds the default value on creation for the created_at field.
+	offlinefiletask.DefaultCreatedAt = offlinefiletaskDescCreatedAt.Default.(func() time.Time)
+	// offlinefiletaskDescUpdatedAt is the schema descriptor for updated_at field.
+	offlinefiletaskDescUpdatedAt := offlinefiletaskMixinFields0[2].Descriptor()
+	// offlinefiletask.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	offlinefiletask.DefaultUpdatedAt = offlinefiletaskDescUpdatedAt.Default.(func() time.Time)
+	// offlinefiletask.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	offlinefiletask.UpdateDefaultUpdatedAt = offlinefiletaskDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// offlinefiletaskDescID is the schema descriptor for id field.
+	offlinefiletaskDescID := offlinefiletaskMixinFields0[0].Descriptor()
+	// offlinefiletask.DefaultID holds the default value on creation for the id field.
+	offlinefiletask.DefaultID = offlinefiletaskDescID.Default.(func() uuid.UUID)
 	offlinewritestateMixin := schema.OfflineWriteState{}.Mixin()
 	offlinewritestateMixinFields0 := offlinewritestateMixin[0].Fields()
 	_ = offlinewritestateMixinFields0

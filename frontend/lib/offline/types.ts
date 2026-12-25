@@ -84,6 +84,7 @@ export interface OfflineSnapshotEntity {
   archived: boolean;
   createdAt: string;
   updatedAt: string;
+  syncChildEntityLocations?: boolean;
   parentId: string | null;
   locationId: string | null;
   entityTypeId: string | null;

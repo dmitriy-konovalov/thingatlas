@@ -30,7 +30,14 @@ const (
 	// DefaultOfflineReplayWindow is the default 30-day replay window.
 	DefaultOfflineReplayWindow = 30 * 24 * time.Hour
 
+	offlineCommandStatusApplied        = "applied"
+	offlineCommandStatusUnchanged      = "unchanged"
 	offlineCommandStatusOutcomeUnknown = "outcome_unknown"
+
+	offlinePlacementFieldParentID     = "parentId"
+	offlinePlacementFieldLocationID   = "locationId"
+	offlinePlacementFieldEntityTypeID = "entityTypeId"
+	offlinePlacementFieldSyncChildren = "syncChildEntityLocations"
 )
 
 var (
@@ -374,8 +381,11 @@ type offlineCommandApplyResult struct {
 type offlineCommandHandler func(ctx *offlineCommandTxContext, envelope OfflineCommandEnvelope) (offlineCommandApplyResult, error)
 
 var offlineCommandHandlers = map[string]offlineCommandHandler{
-	"entity.create": handleOfflineEntityCreate,
-	"entity.update": handleOfflineEntityUpdate,
+	"entity.create":    handleOfflineEntityCreate,
+	"entity.update":    handleOfflineEntityUpdate,
+	"entity.move":      handleOfflineEntityMove,
+	"entity.delete":    handleOfflineEntityDelete,
+	"entity.duplicate": handleOfflineEntityDuplicate,
 }
 
 type offlineCommandTxContext struct {
@@ -414,19 +424,31 @@ func (r *EntityRepository) ExecuteOfflineCommand(
 	if expectedEpoch == "" {
 		return OfflineCommandResponse{}, errors.New("offline command requires an authoritative epoch")
 	}
+	if envelope.Type == "entity.duplicate" {
+		if err := r.ensureOfflineDuplicateFileTask(ctx, gid, principalID, envelope); err != nil {
+			return OfflineCommandResponse{}, err
+		}
+	}
 	var lastErr error
 	for attempt := 0; attempt < 8; attempt++ {
 		response, retry, err := r.executeOfflineCommandOnce(ctx, gid, principalID, envelope, expectedEpoch, options)
 		if err == nil {
+			taskErr := r.processOfflineFileTasksForCommand(ctx, gid, principalID, envelope.CommandID)
+			if taskErr != nil && (response.Status == offlineCommandStatusApplied || response.Status == offlineCommandStatusUnchanged) {
+				return OfflineCommandResponse{}, taskErr
+			}
 			return response, nil
 		}
 		if !retry && !isRetryableOfflineCommandError(err) {
+			_ = r.processOfflineFileTasksForCommand(ctx, gid, principalID, envelope.CommandID)
 			return OfflineCommandResponse{}, err
 		}
 		if errors.Is(err, ErrOfflineCollectionAccessLost) {
+			_ = r.processOfflineFileTasksForCommand(ctx, gid, principalID, envelope.CommandID)
 			return OfflineCommandResponse{}, err
 		}
 		if ctx.Err() != nil {
+			_ = r.processOfflineFileTasksForCommand(ctx, gid, principalID, envelope.CommandID)
 			return OfflineCommandResponse{}, ctx.Err()
 		}
 		lastErr = err
@@ -435,6 +457,7 @@ func (r *EntityRepository) ExecuteOfflineCommand(
 	if lastErr == nil {
 		lastErr = errors.New("offline command could not be recorded")
 	}
+	_ = r.processOfflineFileTasksForCommand(ctx, gid, principalID, envelope.CommandID)
 	return OfflineCommandResponse{}, lastErr
 }
 
@@ -651,7 +674,7 @@ func (r *EntityRepository) executeOfflineCommandOnce(
 	if err != nil {
 		return OfflineCommandResponse{}, false, err
 	}
-	if apply.Status == "applied" || apply.Status == "unchanged" {
+	if apply.Status == offlineCommandStatusApplied || apply.Status == offlineCommandStatusUnchanged {
 		snapshot, snapErr := txc.snapshot()
 		if snapErr != nil {
 			return OfflineCommandResponse{}, false, snapErr
@@ -685,7 +708,7 @@ func (r *EntityRepository) executeOfflineCommandOnce(
 			return OfflineCommandResponse{}, false, marshalErr
 		}
 		receiptStatus := offlinecommandreceipt.StatusApplied
-		if apply.Status == "unchanged" {
+		if apply.Status == offlineCommandStatusUnchanged {
 			receiptStatus = offlinecommandreceipt.StatusUnchanged
 		}
 		_, createErr := tx.OfflineCommandReceipt.Create().
@@ -859,9 +882,9 @@ func (r *EntityRepository) replayOfflineCommandReceipt(
 		*committed = true
 		return OfflineCommandResponse{Status: offlineCommandStatusOutcomeUnknown, Body: body}, false, nil
 	}
-	status := "applied"
+	status := offlineCommandStatusApplied
 	if receipt.Status == offlinecommandreceipt.StatusUnchanged {
-		status = "unchanged"
+		status = offlineCommandStatusUnchanged
 	}
 	return OfflineCommandResponse{Status: status, Body: []byte(receipt.ResultBody)}, false, nil
 }

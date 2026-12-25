@@ -79,6 +79,8 @@ const (
 	EdgeMaintenanceReminders = "maintenance_reminders"
 	// EdgeOfflineCommandReceipts holds the string denoting the offline_command_receipts edge name in mutations.
 	EdgeOfflineCommandReceipts = "offline_command_receipts"
+	// EdgeOfflineFileTasks holds the string denoting the offline_file_tasks edge name in mutations.
+	EdgeOfflineFileTasks = "offline_file_tasks"
 	// EdgeUserGroups holds the string denoting the user_groups edge name in mutations.
 	EdgeUserGroups = "user_groups"
 	// Table holds the table name of the group in the database.
@@ -165,6 +167,13 @@ const (
 	OfflineCommandReceiptsInverseTable = "offline_command_receipts"
 	// OfflineCommandReceiptsColumn is the table column denoting the offline_command_receipts relation/edge.
 	OfflineCommandReceiptsColumn = "group_id"
+	// OfflineFileTasksTable is the table that holds the offline_file_tasks relation/edge.
+	OfflineFileTasksTable = "offline_file_tasks"
+	// OfflineFileTasksInverseTable is the table name for the OfflineFileTask entity.
+	// It exists in this package in order to avoid circular dependency with the "offlinefiletask" package.
+	OfflineFileTasksInverseTable = "offline_file_tasks"
+	// OfflineFileTasksColumn is the table column denoting the offline_file_tasks relation/edge.
+	OfflineFileTasksColumn = "group_id"
 	// UserGroupsTable is the table that holds the user_groups relation/edge.
 	UserGroupsTable = "user_groups"
 	// UserGroupsInverseTable is the table name for the UserGroup entity.
@@ -519,6 +528,20 @@ func ByOfflineCommandReceipts(term sql.OrderTerm, terms ...sql.OrderTerm) OrderO
 	}
 }
 
+// ByOfflineFileTasksCount orders the results by offline_file_tasks count.
+func ByOfflineFileTasksCount(opts ...sql.OrderTermOption) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborsCount(s, newOfflineFileTasksStep(), opts...)
+	}
+}
+
+// ByOfflineFileTasks orders the results by offline_file_tasks terms.
+func ByOfflineFileTasks(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborTerms(s, newOfflineFileTasksStep(), append([]sql.OrderTerm{term}, terms...)...)
+	}
+}
+
 // ByUserGroupsCount orders the results by user_groups count.
 func ByUserGroupsCount(opts ...sql.OrderTermOption) OrderOption {
 	return func(s *sql.Selector) {
@@ -614,6 +637,13 @@ func newOfflineCommandReceiptsStep() *sqlgraph.Step {
 		sqlgraph.From(Table, FieldID),
 		sqlgraph.To(OfflineCommandReceiptsInverseTable, FieldID),
 		sqlgraph.Edge(sqlgraph.O2M, false, OfflineCommandReceiptsTable, OfflineCommandReceiptsColumn),
+	)
+}
+func newOfflineFileTasksStep() *sqlgraph.Step {
+	return sqlgraph.NewStep(
+		sqlgraph.From(Table, FieldID),
+		sqlgraph.To(OfflineFileTasksInverseTable, FieldID),
+		sqlgraph.Edge(sqlgraph.O2M, false, OfflineFileTasksTable, OfflineFileTasksColumn),
 	)
 }
 func newUserGroupsStep() *sqlgraph.Step {

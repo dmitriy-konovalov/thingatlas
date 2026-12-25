@@ -163,7 +163,7 @@ func handleOfflineEntityUpdate(
 
 	if !scalarChanged && !tagChanged && len(fieldPlans) == 0 {
 		return offlineCommandApplyResult{
-			Status:          "unchanged",
+			Status:          offlineCommandStatusUnchanged,
 			RecordSelection: targetSelection,
 		}, nil
 	}
@@ -227,7 +227,7 @@ func handleOfflineEntityUpdate(
 	}
 
 	return offlineCommandApplyResult{
-		Status:          "applied",
+		Status:          offlineCommandStatusApplied,
 		Changed:         true,
 		RecordSelection: targetSelection,
 	}, nil
@@ -260,8 +260,8 @@ func planOfflineEntityScalars(
 	var validationPatch EntityPatch
 	currentVersion := current.Version
 	for _, field := range setKeys {
-		if field == "parentId" || field == "locationId" || field == "entityTypeId" ||
-			field == "syncChildEntityLocations" || field == "clearParent" || field == "clearLocation" {
+		if field == offlinePlacementFieldParentID || field == offlinePlacementFieldLocationID || field == offlinePlacementFieldEntityTypeID ||
+			field == offlinePlacementFieldSyncChildren || field == "clearParent" || field == "clearLocation" {
 			return false, nil, errors.New("placement_requires_move")
 		}
 		kind, ok := offlineEditableScalarKinds[field]

@@ -1327,6 +1327,29 @@ func HasOfflineCommandReceiptsWith(preds ...predicate.OfflineCommandReceipt) pre
 	})
 }
 
+// HasOfflineFileTasks applies the HasEdge predicate on the "offline_file_tasks" edge.
+func HasOfflineFileTasks() predicate.Group {
+	return predicate.Group(func(s *sql.Selector) {
+		step := sqlgraph.NewStep(
+			sqlgraph.From(Table, FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, OfflineFileTasksTable, OfflineFileTasksColumn),
+		)
+		sqlgraph.HasNeighbors(s, step)
+	})
+}
+
+// HasOfflineFileTasksWith applies the HasEdge predicate on the "offline_file_tasks" edge with a given conditions (other predicates).
+func HasOfflineFileTasksWith(preds ...predicate.OfflineFileTask) predicate.Group {
+	return predicate.Group(func(s *sql.Selector) {
+		step := newOfflineFileTasksStep()
+		sqlgraph.HasNeighborsWith(s, step, func(s *sql.Selector) {
+			for _, p := range preds {
+				p(s)
+			}
+		})
+	})
+}
+
 // HasUserGroups applies the HasEdge predicate on the "user_groups" edge.
 func HasUserGroups() predicate.Group {
 	return predicate.Group(func(s *sql.Selector) {

@@ -1009,6 +1009,43 @@ var (
 			},
 		},
 	}
+	// OfflineFileTasksColumns holds the columns for the "offline_file_tasks" table.
+	OfflineFileTasksColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeUUID},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "principal_id", Type: field.TypeUUID},
+		{Name: "command_id", Type: field.TypeUUID},
+		{Name: "kind", Type: field.TypeEnum, Enums: []string{"verify_duplicate", "cleanup_delete"}},
+		{Name: "paths", Type: field.TypeJSON, Nullable: true},
+		{Name: "group_id", Type: field.TypeUUID},
+	}
+	// OfflineFileTasksTable holds the schema information for the "offline_file_tasks" table.
+	OfflineFileTasksTable = &schema.Table{
+		Name:       "offline_file_tasks",
+		Columns:    OfflineFileTasksColumns,
+		PrimaryKey: []*schema.Column{OfflineFileTasksColumns[0]},
+		ForeignKeys: []*schema.ForeignKey{
+			{
+				Symbol:     "offline_file_tasks_groups_offline_file_tasks",
+				Columns:    []*schema.Column{OfflineFileTasksColumns[7]},
+				RefColumns: []*schema.Column{GroupsColumns[0]},
+				OnDelete:   schema.Cascade,
+			},
+		},
+		Indexes: []*schema.Index{
+			{
+				Name:    "offlinefiletask_group_id_principal_id_command_id_kind",
+				Unique:  true,
+				Columns: []*schema.Column{OfflineFileTasksColumns[7], OfflineFileTasksColumns[3], OfflineFileTasksColumns[4], OfflineFileTasksColumns[5]},
+			},
+			{
+				Name:    "offlinefiletask_group_id",
+				Unique:  false,
+				Columns: []*schema.Column{OfflineFileTasksColumns[7]},
+			},
+		},
+	}
 	// OfflineWriteStatesColumns holds the columns for the "offline_write_states" table.
 	OfflineWriteStatesColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeUUID},
@@ -1260,6 +1297,7 @@ var (
 		MaintenanceEntriesTable,
 		NotifiersTable,
 		OfflineCommandReceiptsTable,
+		OfflineFileTasksTable,
 		OfflineWriteStatesTable,
 		PasswordResetTokensTable,
 		RestoreRunsTable,
@@ -1302,6 +1340,7 @@ func init() {
 	NotifiersTable.ForeignKeys[0].RefTable = GroupsTable
 	NotifiersTable.ForeignKeys[1].RefTable = UsersTable
 	OfflineCommandReceiptsTable.ForeignKeys[0].RefTable = GroupsTable
+	OfflineFileTasksTable.ForeignKeys[0].RefTable = GroupsTable
 	PasswordResetTokensTable.ForeignKeys[0].RefTable = UsersTable
 	TagsTable.ForeignKeys[0].RefTable = GroupsTable
 	TagsTable.ForeignKeys[1].RefTable = TagsTable
