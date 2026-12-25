@@ -71,6 +71,9 @@ export default defineNuxtConfig({
     workbox: {
       // Keep the SPA shell and its build assets precached for cold offline start.
       globPatterns: pwaColdStartGlobPatterns,
+      // The main app shell chunk is slightly over Workbox's 2 MiB default after
+      // the offline forms and templates modules; keep precaching the cold-start shell.
+      maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
       navigateFallbackDenylist: [/^\/api/],
       cleanupOutdatedCaches: true,
       // The first NetworkOnly rule keeps /api/v1/offline/* out of runtime cache.

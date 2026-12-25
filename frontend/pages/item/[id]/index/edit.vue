@@ -2,24 +2,15 @@
 <script setup lang="ts">
   import { useI18n } from "vue-i18n";
   import { toast } from "@/components/ui/sonner";
-  import type { ItemAttachment, EntityFieldData, EntityOut, EntityUpdate } from "~~/lib/api/types/data-contracts";
-  import { AttachmentTypes } from "~~/lib/api/types/non-generated";
+  import type { EntityFieldData, EntityOut, EntityUpdate } from "~~/lib/api/types/data-contracts";
   import { useTagStore } from "~/stores/tags";
   import MdiLoading from "~icons/mdi/loading";
   import MdiDelete from "~icons/mdi/delete";
-  import MdiPencil from "~icons/mdi/pencil";
   import MdiContentSaveOutline from "~icons/mdi/content-save-outline";
-  import MdiImageOutline from "~icons/mdi/image-outline";
-  import MdiOpenInNew from "~icons/mdi/open-in-new";
-  import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
   import { Button } from "@/components/ui/button";
-  import { useDialog } from "@/components/ui/dialog-provider";
-  import { Checkbox } from "@/components/ui/checkbox";
-  import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
   import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
   import { Switch } from "@/components/ui/switch";
   import { Label } from "@/components/ui/label";
-  import { DialogID } from "~/components/ui/dialog-provider/utils";
   import FormTextField from "~/components/Form/TextField.vue";
   import FormTextArea from "~/components/Form/TextArea.vue";
   import MarkdownEditor from "~/components/Form/MarkdownEditor.vue";
@@ -31,15 +22,23 @@
   import BaseCard from "@/components/Base/Card.vue";
   import EditSaveFooter from "~/components/Item/EditSaveFooter.vue";
   import { Card } from "~/components/ui/card";
-  import DropZone from "~/components/global/DropZone.vue";
   import EntitySelector from "~/components/Entity/Selector.vue";
   import { useEntityTypeStore } from "~/stores/entityTypes";
   import { useCommercialErrorToast } from "~/composables/use-commercial-error";
+  import EntityWriteStatus from "~/components/Entity/WriteStatus.vue";
+  import EntityEditAttachments from "~/components/Entity/EditAttachments.vue";
+  import { useCollectionReader } from "~/composables/use-collection-reader";
+  import { useEntityEditWrite, useEntityWrite } from "~/composables/use-entity-write";
+  import {
+    createUuid,
+    entityPlacementChanged,
+    type OfflineEntityFieldInput,
+    type OfflineEntityScalarKey,
+  } from "~~/lib/offline/entity-forms";
+  import type { OfflineWriteEntity } from "~~/lib/offline";
 
   const { t } = useI18n();
   const showCommercialError = useCommercialErrorToast();
-
-  const { openDialog, closeDialog } = useDialog();
 
   definePageMeta({
     middleware: ["auth"],
@@ -47,7 +46,10 @@
 
   const route = useRoute();
   const api = useUserApi();
+  const reader = useCollectionReader();
   const preferences = useViewPreferences();
+  const entityWrite = useEntityWrite();
+  const { localWriteMode, status: writeStatus } = entityWrite;
 
   const entityTypeStore = useEntityTypeStore();
 
@@ -56,12 +58,62 @@
   const tagStore = useTagStore();
   const tags = computed(() => tagStore.tags);
 
+  const item = ref<EntityOut & { tagIds: string[] }>(null as never);
+
+  function placementChangedFromBaseline(baseline: OfflineWriteEntity): boolean {
+    return entityPlacementChanged(baseline, {
+      parentId: formParentId(),
+      locationId: formLocationId(),
+      entityTypeId: item.value.entityType?.id ?? null,
+    });
+  }
+
+  const { saving, captureBaseline, saveLocalEdit } = useEntityEditWrite(entityWrite, {
+    entityId: itemId,
+    failureMessageKey: "items.toast.failed_save",
+    values: () =>
+      item.value
+        ? {
+            scalars: item.value as unknown as Partial<Record<OfflineEntityScalarKey, unknown>>,
+            tagIds: item.value.tagIds,
+            fields: item.value.fields as unknown as OfflineEntityFieldInput[],
+          }
+        : null,
+    onScalarsRebased: values => {
+      if (item.value) {
+        Object.assign(item.value, values);
+      }
+    },
+    onTagsRebased: tagIds => {
+      if (item.value) {
+        item.value.tagIds = tagIds;
+      }
+    },
+    onFieldsNormalized: fields => {
+      if (item.value) {
+        item.value.fields = fields as unknown as EntityFieldData[];
+      }
+    },
+    beforeSave: currentBaseline => {
+      if (!item.value.entityType) {
+        toast.error(t("items.toast.failed_save"));
+        return false;
+      }
+      if (item.value.entityType.isLocation || placementChangedFromBaseline(currentBaseline)) {
+        toast.warning(t("offline.entity_form.placement_unavailable"));
+        return false;
+      }
+      return true;
+    },
+    detailPath: id => `/item/${id}`,
+  });
+
   const {
     data: nullableItem,
     refresh,
     pending: requestPending,
   } = useAsyncData(async () => {
-    const { data, error } = await api.items.get(itemId.value);
+    const { data, error } = await reader.items.get(itemId.value);
     if (error) {
       toast.error(t("items.toast.failed_load_item"));
       navigateTo("/home");
@@ -81,10 +133,10 @@
     // whether to keep sending it back or let the item follow its parent (#1688).
     locationExplicit.value = !!data.locationId;
 
+    await captureBaseline();
+
     return data;
   });
-
-  const item = ref<EntityOut & { tagIds: string[] }>(null as never);
 
   watchEffect(() => {
     if (nullableItem.value) {
@@ -99,7 +151,13 @@
     refresh();
   });
 
-  const saving = ref(false);
+  function formParentId(): string | null {
+    return parent.value?.id || location.value?.id || null;
+  }
+
+  function formLocationId(): string | null {
+    return parent.value?.id && locationExplicit.value ? location.value?.id || null : null;
+  }
 
   async function saveItem(redirect: boolean) {
     if (!location.value?.id && !parent.value?.id) {
@@ -110,9 +168,18 @@
       toast.error(t("items.toast.failed_save"));
       return;
     }
+    if (entityWrite.offline.isReadOnly.value) {
+      toast.error(t("offline.read_only_action"));
+      return;
+    }
+
+    const isConvertingToLocation = item.value.entityType?.isLocation;
+    if (localWriteMode.value) {
+      await saveLocalEdit(redirect);
+      return;
+    }
 
     saving.value = true;
-    const isConvertingToLocation = item.value.entityType?.isLocation;
     if (isConvertingToLocation) {
       const { isCanceled } = await confirm.open(t("items.edit.change_entity_type_confirm"));
       if (isCanceled) {
@@ -321,216 +388,11 @@
     },
   ];
 
-  // - Attachments
-  const attDropZone = ref<HTMLDivElement>();
-  const { isOverDropZone: attDropZoneActive } = useDropZone(attDropZone);
-
-  const refAttachmentInput = ref<HTMLInputElement>();
-
-  function clickUpload() {
-    if (!refAttachmentInput.value) {
-      return;
-    }
-    refAttachmentInput.value.click();
-  }
-
-  function uploadImage(e: Event) {
-    const files = (e.target as HTMLInputElement).files;
-    if (!files || !files.item(0)) {
-      return;
-    }
-
-    const first = files.item(0);
-    if (!first) {
-      return;
-    }
-
-    uploadAttachment([first], null);
-  }
-
-  const dropPhoto = (files: File[] | null) => uploadAttachment(files, AttachmentTypes.Photo);
-  const dropAttachment = (files: File[] | null) => uploadAttachment(files, AttachmentTypes.Attachment);
-  const dropWarranty = (files: File[] | null) => uploadAttachment(files, AttachmentTypes.Warranty);
-  const dropManual = (files: File[] | null) => uploadAttachment(files, AttachmentTypes.Manual);
-  const dropReceipt = (files: File[] | null) => uploadAttachment(files, AttachmentTypes.Receipt);
-
-  function getDroppedURL(event: DragEvent): string {
-    const dt = event.dataTransfer;
-    if (!dt) return "";
-
-    const mozUrl = dt.getData("text/x-moz-url").split("\n")[0]?.trim() || "";
-    const uriList = dt
-      .getData("text/uri-list")
-      .split("\n")
-      .find(u => u.trim() && !u.startsWith("#"))
-      ?.trim();
-
-    return (mozUrl || uriList || dt.getData("text/plain").trim()).trim();
-  }
-
-  function isValidHttpURL(value: string): boolean {
-    try {
-      const parsed = new URL(value);
-      return parsed.protocol === "http:" || parsed.protocol === "https:";
-    } catch {
-      return false;
-    }
-  }
-
-  function fallbackLinkTitle(value: string): string {
-    try {
-      const parsed = new URL(value);
-      return parsed.hostname + parsed.pathname;
-    } catch {
-      return value;
-    }
-  }
-
-  async function handleAttachmentCardDrop(event: DragEvent) {
-    event.preventDefault();
-    const dt = event.dataTransfer;
-    if (!dt) return;
-
-    if (dt.files && dt.files.length > 0) {
-      return;
-    }
-
-    const droppedURL = getDroppedURL(event);
-    if (!droppedURL) return;
-
-    if (!isValidHttpURL(droppedURL)) {
-      toast.error(t("items.toast.failed_upload_attachment"));
-      return;
-    }
-
-    const targetEl = event.target as Element | null;
-    const zoneEl = targetEl?.closest("[data-link-type]");
-    const attachmentType = zoneEl?.getAttribute("data-link-type") || "attachment";
-
-    const title = fallbackLinkTitle(droppedURL);
-    const { data, error } = await api.items.attachments.addExternalLink(
-      itemId.value,
-      "link",
-      droppedURL,
-      title,
-      attachmentType
-    );
-
-    if (error) {
-      toast.error(t("items.toast.failed_upload_attachment"));
-      return;
-    }
-
-    toast.success(t("items.toast.attachment_uploaded"));
-    item.value.attachments = data.attachments;
-  }
-
-  async function uploadAttachment(files: File[] | null, type: AttachmentTypes | null) {
-    if (!files || files.length === 0 || !files[0]) {
-      return;
-    }
-
-    const { data, error, status } = await api.items.attachments.add(itemId.value, files[0], files[0].name, type);
-
-    if (error) {
-      showCommercialError(
-        status,
-        data,
-        status === 507
-          ? "items.toast.attachment_storage_full"
-          : status === 413
-            ? "items.toast.attachment_too_large"
-            : "items.toast.failed_upload_attachment"
-      );
-      return;
-    }
-
-    toast.success(t("items.toast.attachment_uploaded"));
-
-    await saveItem(false);
-
-    item.value.attachments = data.attachments;
-  }
-
   const confirm = useConfirm();
-
-  async function deleteAttachment(attachmentId: string) {
-    const confirmed = await confirm.open(t("items.delete_attachment_confirm"));
-
-    if (confirmed.isCanceled) {
-      return;
-    }
-
-    const { error } = await api.items.attachments.delete(itemId.value, attachmentId);
-
-    if (error) {
-      toast.error(t("items.toast.failed_delete_attachment"));
-      return;
-    }
-
-    toast.success(t("items.toast.attachment_deleted"));
-    item.value.attachments = item.value.attachments.filter(a => a.id !== attachmentId);
-  }
-
-  const editState = reactive({
-    loading: false,
-
-    // Values
-    id: "",
-    title: "",
-    type: "",
-    primary: false,
-  });
-
-  const attachmentOpts = computed(() =>
-    Object.values(AttachmentTypes).map(value => ({
-      text: t(`items.${value}`),
-      value,
-    }))
-  );
-
-  // SelectValue snapshots the option text on mount, so feed the closed option
-  // the translated label explicitly to follow locale changes.
-  const selectedAttachmentType = computed(() =>
-    editState.type ? t(`items.${editState.type}`) : t("items.edit.edit_attachment_dialog.select_type")
-  );
-
-  function openAttachmentEditDialog(attachment: ItemAttachment) {
-    editState.id = attachment.id;
-    editState.title = attachment.title;
-    editState.type = attachment.type;
-    editState.primary = attachment.primary;
-    openDialog(DialogID.AttachmentEdit);
-  }
-
-  async function updateAttachment() {
-    editState.loading = true;
-    const { error, data } = await api.items.attachments.update(itemId.value, editState.id, {
-      title: editState.title,
-      type: editState.type,
-      primary: editState.primary,
-    });
-
-    if (error) {
-      toast.error(t("items.toast.failed_delete_attachment"));
-      return;
-    }
-
-    item.value.attachments = data.attachments;
-
-    editState.loading = false;
-    closeDialog(DialogID.AttachmentEdit);
-
-    editState.id = "";
-    editState.title = "";
-    editState.type = "";
-
-    toast.success(t("items.toast.attachment_updated"));
-  }
 
   function addField() {
     item.value.fields.push({
-      id: null,
+      id: localWriteMode.value ? createUuid() : null,
       name: "Field Name",
       type: "text",
       textValue: "",
@@ -566,8 +428,9 @@
   }
 
   async function maybeSyncWithParentLocation() {
+    if (localWriteMode.value) return;
     if (parent.value && parent.value.id) {
-      const { data, error } = await api.items.get(parent.value.id);
+      const { data, error } = await reader.items.get(parent.value.id);
 
       if (error) {
         toast.error(t("items.toast.error_loading_parent_data"));
@@ -587,12 +450,17 @@
   }
 
   function onLocationChanged() {
+    if (localWriteMode.value) return;
     // Location says where the item is stored, not what it belongs to, so the
     // parent stays selected (#1688).
     locationExplicit.value = !!location.value?.id;
   }
 
   async function syncChildEntityLocations() {
+    if (localWriteMode.value) {
+      toast.warning(t("offline.entity_form.placement_unavailable"));
+      return;
+    }
     if (!location.value?.id && !parent.value?.id) {
       toast.error(t("items.toast.failed_save_no_location"));
       return;
@@ -637,49 +505,6 @@
 
 <template>
   <div v-if="item" class="pb-8">
-    <Dialog :dialog-id="DialogID.AttachmentEdit">
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{{ $t("items.edit.edit_attachment_dialog.title") }}</DialogTitle>
-        </DialogHeader>
-
-        <FormTextField v-model="editState.title" :label="$t('items.edit.edit_attachment_dialog.attachment_title')" />
-        <div>
-          <Label for="attachment-type"> {{ $t("items.edit.edit_attachment_dialog.attachment_type") }} </Label>
-          <Select id="attachment-type" v-model:model-value="editState.type">
-            <SelectTrigger>
-              <SelectValue :placeholder="$t('items.edit.edit_attachment_dialog.select_type')">
-                {{ selectedAttachmentType }}
-              </SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem v-for="opt in attachmentOpts" :key="opt.value" :value="opt.value">
-                {{ opt.text }}
-              </SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-        <div v-if="editState.type == 'photo'" class="mt-3 flex items-center gap-2">
-          <Checkbox
-            id="primary"
-            v-model="editState.primary"
-            :label="$t('items.edit.edit_attachment_dialog.primary_photo')"
-          />
-          <label class="cursor-pointer text-sm" for="primary">
-            <span class="font-semibold">{{ $t("items.edit.edit_attachment_dialog.primary_photo") }}</span>
-            {{ $t("items.edit.edit_attachment_dialog.primary_photo_sub") }}
-          </label>
-        </div>
-
-        <DialogFooter>
-          <Button :disabled="editState.loading" @click="updateAttachment">
-            <MdiLoading v-if="editState.loading" class="animate-spin" />
-            {{ $t("global.update") }}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-
     <section class="relative">
       <div
         class="sticky z-10 my-4 flex items-center justify-between gap-2"
@@ -707,36 +532,77 @@
           {{ $t("global.save") }}
         </Button>
       </div>
+      <EntityWriteStatus :status="writeStatus" test-id="item-edit-write-status" class="mb-3" />
       <div v-if="!requestPending" class="space-y-6">
         <BaseCard class="overflow-visible">
           <template #title> {{ $t("items.edit_details") }} </template>
           <div class="mb-6 grid gap-4 border-t px-5 pt-2 md:grid-cols-2">
-            <LocationSelector v-model="location" @update:model-value="onLocationChanged()" />
-            <ItemSelector
-              v-model="parent"
-              v-model:search="query"
-              :items="results"
-              item-text="name"
-              :label="$t('items.parent_item')"
-              no-results-text="Type to search..."
-              :exclude-items="[item]"
-              :is-loading="isLoading"
-              :trigger-search="triggerSearch"
-              @update:model-value="maybeSyncWithParentLocation()"
-            />
-            <div class="flex flex-col gap-2">
-              <Label class="px-1">{{ $t("items.sync_child_locations") }}</Label>
-              <Switch v-model="item.syncChildEntityLocations" @update:model-value="syncChildEntityLocations()" />
+            <!-- #253 placement/type hook: connect moves and type changes through buildEntityMoveDraft/useEntityWrite. -->
+            <div
+              :class="{ 'opacity-60': localWriteMode }"
+              :aria-disabled="localWriteMode"
+              data-testid="item-location-field"
+            >
+              <LocationSelector
+                v-model="location"
+                :disabled="localWriteMode"
+                @update:model-value="onLocationChanged()"
+              />
             </div>
-            <TagSelector v-model="item.tagIds" :tags="tags" />
-            <div class="flex flex-col gap-1">
+            <div
+              :class="{ 'opacity-60': localWriteMode }"
+              :aria-disabled="localWriteMode"
+              data-testid="item-parent-field"
+            >
+              <ItemSelector
+                v-model="parent"
+                v-model:search="query"
+                :items="results"
+                item-text="name"
+                :label="$t('items.parent_item')"
+                no-results-text="Type to search..."
+                :exclude-items="[item]"
+                :is-loading="isLoading"
+                :trigger-search="triggerSearch"
+                :disabled="localWriteMode"
+                @update:model-value="maybeSyncWithParentLocation()"
+              />
+            </div>
+            <div
+              class="flex flex-col gap-2"
+              :class="{ 'opacity-60': localWriteMode }"
+              :aria-disabled="localWriteMode"
+              data-testid="item-sync-field"
+            >
+              <Label class="px-1">{{ $t("items.sync_child_locations") }}</Label>
+              <Switch
+                v-model="item.syncChildEntityLocations"
+                :disabled="localWriteMode"
+                @update:model-value="syncChildEntityLocations()"
+              />
+            </div>
+            <TagSelector v-model="item.tagIds" :tags="tags" :allow-create="!localWriteMode" />
+            <div
+              class="flex flex-col gap-1"
+              :class="{ 'opacity-60': localWriteMode }"
+              :aria-disabled="localWriteMode"
+              data-testid="item-entity-type-field"
+            >
               <Label class="px-1">{{ $t("global.entity_type") }}</Label>
               <EntitySelector
                 :entity-types="entityTypeStore.allTypes"
                 :selected-entity-type="item.entityType?.id"
+                :disabled="localWriteMode"
                 @entity-type-changed="id => (item.entityType = entityTypeStore.findById(id))"
               />
             </div>
+            <p
+              v-if="localWriteMode"
+              class="text-xs text-muted-foreground md:col-span-2"
+              data-testid="offline-placement-notice"
+            >
+              {{ $t("offline.entity_form.placement_unavailable") }}
+            </p>
           </div>
 
           <div class="border-t sm:p-0">
@@ -823,119 +689,13 @@
           </EditSaveFooter>
         </BaseCard>
 
-        <Card
-          ref="attDropZone"
-          class="overflow-visible shadow-xl"
-          @dragover.prevent
-          @drop.prevent="handleAttachmentCardDrop"
-        >
-          <div class="px-4 py-5 sm:px-6">
-            <h3 class="text-lg font-medium leading-6">{{ $t("items.attachments") }}</h3>
-            <p class="text-xs">{{ $t("items.changes_persisted_immediately") }}</p>
-          </div>
-          <div class="border-t p-4">
-            <div v-if="attDropZoneActive" class="grid grid-cols-4 gap-4">
-              <DropZone data-link-type="photo" @drop="dropPhoto"> {{ $t("items.photos") }} </DropZone>
-              <DropZone data-link-type="warranty" @drop="dropWarranty"> {{ $t("items.warranty") }} </DropZone>
-              <DropZone data-link-type="manual" @drop="dropManual"> {{ $t("items.manuals") }} </DropZone>
-              <DropZone data-link-type="attachment" @drop="dropAttachment"> {{ $t("items.attachments") }} </DropZone>
-              <DropZone data-link-type="receipt" @drop="dropReceipt"> {{ $t("items.receipts") }} </DropZone>
-            </div>
-            <button
-              v-else
-              data-link-type="attachment"
-              class="grid h-24 w-full place-content-center border-2 border-dashed border-primary"
-              @click="clickUpload"
-            >
-              <input ref="refAttachmentInput" hidden type="file" @change="uploadImage" />
-              <p>{{ $t("items.drag_and_drop") }}</p>
-            </button>
-          </div>
-
-          <div class="border-t p-4">
-            <ul role="list" class="divide-y rounded-md border">
-              <li
-                v-for="attachment in item.attachments"
-                :key="attachment.id"
-                class="flex flex-col gap-3 p-3 text-sm sm:flex-row sm:items-center sm:gap-4 sm:py-3 sm:pl-3 sm:pr-4"
-              >
-                <div class="flex min-w-0 flex-1 flex-col gap-1 sm:flex-row sm:items-center sm:gap-4">
-                  <p class="min-w-0 flex-1 break-words font-medium leading-snug sm:font-normal">
-                    {{ attachment.title }}
-                  </p>
-                  <p
-                    class="shrink-0 whitespace-nowrap text-xs text-muted-foreground sm:w-28 sm:text-sm sm:text-foreground"
-                  >
-                    {{ $t(`items.${attachment.type}`) }}
-                  </p>
-                </div>
-                <div class="flex shrink-0 justify-end gap-2">
-                  <Tooltip v-if="attachment.type === 'photo'">
-                    <TooltipTrigger as-child>
-                      <Button
-                        variant="outline"
-                        size="icon"
-                        @click="
-                          openDialog(DialogID.ItemImage, {
-                            params: {
-                              type: 'attachment',
-                              itemId: item.id,
-                              attachmentId: attachment.id,
-                              thumbnailId: attachment.thumbnail?.id,
-                              mimeType: attachment.mimeType,
-                            },
-                            onClose: result => {
-                              if (result?.action === 'delete') {
-                                item.attachments = item.attachments.filter(a => a.id !== result.id);
-                              }
-                            },
-                          })
-                        "
-                      >
-                        <MdiImageOutline />
-                      </Button>
-                    </TooltipTrigger>
-                    <TooltipContent>{{ $t("items.edit.view_image") }}</TooltipContent>
-                  </Tooltip>
-                  <Tooltip
-                    v-if="
-                      attachment.mimeType === 'link/url' ||
-                      (attachment.path ?? '').startsWith('http://') ||
-                      (attachment.path ?? '').startsWith('https://')
-                    "
-                  >
-                    <TooltipTrigger as-child>
-                      <a :href="attachment.path" target="_blank" rel="noopener noreferrer">
-                        <Button variant="outline" size="icon">
-                          <MdiOpenInNew />
-                        </Button>
-                      </a>
-                    </TooltipTrigger>
-                    <TooltipContent>
-                      {{ $t("components.item.attachments_list.open_new_tab") }}
-                    </TooltipContent>
-                  </Tooltip>
-                  <Tooltip>
-                    <TooltipTrigger as-child>
-                      <Button variant="destructive" size="icon" @click="deleteAttachment(attachment.id)">
-                        <MdiDelete />
-                      </Button>
-                    </TooltipTrigger>
-                    <TooltipContent>{{ $t("global.delete") }}</TooltipContent>
-                  </Tooltip>
-                  <Tooltip>
-                    <TooltipTrigger as-child>
-                      <Button size="icon" @click="openAttachmentEditDialog(attachment)">
-                        <MdiPencil />
-                      </Button>
-                    </TooltipTrigger>
-                    <TooltipContent>{{ $t("global.edit") }}</TooltipContent>
-                  </Tooltip>
-                </div>
-              </li>
-            </ul>
-          </div>
-        </Card>
+        <EntityEditAttachments
+          :entity-id="item.id"
+          :attachments="item.attachments"
+          :prepared="localWriteMode"
+          @update:attachments="item.attachments = $event"
+          @uploaded="saveItem(false)"
+        />
 
         <Card v-if="preferences.editorAdvancedView" class="overflow-visible shadow-xl">
           <div class="px-4 py-5 sm:px-6">

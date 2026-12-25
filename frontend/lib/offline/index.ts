@@ -140,6 +140,28 @@ export {
 } from "./collection-reader";
 
 export {
+  NIL_UUID,
+  buildEntityTagPatchDraft,
+  buildEntityTypeCreateDraft,
+  buildEntityTypeDeleteDraft,
+  buildEntityTypeUpdateDraft,
+  buildTagCreateDraft,
+  buildTagDeleteDraft,
+  buildTagUpdateDraft,
+  normalizeReferenceParentId,
+  normalizeTemplateId,
+  pendingEntityTypeDependencies,
+  pendingTagDependencies,
+  type EntityTagPatchDraftInput,
+  type EntityTypeRecordInput,
+  type EntityTypeWriteValues,
+  type PendingRecordDependencies,
+  type TagRecordInput,
+  type TagWriteValues,
+} from "./reference-forms";
+
+
+export {
   buildAssetListPath,
   buildLabelTargetPath,
   entityKindFromSnapshot,
@@ -242,6 +264,7 @@ export {
   type OfflineRemovedRecords,
   type OfflineResultRecords,
   type OfflineWriteBasis,
+  type OfflineWriteEntity,
   type OfflineWriteFailure,
   type OfflineWriteGuard,
   type OfflineWriteMaintenanceEntry,
@@ -277,6 +300,29 @@ export {
   type MaintenanceRecordInput,
   type MaintenanceWriteValues,
 } from "./maintenance-forms";
+
+export {
+  OFFLINE_ENTITY_SCALAR_KEYS,
+  buildEntityCreateDraft,
+  buildEntityMoveDraft,
+  buildEntityUpdateDraft,
+  collectEntityDependencyCommandIds,
+  createUuid,
+  entityPlacementChanged,
+  normalizeOfflineDateValue,
+  normalizeOfflineEntityFields,
+  offlineOperationEntityId,
+  rebaseOfflineEntityFields,
+  rebaseOfflineEntityScalars,
+  rebaseOfflineEntityTags,
+  type OfflineEntityCreateValues,
+  type OfflineEntityDraftOptions,
+  type OfflineEntityFieldInput,
+  type OfflineEntityMoveValues,
+  type OfflineEntityScalarKey,
+  type OfflineEntityScalarValues,
+  type OfflineEntityUpdateValues,
+} from "./entity-forms";
 
 export {
   buildResubmissionDraft,

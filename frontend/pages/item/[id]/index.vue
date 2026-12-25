@@ -48,8 +48,11 @@
   import ItemAttachmentsList from "~/components/Item/AttachmentsList.vue";
   import ItemAttachmentThumbnail from "~/components/Item/AttachmentThumbnail.vue";
   import ItemViewSelectable from "~/components/Item/View/Selectable.vue";
+  import EntityWriteStatus from "~/components/Entity/WriteStatus.vue";
   import { useCommercialErrorToast } from "~/composables/use-commercial-error";
   import { useCollectionReader } from "~/composables/use-collection-reader";
+  import { useOfflineRefresh } from "~/composables/use-offline-view-version";
+  import { isUnconfirmedEntityWritePhase, useEntityWriteStatus } from "~/composables/use-entity-write";
 
   const { t } = useI18n();
   const showCommercialError = useCommercialErrorToast();
@@ -69,6 +72,7 @@
   const itemId = computed<string>(() => route.params.id as string);
   const preferences = useViewPreferences();
   const offlineCollectionId = computed(() => offline.activeCollectionId.value ?? undefined);
+  const { status: writeStatus } = useEntityWriteStatus(itemId, offlineCollectionId);
   const offlineLocalRead = computed(() => {
     const state = offline.state.value;
     return Boolean(
@@ -116,6 +120,11 @@
     () => {
       void refresh();
     }
+  );
+
+  useOfflineRefresh(
+    () => refresh(),
+    () => reader.getMode() !== "online"
   );
 
   const lastRoute = ref(route.fullPath);
@@ -250,6 +259,18 @@
     }
 
     if (item.value?.assetId === "000-000") {
+      return [];
+    }
+
+    if (!item.value.assetId) {
+      if (isUnconfirmedEntityWritePhase(writeStatus.value?.phase)) {
+        return [
+          {
+            name: "items.asset_id",
+            text: t("offline.entity_form.asset_pending"),
+          },
+        ];
+      }
       return [];
     }
 
@@ -693,6 +714,7 @@
   <BaseContainer v-if="item">
     <!-- set page title -->
     <Title>{{ item.name }}</Title>
+    <EntityWriteStatus :status="writeStatus" test-id="item-write-status" class="mb-3" />
 
     <ItemImageDialog />
     <Dialog :dialog-id="DialogID.DuplicateTemporarySettings">

@@ -35,7 +35,10 @@
   import ItemImageDialog from "~/components/Item/ImageDialog.vue";
   import LocationCard from "~/components/Location/Card.vue";
   import TagChip from "~/components/Tag/Chip.vue";
+  import EntityWriteStatus from "~/components/Entity/WriteStatus.vue";
   import { useCollectionReader } from "~/composables/use-collection-reader";
+  import { useOfflineRefresh } from "~/composables/use-offline-view-version";
+  import { useEntityWriteStatus } from "~/composables/use-entity-write";
 
   definePageMeta({
     middleware: ["auth"],
@@ -54,6 +57,7 @@
 
   const locationId = computed<string>(() => route.params.id as string);
   const offlineCollectionId = computed(() => offline.activeCollectionId.value ?? undefined);
+  const { status: writeStatus } = useEntityWriteStatus(locationId, offlineCollectionId);
   const offlineLocalRead = computed(() => {
     const state = offline.state.value;
     return Boolean(
@@ -88,6 +92,11 @@
     () => {
       void refreshLocation();
     }
+  );
+
+  useOfflineRefresh(
+    () => refreshLocation(),
+    () => reader.getMode() !== "online"
   );
 
   const confirm = useConfirm();
@@ -275,6 +284,7 @@
     <div v-if="location">
       <!-- set page title -->
       <Title>{{ location.name }}</Title>
+      <EntityWriteStatus :status="writeStatus" test-id="location-write-status" class="mb-3" />
 
       <!-- Photo gallery -->
       <section v-if="photos.length > 0" class="mb-4">

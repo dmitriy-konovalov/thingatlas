@@ -193,17 +193,21 @@ export class OfflineCollectionReader {
   }
 
   private mapEntityType(type: OfflineSnapshotEntityType): EntityTypeSummary {
+    const defaultTemplateId = type.defaultTemplateId ?? "";
+    const template = defaultTemplateId
+      ? this.snapshot.templates?.find(entry => entry.id === defaultTemplateId)
+      : undefined;
     return {
       id: type.id,
       name: type.name,
       description: type.description,
       isLocation: type.isLocation,
       icon: type.icon,
-      defaultTemplateId: "",
+      defaultTemplateId,
       defaultTemplate: {
-        id: "",
-        name: "",
-        description: "",
+        id: defaultTemplateId,
+        name: defaultTemplateId ? (template?.name ?? "") : "",
+        description: defaultTemplateId ? (template?.description ?? "") : "",
         createdAt: this.snapshot.capturedAt,
         updatedAt: this.snapshot.capturedAt,
       },

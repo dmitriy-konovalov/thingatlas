@@ -16,6 +16,7 @@
   import SearchFilter from "~/components/Search/Filter.vue";
   import ItemViewSelectable from "~/components/Item/View/Selectable.vue";
   import { useCollectionReader } from "~/composables/use-collection-reader";
+  import { useOfflineRefresh } from "~/composables/use-offline-view-version";
   import { flattenLocationTree } from "~/composables/use-location-helpers";
   import { defaultEntityTypeIds, entityTypeName } from "~/lib/entity-type-name";
   import type { LocationQuery, LocationQueryRaw } from "vue-router";
@@ -336,7 +337,7 @@
     return fieldValuesCache.value[field];
   }
 
-  async function search() {
+  async function performSearch(syncRoute: boolean) {
     if (searchLocked.value) {
       return;
     }
@@ -388,7 +389,9 @@
       }
     }
 
-    await router.push({ query: push_query as LocationQueryRaw });
+    if (syncRoute) {
+      await router.push({ query: push_query as LocationQueryRaw });
+    }
 
     const { data, error } = await reader.items.getAll({
       q: query.value || "",
@@ -431,6 +434,15 @@
     loading.value = false;
     initialSearch.value = false;
   }
+
+  async function search() {
+    await performSearch(true);
+  }
+
+  useOfflineRefresh(
+    () => performSearch(false),
+    () => queryParamsInitialized.value && !searchLocked.value && reader.getMode() !== "online"
+  );
 
   watchDebounced([page, pageSize, query, selectedTags, selectedLocations, selectedEntityTypes], search, {
     debounce: 250,

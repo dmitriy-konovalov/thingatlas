@@ -657,3 +657,50 @@ tag, entity type, entity and attachment has a non-empty `version`, and both
 top-level template/maintenance arrays are present. An unsupported higher write
 contract version or an incomplete write basis rejects the whole response, so
 the existing visible copy and queue stay paused without enabling writes.
+
+## Offline entity forms (#246)
+
+The first end-to-end write path lives in three shared modules so later tasks
+can extend the forms without reimplementing them:
+
+- `frontend/lib/offline/entity-forms.ts` builds pure `entity.create`,
+  `entity.update` and `entity.move` drafts, normalizes date/custom-field
+  values, rebases server-confirmed scalars, tags and custom fields onto
+  untouched form values, and collects pending dependency command IDs (`tag.create`,
+  `entityType.create`, local parent/location creates and earlier edits that
+  overlap the same scalar, tag or custom-field operation, so independent edits
+  stay independent). `entity.update` sends only changed scalars with matching
+  `expected` values, addressed `tags:{add,remove}` and addressed custom-field
+  operations.
+- `frontend/composables/use-entity-write.ts` is the form-side single write path
+  over `submitCollectionWrite`/`saveOperation`. It blocks read-only copies
+  before any REST fallback, tracks queued commands and exposes the distinct
+  local-save, pause, server-accepted, conflict, review and error states with one
+  shared phase table and status precedence. The shared `useEntityEditWrite`
+  controller owns the local baseline, confirms untouched server-assigned values
+  (such as `assetId`) before each update, and reuses the same dependency and
+  retry logic for both editors; entity detail pages use the same local view and
+  status resolution through `useEntityWriteStatus`.
+- `frontend/components/Entity/WriteStatus.vue` renders those states with the
+  contract labels («Сохранено на устройстве», «Пауза», «Принято сервером»,
+  «Конфликт», «Требует проверки») and a localized failure reason.
+
+`CreateModal.vue`, the item edit page and the location edit page save through
+this module in a visible write-prepared copy (while online they also use the
+command queue, not REST). The attachment blocks are extracted into
+`components/Entity/CreateAttachments.vue` and
+`components/Entity/EditAttachments.vue` with the
+`entity-create-attachments-slot` / `entity-edit-attachments-slot` markers; in
+prepared copies they render read-only metadata and hide online attachment
+mutations, so #254 connects local attachments in those two components without
+rewriting the field editors. `data-testid="offline-placement-notice"` and
+`buildEntityMoveDraft` mark the placement/type hook for #253 so moves, deletes,
+duplicates and bulk actions can reuse the same write controller and status
+component. Placement/type/type-conversion controls are actually disabled in
+the editors, not only visually dimmed. In a prepared copy the general create
+modal hides template selection (offline template-based creation uses the
+dedicated #250 template flow) and inline tag creation that still belongs to
+#248 instead of sending direct REST writes; the ordinary online form without a
+prepared copy keeps its existing REST path. The old read-only and hidden copy guards still
+redirect direct edit URLs and refuse local writes. Search, the locations tree
+and detail screens refresh from the local view through `useOfflineRefresh`.

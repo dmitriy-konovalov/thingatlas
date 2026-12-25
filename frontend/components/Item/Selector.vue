@@ -5,7 +5,14 @@
     </Label>
     <Popover v-model:open="open">
       <PopoverTrigger as-child>
-        <Button :id="id" variant="outline" role="combobox" :aria-expanded="open" class="w-full justify-between">
+        <Button
+          :id="id"
+          variant="outline"
+          role="combobox"
+          :aria-expanded="open"
+          :disabled="disabled"
+          class="w-full justify-between"
+        >
           <span class="truncate text-left">
             <slot name="display" v-bind="{ item: value }">
               {{ displayValue(value) || localizedPlaceholder }}
@@ -14,7 +21,7 @@
 
           <span class="ml-2 flex items-center">
             <button
-              v-if="value"
+              v-if="value && !disabled"
               type="button"
               class="shrink-0 rounded p-1 hover:bg-primary/20"
               :aria-label="t('components.item.selector.clear')"
@@ -95,6 +102,7 @@
     isLoading?: boolean;
     triggerSearch?: () => Promise<boolean>;
     itemHeight?: number;
+    disabled?: boolean;
   }
 
   const emit = defineEmits(["update:modelValue", "update:search"]);
@@ -112,6 +120,7 @@
     isLoading: false,
     triggerSearch: undefined,
     itemHeight: 32,
+    disabled: false,
   });
 
   const id = useId();
@@ -128,7 +137,7 @@
 
   // Trigger search when popover opens for the first time if no results exist
   async function handlePopoverOpen() {
-    if (hasInitialSearch.value || props.items.length !== 0 || !props.triggerSearch) return;
+    if (props.disabled || hasInitialSearch.value || props.items.length !== 0 || !props.triggerSearch) return;
 
     try {
       const success = await props.triggerSearch();
@@ -175,6 +184,7 @@
   }
 
   function select(item: string | ItemsObject) {
+    if (props.disabled) return;
     if (isSelected(item)) {
       value.value = null;
     } else {
@@ -184,6 +194,7 @@
   }
 
   function clearSelection() {
+    if (props.disabled) return;
     value.value = null;
     search.value = "";
     open.value = false;

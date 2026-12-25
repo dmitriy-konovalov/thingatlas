@@ -1,6 +1,10 @@
 <template>
-  <Select :model-value="selectedEntityType" @update:model-value="id => onEntityTypeChanged(id as string)">
-    <SelectTrigger :class="{ 'h-7 p-1': size === 'sm' }">
+  <Select
+    :model-value="selectedEntityType"
+    :disabled="disabled"
+    @update:model-value="id => onEntityTypeChanged(id as string)"
+  >
+    <SelectTrigger :class="{ 'h-7 p-1': size === 'sm' }" :disabled="disabled">
       <SelectValue :class="{ 'text-xl': size === 'sm' }" :placeholder="$t('components.entity.selector.placeholder')" />
     </SelectTrigger>
     <SelectContent>
@@ -32,5 +36,6 @@
     selectedEntityType?: string;
     onEntityTypeChanged: (id: string) => void;
     size?: "sm" | "md";
+    disabled?: boolean;
   }>();
 </script>
