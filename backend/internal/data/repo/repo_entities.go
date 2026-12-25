@@ -863,7 +863,7 @@ func applyEntityOrder(qb *ent.EntityQuery, gid uuid.UUID, q EntityQuery) (*ent.E
 		defaultDesc = true
 	case "assetId":
 		orderBy = entity.FieldAssetID
-	case "quantity":
+	case offlineFieldQuantity:
 		orderBy = entity.FieldQuantity
 	case "insured":
 		orderBy = entity.FieldInsured

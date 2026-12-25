@@ -25,6 +25,13 @@ import (
 const (
 	// OfflineCommandContractVersion is the write command contract version.
 	OfflineCommandContractVersion = 1
+	offlineCommandStatusApplied   = "applied"
+	offlineCommandStatusUnchanged = "unchanged"
+	offlineFieldDescription       = "description"
+	offlineFieldEntityTypeID      = "entityTypeId"
+	offlineFieldParentID          = "parentId"
+	offlineFieldQuantity          = "quantity"
+	offlineFieldBooleanValue      = "booleanValue"
 	// OfflineCommandMaxBodyBytes bounds one offline command request.
 	OfflineCommandMaxBodyBytes = 1 << 20
 	// DefaultOfflineReplayWindow is the default 30-day replay window.
@@ -670,7 +677,7 @@ func (r *EntityRepository) executeOfflineCommandOnce(
 	if err != nil {
 		return OfflineCommandResponse{}, false, err
 	}
-	if apply.Status == "applied" || apply.Status == "unchanged" {
+	if apply.Status == offlineCommandStatusApplied || apply.Status == offlineCommandStatusUnchanged {
 		snapshot, snapErr := txc.snapshot()
 		if snapErr != nil {
 			return OfflineCommandResponse{}, false, snapErr
@@ -704,7 +711,7 @@ func (r *EntityRepository) executeOfflineCommandOnce(
 			return OfflineCommandResponse{}, false, marshalErr
 		}
 		receiptStatus := offlinecommandreceipt.StatusApplied
-		if apply.Status == "unchanged" {
+		if apply.Status == offlineCommandStatusUnchanged {
 			receiptStatus = offlinecommandreceipt.StatusUnchanged
 		}
 		_, createErr := tx.OfflineCommandReceipt.Create().
@@ -878,9 +885,9 @@ func (r *EntityRepository) replayOfflineCommandReceipt(
 		*committed = true
 		return OfflineCommandResponse{Status: offlineCommandStatusOutcomeUnknown, Body: body}, false, nil
 	}
-	status := "applied"
+	status := offlineCommandStatusApplied
 	if receipt.Status == offlinecommandreceipt.StatusUnchanged {
-		status = "unchanged"
+		status = offlineCommandStatusUnchanged
 	}
 	return OfflineCommandResponse{Status: status, Body: []byte(receipt.ResultBody)}, false, nil
 }

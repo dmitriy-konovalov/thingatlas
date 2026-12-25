@@ -61,7 +61,7 @@ func TestOnlineCreateItemFromTemplateAPI(t *testing.T) {
 	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &created))
 	assert.Equal(t, "Online drill spare", created.Name)
 	assert.Equal(t, "18 V", created.Description)
-	assert.Equal(t, 3.0, created.Quantity)
+	assert.InDelta(t, 3.0, created.Quantity, 1e-9)
 	assert.True(t, created.Insured)
 	assert.Equal(t, "Maker", created.Manufacturer)
 	assert.Equal(t, "M-1", created.ModelNumber)

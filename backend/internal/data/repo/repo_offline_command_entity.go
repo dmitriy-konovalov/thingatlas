@@ -143,26 +143,26 @@ const (
 )
 
 var offlineEditableScalarKinds = map[string]string{
-	"name":             offlineScalarKindString,
-	"description":      offlineScalarKindString,
-	"notes":            offlineScalarKindString,
-	"manufacturer":     offlineScalarKindString,
-	"modelNumber":      offlineScalarKindString,
-	"serialNumber":     offlineScalarKindString,
-	"archived":         offlineScalarKindBool,
-	"insured":          offlineScalarKindBool,
-	"lifetimeWarranty": offlineScalarKindBool,
-	"warrantyExpires":  offlineScalarKindDate,
-	"warrantyDetails":  offlineScalarKindString,
-	"purchaseDate":     offlineScalarKindDate,
-	"purchaseFrom":     offlineScalarKindString,
-	"purchasePrice":    offlineScalarKindNumber,
-	"soldDate":         offlineScalarKindDate,
-	"soldTo":           offlineScalarKindString,
-	"soldPrice":        offlineScalarKindNumber,
-	"soldNotes":        offlineScalarKindString,
-	"assetId":          offlineScalarKindAssetID,
-	"quantity":         offlineScalarKindNumber,
+	"name":                  offlineScalarKindString,
+	offlineFieldDescription: offlineScalarKindString,
+	"notes":                 offlineScalarKindString,
+	"manufacturer":          offlineScalarKindString,
+	"modelNumber":           offlineScalarKindString,
+	"serialNumber":          offlineScalarKindString,
+	"archived":              offlineScalarKindBool,
+	"insured":               offlineScalarKindBool,
+	"lifetimeWarranty":      offlineScalarKindBool,
+	"warrantyExpires":       offlineScalarKindDate,
+	"warrantyDetails":       offlineScalarKindString,
+	"purchaseDate":          offlineScalarKindDate,
+	"purchaseFrom":          offlineScalarKindString,
+	"purchasePrice":         offlineScalarKindNumber,
+	"soldDate":              offlineScalarKindDate,
+	"soldTo":                offlineScalarKindString,
+	"soldPrice":             offlineScalarKindNumber,
+	"soldNotes":             offlineScalarKindString,
+	"assetId":               offlineScalarKindAssetID,
+	offlineFieldQuantity:    offlineScalarKindNumber,
 }
 
 func offlineRejected(code, reason string) offlineCommandApplyResult {
@@ -698,7 +698,7 @@ func handleOfflineEntityCreate(
 		affectedEntities = append(affectedEntities, finalParent)
 	}
 	return offlineCommandApplyResult{
-		Status:  "applied",
+		Status:  offlineCommandStatusApplied,
 		Changed: true,
 		RecordSelection: offlineRecordSelection{
 			EntityIDs: affectedEntities,

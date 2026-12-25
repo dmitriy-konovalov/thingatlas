@@ -25,9 +25,9 @@ func templateCreatePayload(
 	t.Helper()
 	payload := map[string]any{
 		testCollectionField:       fixture.group.ID.String(),
-		"templateId":              templateID.String(),
+		testTemplateIDField:       templateID.String(),
 		"name":                    name,
-		"description":             "template description",
+		testDescriptionField:      "template description",
 		"notes":                   "template notes",
 		"defaultQuantity":         2,
 		"defaultInsured":          true,
@@ -53,12 +53,12 @@ func templateCreatePayload(
 func templateCreateFields() []map[string]any {
 	return []map[string]any{
 		{
-			"id": uuid.NewString(), "type": "text", "name": "Voltage",
-			"textValue": "18 V", "numberValue": 0, "booleanValue": false, "timeValue": nil,
+			"id": uuid.NewString(), "type": "text", "name": testVoltageName,
+			testTextValueField: "18 V", testNumberValueField: 0, testBooleanValueField: false, testTimeValueField: nil,
 		},
 		{
 			"id": uuid.NewString(), "type": "number", "name": "Cycles",
-			"textValue": "", "numberValue": 12, "booleanValue": false, "timeValue": nil,
+			testTextValueField: "", testNumberValueField: 12, testBooleanValueField: false, testTimeValueField: nil,
 		},
 	}
 }
@@ -96,10 +96,10 @@ func runOfflineCommandTemplateFlow(t *testing.T, repos *AllRepos) {
 	created := runOfflineCommand(t, repos, fixture, createEnvelope, OfflineCommandOptions{})
 	require.Equal(t, 200, offlineResponseHTTPStatus(created), string(created.Body))
 	createdResult := decodeOfflineCommandResult(t, created)
-	assert.Equal(t, "applied", createdResult.Status)
+	assert.Equal(t, offlineCommandStatusApplied, createdResult.Status)
 	createdTemplate := templateRecordFromResult(t, createdResult, templateID)
 	assert.Equal(t, "Drill template", createdTemplate.Name)
-	assert.Equal(t, 2.0, createdTemplate.DefaultQuantity)
+	assert.InDelta(t, 2.0, createdTemplate.DefaultQuantity, 1e-9)
 	require.NotNil(t, createdTemplate.DefaultLocationID)
 	assert.Equal(t, fixture.location.ID, *createdTemplate.DefaultLocationID)
 	assert.Equal(t, []uuid.UUID{fixture.tag.ID}, createdTemplate.DefaultTagIDs)
@@ -136,8 +136,8 @@ func runOfflineCommandTemplateFlow(t *testing.T, repos *AllRepos) {
 	dupQualityID := uuid.New()
 	dupTemplateID := uuid.New()
 	dupFields := []map[string]any{
-		{"id": dupQualityID.String(), "type": "text", "name": "A", "textValue": "a", "numberValue": 0, "booleanValue": false, "timeValue": nil},
-		{"id": dupQualityID.String(), "type": "text", "name": "B", "textValue": "b", "numberValue": 0, "booleanValue": false, "timeValue": nil},
+		{"id": dupQualityID.String(), "type": "text", "name": "A", testTextValueField: "a", testNumberValueField: 0, testBooleanValueField: false, testTimeValueField: nil},
+		{"id": dupQualityID.String(), "type": "text", "name": "B", testTextValueField: "b", testNumberValueField: 0, testBooleanValueField: false, testTimeValueField: nil},
 	}
 	dupEnvelope := parseOfflineCommandForTest(t, uuid.New(), "template.create", fixture.epoch, fixture.membership,
 		templateCreatePayload(t, fixture, dupTemplateID, "Duplicate field", fixture.tag.ID, nil, dupFields), nil)
@@ -181,7 +181,7 @@ func runOfflineCommandTemplateFlow(t *testing.T, repos *AllRepos) {
 	foreignFieldID := *foreignTemplate.Fields[0].ID
 	foreignFieldPayload := templateCreatePayload(t, fixture, uuid.New(), "Collides with foreign field", fixture.tag.ID, nil, []map[string]any{{
 		"id": foreignFieldID.String(), "type": "text", "name": "Foreign field collision",
-		"textValue": "x", "numberValue": 0, "booleanValue": false, "timeValue": nil,
+		testTextValueField: "x", testNumberValueField: 0, testBooleanValueField: false, testTimeValueField: nil,
 	}})
 	foreignFieldConflict := decodeOfflineCommandResult(t, runOfflineCommand(t, repos, fixture,
 		parseOfflineCommandForTest(t, uuid.New(), "template.create", fixture.epoch, fixture.membership, foreignFieldPayload, nil),
@@ -236,10 +236,10 @@ func runOfflineCommandTemplateFlow(t *testing.T, repos *AllRepos) {
 	newFieldID := uuid.NewString()
 	updatePayload := map[string]any{
 		testCollectionField:       fixture.group.ID.String(),
-		"templateId":              templateID.String(),
+		testTemplateIDField:       templateID.String(),
 		"expectedVersion":         onlineCurrent.Version,
 		"name":                    "Merged template",
-		"description":             "",
+		testDescriptionField:      "",
 		"notes":                   "",
 		"defaultQuantity":         1,
 		"defaultInsured":          false,
@@ -256,7 +256,7 @@ func runOfflineCommandTemplateFlow(t *testing.T, repos *AllRepos) {
 		"includeSoldFields":       false,
 		"fields": []map[string]any{{
 			"id": newFieldID, "type": "text", "name": "New field",
-			"textValue": "new", "numberValue": 0, "booleanValue": false, "timeValue": nil,
+			testTextValueField: "new", testNumberValueField: 0, testBooleanValueField: false, testTimeValueField: nil,
 		}},
 	}
 	updatedResponse := runOfflineCommand(t, repos, fixture,
@@ -285,42 +285,41 @@ func runOfflineCommandTemplateFlow(t *testing.T, repos *AllRepos) {
 	unchanged := decodeOfflineCommandResult(t, runOfflineCommand(t, repos, fixture,
 		parseOfflineCommandForTest(t, uuid.New(), "template.update", fixture.epoch, fixture.membership, unchangedPayload, nil),
 		OfflineCommandOptions{}))
-	assert.Equal(t, "unchanged", unchanged.Status)
+	assert.Equal(t, offlineCommandStatusUnchanged, unchanged.Status)
 	require.NotNil(t, unchanged.Records)
 	assert.Len(t, unchanged.Records.Templates, 1)
 
 	// Creating an entity from a local template copies its fields, defaults,
 	// location, type and tags; the contract carries the template basis and the
 	// exact values the user took at creation time.
-	basisTemplate := OfflineSnapshotTemplate{}
 	createdForBasisID := uuid.New()
 	basisCreate := parseOfflineCommandForTest(t, uuid.New(), "template.create", fixture.epoch, fixture.membership,
 		templateCreatePayload(t, fixture, createdForBasisID, "Basis template", fixture.tag.ID, &fixture.location.ID, templateCreateFields()), nil)
 	basisCreated := decodeOfflineCommandResult(t, runOfflineCommand(t, repos, fixture, basisCreate, OfflineCommandOptions{}))
-	require.Equal(t, "applied", basisCreated.Status)
-	basisTemplate = templateRecordFromResult(t, basisCreated, createdForBasisID)
+	require.Equal(t, offlineCommandStatusApplied, basisCreated.Status)
+	basisTemplate := templateRecordFromResult(t, basisCreated, createdForBasisID)
 	entityID := uuid.New()
 	createFromTemplatePayload := map[string]any{
-		testCollectionField: fixture.group.ID.String(),
-		"entityId":          entityID.String(),
-		"templateId":        basisTemplate.ID.String(),
-		"templateVersion":   basisTemplate.Version,
-		"templateBasis":     basisTemplate,
-		"values": map[string]any{
-			"name":         "Cordless drill spare",
-			"description":  "18 V",
-			"quantity":     3,
-			"parentId":     fixture.location.ID.String(),
-			"locationId":   nil,
-			"entityTypeId": fixture.itemType.ID.String(),
-			"tagIds":       []string{fixture.tag.ID.String()},
+		testCollectionField:    fixture.group.ID.String(),
+		testEntityIDField:      entityID.String(),
+		testTemplateIDField:    basisTemplate.ID.String(),
+		testTemplateVerField:   basisTemplate.Version,
+		testTemplateBasisField: basisTemplate,
+		testValuesField: map[string]any{
+			"name":               "Cordless drill spare",
+			testDescriptionField: "18 V",
+			testQuantityField:    3,
+			testParentIDField:    fixture.location.ID.String(),
+			locationField:        nil,
+			testEntityTypeField:  fixture.itemType.ID.String(),
+			testTagIDsField:      []string{fixture.tag.ID.String()},
 		},
 	}
 	fromTemplateEnvelope := parseOfflineCommandForTest(t, uuid.New(), "entity.createFromTemplate", fixture.epoch, fixture.membership, createFromTemplatePayload, nil)
 	fromTemplateResponse := runOfflineCommand(t, repos, fixture, fromTemplateEnvelope, OfflineCommandOptions{})
 	require.Equal(t, 200, offlineResponseHTTPStatus(fromTemplateResponse), string(fromTemplateResponse.Body))
 	fromTemplateResult := decodeOfflineCommandResult(t, fromTemplateResponse)
-	assert.Equal(t, "applied", fromTemplateResult.Status)
+	assert.Equal(t, offlineCommandStatusApplied, fromTemplateResult.Status)
 	require.NotNil(t, fromTemplateResult.Records)
 	var createdEntity *OfflineSnapshotEntity
 	for i := range fromTemplateResult.Records.Entities {
@@ -330,7 +329,7 @@ func runOfflineCommandTemplateFlow(t *testing.T, repos *AllRepos) {
 	}
 	require.NotNil(t, createdEntity)
 	assert.Equal(t, "Cordless drill spare", createdEntity.Name)
-	assert.Equal(t, 3.0, createdEntity.Quantity)
+	assert.InDelta(t, 3.0, createdEntity.Quantity, 1e-9)
 	assert.True(t, createdEntity.Insured)
 	assert.Equal(t, "Maker", createdEntity.Manufacturer)
 	assert.Equal(t, "M-1", createdEntity.ModelNumber)
@@ -345,7 +344,7 @@ func runOfflineCommandTemplateFlow(t *testing.T, repos *AllRepos) {
 	require.Len(t, createdEntity.Fields, 2)
 	for _, field := range createdEntity.Fields {
 		switch field.Name {
-		case "Voltage":
+		case testVoltageName:
 			assert.Equal(t, "text", field.Type)
 			assert.Equal(t, "18 V", field.TextValue)
 		case "Cycles":
@@ -372,15 +371,15 @@ func runOfflineCommandTemplateFlow(t *testing.T, repos *AllRepos) {
 	require.NoError(t, err)
 	staleEntityID := uuid.New()
 	staleFromTemplatePayload := map[string]any{
-		testCollectionField: fixture.group.ID.String(),
-		"entityId":          staleEntityID.String(),
-		"templateId":        basisTemplate.ID.String(),
-		"templateVersion":   basisTemplate.Version,
-		"templateBasis":     basisTemplate,
-		"values": map[string]any{
-			"name": "Should not exist", "description": "", "quantity": 1,
-			"parentId": fixture.location.ID.String(), "locationId": nil,
-			"entityTypeId": fixture.itemType.ID.String(), "tagIds": []string{fixture.tag.ID.String()},
+		testCollectionField:    fixture.group.ID.String(),
+		testEntityIDField:      staleEntityID.String(),
+		testTemplateIDField:    basisTemplate.ID.String(),
+		testTemplateVerField:   basisTemplate.Version,
+		testTemplateBasisField: basisTemplate,
+		testValuesField: map[string]any{
+			"name": "Should not exist", testDescriptionField: "", testQuantityField: 1,
+			testParentIDField: fixture.location.ID.String(), locationField: nil,
+			testEntityTypeField: fixture.itemType.ID.String(), testTagIDsField: []string{fixture.tag.ID.String()},
 		},
 	}
 	staleFromTemplate := decodeOfflineCommandResult(t, runOfflineCommand(t, repos, fixture,
@@ -400,15 +399,15 @@ func runOfflineCommandTemplateFlow(t *testing.T, repos *AllRepos) {
 	// dependency conflicts with no partial create.
 	missingTagID := uuid.New()
 	missingTagPayload := map[string]any{
-		testCollectionField: fixture.group.ID.String(),
-		"entityId":          uuid.NewString(),
-		"templateId":        basisTemplate.ID.String(),
-		"templateVersion":   staleFromTemplate.Current.Templates[0].Version,
-		"templateBasis":     staleFromTemplate.Current.Templates[0],
-		"values": map[string]any{
-			"name": "Missing tag item", "description": "", "quantity": 1,
-			"parentId": fixture.location.ID.String(), "locationId": nil,
-			"entityTypeId": fixture.itemType.ID.String(), "tagIds": []string{missingTagID.String()},
+		testCollectionField:    fixture.group.ID.String(),
+		testEntityIDField:      uuid.NewString(),
+		testTemplateIDField:    basisTemplate.ID.String(),
+		testTemplateVerField:   staleFromTemplate.Current.Templates[0].Version,
+		testTemplateBasisField: staleFromTemplate.Current.Templates[0],
+		testValuesField: map[string]any{
+			"name": "Missing tag item", testDescriptionField: "", testQuantityField: 1,
+			testParentIDField: fixture.location.ID.String(), locationField: nil,
+			testEntityTypeField: fixture.itemType.ID.String(), testTagIDsField: []string{missingTagID.String()},
 		},
 	}
 	missingTagResult := decodeOfflineCommandResult(t, runOfflineCommand(t, repos, fixture,
@@ -421,15 +420,15 @@ func runOfflineCommandTemplateFlow(t *testing.T, repos *AllRepos) {
 	missingBasis := basisTemplate
 	missingBasis.ID = missingTemplateID
 	missingTypePayload := map[string]any{
-		testCollectionField: fixture.group.ID.String(),
-		"entityId":          uuid.NewString(),
-		"templateId":        basisTemplate.ID.String(),
-		"templateVersion":   staleFromTemplate.Current.Templates[0].Version,
-		"templateBasis":     staleFromTemplate.Current.Templates[0],
-		"values": map[string]any{
-			"name": "Missing type item", "description": "", "quantity": 1,
-			"parentId": fixture.location.ID.String(), "locationId": nil,
-			"entityTypeId": uuid.NewString(), "tagIds": []string{fixture.tag.ID.String()},
+		testCollectionField:    fixture.group.ID.String(),
+		testEntityIDField:      uuid.NewString(),
+		testTemplateIDField:    basisTemplate.ID.String(),
+		testTemplateVerField:   staleFromTemplate.Current.Templates[0].Version,
+		testTemplateBasisField: staleFromTemplate.Current.Templates[0],
+		testValuesField: map[string]any{
+			"name": "Missing type item", testDescriptionField: "", testQuantityField: 1,
+			testParentIDField: fixture.location.ID.String(), locationField: nil,
+			testEntityTypeField: uuid.NewString(), testTagIDsField: []string{fixture.tag.ID.String()},
 		},
 	}
 	missingTypeResult := decodeOfflineCommandResult(t, runOfflineCommand(t, repos, fixture,
@@ -439,12 +438,12 @@ func runOfflineCommandTemplateFlow(t *testing.T, repos *AllRepos) {
 	require.NotNil(t, missingTypeResult.Conflicts)
 	assert.Equal(t, "entity_type_missing", missingTypeResult.Reason)
 	foreignTemplatePayload := map[string]any{
-		testCollectionField: fixture.group.ID.String(),
-		"entityId":          uuid.NewString(),
-		"templateId":        missingTemplateID.String(),
-		"templateVersion":   basisTemplate.Version,
-		"templateBasis":     missingBasis,
-		"values":            map[string]any{"name": "Foreign template item", "quantity": 1},
+		testCollectionField:    fixture.group.ID.String(),
+		testEntityIDField:      uuid.NewString(),
+		testTemplateIDField:    missingTemplateID.String(),
+		testTemplateVerField:   basisTemplate.Version,
+		testTemplateBasisField: missingBasis,
+		testValuesField:        map[string]any{"name": "Foreign template item", testQuantityField: 1},
 	}
 	foreignTemplateResult := decodeOfflineCommandResult(t, runOfflineCommand(t, repos, fixture,
 		parseOfflineCommandForTest(t, uuid.New(), "entity.createFromTemplate", fixture.epoch, fixture.membership, foreignTemplatePayload, nil),
@@ -471,12 +470,12 @@ func runOfflineCommandTemplateFlow(t *testing.T, repos *AllRepos) {
 	deleteResponse := runOfflineCommand(t, repos, fixture,
 		parseOfflineCommandForTest(t, uuid.New(), "template.delete", fixture.epoch, fixture.membership, map[string]any{
 			testCollectionField: fixture.group.ID.String(),
-			"templateId":        deleteTemplateID.String(),
+			testTemplateIDField: deleteTemplateID.String(),
 			"expectedVersion":   deleteTemplate.Version,
 		}, nil), OfflineCommandOptions{})
 	require.Equal(t, 200, offlineResponseHTTPStatus(deleteResponse), string(deleteResponse.Body))
 	deleteResult := decodeOfflineCommandResult(t, deleteResponse)
-	assert.Equal(t, "applied", deleteResult.Status)
+	assert.Equal(t, offlineCommandStatusApplied, deleteResult.Status)
 	require.NotNil(t, deleteResult.Removed)
 	assert.Equal(t, []uuid.UUID{deleteTemplateID}, deleteResult.Removed.Templates)
 	require.NotNil(t, deleteResult.Records)
@@ -498,7 +497,7 @@ func runOfflineCommandTemplateFlow(t *testing.T, repos *AllRepos) {
 	deleteAgain := decodeOfflineCommandResult(t, runOfflineCommand(t, repos, fixture,
 		parseOfflineCommandForTest(t, uuid.New(), "template.delete", fixture.epoch, fixture.membership, map[string]any{
 			testCollectionField: fixture.group.ID.String(),
-			"templateId":        deleteTemplateID.String(),
+			testTemplateIDField: deleteTemplateID.String(),
 			"expectedVersion":   deleteTemplate.Version,
 		}, nil), OfflineCommandOptions{}))
 	assert.Equal(t, "conflict", deleteAgain.Status)
@@ -511,7 +510,7 @@ func runOfflineCommandTemplateFlow(t *testing.T, repos *AllRepos) {
 		parseOfflineCommandForTest(t, uuid.New(), "template.create", fixture.epoch, fixture.membership,
 			templateCreatePayload(t, fixture, timeTemplateID, "Time template", fixture.tag.ID, nil, []map[string]any{{
 				"id": uuid.NewString(), "type": "time", "name": "Checked",
-				"textValue": "", "numberValue": 0, "booleanValue": false, "timeValue": timeFieldTime,
+				testTextValueField: "", testNumberValueField: 0, testBooleanValueField: false, testTimeValueField: timeFieldTime,
 			}}), nil), OfflineCommandOptions{}))
 	timeTemplate := templateRecordFromResult(t, timeCreated, timeTemplateID)
 	require.Len(t, timeTemplate.Fields, 1)

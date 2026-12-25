@@ -226,15 +226,7 @@ func parseOfflineTemplateFields(fields []offlineTemplateFieldInput) ([]offlineTe
 func parseOfflineTemplateSnapshotFields(fields []OfflineSnapshotField) ([]offlineTemplateFieldValue, error) {
 	input := make([]offlineTemplateFieldInput, 0, len(fields))
 	for _, field := range fields {
-		input = append(input, offlineTemplateFieldInput{
-			ID:           field.ID,
-			Type:         field.Type,
-			Name:         field.Name,
-			TextValue:    field.TextValue,
-			NumberValue:  field.NumberValue,
-			BooleanValue: field.BooleanValue,
-			TimeValue:    field.TimeValue,
-		})
+		input = append(input, offlineTemplateFieldInput(field))
 	}
 	return parseOfflineTemplateFields(input)
 }
@@ -683,7 +675,7 @@ func handleOfflineTemplateCreate(
 		return offlineCommandApplyResult{}, err
 	}
 	return offlineCommandApplyResult{
-		Status:          "applied",
+		Status:          offlineCommandStatusApplied,
 		Changed:         true,
 		RecordSelection: selection,
 	}, nil
@@ -748,7 +740,7 @@ func handleOfflineTemplateUpdate(
 		return *failure, nil
 	}
 	if offlineTemplateContentMatchesSnapshot(*current, payload.offlineTemplateContent, fields) {
-		return offlineCommandApplyResult{Status: "unchanged", RecordSelection: selection}, nil
+		return offlineCommandApplyResult{Status: offlineCommandStatusUnchanged, RecordSelection: selection}, nil
 	}
 
 	update := c.tx.EntityTemplate.UpdateOneID(payload.TemplateID).
@@ -870,7 +862,7 @@ func handleOfflineTemplateUpdate(
 		}
 	}
 	return offlineCommandApplyResult{
-		Status:          "applied",
+		Status:          offlineCommandStatusApplied,
 		Changed:         true,
 		RecordSelection: selection,
 	}, nil
@@ -965,7 +957,7 @@ func handleOfflineTemplateDelete(
 	removed := emptyOfflineRemovedRecords()
 	removed.Templates = []uuid.UUID{payload.TemplateID}
 	return offlineCommandApplyResult{
-		Status:          "applied",
+		Status:          offlineCommandStatusApplied,
 		Changed:         true,
 		RecordSelection: offlineRecordSelection{EntityTypeIDs: referencingTypes},
 		Removed:         &removed,
@@ -1322,7 +1314,7 @@ func handleOfflineEntityCreateFromTemplate(
 		affectedEntities = append(affectedEntities, finalParent)
 	}
 	return offlineCommandApplyResult{
-		Status:  "applied",
+		Status:  offlineCommandStatusApplied,
 		Changed: true,
 		RecordSelection: offlineRecordSelection{
 			EntityIDs:   affectedEntities,
