@@ -778,6 +778,20 @@ function buildUpdateDraft(
     if (isJsonRecord(rewrittenIntent.set) || isJsonRecord(effect.set)) {
       return { ok: true, draft: applySetPatch("top") };
     }
+    if (Object.keys(edits).length > 0) {
+      for (const [key, value] of Object.entries(edits)) {
+        if (key === "templateId" || key === "expectedVersion" || key === "id" || key === "version") {
+          continue;
+        }
+        rewrittenIntent[key] = structuredClone(value);
+      }
+      if (isJsonRecord(localEffect.template)) {
+        localEffect.template = {
+          ...localEffect.template,
+          ...(structuredClone(edits) as Record<string, unknown>),
+        };
+      }
+    }
     return {
       ok: true,
       draft: newDraft(commandId, type, rewrittenIntent, localEffect, dependsOn, []),

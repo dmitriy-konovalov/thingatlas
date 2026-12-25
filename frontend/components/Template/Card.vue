@@ -6,8 +6,11 @@
   import MdiContentCopy from "~icons/mdi/content-copy";
   import { Card, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
   import { Button } from "@/components/ui/button";
-  import type { EntityTemplateSummary, EntityTemplateCreate } from "~/lib/api/types/data-contracts";
-  import { newTemplateField } from "~/lib/template-fields";
+  import type { EntityTemplateSummary } from "~/lib/api/types/data-contracts";
+
+  import { useCollectionReader } from "~/composables/use-collection-reader";
+  import { templateWriteErrorTranslationKey, useTemplateWrites } from "~/composables/use-template-writes";
+  import type { TemplateWriteInput } from "~/lib/offline/template-writes";
 
   const props = defineProps<{
     template: EntityTemplateSummary;
@@ -18,7 +21,8 @@
     duplicated: [id: string];
   }>();
 
-  const api = useUserApi();
+  const reader = useCollectionReader();
+  const writes = useTemplateWrites();
   const confirm = useConfirm();
   const { t } = useI18n();
   const offline = useOfflineMode();
@@ -28,29 +32,34 @@
     const { isCanceled } = await confirm.open(t("components.template.confirm_delete"));
     if (isCanceled) return;
 
-    const { error } = await api.templates.delete(props.template.id);
-    if (error) {
+    const outcome = await writes.deleteTemplate(props.template.id);
+    if (outcome.kind === "failed") {
+      toast.error(t(templateWriteErrorTranslationKey(outcome)));
+      return;
+    }
+    if (outcome.kind === "online" && outcome.result.error) {
       toast.error(t("components.template.toast.delete_failed"));
       return;
     }
 
-    toast.success(t("components.template.toast.deleted"));
+    toast.success(
+      outcome.kind === "queued" ? t("offline.templates.deleted_locally") : t("components.template.toast.deleted")
+    );
     emit("deleted");
   }
 
   async function handleDuplicate() {
     // First, get the full template details
-    const { data: fullTemplate, error: getError } = await api.templates.get(props.template.id);
+    const { data: fullTemplate, error: getError } = await reader.templates.get(props.template.id);
     if (getError || !fullTemplate) {
       toast.error(t("components.template.toast.load_failed"));
       return;
     }
 
-    const NIL_UUID = "00000000-0000-0000-0000-000000000000";
-
-    // Create a duplicate with "(Copy)" suffix
-    const duplicateData: EntityTemplateCreate = {
-      name: `${fullTemplate.name} (Copy)`,
+    // Create a duplicate with "(Copy)" suffix and fresh field IDs.
+    const duplicateName = `${fullTemplate.name} (Copy)`;
+    const duplicateInput: TemplateWriteInput = {
+      name: duplicateName,
       description: fullTemplate.description,
       notes: fullTemplate.notes,
       defaultName: fullTemplate.defaultName,
@@ -66,17 +75,36 @@
       includeWarrantyFields: fullTemplate.includeWarrantyFields,
       includePurchaseFields: fullTemplate.includePurchaseFields,
       includeSoldFields: fullTemplate.includeSoldFields,
-      fields: fullTemplate.fields.map(field => newTemplateField({ ...field, id: NIL_UUID })),
+      fields: fullTemplate.fields.map(field => ({
+        id: null,
+        type: field.type,
+        name: field.name,
+        textValue: field.textValue,
+        numberValue: field.numberValue,
+        booleanValue: field.booleanValue,
+        timeValue: field.timeValue,
+      })),
     };
 
-    const { data, error } = await api.templates.create(duplicateData);
-    if (error) {
+    const outcome = await writes.createTemplate(duplicateInput);
+    if (outcome.kind === "failed") {
+      toast.error(t(templateWriteErrorTranslationKey(outcome)));
+      return;
+    }
+    if (outcome.kind === "online" && outcome.result.error) {
       toast.error(t("components.template.toast.duplicate_failed"));
       return;
     }
 
-    toast.success(t("components.template.toast.duplicated", { name: duplicateData.name }));
-    emit("duplicated", data.id);
+    const duplicateId = outcome.kind === "queued" ? outcome.recordId : (outcome.result.data?.id ?? "");
+    toast.success(
+      outcome.kind === "queued"
+        ? t("offline.templates.saved_locally")
+        : t("components.template.toast.duplicated", { name: duplicateName })
+    );
+    if (duplicateId) {
+      emit("duplicated", duplicateId);
+    }
   }
 </script>
 

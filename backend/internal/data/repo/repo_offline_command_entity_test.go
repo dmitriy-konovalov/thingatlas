@@ -98,6 +98,12 @@ func parseOfflineCommandForTest(
 			preconditions = map[string]any{"entityIdAbsent": true}
 		case "entity.update":
 			preconditions = map[string]any{"entityExists": true}
+		case "template.create":
+			preconditions = map[string]any{"templateIdAbsent": true}
+		case "template.update", "template.delete":
+			preconditions = map[string]any{"templateExists": true}
+		case "entity.createFromTemplate":
+			preconditions = map[string]any{"entityIdAbsent": true, "templateVersionMatches": true}
 		}
 	}
 	collectionID := payload[testCollectionField]

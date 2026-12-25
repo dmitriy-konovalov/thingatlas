@@ -23,6 +23,7 @@ export enum DialogID {
   ConfirmPreparation = "confirm-preparation",
   CreateNotifier = "create-notifier",
   CreateTemplate = "create-template",
+  CreateFromTemplate = "create-from-template",
   DuplicateSettings = "duplicate-settings",
   DuplicateTemporarySettings = "duplicate-temporary-settings",
   EditMaintenance = "edit-maintenance",
