@@ -101,7 +101,7 @@ func (r *AttachmentRepo) StageOfflineUpload(
 	defer cancelWriter()
 
 	writer, err := bucket.NewWriter(writerCtx, fullKey, &blob.WriterOptions{
-		ContentType: "application/octet-stream",
+		ContentType: mimeTypeOctetStream,
 	})
 	if err != nil {
 		return OfflineUploadStaging{}, err
@@ -241,10 +241,10 @@ func (r *AttachmentRepo) notifyOfflineAttachmentCreated(
 	if err := topic.Send(ctx, &pubsub.Message{
 		Body: []byte(fmt.Sprintf("attachment_created:%s", attachmentID.String())),
 		Metadata: map[string]string{
-			"group_id":      gid.String(),
-			"attachment_id": attachmentID.String(),
-			"title":         title,
-			"path":          path,
+			"group_id":                  gid.String(),
+			"attachment_id":             attachmentID.String(),
+			offlineAttachmentFieldTitle: title,
+			"path":                      path,
 		},
 	}); err != nil {
 		log.Warn().Str("event", oplog.EventAttachmentLifecycle).Str("error_type", oplog.ErrorType(err)).
@@ -268,7 +268,7 @@ func (r *AttachmentRepo) promoteOfflineUpload(ctx context.Context, upload *Offli
 		contentType = upload.detectedMimeType
 	}
 	if contentType == "" {
-		contentType = "application/octet-stream"
+		contentType = mimeTypeOctetStream
 	}
 
 	bucket, err := blob.OpenBucket(ctx, r.GetConnString())
@@ -326,15 +326,15 @@ func normalizeOfflineUploadMimeType(declared, detected string) (string, bool) {
 	}
 	detectedBase, detectedOK := mediaTypeBase(detected)
 	if !detectedOK {
-		detectedBase = "application/octet-stream"
+		detectedBase = mimeTypeOctetStream
 	}
-	if declaredBase == "application/octet-stream" {
+	if declaredBase == mimeTypeOctetStream {
 		if detectedBase == "" {
 			return "", false
 		}
 		return detectedBase, true
 	}
-	if detectedBase == "application/octet-stream" || detectedBase == declaredBase {
+	if detectedBase == mimeTypeOctetStream || detectedBase == declaredBase {
 		return declaredBase, true
 	}
 	return "", false

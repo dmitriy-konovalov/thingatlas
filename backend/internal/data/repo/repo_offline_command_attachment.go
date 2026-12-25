@@ -15,15 +15,6 @@ import (
 
 const offlineAttachmentRecordType = "attachment"
 
-func init() {
-	// Attachment commands are implemented in this file and registered with the
-	// shared offline command dispatcher.
-	offlineCommandHandlers["attachment.createFile"] = handleOfflineAttachmentCreateFile
-	offlineCommandHandlers["attachment.createLink"] = handleOfflineAttachmentCreateLink
-	offlineCommandHandlers["attachment.update"] = handleOfflineAttachmentUpdate
-	offlineCommandHandlers["attachment.delete"] = handleOfflineAttachmentDelete
-}
-
 type offlineAttachmentCreateFilePayload struct {
 	AttachmentID           uuid.UUID       `json:"attachmentId"`
 	EntityID               uuid.UUID       `json:"entityId"`
@@ -68,7 +59,7 @@ func precheckOfflineAttachmentUpload(
 	envelope OfflineCommandEnvelope,
 	upload *OfflineUploadStaging,
 ) string {
-	if envelope.Type != "attachment.createFile" {
+	if envelope.Type != offlineCommandTypeAttachmentCreateFile {
 		return ""
 	}
 	if upload == nil {
@@ -217,7 +208,7 @@ func offlineAttachmentVersionByID(entity OfflineSnapshotEntity, attachmentID uui
 
 func offlineEntityPrimaryPhotoID(entity OfflineSnapshotEntity) *uuid.UUID {
 	for _, entry := range entity.Attachments {
-		if entry.Kind != "original" || entry.Type != attachment.TypePhoto.String() || !entry.Primary {
+		if entry.Kind != offlineAttachmentKindOriginal || entry.Type != attachment.TypePhoto.String() || !entry.Primary {
 			continue
 		}
 		id := entry.ID
@@ -229,7 +220,7 @@ func offlineEntityPrimaryPhotoID(entity OfflineSnapshotEntity) *uuid.UUID {
 func offlineEntityPhotoCount(entity OfflineSnapshotEntity) int {
 	count := 0
 	for _, entry := range entity.Attachments {
-		if entry.Kind == "original" && entry.Type == attachment.TypePhoto.String() {
+		if entry.Kind == offlineAttachmentKindOriginal && entry.Type == attachment.TypePhoto.String() {
 			count++
 		}
 	}
@@ -278,8 +269,8 @@ func handleOfflineAttachmentCreateFile(
 		return offlineRejected("invalid_request", "invalid_payload"), nil
 	}
 	if err := validateOfflinePreconditions(envelope.Preconditions, map[string]bool{
-		"entityExists":       true,
-		"attachmentIdAbsent": true,
+		offlinePreconditionEntityExists:       true,
+		offlinePreconditionAttachmentIDAbsent: true,
 	}); err != nil {
 		return offlineRejected("invalid_request", "invalid_preconditions"), nil
 	}
@@ -432,7 +423,7 @@ func handleOfflineAttachmentCreateFile(
 		return offlineCommandApplyResult{}, err
 	}
 	return offlineCommandApplyResult{
-		Status:          "applied",
+		Status:          offlineCommandStatusApplied,
 		Changed:         true,
 		RecordSelection: targetSelection,
 	}, nil
@@ -449,8 +440,8 @@ func handleOfflineAttachmentCreateLink(
 		return offlineRejected("invalid_request", "invalid_payload"), nil
 	}
 	if err := validateOfflinePreconditions(envelope.Preconditions, map[string]bool{
-		"entityExists":       true,
-		"attachmentIdAbsent": true,
+		offlinePreconditionEntityExists:       true,
+		offlinePreconditionAttachmentIDAbsent: true,
 	}); err != nil {
 		return offlineRejected("invalid_request", "invalid_preconditions"), nil
 	}
@@ -519,7 +510,7 @@ func handleOfflineAttachmentCreateLink(
 		return offlineCommandApplyResult{}, createErr
 	}
 	return offlineCommandApplyResult{
-		Status:          "applied",
+		Status:          offlineCommandStatusApplied,
 		Changed:         true,
 		RecordSelection: targetSelection,
 	}, nil
@@ -549,7 +540,7 @@ func offlineAttachmentUpdatePatch(
 	}
 	for key := range setOps {
 		switch key {
-		case "title", "type", "primary":
+		case offlineAttachmentFieldTitle, "type", offlineAttachmentFieldPrimary:
 		default:
 			return nil, nil, false
 		}
@@ -575,8 +566,8 @@ func handleOfflineAttachmentUpdate(
 		return offlineRejected("invalid_request", "invalid_payload"), nil
 	}
 	if err := validateOfflinePreconditions(envelope.Preconditions, map[string]bool{
-		"entityExists":     true,
-		"attachmentExists": true,
+		offlinePreconditionEntityExists:     true,
+		offlinePreconditionAttachmentExists: true,
 	}); err != nil {
 		return offlineRejected("invalid_request", "invalid_preconditions"), nil
 	}
@@ -600,7 +591,7 @@ func handleOfflineAttachmentUpdate(
 	var current *OfflineSnapshotAttachment
 	for i := range parent.Attachments {
 		entry := &parent.Attachments[i]
-		if entry.ID == payload.AttachmentID && entry.Kind == "original" {
+		if entry.ID == payload.AttachmentID && entry.Kind == offlineAttachmentKindOriginal {
 			current = entry
 			break
 		}
@@ -612,7 +603,7 @@ func handleOfflineAttachmentUpdate(
 	desiredTitle := current.Title
 	desiredType := current.Type
 	desiredPrimary := current.Primary
-	if raw, present := setOps["title"]; present {
+	if raw, present := setOps[offlineAttachmentFieldTitle]; present {
 		value, valid := parseOfflineJSONString(raw)
 		if !valid {
 			return offlineRejected("invalid_request", "invalid_title"), nil
@@ -631,7 +622,7 @@ func handleOfflineAttachmentUpdate(
 		desiredType = parsedType.String()
 	}
 	primarySet := false
-	if raw, present := setOps["primary"]; present {
+	if raw, present := setOps[offlineAttachmentFieldPrimary]; present {
 		value, valid := parseOfflineJSONBool(raw)
 		if !valid {
 			return offlineRejected("invalid_request", "invalid_primary"), nil
@@ -649,7 +640,7 @@ func handleOfflineAttachmentUpdate(
 	conflicts := make([]OfflineCommandConflict, 0, 3)
 	attachmentVersion := current.Version
 	if desiredTitle != current.Title {
-		rawExpected, present := expectedOps["title"]
+		rawExpected, present := expectedOps[offlineAttachmentFieldTitle]
 		if !present {
 			return offlineRejected("invalid_request", "expected_required"), nil
 		}
@@ -661,7 +652,7 @@ func handleOfflineAttachmentUpdate(
 			conflicts = append(conflicts, OfflineCommandConflict{
 				RecordType:     offlineAttachmentRecordType,
 				RecordID:       payload.AttachmentID,
-				Field:          "title",
+				Field:          offlineAttachmentFieldTitle,
 				Expected:       expectedTitle,
 				Current:        current.Title,
 				CurrentVersion: &attachmentVersion,
@@ -689,7 +680,7 @@ func handleOfflineAttachmentUpdate(
 		}
 	}
 	if primarySet && desiredPrimary != current.Primary {
-		rawExpected, present := expectedOps["primary"]
+		rawExpected, present := expectedOps[offlineAttachmentFieldPrimary]
 		if !present {
 			return offlineRejected("invalid_request", "expected_required"), nil
 		}
@@ -701,7 +692,7 @@ func handleOfflineAttachmentUpdate(
 			conflicts = append(conflicts, OfflineCommandConflict{
 				RecordType:     offlineAttachmentRecordType,
 				RecordID:       payload.AttachmentID,
-				Field:          "primary",
+				Field:          offlineAttachmentFieldPrimary,
 				Expected:       expectedPrimary,
 				Current:        current.Primary,
 				CurrentVersion: &attachmentVersion,
@@ -733,7 +724,7 @@ func handleOfflineAttachmentUpdate(
 	}
 	if desiredTitle == current.Title && desiredType == current.Type && desiredPrimary == current.Primary {
 		return offlineCommandApplyResult{
-			Status:          "unchanged",
+			Status:          offlineCommandStatusUnchanged,
 			RecordSelection: targetSelection,
 		}, nil
 	}
@@ -766,7 +757,7 @@ func handleOfflineAttachmentUpdate(
 		}
 	}
 	return offlineCommandApplyResult{
-		Status:          "applied",
+		Status:          offlineCommandStatusApplied,
 		Changed:         true,
 		RecordSelection: targetSelection,
 	}, nil
@@ -783,8 +774,8 @@ func handleOfflineAttachmentDelete(
 		return offlineRejected("invalid_request", "invalid_payload"), nil
 	}
 	if err := validateOfflinePreconditions(envelope.Preconditions, map[string]bool{
-		"entityExists":     true,
-		"attachmentExists": true,
+		offlinePreconditionEntityExists:     true,
+		offlinePreconditionAttachmentExists: true,
 	}); err != nil {
 		return offlineRejected("invalid_request", "invalid_preconditions"), nil
 	}
@@ -804,7 +795,7 @@ func handleOfflineAttachmentDelete(
 	var current *OfflineSnapshotAttachment
 	for i := range parent.Attachments {
 		entry := &parent.Attachments[i]
-		if entry.ID == payload.AttachmentID && entry.Kind == "original" {
+		if entry.ID == payload.AttachmentID && entry.Kind == offlineAttachmentKindOriginal {
 			current = entry
 			break
 		}
@@ -866,7 +857,7 @@ func handleOfflineAttachmentDelete(
 	removedRecords := emptyOfflineRemovedRecords()
 	removedRecords.Attachments = removed
 	return offlineCommandApplyResult{
-		Status:          "applied",
+		Status:          offlineCommandStatusApplied,
 		Changed:         true,
 		RecordSelection: targetSelection,
 		Removed:         &removedRecords,

@@ -25,6 +25,11 @@ import (
 	"gocloud.dev/blob"
 )
 
+const (
+	testOfflineEntityExistsField = "entityExists"
+	testOfflineExpectedField     = "expected"
+)
+
 func offlineAttachmentCommandPath(collectionID uuid.UUID) string {
 	return "/api/v1/offline/collections/" + collectionID.String() + "/attachments"
 }
@@ -103,8 +108,8 @@ func offlineAttachmentCreateFileBody(
 	return offlineCommandBody(t, commandID, collectionID, epoch, membership, "attachment.createFile", offlineAttachmentPayloadForAPI(
 		attachmentID, entityID, attachmentType, title, mimeType, content,
 	), map[string]any{
-		"entityExists":       true,
-		"attachmentIdAbsent": true,
+		testOfflineEntityExistsField: true,
+		"attachmentIdAbsent":         true,
 	})
 }
 
@@ -343,8 +348,8 @@ func TestOfflineAttachmentCommandSelfHostAPI(t *testing.T) {
 		"title":          "",
 		"attachmentType": "manual",
 	}, map[string]any{
-		"entityExists":       true,
-		"attachmentIdAbsent": true,
+		testOfflineEntityExistsField: true,
+		"attachmentIdAbsent":         true,
 	})
 	link := offlineCommandPOST(t, router, token, group.ID, linkBody)
 	require.Equal(t, http.StatusOK, link.Code, link.Body.String())
@@ -363,13 +368,13 @@ func TestOfflineAttachmentCommandSelfHostAPI(t *testing.T) {
 
 	// Update then delete through the JSON command route returns authoritative records.
 	updateBody := offlineCommandBody(t, uuid.New(), group.ID, epoch, membership, "attachment.update", map[string]any{
-		"entityId":     itemID.String(),
-		"attachmentId": attachmentID.String(),
-		"set":          map[string]any{"title": "renamed.txt"},
-		"expected":     map[string]any{"title": "offline-note.txt"},
+		"entityId":               itemID.String(),
+		"attachmentId":           attachmentID.String(),
+		"set":                    map[string]any{"title": "renamed.txt"},
+		testOfflineExpectedField: map[string]any{"title": "offline-note.txt"},
 	}, map[string]any{
-		"entityExists":     true,
-		"attachmentExists": true,
+		testOfflineEntityExistsField: true,
+		"attachmentExists":           true,
 	})
 	updated := offlineCommandPOST(t, router, token, group.ID, updateBody)
 	require.Equal(t, http.StatusOK, updated.Code, updated.Body.String())
@@ -381,8 +386,8 @@ func TestOfflineAttachmentCommandSelfHostAPI(t *testing.T) {
 		"attachmentId":    attachmentID.String(),
 		"expectedVersion": freshAttachment.Version,
 	}, map[string]any{
-		"entityExists":     true,
-		"attachmentExists": true,
+		testOfflineEntityExistsField: true,
+		"attachmentExists":           true,
 	})
 	deleted := offlineCommandPOST(t, router, token, group.ID, deleteBody)
 	require.Equal(t, http.StatusOK, deleted.Code, deleted.Body.String())

@@ -629,7 +629,7 @@ func snapshotAttachments(gid, entityID uuid.UUID, attachments []*ent.Attachment)
 			if parsed, ok := safeExternalAttachmentURL(item.Path); ok {
 				safeURL = &parsed
 			}
-			kind := "original"
+			kind := offlineAttachmentKindOriginal
 			if item.Type == attachment.TypeThumbnail {
 				kind = "thumbnail"
 			}
@@ -653,7 +653,7 @@ func snapshotAttachments(gid, entityID uuid.UUID, attachments []*ent.Attachment)
 			id := thumbnail.ID
 			thumbnailID = &id
 		}
-		kind := "original"
+		kind := offlineAttachmentKindOriginal
 		if item.Type == attachment.TypeThumbnail {
 			kind = "thumbnail"
 		}

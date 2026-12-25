@@ -376,8 +376,12 @@ type offlineCommandApplyResult struct {
 type offlineCommandHandler func(ctx *offlineCommandTxContext, envelope OfflineCommandEnvelope) (offlineCommandApplyResult, error)
 
 var offlineCommandHandlers = map[string]offlineCommandHandler{
-	"entity.create": handleOfflineEntityCreate,
-	"entity.update": handleOfflineEntityUpdate,
+	"entity.create":                        handleOfflineEntityCreate,
+	"entity.update":                        handleOfflineEntityUpdate,
+	offlineCommandTypeAttachmentCreateFile: handleOfflineAttachmentCreateFile,
+	"attachment.createLink":                handleOfflineAttachmentCreateLink,
+	"attachment.update":                    handleOfflineAttachmentUpdate,
+	"attachment.delete":                    handleOfflineAttachmentDelete,
 }
 
 type offlineCommandTxContext struct {
@@ -505,15 +509,15 @@ func (r *EntityRepository) LookupOfflineCommandReceipt(
 			ContractVersion: OfflineCommandContractVersion,
 			CommandID:       envelope.CommandID,
 			BatchID:         envelope.BatchID,
-			Status:          "membership_changed",
-			Code:            "membership_changed",
+			Status:          offlineCommandStatusMembershipChanged,
+			Code:            offlineCommandStatusMembershipChanged,
 			InstanceEpoch:   envelope.InstanceEpoch,
 			MembershipID:    envelope.MembershipID,
 		})
 		if marshalErr != nil {
 			return OfflineCommandResponse{}, false, marshalErr
 		}
-		return OfflineCommandResponse{Status: "membership_changed", Body: body}, true, nil
+		return OfflineCommandResponse{Status: offlineCommandStatusMembershipChanged, Body: body}, true, nil
 	}
 	receipt, err := tx.OfflineCommandReceipt.Query().
 		Where(
@@ -702,15 +706,15 @@ func (r *EntityRepository) executeOfflineCommandOnce(
 			ContractVersion: OfflineCommandContractVersion,
 			CommandID:       envelope.CommandID,
 			BatchID:         envelope.BatchID,
-			Status:          "membership_changed",
-			Code:            "membership_changed",
+			Status:          offlineCommandStatusMembershipChanged,
+			Code:            offlineCommandStatusMembershipChanged,
 			InstanceEpoch:   envelope.InstanceEpoch,
 			MembershipID:    envelope.MembershipID,
 		})
 		if bodyErr != nil {
 			return OfflineCommandResponse{}, false, bodyErr
 		}
-		return OfflineCommandResponse{Status: "membership_changed", Body: body}, false, nil
+		return OfflineCommandResponse{Status: offlineCommandStatusMembershipChanged, Body: body}, false, nil
 	}
 
 	now := options.now()
@@ -743,7 +747,7 @@ func (r *EntityRepository) executeOfflineCommandOnce(
 		}
 		return response, false, nil
 	}
-	if envelope.Type == "attachment.createFile" {
+	if envelope.Type == offlineCommandTypeAttachmentCreateFile {
 		if reason := precheckOfflineAttachmentUpload(envelope, options.Upload); reason != "" {
 			response, bodyErr := offlineRejectedResponse(
 				ctx, tx, gid, envelope, currentEpoch, currentMembership,
@@ -772,8 +776,8 @@ func (r *EntityRepository) executeOfflineCommandOnce(
 	if err != nil {
 		return OfflineCommandResponse{}, false, err
 	}
-	if apply.Status == "applied" || apply.Status == "unchanged" {
-		if envelope.Type == "attachment.createFile" && apply.Status == "applied" {
+	if apply.Status == offlineCommandStatusApplied || apply.Status == offlineCommandStatusUnchanged {
+		if envelope.Type == offlineCommandTypeAttachmentCreateFile && apply.Status == offlineCommandStatusApplied {
 			if options.Upload == nil {
 				return OfflineCommandResponse{}, false, errors.New("offline attachment upload is missing")
 			}
@@ -826,7 +830,7 @@ func (r *EntityRepository) executeOfflineCommandOnce(
 			return OfflineCommandResponse{}, false, marshalErr
 		}
 		receiptStatus := offlinecommandreceipt.StatusApplied
-		if apply.Status == "unchanged" {
+		if apply.Status == offlineCommandStatusUnchanged {
 			receiptStatus = offlinecommandreceipt.StatusUnchanged
 		}
 		_, createErr := tx.OfflineCommandReceipt.Create().
@@ -856,7 +860,7 @@ func (r *EntityRepository) executeOfflineCommandOnce(
 		if apply.Changed {
 			r.publishMutationEvent(gid)
 		}
-		if apply.Changed && envelope.Type == "attachment.createFile" && options.Upload != nil {
+		if apply.Changed && envelope.Type == offlineCommandTypeAttachmentCreateFile && options.Upload != nil {
 			var notification struct {
 				AttachmentID uuid.UUID `json:"attachmentId"`
 				Title        string    `json:"title"`
@@ -987,15 +991,15 @@ func (r *EntityRepository) recheckOfflineUploadCommitState(
 			ContractVersion: OfflineCommandContractVersion,
 			CommandID:       envelope.CommandID,
 			BatchID:         envelope.BatchID,
-			Status:          "membership_changed",
-			Code:            "membership_changed",
+			Status:          offlineCommandStatusMembershipChanged,
+			Code:            offlineCommandStatusMembershipChanged,
 			InstanceEpoch:   envelope.InstanceEpoch,
 			MembershipID:    envelope.MembershipID,
 		})
 		if marshalErr != nil {
 			return OfflineCommandResponse{}, false, marshalErr
 		}
-		return OfflineCommandResponse{Status: "membership_changed", Body: body}, true, nil
+		return OfflineCommandResponse{Status: offlineCommandStatusMembershipChanged, Body: body}, true, nil
 	}
 	return OfflineCommandResponse{}, false, nil
 }
@@ -1073,9 +1077,9 @@ func (r *EntityRepository) replayOfflineCommandReceipt(
 		*committed = true
 		return OfflineCommandResponse{Status: offlineCommandStatusOutcomeUnknown, Body: body}, false, nil
 	}
-	status := "applied"
+	status := offlineCommandStatusApplied
 	if receipt.Status == offlinecommandreceipt.StatusUnchanged {
-		status = "unchanged"
+		status = offlineCommandStatusUnchanged
 	}
 	return OfflineCommandResponse{Status: status, Body: []byte(receipt.ResultBody)}, false, nil
 }

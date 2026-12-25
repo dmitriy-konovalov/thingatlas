@@ -46,14 +46,14 @@ func offlineAttachmentPayload(
 	content []byte,
 ) map[string]any {
 	return map[string]any{
-		"attachmentId":   attachmentID.String(),
-		"entityId":       entityID.String(),
-		"attachmentType": attachmentType,
-		"title":          title,
-		"primary":        false,
-		"mimeType":       mimeType,
-		"sizeBytes":      len(content),
-		"sha256":         attachmentTestSHA256(content),
+		offlineAttachmentFieldAttachmentID: attachmentID.String(),
+		testEntityIDField:                  entityID.String(),
+		"attachmentType":                   attachmentType,
+		offlineAttachmentFieldTitle:        title,
+		offlineAttachmentFieldPrimary:      false,
+		"mimeType":                         mimeType,
+		"sizeBytes":                        len(content),
+		"sha256":                           attachmentTestSHA256(content),
 	}
 }
 
@@ -71,9 +71,9 @@ func runOfflineAttachmentCreateFile(
 	options.Upload = &upload
 	payload := offlineAttachmentPayload(attachmentID, entityID, attachmentType, title, mimeType, content)
 	payload[testCollectionField] = fixture.group.ID.String()
-	envelope := parseOfflineCommandForTest(t, commandID, "attachment.createFile", fixture.epoch, fixture.membership, payload, map[string]any{
-		"entityExists":       true,
-		"attachmentIdAbsent": true,
+	envelope := parseOfflineCommandForTest(t, commandID, offlineCommandTypeAttachmentCreateFile, fixture.epoch, fixture.membership, payload, map[string]any{
+		offlinePreconditionEntityExists:       true,
+		offlinePreconditionAttachmentIDAbsent: true,
 	})
 	return runOfflineCommand(t, repos, fixture, envelope, options), upload
 }
@@ -148,7 +148,7 @@ func runOfflineCommandAttachmentLifecycle(t *testing.T, client *ent.Client, repo
 	)
 	require.Equal(t, 200, offlineResponseHTTPStatus(created), string(created.Body))
 	createdResult := decodeOfflineCommandResult(t, created)
-	assert.Equal(t, "applied", createdResult.Status)
+	assert.Equal(t, offlineCommandStatusApplied, createdResult.Status)
 	require.NotNil(t, createdResult.Records)
 	require.Len(t, createdResult.Records.Entities, 1)
 	attachments := createdResult.Records.Entities[0].Attachments
@@ -170,9 +170,9 @@ func runOfflineCommandAttachmentLifecycle(t *testing.T, client *ent.Client, repo
 	retryUpload := stageOfflineAttachmentForTest(t, repos, fixture.group.ID, commandID, content)
 	retryPayload := offlineAttachmentPayload(attachmentID, item.ID, "attachment", "../../note.txt", "text/plain", content)
 	retryPayload[testCollectionField] = fixture.group.ID.String()
-	retryEnvelope := parseOfflineCommandForTest(t, commandID, "attachment.createFile", fixture.epoch, fixture.membership, retryPayload, map[string]any{
-		"entityExists":       true,
-		"attachmentIdAbsent": true,
+	retryEnvelope := parseOfflineCommandForTest(t, commandID, offlineCommandTypeAttachmentCreateFile, fixture.epoch, fixture.membership, retryPayload, map[string]any{
+		offlinePreconditionEntityExists:       true,
+		offlinePreconditionAttachmentIDAbsent: true,
 	})
 	retried := runOfflineCommand(t, repos, fixture, retryEnvelope, OfflineCommandOptions{Upload: &retryUpload})
 	require.Equal(t, 200, offlineResponseHTTPStatus(retried), string(retried.Body))
@@ -188,9 +188,9 @@ func runOfflineCommandAttachmentLifecycle(t *testing.T, client *ent.Client, repo
 	changedUpload := stageOfflineAttachmentForTest(t, repos, fixture.group.ID, commandID, []byte("other"))
 	changedPayload := offlineAttachmentPayload(attachmentID, item.ID, "attachment", "changed.txt", "text/plain", []byte("other"))
 	changedPayload[testCollectionField] = fixture.group.ID.String()
-	changedEnvelope := parseOfflineCommandForTest(t, commandID, "attachment.createFile", fixture.epoch, fixture.membership, changedPayload, map[string]any{
-		"entityExists":       true,
-		"attachmentIdAbsent": true,
+	changedEnvelope := parseOfflineCommandForTest(t, commandID, offlineCommandTypeAttachmentCreateFile, fixture.epoch, fixture.membership, changedPayload, map[string]any{
+		offlinePreconditionEntityExists:       true,
+		offlinePreconditionAttachmentIDAbsent: true,
 	})
 	changed := runOfflineCommand(t, repos, fixture, changedEnvelope, OfflineCommandOptions{Upload: &changedUpload})
 	require.Equal(t, 409, offlineResponseHTTPStatus(changed), string(changed.Body))
@@ -205,9 +205,9 @@ func runOfflineCommandAttachmentLifecycle(t *testing.T, client *ent.Client, repo
 	wrongHashPayload[testCollectionField] = fixture.group.ID.String()
 	wrongHashCommandID := uuid.New()
 	wrongHashUpload := stageOfflineAttachmentForTest(t, repos, fixture.group.ID, wrongHashCommandID, content)
-	wrongHash := runOfflineCommand(t, repos, fixture, parseOfflineCommandForTest(t, wrongHashCommandID, "attachment.createFile", fixture.epoch, fixture.membership, wrongHashPayload, map[string]any{
-		"entityExists":       true,
-		"attachmentIdAbsent": true,
+	wrongHash := runOfflineCommand(t, repos, fixture, parseOfflineCommandForTest(t, wrongHashCommandID, offlineCommandTypeAttachmentCreateFile, fixture.epoch, fixture.membership, wrongHashPayload, map[string]any{
+		offlinePreconditionEntityExists:       true,
+		offlinePreconditionAttachmentIDAbsent: true,
 	}), OfflineCommandOptions{Upload: &wrongHashUpload})
 	require.Equal(t, 409, offlineResponseHTTPStatus(wrongHash), string(wrongHash.Body))
 	wrongHashResult := decodeOfflineCommandResult(t, wrongHash)
@@ -219,9 +219,9 @@ func runOfflineCommandAttachmentLifecycle(t *testing.T, client *ent.Client, repo
 	wrongMimePayload[testCollectionField] = fixture.group.ID.String()
 	wrongMimeCommandID := uuid.New()
 	wrongMimeUpload := stageOfflineAttachmentForTest(t, repos, fixture.group.ID, wrongMimeCommandID, content)
-	wrongMime := runOfflineCommand(t, repos, fixture, parseOfflineCommandForTest(t, wrongMimeCommandID, "attachment.createFile", fixture.epoch, fixture.membership, wrongMimePayload, map[string]any{
-		"entityExists":       true,
-		"attachmentIdAbsent": true,
+	wrongMime := runOfflineCommand(t, repos, fixture, parseOfflineCommandForTest(t, wrongMimeCommandID, offlineCommandTypeAttachmentCreateFile, fixture.epoch, fixture.membership, wrongMimePayload, map[string]any{
+		offlinePreconditionEntityExists:       true,
+		offlinePreconditionAttachmentIDAbsent: true,
 	}), OfflineCommandOptions{Upload: &wrongMimeUpload})
 	wrongMimeResult := decodeOfflineCommandResult(t, wrongMime)
 	assert.Equal(t, "rejected", wrongMimeResult.Status)
@@ -234,9 +234,9 @@ func runOfflineCommandAttachmentLifecycle(t *testing.T, client *ent.Client, repo
 	missingUpload := stageOfflineAttachmentForTest(t, repos, fixture.group.ID, missingCommandID, content)
 	missingPayload := offlineAttachmentPayload(uuid.New(), uuid.New(), "attachment", "missing.txt", "text/plain", content)
 	missingPayload[testCollectionField] = fixture.group.ID.String()
-	missing := runOfflineCommand(t, repos, fixture, parseOfflineCommandForTest(t, missingCommandID, "attachment.createFile", fixture.epoch, fixture.membership, missingPayload, map[string]any{
-		"entityExists":       true,
-		"attachmentIdAbsent": true,
+	missing := runOfflineCommand(t, repos, fixture, parseOfflineCommandForTest(t, missingCommandID, offlineCommandTypeAttachmentCreateFile, fixture.epoch, fixture.membership, missingPayload, map[string]any{
+		offlinePreconditionEntityExists:       true,
+		offlinePreconditionAttachmentIDAbsent: true,
 	}), OfflineCommandOptions{Upload: &missingUpload})
 	require.Equal(t, 409, offlineResponseHTTPStatus(missing), string(missing.Body))
 	missingResult := decodeOfflineCommandResult(t, missing)
@@ -247,9 +247,9 @@ func runOfflineCommandAttachmentLifecycle(t *testing.T, client *ent.Client, repo
 	foreignTargetUpload := stageOfflineAttachmentForTest(t, repos, fixture.group.ID, foreignTargetCommandID, content)
 	foreignTargetPayload := offlineAttachmentPayload(uuid.New(), foreignItem.ID, "attachment", "foreign.txt", "text/plain", content)
 	foreignTargetPayload[testCollectionField] = fixture.group.ID.String()
-	foreignTarget := runOfflineCommand(t, repos, fixture, parseOfflineCommandForTest(t, foreignTargetCommandID, "attachment.createFile", fixture.epoch, fixture.membership, foreignTargetPayload, map[string]any{
-		"entityExists":       true,
-		"attachmentIdAbsent": true,
+	foreignTarget := runOfflineCommand(t, repos, fixture, parseOfflineCommandForTest(t, foreignTargetCommandID, offlineCommandTypeAttachmentCreateFile, fixture.epoch, fixture.membership, foreignTargetPayload, map[string]any{
+		offlinePreconditionEntityExists:       true,
+		offlinePreconditionAttachmentIDAbsent: true,
 	}), OfflineCommandOptions{Upload: &foreignTargetUpload})
 	assert.Equal(t, "record_missing", decodeOfflineCommandResult(t, foreignTarget).Code)
 	assert.Equal(t, 1, offlineAttachmentRowCount(t, client, fixture.group.ID))
@@ -260,9 +260,9 @@ func runOfflineCommandAttachmentLifecycle(t *testing.T, client *ent.Client, repo
 	reusedPayload[testCollectionField] = fixture.group.ID.String()
 	reusedCommandID := uuid.New()
 	reusedUpload := stageOfflineAttachmentForTest(t, repos, fixture.group.ID, reusedCommandID, content)
-	reused := runOfflineCommand(t, repos, fixture, parseOfflineCommandForTest(t, reusedCommandID, "attachment.createFile", fixture.epoch, fixture.membership, reusedPayload, map[string]any{
-		"entityExists":       true,
-		"attachmentIdAbsent": true,
+	reused := runOfflineCommand(t, repos, fixture, parseOfflineCommandForTest(t, reusedCommandID, offlineCommandTypeAttachmentCreateFile, fixture.epoch, fixture.membership, reusedPayload, map[string]any{
+		offlinePreconditionEntityExists:       true,
+		offlinePreconditionAttachmentIDAbsent: true,
 	}), OfflineCommandOptions{Upload: &reusedUpload})
 	require.Equal(t, 409, offlineResponseHTTPStatus(reused), string(reused.Body))
 	assert.Equal(t, "record_id_conflict", decodeOfflineCommandResult(t, reused).Code)
@@ -273,9 +273,9 @@ func runOfflineCommandAttachmentLifecycle(t *testing.T, client *ent.Client, repo
 	ceilingUpload := stageOfflineAttachmentForTest(t, repos, fixture.group.ID, ceilingCommandID, []byte("xy"))
 	ceilingPayload := offlineAttachmentPayload(uuid.New(), item.ID, "attachment", "ceiling.txt", "text/plain", []byte("xy"))
 	ceilingPayload[testCollectionField] = fixture.group.ID.String()
-	ceiling := runOfflineCommand(t, repos, fixture, parseOfflineCommandForTest(t, ceilingCommandID, "attachment.createFile", fixture.epoch, fixture.membership, ceilingPayload, map[string]any{
-		"entityExists":       true,
-		"attachmentIdAbsent": true,
+	ceiling := runOfflineCommand(t, repos, fixture, parseOfflineCommandForTest(t, ceilingCommandID, offlineCommandTypeAttachmentCreateFile, fixture.epoch, fixture.membership, ceilingPayload, map[string]any{
+		offlinePreconditionEntityExists:       true,
+		offlinePreconditionAttachmentIDAbsent: true,
 	}), OfflineCommandOptions{Upload: &ceilingUpload})
 	require.Equal(t, 409, offlineResponseHTTPStatus(ceiling), string(ceiling.Body))
 	ceilingResult := decodeOfflineCommandResult(t, ceiling)
@@ -290,17 +290,17 @@ func runOfflineCommandAttachmentLifecycle(t *testing.T, client *ent.Client, repo
 	externalID := "https://example.com/manual?token=secret"
 	linkID := uuid.New()
 	linkPayload := map[string]any{
-		"attachmentId":      linkID.String(),
-		"entityId":          item.ID.String(),
-		"sourceType":        "link",
-		"externalId":        externalID,
-		"title":             "",
-		"attachmentType":    "manual",
-		testCollectionField: fixture.group.ID.String(),
+		offlineAttachmentFieldAttachmentID: linkID.String(),
+		testEntityIDField:                  item.ID.String(),
+		"sourceType":                       "link",
+		"externalId":                       externalID,
+		offlineAttachmentFieldTitle:        "",
+		"attachmentType":                   "manual",
+		testCollectionField:                fixture.group.ID.String(),
 	}
 	link := runOfflineCommand(t, repos, fixture, parseOfflineCommandForTest(t, uuid.New(), "attachment.createLink", fixture.epoch, fixture.membership, linkPayload, map[string]any{
-		"entityExists":       true,
-		"attachmentIdAbsent": true,
+		offlinePreconditionEntityExists:       true,
+		offlinePreconditionAttachmentIDAbsent: true,
 	}), OfflineCommandOptions{})
 	require.Equal(t, 200, offlineResponseHTTPStatus(link), string(link.Body))
 	linkResult := decodeOfflineCommandResult(t, link)
@@ -325,17 +325,17 @@ func runOfflineCommandAttachmentLifecycle(t *testing.T, client *ent.Client, repo
 	assert.Equal(t, int64(5), offlineAttachmentBytes(t, client, fixture.group.ID))
 
 	invalidLinkPayload := map[string]any{
-		"attachmentId":      uuid.New().String(),
-		"entityId":          item.ID.String(),
-		"sourceType":        "link",
-		"externalId":        "javascript:alert(1)",
-		"title":             "bad",
-		"attachmentType":    "manual",
-		testCollectionField: fixture.group.ID.String(),
+		offlineAttachmentFieldAttachmentID: uuid.New().String(),
+		testEntityIDField:                  item.ID.String(),
+		"sourceType":                       "link",
+		"externalId":                       "javascript:alert(1)",
+		offlineAttachmentFieldTitle:        "bad",
+		"attachmentType":                   "manual",
+		testCollectionField:                fixture.group.ID.String(),
 	}
 	invalidLink := runOfflineCommand(t, repos, fixture, parseOfflineCommandForTest(t, uuid.New(), "attachment.createLink", fixture.epoch, fixture.membership, invalidLinkPayload, map[string]any{
-		"entityExists":       true,
-		"attachmentIdAbsent": true,
+		offlinePreconditionEntityExists:       true,
+		offlinePreconditionAttachmentIDAbsent: true,
 	}), OfflineCommandOptions{})
 	require.Equal(t, 409, offlineResponseHTTPStatus(invalidLink), string(invalidLink.Body))
 	assert.Equal(t, "invalid_request", decodeOfflineCommandResult(t, invalidLink).Code)
@@ -390,16 +390,16 @@ func runOfflineCommandAttachmentUpdateDelete(t *testing.T, client *ent.Client, r
 
 	// Stale primary expectation conflicts with current primary photo.
 	racePayload := map[string]any{
-		"entityId":               item.ID.String(),
-		"attachmentId":           secondID.String(),
-		"set":                    map[string]any{"primary": true},
-		"expected":               map[string]any{"primary": false},
-		"expectedPrimaryPhotoId": uuid.New().String(),
-		testCollectionField:      fixture.group.ID.String(),
+		testEntityIDField:                  item.ID.String(),
+		offlineAttachmentFieldAttachmentID: secondID.String(),
+		"set":                              map[string]any{offlineAttachmentFieldPrimary: true},
+		testExpectedField:                  map[string]any{offlineAttachmentFieldPrimary: false},
+		"expectedPrimaryPhotoId":           uuid.New().String(),
+		testCollectionField:                fixture.group.ID.String(),
 	}
 	race := runOfflineCommand(t, repos, fixture, parseOfflineCommandForTest(t, uuid.New(), "attachment.update", fixture.epoch, fixture.membership, racePayload, map[string]any{
-		"entityExists":     true,
-		"attachmentExists": true,
+		offlinePreconditionEntityExists:     true,
+		offlinePreconditionAttachmentExists: true,
 	}), OfflineCommandOptions{})
 	require.Equal(t, 409, offlineResponseHTTPStatus(race), string(race.Body))
 	raceResult := decodeOfflineCommandResult(t, race)
@@ -410,16 +410,16 @@ func runOfflineCommandAttachmentUpdateDelete(t *testing.T, client *ent.Client, r
 
 	// Setting the second photo primary clears the first atomically.
 	primaryPayload := map[string]any{
-		"entityId":               item.ID.String(),
-		"attachmentId":           secondID.String(),
-		"set":                    map[string]any{"primary": true},
-		"expected":               map[string]any{"primary": false},
-		"expectedPrimaryPhotoId": firstID.String(),
-		testCollectionField:      fixture.group.ID.String(),
+		testEntityIDField:                  item.ID.String(),
+		offlineAttachmentFieldAttachmentID: secondID.String(),
+		"set":                              map[string]any{offlineAttachmentFieldPrimary: true},
+		testExpectedField:                  map[string]any{offlineAttachmentFieldPrimary: false},
+		"expectedPrimaryPhotoId":           firstID.String(),
+		testCollectionField:                fixture.group.ID.String(),
 	}
 	primary := runOfflineCommand(t, repos, fixture, parseOfflineCommandForTest(t, uuid.New(), "attachment.update", fixture.epoch, fixture.membership, primaryPayload, map[string]any{
-		"entityExists":     true,
-		"attachmentExists": true,
+		offlinePreconditionEntityExists:     true,
+		offlinePreconditionAttachmentExists: true,
 	}), OfflineCommandOptions{})
 	require.Equal(t, 200, offlineResponseHTTPStatus(primary), string(primary.Body))
 	primaryResult := decodeOfflineCommandResult(t, primary)
@@ -435,28 +435,28 @@ func runOfflineCommandAttachmentUpdateDelete(t *testing.T, client *ent.Client, r
 	snapshot = offlineAttachmentSnapshot(t, repos, fixture.group.ID, item.ID)
 	secondEntry = findAttachmentInEntity(t, *snapshot, secondID)
 	staleTitlePayload := map[string]any{
-		"entityId":          item.ID.String(),
-		"attachmentId":      secondID.String(),
-		"set":               map[string]any{"title": "renamed.jpg"},
-		"expected":          map[string]any{"title": "other.jpg"},
-		testCollectionField: fixture.group.ID.String(),
+		testEntityIDField:                  item.ID.String(),
+		offlineAttachmentFieldAttachmentID: secondID.String(),
+		"set":                              map[string]any{offlineAttachmentFieldTitle: "renamed.jpg"},
+		testExpectedField:                  map[string]any{offlineAttachmentFieldTitle: "other.jpg"},
+		testCollectionField:                fixture.group.ID.String(),
 	}
 	staleTitle := runOfflineCommand(t, repos, fixture, parseOfflineCommandForTest(t, uuid.New(), "attachment.update", fixture.epoch, fixture.membership, staleTitlePayload, map[string]any{
-		"entityExists":     true,
-		"attachmentExists": true,
+		offlinePreconditionEntityExists:     true,
+		offlinePreconditionAttachmentExists: true,
 	}), OfflineCommandOptions{})
 	require.Equal(t, 409, offlineResponseHTTPStatus(staleTitle), string(staleTitle.Body))
 	assert.Equal(t, "precondition_conflict", decodeOfflineCommandResult(t, staleTitle).Code)
 	titlePayload := map[string]any{
-		"entityId":          item.ID.String(),
-		"attachmentId":      secondID.String(),
-		"set":               map[string]any{"title": "renamed.jpg"},
-		"expected":          map[string]any{"title": secondEntry.Title},
-		testCollectionField: fixture.group.ID.String(),
+		testEntityIDField:                  item.ID.String(),
+		offlineAttachmentFieldAttachmentID: secondID.String(),
+		"set":                              map[string]any{offlineAttachmentFieldTitle: "renamed.jpg"},
+		testExpectedField:                  map[string]any{offlineAttachmentFieldTitle: secondEntry.Title},
+		testCollectionField:                fixture.group.ID.String(),
 	}
 	title := runOfflineCommand(t, repos, fixture, parseOfflineCommandForTest(t, uuid.New(), "attachment.update", fixture.epoch, fixture.membership, titlePayload, map[string]any{
-		"entityExists":     true,
-		"attachmentExists": true,
+		offlinePreconditionEntityExists:     true,
+		offlinePreconditionAttachmentExists: true,
 	}), OfflineCommandOptions{})
 	require.Equal(t, 200, offlineResponseHTTPStatus(title), string(title.Body))
 	assert.Equal(t, "renamed.jpg", findAttachmentInEntity(t, decodeOfflineCommandResult(t, title).Records.Entities[0], secondID).Title)
@@ -465,15 +465,15 @@ func runOfflineCommandAttachmentUpdateDelete(t *testing.T, client *ent.Client, r
 	snapshot = offlineAttachmentSnapshot(t, repos, fixture.group.ID, item.ID)
 	secondEntry = findAttachmentInEntity(t, *snapshot, secondID)
 	typePayload := map[string]any{
-		"entityId":          item.ID.String(),
-		"attachmentId":      secondID.String(),
-		"set":               map[string]any{"type": "attachment"},
-		"expected":          map[string]any{"type": "photo"},
-		testCollectionField: fixture.group.ID.String(),
+		testEntityIDField:                  item.ID.String(),
+		offlineAttachmentFieldAttachmentID: secondID.String(),
+		"set":                              map[string]any{"type": "attachment"},
+		testExpectedField:                  map[string]any{"type": "photo"},
+		testCollectionField:                fixture.group.ID.String(),
 	}
 	typeChange := runOfflineCommand(t, repos, fixture, parseOfflineCommandForTest(t, uuid.New(), "attachment.update", fixture.epoch, fixture.membership, typePayload, map[string]any{
-		"entityExists":     true,
-		"attachmentExists": true,
+		offlinePreconditionEntityExists:     true,
+		offlinePreconditionAttachmentExists: true,
 	}), OfflineCommandOptions{})
 	require.Equal(t, 200, offlineResponseHTTPStatus(typeChange), string(typeChange.Body))
 	afterType := findAttachmentInEntity(t, decodeOfflineCommandResult(t, typeChange).Records.Entities[0], secondID)
@@ -481,15 +481,15 @@ func runOfflineCommandAttachmentUpdateDelete(t *testing.T, client *ent.Client, r
 	assert.False(t, afterType.Primary)
 
 	invalidPrimaryPayload := map[string]any{
-		"entityId":          item.ID.String(),
-		"attachmentId":      secondID.String(),
-		"set":               map[string]any{"primary": true},
-		"expected":          map[string]any{"primary": false},
-		testCollectionField: fixture.group.ID.String(),
+		testEntityIDField:                  item.ID.String(),
+		offlineAttachmentFieldAttachmentID: secondID.String(),
+		"set":                              map[string]any{offlineAttachmentFieldPrimary: true},
+		testExpectedField:                  map[string]any{offlineAttachmentFieldPrimary: false},
+		testCollectionField:                fixture.group.ID.String(),
 	}
 	invalidPrimary := runOfflineCommand(t, repos, fixture, parseOfflineCommandForTest(t, uuid.New(), "attachment.update", fixture.epoch, fixture.membership, invalidPrimaryPayload, map[string]any{
-		"entityExists":     true,
-		"attachmentExists": true,
+		offlinePreconditionEntityExists:     true,
+		offlinePreconditionAttachmentExists: true,
 	}), OfflineCommandOptions{})
 	require.Equal(t, 409, offlineResponseHTTPStatus(invalidPrimary), string(invalidPrimary.Body))
 	assert.Equal(t, "invalid_request", decodeOfflineCommandResult(t, invalidPrimary).Code)
@@ -500,15 +500,15 @@ func runOfflineCommandAttachmentUpdateDelete(t *testing.T, client *ent.Client, r
 	})
 	require.NoError(t, err)
 	foreignEntityPayload := map[string]any{
-		"entityId":          otherItem.ID.String(),
-		"attachmentId":      firstID.String(),
-		"set":               map[string]any{"title": "stolen.jpg"},
-		"expected":          map[string]any{"title": "first.jpg"},
-		testCollectionField: fixture.group.ID.String(),
+		testEntityIDField:                  otherItem.ID.String(),
+		offlineAttachmentFieldAttachmentID: firstID.String(),
+		"set":                              map[string]any{offlineAttachmentFieldTitle: "stolen.jpg"},
+		testExpectedField:                  map[string]any{offlineAttachmentFieldTitle: "first.jpg"},
+		testCollectionField:                fixture.group.ID.String(),
 	}
 	foreignEntity := runOfflineCommand(t, repos, fixture, parseOfflineCommandForTest(t, uuid.New(), "attachment.update", fixture.epoch, fixture.membership, foreignEntityPayload, map[string]any{
-		"entityExists":     true,
-		"attachmentExists": true,
+		offlinePreconditionEntityExists:     true,
+		offlinePreconditionAttachmentExists: true,
 	}), OfflineCommandOptions{})
 	require.Equal(t, 409, offlineResponseHTTPStatus(foreignEntity), string(foreignEntity.Body))
 	assert.Equal(t, "record_missing", decodeOfflineCommandResult(t, foreignEntity).Code)
@@ -517,14 +517,14 @@ func runOfflineCommandAttachmentUpdateDelete(t *testing.T, client *ent.Client, r
 	snapshot = offlineAttachmentSnapshot(t, repos, fixture.group.ID, item.ID)
 	firstEntry = findAttachmentInEntity(t, *snapshot, firstID)
 	staleDeletePayload := map[string]any{
-		"entityId":          item.ID.String(),
-		"attachmentId":      firstID.String(),
-		"expectedVersion":   "ver_stale",
-		testCollectionField: fixture.group.ID.String(),
+		testEntityIDField:                  item.ID.String(),
+		offlineAttachmentFieldAttachmentID: firstID.String(),
+		"expectedVersion":                  "ver_stale",
+		testCollectionField:                fixture.group.ID.String(),
 	}
 	staleDelete := runOfflineCommand(t, repos, fixture, parseOfflineCommandForTest(t, uuid.New(), "attachment.delete", fixture.epoch, fixture.membership, staleDeletePayload, map[string]any{
-		"entityExists":     true,
-		"attachmentExists": true,
+		offlinePreconditionEntityExists:     true,
+		offlinePreconditionAttachmentExists: true,
 	}), OfflineCommandOptions{})
 	require.Equal(t, 409, offlineResponseHTTPStatus(staleDelete), string(staleDelete.Body))
 	assert.Equal(t, "precondition_conflict", decodeOfflineCommandResult(t, staleDelete).Code)
@@ -553,14 +553,14 @@ func runOfflineCommandAttachmentUpdateDelete(t *testing.T, client *ent.Client, r
 	snapshot = offlineAttachmentSnapshot(t, repos, fixture.group.ID, item.ID)
 	sharedSecondEntry := findAttachmentInEntity(t, *snapshot, sharedSecondID)
 	deleteSecondPayload := map[string]any{
-		"entityId":          item.ID.String(),
-		"attachmentId":      sharedSecondID.String(),
-		"expectedVersion":   sharedSecondEntry.Version,
-		testCollectionField: fixture.group.ID.String(),
+		testEntityIDField:                  item.ID.String(),
+		offlineAttachmentFieldAttachmentID: sharedSecondID.String(),
+		"expectedVersion":                  sharedSecondEntry.Version,
+		testCollectionField:                fixture.group.ID.String(),
 	}
 	deletedSecond := runOfflineCommand(t, repos, fixture, parseOfflineCommandForTest(t, uuid.New(), "attachment.delete", fixture.epoch, fixture.membership, deleteSecondPayload, map[string]any{
-		"entityExists":     true,
-		"attachmentExists": true,
+		offlinePreconditionEntityExists:     true,
+		offlinePreconditionAttachmentExists: true,
 	}), OfflineCommandOptions{})
 	require.Equal(t, 200, offlineResponseHTTPStatus(deletedSecond), string(deletedSecond.Body))
 	deletedSecondResult := decodeOfflineCommandResult(t, deletedSecond)
@@ -576,21 +576,21 @@ func runOfflineCommandAttachmentUpdateDelete(t *testing.T, client *ent.Client, r
 	snapshot = offlineAttachmentSnapshot(t, repos, fixture.group.ID, item.ID)
 	sharedFirstEntry := findAttachmentInEntity(t, *snapshot, sharedFirstID)
 	deleteFirstPayload := map[string]any{
-		"entityId":          item.ID.String(),
-		"attachmentId":      sharedFirstID.String(),
-		"expectedVersion":   sharedFirstEntry.Version,
-		testCollectionField: fixture.group.ID.String(),
+		testEntityIDField:                  item.ID.String(),
+		offlineAttachmentFieldAttachmentID: sharedFirstID.String(),
+		"expectedVersion":                  sharedFirstEntry.Version,
+		testCollectionField:                fixture.group.ID.String(),
 	}
 	deletedFirst := runOfflineCommand(t, repos, fixture, parseOfflineCommandForTest(t, uuid.New(), "attachment.delete", fixture.epoch, fixture.membership, deleteFirstPayload, map[string]any{
-		"entityExists":     true,
-		"attachmentExists": true,
+		offlinePreconditionEntityExists:     true,
+		offlinePreconditionAttachmentExists: true,
 	}), OfflineCommandOptions{})
 	require.Equal(t, 200, offlineResponseHTTPStatus(deletedFirst), string(deletedFirst.Body))
 	assert.Less(t, offlineAttachmentBytes(t, client, fixture.group.ID), beforeSharedDelete)
 	bucket, err = blob.OpenBucket(ctx, repos.Attachments.GetConnString())
 	require.NoError(t, err)
 	_, err = bucket.Attributes(ctx, repos.Attachments.GetFullPath(sharedRow.Path))
-	assert.Error(t, err)
+	require.Error(t, err)
 	require.NoError(t, bucket.Close())
 
 	// A photo thumbnail is removed together with its parent and reported.
@@ -610,14 +610,14 @@ func runOfflineCommandAttachmentUpdateDelete(t *testing.T, client *ent.Client, r
 	snapshot = offlineAttachmentSnapshot(t, repos, fixture.group.ID, item.ID)
 	photoEntry := findAttachmentInEntity(t, *snapshot, photoID)
 	deletePhotoPayload := map[string]any{
-		"entityId":          item.ID.String(),
-		"attachmentId":      photoID.String(),
-		"expectedVersion":   photoEntry.Version,
-		testCollectionField: fixture.group.ID.String(),
+		testEntityIDField:                  item.ID.String(),
+		offlineAttachmentFieldAttachmentID: photoID.String(),
+		"expectedVersion":                  photoEntry.Version,
+		testCollectionField:                fixture.group.ID.String(),
 	}
 	deletedPhoto := runOfflineCommand(t, repos, fixture, parseOfflineCommandForTest(t, uuid.New(), "attachment.delete", fixture.epoch, fixture.membership, deletePhotoPayload, map[string]any{
-		"entityExists":     true,
-		"attachmentExists": true,
+		offlinePreconditionEntityExists:     true,
+		offlinePreconditionAttachmentExists: true,
 	}), OfflineCommandOptions{})
 	require.Equal(t, 200, offlineResponseHTTPStatus(deletedPhoto), string(deletedPhoto.Body))
 	deletedPhotoResult := decodeOfflineCommandResult(t, deletedPhoto)
@@ -707,9 +707,9 @@ func runOfflineCommandAttachmentCommercialLimit(t *testing.T, repos *AllRepos) {
 	upload := stageOfflineAttachmentForTest(t, repos, group.ID, commandID, content)
 	payload := offlineAttachmentPayload(uuid.New(), item.ID, "attachment", "over-limit.txt", "text/plain", content)
 	payload[testCollectionField] = group.ID.String()
-	response := runOfflineCommand(t, repos, fixture, parseOfflineCommandForTest(t, commandID, "attachment.createFile", fixture.epoch, fixture.membership, payload, map[string]any{
-		"entityExists":       true,
-		"attachmentIdAbsent": true,
+	response := runOfflineCommand(t, repos, fixture, parseOfflineCommandForTest(t, commandID, offlineCommandTypeAttachmentCreateFile, fixture.epoch, fixture.membership, payload, map[string]any{
+		offlinePreconditionEntityExists:       true,
+		offlinePreconditionAttachmentIDAbsent: true,
 	}), OfflineCommandOptions{Upload: &upload})
 	require.Equal(t, 409, offlineResponseHTTPStatus(response), string(response.Body))
 	result := decodeOfflineCommandResult(t, response)
@@ -730,9 +730,9 @@ func TestOfflineCommandAttachmentConcurrentReplaySQLite(t *testing.T) {
 	commandID := uuid.New()
 	payload := offlineAttachmentPayload(attachmentID, item.ID, "attachment", "concurrent.txt", "text/plain", content)
 	payload[testCollectionField] = fixture.group.ID.String()
-	envelope := parseOfflineCommandForTest(t, commandID, "attachment.createFile", fixture.epoch, fixture.membership, payload, map[string]any{
-		"entityExists":       true,
-		"attachmentIdAbsent": true,
+	envelope := parseOfflineCommandForTest(t, commandID, offlineCommandTypeAttachmentCreateFile, fixture.epoch, fixture.membership, payload, map[string]any{
+		offlinePreconditionEntityExists:       true,
+		offlinePreconditionAttachmentIDAbsent: true,
 	})
 
 	type attempt struct {

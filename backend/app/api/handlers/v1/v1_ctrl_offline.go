@@ -314,14 +314,6 @@ func offlineAttachmentMaxFileBytes(maxUploadSizeMB int64) int64 {
 	return maxUploadSizeMB << 20
 }
 
-func offlineAttachmentTooLargeError() error {
-	return validate.NewRequestErrorCode(
-		errors.New("uploaded file exceeds the size limit"),
-		http.StatusRequestEntityTooLarge,
-		OfflineCodeInvalidRequest,
-	)
-}
-
 func (ctrl *V1Controller) respondOfflineCommand(
 	w http.ResponseWriter,
 	r *http.Request,
