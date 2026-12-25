@@ -427,7 +427,15 @@ export function applyLocalEffect(
     return snapshot;
   }
   if (kind === "template.delete") {
-    removeById(ensureTemplates(snapshot), effect.templateId ?? effect.template?.id);
+    const templateId = effect.templateId ?? effect.template?.id;
+    removeById(ensureTemplates(snapshot), templateId);
+    if (templateId) {
+      for (const entityType of snapshot.entityTypes) {
+        if (entityType.defaultTemplateId === templateId) {
+          entityType.defaultTemplateId = null;
+        }
+      }
+    }
     return snapshot;
   }
 

@@ -90,9 +90,9 @@ func TestEntityRepository_Patch_ValidatesCardFields(t *testing.T) {
 	tooLong := strings.Repeat("x", 1001)
 	tooLongManufacturer := strings.Repeat("x", 256)
 	for name, patch := range map[string]EntityPatch{
-		offlineMaintenanceFieldDescription: {Description: &tooLong},
-		"notes":                            {Notes: &tooLong},
-		"manufacturer":                     {Manufacturer: &tooLongManufacturer},
+		testDescriptionField: {Description: &tooLong},
+		"notes":              {Notes: &tooLong},
+		"manufacturer":       {Manufacturer: &tooLongManufacturer},
 	} {
 		t.Run(name, func(t *testing.T) {
 			err := tRepos.Entities.Patch(ctx, tGroup.ID, e.ID, patch)

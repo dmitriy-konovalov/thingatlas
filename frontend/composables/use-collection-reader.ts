@@ -4,6 +4,8 @@ import type {
   EntityOut,
   EntityPath,
   EntitySummary,
+  EntityTemplateOut,
+  EntityTemplateSummary,
   EntityTypeSummary,
   Group,
   GroupStatistics,
@@ -297,6 +299,24 @@ export function useCollectionReader() {
               CollectionReadResult<OfflineMaintenanceEntryWithDetails[]>
             >,
           reader => reader.getItemMaintenance(itemId, status)
+        ),
+    },
+    templates: {
+      getAll: (): Promise<CollectionReadResult<EntityTemplateSummary[]>> =>
+        localRead(
+          () => api().templates.getAll() as Promise<CollectionReadResult<EntityTemplateSummary[]>>,
+          reader => reader.getTemplates()
+        ),
+      get: (id: string): Promise<CollectionReadResult<EntityTemplateOut>> =>
+        localRead(
+          () => api().templates.get(id) as Promise<CollectionReadResult<EntityTemplateOut>>,
+          reader => {
+            const template = reader.getTemplate(id);
+            if (!template) {
+              throw new OfflineQueryError("not found");
+            }
+            return template;
+          }
         ),
     },
 

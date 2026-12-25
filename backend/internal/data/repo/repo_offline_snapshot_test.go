@@ -116,7 +116,7 @@ func TestEntityRepository_OfflineSnapshotComposition(t *testing.T) {
 		Insured:          true,
 		Archived:         false,
 		Fields: []EntityFieldData{
-			{Name: "Voltage", Type: "text", TextValue: "18 V"},
+			{Name: testVoltageName, Type: "text", TextValue: "18 V"},
 			{Name: "Cycles", Type: "number", NumberValue: 3},
 			{Name: "Checked", Type: "boolean", BooleanValue: true},
 			{Name: "Next service", Type: "time", TimeValue: stringPtr("2026-06-01T10:00:00Z")},
@@ -279,8 +279,8 @@ func TestEntityRepository_OfflineSnapshotComposition(t *testing.T) {
 	for _, field := range gotItem.Fields {
 		fieldsByName[field.Name] = field
 	}
-	assert.Equal(t, "text", fieldsByName["Voltage"].Type)
-	assert.Equal(t, "18 V", fieldsByName["Voltage"].TextValue)
+	assert.Equal(t, "text", fieldsByName[testVoltageName].Type)
+	assert.Equal(t, "18 V", fieldsByName[testVoltageName].TextValue)
 	assert.Equal(t, 3, fieldsByName["Cycles"].NumberValue)
 	assert.True(t, fieldsByName["Checked"].BooleanValue)
 	require.NotNil(t, fieldsByName["Next service"].TimeValue)
@@ -702,7 +702,7 @@ func TestOfflineSnapshotPostgresComposition(t *testing.T) {
 		ID: item.ID, Name: "Postgres drill", ParentID: location.ID, EntityTypeID: itemTypeA.ID,
 		TagIDs:  []uuid.UUID{childTag.ID},
 		AssetID: 7,
-		Fields:  []EntityFieldData{{Name: "Voltage", Type: "text", TextValue: "18 V"}},
+		Fields:  []EntityFieldData{{Name: testVoltageName, Type: "text", TextValue: "18 V"}},
 	})
 	require.NoError(t, err)
 
@@ -814,7 +814,7 @@ func seedOfflineSnapshotBenchmark(b *testing.B, repos *AllRepos, tc offlineSnaps
 		if _, err := db.EntityField.Create().
 			SetEntityID(entities[i%len(entities)]).
 			SetType("text").
-			SetName("Voltage").
+			SetName(testVoltageName).
 			SetTextValue("18 V").
 			Save(ctx); err != nil {
 			b.Fatal(err)

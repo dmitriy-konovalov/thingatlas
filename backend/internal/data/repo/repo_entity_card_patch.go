@@ -177,7 +177,7 @@ func (p EntityPatch) ValidatePatch() error {
 	}
 	if p.Quantity != nil {
 		if err := validateQuantity("patch entity", *p.Quantity); err != nil {
-			errs = append(errs, validate.NewFieldError("quantity", err.Error()))
+			errs = append(errs, validate.NewFieldError(offlineFieldQuantity, err.Error()))
 		}
 	}
 	for field, value := range map[string]*float64{
@@ -451,7 +451,7 @@ func newEntityPatchContext(ctx context.Context, tx *ent.Tx, gid uuid.UUID, patch
 			return nil, err
 		}
 		if location.Edges.EntityType == nil || !location.Edges.EntityType.IsLocation {
-			return nil, fieldError("locationId", "location must reference an existing location in this group")
+			return nil, fieldError(locationField, "location must reference an existing location in this group")
 		}
 		pc.locationTarget = location
 		pc.locationTargetValid = true
@@ -948,7 +948,7 @@ func ensureNoParentCycle(ctx context.Context, tx *ent.Tx, gid, entityID, newPare
 	cur := newParent
 	for depth := 0; depth <= maxAncestorDepth; depth++ {
 		if cur == entityID {
-			return fieldError("parentId", "parent change would create a cycle")
+			return fieldError(offlineFieldParentID, "parent change would create a cycle")
 		}
 		if parent, ok := overrides[cur]; ok {
 			if parent == uuid.Nil {
@@ -972,7 +972,7 @@ func ensureNoParentCycle(ctx context.Context, tx *ent.Tx, gid, entityID, newPare
 		}
 		cur = parent
 	}
-	return fieldError("parentId", "parent change would create a cycle")
+	return fieldError(offlineFieldParentID, "parent change would create a cycle")
 }
 
 func ensureCommercialItemGrowthCount(ctx context.Context, tx *ent.Tx, gid uuid.UUID, additional int) error {

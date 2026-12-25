@@ -119,6 +119,8 @@
   import { cn } from "~/lib/utils";
   import type { EntityTemplateSummary } from "~~/lib/api/types/data-contracts";
   import MdiFileDocumentOutline from "~icons/mdi/file-document-outline";
+  import { useCollectionReader } from "~/composables/use-collection-reader";
+  import { useOfflineMode } from "~/composables/use-offline-mode";
 
   type Props = {
     modelValue?: EntityTemplateSummary | null;
@@ -134,15 +136,24 @@
   const id = useId();
   const value = useVModel(props, "modelValue", emit);
 
-  const api = useUserApi();
+  const reader = useCollectionReader();
+  const offline = useOfflineMode();
 
-  const { data: templates } = useAsyncData("templates-selector", async () => {
-    const { data, error } = await api.templates.getAll();
+  const { data: templates, refresh } = useAsyncData("templates-selector", async () => {
+    const { data, error } = await reader.templates.getAll();
     if (error) {
       return [];
     }
     return data;
   });
+
+  watch(
+    () => offline.state.value,
+    () => {
+      void refresh();
+    },
+    { deep: true }
+  );
 
   function selectTemplate(template: EntityTemplateSummary) {
     if (value.value?.id !== template.id) {

@@ -5,12 +5,17 @@ import type {
   EntityOut,
   EntityPath,
   EntitySummary,
+  EntityTemplateOut,
+  EntityTemplateSummary,
   EntityTypeSummary,
   Group,
   ItemAttachment,
   MaintenanceEntryWithDetails,
   TagOut,
   TagSummary,
+  TemplateField,
+  TemplateLocationSummary,
+  TemplateTagSummary,
   TreeItem,
 } from "../api/types/data-contracts";
 import type { PaginationResult } from "../api/types/non-generated";
@@ -30,8 +35,10 @@ import type {
   OfflineSnapshotAttachment,
   OfflineSnapshotEntity,
   OfflineSnapshotEntityType,
+  OfflineSnapshotField,
   OfflineSnapshotMaintenanceEntry,
   OfflineSnapshotTag,
+  OfflineSnapshotTemplate,
   OfflineSnapshotV1,
 } from "./types";
 
@@ -533,6 +540,68 @@ export class OfflineCollectionReader {
       total: items.length,
       items: items.map(entity => this.mapEntitySummary(entity)),
     };
+  }
+
+  private mapTemplateField(field: OfflineSnapshotField): TemplateField {
+    return {
+      id: field.id,
+      type: field.type,
+      name: field.name,
+      textValue: field.textValue,
+      numberValue: field.numberValue,
+      booleanValue: field.booleanValue,
+      timeValue: field.timeValue ?? "0001-01-01T00:00:00Z",
+    };
+  }
+
+  private mapTemplateOut(template: OfflineSnapshotTemplate): EntityTemplateOut {
+    const locationEntity = hasId(template.defaultLocationId) ? this.index.getEntity(template.defaultLocationId) : null;
+    const defaultLocation = locationEntity
+      ? ({ id: locationEntity.id, name: locationEntity.name } as TemplateLocationSummary)
+      : (null as unknown as TemplateLocationSummary);
+    const defaultTags = template.defaultTagIds
+      .map(tagId => this.index.getTag(tagId))
+      .filter((tag): tag is OfflineSnapshotTag => tag !== undefined)
+      .map(tag => ({ id: tag.id, name: tag.name }) as TemplateTagSummary);
+    return {
+      id: template.id,
+      name: template.name,
+      description: template.description,
+      notes: template.notes,
+      defaultQuantity: template.defaultQuantity,
+      defaultInsured: template.defaultInsured,
+      defaultName: template.defaultName,
+      defaultDescription: template.defaultDescription,
+      defaultManufacturer: template.defaultManufacturer,
+      defaultModelNumber: template.defaultModelNumber,
+      defaultLifetimeWarranty: template.defaultLifetimeWarranty,
+      defaultWarrantyDetails: template.defaultWarrantyDetails,
+      defaultLocation,
+      defaultTags,
+      includeWarrantyFields: template.includeWarrantyFields,
+      includePurchaseFields: template.includePurchaseFields,
+      includeSoldFields: template.includeSoldFields,
+      fields: template.fields.map(field => this.mapTemplateField(field)),
+      createdAt: this.snapshot.capturedAt,
+      updatedAt: this.snapshot.capturedAt,
+    };
+  }
+
+  getTemplates(): EntityTemplateSummary[] {
+    return [...(this.snapshot.templates ?? [])]
+      .sort((left, right) => compareStrings(left.name, right.name) || compareStrings(left.id, right.id))
+      .map(template => ({
+        id: template.id,
+        name: template.name,
+        description: template.description,
+        createdAt: this.snapshot.capturedAt,
+        updatedAt: this.snapshot.capturedAt,
+      }));
+  }
+
+  getTemplate(id: string): EntityTemplateOut | null {
+    const template = (this.snapshot.templates ?? []).find(entry => entry.id === id);
+    return template ? this.mapTemplateOut(template) : null;
   }
 
   getStats(): OfflineStats {
