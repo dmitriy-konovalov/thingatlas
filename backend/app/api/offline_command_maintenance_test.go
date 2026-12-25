@@ -16,6 +16,12 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/pkgs/mailer"
 )
 
+const (
+	apiTestMaintenanceIDField       = "maintenanceId"
+	apiTestMaintenanceExistsField   = "maintenanceExists"
+	apiTestMaintenanceIDAbsentField = "maintenanceIdAbsent"
+)
+
 type apiReminderMailer struct {
 	messages []*mailer.Message
 }
@@ -41,13 +47,13 @@ func apiMaintenanceCreatePayload(
 	name, scheduledDate string,
 ) map[string]any {
 	return map[string]any{
-		"maintenanceId": maintenanceID.String(),
-		"entityId":      entityID.String(),
-		"completedDate": nil,
-		"scheduledDate": scheduledDate,
-		"name":          name,
-		"description":   "API maintenance notes",
-		"cost":          "5",
+		apiTestMaintenanceIDField: maintenanceID.String(),
+		testCommandEntityIDField:  entityID.String(),
+		"completedDate":           nil,
+		"scheduledDate":           scheduledDate,
+		"name":                    name,
+		"description":             "API maintenance notes",
+		"cost":                    "5",
 	}
 }
 
@@ -74,7 +80,7 @@ func TestOfflineCommandMaintenanceSelfHostAPI(t *testing.T) {
 	createBody := offlineCommandBody(t, uuid.New(), group.ID, snapshot.Write.InstanceEpoch, snapshot.Write.MembershipID,
 		"maintenance.create",
 		apiMaintenanceCreatePayload(item.ID, maintenanceID, "Self-host service", todayText),
-		map[string]any{"entityExists": true, "maintenanceIdAbsent": true})
+		map[string]any{testOfflineEntityExistsField: true, apiTestMaintenanceIDAbsentField: true})
 	createdResponse := offlineCommandPOST(t, router, token, group.ID, createBody)
 	require.Equal(t, http.StatusOK, createdResponse.Code, createdResponse.Body.String())
 	assertOfflineNoStore(t, createdResponse)
@@ -111,7 +117,7 @@ func TestOfflineCommandMaintenanceSelfHostAPI(t *testing.T) {
 	foreignBody := offlineCommandBody(t, uuid.New(), foreignGroup.ID, snapshot.Write.InstanceEpoch, snapshot.Write.MembershipID,
 		"maintenance.create",
 		apiMaintenanceCreatePayload(item.ID, uuid.New(), "Foreign service", todayText),
-		map[string]any{"entityExists": true, "maintenanceIdAbsent": true})
+		map[string]any{testOfflineEntityExistsField: true, apiTestMaintenanceIDAbsentField: true})
 	foreignResponse := offlineCommandPOST(t, router, token, foreignGroup.ID, foreignBody)
 	require.Equal(t, http.StatusForbidden, foreignResponse.Code, foreignResponse.Body.String())
 	assert.Equal(t, "collection_access_lost", offlineErrorCode(t, foreignResponse))
@@ -121,11 +127,11 @@ func TestOfflineCommandMaintenanceSelfHostAPI(t *testing.T) {
 	closedBody := offlineCommandBody(t, uuid.New(), group.ID, snapshot.Write.InstanceEpoch, snapshot.Write.MembershipID,
 		"maintenance.update",
 		map[string]any{
-			"maintenanceId": maintenanceID.String(),
-			"set":           map[string]any{"name": "Should not apply"},
-			"expected":      map[string]any{"name": "Self-host service"},
+			apiTestMaintenanceIDField: maintenanceID.String(),
+			"set":                     map[string]any{"name": "Should not apply"},
+			"expected":                map[string]any{"name": "Self-host service"},
 		},
-		map[string]any{"maintenanceExists": true})
+		map[string]any{apiTestMaintenanceExistsField: true})
 	closedResponse := offlineCommandPOST(t, router, token, group.ID, closedBody)
 	require.Equal(t, http.StatusConflict, closedResponse.Code, closedResponse.Body.String())
 	closedResult := decodeOfflineCommandAPIResult(t, closedResponse)
@@ -138,11 +144,11 @@ func TestOfflineCommandMaintenanceSelfHostAPI(t *testing.T) {
 	updateBody := offlineCommandBody(t, uuid.New(), group.ID, snapshot.Write.InstanceEpoch, snapshot.Write.MembershipID,
 		"maintenance.update",
 		map[string]any{
-			"maintenanceId": maintenanceID.String(),
-			"set":           map[string]any{"scheduledDate": tomorrow},
-			"expected":      map[string]any{"scheduledDate": todayText},
+			apiTestMaintenanceIDField: maintenanceID.String(),
+			"set":                     map[string]any{"scheduledDate": tomorrow},
+			"expected":                map[string]any{"scheduledDate": todayText},
 		},
-		map[string]any{"maintenanceExists": true})
+		map[string]any{apiTestMaintenanceExistsField: true})
 	updateResponse := offlineCommandPOST(t, router, token, group.ID, updateBody)
 	require.Equal(t, http.StatusOK, updateResponse.Code, updateResponse.Body.String())
 	count, err = a.repos.MaintEntry.CountScheduled(ctx, group.ID, today)
@@ -154,10 +160,10 @@ func TestOfflineCommandMaintenanceSelfHostAPI(t *testing.T) {
 	deleteBody := offlineCommandBody(t, uuid.New(), group.ID, snapshot.Write.InstanceEpoch, snapshot.Write.MembershipID,
 		"maintenance.delete",
 		map[string]any{
-			"maintenanceId":   maintenanceID.String(),
-			"expectedVersion": currentVersion,
+			apiTestMaintenanceIDField: maintenanceID.String(),
+			"expectedVersion":         currentVersion,
 		},
-		map[string]any{"maintenanceExists": true})
+		map[string]any{apiTestMaintenanceExistsField: true})
 	deleteResponse := offlineCommandPOST(t, router, token, group.ID, deleteBody)
 	require.Equal(t, http.StatusOK, deleteResponse.Code, deleteResponse.Body.String())
 	deleted := decodeOfflineCommandAPIResult(t, deleteResponse)
@@ -180,7 +186,7 @@ func TestOfflineCommandMaintenanceSelfHostAPI(t *testing.T) {
 	orphanBody := offlineCommandBody(t, uuid.New(), group.ID, snapshot.Write.InstanceEpoch, snapshot.Write.MembershipID,
 		"maintenance.create",
 		apiMaintenanceCreatePayload(deletedItem.ID, uuid.New(), "Orphan", todayText),
-		map[string]any{"entityExists": true, "maintenanceIdAbsent": true})
+		map[string]any{testOfflineEntityExistsField: true, apiTestMaintenanceIDAbsentField: true})
 	orphanResponse := offlineCommandPOST(t, router, token, group.ID, orphanBody)
 	require.Equal(t, http.StatusConflict, orphanResponse.Code, orphanResponse.Body.String())
 	orphanResult := decodeOfflineCommandAPIResult(t, orphanResponse)
@@ -246,7 +252,7 @@ func TestOfflineCommandMaintenanceHostedAPI(t *testing.T) {
 	foreignBody := offlineCommandBody(t, uuid.New(), collection, snapshot.Write.InstanceEpoch, snapshot.Write.MembershipID,
 		"maintenance.create",
 		apiMaintenanceCreatePayload(item.ID, maintenanceID, "Hosted service", today.String()),
-		map[string]any{"entityExists": true, "maintenanceIdAbsent": true})
+		map[string]any{testOfflineEntityExistsField: true, apiTestMaintenanceIDAbsentField: true})
 	foreignResponse := offlineCommandPOST(t, router, foreignToken, collection, foreignBody)
 	require.Equal(t, http.StatusForbidden, foreignResponse.Code, foreignResponse.Body.String())
 	assert.Equal(t, "collection_access_lost", offlineErrorCode(t, foreignResponse))
@@ -255,7 +261,7 @@ func TestOfflineCommandMaintenanceHostedAPI(t *testing.T) {
 	createBody := offlineCommandBody(t, uuid.New(), collection, snapshot.Write.InstanceEpoch, snapshot.Write.MembershipID,
 		"maintenance.create",
 		apiMaintenanceCreatePayload(item.ID, maintenanceID, "Hosted service", today.String()),
-		map[string]any{"entityExists": true, "maintenanceIdAbsent": true})
+		map[string]any{testOfflineEntityExistsField: true, apiTestMaintenanceIDAbsentField: true})
 	createdResponse := offlineCommandPOST(t, router, token, collection, createBody)
 	require.Equal(t, http.StatusOK, createdResponse.Code, createdResponse.Body.String())
 	created := decodeOfflineCommandAPIResult(t, createdResponse)
@@ -283,11 +289,11 @@ func TestOfflineCommandMaintenanceHostedAPI(t *testing.T) {
 	temporaryBody := offlineCommandBody(t, uuid.New(), collection, snapshot.Write.InstanceEpoch, snapshot.Write.MembershipID,
 		"maintenance.update",
 		map[string]any{
-			"maintenanceId": maintenanceID.String(),
-			"set":           map[string]any{"name": "Suspended edit"},
-			"expected":      map[string]any{"name": "Hosted service"},
+			apiTestMaintenanceIDField: maintenanceID.String(),
+			"set":                     map[string]any{"name": "Suspended edit"},
+			"expected":                map[string]any{"name": "Hosted service"},
 		},
-		map[string]any{"maintenanceExists": true})
+		map[string]any{apiTestMaintenanceExistsField: true})
 	temporaryResponse := offlineCommandPOST(t, router, token, collection, temporaryBody)
 	require.Equal(t, http.StatusForbidden, temporaryResponse.Code, temporaryResponse.Body.String())
 	assert.Equal(t, "collection_suspended", offlineErrorCode(t, temporaryResponse))
@@ -302,10 +308,10 @@ func TestOfflineCommandMaintenanceHostedAPI(t *testing.T) {
 	deleteBody := offlineCommandBody(t, uuid.New(), collection, snapshot.Write.InstanceEpoch, snapshot.Write.MembershipID,
 		"maintenance.delete",
 		map[string]any{
-			"maintenanceId":   maintenanceID.String(),
-			"expectedVersion": currentVersion,
+			apiTestMaintenanceIDField: maintenanceID.String(),
+			"expectedVersion":         currentVersion,
 		},
-		map[string]any{"maintenanceExists": true})
+		map[string]any{apiTestMaintenanceExistsField: true})
 	deleteResponse := offlineCommandPOST(t, router, token, collection, deleteBody)
 	require.Equal(t, http.StatusOK, deleteResponse.Code, deleteResponse.Body.String())
 	countAfterDelete, err := a.repos.MaintEntry.CountScheduled(ctx, collection, today)

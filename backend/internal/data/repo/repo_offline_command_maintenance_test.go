@@ -16,6 +16,12 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/types"
 )
 
+const (
+	testMaintenanceIDField       = "maintenanceId"
+	testMaintenanceExistsField   = "maintenanceExists"
+	testMaintenanceIDAbsentField = "maintenanceIdAbsent"
+)
+
 func TestOfflineCommandMaintenanceSQLite(t *testing.T) {
 	client, repos := newOfflineSnapshotSQLiteRepos(t)
 	runOfflineCommandMaintenanceFlow(t, client, repos)
@@ -36,14 +42,14 @@ func maintenanceCreatePayload(
 ) map[string]any {
 	t.Helper()
 	return map[string]any{
-		"maintenanceId":     maintenanceID.String(),
-		"entityId":          entityID.String(),
-		"completedDate":     completedDate,
-		"scheduledDate":     scheduledDate,
-		"name":              name,
-		"description":       description,
-		"cost":              cost,
-		testCollectionField: fixture.group.ID.String(),
+		testMaintenanceIDField:             maintenanceID.String(),
+		"entityId":                         entityID.String(),
+		offlineMaintenanceFieldCompleted:   completedDate,
+		offlineMaintenanceFieldScheduled:   scheduledDate,
+		"name":                             name,
+		offlineMaintenanceFieldDescription: description,
+		"cost":                             cost,
+		testCollectionField:                fixture.group.ID.String(),
 	}
 }
 
@@ -106,7 +112,7 @@ func runOfflineCommandMaintenanceFlow(t *testing.T, client *ent.Client, repos *A
 	)
 	createEnvelope := parseOfflineCommandForTest(
 		t, createCommandID, "maintenance.create", fixture.epoch, fixture.membership,
-		createPayload, map[string]any{"entityExists": true, "maintenanceIdAbsent": true},
+		createPayload, map[string]any{offlinePreconditionEntityExists: true, testMaintenanceIDAbsentField: true},
 	)
 	created := runOfflineCommand(t, repos, fixture, createEnvelope, OfflineCommandOptions{})
 	require.Equal(t, 200, offlineResponseHTTPStatus(created), string(created.Body))
@@ -161,7 +167,7 @@ func runOfflineCommandMaintenanceFlow(t *testing.T, client *ent.Client, repos *A
 	)
 	changedEnvelope := parseOfflineCommandForTest(
 		t, createCommandID, "maintenance.create", fixture.epoch, fixture.membership,
-		changedPayload, map[string]any{"entityExists": true, "maintenanceIdAbsent": true},
+		changedPayload, map[string]any{offlinePreconditionEntityExists: true, testMaintenanceIDAbsentField: true},
 	)
 	changed := runOfflineCommand(t, repos, fixture, changedEnvelope, OfflineCommandOptions{})
 	require.Equal(t, 409, offlineResponseHTTPStatus(changed))
@@ -174,7 +180,7 @@ func runOfflineCommandMaintenanceFlow(t *testing.T, client *ent.Client, repos *A
 	duplicateIDEnvelope := parseOfflineCommandForTest(
 		t, uuid.New(), "maintenance.create", fixture.epoch, fixture.membership,
 		maintenanceCreatePayload(t, fixture, maintenanceID, item.ID, "Duplicate id", nil, todayText, "", "0"),
-		map[string]any{"entityExists": true, "maintenanceIdAbsent": true},
+		map[string]any{offlinePreconditionEntityExists: true, testMaintenanceIDAbsentField: true},
 	)
 	duplicateID := runOfflineCommand(t, repos, fixture, duplicateIDEnvelope, OfflineCommandOptions{})
 	require.Equal(t, 409, offlineResponseHTTPStatus(duplicateID))
@@ -188,12 +194,12 @@ func runOfflineCommandMaintenanceFlow(t *testing.T, client *ent.Client, repos *A
 	nameEnvelope := parseOfflineCommandForTest(
 		t, uuid.New(), "maintenance.update", fixture.epoch, fixture.membership,
 		map[string]any{
-			"maintenanceId":     maintenanceID.String(),
-			testCollectionField: fixture.group.ID.String(),
-			"set":               map[string]any{"name": "Renamed chuck"},
-			"expected":          map[string]any{"name": "Lubricate chuck"},
+			testMaintenanceIDField:         maintenanceID.String(),
+			testCollectionField:            fixture.group.ID.String(),
+			"set":                          map[string]any{"name": "Renamed chuck"},
+			offlineAttachmentFieldExpected: map[string]any{"name": "Lubricate chuck"},
 		},
-		map[string]any{"maintenanceExists": true},
+		map[string]any{testMaintenanceExistsField: true},
 	)
 	nameResponse := runOfflineCommand(t, repos, fixture, nameEnvelope, OfflineCommandOptions{})
 	require.Equal(t, 200, offlineResponseHTTPStatus(nameResponse), string(nameResponse.Body))
@@ -210,12 +216,12 @@ func runOfflineCommandMaintenanceFlow(t *testing.T, client *ent.Client, repos *A
 	descriptionEnvelope := parseOfflineCommandForTest(
 		t, uuid.New(), "maintenance.update", fixture.epoch, fixture.membership,
 		map[string]any{
-			"maintenanceId":     maintenanceID.String(),
-			testCollectionField: fixture.group.ID.String(),
-			"set":               map[string]any{"description": "Grease bearing"},
-			"expected":          map[string]any{"description": "Light oil"},
+			testMaintenanceIDField:         maintenanceID.String(),
+			testCollectionField:            fixture.group.ID.String(),
+			"set":                          map[string]any{offlineMaintenanceFieldDescription: "Grease bearing"},
+			offlineAttachmentFieldExpected: map[string]any{offlineMaintenanceFieldDescription: "Light oil"},
 		},
-		map[string]any{"maintenanceExists": true},
+		map[string]any{testMaintenanceExistsField: true},
 	)
 	descriptionResponse := runOfflineCommand(t, repos, fixture, descriptionEnvelope, OfflineCommandOptions{})
 	require.Equal(t, 200, offlineResponseHTTPStatus(descriptionResponse), string(descriptionResponse.Body))
@@ -228,12 +234,12 @@ func runOfflineCommandMaintenanceFlow(t *testing.T, client *ent.Client, repos *A
 	staleNameEnvelope := parseOfflineCommandForTest(
 		t, uuid.New(), "maintenance.update", fixture.epoch, fixture.membership,
 		map[string]any{
-			"maintenanceId":     maintenanceID.String(),
-			testCollectionField: fixture.group.ID.String(),
-			"set":               map[string]any{"name": "Stale chuck"},
-			"expected":          map[string]any{"name": "Lubricate chuck"},
+			testMaintenanceIDField:         maintenanceID.String(),
+			testCollectionField:            fixture.group.ID.String(),
+			"set":                          map[string]any{"name": "Stale chuck"},
+			offlineAttachmentFieldExpected: map[string]any{"name": "Lubricate chuck"},
 		},
-		map[string]any{"maintenanceExists": true},
+		map[string]any{testMaintenanceExistsField: true},
 	)
 	staleName := runOfflineCommand(t, repos, fixture, staleNameEnvelope, OfflineCommandOptions{})
 	require.Equal(t, 409, offlineResponseHTTPStatus(staleName))
@@ -251,12 +257,12 @@ func runOfflineCommandMaintenanceFlow(t *testing.T, client *ent.Client, repos *A
 	rescheduleEnvelope := parseOfflineCommandForTest(
 		t, uuid.New(), "maintenance.update", fixture.epoch, fixture.membership,
 		map[string]any{
-			"maintenanceId":     maintenanceID.String(),
-			testCollectionField: fixture.group.ID.String(),
-			"set":               map[string]any{"scheduledDate": today.Time().AddDate(0, 0, 1).Format("2006-01-02")},
-			"expected":          map[string]any{"scheduledDate": todayText},
+			testMaintenanceIDField:         maintenanceID.String(),
+			testCollectionField:            fixture.group.ID.String(),
+			"set":                          map[string]any{offlineMaintenanceFieldScheduled: today.Time().AddDate(0, 0, 1).Format("2006-01-02")},
+			offlineAttachmentFieldExpected: map[string]any{offlineMaintenanceFieldScheduled: todayText},
 		},
-		map[string]any{"maintenanceExists": true},
+		map[string]any{testMaintenanceExistsField: true},
 	)
 	rescheduled := runOfflineCommand(t, repos, fixture, rescheduleEnvelope, OfflineCommandOptions{})
 	require.Equal(t, 200, offlineResponseHTTPStatus(rescheduled), string(rescheduled.Body))
@@ -270,12 +276,12 @@ func runOfflineCommandMaintenanceFlow(t *testing.T, client *ent.Client, repos *A
 	completeEnvelope := parseOfflineCommandForTest(
 		t, uuid.New(), "maintenance.update", fixture.epoch, fixture.membership,
 		map[string]any{
-			"maintenanceId":     maintenanceID.String(),
-			testCollectionField: fixture.group.ID.String(),
-			"set":               map[string]any{"completedDate": todayText},
-			"expected":          map[string]any{"completedDate": nil},
+			testMaintenanceIDField:         maintenanceID.String(),
+			testCollectionField:            fixture.group.ID.String(),
+			"set":                          map[string]any{offlineMaintenanceFieldCompleted: todayText},
+			offlineAttachmentFieldExpected: map[string]any{offlineMaintenanceFieldCompleted: nil},
 		},
-		map[string]any{"maintenanceExists": true},
+		map[string]any{testMaintenanceExistsField: true},
 	)
 	completed := runOfflineCommand(t, repos, fixture, completeEnvelope, OfflineCommandOptions{})
 	require.Equal(t, 200, offlineResponseHTTPStatus(completed), string(completed.Body))
@@ -289,16 +295,16 @@ func runOfflineCommandMaintenanceFlow(t *testing.T, client *ent.Client, repos *A
 	unauthorizedVersionEnvelope := parseOfflineCommandForTest(
 		t, uuid.New(), "maintenance.update", fixture.epoch, fixture.membership,
 		map[string]any{
-			"maintenanceId":     maintenanceID.String(),
-			testCollectionField: fixture.group.ID.String(),
-			"expectedVersion":   entry.Version,
-			"completedDate":     todayText,
-			"scheduledDate":     nil,
-			"name":              "Whole stale",
-			"description":       "",
-			"cost":              "0",
+			testMaintenanceIDField:             maintenanceID.String(),
+			testCollectionField:                fixture.group.ID.String(),
+			testExpectedVersionField:           entry.Version,
+			offlineMaintenanceFieldCompleted:   todayText,
+			offlineMaintenanceFieldScheduled:   nil,
+			"name":                             "Whole stale",
+			offlineMaintenanceFieldDescription: "",
+			"cost":                             "0",
 		},
-		map[string]any{"maintenanceExists": true},
+		map[string]any{testMaintenanceExistsField: true},
 	)
 	staleVersion := runOfflineCommand(t, repos, fixture, unauthorizedVersionEnvelope, OfflineCommandOptions{})
 	require.Equal(t, 409, offlineResponseHTTPStatus(staleVersion))
@@ -309,16 +315,16 @@ func runOfflineCommandMaintenanceFlow(t *testing.T, client *ent.Client, repos *A
 	wholeEnvelope := parseOfflineCommandForTest(
 		t, uuid.New(), "maintenance.update", fixture.epoch, fixture.membership,
 		map[string]any{
-			"maintenanceId":     maintenanceID.String(),
-			testCollectionField: fixture.group.ID.String(),
-			"expectedVersion":   currentVersion,
-			"completedDate":     nil,
-			"scheduledDate":     todayText,
-			"name":              "Whole replacement",
-			"description":       "Full payload",
-			"cost":              "20",
+			testMaintenanceIDField:             maintenanceID.String(),
+			testCollectionField:                fixture.group.ID.String(),
+			testExpectedVersionField:           currentVersion,
+			offlineMaintenanceFieldCompleted:   nil,
+			offlineMaintenanceFieldScheduled:   todayText,
+			"name":                             "Whole replacement",
+			offlineMaintenanceFieldDescription: "Full payload",
+			"cost":                             "20",
 		},
-		map[string]any{"maintenanceExists": true},
+		map[string]any{testMaintenanceExistsField: true},
 	)
 	wholeResponse := runOfflineCommand(t, repos, fixture, wholeEnvelope, OfflineCommandOptions{})
 	require.Equal(t, 200, offlineResponseHTTPStatus(wholeResponse), string(wholeResponse.Body))
@@ -337,12 +343,12 @@ func runOfflineCommandMaintenanceFlow(t *testing.T, client *ent.Client, repos *A
 	unchangedEnvelope := parseOfflineCommandForTest(
 		t, uuid.New(), "maintenance.update", fixture.epoch, fixture.membership,
 		map[string]any{
-			"maintenanceId":     maintenanceID.String(),
-			testCollectionField: fixture.group.ID.String(),
-			"set":               map[string]any{"name": "Whole replacement"},
-			"expected":          map[string]any{"name": "Whole replacement"},
+			testMaintenanceIDField:         maintenanceID.String(),
+			testCollectionField:            fixture.group.ID.String(),
+			"set":                          map[string]any{"name": "Whole replacement"},
+			offlineAttachmentFieldExpected: map[string]any{"name": "Whole replacement"},
 		},
-		map[string]any{"maintenanceExists": true},
+		map[string]any{testMaintenanceExistsField: true},
 	)
 	unchanged := runOfflineCommand(t, repos, fixture, unchangedEnvelope, OfflineCommandOptions{})
 	require.Equal(t, 200, offlineResponseHTTPStatus(unchanged), string(unchanged.Body))
@@ -353,7 +359,7 @@ func runOfflineCommandMaintenanceFlow(t *testing.T, client *ent.Client, repos *A
 	secondCreate := parseOfflineCommandForTest(
 		t, uuid.New(), "maintenance.create", fixture.epoch, fixture.membership,
 		maintenanceCreatePayload(t, fixture, secondID, item.ID, "Second check", nil, todayText, "", "0"),
-		map[string]any{"entityExists": true, "maintenanceIdAbsent": true},
+		map[string]any{offlinePreconditionEntityExists: true, testMaintenanceIDAbsentField: true},
 	)
 	secondResponse := runOfflineCommand(t, repos, fixture, secondCreate, OfflineCommandOptions{})
 	require.Equal(t, 200, offlineResponseHTTPStatus(secondResponse), string(secondResponse.Body))
@@ -363,12 +369,12 @@ func runOfflineCommandMaintenanceFlow(t *testing.T, client *ent.Client, repos *A
 	secondUpdate := parseOfflineCommandForTest(
 		t, uuid.New(), "maintenance.update", fixture.epoch, fixture.membership,
 		map[string]any{
-			"maintenanceId":     secondID.String(),
-			testCollectionField: fixture.group.ID.String(),
-			"set":               map[string]any{"description": "Independent edit"},
-			"expected":          map[string]any{"description": ""},
+			testMaintenanceIDField:         secondID.String(),
+			testCollectionField:            fixture.group.ID.String(),
+			"set":                          map[string]any{offlineMaintenanceFieldDescription: "Independent edit"},
+			offlineAttachmentFieldExpected: map[string]any{offlineMaintenanceFieldDescription: ""},
 		},
-		map[string]any{"maintenanceExists": true},
+		map[string]any{testMaintenanceExistsField: true},
 	)
 	secondUpdated := runOfflineCommand(t, repos, fixture, secondUpdate, OfflineCommandOptions{})
 	require.Equal(t, 200, offlineResponseHTTPStatus(secondUpdated), string(secondUpdated.Body))
@@ -378,11 +384,11 @@ func runOfflineCommandMaintenanceFlow(t *testing.T, client *ent.Client, repos *A
 	wrongDelete := parseOfflineCommandForTest(
 		t, uuid.New(), "maintenance.delete", fixture.epoch, fixture.membership,
 		map[string]any{
-			"maintenanceId":     secondID.String(),
-			testCollectionField: fixture.group.ID.String(),
-			"expectedVersion":   "ver_stale",
+			testMaintenanceIDField:   secondID.String(),
+			testCollectionField:      fixture.group.ID.String(),
+			testExpectedVersionField: "ver_stale",
 		},
-		map[string]any{"maintenanceExists": true},
+		map[string]any{testMaintenanceExistsField: true},
 	)
 	wrongDeleteResponse := runOfflineCommand(t, repos, fixture, wrongDelete, OfflineCommandOptions{})
 	require.Equal(t, 409, offlineResponseHTTPStatus(wrongDeleteResponse))
@@ -399,11 +405,11 @@ func runOfflineCommandMaintenanceFlow(t *testing.T, client *ent.Client, repos *A
 	deleteEnvelope := parseOfflineCommandForTest(
 		t, uuid.New(), "maintenance.delete", fixture.epoch, fixture.membership,
 		map[string]any{
-			"maintenanceId":     secondID.String(),
-			testCollectionField: fixture.group.ID.String(),
-			"expectedVersion":   secondVersion,
+			testMaintenanceIDField:   secondID.String(),
+			testCollectionField:      fixture.group.ID.String(),
+			testExpectedVersionField: secondVersion,
 		},
-		map[string]any{"maintenanceExists": true},
+		map[string]any{testMaintenanceExistsField: true},
 	)
 	deleted := runOfflineCommand(t, repos, fixture, deleteEnvelope, OfflineCommandOptions{})
 	require.Equal(t, 200, offlineResponseHTTPStatus(deleted), string(deleted.Body))
@@ -423,11 +429,11 @@ func runOfflineCommandMaintenanceFlow(t *testing.T, client *ent.Client, repos *A
 	secondDelete := parseOfflineCommandForTest(
 		t, uuid.New(), "maintenance.delete", fixture.epoch, fixture.membership,
 		map[string]any{
-			"maintenanceId":     secondID.String(),
-			testCollectionField: fixture.group.ID.String(),
-			"expectedVersion":   secondVersion,
+			testMaintenanceIDField:   secondID.String(),
+			testCollectionField:      fixture.group.ID.String(),
+			testExpectedVersionField: secondVersion,
 		},
-		map[string]any{"maintenanceExists": true},
+		map[string]any{testMaintenanceExistsField: true},
 	)
 	secondDeleteResult := decodeOfflineCommandResult(
 		t, runOfflineCommand(t, repos, fixture, secondDelete, OfflineCommandOptions{}),
@@ -445,7 +451,7 @@ func runOfflineCommandMaintenanceFlow(t *testing.T, client *ent.Client, repos *A
 	for _, payload := range invalidPayloads {
 		invalid := runOfflineCommand(t, repos, fixture, parseOfflineCommandForTest(
 			t, uuid.New(), "maintenance.create", fixture.epoch, fixture.membership,
-			payload, map[string]any{"entityExists": true, "maintenanceIdAbsent": true},
+			payload, map[string]any{offlinePreconditionEntityExists: true, testMaintenanceIDAbsentField: true},
 		), OfflineCommandOptions{})
 		require.Equal(t, 409, offlineResponseHTTPStatus(invalid))
 		invalidResult := decodeOfflineCommandResult(t, invalid)
@@ -474,11 +480,11 @@ func runOfflineCommandMaintenanceFlow(t *testing.T, client *ent.Client, repos *A
 	foreignDelete := parseOfflineCommandForTest(
 		t, uuid.New(), "maintenance.delete", fixture.epoch, fixture.membership,
 		map[string]any{
-			"maintenanceId":     foreignEntry.ID.String(),
-			testCollectionField: fixture.group.ID.String(),
-			"expectedVersion":   "ver_any",
+			testMaintenanceIDField:   foreignEntry.ID.String(),
+			testCollectionField:      fixture.group.ID.String(),
+			testExpectedVersionField: "ver_any",
 		},
-		map[string]any{"maintenanceExists": true},
+		map[string]any{testMaintenanceExistsField: true},
 	)
 	foreignResult := decodeOfflineCommandResult(
 		t, runOfflineCommand(t, repos, fixture, foreignDelete, OfflineCommandOptions{}),
@@ -503,7 +509,7 @@ func runOfflineCommandMaintenanceFlow(t *testing.T, client *ent.Client, repos *A
 	missingParentCreate := parseOfflineCommandForTest(
 		t, uuid.New(), "maintenance.create", fixture.epoch, fixture.membership,
 		maintenanceCreatePayload(t, fixture, uuid.New(), deletedItemID, "Orphan work", nil, todayText, "", "0"),
-		map[string]any{"entityExists": true, "maintenanceIdAbsent": true},
+		map[string]any{offlinePreconditionEntityExists: true, testMaintenanceIDAbsentField: true},
 	)
 	missingParentResponse := runOfflineCommand(t, repos, fixture, missingParentCreate, OfflineCommandOptions{})
 	require.Equal(t, 409, offlineResponseHTTPStatus(missingParentResponse))
@@ -554,7 +560,7 @@ func runOfflineCommandMaintenanceAccessRules(t *testing.T, client *ent.Client, r
 			t, fixture, uuid.New(), item.ID, "Access check",
 			nil, types.DateFromTime(time.Now()).String(), "", "0",
 		),
-		map[string]any{"entityExists": true, "maintenanceIdAbsent": true},
+		map[string]any{offlinePreconditionEntityExists: true, testMaintenanceIDAbsentField: true},
 	)
 
 	// Membership change stops old commands without a partial write.
@@ -587,7 +593,7 @@ func runOfflineCommandMaintenanceAccessRules(t *testing.T, client *ent.Client, r
 			t, fixture, freshMaintenanceID, item.ID, "Access check fresh",
 			nil, types.DateFromTime(time.Now()).String(), "", "0",
 		),
-		map[string]any{"entityExists": true, "maintenanceIdAbsent": true},
+		map[string]any{offlinePreconditionEntityExists: true, testMaintenanceIDAbsentField: true},
 	)
 	fresh := runOfflineCommand(t, repos, fixture, freshEnvelope, OfflineCommandOptions{})
 	require.Equal(t, 200, offlineResponseHTTPStatus(fresh), string(fresh.Body))
@@ -601,7 +607,7 @@ func runOfflineCommandMaintenanceAccessRules(t *testing.T, client *ent.Client, r
 			t, fixture, uuid.New(), item.ID, "After removal",
 			nil, types.DateFromTime(time.Now()).String(), "", "0",
 		),
-		map[string]any{"entityExists": true, "maintenanceIdAbsent": true},
+		map[string]any{offlinePreconditionEntityExists: true, testMaintenanceIDAbsentField: true},
 	)
 	_, err = repos.Entities.ExecuteOfflineCommand(
 		ctx, fixture.group.ID, fixture.user.ID, second, fixture.epoch, OfflineCommandOptions{},

@@ -18,6 +18,11 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/config"
 )
 
+const (
+	serviceMaintenanceIDField            = "maintenanceId"
+	serviceMaintenanceScheduledDateField = "scheduledDate"
+)
+
 func hostedMaintenanceItem(t *testing.T, f *reminderFixture) uuid.UUID {
 	t.Helper()
 	entityType, err := f.repos.EntityTypes.GetDefault(f.ctx, f.groupID, false)
@@ -91,13 +96,13 @@ func TestHostedMaintenanceRemindersSeeAcceptedOfflineCommands(t *testing.T) {
 
 		maintenanceID := uuid.New()
 		result := runHostedOfflineMaintenanceCommand(t, f, "maintenance.create", map[string]any{
-			"maintenanceId": maintenanceID.String(),
-			"entityId":      itemID.String(),
-			"completedDate": nil,
-			"scheduledDate": dayText,
-			"name":          "Created offline",
-			"description":   "",
-			"cost":          "0",
+			serviceMaintenanceIDField:            maintenanceID.String(),
+			"entityId":                           itemID.String(),
+			"completedDate":                      nil,
+			serviceMaintenanceScheduledDateField: dayText,
+			"name":                               "Created offline",
+			"description":                        "",
+			"cost":                               "0",
 		}, map[string]any{"entityExists": true, "maintenanceIdAbsent": true})
 		require.NotNil(t, result.Records)
 		require.Len(t, result.Records.MaintenanceEntries, 1)
@@ -113,20 +118,20 @@ func TestHostedMaintenanceRemindersSeeAcceptedOfflineCommands(t *testing.T) {
 		itemID := hostedMaintenanceItem(t, f)
 		maintenanceID := uuid.New()
 		runHostedOfflineMaintenanceCommand(t, f, "maintenance.create", map[string]any{
-			"maintenanceId": maintenanceID.String(),
-			"entityId":      itemID.String(),
-			"completedDate": nil,
-			"scheduledDate": day.AddDate(0, 0, 1).Format("2006-01-02"),
-			"name":          "Moved schedule",
-			"description":   "",
-			"cost":          "0",
+			serviceMaintenanceIDField:            maintenanceID.String(),
+			"entityId":                           itemID.String(),
+			"completedDate":                      nil,
+			serviceMaintenanceScheduledDateField: day.AddDate(0, 0, 1).Format("2006-01-02"),
+			"name":                               "Moved schedule",
+			"description":                        "",
+			"cost":                               "0",
 		}, map[string]any{"entityExists": true, "maintenanceIdAbsent": true})
 		assert.Empty(t, hostedReminderRun(t, f, day), "a future schedule does not trigger today's reminder")
 
 		runHostedOfflineMaintenanceCommand(t, f, "maintenance.update", map[string]any{
-			"maintenanceId": maintenanceID.String(),
-			"set":           map[string]any{"scheduledDate": dayText},
-			"expected":      map[string]any{"scheduledDate": day.AddDate(0, 0, 1).Format("2006-01-02")},
+			serviceMaintenanceIDField: maintenanceID.String(),
+			"set":                     map[string]any{serviceMaintenanceScheduledDateField: dayText},
+			"expected":                map[string]any{serviceMaintenanceScheduledDateField: day.AddDate(0, 0, 1).Format("2006-01-02")},
 		}, map[string]any{"maintenanceExists": true})
 		subjects := hostedReminderRun(t, f, day)
 		require.Len(t, subjects, 1)
@@ -139,21 +144,21 @@ func TestHostedMaintenanceRemindersSeeAcceptedOfflineCommands(t *testing.T) {
 		itemID := hostedMaintenanceItem(t, f)
 		maintenanceID := uuid.New()
 		runHostedOfflineMaintenanceCommand(t, f, "maintenance.create", map[string]any{
-			"maintenanceId": maintenanceID.String(),
-			"entityId":      itemID.String(),
-			"completedDate": nil,
-			"scheduledDate": dayText,
-			"name":          "Removed before reminder",
-			"description":   "",
-			"cost":          "0",
+			serviceMaintenanceIDField:            maintenanceID.String(),
+			"entityId":                           itemID.String(),
+			"completedDate":                      nil,
+			serviceMaintenanceScheduledDateField: dayText,
+			"name":                               "Removed before reminder",
+			"description":                        "",
+			"cost":                               "0",
 		}, map[string]any{"entityExists": true, "maintenanceIdAbsent": true})
 		snapshot, err := f.repos.Entities.OfflineSnapshot(f.ctx, f.groupID)
 		require.NoError(t, err)
 		require.Len(t, snapshot.MaintenanceEntries, 1)
 		version := snapshot.MaintenanceEntries[0].Version
 		runHostedOfflineMaintenanceCommand(t, f, "maintenance.delete", map[string]any{
-			"maintenanceId":   maintenanceID.String(),
-			"expectedVersion": version,
+			serviceMaintenanceIDField: maintenanceID.String(),
+			"expectedVersion":         version,
 		}, map[string]any{"maintenanceExists": true})
 		assert.Empty(t, hostedReminderRun(t, f, day))
 	})
@@ -163,10 +168,13 @@ func TestSelfHostBackgroundNotifierSeesAcceptedOfflineMaintenanceCommands(t *tes
 	f := newReminderFixture(t)
 	var mu sync.Mutex
 	var bodies []string
+	var readErr error
 	webhook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, err := io.ReadAll(r.Body)
-		require.NoError(t, err)
 		mu.Lock()
+		if err != nil && readErr == nil {
+			readErr = err
+		}
 		bodies = append(bodies, string(body))
 		mu.Unlock()
 		w.WriteHeader(http.StatusOK)
@@ -198,13 +206,13 @@ func TestSelfHostBackgroundNotifierSeesAcceptedOfflineMaintenanceCommands(t *tes
 	today := types.DateFromTime(time.Now()).String()
 	maintenanceID := uuid.New()
 	runHostedOfflineMaintenanceCommand(t, f, "maintenance.create", map[string]any{
-		"maintenanceId": maintenanceID.String(),
-		"entityId":      itemID.String(),
-		"completedDate": nil,
-		"scheduledDate": today,
-		"name":          "Self-host reminder entry",
-		"description":   "",
-		"cost":          "0",
+		serviceMaintenanceIDField:            maintenanceID.String(),
+		"entityId":                           itemID.String(),
+		"completedDate":                      nil,
+		serviceMaintenanceScheduledDateField: today,
+		"name":                               "Self-host reminder entry",
+		"description":                        "",
+		"cost":                               "0",
 	}, map[string]any{"entityExists": true, "maintenanceIdAbsent": true})
 	require.NoError(t, service.SendNotifiersToday(f.ctx))
 	require.Equal(t, 1, messageCount(), "self-host notifier sees the accepted maintenance entry")
@@ -216,9 +224,13 @@ func TestSelfHostBackgroundNotifierSeesAcceptedOfflineMaintenanceCommands(t *tes
 	require.NoError(t, err)
 	require.Len(t, snapshot.MaintenanceEntries, 1)
 	runHostedOfflineMaintenanceCommand(t, f, "maintenance.delete", map[string]any{
-		"maintenanceId":   maintenanceID.String(),
-		"expectedVersion": snapshot.MaintenanceEntries[0].Version,
+		serviceMaintenanceIDField: maintenanceID.String(),
+		"expectedVersion":         snapshot.MaintenanceEntries[0].Version,
 	}, map[string]any{"maintenanceExists": true})
 	require.NoError(t, service.SendNotifiersToday(f.ctx))
 	assert.Equal(t, 1, messageCount(), "self-host notifier sees accepted deletion and sends nothing")
+	mu.Lock()
+	err = readErr
+	mu.Unlock()
+	require.NoError(t, err)
 }
