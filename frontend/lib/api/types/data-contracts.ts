@@ -1758,6 +1758,7 @@ export interface OfflineSnapshotEntity {
   soldNotes: string;
   soldPrice: number;
   soldTo: string;
+  syncChildEntityLocations: boolean;
   tagIds: string[];
   updatedAt: Date | string;
   version: string;

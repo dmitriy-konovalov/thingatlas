@@ -698,7 +698,7 @@ func handleOfflineEntityCreate(
 		affectedEntities = append(affectedEntities, finalParent)
 	}
 	return offlineCommandApplyResult{
-		Status:  "applied",
+		Status:  offlineCommandStatusApplied,
 		Changed: true,
 		RecordSelection: offlineRecordSelection{
 			EntityIDs: affectedEntities,

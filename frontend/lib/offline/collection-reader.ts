@@ -295,7 +295,7 @@ export class OfflineCollectionReader {
     return {
       ...summary,
       ...(hasId(entity.locationId) ? { locationId: entity.locationId } : {}),
-      syncChildEntityLocations: false,
+      syncChildEntityLocations: entity.syncChildEntityLocations ?? false,
       serialNumber: entity.serialNumber,
       modelNumber: entity.modelNumber,
       manufacturer: entity.manufacturer,
