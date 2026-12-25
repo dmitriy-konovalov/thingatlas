@@ -6176,6 +6176,8 @@ components:
           type: number
         soldTo:
           type: string
+        syncChildEntityLocations:
+          type: boolean
         tagIds:
           type: array
           items:

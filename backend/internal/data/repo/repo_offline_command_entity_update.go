@@ -260,8 +260,8 @@ func planOfflineEntityScalars(
 	var validationPatch EntityPatch
 	currentVersion := current.Version
 	for _, field := range setKeys {
-		if field == "parentId" || field == "locationId" || field == "entityTypeId" ||
-			field == "syncChildEntityLocations" || field == "clearParent" || field == "clearLocation" {
+		if field == offlinePlacementFieldParentID || field == offlinePlacementFieldLocationID || field == offlinePlacementFieldEntityTypeID ||
+			field == offlinePlacementFieldSyncChildren || field == "clearParent" || field == "clearLocation" {
 			return false, nil, errors.New("placement_requires_move")
 		}
 		kind, ok := offlineEditableScalarKinds[field]

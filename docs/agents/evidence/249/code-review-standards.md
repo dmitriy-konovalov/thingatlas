@@ -5,6 +5,11 @@
 - Fixed comparison base: `fa908dc9`.
 - Reviewed commits: `2ccb1318`, `34ea4aab`, `77269d8c`, `859af63e`.
 - Diff command: `git diff fa908dc9...HEAD`.
+- Post-review branch update: merged `origin/main` `7ad81a52` (#247). The
+  conflict resolution in `repo_offline_command.go` kept both handler sets and
+  both the #247 file-task helpers and #249 receipt/staging helpers; shared
+  constants were deduplicated. #249 behavior was unchanged by the merge, and
+  combined offline tests/lint passed.
 - Standards sources: `AGENTS.md`, `CONTRIBUTING.md`,
   `.github/instructions/backend-app-api-handlers.instructions.md`,
   `.github/instructions/backend-internal-core-services.instructions.md`,

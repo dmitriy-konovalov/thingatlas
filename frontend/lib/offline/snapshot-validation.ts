@@ -258,6 +258,10 @@ function validateEntity(value: unknown, index: number, requireVersion: boolean):
     archived: boolean(input.archived, `${path}.archived`),
     createdAt: nonEmptyString(input.createdAt, `${path}.createdAt`),
     updatedAt: nonEmptyString(input.updatedAt, `${path}.updatedAt`),
+    syncChildEntityLocations:
+      input.syncChildEntityLocations === undefined
+        ? false
+        : boolean(input.syncChildEntityLocations, `${path}.syncChildEntityLocations`),
     parentId: nullableString(input.parentId, `${path}.parentId`),
     locationId: nullableString(input.locationId, `${path}.locationId`),
     entityTypeId: nullableString(input.entityTypeId, `${path}.entityTypeId`),

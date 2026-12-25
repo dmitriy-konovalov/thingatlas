@@ -2980,6 +2980,8 @@ definitions:
         type: number
       soldTo:
         type: string
+      syncChildEntityLocations:
+        type: boolean
       tagIds:
         items:
           type: string

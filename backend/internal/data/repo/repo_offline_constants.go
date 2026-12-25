@@ -3,8 +3,6 @@ package repo
 const (
 	offlineCommandTypeAttachmentCreateFile = "attachment.createFile"
 
-	offlineCommandStatusApplied           = "applied"
-	offlineCommandStatusUnchanged         = "unchanged"
 	offlineCommandStatusMembershipChanged = "membership_changed"
 
 	offlineAttachmentKindOriginal         = "original"
