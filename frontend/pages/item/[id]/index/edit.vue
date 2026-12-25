@@ -28,6 +28,7 @@
   import EntityWriteStatus from "~/components/Entity/WriteStatus.vue";
   import EntityEditAttachments from "~/components/Entity/EditAttachments.vue";
   import { useCollectionReader } from "~/composables/use-collection-reader";
+  import { useOfflineRefresh } from "~/composables/use-offline-view-version";
   import { useEntityEditWrite, useEntityWrite } from "~/composables/use-entity-write";
   import {
     createUuid,
@@ -150,6 +151,11 @@
   onMounted(() => {
     refresh();
   });
+
+  useOfflineRefresh(
+    () => refresh(),
+    () => localWriteMode.value
+  );
 
   function formParentId(): string | null {
     return parent.value?.id || location.value?.id || null;

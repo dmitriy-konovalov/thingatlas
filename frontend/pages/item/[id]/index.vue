@@ -81,7 +81,7 @@
       state.saved &&
       state.readAvailable &&
       state.collectionId === offlineCollectionId.value &&
-      offline.status.value !== "online"
+      (state.writePrepared || offline.status.value !== "online")
     );
   });
 
@@ -924,6 +924,7 @@
                   :offline-local="offlineLocalRead"
                   :collection-id="offlineCollectionId"
                   :thumbnail-id="img.thumbnailId"
+                  :original-id="img.attachmentId"
                   :fallback-src="img.thumbnailSrc"
                   :alt="$t('items.photo')"
                 />

@@ -24,6 +24,7 @@
   import { useEntityTypeStore } from "~/stores/entityTypes";
   import { useCommercialErrorToast } from "~/composables/use-commercial-error";
   import { useCollectionReader } from "~/composables/use-collection-reader";
+  import { useOfflineRefresh } from "~/composables/use-offline-view-version";
   import { useEntityEditWrite, useEntityWrite } from "~/composables/use-entity-write";
   import { createUuid, type OfflineEntityFieldInput, type OfflineEntityScalarKey } from "~~/lib/offline/entity-forms";
   import type { OfflineWriteEntity } from "~~/lib/offline";
@@ -131,6 +132,11 @@
   onMounted(() => {
     refresh();
   });
+
+  useOfflineRefresh(
+    () => refresh(),
+    () => localWriteMode.value
+  );
 
   const parent = ref<any>({});
 

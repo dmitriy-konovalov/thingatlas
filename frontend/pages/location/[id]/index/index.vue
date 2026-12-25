@@ -66,7 +66,7 @@
       state.saved &&
       state.readAvailable &&
       state.collectionId === offlineCollectionId.value &&
-      offline.status.value !== "online"
+      (state.writePrepared || offline.status.value !== "online")
     );
   });
 
@@ -299,6 +299,7 @@
               :offline-local="offlineLocalRead"
               :collection-id="offlineCollectionId"
               :thumbnail-id="photo.thumbnailId"
+              :original-id="photo.attachmentId"
               :fallback-src="photo.thumbnailSrc || photo.originalSrc"
               :alt="location.name"
               img-class="size-full object-cover transition-transform duration-200 group-hover:scale-105"

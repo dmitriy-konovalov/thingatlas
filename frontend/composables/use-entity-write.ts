@@ -4,6 +4,7 @@ import { toast } from "@/components/ui/sonner";
 import { submitCollectionWrite, type OfflineWriteGatewayResult } from "~~/lib/offline/write-interface";
 import type {
   OfflineOperationDraft,
+  OfflineOutgoingFileInput,
   OfflineSnapshotField,
   OfflineSyncClient,
   OfflineWriteEntity,
@@ -144,10 +145,13 @@ const STATUS_PRIORITY: readonly StoredOfflineOperation["status"][] = [
 
 function statusFromOperation(operation: StoredOfflineOperation): EntityWriteStatus {
   const phase = OPERATION_STATUS_PHASE[operation.status] ?? "error";
+  const detailReason = operation.lastError?.reason ?? operation.result?.reason ?? null;
   const reason =
     operation.status === "accepted"
       ? null
-      : (operation.lastError?.code ?? operation.result?.code ?? operation.result?.reason ?? null);
+      : detailReason === "upload_too_large"
+        ? detailReason
+        : (operation.lastError?.code ?? operation.result?.code ?? detailReason);
   return {
     phase,
     labelKey: ENTITY_WRITE_PHASE_META[phase].labelKey,
@@ -287,6 +291,7 @@ export function useEntityWrite() {
     options: {
       collectionId?: string | null;
       onlineFallback?: () => Promise<T>;
+      outgoingFiles?: OfflineOutgoingFileInput[];
     } = {}
   ): Promise<EntityWriteSaveResult<T>> {
     const targetCollectionId = options.collectionId ?? collectionId.value;
@@ -319,6 +324,7 @@ export function useEntityWrite() {
       result = await submitCollectionWrite(offline.getClient(), {
         collectionId: targetCollectionId,
         draft,
+        outgoingFiles: options.outgoingFiles,
         onlineFallback: options.onlineFallback,
       });
     } catch (error) {

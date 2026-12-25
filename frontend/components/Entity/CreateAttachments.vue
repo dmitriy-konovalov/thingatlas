@@ -1,28 +1,19 @@
-<!-- #254 attachment hook: replace the prepared-copy placeholder with local outgoing-file handling. -->
 <template>
-  <template v-if="!prepared">
+  <div data-testid="entity-create-attachments-slot">
     <PhotoUploader
       :label="label"
       :button-label="buttonLabel"
       :existing-count="modelValue.length"
       @selected="appendPhotos"
     />
-  </template>
-  <p
-    v-else
-    class="rounded-lg border border-dashed border-border px-3 py-2 text-xs text-muted-foreground"
-    data-testid="entity-create-attachments-slot"
-  >
-    {{ $t("offline.entity_form.attachments_later") }}
-  </p>
 
-  <PhotoUploaderPreview
-    v-if="!prepared"
-    :photos="modelValue"
-    @delete="deletePhotoAt"
-    @rotate="rotatePhotoAt"
-    @set-primary="setPrimaryPhotoAt"
-  />
+    <PhotoUploaderPreview
+      :photos="modelValue"
+      @delete="deletePhotoAt"
+      @rotate="rotatePhotoAt"
+      @set-primary="setPrimaryPhotoAt"
+    />
+  </div>
 </template>
 
 <script setup lang="ts">

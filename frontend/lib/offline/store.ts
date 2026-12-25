@@ -163,6 +163,8 @@ export interface StoredOfflineFile {
   parentAttachmentId?: string;
   snapshotVersion: string;
   committedAt: string;
+  /** True when the bytes come from a still-outgoing local upload, not a committed download. */
+  outgoing?: boolean;
 }
 
 export interface OfflineFileInput {
@@ -329,6 +331,46 @@ function keyFor(store: IDBObjectStore, record: JsonRecord): IDBValidKey {
     return keyPath.map(field => record[field]) as IDBValidKey;
   }
   return record[String(keyPath)] as IDBValidKey;
+}
+
+async function promoteAcceptedOutgoingFiles(
+  transaction: IDBTransaction,
+  scope: OfflineScope,
+  commandId: string,
+  copy: StoredOfflineCopy | undefined,
+  acceptedAt: string | undefined
+): Promise<void> {
+  const visibleCopy =
+    copy && copy.schemaVersion === OFFLINE_SCHEMA_VERSION && copy.visibility === "visible" ? copy : null;
+  if (!visibleCopy) {
+    return;
+  }
+  const outgoingStore = transaction.objectStore("outgoingFiles");
+  const outgoingFiles = await requestToPromise<StoredOfflineOutgoingFile[]>(outgoingStore.getAll());
+  const filesStore = transaction.objectStore("files");
+  for (const file of outgoingFiles) {
+    if (!recordInScope(file, scope) || file.commandId !== commandId) {
+      continue;
+    }
+    const record: StoredOfflineFile = {
+      instanceId: scope.instanceId,
+      principalId: scope.principalId,
+      collectionId: scope.collectionId,
+      fileId: file.fileId,
+      schemaVersion: OFFLINE_SCHEMA_VERSION,
+      blob: file.blob,
+      mimeType: file.mimeType,
+      sizeBytes: file.sizeBytes,
+      kind: file.kind,
+      snapshotVersion: visibleCopy.snapshotVersion,
+      committedAt: acceptedAt ?? new Date().toISOString(),
+    };
+    if (file.parentAttachmentId !== undefined) {
+      record.parentAttachmentId = file.parentAttachmentId;
+    }
+    await requestToPromise(filesStore.put(record));
+    await requestToPromise(outgoingStore.delete(scopeKey(scope, file.commandId, file.fileId)));
+  }
 }
 
 async function deleteMatching(store: IDBObjectStore, predicate: (record: JsonRecord) => boolean): Promise<void> {
@@ -2543,7 +2585,7 @@ export class OfflineStore {
     }
     try {
       return await this.run(
-        ["principals", "copies", "queue", "overlays", "confirmedResults", "outgoingFiles", "leases"],
+        ["principals", "copies", "files", "queue", "overlays", "confirmedResults", "outgoingFiles", "leases"],
         "readwrite",
         async tx => {
           const principal = await requestToPromise<StoredPrincipal | undefined>(
@@ -2617,7 +2659,7 @@ export class OfflineStore {
             await requestToPromise(queueStore.put(accepted));
             await requestToPromise(tx.objectStore("confirmedResults").put(confirmed));
             await requestToPromise(tx.objectStore("overlays").delete(scopeKey(scope, commandId)));
-            await deleteOutgoingFilesForCommand(tx, scope, commandId);
+            await promoteAcceptedOutgoingFiles(tx, scope, commandId, copy, result.acceptedAt);
             await markStoredLeaseExpired(tx, scope, commandId);
             return { recorded: true, accepted: true, operation: accepted };
           }
@@ -2847,6 +2889,91 @@ export class OfflineStore {
       }
       return { discarded: false, reason: "transaction_failed" };
     }
+  }
+
+  /**
+   * Read a locally previewable file of a visible copy: a committed download
+   * first, otherwise a still-outgoing upload whose bytes remain on the device.
+   */
+  async readAvailableFile(
+    scope: OfflineScope,
+    fileId: string
+  ): Promise<(StoredOfflineFile & { outgoing?: boolean }) | null> {
+    return this.run(["principals", "copies", "files", "outgoingFiles"], "readonly", async tx => {
+      const principal = await requestToPromise<StoredPrincipal | undefined>(
+        tx.objectStore("principals").get(scope.instanceId)
+      );
+      if (principal?.principalId !== scope.principalId) {
+        return null;
+      }
+      const copy = await requestToPromise<StoredOfflineCopy | undefined>(tx.objectStore("copies").get(scopeKey(scope)));
+      if (!copy || copy.schemaVersion !== OFFLINE_SCHEMA_VERSION || copy.visibility !== "visible") {
+        return null;
+      }
+      const file = await requestToPromise<StoredOfflineFile | undefined>(
+        tx.objectStore("files").get(scopeKey(scope, fileId))
+      );
+      if (file && file.schemaVersion === OFFLINE_SCHEMA_VERSION) {
+        return file;
+      }
+      const outgoingFiles = await requestToPromise<StoredOfflineOutgoingFile[]>(
+        tx.objectStore("outgoingFiles").getAll()
+      );
+      const outgoing = outgoingFiles.find(entry => recordInScope(entry, scope) && entry.fileId === fileId);
+      if (!outgoing || outgoing.schemaVersion !== OFFLINE_SCHEMA_VERSION) {
+        return null;
+      }
+      const available: StoredOfflineFile & { outgoing?: boolean } = {
+        instanceId: scope.instanceId,
+        principalId: scope.principalId,
+        collectionId: scope.collectionId,
+        fileId: outgoing.fileId,
+        schemaVersion: OFFLINE_SCHEMA_VERSION,
+        blob: outgoing.blob,
+        mimeType: outgoing.mimeType,
+        sizeBytes: outgoing.sizeBytes,
+        kind: outgoing.kind,
+        snapshotVersion: copy.snapshotVersion,
+        committedAt: "",
+        outgoing: true,
+      };
+      if (outgoing.parentAttachmentId !== undefined) {
+        available.parentAttachmentId = outgoing.parentAttachmentId;
+      }
+      return available;
+    });
+  }
+
+  /** File IDs present in local storage (committed downloads or outgoing uploads). */
+  async listAvailableFileIds(scope: OfflineScope): Promise<string[]> {
+    return this.run(["principals", "copies", "files", "outgoingFiles"], "readonly", async tx => {
+      const principal = await requestToPromise<StoredPrincipal | undefined>(
+        tx.objectStore("principals").get(scope.instanceId)
+      );
+      if (principal?.principalId !== scope.principalId) {
+        return [];
+      }
+      const copy = await requestToPromise<StoredOfflineCopy | undefined>(tx.objectStore("copies").get(scopeKey(scope)));
+      if (!copy || copy.schemaVersion !== OFFLINE_SCHEMA_VERSION || copy.visibility !== "visible") {
+        return [];
+      }
+      const ids = new Set<string>();
+      const files = await requestToPromise<StoredOfflineFile[]>(tx.objectStore("files").getAll());
+      for (const file of files) {
+        if (recordInScope(file, scope) && file.schemaVersion === OFFLINE_SCHEMA_VERSION && file.fileId) {
+          ids.add(file.fileId);
+        }
+      }
+      const outgoingFiles = await requestToPromise<StoredOfflineOutgoingFile[]>(
+        tx.objectStore("outgoingFiles").getAll()
+      );
+      for (const file of outgoingFiles) {
+        if (recordInScope(file, scope) && file.schemaVersion === OFFLINE_SCHEMA_VERSION && file.fileId) {
+          ids.add(file.fileId);
+        }
+      }
+      return [...ids];
+    });
   }
 
   async readOutgoingFile(

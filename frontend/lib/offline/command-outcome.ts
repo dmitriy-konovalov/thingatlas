@@ -159,7 +159,19 @@ export async function classifyCommandResponse(
     return { kind: "retryable", error: retryableError(code ?? "unlisted_forbidden_outcome", response, body) };
   }
 
-  if (response.status === 400 || response.status === 422) {
+  if (response.status === 400 || response.status === 422 || response.status === 413) {
+    if (response.status === 413 && code === "invalid_request") {
+      return {
+        kind: "result",
+        result: {
+          contractVersion: 1,
+          commandId,
+          status: "rejected",
+          code: "invalid_request",
+          reason: errorReasonFromBody(body) ?? "upload_too_large",
+        },
+      };
+    }
     if (code === "invalid_request" || code === "unsupported_contract") {
       return {
         kind: "result",

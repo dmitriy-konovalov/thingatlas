@@ -40,6 +40,17 @@ scanner integration stays in task #176.
   (`requiredOfflineFileIds`, `requiredOfflineFiles`,
   `listOfflineAttachmentTypes`), attachment lookup and typed file-response
   classification/streaming validation.
+- `frontend/lib/offline/attachment-writes.ts` — pure `attachment.createFile`,
+  `attachment.createLink`, `attachment.update` and `attachment.delete` draft
+  builders, SHA-256 and attachment metadata helpers, primary-photo/outgoing
+  dependency collection and safe cancellation checks for unsent local
+  attachments. New file bytes stay in the separate `outgoingFiles` store until
+  the server accepts the command; the local view reads outgoing files for
+  previews, and an accepted upload is promoted into the committed `files` store
+  in the same transaction that records the result.
+- `frontend/lib/offline/command-outcome.ts` — typed command response
+  classification, including `413 invalid_request` upload-too-large rejections,
+  which stay explicit conflicts instead of retrying forever.
 - `frontend/composables/use-offline-collection-files.ts` — reactive copy,
   selection and committed-file view plus local blob open/download helpers.
 - `frontend/pages/offline.vue` — collection offline settings screen (save or
@@ -47,9 +58,15 @@ scanner integration stays in task #176.
   per-file open/download, quota/storage display).
 - `frontend/components/Item/AttachmentThumbnail.vue`,
   `AttachmentsList.vue` and `ImageDialog.vue` — shared attachment UI: saved
-  thumbnails/originals open from IndexedDB without a network, a missing
-  thumbnail shows a placeholder, and an unprepared file is marked and
-  disabled.
+  thumbnails/originals and still-outgoing local uploads open from IndexedDB
+  without a network, a missing thumbnail shows a placeholder, and an
+  unprepared file is marked and disabled.
+- `frontend/components/Entity/CreateAttachments.vue` and `EditAttachments.vue`
+  — item/location attachment blocks: add local files/photos and external links
+  through the offline write controller, preview local files, edit metadata,
+  choose the primary photo and delete attachments. Prepared copies show the
+  same local-save/paused/accepted/conflict/requires-review status and explicit
+  retry for paused uploads; ordinary online copies keep the REST upload flow.
 - `frontend/lib/data/pwa-cache.ts` — Workbox runtime cache rules and cold-start
   precache patterns used by `nuxt.config.ts`.
 - `frontend/lib/offline/guard.ts` — read-only decisions for visible state,
@@ -120,7 +137,11 @@ guard:
 - `client.getFile(collectionId, fileId)` — returns a committed
   `StoredOfflineFile` (`blob`, `mimeType`, `sizeBytes`, `kind`,
   `parentAttachmentId`, `snapshotVersion`, `committedAt`) only when the copy is
-  visible; otherwise `null`. File downloads use `store.commitFileSuccess`,
+  visible; when no committed file exists it falls back to a still-outgoing
+  upload of the visible copy with `outgoing: true`, so local new attachments
+  preview offline before acceptance; otherwise `null`.
+  `client.listAvailableFileIds(collectionId)` lists both kinds for attachment
+  status controls. File downloads use `store.commitFileSuccess`,
   which atomically checks the active snapshot generation, blob-backed
   attachment metadata, kind/MIME type and current selection; a completed 200
   file response confirms access and restores a temporarily hidden copy of the

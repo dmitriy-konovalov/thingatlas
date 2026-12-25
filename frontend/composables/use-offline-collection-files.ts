@@ -122,6 +122,7 @@ export function useOfflineCollectionFiles(collectionId: MaybeRefOrGetter<string 
   const snapshot = ref<OfflineSnapshotV1 | null>(null);
   const selection = ref<OfflineFileSelection | null>(null);
   const committedFiles = ref<StoredOfflineFileSummary[]>([]);
+  const availableFileIds = ref<string[]>([]);
   let unsubscribe: (() => void) | null = null;
   let subscribedClient: OfflineSyncClient | null = null;
   let refreshToken = 0;
@@ -135,14 +136,16 @@ export function useOfflineCollectionFiles(collectionId: MaybeRefOrGetter<string 
       snapshot.value = null;
       selection.value = null;
       committedFiles.value = [];
+      availableFileIds.value = [];
       return;
     }
     try {
-      const [nextState, nextSnapshot, nextSelection, nextCommitted] = await Promise.all([
+      const [nextState, nextSnapshot, nextSelection, nextCommitted, nextAvailable] = await Promise.all([
         current.getState(id),
         current.getVisibleSnapshot(id),
         current.getFileSelection(id),
         current.getCommittedFiles(id),
+        current.listAvailableFileIds(id),
       ]);
       if (token !== refreshToken || toValue(collectionId) !== id) {
         return;
@@ -151,6 +154,7 @@ export function useOfflineCollectionFiles(collectionId: MaybeRefOrGetter<string 
       snapshot.value = nextSnapshot;
       selection.value = nextSelection ?? { originalTypes: [], originalIds: [] };
       committedFiles.value = nextCommitted;
+      availableFileIds.value = nextAvailable;
     } catch {
       if (token !== refreshToken) {
         return;
@@ -159,6 +163,7 @@ export function useOfflineCollectionFiles(collectionId: MaybeRefOrGetter<string 
       snapshot.value = null;
       selection.value = null;
       committedFiles.value = [];
+      availableFileIds.value = [];
     }
   }
 
@@ -227,6 +232,7 @@ export function useOfflineCollectionFiles(collectionId: MaybeRefOrGetter<string 
     snapshot,
     selection,
     committedFiles,
+    availableFileIds,
     refresh,
     openFile,
     downloadFile,
