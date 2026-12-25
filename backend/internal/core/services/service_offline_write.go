@@ -126,11 +126,26 @@ func (svc *GroupService) OfflineAttachmentUpload(
 	content io.Reader,
 	maxFileBytes int64,
 ) (repo.OfflineCommandResponse, error) {
-	if err := svc.verifyOfflineAttachmentWrite(auth, hosted, envelope); err != nil {
+	epoch, err := svc.verifyOfflineAttachmentWrite(auth, hosted, envelope)
+	if err != nil {
 		return repo.OfflineCommandResponse{}, err
 	}
+	replay, found, err := svc.repos.Entities.LookupOfflineCommandReceipt(
+		auth.Context, auth.GID, auth.UID, envelope, epoch,
+		repo.OfflineCommandOptions{ReplayWindow: svc.offlineReplayWindow},
+	)
+	if err != nil {
+		return repo.OfflineCommandResponse{}, err
+	}
+	if found {
+		return replay, nil
+	}
+	if content == nil {
+		return repo.OfflineCommandResponse{}, repo.ErrOfflineUploadIncomplete
+	}
+	uploadID := uuid.New()
 	upload, err := svc.repos.Attachments.StageOfflineUpload(
-		auth.Context, auth.GID, envelope.CommandID, content, maxFileBytes,
+		auth.Context, auth.GID, uploadID, content, maxFileBytes,
 	)
 	if err != nil {
 		return repo.OfflineCommandResponse{}, err
@@ -140,7 +155,7 @@ func (svc *GroupService) OfflineAttachmentUpload(
 		defer cancel()
 		_ = svc.repos.Attachments.DiscardOfflineUpload(cleanupCtx, auth.GID, upload)
 	}()
-	if err := svc.verifyOfflineAttachmentWrite(auth, hosted, envelope); err != nil {
+	if _, err := svc.verifyOfflineAttachmentWrite(auth, hosted, envelope); err != nil {
 		return repo.OfflineCommandResponse{}, err
 	}
 	return svc.offlineCommand(auth, hosted, envelope, &upload)
@@ -150,21 +165,21 @@ func (svc *GroupService) verifyOfflineAttachmentWrite(
 	auth Context,
 	hosted bool,
 	envelope repo.OfflineCommandEnvelope,
-) error {
+) (string, error) {
 	if err := svc.recheckOfflineAttachmentAccess(auth, hosted); err != nil {
-		return err
+		return "", err
 	}
 	if svc.restore != nil && !svc.restore.WritesOpen() {
-		return ErrOfflineWritePaused
+		return "", ErrOfflineWritePaused
 	}
 	epoch, writable, err := svc.OfflineWriteEpoch(auth, hosted)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if !writable || envelope.InstanceEpoch != epoch {
-		return ErrOfflineEpochClosed
+		return "", ErrOfflineEpochClosed
 	}
-	return nil
+	return epoch, nil
 }
 
 func (svc *GroupService) recheckOfflineAttachmentAccess(auth Context, hosted bool) error {

@@ -9,6 +9,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/url"
+	"os"
 	"strconv"
 	"time"
 
@@ -180,16 +181,130 @@ func (ctrl *V1Controller) HandleOfflineCollectionAttachmentCommand() errchain.Ha
 				OfflineCodeInvalidRequest,
 			)
 		}
+		tooLarge := func() error {
+			return validate.NewRequestErrorCode(
+				errors.New("uploaded file exceeds the size limit"),
+				http.StatusRequestEntityTooLarge,
+				OfflineCodeInvalidRequest,
+			)
+		}
+		parseCommand := func(part *multipart.Part) (repo.OfflineCommandEnvelope, error) {
+			raw, readErr := io.ReadAll(io.LimitReader(part, repo.OfflineCommandMaxBodyBytes+1))
+			_ = part.Close()
+			if readErr != nil {
+				var maxBytesErr *http.MaxBytesError
+				if errors.As(readErr, &maxBytesErr) {
+					return repo.OfflineCommandEnvelope{}, tooLarge()
+				}
+				return repo.OfflineCommandEnvelope{}, invalidRequest()
+			}
+			if len(raw) == 0 || len(raw) > repo.OfflineCommandMaxBodyBytes {
+				return repo.OfflineCommandEnvelope{}, invalidRequest()
+			}
+			envelope, parseErr := repo.ParseOfflineCommandEnvelope(raw)
+			if parseErr != nil || envelope.CollectionID != auth.GID || envelope.Type != "attachment.createFile" {
+				return repo.OfflineCommandEnvelope{}, invalidRequest()
+			}
+			return envelope, nil
+		}
+		runUpload := func(envelope repo.OfflineCommandEnvelope, content io.Reader) error {
+			response, uploadErr := ctrl.svc.Group.OfflineAttachmentUpload(
+				auth, ctrl.config.Cloud.Enabled, envelope, content, maxFileBytes,
+			)
+			if uploadErr != nil {
+				var maxBytesErr *http.MaxBytesError
+				if errors.Is(uploadErr, repo.ErrOfflineUploadTooLarge) || errors.As(uploadErr, &maxBytesErr) {
+					return tooLarge()
+				}
+				if errors.Is(uploadErr, repo.ErrOfflineUploadIncomplete) {
+					return invalidRequest()
+				}
+			}
+			return ctrl.respondOfflineCommand(w, r, envelope, response, uploadErr)
+		}
+
 		multipartReader, err := r.MultipartReader()
 		if err != nil {
 			return invalidRequest()
 		}
-
-		commandPart, err := multipartReader.NextPart()
+		firstPart, err := multipartReader.NextPart()
 		if err != nil {
 			var maxBytesErr *http.MaxBytesError
 			if errors.As(err, &maxBytesErr) {
-				return offlineAttachmentTooLargeError()
+				return tooLarge()
+			}
+			return invalidRequest()
+		}
+
+		if firstPart.FormName() == "command" {
+			envelope, parseErr := parseCommand(firstPart)
+			if parseErr != nil {
+				return parseErr
+			}
+			filePart, nextErr := multipartReader.NextPart()
+			if errors.Is(nextErr, io.EOF) {
+				// Receipt replay can return the recorded result without the
+				// file part; a new command without a file is rejected by the
+				// service after the receipt lookup, without staging anything.
+				return runUpload(envelope, nil)
+			}
+			if nextErr != nil {
+				var maxBytesErr *http.MaxBytesError
+				if errors.As(nextErr, &maxBytesErr) {
+					return tooLarge()
+				}
+				return invalidRequest()
+			}
+			if filePart.FormName() != "file" {
+				_ = filePart.Close()
+				return invalidRequest()
+			}
+			defer func() { _ = filePart.Close() }()
+			content := &offlineMultipartFileReader{part: filePart, reader: multipartReader}
+			return runUpload(envelope, content)
+		}
+		if firstPart.FormName() != "file" {
+			_ = firstPart.Close()
+			return invalidRequest()
+		}
+
+		// A file part before the command part is buffered to a private request
+		// temporary file while the command part is found; gate and receipt
+		// checks still happen in the service before staging.
+		tempFile, tempErr := os.CreateTemp("", "thingatlas-offline-upload-*")
+		if tempErr != nil {
+			_ = firstPart.Close()
+			return validate.NewRequestError(errors.New("upload temporary storage is unavailable"), http.StatusInternalServerError)
+		}
+		tempPath := tempFile.Name()
+		defer func() {
+			_ = tempFile.Close()
+			_ = os.Remove(tempPath)
+		}()
+		var copySource io.Reader = firstPart
+		if maxFileBytes > 0 {
+			copySource = io.LimitReader(firstPart, maxFileBytes+1)
+		}
+		written, copyErr := io.Copy(tempFile, copySource)
+		_ = firstPart.Close()
+		if copyErr != nil {
+			var maxBytesErr *http.MaxBytesError
+			if errors.As(copyErr, &maxBytesErr) {
+				return tooLarge()
+			}
+			return invalidRequest()
+		}
+		if maxFileBytes > 0 && written > maxFileBytes {
+			return tooLarge()
+		}
+		commandPart, nextErr := multipartReader.NextPart()
+		if errors.Is(nextErr, io.EOF) {
+			return invalidRequest()
+		}
+		if nextErr != nil {
+			var maxBytesErr *http.MaxBytesError
+			if errors.As(nextErr, &maxBytesErr) {
+				return tooLarge()
 			}
 			return invalidRequest()
 		}
@@ -197,51 +312,26 @@ func (ctrl *V1Controller) HandleOfflineCollectionAttachmentCommand() errchain.Ha
 			_ = commandPart.Close()
 			return invalidRequest()
 		}
-		raw, readErr := io.ReadAll(io.LimitReader(commandPart, repo.OfflineCommandMaxBodyBytes+1))
-		_ = commandPart.Close()
-		if readErr != nil {
-			var maxBytesErr *http.MaxBytesError
-			if errors.As(readErr, &maxBytesErr) {
-				return offlineAttachmentTooLargeError()
+		envelope, parseErr := parseCommand(commandPart)
+		if parseErr != nil {
+			return parseErr
+		}
+		if extraPart, extraErr := multipartReader.NextPart(); !errors.Is(extraErr, io.EOF) {
+			if extraPart != nil {
+				_ = extraPart.Close()
+			}
+			if extraErr != nil {
+				var maxBytesErr *http.MaxBytesError
+				if errors.As(extraErr, &maxBytesErr) {
+					return tooLarge()
+				}
 			}
 			return invalidRequest()
 		}
-		if len(raw) == 0 || len(raw) > repo.OfflineCommandMaxBodyBytes {
-			return invalidRequest()
+		if _, seekErr := tempFile.Seek(0, io.SeekStart); seekErr != nil {
+			return validate.NewRequestError(errors.New("upload temporary storage is unavailable"), http.StatusInternalServerError)
 		}
-		envelope, parseErr := repo.ParseOfflineCommandEnvelope(raw)
-		if parseErr != nil || envelope.CollectionID != auth.GID || envelope.Type != "attachment.createFile" {
-			return invalidRequest()
-		}
-
-		filePart, err := multipartReader.NextPart()
-		if err != nil {
-			var maxBytesErr *http.MaxBytesError
-			if errors.As(err, &maxBytesErr) {
-				return offlineAttachmentTooLargeError()
-			}
-			return invalidRequest()
-		}
-		if filePart.FormName() != "file" {
-			_ = filePart.Close()
-			return invalidRequest()
-		}
-		defer func() { _ = filePart.Close() }()
-
-		content := &offlineMultipartFileReader{part: filePart, reader: multipartReader}
-		response, err := ctrl.svc.Group.OfflineAttachmentUpload(
-			auth, ctrl.config.Cloud.Enabled, envelope, content, maxFileBytes,
-		)
-		if err != nil {
-			var maxBytesErr *http.MaxBytesError
-			if errors.Is(err, repo.ErrOfflineUploadTooLarge) || errors.As(err, &maxBytesErr) {
-				return offlineAttachmentTooLargeError()
-			}
-			if errors.Is(err, repo.ErrOfflineUploadIncomplete) {
-				return invalidRequest()
-			}
-		}
-		return ctrl.respondOfflineCommand(w, r, envelope, response, err)
+		return runUpload(envelope, tempFile)
 	}
 }
 

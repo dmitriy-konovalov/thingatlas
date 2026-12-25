@@ -718,3 +718,66 @@ func runOfflineCommandAttachmentCommercialLimit(t *testing.T, repos *AllRepos) {
 	assert.Equal(t, 0, offlineAttachmentRowCount(t, repos.Entities.db, group.ID))
 	assert.False(t, offlineAttachmentBlobExists(t, repos, upload))
 }
+
+func TestOfflineCommandAttachmentConcurrentReplaySQLite(t *testing.T) {
+	client, repos := newOfflineSnapshotSQLiteRepos(t)
+	ctx := context.Background()
+	fixture := seedOfflineCommandFixture(t, repos, "attachment-concurrent")
+	item, err := repos.Entities.Create(ctx, fixture.group.ID, EntityCreate{Name: "Concurrent attachment item", EntityTypeID: fixture.itemType.ID})
+	require.NoError(t, err)
+	content := []byte("concurrent attachment bytes")
+	attachmentID := uuid.New()
+	commandID := uuid.New()
+	payload := offlineAttachmentPayload(attachmentID, item.ID, "attachment", "concurrent.txt", "text/plain", content)
+	payload[testCollectionField] = fixture.group.ID.String()
+	envelope := parseOfflineCommandForTest(t, commandID, "attachment.createFile", fixture.epoch, fixture.membership, payload, map[string]any{
+		"entityExists":       true,
+		"attachmentIdAbsent": true,
+	})
+
+	type attempt struct {
+		response OfflineCommandResponse
+		err      error
+	}
+	const workers = 4
+	results := make(chan attempt, workers)
+	start := make(chan struct{})
+	for i := 0; i < workers; i++ {
+		go func() {
+			<-start
+			upload, stageErr := repos.Attachments.StageOfflineUpload(ctx, fixture.group.ID, uuid.New(), bytes.NewReader(content), 1<<20)
+			if stageErr != nil {
+				results <- attempt{err: stageErr}
+				return
+			}
+			defer func() { _ = repos.Attachments.DiscardOfflineUpload(ctx, fixture.group.ID, upload) }()
+			response, execErr := repos.Entities.ExecuteOfflineCommand(
+				ctx, fixture.group.ID, fixture.user.ID, envelope, fixture.epoch,
+				OfflineCommandOptions{AutoIncrementAssetID: true, Upload: &upload},
+			)
+			results <- attempt{response: response, err: execErr}
+		}()
+	}
+	close(start)
+	var firstBody []byte
+	for i := 0; i < workers; i++ {
+		outcome := <-results
+		require.NoError(t, outcome.err)
+		require.Equal(t, 200, offlineResponseHTTPStatus(outcome.response), string(outcome.response.Body))
+		if firstBody == nil {
+			firstBody = outcome.response.Body
+		}
+		assert.Equal(t, firstBody, outcome.response.Body)
+	}
+	assert.Equal(t, 1, offlineAttachmentRowCount(t, client, fixture.group.ID))
+	assert.Equal(t, int64(len(content)), offlineAttachmentBytes(t, client, fixture.group.ID))
+	row, err := client.Attachment.Get(ctx, attachmentID)
+	require.NoError(t, err)
+	assert.True(t, offlineAttachmentKeyExists(t, repos, row.Path))
+	bucket, err := blob.OpenBucket(ctx, repos.Attachments.GetConnString())
+	require.NoError(t, err)
+	stored, err := bucket.ReadAll(ctx, repos.Attachments.GetFullPath(row.Path))
+	require.NoError(t, err)
+	require.NoError(t, bucket.Close())
+	assert.Equal(t, content, stored)
+}

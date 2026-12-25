@@ -440,6 +440,103 @@ func (r *EntityRepository) ExecuteOfflineCommand(
 	return OfflineCommandResponse{}, lastErr
 }
 
+// LookupOfflineCommandReceipt returns a recorded replay, command-content
+// conflict or closed-window outcome before an attachment upload body is
+// staged. A missing receipt returns found=false so the caller can stream and
+// verify the file. The check runs under the same collection/epoch/membership
+// rules as ExecuteOfflineCommand.
+func (r *EntityRepository) LookupOfflineCommandReceipt(
+	ctx context.Context,
+	gid, principalID uuid.UUID,
+	envelope OfflineCommandEnvelope,
+	expectedEpoch string,
+	options OfflineCommandOptions,
+) (OfflineCommandResponse, bool, error) {
+	if expectedEpoch == "" {
+		return OfflineCommandResponse{}, false, errors.New("offline command requires an authoritative epoch")
+	}
+	tx, err := r.db.Tx(ctx)
+	if err != nil {
+		return OfflineCommandResponse{}, false, err
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_ = tx.Rollback()
+		}
+	}()
+
+	locked, err := tx.ExecContext(ctx, `UPDATE groups SET state_revision = state_revision WHERE id = $1`, gid)
+	if err != nil {
+		return OfflineCommandResponse{}, false, err
+	}
+	if affected, rowsErr := locked.RowsAffected(); rowsErr == nil && affected == 0 {
+		return OfflineCommandResponse{}, false, ErrOfflineCollectionAccessLost
+	}
+	state, err := tx.OfflineWriteState.Query().
+		Where(offlinewritestate.SingletonEQ(true)).
+		Only(ctx)
+	if ent.IsNotFound(err) {
+		response, responseErr := offlineEpochClosedResponse(envelope)
+		return response, true, responseErr
+	}
+	if err != nil {
+		return OfflineCommandResponse{}, false, err
+	}
+	if !state.ReplayOpen || state.InstanceEpoch != expectedEpoch || envelope.InstanceEpoch != state.InstanceEpoch {
+		response, responseErr := offlineEpochClosedResponse(envelope)
+		return response, true, responseErr
+	}
+	membershipRow, err := tx.UserGroup.Query().
+		Where(usergroup.GroupID(gid), usergroup.UserID(principalID)).
+		Only(ctx)
+	if ent.IsNotFound(err) {
+		return OfflineCommandResponse{}, false, ErrOfflineCollectionAccessLost
+	}
+	if err != nil {
+		return OfflineCommandResponse{}, false, err
+	}
+	currentMembership := OfflineLegacyMembershipID
+	if membershipRow.MembershipID != nil && *membershipRow.MembershipID != uuid.Nil {
+		currentMembership = membershipRow.MembershipID.String()
+	}
+	if currentMembership != envelope.MembershipID {
+		body, marshalErr := MarshalOfflineCommandResult(OfflineCommandResult{
+			ContractVersion: OfflineCommandContractVersion,
+			CommandID:       envelope.CommandID,
+			BatchID:         envelope.BatchID,
+			Status:          "membership_changed",
+			Code:            "membership_changed",
+			InstanceEpoch:   envelope.InstanceEpoch,
+			MembershipID:    envelope.MembershipID,
+		})
+		if marshalErr != nil {
+			return OfflineCommandResponse{}, false, marshalErr
+		}
+		return OfflineCommandResponse{Status: "membership_changed", Body: body}, true, nil
+	}
+	receipt, err := tx.OfflineCommandReceipt.Query().
+		Where(
+			offlinecommandreceipt.GroupIDEQ(gid),
+			offlinecommandreceipt.PrincipalIDEQ(principalID),
+			offlinecommandreceipt.CommandIDEQ(envelope.CommandID),
+		).
+		Only(ctx)
+	if ent.IsNotFound(err) {
+		return OfflineCommandResponse{}, false, nil
+	}
+	if err != nil {
+		return OfflineCommandResponse{}, false, err
+	}
+	response, _, err := r.replayOfflineCommandReceipt(
+		ctx, tx, gid, envelope, state.InstanceEpoch, currentMembership, receipt, options.now(), &committed,
+	)
+	if err != nil {
+		return OfflineCommandResponse{}, false, err
+	}
+	return response, true, nil
+}
+
 func lockOfflineCreateReferences(ctx context.Context, tx *ent.Tx, gid uuid.UUID, payload json.RawMessage) error {
 	var refs struct {
 		ParentID     *uuid.UUID  `json:"parentId"`
@@ -625,18 +722,6 @@ func (r *EntityRepository) executeOfflineCommandOnce(
 		).
 		Only(ctx)
 	if err == nil {
-		if receipt.ContentHash == envelope.ContentHash && envelope.Type == "attachment.createFile" {
-			if reason := precheckOfflineAttachmentUpload(envelope, options.Upload); reason != "" {
-				response, bodyErr := offlineRejectedResponse(
-					ctx, tx, gid, envelope, currentEpoch, currentMembership,
-					"invalid_request", reason,
-				)
-				if bodyErr != nil {
-					return OfflineCommandResponse{}, false, bodyErr
-				}
-				return response, false, nil
-			}
-		}
 		return r.replayOfflineCommandReceipt(ctx, tx, gid, envelope, currentEpoch, currentMembership, receipt, now, &committed)
 	}
 	if !ent.IsNotFound(err) {

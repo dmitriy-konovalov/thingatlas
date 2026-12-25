@@ -223,15 +223,29 @@ func TestOfflineAttachmentCommandSelfHostAPI(t *testing.T) {
 	assert.Equal(t, int64(5), offlineAttachmentQuotaBytes(t, a, group.ID))
 	assert.False(t, offlineAttachmentKeyExists(t, a, group.ID, stagingKey))
 
-	// Reusing the envelope with tampered bytes is rejected even when a receipt
-	// exists for the same canonical envelope; it never reports success.
+	// Receipt lookup precedes body staging: an exact replay returns the
+	// recorded result even when the retried file bytes are not re-read.
 	tampered := offlineAttachmentPOST(t, router, token, group.ID, commandBody, "offline-note.txt", []byte("hellx"))
-	require.Equal(t, http.StatusConflict, tampered.Code, tampered.Body.String())
-	tamperedResult := decodeOfflineCommandAPIResult(t, tampered)
-	assert.Equal(t, "rejected", tamperedResult.Status)
-	assert.Equal(t, "sha256_mismatch", tamperedResult.Reason)
+	require.Equal(t, http.StatusOK, tampered.Code, tampered.Body.String())
+	assert.Equal(t, response.Body.Bytes(), tampered.Body.Bytes())
 	assert.Equal(t, 1, offlineAttachmentCount(t, a, group.ID))
 	assert.Equal(t, int64(5), offlineAttachmentQuotaBytes(t, a, group.ID))
+
+	// A command-only replay part also returns the recorded result.
+	var commandOnlyBuffer bytes.Buffer
+	commandOnlyWriter := multipart.NewWriter(&commandOnlyBuffer)
+	commandOnlyPart, err := commandOnlyWriter.CreateFormFile("command", "command.json")
+	require.NoError(t, err)
+	_, err = commandOnlyPart.Write(commandBody)
+	require.NoError(t, err)
+	require.NoError(t, commandOnlyWriter.Close())
+	commandOnlyRequest := httptest.NewRequest(http.MethodPost, "https://pilot.example.test"+offlineAttachmentCommandPath(group.ID), bytes.NewReader(commandOnlyBuffer.Bytes()))
+	commandOnlyRequest.Header.Set("Content-Type", commandOnlyWriter.FormDataContentType())
+	commandOnlyRequest.Header.Set("Authorization", "Bearer "+token)
+	commandOnlyRecorder := httptest.NewRecorder()
+	router.ServeHTTP(commandOnlyRecorder, commandOnlyRequest)
+	require.Equal(t, http.StatusOK, commandOnlyRecorder.Code, commandOnlyRecorder.Body.String())
+	assert.Equal(t, response.Body.Bytes(), commandOnlyRecorder.Body.Bytes())
 
 	// Same command ID with different content is refused without overwriting.
 	changedBody := offlineAttachmentCreateFileBody(
@@ -379,6 +393,34 @@ func TestOfflineAttachmentCommandSelfHostAPI(t *testing.T) {
 	assert.Equal(t, int64(0), offlineAttachmentQuotaBytes(t, a, group.ID))
 	assert.False(t, offlineAttachmentKeyExists(t, a, group.ID, row.Path))
 
+	// A new command with a file part before the command part is accepted in
+	// either multipart part order.
+	fileFirstID := uuid.New()
+	fileFirstCommandID := uuid.New()
+	fileFirstBody := offlineAttachmentCreateFileBody(
+		t, fileFirstCommandID, group.ID, epoch, membership, itemID,
+		fileFirstID, "file-first.txt", "attachment", "text/plain", []byte("order"),
+	)
+	var fileFirstBuffer bytes.Buffer
+	fileFirstWriter := multipart.NewWriter(&fileFirstBuffer)
+	fileFirstPart, err := fileFirstWriter.CreateFormFile("file", "file-first.txt")
+	require.NoError(t, err)
+	_, err = fileFirstPart.Write([]byte("order"))
+	require.NoError(t, err)
+	fileFirstCommandPart, err := fileFirstWriter.CreateFormFile("command", "command.json")
+	require.NoError(t, err)
+	_, err = fileFirstCommandPart.Write(fileFirstBody)
+	require.NoError(t, err)
+	require.NoError(t, fileFirstWriter.Close())
+	fileFirstRequest := httptest.NewRequest(http.MethodPost, "https://pilot.example.test"+offlineAttachmentCommandPath(group.ID), bytes.NewReader(fileFirstBuffer.Bytes()))
+	fileFirstRequest.Header.Set("Content-Type", fileFirstWriter.FormDataContentType())
+	fileFirstRequest.Header.Set("Authorization", "Bearer "+token)
+	fileFirstRecorder := httptest.NewRecorder()
+	router.ServeHTTP(fileFirstRecorder, fileFirstRequest)
+	require.Equal(t, http.StatusOK, fileFirstRecorder.Code, fileFirstRecorder.Body.String())
+	assert.Equal(t, "applied", decodeOfflineCommandAPIResult(t, fileFirstRecorder).Status)
+	assert.Equal(t, 2, offlineAttachmentCount(t, a, group.ID))
+
 	// Closed self-host marker fails closed with epoch_closed and no row/staging.
 	writeOfflineMarker(t, markerPath, epoch, false)
 	closedID := uuid.New()
@@ -392,8 +434,8 @@ func TestOfflineAttachmentCommandSelfHostAPI(t *testing.T) {
 	closedResult := decodeOfflineCommandAPIResult(t, closed)
 	assert.Equal(t, "outcome_unknown", closedResult.Status)
 	assert.Equal(t, "epoch_closed", closedResult.Code)
-	assert.Equal(t, 1, offlineAttachmentCount(t, a, group.ID))
-	assert.False(t, offlineAttachmentKeyExists(t, a, group.ID, group.ID.String()+"/offline-staging/"+closedCommandID.String()))
+	assert.Equal(t, 2, offlineAttachmentCount(t, a, group.ID))
+	assert.Empty(t, offlineAttachmentKeysInCollection(t, a, group.ID, "offline-staging/"))
 }
 
 type offlineRevokingBodyReader struct {

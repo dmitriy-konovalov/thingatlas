@@ -292,7 +292,8 @@ func (r *AttachmentRepo) promoteOfflineUpload(ctx context.Context, upload *Offli
 	if err != nil {
 		return err
 	}
-	written, copyErr := io.Copy(writer, source)
+	sha := sha256.New()
+	written, copyErr := io.Copy(io.MultiWriter(writer, sha), source)
 	if copyErr != nil {
 		cancelWrite()
 		_ = writer.Close()
@@ -302,6 +303,11 @@ func (r *AttachmentRepo) promoteOfflineUpload(ctx context.Context, upload *Offli
 		cancelWrite()
 		_ = writer.Close()
 		return fmt.Errorf("offline attachment staging size changed: got %d want %d", written, upload.sizeBytes)
+	}
+	if hex.EncodeToString(sha.Sum(nil)) != upload.sha256 {
+		cancelWrite()
+		_ = writer.Close()
+		return errors.New("offline attachment staging hash changed")
 	}
 	if err := writer.Close(); err != nil {
 		return err
