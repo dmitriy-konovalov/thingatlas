@@ -56,3 +56,42 @@
   `buildTagDeleteDraft`/`buildEntityTypeDeleteDraft` omit `expectedVersion` if
   `current.version` is undefined, while handlers return
   `invalid_request`/`expectedVersion_required` rather than a contract conflict.
+
+## Re-review at 06aa4fc1
+
+Resolved: addressed item tag path (`ItemChangeDetails` →
+`updateEntityTags` → `buildEntityTagPatchDraft`) with pending tag
+dependencies; parent/child hierarchy ordering and local child re-rooting on
+`tag.delete`; nullable delete drafts now fail locally on write-prepared copies;
+REST CTE queries restored; `defaultTemplate` typing fixed.
+
+Remaining findings were:
+
+1. Foreign tag parent outcome differed from the original contract wording.
+2. Parent delete missed pending child moves under it (only child creates).
+3. Null-version delete fallback could bypass `submitCollectionWrite` barriers.
+4. Browser coverage did not exercise the addressed item tag add/remove path.
+
+## Fix at dcc30b38
+
+1. Updated `docs/offline-pwa-v1.md` `tag.create` row: missing or foreign parent
+   returns the same collection-scoped `dependency_missing` conflict, while
+   `rule_violation` remains for depth. This matches the collection-isolation
+   standard and existing #244 behavior.
+2. `buildTagDeleteDraft` now also depends on pending `tag.update` moves whose
+   new parent is the deleted tag and pending entity tag additions for it; unit
+   test covers both dependency groups.
+3. Null-version delete fallback uses `supportsOnlineFallback`, preserving all
+   hidden/session/membership/dependency barriers.
+4. Playwright scenario now creates a tag offline, adds it to an existing item
+   via table menu → `ItemChangeDetails` as addressed `tags.add` (no `tagIds`),
+   verifies dependency on the tag create, simulates an independent online tag
+   add, reconnects, verifies ordering and accepted queue, and confirms the
+   independent tag + Tools survive while the deleted tag is gone. Chromium and
+   WebKit pass. Search/filter checks remain.
+
+## Final check at dcc30b38
+
+**PASS — no remaining spec miss or incorrectness.** Documented limitation:
+`ItemChangeDetails` location changes remain online REST (outside #248 scope,
+owned by #253).

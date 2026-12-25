@@ -69,3 +69,32 @@
 - **Primitive Obsession**: `map[string]json.RawMessage` plus repeated string
   field names and two parallel patch structs (`entityTypeFieldPatch` /
   `offlineEntityTypePatchFields`) stand in for one typed patch model.
+
+## Re-review at 06aa4fc1
+
+All four initially reported hard violations were resolved. One hard fallback
+issue remained in `useReferenceWrite.deleteTag` / `deleteEntityType`: a direct
+`submitFallbackDelete` path could run REST deletes for hidden, paused,
+unverified or membership-blocked write-prepared copies instead of respecting
+the shared write gateway. Judgement-only notes remained: duplicated
+savepoint/conflict blocks, parallel dependency/current-record builders,
+parallel REST/offline hierarchy helpers in `repo_tags.go`, and a hard-coded
+nil UUID in `overlay.ts`.
+
+## Fix at dcc30b38
+
+- Exported `supportsOnlineFallback` and used it in both nullable-draft delete
+  paths so only read-only/unsupported/no-client states fall back to REST;
+  paused, hidden, session, membership and dependency states fail locally.
+- `buildTagDeleteDraft` now also orders after pending child creates, pending
+  moves under the deleted tag and pending item tag additions.
+- Extended browser coverage for the addressed item tag flow and independent
+  tag preservation.
+- Clarified the contract row for foreign/missing tag parent to the
+  collection-scoped `dependency_missing` outcome.
+
+## Final check at dcc30b38
+
+**PASS — no remaining hard violations or regressions.** Remaining notes are
+judgement-only: hard-coded nil UUID in `overlay.ts`, duplicated savepoint
+blocks, and parallel dependency/current-record construction helpers.
