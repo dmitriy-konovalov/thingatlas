@@ -26,17 +26,7 @@ type externalAttachmentRequest struct {
 }
 
 func parseExternalHTTPURL(raw string) (*url.URL, bool) {
-	u, err := url.ParseRequestURI(strings.TrimSpace(raw))
-	if err != nil {
-		return nil, false
-	}
-	if !strings.EqualFold(u.Scheme, "http") && !strings.EqualFold(u.Scheme, schemeHTTPS) {
-		return nil, false
-	}
-	if u.Host == "" || u.User != nil {
-		return nil, false
-	}
-	return u, true
+	return repo.ParseExternalAttachmentURL(raw)
 }
 
 func redactExternalURLForTrace(raw string) string {
@@ -51,14 +41,7 @@ func redactExternalURLForTrace(raw string) string {
 }
 
 func sanitizeExternalURLTitle(raw string) string {
-	u, ok := parseExternalHTTPURL(raw)
-	if !ok {
-		return ""
-	}
-	u.User = nil
-	u.RawQuery = ""
-	u.Fragment = ""
-	return u.String()
+	return repo.SanitizeExternalAttachmentTitle(raw)
 }
 
 // HandleEntityAttachmentExternalCreate godoc

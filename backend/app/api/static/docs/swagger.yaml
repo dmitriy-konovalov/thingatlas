@@ -5507,6 +5507,66 @@ paths:
       summary: Test Notifier
       tags:
       - Notifiers
+  /v1/offline/collections/{collectionId}/attachments:
+    post:
+      consumes:
+      - multipart/form-data
+      description: Accepts one attachment.createFile command as multipart/form-data
+        with a command envelope part and exact file bytes. The file is staged and
+        verified before the attachment row and replay receipt commit atomically.
+      parameters:
+      - description: Collection ID
+        in: path
+        name: collectionId
+        required: true
+        type: string
+      - description: Command envelope JSON part
+        in: formData
+        name: command
+        required: true
+        type: file
+      - description: Exact attachment file bytes
+        in: formData
+        name: file
+        required: true
+        type: file
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/repo.OfflineCommandResult'
+        "400":
+          description: Malformed request
+          schema:
+            $ref: '#/definitions/validate.ErrorResponse'
+        "401":
+          description: Session is not verified
+          schema:
+            $ref: '#/definitions/validate.ErrorResponse'
+        "403":
+          description: Collection access is temporarily suspended or finally lost
+          schema:
+            $ref: '#/definitions/validate.ErrorResponse'
+        "409":
+          description: Conflict, rejection, unknown outcome or changed membership
+          schema:
+            $ref: '#/definitions/repo.OfflineCommandResult'
+        "413":
+          description: Upload exceeds the configured size limit
+          schema:
+            $ref: '#/definitions/validate.ErrorResponse'
+        "503":
+          description: Collection writes are closed during restore, or snapshot is
+            unavailable
+          schema:
+            $ref: '#/definitions/validate.ErrorResponse'
+      security:
+      - Bearer: []
+      summary: Submit one offline attachment upload command
+      tags:
+      - Offline
   /v1/offline/collections/{collectionId}/backup-kit.csv:
     get:
       description: Returns the collection's readable entity CSV as an attachment snapshot

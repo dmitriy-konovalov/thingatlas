@@ -177,11 +177,7 @@ func attachmentWriteAccessError(r *http.Request, err error) error {
 }
 
 func sanitizeAttachmentName(name string) string {
-	name = filepath.Base(name)
-	name = strings.ReplaceAll(name, "..", "")
-	name = strings.ReplaceAll(name, "/", "")
-	name = strings.ReplaceAll(name, "\\", "")
-	return name
+	return repo.SanitizeAttachmentName(name)
 }
 
 // HandleEntityAttachmentCreate godoc

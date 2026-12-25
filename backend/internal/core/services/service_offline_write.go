@@ -21,6 +21,10 @@ var ErrOfflineWritePaused = errors.New("collection writes are closed until resto
 // ErrOfflineEpochClosed reports that the command epoch is not the open server generation.
 var ErrOfflineEpochClosed = errors.New("offline replay epoch is closed")
 
+// ErrOfflineSessionUnverified reports that a hosted session ceased to be
+// authorized before an upload could commit.
+var ErrOfflineSessionUnverified = errors.New("offline session is not verified")
+
 func (svc *GroupService) offlineEpochMarkerPath() string {
 	return config.ResolveOfflineEpochFile(svc.offlineEpochFile)
 }
@@ -98,6 +102,57 @@ func (svc *GroupService) OfflineCommand(
 	hosted bool,
 	envelope repo.OfflineCommandEnvelope,
 ) (repo.OfflineCommandResponse, error) {
+	return svc.offlineCommand(auth, hosted, envelope, nil)
+}
+
+// OfflineAttachmentCommand applies one staged attachment file upload after
+// rechecking session, collection access and restore file/write gates once the
+// complete body has been staged and before the transaction commits.
+func (svc *GroupService) OfflineAttachmentCommand(
+	auth Context,
+	hosted bool,
+	envelope repo.OfflineCommandEnvelope,
+	upload repo.OfflineUploadStaging,
+) (repo.OfflineCommandResponse, error) {
+	if err := svc.recheckOfflineAttachmentAccess(auth, hosted); err != nil {
+		return repo.OfflineCommandResponse{}, err
+	}
+	return svc.offlineCommand(auth, hosted, envelope, &upload)
+}
+
+func (svc *GroupService) recheckOfflineAttachmentAccess(auth Context, hosted bool) error {
+	if hosted && auth.HostedSessionID != uuid.Nil {
+		if svc.hostedSessions == nil {
+			return ErrOfflineSessionUnverified
+		}
+		if err := svc.hostedSessions.Authorize(auth.Context, auth.HostedSessionID); err != nil {
+			return ErrOfflineSessionUnverified
+		}
+	}
+	if err := svc.OfflineCollectionAccess(auth, auth.GID, hosted); err != nil {
+		return err
+	}
+	if hosted && svc.restore != nil {
+		if !svc.restore.WritesOpen() {
+			return ErrOfflineWritePaused
+		}
+		allowed, err := svc.restore.FilesAllowed(auth.Context, auth.GID)
+		if err != nil {
+			return err
+		}
+		if !allowed {
+			return ErrOfflineWritePaused
+		}
+	}
+	return nil
+}
+
+func (svc *GroupService) offlineCommand(
+	auth Context,
+	hosted bool,
+	envelope repo.OfflineCommandEnvelope,
+	upload *repo.OfflineUploadStaging,
+) (repo.OfflineCommandResponse, error) {
 	if svc.restore != nil && !svc.restore.WritesOpen() {
 		return repo.OfflineCommandResponse{}, ErrOfflineWritePaused
 	}
@@ -117,6 +172,7 @@ func (svc *GroupService) OfflineCommand(
 		repo.OfflineCommandOptions{
 			AutoIncrementAssetID: svc.autoIncrementAssetID,
 			ReplayWindow:         svc.offlineReplayWindow,
+			Upload:               upload,
 		},
 	)
 }

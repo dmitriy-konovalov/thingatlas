@@ -113,10 +113,12 @@ type OfflineCommandResponse struct {
 }
 
 // OfflineCommandOptions configures server-side assignment and replay window.
+// Upload carries the verified staging descriptor for attachment.createFile.
 type OfflineCommandOptions struct {
 	AutoIncrementAssetID bool
 	ReplayWindow         time.Duration
 	Now                  func() time.Time
+	Upload               *OfflineUploadStaging
 }
 
 func (o OfflineCommandOptions) now() time.Time {
@@ -613,6 +615,18 @@ func (r *EntityRepository) executeOfflineCommandOnce(
 		).
 		Only(ctx)
 	if err == nil {
+		if receipt.ContentHash == envelope.ContentHash && envelope.Type == "attachment.createFile" {
+			if reason := precheckOfflineAttachmentUpload(envelope, options.Upload); reason != "" {
+				response, bodyErr := offlineRejectedResponse(
+					ctx, tx, gid, envelope, currentEpoch, currentMembership,
+					"invalid_request", reason,
+				)
+				if bodyErr != nil {
+					return OfflineCommandResponse{}, false, bodyErr
+				}
+				return response, false, nil
+			}
+		}
 		return r.replayOfflineCommandReceipt(ctx, tx, gid, envelope, currentEpoch, currentMembership, receipt, now, &committed)
 	}
 	if !ent.IsNotFound(err) {
@@ -634,6 +648,18 @@ func (r *EntityRepository) executeOfflineCommandOnce(
 		}
 		return response, false, nil
 	}
+	if envelope.Type == "attachment.createFile" {
+		if reason := precheckOfflineAttachmentUpload(envelope, options.Upload); reason != "" {
+			response, bodyErr := offlineRejectedResponse(
+				ctx, tx, gid, envelope, currentEpoch, currentMembership,
+				"invalid_request", reason,
+			)
+			if bodyErr != nil {
+				return OfflineCommandResponse{}, false, bodyErr
+			}
+			return response, false, nil
+		}
+	}
 
 	txc := &offlineCommandTxContext{
 		ctx:         ctx,
@@ -652,6 +678,11 @@ func (r *EntityRepository) executeOfflineCommandOnce(
 		return OfflineCommandResponse{}, false, err
 	}
 	if apply.Status == "applied" || apply.Status == "unchanged" {
+		if envelope.Type == "attachment.createFile" && apply.Status == "applied" {
+			if promoteErr := r.attachments.promoteOfflineUpload(ctx, options.Upload); promoteErr != nil {
+				return OfflineCommandResponse{}, false, promoteErr
+			}
+		}
 		snapshot, snapErr := txc.snapshot()
 		if snapErr != nil {
 			return OfflineCommandResponse{}, false, snapErr
@@ -714,6 +745,12 @@ func (r *EntityRepository) executeOfflineCommandOnce(
 		committed = true
 		if apply.Changed {
 			r.publishMutationEvent(gid)
+		}
+		if apply.Changed && envelope.Type == "attachment.createFile" && options.Upload != nil {
+			r.attachments.notifyOfflineAttachmentCreated(
+				context.WithoutCancel(ctx), gid,
+				options.Upload.AttachmentID, options.Upload.Title, options.Upload.Path,
+			)
 		}
 		return OfflineCommandResponse{Status: apply.Status, Body: body}, false, nil
 	}
