@@ -2,6 +2,11 @@ package services
 
 import (
 	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -9,6 +14,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/types"
+	"github.com/sysadminsmedia/homebox/backend/internal/sys/config"
 )
 
 func hostedMaintenanceItem(t *testing.T, f *reminderFixture) uuid.UUID {
@@ -150,4 +157,68 @@ func TestHostedMaintenanceRemindersSeeAcceptedOfflineCommands(t *testing.T) {
 		}, map[string]any{"maintenanceExists": true})
 		assert.Empty(t, hostedReminderRun(t, f, day))
 	})
+}
+
+func TestSelfHostBackgroundNotifierSeesAcceptedOfflineMaintenanceCommands(t *testing.T) {
+	f := newReminderFixture(t)
+	var mu sync.Mutex
+	var bodies []string
+	webhook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		require.NoError(t, err)
+		mu.Lock()
+		bodies = append(bodies, string(body))
+		mu.Unlock()
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer webhook.Close()
+	_, err := f.repos.Notifiers.Create(f.ctx, f.groupID, f.owner.ID, repo.NotifierCreate{
+		Name:     "Self-host webhook",
+		URL:      "generic+http://" + strings.TrimPrefix(webhook.URL, "http://") + "/webhook",
+		IsActive: true,
+	})
+	require.NoError(t, err)
+	itemID := hostedMaintenanceItem(t, f)
+	service := &BackgroundService{
+		repos: f.repos,
+		notifierConfig: &config.NotifierConf{
+			AllowNets:      []string{"127.0.0.0/8"},
+			BlockLocalhost: false,
+			BlockBogonNets: false,
+		},
+	}
+	messageCount := func() int {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(bodies)
+	}
+	require.NoError(t, service.SendNotifiersToday(f.ctx))
+	assert.Zero(t, messageCount(), "self-host notifiers see no scheduled work before acceptance")
+
+	today := types.DateFromTime(time.Now()).String()
+	maintenanceID := uuid.New()
+	runHostedOfflineMaintenanceCommand(t, f, "maintenance.create", map[string]any{
+		"maintenanceId": maintenanceID.String(),
+		"entityId":      itemID.String(),
+		"completedDate": nil,
+		"scheduledDate": today,
+		"name":          "Self-host reminder entry",
+		"description":   "",
+		"cost":          "0",
+	}, map[string]any{"entityExists": true, "maintenanceIdAbsent": true})
+	require.NoError(t, service.SendNotifiersToday(f.ctx))
+	require.Equal(t, 1, messageCount(), "self-host notifier sees the accepted maintenance entry")
+	mu.Lock()
+	assert.Contains(t, bodies[0], "Self-host reminder entry")
+	mu.Unlock()
+
+	snapshot, err := f.repos.Entities.OfflineSnapshot(f.ctx, f.groupID)
+	require.NoError(t, err)
+	require.Len(t, snapshot.MaintenanceEntries, 1)
+	runHostedOfflineMaintenanceCommand(t, f, "maintenance.delete", map[string]any{
+		"maintenanceId":   maintenanceID.String(),
+		"expectedVersion": snapshot.MaintenanceEntries[0].Version,
+	}, map[string]any{"maintenanceExists": true})
+	require.NoError(t, service.SendNotifiersToday(f.ctx))
+	assert.Equal(t, 1, messageCount(), "self-host notifier sees accepted deletion and sends nothing")
 }
