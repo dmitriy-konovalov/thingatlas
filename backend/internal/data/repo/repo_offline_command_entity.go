@@ -583,7 +583,7 @@ func handleOfflineEntityCreate(
 		assetID = parsed
 	}
 
-	quantity := 1.0
+	quantity := 0.0
 	if payload.Quantity != nil {
 		quantity = *payload.Quantity
 	}

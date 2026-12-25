@@ -144,6 +144,7 @@ func TestOfflineCommandSelfHostAPI(t *testing.T) {
 	}
 	require.NotNil(t, createdEntity)
 	assert.NotEmpty(t, createdEntity.AssetID)
+	assert.Zero(t, createdEntity.Quantity, "omitted quantity uses the REST create default")
 	require.NotNil(t, createdEntity.ParentID)
 	assert.Equal(t, location.ID, *createdEntity.ParentID)
 
