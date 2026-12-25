@@ -755,10 +755,10 @@ func (r *AttachmentRepo) Create(ctx context.Context, itemID uuid.UUID, doc ItemC
 		err = topic.Send(ctx, &pubsub.Message{
 			Body: []byte(fmt.Sprintf("attachment_created:%s", attachmentDb.ID.String())),
 			Metadata: map[string]string{
-				"group_id":      itemGroup.ID.String(),
-				"attachment_id": attachmentDb.ID.String(),
-				"title":         doc.Title,
-				"path":          attachmentDb.Path,
+				"group_id":                  itemGroup.ID.String(),
+				"attachment_id":             attachmentDb.ID.String(),
+				offlineAttachmentFieldTitle: doc.Title,
+				"path":                      attachmentDb.Path,
 			},
 		})
 		if err != nil {
@@ -1230,7 +1230,7 @@ func (r *AttachmentRepo) CreateThumbnail(ctx context.Context, groupId, attachmen
 	log.Debug().Str("event", oplog.EventAttachmentLifecycle).Msg("detecting content type of original file")
 	contentType := http.DetectContentType(contentBytes[:min(512, len(contentBytes))])
 
-	if contentType == "application/octet-stream" {
+	if contentType == mimeTypeOctetStream {
 		switch {
 		case strings.HasSuffix(title, ".heic") || strings.HasSuffix(title, ".heif"):
 			contentType = "image/heic"
@@ -1443,10 +1443,10 @@ func (r *AttachmentRepo) CreateMissingThumbnails(ctx context.Context, groupId uu
 				err = topic.Send(ctx, &pubsub.Message{
 					Body: []byte(fmt.Sprintf("attachment_created:%s", attachment.ID.String())),
 					Metadata: map[string]string{
-						"group_id":      groupId.String(),
-						"attachment_id": attachment.ID.String(),
-						"title":         attachment.Title,
-						"path":          attachment.Path,
+						"group_id":                  groupId.String(),
+						"attachment_id":             attachment.ID.String(),
+						offlineAttachmentFieldTitle: attachment.Title,
+						"path":                      attachment.Path,
 					},
 				})
 				if err != nil {
