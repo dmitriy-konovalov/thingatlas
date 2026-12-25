@@ -692,23 +692,14 @@
     try {
       const normalizedType = normalizeOfflineAttachmentType(attachmentType) ?? "attachment";
       const attachmentId = createUuid();
-      let draft = buildAttachmentCreateLinkDraft(
-        {
-          entityId: props.entityId,
-          attachmentId,
-          sourceType: "link",
-          externalId: url,
-          title,
-          attachmentType: normalizedType,
-        },
-        {
-          dependsOn: collectAttachmentDependencyCommandIds(context.view.operations, {
-            entityId: props.entityId,
-            attachmentId,
-            localEffect: { kind: "attachment.createLink" },
-          }),
-        }
-      );
+      let draft = buildAttachmentCreateLinkDraft({
+        entityId: props.entityId,
+        attachmentId,
+        sourceType: "link",
+        externalId: url,
+        title,
+        attachmentType: normalizedType,
+      });
       draft = withPreparedDependencies(draft, context.view, attachmentId);
       const saved = await entityWrite.saveDraft(draft, { collectionId: context.collectionId });
       if (saved.kind !== "queued") {
@@ -729,17 +720,15 @@
   function withPreparedDependencies(
     draft: OfflineOperationDraft,
     view: { operations: StoredOfflineOperation[] },
-    attachmentId: string | null
+    attachmentId: string | null,
+    overrides: { affectsPrimary?: boolean } = {}
   ): OfflineOperationDraft {
-    if (draft.dependsOn && draft.dependsOn.length > 0) {
-      return draft;
-    }
     const set = draft.localEffect.set ?? {};
     const dependsOn = collectAttachmentDependencyCommandIds(view.operations, {
       entityId: props.entityId,
       attachmentId,
       primary: set.primary === true,
-      affectsPrimary: Object.hasOwn(set, "type"),
+      affectsPrimary: overrides.affectsPrimary ?? Object.hasOwn(set, "type"),
       localEffect: {
         kind: draft.localEffect.kind,
         set,
@@ -747,7 +736,7 @@
         attachment: draft.localEffect.attachment,
       },
     });
-    return { ...draft, dependsOn };
+    return { ...draft, dependsOn: [...new Set([...(draft.dependsOn ?? []), ...dependsOn])] };
   }
 
   async function uploadPreparedFiles(files: File[], type: AttachmentTypes | null): Promise<void> {
@@ -760,7 +749,7 @@
         return;
       }
       const attachmentId = createUuid();
-      const title = sanitizeOfflineAttachmentName(file.name) || "file";
+      const title = sanitizeOfflineAttachmentName(file.name) || t("offline.attachments.default_file_title");
       const normalizedType =
         type !== null
           ? (normalizeOfflineAttachmentType(String(type)) ?? "attachment")
@@ -911,8 +900,10 @@
     }
     await discardUnsentUpdates(context.client, context.collectionId, attachmentId);
     try {
-      const draft = buildAttachmentDeleteDraft(props.entityId, { id: base.id, version: base.version }, base.version, {
-        dependsOn: [],
+      const fresh = (await loadPreparedEntity()) ?? context;
+      let draft = buildAttachmentDeleteDraft(props.entityId, { id: base.id, version: base.version }, base.version);
+      draft = withPreparedDependencies(draft, fresh.view, base.id, {
+        affectsPrimary: base.type === "photo",
       });
       const saved = await entityWrite.saveDraft(draft, { collectionId: context.collectionId });
       if (saved.kind !== "queued") {

@@ -189,6 +189,8 @@
       <TagSelector v-model="form.tags" :tags="tags ?? []" :allow-create="!localWriteMode" />
       <EntityCreateAttachments
         v-model="form.photos"
+        v-model:local-files="form.localFiles"
+        v-model:local-links="form.localLinks"
         :prepared="localWriteMode"
         :label="
           $t('components.entity.create_modal.entity_photo', {
@@ -266,13 +268,17 @@
   import {
     attachmentOutgoingFileInput,
     buildAttachmentCreateFileDraft,
+    buildAttachmentCreateLinkDraft,
+    collectAttachmentDependencyCommandIds,
     normalizeOfflineAttachmentMimeType,
+    normalizeOfflineAttachmentType,
     sanitizeOfflineAttachmentName,
     sha256Hex,
-    collectAttachmentDependencyCommandIds,
+    type PendingOfflineAttachmentFile,
+    type PendingOfflineAttachmentLink,
   } from "~~/lib/offline";
 
-  const { t } = useI18n();
+  const { t, te } = useI18n();
   const showCommercialError = useCommercialErrorToast();
   const { openDialog, closeDialog, registerOpenDialogCallback } = useDialog();
   const entityWrite = useEntityWrite();
@@ -420,6 +426,8 @@
     modelNumber: "",
     tags: [] as string[],
     photos: [] as PhotoPreview[],
+    localFiles: [] as PendingOfflineAttachmentFile[],
+    localLinks: [] as PendingOfflineAttachmentLink[],
   });
 
   // When a photo upload hits the owner's commercial limit after the item was
@@ -591,6 +599,8 @@
       subItemCreate.value = false;
       pendingPhotoItemId.value = null;
       pendingLocalEntity.value = null;
+      form.localFiles = [];
+      form.localLinks = [];
       let parentItemLocationId = null;
       parent.value = {};
       resolvedParent.value = null;
@@ -857,7 +867,7 @@
 
     if (pendingLocalEntity.value) {
       const pending = pendingLocalEntity.value;
-      const saved = await uploadPendingLocalPhotos(pending);
+      const saved = await uploadPendingLocalAttachments(pending);
       loading.value = false;
       if (!saved) {
         return;
@@ -904,9 +914,9 @@
       isLocation: !!selectedEntityType.value?.isLocation,
     };
     pendingLocalEntity.value = pending;
-    const photosSaved = await uploadPendingLocalPhotos(pending);
+    const attachmentsSaved = await uploadPendingLocalAttachments(pending);
     loading.value = false;
-    if (!photosSaved) {
+    if (!attachmentsSaved) {
       return;
     }
     pendingLocalEntity.value = null;
@@ -914,12 +924,18 @@
     await finishCreate(entityId, pending.isLocation, close);
   }
 
-  async function uploadPendingLocalPhotos(pending: {
+  function reportPreparedAttachmentFailure(saved: { kind: string; reason?: string }, fallbackKey: string): void {
+    const reason = saved.kind === "failed" ? saved.reason : undefined;
+    const key = reason ? `offline.entity_form.reason.${reason}` : "";
+    toast.error(key && te(key) ? t(key) : t(fallbackKey));
+  }
+
+  async function uploadPendingLocalAttachments(pending: {
     entityId: string;
     commandId: string;
     isLocation: boolean;
   }): Promise<boolean> {
-    if (form.photos.length === 0) {
+    if (form.photos.length === 0 && form.localFiles.length === 0 && form.localLinks.length === 0) {
       return true;
     }
     const client = entityWrite.offline.getClient();
@@ -928,6 +944,7 @@
       toast.error(t("offline.attachments.upload_failed"));
       return false;
     }
+
     for (const photo of [...form.photos]) {
       const view = await client.getLocalView(collectionId).catch(() => null);
       const entity = (
@@ -943,7 +960,7 @@
       const primary = photos.length === 0 || Boolean(photo.primary);
       const currentPrimary = (photos.find(attachment => attachment.primary)?.id as string | undefined) ?? null;
       const attachmentId = createUuid();
-      const title = sanitizeOfflineAttachmentName(photo.photoName) || "photo";
+      const title = sanitizeOfflineAttachmentName(photo.photoName) || t("offline.attachments.default_photo_title");
       const mimeType = normalizeOfflineAttachmentMimeType(photo.file.type);
       let sha256: string;
       try {
@@ -989,14 +1006,9 @@
           }
         );
         const outgoing = attachmentOutgoingFileInput(draft, photo.file, mimeType);
-        const saved = await entityWrite.saveDraft(draft, {
-          collectionId,
-          outgoingFiles: [outgoing],
-        });
+        const saved = await entityWrite.saveDraft(draft, { collectionId, outgoingFiles: [outgoing] });
         if (saved.kind !== "queued") {
-          const reason = saved.kind === "failed" ? saved.reason : undefined;
-          const key = reason ? `offline.entity_form.reason.${reason}` : "";
-          toast.error(key && t(key) !== key ? t(key) : t("offline.attachments.upload_failed"));
+          reportPreparedAttachmentFailure(saved, "offline.attachments.upload_failed");
           return false;
         }
       } catch {
@@ -1007,6 +1019,114 @@
       if (index >= 0) {
         form.photos.splice(index, 1);
       }
+    }
+
+    for (const entry of [...form.localFiles]) {
+      const view = await client.getLocalView(collectionId).catch(() => null);
+      const entity = (view?.snapshot?.entities as Array<{ id: string }> | undefined)?.find(
+        candidate => candidate.id === pending.entityId
+      );
+      if (!view || !entity) {
+        toast.error(t("offline.attachments.upload_failed"));
+        return false;
+      }
+      const attachmentId = createUuid();
+      const attachmentType = normalizeOfflineAttachmentType(entry.attachmentType) ?? "attachment";
+      const title = sanitizeOfflineAttachmentName(entry.title) || t("offline.attachments.default_file_title");
+      const mimeType = normalizeOfflineAttachmentMimeType(entry.file.type);
+      let sha256: string;
+      try {
+        sha256 = await sha256Hex(entry.file);
+      } catch {
+        toast.error(t("offline.attachments.upload_failed"));
+        return false;
+      }
+      try {
+        const draft = buildAttachmentCreateFileDraft(
+          {
+            entityId: pending.entityId,
+            attachmentId,
+            attachmentType,
+            title,
+            primary: false,
+            mimeType,
+            sizeBytes: entry.file.size,
+            sha256,
+          },
+          {
+            dependsOn: collectAttachmentDependencyCommandIds(view.operations, {
+              entityId: pending.entityId,
+              attachmentId,
+              localEffect: {
+                kind: "attachment.createFile",
+                attachmentType,
+                attachment: {
+                  id: attachmentId,
+                  kind: "original",
+                  type: attachmentType,
+                  primary: false,
+                  title,
+                  mimeType,
+                  sizeBytes: entry.file.size,
+                  externalLink: false,
+                  url: null,
+                },
+              },
+            }),
+          }
+        );
+        const outgoing = attachmentOutgoingFileInput(draft, entry.file, mimeType);
+        const saved = await entityWrite.saveDraft(draft, { collectionId, outgoingFiles: [outgoing] });
+        if (saved.kind !== "queued") {
+          reportPreparedAttachmentFailure(saved, "offline.attachments.upload_failed");
+          return false;
+        }
+      } catch {
+        toast.error(t("offline.attachments.upload_failed"));
+        return false;
+      }
+      form.localFiles = form.localFiles.filter(candidate => candidate.id !== entry.id);
+    }
+
+    for (const entry of [...form.localLinks]) {
+      const view = await client.getLocalView(collectionId).catch(() => null);
+      const entity = (view?.snapshot?.entities as Array<{ id: string }> | undefined)?.find(
+        candidate => candidate.id === pending.entityId
+      );
+      if (!view || !entity) {
+        toast.error(t("offline.attachments.upload_failed"));
+        return false;
+      }
+      try {
+        const attachmentId = createUuid();
+        const attachmentType = normalizeOfflineAttachmentType(entry.attachmentType) ?? "attachment";
+        const draft = buildAttachmentCreateLinkDraft(
+          {
+            entityId: pending.entityId,
+            attachmentId,
+            sourceType: "link",
+            externalId: entry.url,
+            title: entry.title,
+            attachmentType,
+          },
+          {
+            dependsOn: collectAttachmentDependencyCommandIds(view.operations, {
+              entityId: pending.entityId,
+              attachmentId,
+              localEffect: { kind: "attachment.createLink" },
+            }),
+          }
+        );
+        const saved = await entityWrite.saveDraft(draft, { collectionId });
+        if (saved.kind !== "queued") {
+          reportPreparedAttachmentFailure(saved, "offline.attachments.upload_failed");
+          return false;
+        }
+      } catch {
+        toast.error(t("offline.attachments.upload_failed"));
+        return false;
+      }
+      form.localLinks = form.localLinks.filter(candidate => candidate.id !== entry.id);
     }
     return true;
   }
@@ -1086,6 +1206,8 @@
     form.manufacturer = "";
     form.modelNumber = "";
     form.photos = [];
+    form.localFiles = [];
+    form.localLinks = [];
     form.tags = [];
     selectedTemplate.value = null;
     templateData.value = null;

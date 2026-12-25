@@ -282,7 +282,6 @@ export {
 
 export {
   OFFLINE_ATTACHMENT_TYPES,
-  attachmentDraftTargetId,
   attachmentOperationTargetId,
   attachmentOutgoingFileInput,
   buildAttachmentCreateFileDraft,
@@ -307,6 +306,8 @@ export {
   type OfflineAttachmentType,
   type OfflineAttachmentUpdateContext,
   type OfflineAttachmentUpdateValues,
+  type PendingOfflineAttachmentFile,
+  type PendingOfflineAttachmentLink,
 } from "./attachment-writes";
 
 export {

@@ -269,7 +269,9 @@
             "delete_waiting": "The upload was already sent. Finish or review it before deleting the attachment.",
             "retry": "Retry",
             "preview_file": "Preview file",
-            "saved_locally": "Saved on device",
+            "add_files": "Add files",
+            "default_file_title": "File",
+            "default_photo_title": "Photo",
             "managed_locally": "Changes to attachments are saved on this device and sent automatically."
         },
         "cold_start_state": {

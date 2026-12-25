@@ -66,7 +66,22 @@
       state.saved &&
       state.readAvailable &&
       state.collectionId === offlineCollectionId.value &&
-      (state.writePrepared || offline.status.value !== "online")
+      offline.status.value !== "online"
+    );
+  });
+
+  // Attachment previews for a write-prepared copy also read local files while
+  // online, because queued local attachments are not on the server yet.
+  const offlineLocalAttachments = computed(() => {
+    const state = offline.state.value;
+    return Boolean(
+      offlineLocalRead.value ||
+      (state &&
+        state.principalActive &&
+        state.saved &&
+        state.readAvailable &&
+        state.writePrepared &&
+        state.collectionId === offlineCollectionId.value)
     );
   });
 
@@ -88,7 +103,7 @@
   });
 
   watch(
-    () => [offlineLocalRead.value, offlineCollectionId.value],
+    () => [offlineLocalAttachments.value, offlineCollectionId.value],
     () => {
       void refreshLocation();
     }
@@ -145,7 +160,7 @@
     }
     return location.value.attachments.reduce((acc, cur) => {
       if (cur.type === "photo") {
-        if (offlineLocalRead.value) {
+        if (offlineLocalAttachments.value) {
           acc.push({
             originalSrc: "",
             originalType: cur.mimeType,
@@ -182,7 +197,7 @@
         thumbnailSrc: img.thumbnailSrc,
         attachmentId: img.attachmentId,
         itemId: entityId,
-        ...(offlineLocalRead.value && offlineCollectionId.value
+        ...(offlineLocalAttachments.value && offlineCollectionId.value
           ? {
               collectionId: offlineCollectionId.value,
               thumbnailId: img.thumbnailId,
@@ -296,7 +311,7 @@
             @click="openImageDialog(photo, location.id)"
           >
             <ItemAttachmentThumbnail
-              :offline-local="offlineLocalRead"
+              :offline-local="offlineLocalAttachments"
               :collection-id="offlineCollectionId"
               :thumbnail-id="photo.thumbnailId"
               :original-id="photo.attachmentId"
@@ -388,28 +403,28 @@
             v-if="nonPhotoAttachments.attachments.length > 0"
             :attachments="nonPhotoAttachments.attachments"
             :item-id="location.id"
-            :offline-local="offlineLocalRead"
+            :offline-local="offlineLocalAttachments"
             :collection-id="offlineCollectionId"
           />
           <ItemAttachmentsList
             v-if="nonPhotoAttachments.warranty.length > 0"
             :attachments="nonPhotoAttachments.warranty"
             :item-id="location.id"
-            :offline-local="offlineLocalRead"
+            :offline-local="offlineLocalAttachments"
             :collection-id="offlineCollectionId"
           />
           <ItemAttachmentsList
             v-if="nonPhotoAttachments.manuals.length > 0"
             :attachments="nonPhotoAttachments.manuals"
             :item-id="location.id"
-            :offline-local="offlineLocalRead"
+            :offline-local="offlineLocalAttachments"
             :collection-id="offlineCollectionId"
           />
           <ItemAttachmentsList
             v-if="nonPhotoAttachments.receipts.length > 0"
             :attachments="nonPhotoAttachments.receipts"
             :item-id="location.id"
-            :offline-local="offlineLocalRead"
+            :offline-local="offlineLocalAttachments"
             :collection-id="offlineCollectionId"
           />
         </div>

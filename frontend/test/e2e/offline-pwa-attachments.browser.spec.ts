@@ -399,12 +399,23 @@ test.describe("Offline PWA local attachments", () => {
     await page.keyboard.press("Shift+Digit1");
     const dialog = page.getByRole("dialog");
     await expect(dialog).toBeVisible();
-    await dialog.locator('input[type="file"]').setInputFiles({
+    await dialog.locator("#photo-uploader").setInputFiles({
       name: "local-photo.png",
       mimeType: "image/png",
       buffer: PNG_BYTES,
     });
     await expect(dialog.locator('img[src^="data:image/png"]')).toBeVisible();
+    await dialog.getByTestId("entity-create-local-file-input").setInputFiles({
+      name: "create-document.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("create document body"),
+    });
+    await expect(dialog.locator('[data-testid^="entity-create-pending-file-"]')).toContainText("create-document.txt");
+    await dialog.getByTestId("entity-create-add-link").click();
+    await dialog.getByTestId("entity-create-link-url").fill("https://example.com/create-link");
+    await dialog.getByTestId("entity-create-link-title").fill("Ссылка при создании");
+    await dialog.getByTestId("entity-create-link-submit").click();
+    await expect(dialog.locator('[data-testid^="entity-create-pending-link-"]')).toContainText("Ссылка при создании");
     await dialog.getByRole("combobox", { name: "Место хранения" }).click();
     await page.getByRole("option").first().click();
     await dialog.getByRole("textbox").first().fill(name);
@@ -423,6 +434,14 @@ test.describe("Offline PWA local attachments", () => {
     await restarted.goto(`/item/${itemId}`, { waitUntil: "domcontentloaded" });
     await expect(restarted.getByRole("heading", { name, level: 1 })).toBeVisible();
     await expect(restarted.getByTestId("offline-photo-thumbnail").first()).toBeVisible();
+    const createdDocRow = restarted.getByRole("listitem").filter({ hasText: "create-document.txt" }).first();
+    await expect(createdDocRow).toBeVisible();
+    await createdDocRow.locator('[data-testid^="attachment-open-"]').click();
+    const createdDocPreview = restarted.getByTestId("offline-file-preview");
+    await expect(createdDocPreview).toBeVisible();
+    await expect(createdDocPreview.getByTestId("offline-file-preview-text")).toHaveText("create document body");
+    await createdDocPreview.getByTestId("offline-file-preview-close").click();
+    await expect(restarted.locator('a[href="https://example.com/create-link"]').first()).toBeVisible();
 
     await context.setOffline(false);
     await restarted.evaluate(() => window.dispatchEvent(new Event("online")));
@@ -438,13 +457,24 @@ test.describe("Offline PWA local attachments", () => {
         },
         { timeout: 60_000 }
       )
-      .toEqual([expect.objectContaining({ title: "local-photo.png", type: "photo" })]);
+      .toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ title: "local-photo.png", type: "photo" }),
+          expect.objectContaining({ title: "create-document.txt", type: "attachment", mimeType: "text/plain" }),
+          expect.objectContaining({
+            title: "Ссылка при создании",
+            type: "attachment",
+            mimeType: "link/url",
+            path: "https://example.com/create-link",
+          }),
+        ])
+      );
     const serverItem = (await (await context.request.get(`${baseURL}/api/v1/entities/${itemId}`)).json()) as {
       attachments: Array<{ id: string; title: string }>;
     };
-    expect(serverItem.attachments).toHaveLength(1);
+    expect(serverItem.attachments).toHaveLength(3);
     const photoResponse = await context.request.get(
-      `${baseURL}/api/v1/entities/${itemId}/attachments/${serverItem.attachments[0]!.id}`
+      `${baseURL}/api/v1/entities/${itemId}/attachments/${serverItem.attachments.find(a => a.title === "local-photo.png")!.id}`
     );
     expect(photoResponse.ok(), await photoResponse.text()).toBe(true);
     expect(Buffer.from(await photoResponse.body()).equals(PNG_BYTES)).toBe(true);

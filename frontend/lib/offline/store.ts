@@ -340,11 +340,7 @@ async function promoteAcceptedOutgoingFiles(
   copy: StoredOfflineCopy | undefined,
   acceptedAt: string | undefined
 ): Promise<void> {
-  const visibleCopy =
-    copy && copy.schemaVersion === OFFLINE_SCHEMA_VERSION && copy.visibility === "visible" ? copy : null;
-  if (!visibleCopy) {
-    return;
-  }
+  const storedCopy = copy && copy.schemaVersion === OFFLINE_SCHEMA_VERSION ? copy : null;
   const outgoingStore = transaction.objectStore("outgoingFiles");
   const outgoingFiles = await requestToPromise<StoredOfflineOutgoingFile[]>(outgoingStore.getAll());
   const filesStore = transaction.objectStore("files");
@@ -352,23 +348,25 @@ async function promoteAcceptedOutgoingFiles(
     if (!recordInScope(file, scope) || file.commandId !== commandId) {
       continue;
     }
-    const record: StoredOfflineFile = {
-      instanceId: scope.instanceId,
-      principalId: scope.principalId,
-      collectionId: scope.collectionId,
-      fileId: file.fileId,
-      schemaVersion: OFFLINE_SCHEMA_VERSION,
-      blob: file.blob,
-      mimeType: file.mimeType,
-      sizeBytes: file.sizeBytes,
-      kind: file.kind,
-      snapshotVersion: visibleCopy.snapshotVersion,
-      committedAt: acceptedAt ?? new Date().toISOString(),
-    };
-    if (file.parentAttachmentId !== undefined) {
-      record.parentAttachmentId = file.parentAttachmentId;
+    if (storedCopy) {
+      const record: StoredOfflineFile = {
+        instanceId: scope.instanceId,
+        principalId: scope.principalId,
+        collectionId: scope.collectionId,
+        fileId: file.fileId,
+        schemaVersion: OFFLINE_SCHEMA_VERSION,
+        blob: file.blob,
+        mimeType: file.mimeType,
+        sizeBytes: file.sizeBytes,
+        kind: file.kind,
+        snapshotVersion: storedCopy.snapshotVersion,
+        committedAt: acceptedAt ?? new Date().toISOString(),
+      };
+      if (file.parentAttachmentId !== undefined) {
+        record.parentAttachmentId = file.parentAttachmentId;
+      }
+      await requestToPromise(filesStore.put(record));
     }
-    await requestToPromise(filesStore.put(record));
     await requestToPromise(outgoingStore.delete(scopeKey(scope, file.commandId, file.fileId)));
   }
 }

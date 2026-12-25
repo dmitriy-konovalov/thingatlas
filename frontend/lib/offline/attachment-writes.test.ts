@@ -346,6 +346,15 @@ describe("offline attachment draft builders", () => {
       })
     ).toEqual([]);
 
+    expect(
+      collectAttachmentDependencyCommandIds(operations, {
+        entityId: NEW_ENTITY_ID,
+        attachmentId: FILE_ID,
+        affectsPrimary: true,
+        localEffect: { kind: "attachment.delete" },
+      })
+    ).toEqual(["cmd-create-entity", "cmd-photo-create"]);
+
     const snapshot = examples.snapshot as OfflineWriteSnapshot;
     expect(snapshot.entities.length).toBeGreaterThan(0);
     expect(

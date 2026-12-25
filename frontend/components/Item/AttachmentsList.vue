@@ -162,10 +162,7 @@
   }
 
   function localStatus(attachmentId: string): "ready" | "downloading" | "failed" | "missing" {
-    const committed =
-      offlineFiles.committedFiles.value.some(file => file.fileId === attachmentId) ||
-      offlineFiles.availableFileIds.value.includes(attachmentId);
-    if (committed) return "ready";
+    if (offlineFiles.availableFileIds.value.includes(attachmentId)) return "ready";
     const state = offlineFiles.state.value;
     if (state?.failedFileIds.includes(attachmentId)) return "failed";
     if (state?.downloadingFileId === attachmentId) return "downloading";

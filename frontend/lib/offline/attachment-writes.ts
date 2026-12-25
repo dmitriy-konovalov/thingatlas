@@ -11,6 +11,20 @@ import type {
 export const OFFLINE_ATTACHMENT_TYPES = ["photo", "manual", "warranty", "attachment", "receipt"] as const;
 export type OfflineAttachmentType = (typeof OFFLINE_ATTACHMENT_TYPES)[number];
 
+export interface PendingOfflineAttachmentFile {
+  id: string;
+  file: File;
+  title: string;
+  attachmentType: OfflineAttachmentType;
+}
+
+export interface PendingOfflineAttachmentLink {
+  id: string;
+  url: string;
+  title: string;
+  attachmentType: OfflineAttachmentType;
+}
+
 const OFFLINE_ATTACHMENT_TYPE_SET = new Set<string>(OFFLINE_ATTACHMENT_TYPES);
 const PHOTO_EXTENSIONS = new Set([
   ".jpg",
@@ -599,11 +613,6 @@ export function canDiscardUnsentAttachmentOperation(
     return operation.result.status === "conflict" || operation.result.status === "rejected";
   }
   return operation.resolvedWire === null && (operation.status === "pending" || operation.status === "paused");
-}
-
-export function attachmentDraftTargetId(draft: OfflineOperationDraft): string | null {
-  const candidate = draft.localEffect.attachment?.id ?? draft.localEffect.attachmentId ?? draft.intent.attachmentId;
-  return typeof candidate === "string" && candidate.length > 0 ? candidate : null;
 }
 
 export function attachmentOperationTargetId(
