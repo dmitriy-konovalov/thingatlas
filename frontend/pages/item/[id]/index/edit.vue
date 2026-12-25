@@ -84,6 +84,11 @@
         Object.assign(item.value, values);
       }
     },
+    onTagsRebased: tagIds => {
+      if (item.value) {
+        item.value.tagIds = tagIds;
+      }
+    },
     onFieldsNormalized: fields => {
       if (item.value) {
         item.value.fields = fields as unknown as EntityFieldData[];

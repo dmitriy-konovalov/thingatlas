@@ -6,7 +6,9 @@ import {
   buildEntityUpdateDraft,
   collectEntityDependencyCommandIds,
   normalizeOfflineEntityFields,
+  rebaseOfflineEntityFields,
   rebaseOfflineEntityScalars,
+  rebaseOfflineEntityTags,
 } from "./entity-forms";
 import type { StoredOfflineOperation } from "./write-queue";
 
@@ -381,5 +383,56 @@ describe("entity form command builders", () => {
     const untouchedForm = { ...previous, name: "User edited" };
 
     expect(rebaseOfflineEntityScalars(previous, next, untouchedForm)).toEqual({ assetId: "000-001" });
+  });
+
+  test("rebases tags and preserves independent user tag edits", () => {
+    const previous = { tagIds: ["22222222-2222-4222-8222-222222222222"] };
+    const next = {
+      tagIds: ["22222222-2222-4222-8222-222222222222", "99999999-9999-4999-8999-999999999999"],
+    };
+
+    expect(rebaseOfflineEntityTags(previous, next, previous.tagIds)).toEqual(next.tagIds);
+    expect(
+      rebaseOfflineEntityTags(previous, next, [
+        "22222222-2222-4222-8222-222222222222",
+        "abababab-abab-4bab-8bab-abababababab",
+      ])
+    ).toEqual([...next.tagIds, "abababab-abab-4bab-8bab-abababababab"]);
+  });
+
+  test("rebases untouched custom fields without deleting authoritative additions", () => {
+    const existing = baseEntity.fields[0]!;
+    const confirmedNext = {
+      id: existing.id,
+      type: "text",
+      name: "Voltage",
+      textValue: "20 V",
+      numberValue: 0,
+      booleanValue: false,
+      timeValue: null,
+    };
+    const authoritativeNew = {
+      id: "cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcdcd",
+      type: "number",
+      name: "Count",
+      textValue: "",
+      numberValue: 3,
+      booleanValue: false,
+      timeValue: null,
+    };
+    const rebased = rebaseOfflineEntityFields(
+      { fields: baseEntity.fields },
+      { fields: [confirmedNext, authoritativeNew] },
+      baseEntity.fields
+    );
+    expect(rebased).toEqual([confirmedNext, authoritativeNew]);
+
+    const userEdited = { ...existing, textValue: "24 V" };
+    const preserved = rebaseOfflineEntityFields(
+      { fields: baseEntity.fields },
+      { fields: [confirmedNext, authoritativeNew] },
+      [userEdited]
+    );
+    expect(preserved).toEqual([userEdited, authoritativeNew]);
   });
 });

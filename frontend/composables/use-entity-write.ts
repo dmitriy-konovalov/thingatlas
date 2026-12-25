@@ -15,7 +15,9 @@ import {
   createUuid,
   normalizeOfflineEntityFields,
   offlineOperationEntityId,
+  rebaseOfflineEntityFields,
   rebaseOfflineEntityScalars,
+  rebaseOfflineEntityTags,
   type OfflineEntityUpdateValues,
 } from "~~/lib/offline/entity-forms";
 import { useOfflineMode } from "./use-offline-mode";
@@ -398,6 +400,9 @@ export interface EntityEditWriteOptions {
   values: () => OfflineEntityUpdateValues | null;
   /** Apply server-confirmed scalar values for fields the user has not touched. */
   onScalarsRebased?: (values: Partial<Record<string, unknown>>) => void;
+  /** Apply server-confirmed tag changes merged with the user's tag edits. */
+  onTagsRebased?: (tagIds: string[]) => void;
+  /** Apply normalized fields or server-confirmed field changes merged with user edits. */
   onFieldsNormalized?: (fields: OfflineSnapshotField[]) => void;
   /** Page-specific guard; return false when the save must be aborted. */
   beforeSave?: (baseline: OfflineWriteEntity) => boolean;
@@ -447,6 +452,18 @@ export function useEntityEditWrite(entityWrite: EntityWriteController, options: 
         const rebased = rebaseOfflineEntityScalars(previous, next, formValues.scalars ?? {});
         if (Object.keys(rebased).length > 0) {
           options.onScalarsRebased?.(rebased);
+        }
+        const rebasedTags = rebaseOfflineEntityTags(previous, next, formValues.tagIds);
+        if (rebasedTags) {
+          options.onTagsRebased?.(rebasedTags);
+        }
+        const rebasedFields = rebaseOfflineEntityFields(
+          previous,
+          next,
+          formValues.fields as OfflineSnapshotField[] | undefined
+        );
+        if (rebasedFields) {
+          options.onFieldsNormalized?.(rebasedFields);
         }
       }
     }

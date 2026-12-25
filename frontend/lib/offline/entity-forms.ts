@@ -592,6 +592,106 @@ export function rebaseOfflineEntityScalars(
   return rebased;
 }
 
+function stringSetsEqual(left: readonly string[], right: readonly string[]): boolean {
+  const leftSet = new Set(left);
+  const rightSet = new Set(right);
+  if (leftSet.size !== rightSet.size) {
+    return false;
+  }
+  for (const value of leftSet) {
+    if (!rightSet.has(value)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Rebase authoritative tag changes onto the form while preserving tag
+ * additions/removals the user made since the previous baseline.
+ */
+export function rebaseOfflineEntityTags(
+  previous: { tagIds: readonly string[] },
+  next: { tagIds: readonly string[] },
+  current: readonly string[] | undefined
+): string[] | null {
+  if (current === undefined) {
+    return null;
+  }
+  const previousTags = uniqueStrings(previous.tagIds);
+  const nextTags = uniqueStrings(next.tagIds);
+  const currentTags = uniqueStrings(current);
+  const previousSet = new Set(previousTags);
+  const currentSet = new Set(currentTags);
+  const rebased = [...nextTags];
+  const rebasedSet = new Set(rebased);
+  for (const tagId of currentTags) {
+    if (!previousSet.has(tagId) && !rebasedSet.has(tagId)) {
+      rebased.push(tagId);
+      rebasedSet.add(tagId);
+    }
+  }
+  for (const tagId of previousTags) {
+    if (!currentSet.has(tagId)) {
+      rebasedSet.delete(tagId);
+    }
+  }
+  const result = rebased.filter(tagId => rebasedSet.has(tagId));
+  return stringSetsEqual(result, currentTags) ? null : result;
+}
+
+/**
+ * Rebase authoritative custom-field changes onto the form. Untouched fields
+ * adopt confirmed updates or removals; user-edited fields and newly added
+ * fields are preserved, and newly added authoritative fields are appended.
+ */
+export function rebaseOfflineEntityFields(
+  previous: { fields: readonly OfflineSnapshotField[] },
+  next: { fields: readonly OfflineSnapshotField[] },
+  current: readonly OfflineSnapshotField[] | undefined
+): OfflineSnapshotField[] | null {
+  if (current === undefined) {
+    return null;
+  }
+  const currentFields = current.map(localEffectField);
+  const previousById = new Map(previous.fields.map(field => [field.id, localEffectField(field)]));
+  const nextFields = next.fields.map(localEffectField);
+  const nextById = new Map(nextFields.map(field => [field.id, field]));
+  const seen = new Set<string>();
+  const result: OfflineSnapshotField[] = [];
+
+  for (const field of currentFields) {
+    seen.add(field.id);
+    const previousField = previousById.get(field.id);
+    if (!previousField) {
+      result.push(field);
+      continue;
+    }
+    if (fieldRecordsEqual(field, previousField)) {
+      const nextField = nextById.get(field.id);
+      if (nextField) {
+        result.push(nextField);
+      }
+      continue;
+    }
+    result.push(field);
+  }
+
+  for (const nextField of nextFields) {
+    if (!seen.has(nextField.id) && !previousById.has(nextField.id)) {
+      result.push(nextField);
+    }
+  }
+
+  const unchanged =
+    result.length === currentFields.length &&
+    result.every((field, index) => {
+      const currentField = currentFields[index]!;
+      return field.id === currentField.id && fieldRecordsEqual(field, currentField);
+    });
+  return unchanged ? null : result;
+}
+
 export function offlineOperationEntityId(operation: { localEffect: OfflineLocalEffect }): string | null {
   const effect = operation.localEffect;
   if (typeof effect.entityId === "string" && effect.entityId.length > 0) {
