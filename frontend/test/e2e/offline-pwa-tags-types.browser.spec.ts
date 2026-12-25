@@ -494,6 +494,8 @@ test.describe("Offline PWA tags and entity types", () => {
     await expect(page).toHaveURL(/\/tags$/);
     await expect(page.getByRole("link", { name: "Roof offline", exact: true })).toHaveCount(0);
     await page.reload();
+    await expect(page.getByRole("heading", { name: "Метки", exact: true })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Gear tools", exact: true })).toBeVisible();
     await expect(page.getByRole("link", { name: "Roof offline", exact: true })).toHaveCount(0);
 
     // Create, rename and delete an entity type offline.
@@ -526,6 +528,7 @@ test.describe("Offline PWA tags and entity types", () => {
     await confirmation.getByRole("button", { name: "Подтвердить", exact: true }).click();
     await expect(page.getByText("Gadget offline v2", { exact: true })).toHaveCount(0);
     await page.reload();
+    await expect(page.getByRole("heading", { name: "Типы объектов", exact: true })).toBeVisible();
     await expect(page.getByText("Gadget offline v2", { exact: true })).toHaveCount(0);
     await expect(page.getByText("Gadget offline", { exact: true })).toHaveCount(0);
 
