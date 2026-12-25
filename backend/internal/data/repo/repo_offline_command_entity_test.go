@@ -17,16 +17,18 @@ import (
 )
 
 const (
-	testCollectionField = "_collectionId"
-	testEntityIDField   = "entityId"
-	testNotesField      = "notes"
-	testScalarsField    = "scalars"
-	testExpectedField   = "expected"
-	testVoltageName     = "Voltage"
-	testTextValueField  = "textValue"
-	testFieldsField     = "fields"
-	testTimeValueField  = "timeValue"
-	testCheckedField    = "Checked"
+	testCollectionField  = "_collectionId"
+	testEntityIDField    = "entityId"
+	testNotesField       = "notes"
+	testScalarsField     = "scalars"
+	testExpectedField    = "expected"
+	testVoltageName      = "Voltage"
+	testTextValueField   = "textValue"
+	testFieldsField      = "fields"
+	testTimeValueField   = "timeValue"
+	testCheckedField     = "Checked"
+	testNumberValueField = "numberValue"
+	testCyclesField      = "Cycles"
 )
 
 type offlineCommandFixture struct {
@@ -863,7 +865,7 @@ func runOfflineCommandFieldsAndTags(t *testing.T, repos *AllRepos) {
 		testFieldsField: map[string]any{
 			"set": []map[string]any{{
 				"id": fieldID.String(), "type": "text", "name": testVoltageName,
-				testTextValueField: "18 V", "numberValue": 0,
+				testTextValueField: "18 V", testNumberValueField: 0,
 			}},
 		},
 	}, nil), OfflineCommandOptions{})
@@ -910,8 +912,8 @@ func runOfflineCommandFieldsAndTags(t *testing.T, repos *AllRepos) {
 					testTextValueField: "18 V",
 				},
 			}, {
-				"id": brandNewFieldID.String(), "type": fieldTypeNumber, "name": "Cycles",
-				"numberValue": 3,
+				"id": brandNewFieldID.String(), "type": fieldTypeNumber, "name": testCyclesField,
+				testNumberValueField: 3,
 			}},
 		},
 	}, nil), OfflineCommandOptions{})
@@ -924,7 +926,7 @@ func runOfflineCommandFieldsAndTags(t *testing.T, repos *AllRepos) {
 		case fieldID:
 			assert.Equal(t, "20 V", field.TextValue)
 		case brandNewFieldID:
-			assert.Equal(t, "Cycles", field.Name)
+			assert.Equal(t, testCyclesField, field.Name)
 			assert.Equal(t, 3, field.NumberValue)
 		}
 	}
@@ -1004,7 +1006,7 @@ func runOfflineCommandFieldsAndTags(t *testing.T, repos *AllRepos) {
 		testEntityIDField:   targetID.String(),
 		testFieldsField: map[string]any{
 			"remove": []map[string]any{{
-				"id": brandNewFieldID.String(), "type": fieldTypeNumber, "name": "Cycles", "numberValue": 3,
+				"id": brandNewFieldID.String(), "type": fieldTypeNumber, "name": testCyclesField, testNumberValueField: 3,
 			}},
 		},
 	}, nil), OfflineCommandOptions{})
@@ -1013,6 +1015,40 @@ func runOfflineCommandFieldsAndTags(t *testing.T, repos *AllRepos) {
 	require.Len(t, removeResult.Records.Entities, 1)
 	assert.Len(t, removeResult.Records.Entities[0].Fields, 1)
 	assert.Equal(t, fieldID, removeResult.Records.Entities[0].Fields[0].ID)
+
+	resurrectDeleted := runOfflineCommand(t, repos, fixture, parseOfflineCommandForTest(t, uuid.New(), "entity.update", fixture.epoch, fixture.membership, map[string]any{
+		testCollectionField: fixture.group.ID.String(),
+		testEntityIDField:   targetID.String(),
+		testFieldsField: map[string]any{
+			"set": []map[string]any{{
+				"id": brandNewFieldID.String(), "type": fieldTypeNumber, "name": testCyclesField,
+				testNumberValueField: 4, testExpectedField: map[string]any{
+					"id": brandNewFieldID.String(), "type": fieldTypeNumber, "name": testCyclesField,
+					testNumberValueField: 3,
+				},
+			}},
+		},
+	}, nil), OfflineCommandOptions{})
+	require.Equal(t, 409, offlineResponseHTTPStatus(resurrectDeleted), string(resurrectDeleted.Body))
+	resurrectResult := decodeOfflineCommandResult(t, resurrectDeleted)
+	assert.Equal(t, "conflict", resurrectResult.Status)
+	assert.Equal(t, "record_missing", resurrectResult.Code)
+	require.NotNil(t, resurrectResult.Current)
+	require.Len(t, resurrectResult.Current.Entities, 1)
+	assert.Len(t, resurrectResult.Current.Entities[0].Fields, 1)
+
+	blankName := runOfflineCommand(t, repos, fixture, parseOfflineCommandForTest(t, uuid.New(), "entity.update", fixture.epoch, fixture.membership, map[string]any{
+		testCollectionField: fixture.group.ID.String(),
+		testEntityIDField:   targetID.String(),
+		testFieldsField: map[string]any{
+			"set": []map[string]any{{
+				"id": uuid.NewString(), "type": "text", "name": "   ",
+				testTextValueField: "x",
+			}},
+		},
+	}, nil), OfflineCommandOptions{})
+	require.Equal(t, 409, offlineResponseHTTPStatus(blankName), string(blankName.Body))
+	assert.Equal(t, "invalid_request", decodeOfflineCommandResult(t, blankName).Code)
 
 	timeFieldID := uuid.New()
 	timeCreate := runOfflineCommand(t, repos, fixture, parseOfflineCommandForTest(t, uuid.New(), "entity.update", fixture.epoch, fixture.membership, map[string]any{

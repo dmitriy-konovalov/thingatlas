@@ -50,7 +50,7 @@ func handleOfflineEntityUpdate(
 			[]OfflineCommandConflict{{
 				RecordType:     offlineEntityRecordType,
 				RecordID:       payload.EntityID,
-				Field:          "exists",
+				Field:          offlineConflictFieldExists,
 				Expected:       true,
 				Current:        false,
 				CurrentVersion: nil,
@@ -214,7 +214,7 @@ func handleOfflineEntityUpdate(
 			conflicts := []OfflineCommandConflict{{
 				RecordType:     "entityField",
 				RecordID:       conflictID,
-				Field:          "exists",
+				Field:          offlineConflictFieldExists,
 				Expected:       false,
 				Current:        true,
 				CurrentVersion: nil,
@@ -679,6 +679,22 @@ func planOfflineEntityFieldPatch(
 		existing, resolveResult := resolveExisting(op.ID, op.Name)
 		if resolveResult != nil {
 			return nil, resolveResult, nil
+		}
+		if existing == nil && op.Expected != nil {
+			recordID := uuid.Nil
+			if op.ID != nil {
+				recordID = *op.ID
+			}
+			conflicts := []OfflineCommandConflict{{
+				RecordType:     "entityField",
+				RecordID:       recordID,
+				Field:          offlineConflictFieldExists,
+				Expected:       true,
+				Current:        false,
+				CurrentVersion: nil,
+			}}
+			result := offlineConflict("record_missing", "record_missing", conflicts, targetSelection)
+			return nil, &result, nil
 		}
 		if existing == nil {
 			if op.ID == nil {

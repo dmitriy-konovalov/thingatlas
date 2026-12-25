@@ -139,6 +139,7 @@ const (
 	offlineEntityRecordType         = "entity"
 	offlineScalarFieldArchived      = "archived"
 	offlineScalarFieldPurchasePrice = "purchasePrice"
+	offlineConflictFieldExists      = "exists"
 )
 
 var offlineEditableScalarKinds = map[string]string{
@@ -212,7 +213,7 @@ func offlineDependencyConflict(
 		[]OfflineCommandConflict{{
 			RecordType:     recordType,
 			RecordID:       recordID,
-			Field:          "exists",
+			Field:          offlineConflictFieldExists,
 			Expected:       true,
 			Current:        false,
 			CurrentVersion: nil,
@@ -230,7 +231,7 @@ func offlineRecordIDConflict(
 	conflicts := []OfflineCommandConflict{{
 		RecordType:     recordType,
 		RecordID:       recordID,
-		Field:          "exists",
+		Field:          offlineConflictFieldExists,
 		Expected:       false,
 		Current:        true,
 		CurrentVersion: version,
@@ -243,7 +244,7 @@ func offlineRecordIDConflict(
 }
 
 func validateOfflineName(name string) bool {
-	return name != "" && utf8.RuneCountInString(name) <= 255
+	return strings.TrimSpace(name) != "" && utf8.RuneCountInString(name) <= 255
 }
 
 func validateOfflineFiniteNonNegative(value float64) bool {
