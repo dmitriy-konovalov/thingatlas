@@ -59,7 +59,7 @@ func (ctrl *V1Controller) HandleOfflineCollectionSnapshot() errchain.HandlerFunc
 			return validate.NewRequestErrorCode(errors.New("invalid collection ID"), http.StatusBadRequest, OfflineCodeInvalidRequest)
 		}
 
-		snapshot, err := ctrl.repo.Entities.OfflineSnapshot(r.Context(), auth.GID)
+		snapshot, err := ctrl.svc.Group.OfflineSnapshot(auth, ctrl.config.Cloud.Enabled)
 		if err != nil {
 			oplog.Error(r.Context(), oplog.EventHTTPError).
 				Str("error_type", oplog.ErrorType(err)).

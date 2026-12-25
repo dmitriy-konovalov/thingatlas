@@ -68,6 +68,10 @@ type Config struct {
 	Auth       AuthConfig        `yaml:"auth"`
 	Notifier   NotifierConf      `yaml:"notifier"`
 	Search     SearchConf        `yaml:"search"`
+
+	// OfflineEpochFile is the self-host operator-managed replay epoch marker
+	// outside the database backup scope (HBOX_OFFLINE_EPOCH_FILE).
+	OfflineEpochFile string `yaml:"offline_epoch_file"`
 }
 
 // SearchConf selects and configures the free-text search engine. The default

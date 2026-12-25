@@ -89,6 +89,20 @@ func (svc *GroupService) StartMembershipRevocations(ctx context.Context, journal
 		}
 	}
 	svc.revocations = r
+	if svc.restore != nil {
+		svc.restore.SetOfflineJournal(journal)
+	}
+	if epoch, epochErr := journal.Epoch(ctx); epochErr == nil && epoch != "" {
+		if err := svc.repos.Offline.SyncEpoch(ctx, epoch); err != nil {
+			log.Warn().Str("event", oplog.EventHostedMembershipRevocation).
+				Str("error_type", oplog.ErrorType(err)).
+				Msg("could not synchronize offline replay epoch from the journal")
+		}
+	} else if epochErr != nil {
+		log.Warn().Str("event", oplog.EventHostedMembershipRevocation).
+			Str("error_type", oplog.ErrorType(epochErr)).
+			Msg("could not read offline replay epoch from the journal")
+	}
 	// Finish cleanups that were already durable before the restart. Failure
 	// leaves the collection closed and pending, never serving data.
 	if err := svc.RunCollectionDeletionSweep(ctx); err != nil {

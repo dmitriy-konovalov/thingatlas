@@ -105,6 +105,9 @@ func main() {
 	if handled, code := runResetPasswordCLI(os.Args); handled {
 		os.Exit(code)
 	}
+	if handled, code := runOfflineEpochCLI(os.Args); handled {
+		os.Exit(code)
+	}
 
 	cfg, err := config.New(build(), "Homebox inventory management system")
 	if err != nil {
@@ -228,6 +231,8 @@ func run(cfg *config.Config) error {
 		services.WithExportPlumbing(app.bus, app.db, cfg.Storage, cfg.Database.PubSubConnString, sqlDialect),
 		services.WithExportQueue(cfg.Exports),
 		services.WithMailer(&app.mailer),
+		services.WithOfflineEpochFile(cfg.OfflineEpochFile),
+		services.WithOfflineJournalRequired(cfg.Cloud.Enabled),
 	}
 	serviceOptions = append(serviceOptions, personalDataConsentOptions(cfg)...)
 	serviceOptions = append(serviceOptions, maintenanceReminderOptions(cfg, &app.mailer)...)

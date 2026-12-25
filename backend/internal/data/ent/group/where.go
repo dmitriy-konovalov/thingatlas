@@ -146,6 +146,11 @@ func MaintenanceRemindersEnabled(v bool) predicate.Group {
 	return predicate.Group(sql.FieldEQ(FieldMaintenanceRemindersEnabled, v))
 }
 
+// StateRevision applies equality check predicate on the "state_revision" field. It's identical to StateRevisionEQ.
+func StateRevision(v int64) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldStateRevision, v))
+}
+
 // CreatedAtEQ applies the EQ predicate on the "created_at" field.
 func CreatedAtEQ(v time.Time) predicate.Group {
 	return predicate.Group(sql.FieldEQ(FieldCreatedAt, v))
@@ -1004,6 +1009,46 @@ func MaintenanceRemindersEnabledEQ(v bool) predicate.Group {
 // MaintenanceRemindersEnabledNEQ applies the NEQ predicate on the "maintenance_reminders_enabled" field.
 func MaintenanceRemindersEnabledNEQ(v bool) predicate.Group {
 	return predicate.Group(sql.FieldNEQ(FieldMaintenanceRemindersEnabled, v))
+}
+
+// StateRevisionEQ applies the EQ predicate on the "state_revision" field.
+func StateRevisionEQ(v int64) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldStateRevision, v))
+}
+
+// StateRevisionNEQ applies the NEQ predicate on the "state_revision" field.
+func StateRevisionNEQ(v int64) predicate.Group {
+	return predicate.Group(sql.FieldNEQ(FieldStateRevision, v))
+}
+
+// StateRevisionIn applies the In predicate on the "state_revision" field.
+func StateRevisionIn(vs ...int64) predicate.Group {
+	return predicate.Group(sql.FieldIn(FieldStateRevision, vs...))
+}
+
+// StateRevisionNotIn applies the NotIn predicate on the "state_revision" field.
+func StateRevisionNotIn(vs ...int64) predicate.Group {
+	return predicate.Group(sql.FieldNotIn(FieldStateRevision, vs...))
+}
+
+// StateRevisionGT applies the GT predicate on the "state_revision" field.
+func StateRevisionGT(v int64) predicate.Group {
+	return predicate.Group(sql.FieldGT(FieldStateRevision, v))
+}
+
+// StateRevisionGTE applies the GTE predicate on the "state_revision" field.
+func StateRevisionGTE(v int64) predicate.Group {
+	return predicate.Group(sql.FieldGTE(FieldStateRevision, v))
+}
+
+// StateRevisionLT applies the LT predicate on the "state_revision" field.
+func StateRevisionLT(v int64) predicate.Group {
+	return predicate.Group(sql.FieldLT(FieldStateRevision, v))
+}
+
+// StateRevisionLTE applies the LTE predicate on the "state_revision" field.
+func StateRevisionLTE(v int64) predicate.Group {
+	return predicate.Group(sql.FieldLTE(FieldStateRevision, v))
 }
 
 // HasUsers applies the HasEdge predicate on the "users" edge.

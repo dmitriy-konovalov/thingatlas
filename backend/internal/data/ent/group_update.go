@@ -345,6 +345,27 @@ func (_u *GroupUpdate) SetNillableMaintenanceRemindersEnabled(v *bool) *GroupUpd
 	return _u
 }
 
+// SetStateRevision sets the "state_revision" field.
+func (_u *GroupUpdate) SetStateRevision(v int64) *GroupUpdate {
+	_u.mutation.ResetStateRevision()
+	_u.mutation.SetStateRevision(v)
+	return _u
+}
+
+// SetNillableStateRevision sets the "state_revision" field if the given value is not nil.
+func (_u *GroupUpdate) SetNillableStateRevision(v *int64) *GroupUpdate {
+	if v != nil {
+		_u.SetStateRevision(*v)
+	}
+	return _u
+}
+
+// AddStateRevision adds value to the "state_revision" field.
+func (_u *GroupUpdate) AddStateRevision(v int64) *GroupUpdate {
+	_u.mutation.AddStateRevision(v)
+	return _u
+}
+
 // SetLegacyLabelOrigins sets the "legacy_label_origins" field.
 func (_u *GroupUpdate) SetLegacyLabelOrigins(v []string) *GroupUpdate {
 	_u.mutation.SetLegacyLabelOrigins(v)
@@ -811,6 +832,11 @@ func (_u *GroupUpdate) check() error {
 			return &ValidationError{Name: "provisioning_subject", err: fmt.Errorf(`ent: validator failed for field "Group.provisioning_subject": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.StateRevision(); ok {
+		if err := group.StateRevisionValidator(v); err != nil {
+			return &ValidationError{Name: "state_revision", err: fmt.Errorf(`ent: validator failed for field "Group.state_revision": %w`, err)}
+		}
+	}
 	return nil
 }
 
@@ -912,6 +938,12 @@ func (_u *GroupUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if value, ok := _u.mutation.MaintenanceRemindersEnabled(); ok {
 		_spec.SetField(group.FieldMaintenanceRemindersEnabled, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.StateRevision(); ok {
+		_spec.SetField(group.FieldStateRevision, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedStateRevision(); ok {
+		_spec.AddField(group.FieldStateRevision, field.TypeInt64, value)
 	}
 	if value, ok := _u.mutation.LegacyLabelOrigins(); ok {
 		_spec.SetField(group.FieldLegacyLabelOrigins, field.TypeJSON, value)
@@ -1752,6 +1784,27 @@ func (_u *GroupUpdateOne) SetNillableMaintenanceRemindersEnabled(v *bool) *Group
 	return _u
 }
 
+// SetStateRevision sets the "state_revision" field.
+func (_u *GroupUpdateOne) SetStateRevision(v int64) *GroupUpdateOne {
+	_u.mutation.ResetStateRevision()
+	_u.mutation.SetStateRevision(v)
+	return _u
+}
+
+// SetNillableStateRevision sets the "state_revision" field if the given value is not nil.
+func (_u *GroupUpdateOne) SetNillableStateRevision(v *int64) *GroupUpdateOne {
+	if v != nil {
+		_u.SetStateRevision(*v)
+	}
+	return _u
+}
+
+// AddStateRevision adds value to the "state_revision" field.
+func (_u *GroupUpdateOne) AddStateRevision(v int64) *GroupUpdateOne {
+	_u.mutation.AddStateRevision(v)
+	return _u
+}
+
 // SetLegacyLabelOrigins sets the "legacy_label_origins" field.
 func (_u *GroupUpdateOne) SetLegacyLabelOrigins(v []string) *GroupUpdateOne {
 	_u.mutation.SetLegacyLabelOrigins(v)
@@ -2231,6 +2284,11 @@ func (_u *GroupUpdateOne) check() error {
 			return &ValidationError{Name: "provisioning_subject", err: fmt.Errorf(`ent: validator failed for field "Group.provisioning_subject": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.StateRevision(); ok {
+		if err := group.StateRevisionValidator(v); err != nil {
+			return &ValidationError{Name: "state_revision", err: fmt.Errorf(`ent: validator failed for field "Group.state_revision": %w`, err)}
+		}
+	}
 	return nil
 }
 
@@ -2349,6 +2407,12 @@ func (_u *GroupUpdateOne) sqlSave(ctx context.Context) (_node *Group, err error)
 	}
 	if value, ok := _u.mutation.MaintenanceRemindersEnabled(); ok {
 		_spec.SetField(group.FieldMaintenanceRemindersEnabled, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.StateRevision(); ok {
+		_spec.SetField(group.FieldStateRevision, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedStateRevision(); ok {
+		_spec.AddField(group.FieldStateRevision, field.TypeInt64, value)
 	}
 	if value, ok := _u.mutation.LegacyLabelOrigins(); ok {
 		_spec.SetField(group.FieldLegacyLabelOrigins, field.TypeJSON, value)

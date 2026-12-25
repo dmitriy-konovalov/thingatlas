@@ -276,6 +276,20 @@ func (_c *GroupCreate) SetNillableMaintenanceRemindersEnabled(v *bool) *GroupCre
 	return _c
 }
 
+// SetStateRevision sets the "state_revision" field.
+func (_c *GroupCreate) SetStateRevision(v int64) *GroupCreate {
+	_c.mutation.SetStateRevision(v)
+	return _c
+}
+
+// SetNillableStateRevision sets the "state_revision" field if the given value is not nil.
+func (_c *GroupCreate) SetNillableStateRevision(v *int64) *GroupCreate {
+	if v != nil {
+		_c.SetStateRevision(*v)
+	}
+	return _c
+}
+
 // SetLegacyLabelOrigins sets the "legacy_label_origins" field.
 func (_c *GroupCreate) SetLegacyLabelOrigins(v []string) *GroupCreate {
 	_c.mutation.SetLegacyLabelOrigins(v)
@@ -524,6 +538,10 @@ func (_c *GroupCreate) defaults() {
 		v := group.DefaultMaintenanceRemindersEnabled
 		_c.mutation.SetMaintenanceRemindersEnabled(v)
 	}
+	if _, ok := _c.mutation.StateRevision(); !ok {
+		v := group.DefaultStateRevision
+		_c.mutation.SetStateRevision(v)
+	}
 	if _, ok := _c.mutation.LegacyLabelOrigins(); !ok {
 		v := group.DefaultLegacyLabelOrigins
 		_c.mutation.SetLegacyLabelOrigins(v)
@@ -574,6 +592,14 @@ func (_c *GroupCreate) check() error {
 	}
 	if _, ok := _c.mutation.MaintenanceRemindersEnabled(); !ok {
 		return &ValidationError{Name: "maintenance_reminders_enabled", err: errors.New(`ent: missing required field "Group.maintenance_reminders_enabled"`)}
+	}
+	if _, ok := _c.mutation.StateRevision(); !ok {
+		return &ValidationError{Name: "state_revision", err: errors.New(`ent: missing required field "Group.state_revision"`)}
+	}
+	if v, ok := _c.mutation.StateRevision(); ok {
+		if err := group.StateRevisionValidator(v); err != nil {
+			return &ValidationError{Name: "state_revision", err: fmt.Errorf(`ent: validator failed for field "Group.state_revision": %w`, err)}
+		}
 	}
 	if _, ok := _c.mutation.LegacyLabelOrigins(); !ok {
 		return &ValidationError{Name: "legacy_label_origins", err: errors.New(`ent: missing required field "Group.legacy_label_origins"`)}
@@ -684,6 +710,10 @@ func (_c *GroupCreate) createSpec() (*Group, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.MaintenanceRemindersEnabled(); ok {
 		_spec.SetField(group.FieldMaintenanceRemindersEnabled, field.TypeBool, value)
 		_node.MaintenanceRemindersEnabled = value
+	}
+	if value, ok := _c.mutation.StateRevision(); ok {
+		_spec.SetField(group.FieldStateRevision, field.TypeInt64, value)
+		_node.StateRevision = value
 	}
 	if value, ok := _c.mutation.LegacyLabelOrigins(); ok {
 		_spec.SetField(group.FieldLegacyLabelOrigins, field.TypeJSON, value)

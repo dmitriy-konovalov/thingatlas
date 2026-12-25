@@ -1595,8 +1595,11 @@ export interface OfflineCollectionSnapshot {
   contractVersion: number;
   entities: OfflineSnapshotEntity[];
   entityTypes: OfflineSnapshotEntityType[];
+  maintenanceEntries: OfflineSnapshotMaintenanceEntry[];
   snapshotVersion: string;
   tags: OfflineSnapshotTag[];
+  templates: OfflineSnapshotTemplate[];
+  write: OfflineSnapshotWrite;
 }
 
 export interface OfflineSnapshotAttachment {
@@ -1611,6 +1614,7 @@ export interface OfflineSnapshotAttachment {
   title: string;
   type: string;
   url?: string | null;
+  version: string;
 }
 
 export interface OfflineSnapshotCollection {
@@ -1648,16 +1652,19 @@ export interface OfflineSnapshotEntity {
   soldTo: string;
   tagIds: string[];
   updatedAt: Date | string;
+  version: string;
   warrantyDetails: string;
   warrantyExpires?: string | null;
 }
 
 export interface OfflineSnapshotEntityType {
+  defaultTemplateId?: string | null;
   description: string;
   icon: string;
   id: string;
   isLocation: boolean;
   name: string;
+  version: string;
 }
 
 export interface OfflineSnapshotField {
@@ -1670,6 +1677,17 @@ export interface OfflineSnapshotField {
   type: string;
 }
 
+export interface OfflineSnapshotMaintenanceEntry {
+  completedDate?: string | null;
+  cost: string;
+  description: string;
+  entityId: string;
+  id: string;
+  name: string;
+  scheduledDate?: string | null;
+  version: string;
+}
+
 export interface OfflineSnapshotTag {
   color: string;
   description: string;
@@ -1677,6 +1695,36 @@ export interface OfflineSnapshotTag {
   id: string;
   name: string;
   parentId: string;
+  version: string;
+}
+
+export interface OfflineSnapshotTemplate {
+  defaultDescription: string;
+  defaultInsured: boolean;
+  defaultLifetimeWarranty: boolean;
+  defaultLocationId?: string | null;
+  defaultManufacturer: string;
+  defaultModelNumber: string;
+  defaultName: string;
+  defaultQuantity: number;
+  defaultTagIds: string[];
+  defaultWarrantyDetails: string;
+  description: string;
+  fields: OfflineSnapshotField[];
+  id: string;
+  includePurchaseFields: boolean;
+  includeSoldFields: boolean;
+  includeWarrantyFields: boolean;
+  name: string;
+  notes: string;
+  version: string;
+}
+
+export interface OfflineSnapshotWrite {
+  contractVersion: number;
+  instanceEpoch: string;
+  membershipId: string;
+  stateRevision: number;
 }
 
 export interface PaginationResultEntitySummary {

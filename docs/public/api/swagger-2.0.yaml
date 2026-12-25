@@ -2659,12 +2659,22 @@ definitions:
         items:
           $ref: '#/definitions/repo.OfflineSnapshotEntityType'
         type: array
+      maintenanceEntries:
+        items:
+          $ref: '#/definitions/repo.OfflineSnapshotMaintenanceEntry'
+        type: array
       snapshotVersion:
         type: string
       tags:
         items:
           $ref: '#/definitions/repo.OfflineSnapshotTag'
         type: array
+      templates:
+        items:
+          $ref: '#/definitions/repo.OfflineSnapshotTemplate'
+        type: array
+      write:
+        $ref: '#/definitions/repo.OfflineSnapshotWrite'
     type: object
   repo.OfflineSnapshotAttachment:
     properties:
@@ -2693,6 +2703,8 @@ definitions:
       url:
         type: string
         x-nullable: true
+      version:
+        type: string
     type: object
   repo.OfflineSnapshotCollection:
     properties:
@@ -2774,6 +2786,8 @@ definitions:
         type: array
       updatedAt:
         type: string
+      version:
+        type: string
       warrantyDetails:
         type: string
       warrantyExpires:
@@ -2782,6 +2796,9 @@ definitions:
     type: object
   repo.OfflineSnapshotEntityType:
     properties:
+      defaultTemplateId:
+        type: string
+        x-nullable: true
       description:
         type: string
       icon:
@@ -2791,6 +2808,8 @@ definitions:
       isLocation:
         type: boolean
       name:
+        type: string
+      version:
         type: string
     type: object
   repo.OfflineSnapshotField:
@@ -2811,6 +2830,27 @@ definitions:
       type:
         type: string
     type: object
+  repo.OfflineSnapshotMaintenanceEntry:
+    properties:
+      completedDate:
+        type: string
+        x-nullable: true
+      cost:
+        type: string
+      description:
+        type: string
+      entityId:
+        type: string
+      id:
+        type: string
+      name:
+        type: string
+      scheduledDate:
+        type: string
+        x-nullable: true
+      version:
+        type: string
+    type: object
   repo.OfflineSnapshotTag:
     properties:
       color:
@@ -2825,6 +2865,65 @@ definitions:
         type: string
       parentId:
         type: string
+      version:
+        type: string
+    type: object
+  repo.OfflineSnapshotTemplate:
+    properties:
+      defaultDescription:
+        type: string
+      defaultInsured:
+        type: boolean
+      defaultLifetimeWarranty:
+        type: boolean
+      defaultLocationId:
+        type: string
+        x-nullable: true
+      defaultManufacturer:
+        type: string
+      defaultModelNumber:
+        type: string
+      defaultName:
+        type: string
+      defaultQuantity:
+        type: number
+      defaultTagIds:
+        items:
+          type: string
+        type: array
+      defaultWarrantyDetails:
+        type: string
+      description:
+        type: string
+      fields:
+        items:
+          $ref: '#/definitions/repo.OfflineSnapshotField'
+        type: array
+      id:
+        type: string
+      includePurchaseFields:
+        type: boolean
+      includeSoldFields:
+        type: boolean
+      includeWarrantyFields:
+        type: boolean
+      name:
+        type: string
+      notes:
+        type: string
+      version:
+        type: string
+    type: object
+  repo.OfflineSnapshotWrite:
+    properties:
+      contractVersion:
+        type: integer
+      instanceEpoch:
+        type: string
+      membershipId:
+        type: string
+      stateRevision:
+        type: integer
     type: object
   repo.PaginationResult-repo_EntitySummary:
     properties:

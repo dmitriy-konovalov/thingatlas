@@ -2,20 +2,15 @@ package main
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"flag"
 	"fmt"
 	"os"
 	"strings"
 
-	"entgo.io/ent/dialect"
-	entsql "entgo.io/ent/dialect/sql"
-	"github.com/pressly/goose/v3"
 	"github.com/sysadminsmedia/homebox/backend/internal/core/services"
 	"github.com/sysadminsmedia/homebox/backend/internal/core/services/reporting/eventbus"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent"
-	"github.com/sysadminsmedia/homebox/backend/internal/data/migrations"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/config"
 )
@@ -77,46 +72,11 @@ func runResetPasswordCLI(args []string) (handled bool, exitCode int) {
 // HBOX_OPTIONS_HOSTNAME if set; otherwise it's emitted as a path the operator
 // can append to whatever URL their instance is reachable at.
 func generateResetLinkOffline(cfg *config.Config, email string) (string, error) {
-	databaseURL, err := setupDatabaseURL(cfg)
+	c, _, err := openConfiguredDatabase(cfg)
 	if err != nil {
-		return "", fmt.Errorf("setup database url: %w", err)
+		return "", err
 	}
-
-	driver := strings.ToLower(cfg.Database.Driver)
-	var driverName, dialectName string
-	switch driver {
-	case config.DriverPostgres:
-		driverName = "pgx"
-		dialectName = dialect.Postgres
-	case config.DriverSqlite3, "sqlite":
-		driverName = "sqlite3"
-		dialectName = dialect.SQLite
-	default:
-		return "", fmt.Errorf("unsupported driver: %s", driver)
-	}
-
-	db, err := sql.Open(driverName, databaseURL)
-	if err != nil {
-		return "", fmt.Errorf("open db: %w", err)
-	}
-	defer func() { _ = db.Close() }()
-
-	drv := entsql.OpenDB(dialectName, db)
-	c := ent.NewClient(ent.Driver(drv))
 	defer func() { _ = c.Close() }()
-
-	migrationsFs, err := migrations.Migrations(driver)
-	if err != nil {
-		return "", fmt.Errorf("load migrations: %w", err)
-	}
-	migrations.ConfigureGooseLogger()
-	goose.SetBaseFS(migrationsFs)
-	if err := goose.SetDialect(driver); err != nil {
-		return "", fmt.Errorf("set dialect: %w", err)
-	}
-	if err := goose.Up(c.Sql(), driver); err != nil {
-		return "", fmt.Errorf("apply migrations: %w", err)
-	}
 
 	bus := eventbus.New()
 	repos := repo.New(c, bus, cfg.Storage, cfg.Database.PubSubConnString, cfg.Thumbnail, nil)

@@ -6,6 +6,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -23,8 +25,9 @@ const (
 	//
 	// Version 2 adds the collection lifecycle stream for confirmed closure and
 	// cancellation plus one-time invitation revocation and use. Version 3
-	// records why a final collection deletion was confirmed.
-	journalSchemaVersion = 3
+	// records why a final collection deletion was confirmed. Version 4 records
+	// the offline replay epoch outside the working database.
+	journalSchemaVersion = 4
 	claimLockNamespace   = 784568
 	claimLockKey         = 1
 	sequenceLockKey      = 2
@@ -84,30 +87,9 @@ func Claim(ctx context.Context, db *sql.DB, generation int64) (*Journal, error) 
 	// Version 1 journals predate the lifecycle stream. The upgrade is
 	// idempotent and happens before the version check so an older binary then
 	// refuses the newer layout instead of reading it incorrectly.
-	if version == 1 {
-		for _, statement := range lifecycleSchema {
-			if _, err := tx.ExecContext(ctx, statement); err != nil {
-				return nil, err
-			}
-		}
-		if _, err := tx.ExecContext(ctx, `UPDATE membership_revocation_schema SET version = 2 WHERE singleton AND version = 1`); err != nil {
-			return nil, err
-		}
-		version = 2
-	}
-	if version == 2 {
-		for _, statement := range deletionSchema {
-			if _, err := tx.ExecContext(ctx, statement); err != nil {
-				return nil, err
-			}
-		}
-		if _, err := tx.ExecContext(ctx, `UPDATE membership_revocation_schema SET version = 3 WHERE singleton AND version = 2`); err != nil {
-			return nil, err
-		}
-		version = 3
-	}
-	if version != journalSchemaVersion {
-		return nil, fmt.Errorf("%w: %d", ErrSchemaVersion, version)
+	version, err = upgradeJournalSchema(ctx, tx, version)
+	if err != nil {
+		return nil, err
 	}
 	if _, err := tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS membership_revocation_writer (
 		singleton boolean PRIMARY KEY CHECK (singleton), generation bigint NOT NULL CHECK (generation >= 0)
@@ -136,10 +118,104 @@ func Claim(ctx context.Context, db *sql.DB, generation int64) (*Journal, error) 
 			return nil, err
 		}
 	}
+	for _, statement := range offlineEpochSchema {
+		if _, err := tx.ExecContext(ctx, statement); err != nil {
+			return nil, err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO offline_replay_epoch (singleton, epoch, rotated_at) VALUES (true, $1, $2) ON CONFLICT DO NOTHING`,
+		NewEpoch(), time.Now().UTC()); err != nil {
+		return nil, err
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
 	return &Journal{db: db, generation: generation}, nil
+}
+
+func upgradeJournalSchema(ctx context.Context, tx *sql.Tx, version int) (int, error) {
+	upgrade := func(from, to int, statements []string) (int, error) {
+		if version != from {
+			return version, nil
+		}
+		for _, statement := range statements {
+			if _, err := tx.ExecContext(ctx, statement); err != nil {
+				return version, err
+			}
+		}
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE membership_revocation_schema SET version = $1 WHERE singleton AND version = $2`, to, from); err != nil {
+			return version, err
+		}
+		return to, nil
+	}
+	var err error
+	if version, err = upgrade(1, 2, lifecycleSchema); err != nil {
+		return version, err
+	}
+	if version, err = upgrade(2, 3, deletionSchema); err != nil {
+		return version, err
+	}
+	if version, err = upgrade(3, 4, offlineEpochSchema); err != nil {
+		return version, err
+	}
+	if version != journalSchemaVersion {
+		return version, fmt.Errorf("%w: %d", ErrSchemaVersion, version)
+	}
+	return version, nil
+}
+
+// NewEpoch returns a fresh opaque replay epoch token.
+func NewEpoch() string {
+	return "epoch_" + strings.ToUpper(strings.ReplaceAll(uuid.NewString(), "-", ""))
+}
+
+// Epoch returns the current replay epoch recorded in the independent journal.
+func (j *Journal) Epoch(ctx context.Context) (string, error) {
+	var epoch string
+	err := j.db.QueryRowContext(ctx, `SELECT epoch FROM offline_replay_epoch WHERE singleton`).Scan(&epoch)
+	return epoch, err
+}
+
+// RotateEpoch records a fresh replay epoch and closes all older generations.
+// Repeating the same operation ID returns the originally recorded epoch.
+func (j *Journal) RotateEpoch(ctx context.Context, operationID uuid.UUID) (string, time.Time, error) {
+	if operationID == uuid.Nil {
+		operationID = uuid.New()
+	}
+	var epoch string
+	var rotatedAt time.Time
+	err := j.transaction(ctx, func(tx *sql.Tx) error {
+		err := tx.QueryRowContext(ctx,
+			`SELECT epoch, rotated_at FROM offline_replay_epoch_rotations WHERE operation_id = $1`,
+			operationID).Scan(&epoch, &rotatedAt)
+		if err == nil {
+			return tx.Commit()
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		epoch = NewEpoch()
+		// PostgreSQL timestamptz stores microseconds; truncate so an exact
+		// replay returns the same server timestamp value.
+		rotatedAt = time.Now().UTC().Truncate(time.Microsecond)
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO offline_replay_epoch_rotations (operation_id, epoch, rotated_at) VALUES ($1, $2, $3)`,
+			operationID, epoch, rotatedAt); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO offline_replay_epoch (singleton, epoch, rotated_at) VALUES (true, $1, $2)
+			 ON CONFLICT (singleton) DO UPDATE SET epoch = EXCLUDED.epoch, rotated_at = EXCLUDED.rotated_at`,
+			epoch, rotatedAt); err != nil {
+			return err
+		}
+		return tx.Commit()
+	})
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	return epoch, rotatedAt.UTC(), nil
 }
 
 var operationSchema = []string{
@@ -187,6 +263,21 @@ var lifecycleSchema = []string{
 // confirmed early deletion and is replayed with the ban.
 var deletionSchema = []string{
 	`ALTER TABLE collection_lifecycle ADD COLUMN IF NOT EXISTS reason text NOT NULL DEFAULT ''`,
+}
+
+// offlineEpochSchema records the replay generation used by offline writes
+// outside the working database, together with idempotent operator rotations.
+var offlineEpochSchema = []string{
+	`CREATE TABLE IF NOT EXISTS offline_replay_epoch (
+		singleton boolean PRIMARY KEY CHECK (singleton),
+		epoch text NOT NULL,
+		rotated_at timestamptz NOT NULL
+	)`,
+	`CREATE TABLE IF NOT EXISTS offline_replay_epoch_rotations (
+		operation_id uuid PRIMARY KEY,
+		epoch text NOT NULL,
+		rotated_at timestamptz NOT NULL
+	)`,
 }
 
 // transaction holds the generation fence for the caller's whole operation.

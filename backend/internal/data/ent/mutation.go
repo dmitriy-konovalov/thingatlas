@@ -36,6 +36,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/maintenanceentry"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/mcpbatchcommand"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/notifier"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/offlinewritestate"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/passwordresettokens"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/predicate"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/restorerun"
@@ -78,6 +79,7 @@ const (
 	TypeMCPBatchCommand              = "MCPBatchCommand"
 	TypeMaintenanceEntry             = "MaintenanceEntry"
 	TypeNotifier                     = "Notifier"
+	TypeOfflineWriteState            = "OfflineWriteState"
 	TypePasswordResetTokens          = "PasswordResetTokens"
 	TypeRestoreRun                   = "RestoreRun"
 	TypeTag                          = "Tag"
@@ -15335,6 +15337,8 @@ type GroupMutation struct {
 	preparation_confirmed_at      *time.Time
 	deletion_confirmed_at         *time.Time
 	maintenance_reminders_enabled *bool
+	state_revision                *int64
+	addstate_revision             *int64
 	legacy_label_origins          *[]string
 	appendlegacy_label_origins    []string
 	clearedFields                 map[string]struct{}
@@ -16298,6 +16302,62 @@ func (m *GroupMutation) ResetMaintenanceRemindersEnabled() {
 	m.maintenance_reminders_enabled = nil
 }
 
+// SetStateRevision sets the "state_revision" field.
+func (m *GroupMutation) SetStateRevision(i int64) {
+	m.state_revision = &i
+	m.addstate_revision = nil
+}
+
+// StateRevision returns the value of the "state_revision" field in the mutation.
+func (m *GroupMutation) StateRevision() (r int64, exists bool) {
+	v := m.state_revision
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldStateRevision returns the old "state_revision" field's value of the Group entity.
+// If the Group object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupMutation) OldStateRevision(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldStateRevision is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldStateRevision requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldStateRevision: %w", err)
+	}
+	return oldValue.StateRevision, nil
+}
+
+// AddStateRevision adds i to the "state_revision" field.
+func (m *GroupMutation) AddStateRevision(i int64) {
+	if m.addstate_revision != nil {
+		*m.addstate_revision += i
+	} else {
+		m.addstate_revision = &i
+	}
+}
+
+// AddedStateRevision returns the value that was added to the "state_revision" field in this mutation.
+func (m *GroupMutation) AddedStateRevision() (r int64, exists bool) {
+	v := m.addstate_revision
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetStateRevision resets all changes to the "state_revision" field.
+func (m *GroupMutation) ResetStateRevision() {
+	m.state_revision = nil
+	m.addstate_revision = nil
+}
+
 // SetLegacyLabelOrigins sets the "legacy_label_origins" field.
 func (m *GroupMutation) SetLegacyLabelOrigins(s []string) {
 	m.legacy_label_origins = &s
@@ -16977,7 +17037,7 @@ func (m *GroupMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *GroupMutation) Fields() []string {
-	fields := make([]string, 0, 19)
+	fields := make([]string, 0, 20)
 	if m.created_at != nil {
 		fields = append(fields, group.FieldCreatedAt)
 	}
@@ -17032,6 +17092,9 @@ func (m *GroupMutation) Fields() []string {
 	if m.maintenance_reminders_enabled != nil {
 		fields = append(fields, group.FieldMaintenanceRemindersEnabled)
 	}
+	if m.state_revision != nil {
+		fields = append(fields, group.FieldStateRevision)
+	}
 	if m.legacy_label_origins != nil {
 		fields = append(fields, group.FieldLegacyLabelOrigins)
 	}
@@ -17079,6 +17142,8 @@ func (m *GroupMutation) Field(name string) (ent.Value, bool) {
 		return m.DeletionConfirmedAt()
 	case group.FieldMaintenanceRemindersEnabled:
 		return m.MaintenanceRemindersEnabled()
+	case group.FieldStateRevision:
+		return m.StateRevision()
 	case group.FieldLegacyLabelOrigins:
 		return m.LegacyLabelOrigins()
 	}
@@ -17126,6 +17191,8 @@ func (m *GroupMutation) OldField(ctx context.Context, name string) (ent.Value, e
 		return m.OldDeletionConfirmedAt(ctx)
 	case group.FieldMaintenanceRemindersEnabled:
 		return m.OldMaintenanceRemindersEnabled(ctx)
+	case group.FieldStateRevision:
+		return m.OldStateRevision(ctx)
 	case group.FieldLegacyLabelOrigins:
 		return m.OldLegacyLabelOrigins(ctx)
 	}
@@ -17263,6 +17330,13 @@ func (m *GroupMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetMaintenanceRemindersEnabled(v)
 		return nil
+	case group.FieldStateRevision:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetStateRevision(v)
+		return nil
 	case group.FieldLegacyLabelOrigins:
 		v, ok := value.([]string)
 		if !ok {
@@ -17284,6 +17358,9 @@ func (m *GroupMutation) AddedFields() []string {
 	if m.addclosure_revision != nil {
 		fields = append(fields, group.FieldClosureRevision)
 	}
+	if m.addstate_revision != nil {
+		fields = append(fields, group.FieldStateRevision)
+	}
 	return fields
 }
 
@@ -17296,6 +17373,8 @@ func (m *GroupMutation) AddedField(name string) (ent.Value, bool) {
 		return m.AddedAttachmentBytes()
 	case group.FieldClosureRevision:
 		return m.AddedClosureRevision()
+	case group.FieldStateRevision:
+		return m.AddedStateRevision()
 	}
 	return nil, false
 }
@@ -17318,6 +17397,13 @@ func (m *GroupMutation) AddField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.AddClosureRevision(v)
+		return nil
+	case group.FieldStateRevision:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddStateRevision(v)
 		return nil
 	}
 	return fmt.Errorf("unknown Group numeric field %s", name)
@@ -17462,6 +17548,9 @@ func (m *GroupMutation) ResetField(name string) error {
 		return nil
 	case group.FieldMaintenanceRemindersEnabled:
 		m.ResetMaintenanceRemindersEnabled()
+		return nil
+	case group.FieldStateRevision:
+		m.ResetStateRevision()
 		return nil
 	case group.FieldLegacyLabelOrigins:
 		m.ResetLegacyLabelOrigins()
@@ -25550,6 +25639,684 @@ func (m *NotifierMutation) ResetEdge(name string) error {
 		return nil
 	}
 	return fmt.Errorf("unknown Notifier edge %s", name)
+}
+
+// OfflineWriteStateMutation represents an operation that mutates the OfflineWriteState nodes in the graph.
+type OfflineWriteStateMutation struct {
+	config
+	op                    Op
+	typ                   string
+	id                    *uuid.UUID
+	created_at            *time.Time
+	updated_at            *time.Time
+	singleton             *bool
+	instance_epoch        *string
+	replay_open           *bool
+	rotated_at            *time.Time
+	rotation_operation_id *uuid.UUID
+	clearedFields         map[string]struct{}
+	done                  bool
+	oldValue              func(context.Context) (*OfflineWriteState, error)
+	predicates            []predicate.OfflineWriteState
+}
+
+var _ ent.Mutation = (*OfflineWriteStateMutation)(nil)
+
+// offlinewritestateOption allows management of the mutation configuration using functional options.
+type offlinewritestateOption func(*OfflineWriteStateMutation)
+
+// newOfflineWriteStateMutation creates new mutation for the OfflineWriteState entity.
+func newOfflineWriteStateMutation(c config, op Op, opts ...offlinewritestateOption) *OfflineWriteStateMutation {
+	m := &OfflineWriteStateMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeOfflineWriteState,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withOfflineWriteStateID sets the ID field of the mutation.
+func withOfflineWriteStateID(id uuid.UUID) offlinewritestateOption {
+	return func(m *OfflineWriteStateMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *OfflineWriteState
+		)
+		m.oldValue = func(ctx context.Context) (*OfflineWriteState, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().OfflineWriteState.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withOfflineWriteState sets the old OfflineWriteState of the mutation.
+func withOfflineWriteState(node *OfflineWriteState) offlinewritestateOption {
+	return func(m *OfflineWriteStateMutation) {
+		m.oldValue = func(context.Context) (*OfflineWriteState, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m OfflineWriteStateMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m OfflineWriteStateMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of OfflineWriteState entities.
+func (m *OfflineWriteStateMutation) SetID(id uuid.UUID) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *OfflineWriteStateMutation) ID() (id uuid.UUID, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *OfflineWriteStateMutation) IDs(ctx context.Context) ([]uuid.UUID, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []uuid.UUID{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().OfflineWriteState.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *OfflineWriteStateMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *OfflineWriteStateMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the OfflineWriteState entity.
+// If the OfflineWriteState object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OfflineWriteStateMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *OfflineWriteStateMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (m *OfflineWriteStateMutation) SetUpdatedAt(t time.Time) {
+	m.updated_at = &t
+}
+
+// UpdatedAt returns the value of the "updated_at" field in the mutation.
+func (m *OfflineWriteStateMutation) UpdatedAt() (r time.Time, exists bool) {
+	v := m.updated_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedAt returns the old "updated_at" field's value of the OfflineWriteState entity.
+// If the OfflineWriteState object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OfflineWriteStateMutation) OldUpdatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedAt: %w", err)
+	}
+	return oldValue.UpdatedAt, nil
+}
+
+// ResetUpdatedAt resets all changes to the "updated_at" field.
+func (m *OfflineWriteStateMutation) ResetUpdatedAt() {
+	m.updated_at = nil
+}
+
+// SetSingleton sets the "singleton" field.
+func (m *OfflineWriteStateMutation) SetSingleton(b bool) {
+	m.singleton = &b
+}
+
+// Singleton returns the value of the "singleton" field in the mutation.
+func (m *OfflineWriteStateMutation) Singleton() (r bool, exists bool) {
+	v := m.singleton
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSingleton returns the old "singleton" field's value of the OfflineWriteState entity.
+// If the OfflineWriteState object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OfflineWriteStateMutation) OldSingleton(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSingleton is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSingleton requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSingleton: %w", err)
+	}
+	return oldValue.Singleton, nil
+}
+
+// ResetSingleton resets all changes to the "singleton" field.
+func (m *OfflineWriteStateMutation) ResetSingleton() {
+	m.singleton = nil
+}
+
+// SetInstanceEpoch sets the "instance_epoch" field.
+func (m *OfflineWriteStateMutation) SetInstanceEpoch(s string) {
+	m.instance_epoch = &s
+}
+
+// InstanceEpoch returns the value of the "instance_epoch" field in the mutation.
+func (m *OfflineWriteStateMutation) InstanceEpoch() (r string, exists bool) {
+	v := m.instance_epoch
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldInstanceEpoch returns the old "instance_epoch" field's value of the OfflineWriteState entity.
+// If the OfflineWriteState object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OfflineWriteStateMutation) OldInstanceEpoch(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldInstanceEpoch is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldInstanceEpoch requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldInstanceEpoch: %w", err)
+	}
+	return oldValue.InstanceEpoch, nil
+}
+
+// ResetInstanceEpoch resets all changes to the "instance_epoch" field.
+func (m *OfflineWriteStateMutation) ResetInstanceEpoch() {
+	m.instance_epoch = nil
+}
+
+// SetReplayOpen sets the "replay_open" field.
+func (m *OfflineWriteStateMutation) SetReplayOpen(b bool) {
+	m.replay_open = &b
+}
+
+// ReplayOpen returns the value of the "replay_open" field in the mutation.
+func (m *OfflineWriteStateMutation) ReplayOpen() (r bool, exists bool) {
+	v := m.replay_open
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldReplayOpen returns the old "replay_open" field's value of the OfflineWriteState entity.
+// If the OfflineWriteState object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OfflineWriteStateMutation) OldReplayOpen(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldReplayOpen is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldReplayOpen requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldReplayOpen: %w", err)
+	}
+	return oldValue.ReplayOpen, nil
+}
+
+// ResetReplayOpen resets all changes to the "replay_open" field.
+func (m *OfflineWriteStateMutation) ResetReplayOpen() {
+	m.replay_open = nil
+}
+
+// SetRotatedAt sets the "rotated_at" field.
+func (m *OfflineWriteStateMutation) SetRotatedAt(t time.Time) {
+	m.rotated_at = &t
+}
+
+// RotatedAt returns the value of the "rotated_at" field in the mutation.
+func (m *OfflineWriteStateMutation) RotatedAt() (r time.Time, exists bool) {
+	v := m.rotated_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRotatedAt returns the old "rotated_at" field's value of the OfflineWriteState entity.
+// If the OfflineWriteState object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OfflineWriteStateMutation) OldRotatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRotatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRotatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRotatedAt: %w", err)
+	}
+	return oldValue.RotatedAt, nil
+}
+
+// ResetRotatedAt resets all changes to the "rotated_at" field.
+func (m *OfflineWriteStateMutation) ResetRotatedAt() {
+	m.rotated_at = nil
+}
+
+// SetRotationOperationID sets the "rotation_operation_id" field.
+func (m *OfflineWriteStateMutation) SetRotationOperationID(u uuid.UUID) {
+	m.rotation_operation_id = &u
+}
+
+// RotationOperationID returns the value of the "rotation_operation_id" field in the mutation.
+func (m *OfflineWriteStateMutation) RotationOperationID() (r uuid.UUID, exists bool) {
+	v := m.rotation_operation_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRotationOperationID returns the old "rotation_operation_id" field's value of the OfflineWriteState entity.
+// If the OfflineWriteState object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OfflineWriteStateMutation) OldRotationOperationID(ctx context.Context) (v *uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRotationOperationID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRotationOperationID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRotationOperationID: %w", err)
+	}
+	return oldValue.RotationOperationID, nil
+}
+
+// ClearRotationOperationID clears the value of the "rotation_operation_id" field.
+func (m *OfflineWriteStateMutation) ClearRotationOperationID() {
+	m.rotation_operation_id = nil
+	m.clearedFields[offlinewritestate.FieldRotationOperationID] = struct{}{}
+}
+
+// RotationOperationIDCleared returns if the "rotation_operation_id" field was cleared in this mutation.
+func (m *OfflineWriteStateMutation) RotationOperationIDCleared() bool {
+	_, ok := m.clearedFields[offlinewritestate.FieldRotationOperationID]
+	return ok
+}
+
+// ResetRotationOperationID resets all changes to the "rotation_operation_id" field.
+func (m *OfflineWriteStateMutation) ResetRotationOperationID() {
+	m.rotation_operation_id = nil
+	delete(m.clearedFields, offlinewritestate.FieldRotationOperationID)
+}
+
+// Where appends a list predicates to the OfflineWriteStateMutation builder.
+func (m *OfflineWriteStateMutation) Where(ps ...predicate.OfflineWriteState) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the OfflineWriteStateMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *OfflineWriteStateMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.OfflineWriteState, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *OfflineWriteStateMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *OfflineWriteStateMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (OfflineWriteState).
+func (m *OfflineWriteStateMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *OfflineWriteStateMutation) Fields() []string {
+	fields := make([]string, 0, 7)
+	if m.created_at != nil {
+		fields = append(fields, offlinewritestate.FieldCreatedAt)
+	}
+	if m.updated_at != nil {
+		fields = append(fields, offlinewritestate.FieldUpdatedAt)
+	}
+	if m.singleton != nil {
+		fields = append(fields, offlinewritestate.FieldSingleton)
+	}
+	if m.instance_epoch != nil {
+		fields = append(fields, offlinewritestate.FieldInstanceEpoch)
+	}
+	if m.replay_open != nil {
+		fields = append(fields, offlinewritestate.FieldReplayOpen)
+	}
+	if m.rotated_at != nil {
+		fields = append(fields, offlinewritestate.FieldRotatedAt)
+	}
+	if m.rotation_operation_id != nil {
+		fields = append(fields, offlinewritestate.FieldRotationOperationID)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *OfflineWriteStateMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case offlinewritestate.FieldCreatedAt:
+		return m.CreatedAt()
+	case offlinewritestate.FieldUpdatedAt:
+		return m.UpdatedAt()
+	case offlinewritestate.FieldSingleton:
+		return m.Singleton()
+	case offlinewritestate.FieldInstanceEpoch:
+		return m.InstanceEpoch()
+	case offlinewritestate.FieldReplayOpen:
+		return m.ReplayOpen()
+	case offlinewritestate.FieldRotatedAt:
+		return m.RotatedAt()
+	case offlinewritestate.FieldRotationOperationID:
+		return m.RotationOperationID()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *OfflineWriteStateMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case offlinewritestate.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	case offlinewritestate.FieldUpdatedAt:
+		return m.OldUpdatedAt(ctx)
+	case offlinewritestate.FieldSingleton:
+		return m.OldSingleton(ctx)
+	case offlinewritestate.FieldInstanceEpoch:
+		return m.OldInstanceEpoch(ctx)
+	case offlinewritestate.FieldReplayOpen:
+		return m.OldReplayOpen(ctx)
+	case offlinewritestate.FieldRotatedAt:
+		return m.OldRotatedAt(ctx)
+	case offlinewritestate.FieldRotationOperationID:
+		return m.OldRotationOperationID(ctx)
+	}
+	return nil, fmt.Errorf("unknown OfflineWriteState field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *OfflineWriteStateMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case offlinewritestate.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	case offlinewritestate.FieldUpdatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedAt(v)
+		return nil
+	case offlinewritestate.FieldSingleton:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSingleton(v)
+		return nil
+	case offlinewritestate.FieldInstanceEpoch:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetInstanceEpoch(v)
+		return nil
+	case offlinewritestate.FieldReplayOpen:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetReplayOpen(v)
+		return nil
+	case offlinewritestate.FieldRotatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRotatedAt(v)
+		return nil
+	case offlinewritestate.FieldRotationOperationID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRotationOperationID(v)
+		return nil
+	}
+	return fmt.Errorf("unknown OfflineWriteState field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *OfflineWriteStateMutation) AddedFields() []string {
+	return nil
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *OfflineWriteStateMutation) AddedField(name string) (ent.Value, bool) {
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *OfflineWriteStateMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	}
+	return fmt.Errorf("unknown OfflineWriteState numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *OfflineWriteStateMutation) ClearedFields() []string {
+	var fields []string
+	if m.FieldCleared(offlinewritestate.FieldRotationOperationID) {
+		fields = append(fields, offlinewritestate.FieldRotationOperationID)
+	}
+	return fields
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *OfflineWriteStateMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *OfflineWriteStateMutation) ClearField(name string) error {
+	switch name {
+	case offlinewritestate.FieldRotationOperationID:
+		m.ClearRotationOperationID()
+		return nil
+	}
+	return fmt.Errorf("unknown OfflineWriteState nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *OfflineWriteStateMutation) ResetField(name string) error {
+	switch name {
+	case offlinewritestate.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	case offlinewritestate.FieldUpdatedAt:
+		m.ResetUpdatedAt()
+		return nil
+	case offlinewritestate.FieldSingleton:
+		m.ResetSingleton()
+		return nil
+	case offlinewritestate.FieldInstanceEpoch:
+		m.ResetInstanceEpoch()
+		return nil
+	case offlinewritestate.FieldReplayOpen:
+		m.ResetReplayOpen()
+		return nil
+	case offlinewritestate.FieldRotatedAt:
+		m.ResetRotatedAt()
+		return nil
+	case offlinewritestate.FieldRotationOperationID:
+		m.ResetRotationOperationID()
+		return nil
+	}
+	return fmt.Errorf("unknown OfflineWriteState field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *OfflineWriteStateMutation) AddedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *OfflineWriteStateMutation) AddedIDs(name string) []ent.Value {
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *OfflineWriteStateMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *OfflineWriteStateMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *OfflineWriteStateMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *OfflineWriteStateMutation) EdgeCleared(name string) bool {
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *OfflineWriteStateMutation) ClearEdge(name string) error {
+	return fmt.Errorf("unknown OfflineWriteState unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *OfflineWriteStateMutation) ResetEdge(name string) error {
+	return fmt.Errorf("unknown OfflineWriteState edge %s", name)
 }
 
 // PasswordResetTokensMutation represents an operation that mutates the PasswordResetTokens nodes in the graph.

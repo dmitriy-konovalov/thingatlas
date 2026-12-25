@@ -567,3 +567,18 @@ the synthetic Playwright checks.
 5. With Chrome remote debugging or the Network panel attached after Airplane
    Mode, open AR for the first time. Expected: no network/CDN request for the
    worker script or WebAssembly decoder; decoding still produces the AR card.
+
+## Offline write basis in the snapshot validator
+
+`frontend/lib/offline/types.ts` and `snapshot-validation.ts` model the write
+basis from [offline writes](offline-pwa-v1.md#offline-writes) alongside the
+read-only snapshot. A snapshot without `write` remains valid and is normalized
+as read-only: older copies without record versions, `templates` or
+`maintenanceEntries` load with empty arrays and `defaultTemplateId: null`, and
+`isWritePreparedSnapshot()` returns false. A snapshot with a write section is
+accepted only when `write.contractVersion` is 1, `stateRevision` is a
+non-negative integer, `instanceEpoch` and `membershipId` are non-empty, every
+tag, entity type, entity and attachment has a non-empty `version`, and both
+top-level template/maintenance arrays are present. An unsupported higher write
+contract version or an incomplete write basis rejects the whole response, so
+the existing visible copy and queue stay paused without enabling writes.

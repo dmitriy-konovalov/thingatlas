@@ -25,7 +25,7 @@ import {
 } from "./client";
 import { TestOfflineSnapshotSource } from "../../test/support/offline-test-source";
 import { OFFLINE_DATABASE_NAME, OfflineStore, type StoredOfflineCopy } from "./store";
-import { OFFLINE_SCHEMA_VERSION, type OfflineSnapshotV1 } from "./types";
+import { OFFLINE_SCHEMA_VERSION, isWritePreparedSnapshot, type OfflineSnapshotV1 } from "./types";
 
 const clients: OfflineSyncClient[] = [];
 const stores: OfflineStore[] = [];
@@ -208,6 +208,8 @@ describe("offline snapshot storage and sync", () => {
 
     const snapshot = await client.getVisibleSnapshot(COLLECTION_A);
     expect(snapshot?.collection.legacyLabelOrigins).toEqual([]);
+    expect(snapshot?.write).toBeUndefined();
+    expect(isWritePreparedSnapshot(snapshot)).toBe(false);
     const state = await client.getState(COLLECTION_A);
     expect(state).toMatchObject({ readAvailable: true, dataReady: true });
   });
@@ -225,6 +227,7 @@ describe("offline snapshot storage and sync", () => {
       new Response("{broken", { status: 200 }),
       truncatedResponse(),
       jsonResponse({ ...makeSnapshot(COLLECTION_A, "snap_bad"), contractVersion: 2 }),
+      jsonResponse({ ...makeSnapshot(COLLECTION_A, "snap_bad_write"), write: { contractVersion: 2 } }),
       jsonResponse(makeSnapshot(COLLECTION_B, "snap_wrong_collection")),
     ];
     for (const response of failedResponses) {

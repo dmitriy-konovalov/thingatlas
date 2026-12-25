@@ -36,6 +36,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/maintenanceentry"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/mcpbatchcommand"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/notifier"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/offlinewritestate"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/passwordresettokens"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/restorerun"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/tag"
@@ -126,6 +127,7 @@ func checkColumn(t, c string) error {
 			mcpbatchcommand.Table:              mcpbatchcommand.ValidColumn,
 			maintenanceentry.Table:             maintenanceentry.ValidColumn,
 			notifier.Table:                     notifier.ValidColumn,
+			offlinewritestate.Table:            offlinewritestate.ValidColumn,
 			passwordresettokens.Table:          passwordresettokens.ValidColumn,
 			restorerun.Table:                   restorerun.ValidColumn,
 			tag.Table:                          tag.ValidColumn,
