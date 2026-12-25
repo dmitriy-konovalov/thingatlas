@@ -68,7 +68,7 @@ applied.
    returns the recorded result without a second effect; reusing an ID for
    different content is refused. Receipts are replayable for a bounded
    server-side window (default 30 days from acceptance). After that window the
-   server keeps a closed tombstone and returns `command_outcome_unknown`
+   server keeps a closed tombstone and returns `outcome_unknown`
    instead of executing the command as new. A command that has not received a
    confirmed result stays on the device until the user resolves it; the client
    never deletes an operation because of its age or its phone clock.
@@ -77,7 +77,7 @@ applied.
    bases, snapshots and command receipts with an `instanceEpoch`. A hosted
    instance restore rotates that epoch in the independent journal before
    writes open, so commands from before the restore return
-   `command_outcome_unknown` even when the restored working database has no
+   `outcome_unknown` even when the restored working database has no
    receipt for them. Hosted operators also get an idempotent service action to
    rotate the epoch after any supported data rollback. Self-host accepts
    commands only when the working database epoch matches an open marker file

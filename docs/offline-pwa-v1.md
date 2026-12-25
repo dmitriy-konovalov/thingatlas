@@ -707,19 +707,98 @@ stores owned by `(instanceId, principalId, collectionId)`. A queue entry
   },
   "outgoingFileIds": [],
   "status": "pending",
+  "inflight": null,
   "lastError": null,
   "result": null
 }
 ```
 
 `intent` is the immutable user intent captured at save time. `dependsOn` is a
-list of earlier operation command IDs in the same scope. Before the first send,
-the client resolves every dependency from its accepted result into concrete
-IDs/versions/preconditions and freezes `resolvedWire` as the complete command
-envelope; after that point retries use byte-identical canonical content.
-`localEffect` is the overlay patch descriptor for the confirmed snapshot;
-`outgoingFileIds` reference blobs in the separate outgoing-file store. No
-device timestamp is used for expiry, ordering of preconditions or deletion.
+list of earlier operation command IDs in the same scope. A dependency can be
+ordering-only (the client only waits until it is accepted) or can bind a value
+needed by the later command. A local `intent` uses one exact placeholder object
+to bind a value from an accepted dependency result:
+
+```json
+{
+  "operationVersion": 1,
+  "commandId": "0193f4c2-8a7b-7c3d-9e1f-2a3b4c5d6e90",
+  "batchId": null,
+  "scope": {
+    "instanceId": "https://atlas.example.com",
+    "principalId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    "collectionId": "11111111-1111-4111-8111-111111111111"
+  },
+  "membershipId": "mem_01JQ8Z6N2R7Q2K8R5T1V3X9B2C",
+  "instanceEpoch": "epoch_01JQ8Z6M4Z7Q2K8R5T1V3X9B2C",
+  "type": "entity.delete",
+  "intent": {
+    "entityId": "12121212-1212-4121-8121-121212121212",
+    "expectedVersion": {
+      "$bind": {
+        "commandId": "0193f4c2-8a7b-7c3d-9e1f-2a3b4c5d6e82",
+        "records": "entities",
+        "recordId": "12121212-1212-4121-8121-121212121212",
+        "field": "version"
+      }
+    }
+  },
+  "dependsOn": ["0193f4c2-8a7b-7c3d-9e1f-2a3b4c5d6e82"],
+  "resolvedWire": null,
+  "localEffect": {
+    "kind": "entity.delete",
+    "entityId": "12121212-1212-4121-8121-121212121212"
+  },
+  "outgoingFileIds": [],
+  "status": "pending",
+  "inflight": null,
+  "lastError": null,
+  "result": null
+}
+```
+
+When the dependency command `0193f4c2-8a7b-7c3d-9e1f-2a3b4c5d6e82` returns
+an accepted `records.entities` entry for the same `recordId` with
+`version: "ver_01JQ8Z8A1B2C3D4E5F6G7H8J9K"`, the client replaces the whole
+placeholder object with that concrete string, validates that no `$bind`
+remains, and freezes this complete wire envelope (the server never sees
+`dependsOn` or `$bind`):
+
+```json
+{
+  "contractVersion": 1,
+  "commandId": "0193f4c2-8a7b-7c3d-9e1f-2a3b4c5d6e90",
+  "collectionId": "11111111-1111-4111-8111-111111111111",
+  "instanceEpoch": "epoch_01JQ8Z6M4Z7Q2K8R5T1V3X9B2C",
+  "membershipId": "mem_01JQ8Z6N2R7Q2K8R5T1V3X9B2C",
+  "type": "entity.delete",
+  "payload": {
+    "entityId": "12121212-1212-4121-8121-121212121212",
+    "expectedVersion": "ver_01JQ8Z8A1B2C3D4E5F6G7H8J9K"
+  },
+  "preconditions": {
+    "entityExists": true
+  }
+}
+```
+
+A `$bind` object has exactly those four keys. It is resolved only from an
+`applied`/`unchanged` dependency result after checking the dependency's
+`membershipId`/`instanceEpoch` still match; the resolved value must exist and
+not be `null`. Resolved wire envelopes contain no `$bind`, `dependsOn` or
+local overlay fields and are stored as canonical JSON before the first send;
+after that point retries use byte-identical canonical content. Dependencies
+whose command is not accepted keep dependants `paused` with a visible blocked
+dependency and never send them; if a dependency result lacks the bound
+record/field, the dependant enters `conflict` locally with reason
+`dependency_unresolved` and is not sent. A dependency in `conflict`/
+`requires_review` is resolved only by the user before dependants can resume or
+be discarded. A dependency removed by final access loss or sign-out never
+resumes. `localEffect` is the overlay patch descriptor for the confirmed
+snapshot; `outgoingFileIds` reference blobs in the separate outgoing-file
+store. No device timestamp is used for expiry, ordering of preconditions or
+deletion. The shared fixture contains the matching non-empty
+`dependencyResolution` example.
 
 **Saving a local change is atomic.** One IndexedDB read-write transaction
 writes the operation record, its local overlay reference, any new local record
@@ -736,19 +815,20 @@ as stored on the device, not as accepted by the server.
 
 **Queue states and UI distinction.** Every operation has one durable state;
 the status bar shows the total remaining count across all saved collections
-(`pending + paused + sending + conflict + requires_review`) and `/offline`
-shows per-collection sending, paused and problem details. `accepted` results
-already incorporated into confirmed state are not outstanding. The states are
+(`pending + paused + conflict + requires_review`) and `/offline` shows
+per-collection active transmissions, paused and problem details. `accepted`
+results already incorporated into confirmed state are not outstanding. Active
+sending is transient lease/in-flight activity of a `pending` operation, not a
+separate durable queue state. The states are
 normatively distinct:
 
 | Queue state | Russian UI label | Meaning and transition |
 | --- | --- | --- |
-| `pending` | «Сохранено на устройстве» | The local transaction committed and the local effect is visible. Ready to send when eligibility and dependencies allow; not yet acknowledged by the server |
+| `pending` | «Сохранено на устройстве» | The local transaction committed and the local effect is visible. Ready to send when eligibility and dependencies allow; not yet acknowledged by the server. While a tab holds the cross-tab send lease/fence and a request is in flight, the durable state remains `pending` with `inflight` lease metadata; a lost response returns to retry with the same `commandId` and content, and another tab takes over only after the lease expires and retries the same ID |
 | `paused` | «Пауза» | Automatic sending is stopped without a server decision: offline, `401 session_unverified`, temporary refusal/hidden copy, `429`/`5xx`/network/timeout, `503 write_paused`, or waiting for a dependency. The operation, overlay and needed files stay. It resumes automatically when the condition clears and the same principal/membership/epoch still applies |
-| `sending` | «Отправляется» | This tab holds the cross-tab send lease/fence and has an in-flight request. A lost response returns it to retry with the same `commandId` and content; another tab may take over only after the lease expires and retries the same ID |
 | `accepted` | «Принято сервером» | A confirmed `applied` or `unchanged` result is stored. The local marker is removed only under the rule in [command format and results](#command-format-and-results) and without rolling the UI back to older snapshot values |
 | `conflict` | «Конфликт» | A definitive server refusal with no effect for this request (`409` conflict/rejected): stale field/record, missing object or destination, rule violation, duplicate record ID or invalid command. The operation and local effect stay until the user compares, fixes and resends as a new command or discards the local operation |
-| `requires_review` | «Требует проверки» | The outcome cannot be resolved by automatic retry: `command_outcome_unknown` after the replay window or epoch closure, `command_id_conflict`, or `membership_changed`. The operation, overlay and local files stay until the user decides; the client never automatically resends or deletes it |
+| `requires_review` | «Требует проверки» | The outcome cannot be resolved by automatic retry: `outcome_unknown` after the replay window or epoch closure, `command_id_conflict`, or `membership_changed`. The operation, overlay and local files stay until the user decides; the client never automatically resends or deletes it |
 
 Cross-tab ownership uses a persistent lease/fence per operation/collection so
 two tabs never apply the same operation concurrently; the lease can expire,
@@ -995,7 +1075,7 @@ common table in [access, session, membership and sign-out](#access-session-membe
 | `tag.delete` | `DELETE /api/v1/tags/{id}`; tag page delete, bulk actions | Deletes tag, removes its associations from entities (cascade per REST) and detaches child tags to root per REST; result lists removed tag and all changed entity/child tag records with new versions | Tag exists and `expectedVersion` matches; server applies delete rules transactionally; target missing/changed returns conflict | `record_missing`/`precondition_conflict`; user accepts server state or fixes/discards; no silent overwrite of changed tag | Yes | Yes |
 | `entityType.create` | `POST /api/v1/entity-types`; collection entity-types settings create | Creates type with client `entityTypeId`, `name`, `isLocation`, `icon`, optional `defaultTemplateId`; returns type/version | `entityTypeId` absent; `defaultTemplateId` if set exists in collection; validation same as REST | `record_id_conflict`/`dependency_missing`/`invalid_request`; fix/discard | Yes | Yes |
 | `entityType.update` | `PUT /api/v1/entity-types/{id}`; collection entity-types settings edit | Updates addressed fields `name`, `isLocation`, `icon`, `defaultTemplateId`; returns type/version | Type exists; supplied fields equal expected base; new default template exists; existing REST rules for converting a type still used by entities checked against current DB under transaction | `precondition_conflict`/`rule_violation`/`dependency_missing` with current type/usage info; fix/discard | Yes | Yes |
-| `entityType.delete` | `DELETE /api/v1/entity-types/{id}`; entity-types settings delete | Deletes type; returns removed type/version (no entity deletion) | Type exists, `expectedVersion` matches; server refuses if any entity uses the type (and applies REST default-template rules) as `type_in_use`; no cascade of entities | `record_missing`/`precondition_conflict`/`rule_violation type_in_use` with current records; user changes uses or discards | Yes | Yes |
+| `entityType.delete` | `DELETE /api/v1/entity-types/{id}`; entity-types settings delete | Deletes type; returns removed type/version (no entity deletion) | Type exists, `expectedVersion` matches; server refuses if any entity uses the type (and applies REST default-template rules) as `code: "type_in_use"`; no cascade of entities | `record_missing`/`precondition_conflict`/`type_in_use` with current records; user changes uses or discards | Yes | Yes |
 | `template.create` | `POST /api/v1/templates`; templates page create modal and template duplicate action | Creates template with client `templateId`, all template metadata/defaults, `fields[]` with client field IDs, `defaultLocationId`, `defaultTagIds`; returns template/version | `templateId` absent; every field ID unique/absent; default location is an existing location; default tags exist; field types/values validate like REST; template fields are part of new template record | `record_id_conflict`/`dependency_missing`/`invalid_request`; fix/discard | Yes | Yes |
 | `template.update` | `PUT /api/v1/templates/{id}`; template page edit | Replaces/updates supplied template metadata, defaults, fields, location/tags; returns template/version | Template exists, `expectedVersion` matches full template aggregate (chosen template basis); default location/tags exist; field validation; any concurrent edit of template yields conflict with current template | `precondition_conflict`/`rule_violation`/`dependency_missing` with full current template; user explicitly chooses current template, merges manually, or discards | Yes | Yes |
 | `template.delete` | `DELETE /api/v1/templates/{id}`; template card delete action | Deletes template and its fields; clears entity-type default references per REST; returns removed template and updated referencing entity types with versions | Template exists and `expectedVersion` matches; server applies REST reference cleanup transactionally | `record_missing`/`precondition_conflict`; fix/discard | Yes | Yes |
@@ -1073,7 +1153,7 @@ reference from leaking another collection's data.
   loses connectivity. The client cannot tell whether it applied; it retries
   the exact same `commandId` and canonical content. While the receipt is
   replayable the server returns the recorded result and no second effect. If
-  the app closes, the operation stays in IndexedDB as `sending`/`paused`;
+  the app closes, the operation stays in IndexedDB as `pending` (with an `inflight` lease) or `paused`;
   another tab takes over after lease expiry and retries the same ID.
 - **Object deleted online.** An offline edit, move, attachment, maintenance or
   delete targeting a record deleted by another channel gets `record_missing`
@@ -1151,7 +1231,7 @@ The default window is **30 calendar days from server acceptance**
 (`replayWindowEndsAt = acceptedAt + 30 days`); deployments may configure a
 shorter window for a deployment/test, and the value is reported in results.
 After the window, the server marks/turns the receipt into a closed tombstone
-and answers `command_outcome_unknown` with `code: "replay_window_closed"`; it
+and answers `outcome_unknown` with `code: "replay_window_closed"`; it
 never executes that command ID as new. A tombstone remains until its epoch is
 closed so a late retry can never be mistaken for a new command. The client
 does not use the phone clock or a local timer to stop retrying or delete the
@@ -1372,7 +1452,7 @@ Conflict response from a fresh command in another tab with the same stale base
   "status": "conflict",
   "code": "precondition_conflict",
   "reason": "field_mismatch",
-  "stateRevision": 42,
+  "stateRevision": 43,
   "conflicts": [
     {
       "recordType": "entity",
@@ -1380,9 +1460,86 @@ Conflict response from a fresh command in another tab with the same stale base
       "field": "name",
       "expected": "Cordless drill",
       "current": "Cordless drill 18 V",
-      "currentVersion": "ver_01JQ8Z7A3B2C3D4E5F6G7H8J9K"
+      "currentVersion": "ver_01JQ8Z8B1B2C3D4E5F6G7H8J9K"
     }
-  ]
+  ],
+  "current": {
+    "entities": [
+      {
+        "id": "44444444-4444-4444-8444-444444444444",
+        "version": "ver_01JQ8Z8B1B2C3D4E5F6G7H8J9K",
+        "assetId": "000-002",
+        "name": "Cordless drill 18 V",
+        "description": "18 V",
+        "notes": "Battery is in the case",
+        "quantity": 1,
+        "insured": false,
+        "archived": false,
+        "createdAt": "2026-01-01T10:00:00Z",
+        "updatedAt": "2026-12-21T12:02:00Z",
+        "parentId": "88888888-8888-4888-8888-888888888888",
+        "locationId": null,
+        "entityTypeId": "33333333-3333-4333-8333-333333333333",
+        "tagIds": ["22222222-2222-4222-8222-222222222222"],
+        "serialNumber": "",
+        "modelNumber": "",
+        "manufacturer": "",
+        "purchaseDate": null,
+        "purchaseFrom": "",
+        "purchasePrice": 0,
+        "soldDate": null,
+        "soldTo": "",
+        "soldPrice": 0,
+        "soldNotes": "",
+        "lifetimeWarranty": false,
+        "warrantyExpires": null,
+        "warrantyDetails": "",
+        "fields": [
+          {
+            "id": "55555555-5555-4555-8555-555555555555",
+            "type": "text",
+            "name": "Voltage",
+            "textValue": "18 V",
+            "numberValue": 0,
+            "booleanValue": false,
+            "timeValue": null
+          }
+        ],
+        "attachments": [
+          {
+            "id": "66666666-6666-4666-8666-666666666666",
+            "version": "ver_01JQ8Z7A4B2C3D4E5F6G7H8J9K",
+            "kind": "original",
+            "type": "photo",
+            "primary": true,
+            "title": "drill.jpg",
+            "mimeType": "image/jpeg",
+            "sizeBytes": 123456,
+            "externalLink": false,
+            "url": null,
+            "thumbnailId": "77777777-7777-4777-8777-777777777777"
+          },
+          {
+            "id": "77777777-7777-4777-8777-777777777777",
+            "version": "ver_01JQ8Z7A5B2C3D4E5F6G7H8J9K",
+            "kind": "thumbnail",
+            "parentAttachmentId": "66666666-6666-4666-8666-666666666666",
+            "type": "thumbnail",
+            "primary": false,
+            "title": "",
+            "mimeType": "image/jpeg",
+            "sizeBytes": 8192,
+            "externalLink": false,
+            "url": null
+          }
+        ]
+      }
+    ],
+    "tags": [],
+    "entityTypes": [],
+    "templates": [],
+    "maintenanceEntries": []
+  }
 }
 ```
 

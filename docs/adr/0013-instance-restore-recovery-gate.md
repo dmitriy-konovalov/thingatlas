@@ -9,6 +9,11 @@ point, and points it at the current independent journal with a higher writer
 generation. The first start records that provenance in the working copy and
 prepares the recovery gate before the server accepts traffic.
 
+> [ADR 0024](0024-offline-write-queue.md) extends this gate for offline writes:
+> a restore rotates the independent-journal replay epoch before writes open so
+> commands from the restored-away generation are not replayed. The gate and
+> procedure otherwise remain unchanged.
+
 ## What the restored copy must not trust
 
 - **Sessions and derived credentials.** The restored copy contains sessions and

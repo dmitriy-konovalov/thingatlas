@@ -177,7 +177,7 @@ The server record of a command's ID, canonical content hash, epoch, membership,
 accepted time, replay-window end, post-commit state revision and recorded
 result, committed in the same transaction as the business effect. It is
 replayed for the safe replay window and then closed as a tombstone that returns
-`command_outcome_unknown` rather than repeating the effect. In the Russian
+`outcome_unknown` rather than repeating the effect. In the Russian
 interface, use «квитанция команды».
 
 **Replay epoch**:
@@ -192,7 +192,7 @@ The local queue state for an operation whose server outcome cannot be proved
 automatically, such as a closed replay window, a closed epoch or a changed
 membership incarnation. The operation and its local effect stay on the device
 until the user compares the current server state and decides; it is never
-resent automatically. In the Russian interface, use «Требует проверки».
+resent automatically.
 
 **Independent backup kit**:
 A readable CSV, or a ZIP containing that CSV and explicitly selected original attachments, downloaded by an explicit online request from a user with current ordinary access to the collection. It is a point-in-time file outside PWA control after download and is distinct from both the offline collection copy and the existing collection export; the owner's closure export window exception does not apply to it. In the Russian interface, use «независимый резервный комплект» or «резервный комплект».
