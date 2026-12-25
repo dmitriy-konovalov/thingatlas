@@ -122,7 +122,6 @@ const ONLINE_ONLY_COLLECTION_PATHS = new Set([
   "/collection/settings",
   "/collection/members",
   "/collection/invites",
-  "/collection/notifiers",
   "/collection/tools",
 ]);
 

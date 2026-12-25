@@ -199,12 +199,12 @@ describe("offline read-only guard", () => {
       "/collection/settings",
       "/collection/members",
       "/collection/invites",
-      "/collection/notifiers",
       "/collection/tools",
     ]) {
       expect(isPreparedOfflineOnlineOnlyRoute(path), path).toBe(true);
     }
     expect(isPreparedOfflineOnlineOnlyRoute("/collection/entity-types")).toBe(false);
+    expect(isPreparedOfflineOnlineOnlyRoute("/collection/notifiers")).toBe(false);
     expect(isPreparedOfflineOnlineOnlyRoute("/home")).toBe(false);
     expect(isPreparedOfflineOnlineOnlyRoute("/item/entity-1/edit")).toBe(false);
   });

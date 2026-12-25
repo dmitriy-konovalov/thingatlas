@@ -227,7 +227,7 @@ export function applyLocalEffect(
     }
     if (kind === "entity.duplicate" && effect.sourceId) {
       const confirmedSource = findEntity(confirmedSnapshot, effect.sourceId);
-      const source = findEntity(snapshot, effect.sourceId) ?? confirmedSource;
+      const source = confirmedSource ?? findEntity(snapshot, effect.sourceId);
       const newId = effect.newEntityId ?? effect.entityId;
       if (!source || !newId) {
         return snapshot;
@@ -401,6 +401,12 @@ export function applyLocalEffect(
     const tagId = effect.tagId ?? effect.tag?.id;
     removeById(snapshot.tags, tagId);
     if (tagId) {
+      const nilParent = "00000000-0000-0000-0000-000000000000";
+      for (const child of snapshot.tags) {
+        if (child.parentId === tagId) {
+          child.parentId = nilParent;
+        }
+      }
       for (const entity of snapshot.entities) {
         entity.tagIds = entity.tagIds.filter(id => id !== tagId);
       }

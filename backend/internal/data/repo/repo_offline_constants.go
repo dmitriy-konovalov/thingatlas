@@ -15,4 +15,5 @@ const (
 	offlinePreconditionAttachmentIDAbsent = "attachmentIdAbsent"
 	offlinePreconditionAttachmentExists   = "attachmentExists"
 	mimeTypeOctetStream                   = "application/octet-stream"
+	offlineConflictFieldVersion           = "version"
 )

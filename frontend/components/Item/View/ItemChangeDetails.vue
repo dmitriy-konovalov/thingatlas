@@ -21,6 +21,7 @@
   const entityActions = useEntityActions();
   const { t } = useI18n();
   const tagStore = useTagStore();
+  const referenceWrite = useReferenceWrite();
 
   const allTags = computed(() => tagStore.tags);
 
@@ -153,7 +154,7 @@
       const { error, data } = await api.items.patch(item.id, patch);
       if (error) {
         console.error("failed to update item", item.id, data);
-        toast.error(t("components.item.view.change_details.failed_to_update_item"));
+        toast.error(t(FAILED_UPDATE_KEY));
       }
     }
   };
@@ -177,22 +178,17 @@
 
     if (updateTags) {
       if (single) {
-        let currentTags = single.tags.map(l => l.id);
-        if (enabled.addTags) currentTags = currentTags.concat(tagsToAdd);
-        if (enabled.removeTags) currentTags = currentTags.filter(l => !tagsToRemove.includes(l));
-        const nextTags = Array.from(new Set(currentTags));
-        if (
-          !(await applySingleOutcome(
-            entityActions.updateEntity(
-              single.id,
-              { tagIds: nextTags },
-              {
-                onlineFallback: () => api.items.patch(single.id, { id: single.id, tagIds: nextTags }),
-              }
-            )
-          ))
-        ) {
+        const tagsResult = await referenceWrite.updateEntityTags(
+          single.id,
+          enabled.addTags ? tagsToAdd : [],
+          enabled.removeTags ? tagsToRemove : [],
+          single.tags.map(l => l.id)
+        );
+        if (!tagsResult.saved) {
           failed = true;
+          toast.error(t(FAILED_UPDATE_KEY));
+        } else if (tagsResult.queued) {
+          toast.success(t("offline.batch.saved"));
         }
       } else {
         const outcome = await entityActions.runBatch(

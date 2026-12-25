@@ -557,8 +557,6 @@ export function useEntityEditWrite(entityWrite: EntityWriteController, options: 
       }
       if (retainedCommandIds.length > 0 && collectionId) {
         entityWrite.trackOperations(collectionId, retainedCommandIds);
-      } else {
-        entityWrite.clearStatus();
       }
       toast.error(t(toValue(options.failureMessageKey)));
       await captureBaseline();

@@ -397,7 +397,7 @@ func handleOfflineEntityMove(
 				conflicts = append(conflicts, OfflineCommandConflict{
 					RecordType:     offlineEntityRecordType,
 					RecordID:       child.ID,
-					Field:          "version",
+					Field:          offlineConflictFieldVersion,
 					Expected:       child.Version,
 					Current:        childRow.Version,
 					CurrentVersion: &version,
