@@ -262,7 +262,7 @@
   import EntityCreateAttachments from "~/components/Entity/CreateAttachments.vue";
   import { uploadPhotosUntilCommercialLimit } from "~/lib/api/growth-errors";
   import { useCommercialErrorToast } from "~/composables/use-commercial-error";
-  import { useEntityWrite } from "~/composables/use-entity-write";
+  import { useEntityWrite, type EntityWriteSaveResult } from "~/composables/use-entity-write";
   import { useCollectionReader } from "~/composables/use-collection-reader";
   import { buildEntityCreateDraft, collectEntityDependencyCommandIds, createUuid } from "~~/lib/offline/entity-forms";
   import {
@@ -924,7 +924,7 @@
     await finishCreate(entityId, pending.isLocation, close);
   }
 
-  function reportPreparedAttachmentFailure(saved: { kind: string; reason?: string }, fallbackKey: string): void {
+  function reportPreparedAttachmentFailure(saved: EntityWriteSaveResult<unknown>, fallbackKey: string): void {
     const reason = saved.kind === "failed" ? saved.reason : undefined;
     const key = reason ? `offline.entity_form.reason.${reason}` : "";
     toast.error(key && te(key) ? t(key) : t(fallbackKey));
@@ -945,15 +945,27 @@
       return false;
     }
 
-    for (const photo of [...form.photos]) {
+    const loadLocalEntity = async (): Promise<{
+      view: NonNullable<Awaited<ReturnType<typeof client.getLocalView>>>;
+      entity: { id: string; attachments: Array<Record<string, unknown>> };
+    } | null> => {
       const view = await client.getLocalView(collectionId).catch(() => null);
       const entity = (
         view?.snapshot?.entities as Array<{ id: string; attachments: Array<Record<string, unknown>> }> | undefined
       )?.find(entry => entry.id === pending.entityId);
       if (!view || !entity) {
         toast.error(t("offline.attachments.upload_failed"));
+        return null;
+      }
+      return { view, entity };
+    };
+
+    for (const photo of [...form.photos]) {
+      const context = await loadLocalEntity();
+      if (!context) {
         return false;
       }
+      const { view, entity } = context;
       const photos = entity.attachments.filter(
         attachment => attachment.kind === "original" && attachment.type === "photo"
       );
@@ -1022,14 +1034,11 @@
     }
 
     for (const entry of [...form.localFiles]) {
-      const view = await client.getLocalView(collectionId).catch(() => null);
-      const entity = (view?.snapshot?.entities as Array<{ id: string }> | undefined)?.find(
-        candidate => candidate.id === pending.entityId
-      );
-      if (!view || !entity) {
-        toast.error(t("offline.attachments.upload_failed"));
+      const context = await loadLocalEntity();
+      if (!context) {
         return false;
       }
+      const { view } = context;
       const attachmentId = createUuid();
       const attachmentType = normalizeOfflineAttachmentType(entry.attachmentType) ?? "attachment";
       const title = sanitizeOfflineAttachmentName(entry.title) || t("offline.attachments.default_file_title");
@@ -1089,14 +1098,11 @@
     }
 
     for (const entry of [...form.localLinks]) {
-      const view = await client.getLocalView(collectionId).catch(() => null);
-      const entity = (view?.snapshot?.entities as Array<{ id: string }> | undefined)?.find(
-        candidate => candidate.id === pending.entityId
-      );
-      if (!view || !entity) {
-        toast.error(t("offline.attachments.upload_failed"));
+      const context = await loadLocalEntity();
+      if (!context) {
         return false;
       }
+      const { view } = context;
       try {
         const attachmentId = createUuid();
         const attachmentType = normalizeOfflineAttachmentType(entry.attachmentType) ?? "attachment";

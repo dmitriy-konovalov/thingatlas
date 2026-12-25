@@ -16,16 +16,22 @@
 
     <div v-if="prepared" class="mt-4 space-y-3 border-t pt-4" data-testid="entity-create-local-attachments">
       <div class="flex flex-wrap items-center gap-2">
-        <select
-          v-model="fileType"
-          class="h-9 rounded-md border border-input bg-background px-2 text-sm"
-          :aria-label="$t('items.edit.edit_attachment_dialog.attachment_type')"
-          data-testid="entity-create-file-type"
-        >
-          <option v-for="opt in fileTypeOptions" :key="opt.value" :value="opt.value">
-            {{ opt.label }}
-          </option>
-        </select>
+        <Select v-model:model-value="fileType">
+          <SelectTrigger
+            class="h-9 w-40"
+            :aria-label="$t('items.edit.edit_attachment_dialog.attachment_type')"
+            data-testid="entity-create-file-type"
+          >
+            <SelectValue :placeholder="$t('items.edit.edit_attachment_dialog.select_type')">
+              {{ selectedFileTypeLabel }}
+            </SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem v-for="opt in fileTypeOptions" :key="opt.value" :value="opt.value">
+              {{ opt.label }}
+            </SelectItem>
+          </SelectContent>
+        </Select>
         <Button
           type="button"
           variant="outline"
@@ -145,6 +151,7 @@
   import { toast } from "@/components/ui/sonner";
   import { Button } from "@/components/ui/button";
   import { Input } from "@/components/ui/input";
+  import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
   import MdiDelete from "~icons/mdi/delete";
   import MdiLinkVariant from "~icons/mdi/link-variant";
   import MdiPaperclip from "~icons/mdi/paperclip";
@@ -204,6 +211,10 @@
         label: t(`items.${value}`),
       })
     )
+  );
+
+  const selectedFileTypeLabel = computed(
+    () => fileTypeOptions.value.find(option => option.value === fileType.value)?.label ?? t("items.attachment")
   );
 
   function appendPhotos(photos: PhotoPreview[]) {
