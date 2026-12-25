@@ -338,6 +338,21 @@ describe("tag and entity type offline writes", () => {
     expect(updateDraft).not.toBeNull();
     expect((await harness.client.saveOperation(COLLECTION_A, updateDraft!)).saved).toBe(true);
 
+    const childTagId = "2a000000-0000-4000-8000-000000000004";
+    const childDraft = buildTagCreateDraft(
+      {
+        tagId: childTagId,
+        commandId: "2a000000-0000-4000-8000-000000000005",
+        name: "Child tag",
+        description: "",
+        color: "",
+        icon: "",
+        parentId: TAG_TOOLS,
+      },
+      (await harness.client.getLocalView(COLLECTION_A))!.operations
+    );
+    expect((await harness.client.saveOperation(COLLECTION_A, childDraft)).saved).toBe(true);
+
     const deleteCommandId = "2a000000-0000-4000-8000-000000000002";
     const currentTag = (await harness.client.getLocalView(COLLECTION_A))!.snapshot!.tags.find(
       tag => tag.id === TAG_TOOLS
@@ -356,7 +371,8 @@ describe("tag and entity type offline writes", () => {
       },
       operations: (await harness.client.getLocalView(COLLECTION_A))!.operations,
     });
-    expect((await harness.client.saveOperation(COLLECTION_A, deleteDraft)).saved).toBe(true);
+    expect(deleteDraft).not.toBeNull();
+    expect((await harness.client.saveOperation(COLLECTION_A, deleteDraft!)).saved).toBe(true);
 
     const typeDeleteCommandId = "2a000000-0000-4000-8000-000000000003";
     const type = (await harness.client.getLocalView(COLLECTION_A))!.snapshot!.entityTypes.find(
@@ -375,10 +391,12 @@ describe("tag and entity type offline writes", () => {
         version: type.version,
       },
     });
-    expect((await harness.client.saveOperation(COLLECTION_A, typeDelete)).saved).toBe(true);
+    expect(typeDelete).not.toBeNull();
+    expect((await harness.client.saveOperation(COLLECTION_A, typeDelete!)).saved).toBe(true);
 
     const localView = await harness.client.getLocalView(COLLECTION_A);
     expect(localView?.snapshot?.tags.some(tag => tag.id === TAG_TOOLS)).toBe(false);
+    expect(localView?.snapshot?.tags.find(tag => tag.id === childTagId)?.parentId).toBe(NIL_UUID);
     expect(localView?.snapshot?.entities.find(entity => entity.id === ENTITY_ID)?.tagIds).not.toContain(TAG_TOOLS);
     // The type delete is still visible locally until the server resolves it.
     expect(localView?.snapshot?.entityTypes.some(entry => entry.id === TYPE_ITEM)).toBe(false);

@@ -60,18 +60,34 @@ export function normalizeTemplateId(templateId: string | null | undefined): stri
 function operationTargetsTag(operation: StoredOfflineOperation, tagId: string): boolean {
   const effect = operation.localEffect;
   const intent = operation.intent as Record<string, unknown>;
-  return (
-    effect.tag?.id === tagId ||
-    effect.tagId === tagId ||
-    intent.tagId === tagId ||
-    (operation.type === "tag.create" && effect.tagId === undefined && effect.tag?.id === tagId)
-  );
+  return effect.tag?.id === tagId || effect.tagId === tagId || intent.tagId === tagId;
 }
 
 function operationTargetsEntityType(operation: StoredOfflineOperation, typeId: string): boolean {
   const effect = operation.localEffect;
   const intent = operation.intent as Record<string, unknown>;
   return effect.entityType?.id === typeId || effect.entityTypeId === typeId || intent.entityTypeId === typeId;
+}
+
+function operationTargetsEntityId(operation: StoredOfflineOperation, entityId: string): boolean {
+  const effect = operation.localEffect;
+  const intent = operation.intent as Record<string, unknown>;
+  return (
+    effect.entity?.id === entityId ||
+    effect.entityId === entityId ||
+    effect.newEntityId === entityId ||
+    intent.entityId === entityId ||
+    intent.newEntityId === entityId
+  );
+}
+
+function appendDependencies(target: string[], extra: readonly string[]): string[] {
+  for (const commandId of extra) {
+    if (commandId && !target.includes(commandId)) {
+      target.push(commandId);
+    }
+  }
+  return target;
 }
 
 /**
@@ -134,10 +150,37 @@ function versionBind(
   };
 }
 
+function fieldBind(
+  records: "tags" | "entityTypes",
+  commandId: string,
+  recordId: string,
+  field: string,
+  literal: unknown
+): unknown {
+  // $bind cannot resolve null fields (for example a cleared defaultTemplateId),
+  // so nullable literals stay literal and are backed by the ordered dependency.
+  if (literal === null || literal === undefined) {
+    return literal;
+  }
+  return {
+    $bind: {
+      commandId,
+      records,
+      recordId,
+      field,
+    },
+  };
+}
+
 export function buildTagCreateDraft(
-  input: TagWriteValues & { tagId: string; commandId: string }
+  input: TagWriteValues & { tagId: string; commandId: string },
+  operations: readonly StoredOfflineOperation[] = []
 ): OfflineOperationDraft {
   const parentId = normalizeReferenceParentId(input.parentId);
+  const dependsOn =
+    parentId === NIL_UUID
+      ? []
+      : pendingTagDependencies(operations, parentId).dependsOn.filter(commandId => commandId !== input.commandId);
   const intent: Record<string, unknown> = {
     tagId: input.tagId,
     name: input.name,
@@ -162,6 +205,7 @@ export function buildTagCreateDraft(
         icon: input.icon,
       },
     },
+    dependsOn,
   };
 }
 
@@ -204,12 +248,25 @@ export function buildTagUpdateDraft(
     return null;
   }
   const dependencies = pendingTagDependencies(operations, input.tagId);
+  const dependsOn = dependencies.dependsOn.filter(commandId => commandId !== input.commandId);
+  if (typeof set.parentId === "string") {
+    const nextParent = normalizeReferenceParentId(set.parentId);
+    if (nextParent !== NIL_UUID && nextParent !== normalizeReferenceParentId(input.current.parentId)) {
+      appendDependencies(dependsOn, pendingTagDependencies(operations, nextParent).dependsOn);
+    }
+  }
+  const intentExpected: Record<string, unknown> = { ...expected };
+  if (dependencies.versionBindCommandId) {
+    for (const field of Object.keys(set)) {
+      intentExpected[field] = fieldBind("tags", dependencies.versionBindCommandId, input.tagId, field, expected[field]);
+    }
+  }
   return {
     commandId: input.commandId,
     type: "tag.update",
-    intent: { tagId: input.tagId, set, expected },
+    intent: { tagId: input.tagId, set, expected: intentExpected },
     localEffect: { kind: "tag.update", tagId: input.tagId, set, expected },
-    dependsOn: dependencies.dependsOn,
+    dependsOn,
   };
 }
 
@@ -218,18 +275,36 @@ export function buildTagDeleteDraft(input: {
   commandId: string;
   current: TagRecordInput;
   operations?: readonly StoredOfflineOperation[];
-}): OfflineOperationDraft {
-  const dependencies = pendingTagDependencies(input.operations ?? [], input.tagId);
+}): OfflineOperationDraft | null {
+  const operations = input.operations ?? [];
+  const dependencies = pendingTagDependencies(operations, input.tagId);
   const expectedVersion =
     dependencies.versionBindCommandId !== null
       ? versionBind("tags", dependencies.versionBindCommandId, input.tagId)
       : input.current.version;
+  if (expectedVersion === undefined || expectedVersion === "") {
+    return null;
+  }
+  const dependsOn = dependencies.dependsOn.filter(commandId => commandId !== input.commandId);
+  for (const operation of operations) {
+    if (operation.status === "accepted" || operation.type !== "tag.create") {
+      continue;
+    }
+    const intent = operation.intent as Record<string, unknown>;
+    const parentId = normalizeReferenceParentId(
+      (operation.localEffect.tag?.parentId as string | undefined) ??
+        (typeof intent.parentId === "string" ? intent.parentId : undefined)
+    );
+    if (parentId === input.tagId) {
+      appendDependencies(dependsOn, [operation.commandId]);
+    }
+  }
   return {
     commandId: input.commandId,
     type: "tag.delete",
     intent: {
       tagId: input.tagId,
-      ...(expectedVersion !== undefined ? { expectedVersion } : {}),
+      expectedVersion,
     },
     localEffect: {
       kind: "tag.delete",
@@ -243,7 +318,7 @@ export function buildTagDeleteDraft(input: {
         icon: input.current.icon,
       },
     },
-    dependsOn: dependencies.dependsOn,
+    dependsOn,
   };
 }
 
@@ -311,17 +386,24 @@ export function buildEntityTypeUpdateDraft(
     return null;
   }
   const dependencies = pendingEntityTypeDependencies(operations, input.entityTypeId);
+  const intentExpected: Record<string, unknown> = { ...expected };
+  if (dependencies.versionBindCommandId) {
+    for (const field of Object.keys(set)) {
+      intentExpected[field] = fieldBind(
+        "entityTypes",
+        dependencies.versionBindCommandId,
+        input.entityTypeId,
+        field,
+        expected[field]
+      );
+    }
+  }
   return {
     commandId: input.commandId,
     type: "entityType.update",
-    intent: { entityTypeId: input.entityTypeId, set, expected },
-    localEffect: {
-      kind: "entityType.update",
-      entityTypeId: input.entityTypeId,
-      set,
-      expected,
-    },
-    dependsOn: dependencies.dependsOn,
+    intent: { entityTypeId: input.entityTypeId, set, expected: intentExpected },
+    localEffect: { kind: "entityType.update", entityTypeId: input.entityTypeId, set, expected },
+    dependsOn: dependencies.dependsOn.filter(commandId => commandId !== input.commandId),
   };
 }
 
@@ -330,18 +412,21 @@ export function buildEntityTypeDeleteDraft(input: {
   commandId: string;
   current: EntityTypeRecordInput;
   operations?: readonly StoredOfflineOperation[];
-}): OfflineOperationDraft {
+}): OfflineOperationDraft | null {
   const dependencies = pendingEntityTypeDependencies(input.operations ?? [], input.entityTypeId);
   const expectedVersion =
     dependencies.versionBindCommandId !== null
       ? versionBind("entityTypes", dependencies.versionBindCommandId, input.entityTypeId)
       : input.current.version;
+  if (expectedVersion === undefined || expectedVersion === "") {
+    return null;
+  }
   return {
     commandId: input.commandId,
     type: "entityType.delete",
     intent: {
       entityTypeId: input.entityTypeId,
-      ...(expectedVersion !== undefined ? { expectedVersion } : {}),
+      expectedVersion,
     },
     localEffect: {
       kind: "entityType.delete",
@@ -355,6 +440,53 @@ export function buildEntityTypeDeleteDraft(input: {
         defaultTemplateId: normalizeTemplateId(input.current.defaultTemplateId),
       },
     },
-    dependsOn: dependencies.dependsOn,
+    dependsOn: dependencies.dependsOn.filter(commandId => commandId !== input.commandId),
+  };
+}
+
+export interface EntityTagPatchDraftInput {
+  entityId: string;
+  commandId: string;
+  currentTagIds: readonly string[];
+  addTagIds?: readonly string[];
+  removeTagIds?: readonly string[];
+  operations?: readonly StoredOfflineOperation[];
+}
+
+/**
+ * Build an addressed entity.update for tag additions/removals. The whole tag
+ * list is never sent, so another channel's independent tag change is kept.
+ */
+export function buildEntityTagPatchDraft(input: EntityTagPatchDraftInput): OfflineOperationDraft | null {
+  const operations = input.operations ?? [];
+  const current = new Set(input.currentTagIds);
+  const remove = [...new Set(input.removeTagIds ?? [])].filter(tagId => current.has(tagId));
+  const removeRequested = new Set(input.removeTagIds ?? []);
+  const add = [...new Set(input.addTagIds ?? [])].filter(tagId => !current.has(tagId) && !removeRequested.has(tagId));
+  if (add.length === 0 && remove.length === 0) {
+    return null;
+  }
+  const dependsOn: string[] = [];
+  for (const operation of operations) {
+    if (operation.status !== "accepted" && operationTargetsEntityId(operation, input.entityId)) {
+      appendDependencies(dependsOn, [operation.commandId]);
+    }
+  }
+  for (const tagId of [...add, ...remove]) {
+    appendDependencies(dependsOn, pendingTagDependencies(operations, tagId).dependsOn);
+  }
+  return {
+    commandId: input.commandId,
+    type: "entity.update",
+    intent: {
+      entityId: input.entityId,
+      tags: { add, remove },
+    },
+    localEffect: {
+      kind: "entity.update",
+      entityId: input.entityId,
+      tags: { add, remove },
+    },
+    dependsOn: dependsOn.filter(commandId => commandId !== input.commandId),
   };
 }

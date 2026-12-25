@@ -95,13 +95,14 @@
     updateForm.icon = et.icon;
     updateForm.isLocation = et.isLocation;
     updateForm.originalIsItem = !et.isLocation;
-    updateTemplate.value = et.defaultTemplate
-      ? ({
-          id: et.defaultTemplate.id,
-          name: et.defaultTemplate.name,
-          description: et.defaultTemplate.description,
-        } as EntityTemplateSummary)
-      : null;
+    updateTemplate.value =
+      et.defaultTemplateId && et.defaultTemplate
+        ? ({
+            id: et.defaultTemplate.id,
+            name: et.defaultTemplate.name,
+            description: et.defaultTemplate.description,
+          } as EntityTemplateSummary)
+        : null;
     openDialog(DialogID.UpdateEntityType);
   }
 
@@ -243,7 +244,10 @@
                 {{ t("components.entityTypes.card.badge_container") }}
               </Badge>
             </div>
-            <p v-if="et.defaultTemplate && !et.isLocation" class="text-xs text-muted-foreground">
+            <p
+              v-if="et.defaultTemplateId && et.defaultTemplate && !et.isLocation"
+              class="text-xs text-muted-foreground"
+            >
               {{ t("components.entityTypes.card.default_template", { name: et.defaultTemplate.name }) }}
             </p>
           </div>

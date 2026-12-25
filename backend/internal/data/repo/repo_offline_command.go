@@ -369,6 +369,9 @@ type offlineCommandApplyResult struct {
 	RecordSelection  offlineRecordSelection
 	Removed          *OfflineCommandRemovedRecords
 	Changed          bool
+	// TagChanged asks the post-commit event publisher to emit the tag mutation
+	// event in addition to the collection content mutation event.
+	TagChanged bool
 }
 
 type offlineCommandHandler func(ctx *offlineCommandTxContext, envelope OfflineCommandEnvelope) (offlineCommandApplyResult, error)
@@ -720,6 +723,9 @@ func (r *EntityRepository) executeOfflineCommandOnce(
 		committed = true
 		if apply.Changed {
 			r.publishMutationEvent(gid)
+			if apply.TagChanged {
+				r.publishTagMutationEvent(gid)
+			}
 		}
 		return OfflineCommandResponse{Status: apply.Status, Body: body}, false, nil
 	}

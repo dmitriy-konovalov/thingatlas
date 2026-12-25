@@ -119,8 +119,7 @@ func runOfflineCommandTags(t *testing.T, repos *AllRepos) {
 	foreignParentResponse := runOfflineCommand(t, repos, fixture, foreignParent, OfflineCommandOptions{})
 	require.Equal(t, 409, offlineResponseHTTPStatus(foreignParentResponse))
 	foreignParentResult := decodeOfflineCommandResult(t, foreignParentResponse)
-	assert.Equal(t, "rule_violation", foreignParentResult.Code)
-	assert.Equal(t, "foreign_parent", foreignParentResult.Reason)
+	assert.Equal(t, "dependency_missing", foreignParentResult.Code)
 	foreignChildExists, err := repos.Entities.db.Tag.Query().Where(tag.ID(foreignParentID)).Exist(ctx)
 	require.NoError(t, err)
 	assert.False(t, foreignChildExists)
@@ -297,7 +296,7 @@ func runOfflineCommandTags(t *testing.T, repos *AllRepos) {
 		collectionField: fixture.group.ID.String(),
 	}, map[string]any{"tagExists": true}), OfflineCommandOptions{})
 	require.Equal(t, 409, offlineResponseHTTPStatus(foreignMove))
-	assert.Equal(t, "foreign_parent", decodeOfflineCommandResult(t, foreignMove).Reason)
+	assert.Equal(t, "dependency_missing", decodeOfflineCommandResult(t, foreignMove).Code)
 
 	missingMoveParent := uuid.New()
 	missingMove := runOfflineCommand(t, repos, fixture, parseOfflineCommandForTest(t, uuid.New(), "tag.update", fixture.epoch, fixture.membership, map[string]any{

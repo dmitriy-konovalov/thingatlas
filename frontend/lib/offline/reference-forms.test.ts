@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import type { StoredOfflineOperation } from "./write-queue";
 import {
   NIL_UUID,
+  buildEntityTagPatchDraft,
   buildEntityTypeCreateDraft,
   buildEntityTypeDeleteDraft,
   buildEntityTypeUpdateDraft,
@@ -149,13 +150,23 @@ describe("reference offline write drafts", () => {
       },
       operations
     );
+    expect(draft).not.toBeNull();
     expect(draft).toMatchObject({
       commandId: "cmd-next",
       type: "tag.update",
       intent: {
         tagId: "tag-1",
         set: { description: "New description" },
-        expected: { description: "" },
+        expected: {
+          description: {
+            $bind: {
+              commandId: "cmd-update",
+              records: "tags",
+              recordId: "tag-1",
+              field: "description",
+            },
+          },
+        },
       },
       localEffect: {
         kind: "tag.update",
@@ -207,8 +218,8 @@ describe("reference offline write drafts", () => {
       current: { id: "tag-1", name: "A", description: "", color: "", icon: "" },
       operations: tagOperations,
     });
-    expect(draft.dependsOn).toEqual(["cmd-create", "cmd-update"]);
-    expect(draft.intent).toEqual({
+    expect(draft!.dependsOn).toEqual(["cmd-create", "cmd-update"]);
+    expect(draft!.intent).toEqual({
       tagId: "tag-1",
       expectedVersion: {
         $bind: {
@@ -219,7 +230,7 @@ describe("reference offline write drafts", () => {
         },
       },
     });
-    expect(draft.localEffect).toMatchObject({
+    expect(draft!.localEffect).toMatchObject({
       kind: "tag.delete",
       tagId: "tag-1",
     });
@@ -237,11 +248,12 @@ describe("reference offline write drafts", () => {
       },
       operations: [],
     });
-    expect(typeDelete.intent).toEqual({
+    expect(typeDelete).not.toBeNull();
+    expect(typeDelete!.intent).toEqual({
       entityTypeId: "type-1",
       expectedVersion: "ver_current",
     });
-    expect(typeDelete.dependsOn).toEqual([]);
+    expect(typeDelete!.dependsOn).toEqual([]);
   });
 
   test("builds entity type addressed updates and clears default template", () => {
@@ -265,6 +277,7 @@ describe("reference offline write drafts", () => {
       },
       []
     );
+    expect(draft).not.toBeNull();
     expect(draft).toMatchObject({
       type: "entityType.update",
       intent: {
@@ -278,5 +291,118 @@ describe("reference offline write drafts", () => {
         set: { isLocation: true, defaultTemplateId: null },
       },
     });
+  });
+  test("orders hierarchy creates under an unsent parent and detaches child creates before parent delete", () => {
+    const parentCreate = operation({
+      commandId: "cmd-parent",
+      type: "tag.create",
+      intent: { tagId: "parent-1" },
+      localEffect: {
+        kind: "tag.create",
+        tagId: "parent-1",
+        tag: { id: "parent-1", parentId: NIL_UUID, name: "Parent", description: "", color: "", icon: "" },
+      },
+      sequence: 1,
+    });
+    const child = buildTagCreateDraft(
+      {
+        tagId: "child-1",
+        commandId: "cmd-child",
+        name: "Child",
+        description: "",
+        color: "",
+        icon: "",
+        parentId: "parent-1",
+      },
+      [parentCreate]
+    );
+    expect(child.dependsOn).toEqual(["cmd-parent"]);
+
+    const childCreate = operation({
+      commandId: "cmd-child",
+      type: "tag.create",
+      intent: { tagId: "child-1", parentId: "parent-1" },
+      localEffect: {
+        kind: "tag.create",
+        tagId: "child-1",
+        tag: { id: "child-1", parentId: "parent-1", name: "Child", description: "", color: "", icon: "" },
+      },
+      sequence: 2,
+    });
+    const deleteParent = buildTagDeleteDraft({
+      tagId: "parent-1",
+      commandId: "cmd-delete-parent",
+      current: {
+        id: "parent-1",
+        name: "Parent",
+        description: "",
+        color: "",
+        icon: "",
+        version: "ver_parent",
+      },
+      operations: [parentCreate, childCreate],
+    });
+    expect(deleteParent).not.toBeNull();
+    expect(deleteParent!.dependsOn).toEqual(["cmd-parent", "cmd-child"]);
+  });
+
+  test("returns no delete command when a local record has no usable version", () => {
+    expect(
+      buildTagDeleteDraft({
+        tagId: "tag-1",
+        commandId: "cmd-delete",
+        current: { id: "tag-1", name: "Tag", description: "", color: "", icon: "" },
+      })
+    ).toBeNull();
+    expect(
+      buildEntityTypeDeleteDraft({
+        entityTypeId: "type-1",
+        commandId: "cmd-delete",
+        current: { id: "type-1", name: "Type", isLocation: false, icon: "" },
+      })
+    ).toBeNull();
+  });
+
+  test("builds addressed entity tag add/remove and depends on pending tag creates", () => {
+    const pendingTag = operation({
+      commandId: "cmd-tag",
+      type: "tag.create",
+      intent: { tagId: "tag-new" },
+      localEffect: {
+        kind: "tag.create",
+        tagId: "tag-new",
+        tag: { id: "tag-new", parentId: NIL_UUID, name: "New", description: "", color: "", icon: "" },
+      },
+      sequence: 1,
+    });
+    const draft = buildEntityTagPatchDraft({
+      entityId: "entity-1",
+      commandId: "cmd-entity",
+      currentTagIds: ["tag-a", "tag-b"],
+      addTagIds: ["tag-new", "tag-a"],
+      removeTagIds: ["tag-b", "tag-missing"],
+      operations: [pendingTag],
+    });
+    expect(draft).not.toBeNull();
+    expect(draft!.type).toBe("entity.update");
+    expect(draft!.intent).toEqual({
+      entityId: "entity-1",
+      tags: { add: ["tag-new"], remove: ["tag-b"] },
+    });
+    expect(draft!.localEffect).toMatchObject({
+      kind: "entity.update",
+      entityId: "entity-1",
+      tags: { add: ["tag-new"], remove: ["tag-b"] },
+    });
+    expect(draft!.dependsOn).toEqual(["cmd-tag"]);
+    expect(
+      buildEntityTagPatchDraft({
+        entityId: "entity-1",
+        commandId: "cmd-noop",
+        currentTagIds: ["tag-a"],
+        addTagIds: ["tag-a"],
+        removeTagIds: ["tag-missing"],
+      })
+    ).toBeNull();
   });
 });

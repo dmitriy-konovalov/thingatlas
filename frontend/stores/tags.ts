@@ -1,11 +1,6 @@
 import { defineStore } from "pinia";
-import { watch } from "vue";
 import type { TagOut, TagSummary } from "~~/lib/api/types/data-contracts";
-import { useOfflineMode } from "~/composables/use-offline-mode";
-import { useViewPreferences } from "~/composables/use-preferences";
-
-let offlineSyncBound = false;
-let offlineSyncUnsubscribe: (() => void) | null = null;
+import { bindOfflineStoreRefresh } from "~/composables/use-offline-store-sync";
 
 export const useTagStore = defineStore("tags", {
   state: () => ({
@@ -24,46 +19,8 @@ export const useTagStore = defineStore("tags", {
     },
   },
   actions: {
-    bindOfflineSync() {
-      if (offlineSyncBound || !import.meta.client) {
-        return;
-      }
-      offlineSyncBound = true;
-      const offline = useOfflineMode();
-      const preferences = useViewPreferences();
-      const attach = () => {
-        offlineSyncUnsubscribe?.();
-        offlineSyncUnsubscribe = null;
-        const client = offline.getClient();
-        if (!client) {
-          return;
-        }
-        offlineSyncUnsubscribe = client.subscribe(collectionId => {
-          const active = offline.activeCollectionId.value ?? preferences.value.collectionId ?? null;
-          if (active && collectionId !== active) {
-            return;
-          }
-          void this.refresh();
-        });
-      };
-      watch(() => offline.ready.value, attach);
-      watch(
-        () => offline.activeCollectionId.value,
-        () => {
-          attach();
-          void this.refresh();
-        }
-      );
-      watch(
-        () => offline.state.value?.snapshotVersion,
-        () => {
-          void this.refresh();
-        }
-      );
-      attach();
-    },
     async ensureAllTagsFetched() {
-      this.bindOfflineSync();
+      bindOfflineStoreRefresh("tags", () => this.refresh());
       if (this.allTags !== null) {
         return;
       }

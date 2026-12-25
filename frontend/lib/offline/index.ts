@@ -133,6 +133,7 @@ export {
 
 export {
   NIL_UUID,
+  buildEntityTagPatchDraft,
   buildEntityTypeCreateDraft,
   buildEntityTypeDeleteDraft,
   buildEntityTypeUpdateDraft,
@@ -143,6 +144,7 @@ export {
   normalizeTemplateId,
   pendingEntityTypeDependencies,
   pendingTagDependencies,
+  type EntityTagPatchDraftInput,
   type EntityTypeRecordInput,
   type EntityTypeWriteValues,
   type PendingRecordDependencies,

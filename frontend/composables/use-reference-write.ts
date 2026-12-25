@@ -14,6 +14,7 @@ import {
 } from "~~/lib/offline";
 import {
   NIL_UUID,
+  buildEntityTagPatchDraft,
   buildEntityTypeCreateDraft,
   buildEntityTypeDeleteDraft,
   buildEntityTypeUpdateDraft,
@@ -78,15 +79,13 @@ function localEntityTypeFromRecord(
     isLocation: record.isLocation,
     icon: record.icon,
     defaultTemplateId,
-    defaultTemplate: defaultTemplateId
-      ? ({
-          id: defaultTemplateId,
-          name: existing?.defaultTemplate?.name ?? "",
-          description: existing?.defaultTemplate?.description ?? "",
-          createdAt: existing?.defaultTemplate?.createdAt ?? timestamp,
-          updatedAt: timestamp,
-        } as EntityTypeSummary["defaultTemplate"])
-      : (undefined as unknown as EntityTypeSummary["defaultTemplate"]),
+    defaultTemplate: {
+      id: defaultTemplateId,
+      name: defaultTemplateId ? (existing?.defaultTemplate?.name ?? "") : "",
+      description: defaultTemplateId ? (existing?.defaultTemplate?.description ?? "") : "",
+      createdAt: existing?.defaultTemplate?.createdAt ?? timestamp,
+      updatedAt: timestamp,
+    },
     createdAt: existing?.createdAt ?? timestamp,
     updatedAt: timestamp,
   };
@@ -175,7 +174,7 @@ export function useReferenceWrite() {
     const context = await localContext();
     const tagId = generateCommandId();
     const commandId = generateCommandId();
-    const draft = buildTagCreateDraft({ ...values, tagId, commandId });
+    const draft = buildTagCreateDraft({ ...values, tagId, commandId }, context.operations);
     const localTag = localTagFromRecord({
       id: tagId,
       parentId: values.parentId,
@@ -289,6 +288,15 @@ export function useReferenceWrite() {
       current,
       operations: context.operations,
     });
+    if (!draft) {
+      const availability = context.client
+        ? await context.client.checkWriteAvailability(context.collectionId, { type: "tag.delete" })
+        : null;
+      if (availability?.available) {
+        return { saved: false, queued: false, reason: "target_missing" };
+      }
+      return submitFallbackDelete(() => api.tags.delete(tagId));
+    }
     return submit<void>(context, draft, undefined, () => api.tags.delete(tagId));
   }
 
@@ -419,7 +427,53 @@ export function useReferenceWrite() {
       current,
       operations: context.operations,
     });
+    if (!draft) {
+      const availability = context.client
+        ? await context.client.checkWriteAvailability(context.collectionId, { type: "entityType.delete" })
+        : null;
+      if (availability?.available) {
+        return { saved: false, queued: false, reason: "target_missing" };
+      }
+      return submitFallbackDelete(() => api.entityTypes.delete(entityTypeId));
+    }
     return submit<void>(context, draft, undefined, () => api.entityTypes.delete(entityTypeId));
+  }
+
+  async function submitFallbackDelete(
+    onlineFallback: () => Promise<{ error?: unknown }>
+  ): Promise<ReferenceWriteResult<void>> {
+    const online = await onlineFallback();
+    return online.error
+      ? { saved: false, queued: false, reason: "online_failed" }
+      : { saved: true, queued: false, changed: true };
+  }
+
+  async function updateEntityTags(
+    entityId: string,
+    addTagIds: string[],
+    removeTagIds: string[],
+    fallbackTagIds: string[] = []
+  ): Promise<ReferenceWriteResult<void>> {
+    const context = await localContext();
+    const snapshotEntity = context.snapshot?.entities.find(entity => entity.id === entityId);
+    const currentTagIds = snapshotEntity ? snapshotEntity.tagIds : fallbackTagIds;
+    const draft = buildEntityTagPatchDraft({
+      entityId,
+      commandId: generateCommandId(),
+      currentTagIds,
+      addTagIds,
+      removeTagIds,
+      operations: context.operations,
+    });
+    if (!draft) {
+      return { saved: true, queued: false, changed: false };
+    }
+    const tags = draft.intent.tags as { add: string[]; remove: string[] };
+    const finalTagIds = [...new Set([...currentTagIds.filter(tagId => !tags.remove.includes(tagId)), ...tags.add])];
+    return submit<void>(context, draft, undefined, async () => {
+      const response = await api.items.patch(entityId, { id: entityId, tagIds: finalTagIds });
+      return { error: response.error };
+    });
   }
 
   return {
@@ -429,5 +483,6 @@ export function useReferenceWrite() {
     createEntityType,
     updateEntityType,
     deleteEntityType,
+    updateEntityTags,
   };
 }

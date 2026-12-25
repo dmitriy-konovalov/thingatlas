@@ -211,9 +211,126 @@ func (r *TagRepository) GetDescendantTagIDs(ctx context.Context, tagIDs []uuid.U
 }
 
 // getSubtreeDepth calculates the maximum depth of the subtree rooted at the given tag ID.
-// The root itself counts as depth 1. It uses repository queries so the same
-// logic runs on the database client and inside offline command transactions.
+// Uses a recursive CTE to traverse the entire subtree and find the deepest level.
+// Returns 1 for a tag with no children, and increases by 1 for each level.
 func (r *TagRepository) getSubtreeDepth(ctx context.Context, id uuid.UUID) (int, error) {
+	query := `
+		WITH RECURSIVE tag_tree(id, depth) AS (
+			SELECT id, 1 as depth
+			FROM tags
+			WHERE id = $1
+			UNION ALL
+			SELECT t.id, tt.depth + 1
+			FROM tags t
+			JOIN tag_tree tt ON t.tag_children = tt.id
+		)
+		SELECT MAX(depth) FROM tag_tree;
+	`
+	// Since we want the depth of the subtree *relative to the root*,
+	// the query above calculates depth from root (1) downwards.
+	// The MAX(depth) will be the height of the tree rooted at 'id'.
+
+	rows, err := r.db.Sql().QueryContext(ctx, query, id)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	if rows.Next() {
+		var maxDepth int
+		if err := rows.Scan(&maxDepth); err != nil {
+			return 0, err
+		}
+		return maxDepth, nil
+	}
+	return 0, nil
+}
+
+// checkDepth calculates how many levels deep the given parent tag is from the root.
+// Uses a recursive CTE to traverse up the tree from the parent to the root.
+// Returns 0 for root-level tags (parentID is uuid.Nil).
+// Returns the number of levels from root to the given parent tag.
+func (r *TagRepository) checkDepth(ctx context.Context, parentID uuid.UUID) (int, error) {
+	if parentID == uuid.Nil {
+		return 0, nil
+	}
+
+	query := `
+		WITH RECURSIVE tag_parents(id, parent_id, depth) AS (
+			SELECT id, tag_children, 1
+			FROM tags
+			WHERE id = $1
+			UNION ALL
+			SELECT t.id, t.tag_children, tp.depth + 1
+			FROM tags t
+			JOIN tag_parents tp ON t.id = tp.parent_id
+		)
+		SELECT MAX(depth) FROM tag_parents;
+	`
+	rows, err := r.db.Sql().QueryContext(ctx, query, parentID)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	if rows.Next() {
+		var depth int
+		if err := rows.Scan(&depth); err != nil {
+			return 0, err
+		}
+		return depth, nil
+	}
+
+	return 0, nil
+}
+
+// checkCycle checks if setting movingID's parent to proposedParentID would create a cycle.
+// Returns true if proposedParentID is a descendant of movingID (or if they are the same tag).
+// Uses a recursive CTE to traverse all descendants of movingID.
+// This prevents circular parent-child relationships in the tag hierarchy.
+func (r *TagRepository) checkCycle(ctx context.Context, movingID, proposedParentID uuid.UUID) (bool, error) {
+	if movingID == proposedParentID {
+		return true, nil
+	}
+
+	query := `
+		WITH RECURSIVE ancestors(id, parent_id) AS (
+			SELECT id, tag_children
+			FROM tags
+			WHERE id = $1
+			UNION ALL
+			SELECT t.id, t.tag_children
+			FROM tags t
+			JOIN ancestors a ON t.id = a.parent_id
+		)
+		SELECT 1 FROM ancestors WHERE id = $2 LIMIT 1;
+	`
+
+	rows, err := r.db.Sql().QueryContext(ctx, query, proposedParentID, movingID)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	if rows.Next() {
+		return true, nil
+	}
+	return false, nil
+}
+
+var (
+	// ErrTagParentNotFound reports a parent tag that is missing or belongs to another collection.
+	ErrTagParentNotFound = errors.New("parent tag not found or does not belong to this group")
+	// ErrTagMaxDepth reports a tag hierarchy deeper than five levels.
+	ErrTagMaxDepth = errors.New("max depth of 5 exceeded")
+	// ErrTagCycle reports a tag hierarchy move that would create a cycle.
+	ErrTagCycle = errors.New("cycle detected")
+)
+
+// offlineGetSubtreeDepth mirrors getSubtreeDepth with repository queries so the
+// same logic runs inside an offline command transaction where raw SQL drivers
+// are not available.
+func (r *TagRepository) offlineGetSubtreeDepth(ctx context.Context, id uuid.UUID) (int, error) {
 	if id == uuid.Nil {
 		return 0, nil
 	}
@@ -243,9 +360,8 @@ func (r *TagRepository) getSubtreeDepth(ctx context.Context, id uuid.UUID) (int,
 	return maxDepth, nil
 }
 
-// checkDepth calculates how many levels deep the given parent tag is from the root.
-// Returns 0 for root-level tags (parentID is uuid.Nil). A root tag has depth 1.
-func (r *TagRepository) checkDepth(ctx context.Context, parentID uuid.UUID) (int, error) {
+// offlineCheckDepth mirrors checkDepth with repository queries.
+func (r *TagRepository) offlineCheckDepth(ctx context.Context, parentID uuid.UUID) (int, error) {
 	if parentID == uuid.Nil {
 		return 0, nil
 	}
@@ -254,7 +370,7 @@ func (r *TagRepository) checkDepth(ctx context.Context, parentID uuid.UUID) (int
 	visited := map[uuid.UUID]bool{}
 	for current != uuid.Nil {
 		if visited[current] {
-			return 0, fmt.Errorf("cycle detected")
+			return 0, ErrTagCycle
 		}
 		visited[current] = true
 		row, err := r.db.Tag.Query().
@@ -277,9 +393,8 @@ func (r *TagRepository) checkDepth(ctx context.Context, parentID uuid.UUID) (int
 	return depth, nil
 }
 
-// checkCycle checks if setting movingID's parent to proposedParentID would create a cycle.
-// Returns true if movingID is proposedParentID or one of proposedParentID's ancestors.
-func (r *TagRepository) checkCycle(ctx context.Context, movingID, proposedParentID uuid.UUID) (bool, error) {
+// offlineCheckCycle mirrors checkCycle with repository queries.
+func (r *TagRepository) offlineCheckCycle(ctx context.Context, movingID, proposedParentID uuid.UUID) (bool, error) {
 	if movingID == proposedParentID {
 		return true, nil
 	}
@@ -312,25 +427,7 @@ func (r *TagRepository) checkCycle(ctx context.Context, movingID, proposedParent
 	return false, nil
 }
 
-// Create creates a new tag in the specified group.
-// If ParentID is provided, validates that:
-//   - The parent tag exists and belongs to the same group
-//   - Adding this tag would not exceed the maximum depth of 5 levels
-//
-// Returns the created tag with all relationships fully populated.
-// Publishes a tag mutation event on successful creation.
-var (
-	// ErrTagParentNotFound reports a parent tag that is missing or belongs to another collection.
-	ErrTagParentNotFound = errors.New("parent tag not found or does not belong to this group")
-	// ErrTagMaxDepth reports a tag hierarchy deeper than five levels.
-	ErrTagMaxDepth = errors.New("max depth of 5 exceeded")
-	// ErrTagCycle reports a tag hierarchy move that would create a cycle.
-	ErrTagCycle = errors.New("cycle detected")
-)
-
-// validateParentForCreate validates an optional parent for a new tag inside the
-// same collection and the maximum hierarchy depth.
-func (r *TagRepository) validateParentForCreate(ctx context.Context, groupID, parentID uuid.UUID) error {
+func (r *TagRepository) validateParentForCreateOffline(ctx context.Context, groupID, parentID uuid.UUID) error {
 	if parentID == uuid.Nil {
 		return nil
 	}
@@ -343,21 +440,17 @@ func (r *TagRepository) validateParentForCreate(ctx context.Context, groupID, pa
 	if !exists {
 		return ErrTagParentNotFound
 	}
-	parentDepth, err := r.checkDepth(ctx, parentID)
+	parentDepth, err := r.offlineCheckDepth(ctx, parentID)
 	if err != nil {
 		return err
 	}
-	// New item has depth 1.
 	if parentDepth+1 > 5 {
 		return ErrTagMaxDepth
 	}
 	return nil
 }
 
-// validateParentForUpdate validates moving an existing tag under a new parent:
-// the parent must belong to the same collection, must not create a cycle and
-// the resulting subtree must stay within five levels.
-func (r *TagRepository) validateParentForUpdate(ctx context.Context, groupID, movingID, parentID uuid.UUID) error {
+func (r *TagRepository) validateParentForUpdateOffline(ctx context.Context, groupID, movingID, parentID uuid.UUID) error {
 	if parentID == uuid.Nil {
 		return nil
 	}
@@ -370,18 +463,18 @@ func (r *TagRepository) validateParentForUpdate(ctx context.Context, groupID, mo
 	if !exists {
 		return ErrTagParentNotFound
 	}
-	isCycle, err := r.checkCycle(ctx, movingID, parentID)
+	isCycle, err := r.offlineCheckCycle(ctx, movingID, parentID)
 	if err != nil {
 		return err
 	}
 	if isCycle {
 		return ErrTagCycle
 	}
-	parentDepth, err := r.checkDepth(ctx, parentID)
+	parentDepth, err := r.offlineCheckDepth(ctx, parentID)
 	if err != nil {
 		return err
 	}
-	mySubtreeDepth, err := r.getSubtreeDepth(ctx, movingID)
+	mySubtreeDepth, err := r.offlineGetSubtreeDepth(ctx, movingID)
 	if err != nil {
 		return err
 	}
@@ -392,13 +485,12 @@ func (r *TagRepository) validateParentForUpdate(ctx context.Context, groupID, mo
 }
 
 // createWithID creates a tag with a caller-supplied ID inside the repository's
-// current database or transaction client. It does not publish a mutation event
-// so offline command transactions can publish only after commit.
+// current transaction client for offline commands. It does not publish an
+// event so commands publish only after commit.
 func (r *TagRepository) createWithID(ctx context.Context, groupID, id uuid.UUID, data TagCreate) (TagOut, error) {
-	if err := r.validateParentForCreate(ctx, groupID, data.ParentID); err != nil {
+	if err := r.validateParentForCreateOffline(ctx, groupID, data.ParentID); err != nil {
 		return TagOut{}, err
 	}
-
 	q := r.db.Tag.Create().
 		SetName(data.Name).
 		SetDescription(data.Description).
@@ -411,7 +503,6 @@ func (r *TagRepository) createWithID(ctx context.Context, groupID, id uuid.UUID,
 	if data.ParentID != uuid.Nil {
 		q.SetParentID(data.ParentID)
 	}
-
 	createdTag, err := q.Save(ctx)
 	if err != nil {
 		return TagOut{}, err
@@ -419,8 +510,102 @@ func (r *TagRepository) createWithID(ctx context.Context, groupID, id uuid.UUID,
 	return r.getOne(ctx, tag.ID(createdTag.ID), tag.HasGroupWith(group.ID(groupID)))
 }
 
+type tagFieldPatch struct {
+	Name        *string
+	Description *string
+	Color       *string
+	Icon        *string
+	// ParentID is nil when unchanged; a pointer to uuid.Nil clears the parent.
+	ParentID *uuid.UUID
+}
+
+// updateFields applies an addressed partial update inside the offline command
+// transaction client. It does not publish an event before commit.
+func (r *TagRepository) updateFields(ctx context.Context, groupID, id uuid.UUID, patch tagFieldPatch) (bool, error) {
+	if patch.ParentID != nil {
+		if err := r.validateParentForUpdateOffline(ctx, groupID, id, *patch.ParentID); err != nil {
+			return false, err
+		}
+	}
+	q := r.db.Tag.Update().Where(tag.ID(id), tag.HasGroupWith(group.ID(groupID)))
+	if patch.Name != nil {
+		q.SetName(*patch.Name)
+	}
+	if patch.Description != nil {
+		q.SetDescription(*patch.Description)
+	}
+	if patch.Color != nil {
+		q.SetColor(*patch.Color)
+	}
+	if patch.Icon != nil {
+		q.SetIcon(*patch.Icon)
+	}
+	if patch.ParentID != nil {
+		if *patch.ParentID == uuid.Nil {
+			q.ClearParent()
+		} else {
+			q.SetParentID(*patch.ParentID)
+		}
+	}
+	affected, err := q.Save(ctx)
+	if err != nil {
+		return false, err
+	}
+	return affected > 0, nil
+}
+
+// Create creates a new tag in the specified group.
+// If ParentID is provided, validates that:
+//   - The parent tag exists and belongs to the same group
+//   - Adding this tag would not exceed the maximum depth of 5 levels
+//
+// Returns the created tag with all relationships fully populated.
+// Publishes a tag mutation event on successful creation.
 func (r *TagRepository) Create(ctx context.Context, groupID uuid.UUID, data TagCreate) (TagOut, error) {
-	freshTag, err := r.createWithID(ctx, groupID, uuid.Nil, data)
+	if data.ParentID != uuid.Nil {
+		// Verify parent tag belongs to the same group
+		parentTag, err := r.db.Tag.Query().
+			Where(tag.ID(data.ParentID)).
+			WithGroup().
+			Only(ctx)
+		if err != nil {
+			if ent.IsNotFound(err) {
+				return TagOut{}, fmt.Errorf("parent tag not found or does not belong to this group")
+			}
+			return TagOut{}, err
+		}
+		if parentTag.Edges.Group == nil || parentTag.Edges.Group.ID != groupID {
+			return TagOut{}, fmt.Errorf("parent tag not found or does not belong to this group")
+		}
+
+		parentDepth, err := r.checkDepth(ctx, data.ParentID)
+		if err != nil {
+			return TagOut{}, err
+		}
+		// New item has depth 1.
+		if parentDepth+1 > 5 {
+			return TagOut{}, fmt.Errorf("max depth of 5 exceeded")
+		}
+	}
+
+	q := r.db.Tag.Create().
+		SetName(data.Name).
+		SetDescription(data.Description).
+		SetColor(data.Color).
+		SetIcon(data.Icon).
+		SetGroupID(groupID)
+
+	if data.ParentID != uuid.Nil {
+		q.SetParentID(data.ParentID)
+	}
+
+	createdTag, err := q.Save(ctx)
+	if err != nil {
+		return TagOut{}, err
+	}
+
+	// Re-fetch the tag to get fully populated edges (Parent, Children)
+	freshTag, err := r.getOne(ctx, tag.ID(createdTag.ID), tag.HasGroupWith(group.ID(groupID)))
 	if err != nil {
 		return TagOut{}, err
 	}
@@ -434,8 +619,47 @@ func (r *TagRepository) update(ctx context.Context, groupID uuid.UUID, data TagU
 		panic("empty where not supported empty")
 	}
 
-	if err := r.validateParentForUpdate(ctx, groupID, data.ID, data.ParentID); err != nil {
-		return 0, err
+	if data.ParentID != uuid.Nil {
+		// Verify parent tag belongs to the same group
+		parentTag, err := r.db.Tag.Query().
+			Where(tag.ID(data.ParentID)).
+			WithGroup().
+			Only(ctx)
+		if err != nil {
+			if ent.IsNotFound(err) {
+				return 0, fmt.Errorf("parent tag not found or does not belong to this group")
+			}
+			return 0, err
+		}
+		if parentTag.Edges.Group == nil || parentTag.Edges.Group.ID != groupID {
+			return 0, fmt.Errorf("parent tag not found or does not belong to this group")
+		}
+
+		// 1. Check Cycle using CTE
+		isCycle, err := r.checkCycle(ctx, data.ID, data.ParentID)
+		if err != nil {
+			return 0, err
+		}
+		if isCycle {
+			return 0, fmt.Errorf("cycle detected")
+		}
+
+		// 2. Check Depth using CTEs
+		// Depth of the new parent (how far down from root is the parent?)
+		parentDepth, err := r.checkDepth(ctx, data.ParentID)
+		if err != nil {
+			return 0, err
+		}
+
+		// Depth of the subtree moving (how tall is the tree we are moving?)
+		mySubtreeDepth, err := r.getSubtreeDepth(ctx, data.ID)
+		if err != nil {
+			return 0, err
+		}
+
+		if parentDepth+mySubtreeDepth > 5 {
+			return 0, fmt.Errorf("max depth of 5 exceeded")
+		}
 	}
 
 	q := r.db.Tag.Update().
@@ -476,50 +700,6 @@ func (r *TagRepository) UpdateByGroup(ctx context.Context, gid uuid.UUID, data T
 
 	r.publishMutationEvent(gid)
 	return r.GetOne(ctx, gid, data.ID)
-}
-
-type tagFieldPatch struct {
-	Name        *string
-	Description *string
-	Color       *string
-	Icon        *string
-	// ParentID is nil when unchanged; a pointer to uuid.Nil clears the parent.
-	ParentID *uuid.UUID
-}
-
-// updateFields applies an addressed partial update inside the repository's
-// current database or transaction client and returns whether a row changed.
-func (r *TagRepository) updateFields(ctx context.Context, groupID, id uuid.UUID, patch tagFieldPatch) (bool, error) {
-	if patch.ParentID != nil {
-		if err := r.validateParentForUpdate(ctx, groupID, id, *patch.ParentID); err != nil {
-			return false, err
-		}
-	}
-	q := r.db.Tag.Update().Where(tag.ID(id), tag.HasGroupWith(group.ID(groupID)))
-	if patch.Name != nil {
-		q.SetName(*patch.Name)
-	}
-	if patch.Description != nil {
-		q.SetDescription(*patch.Description)
-	}
-	if patch.Color != nil {
-		q.SetColor(*patch.Color)
-	}
-	if patch.Icon != nil {
-		q.SetIcon(*patch.Icon)
-	}
-	if patch.ParentID != nil {
-		if *patch.ParentID == uuid.Nil {
-			q.ClearParent()
-		} else {
-			q.SetParentID(*patch.ParentID)
-		}
-	}
-	affected, err := q.Save(ctx)
-	if err != nil {
-		return false, err
-	}
-	return affected > 0, nil
 }
 
 // delete removes the tag from the database. This should only be used when

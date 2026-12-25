@@ -16,7 +16,6 @@ import (
 
 const (
 	offlineTagRecordType     = "tag"
-	offlineTagReasonForeign  = "foreign_parent"
 	offlineTagReasonDepth    = "max_depth_exceeded"
 	offlineTagReasonCycle    = "cycle_detected"
 	offlineTagReasonMissing  = "tag_missing"
@@ -105,18 +104,12 @@ func parseOfflineTagParent(raw json.RawMessage) (uuid.UUID, error) {
 }
 
 func offlineTagParentConflictResult(
-	c *offlineCommandTxContext,
 	parentID uuid.UUID,
 	selection offlineRecordSelection,
-) (offlineCommandApplyResult, error) {
-	foreign, err := c.tx.Tag.Query().Where(tag.ID(parentID)).Exist(c.ctx)
-	if err != nil {
-		return offlineCommandApplyResult{}, err
-	}
-	if foreign {
-		return offlineRejected("rule_violation", offlineTagReasonForeign), nil
-	}
-	return offlineDependencyConflict(offlineTagRecordType, parentID, offlineTagReasonMissing, selection), nil
+) offlineCommandApplyResult {
+	// The lookup is collection-scoped: a missing parent and a foreign parent are
+	// indistinguishable so another collection's IDs are never probed.
+	return offlineDependencyConflict(offlineTagRecordType, parentID, offlineTagReasonMissing, selection)
 }
 
 //nolint:gocyclo // addressed offline tag command validation and conflict reporting stay in one transaction handler
@@ -223,7 +216,7 @@ func handleOfflineTagCreate(
 				return offlineCommandApplyResult{}, rbErr
 			}
 			if errors.Is(err, ErrTagParentNotFound) {
-				return offlineTagParentConflictResult(c, parentID, offlineRecordSelection{})
+				return offlineTagParentConflictResult(parentID, offlineRecordSelection{}), nil
 			}
 			return offlineRejected("rule_violation", offlineTagReasonDepth), nil
 		}
@@ -240,6 +233,7 @@ func handleOfflineTagCreate(
 	return offlineCommandApplyResult{
 		Status:          "applied",
 		Changed:         true,
+		TagChanged:      true,
 		RecordSelection: selection,
 	}, nil
 }
@@ -450,10 +444,7 @@ func handleOfflineTagUpdate(
 	}); err != nil {
 		switch {
 		case errors.Is(err, ErrTagParentNotFound):
-			if apply.parentID == nil {
-				return offlineRejected("rule_violation", offlineTagReasonForeign), nil
-			}
-			return offlineTagParentConflictResult(c, *apply.parentID, targetSelection)
+			return offlineTagParentConflictResult(*apply.parentID, targetSelection), nil
 		case errors.Is(err, ErrTagCycle):
 			return offlineRejected("rule_violation", offlineTagReasonCycle), nil
 		case errors.Is(err, ErrTagMaxDepth):
@@ -473,6 +464,7 @@ func handleOfflineTagUpdate(
 	return offlineCommandApplyResult{
 		Status:          "applied",
 		Changed:         true,
+		TagChanged:      true,
 		RecordSelection: selection,
 	}, nil
 }
@@ -567,6 +559,7 @@ func handleOfflineTagDelete(
 	return offlineCommandApplyResult{
 		Status:          "applied",
 		Changed:         true,
+		TagChanged:      true,
 		RecordSelection: selection,
 		Removed: &OfflineCommandRemovedRecords{
 			Entities:           []uuid.UUID{},

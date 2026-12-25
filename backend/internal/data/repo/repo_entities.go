@@ -514,6 +514,12 @@ func (r *EntityRepository) publishMutationEvent(gid uuid.UUID) {
 	}
 }
 
+func (r *EntityRepository) publishTagMutationEvent(gid uuid.UUID) {
+	if r.bus != nil {
+		r.bus.Publish(eventbus.EventTagMutation, eventbus.GroupMutationEvent{GID: gid})
+	}
+}
+
 func (r *EntityRepository) getOneTx(ctx context.Context, tx *ent.Tx, where ...predicate.Entity) (EntityOut, error) {
 	ctx, span := entityTracer().Start(ctx, "repo.EntityRepository.getOneTx",
 		trace.WithAttributes(

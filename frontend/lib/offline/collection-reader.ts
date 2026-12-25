@@ -137,15 +137,13 @@ export class OfflineCollectionReader {
       isLocation: type.isLocation,
       icon: type.icon,
       defaultTemplateId,
-      defaultTemplate: defaultTemplateId
-        ? {
-            id: defaultTemplateId,
-            name: template?.name ?? "",
-            description: template?.description ?? "",
-            createdAt: this.snapshot.capturedAt,
-            updatedAt: this.snapshot.capturedAt,
-          }
-        : (undefined as unknown as EntityTypeSummary["defaultTemplate"]),
+      defaultTemplate: {
+        id: defaultTemplateId,
+        name: defaultTemplateId ? (template?.name ?? "") : "",
+        description: defaultTemplateId ? (template?.description ?? "") : "",
+        createdAt: this.snapshot.capturedAt,
+        updatedAt: this.snapshot.capturedAt,
+      },
       createdAt: this.snapshot.capturedAt,
       updatedAt: this.snapshot.capturedAt,
     };
