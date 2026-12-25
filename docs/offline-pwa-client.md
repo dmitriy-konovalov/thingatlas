@@ -1,5 +1,14 @@
 # Offline PWA client module interface
 
+> This document describes the read-only module installed by
+> #172–#175 and #177. The offline write contract from #240/#241
+> ([ADR 0024](adr/0024-offline-write-queue.md) and the
+> [offline writes section](offline-pwa-v1.md#offline-writes)) replaces its
+> "read-only, no mutation queue" statements for write-prepared collections;
+> the queue and write modules are implemented by the follow-up tasks #242–#254.
+> Existing copy, file, status and backup-kit interfaces otherwise stay the
+> baseline described here.
+
 Tasks #172–#175 and #177 install the storage and foreground-sync module,
 status and write blocking, local screens/search, attachment downloads/settings
 and the independent backup kit for the offline collection copy and the

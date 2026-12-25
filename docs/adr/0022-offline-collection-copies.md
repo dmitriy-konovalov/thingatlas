@@ -8,6 +8,12 @@ Map: [#169](https://github.com/dmitriy-konovalov/thingatlas/issues/169)
 > The snapshot's `collection` object later gains `legacyLabelOrigins` in
 > [ADR 0023](0023-collection-import-and-legacy-label-origins.md); the rest of
 > this decision is unchanged.
+>
+> The read-only write prohibition in decision 4 is revised for a write-prepared
+> collection by [ADR 0024](0024-offline-write-queue.md) and the
+> [offline writes section](../offline-pwa-v1.md#offline-writes) of the
+> contract. The rest of this decision, including access outcomes, file reads,
+> the backup kit and the absence of background rights, remains in force.
 
 ## Context
 
@@ -106,17 +112,23 @@ lost or merely unverified, so the new contract defines typed outcomes.
    copies even offline, and a change of user removes the previous user's
    copies before another user can see them.
 
-4. **Show «Онлайн / Офлайн / Синхронизация» and make local-copy work read-only.**
+4. **Show «Онлайн / Офлайн / Синхронизация» and make local-copy work read-only
+   unless the copy is write-prepared.** *(Revised by
+   [ADR 0024](0024-offline-write-queue.md) for a write-prepared collection; the
+   read-only rule remains the baseline for every other copy.)*
    The contract defines the observable conditions of each state and every
-   transition, including opening a write URL directly. Creation, editing,
-   deletion and all other changes are available only online with confirmed
-   access; offline and syncing views are read-only, write routes redirect or
-   refuse to a read-only destination, and nothing performed offline is queued
-   or sent as a change after reconnection. QR/AR resolution, search, filters
-   and sorts work over the saved snapshot: search matches the current database
-   search fields and semantics, without OCR, file-content search or Meilisearch
-   typo tolerance; old labels resolve in the selected collection and an
-   explicitly named saved collection may be opened.
+   transition, including opening a write URL directly. For every copy that is
+   not write-prepared, creation, editing, deletion and all other changes are
+   available only online with confirmed access; offline and syncing views are
+   read-only, write routes redirect or refuse to a read-only destination, and
+   nothing performed offline is queued or sent as a change after reconnection.
+   For a write-prepared copy, the supported local edits, durable command queue,
+   preconditions, replay rules and transfer rules of ADR 0024 apply; online-only
+   routes keep their online guard. QR/AR resolution, search, filters and sorts
+   work over the saved snapshot: search matches the current database search
+   fields and semantics, without OCR, file-content search or Meilisearch typo
+   tolerance; old labels resolve in the selected collection and an explicitly
+   named saved collection may be opened.
 
 5. **Make the independent backup kit a separate online action.** It is created
    only by an explicit online request from a user with current ordinary access:

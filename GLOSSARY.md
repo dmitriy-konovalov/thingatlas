@@ -15,7 +15,7 @@ A person with a ThingAtlas login who can belong to multiple collections.
 A user's relationship to one collection. A membership identifies the user as the owner or as a regular member of that collection.
 
 **Membership incarnation**:
-One occurrence of a collection membership. Removing a member and inviting them again creates a new incarnation, so a retried removal can never delete the later membership.
+One occurrence of a collection membership. Removing a member and inviting them again creates a new incarnation, so a retried removal can never delete the later membership. A write-prepared snapshot carries the current incarnation (`membershipId`), and offline operations from an older incarnation are stopped and not sent automatically; see [ADR 0024](docs/adr/0024-offline-write-queue.md).
 
 **Collection owner**:
 The member responsible for a collection who can invite people and revoke their membership.
@@ -128,10 +128,71 @@ An operator procedure for one hosted identity. It first finishes the identity's 
 A portable copy of one collection's inventory and attachments. It is distinct from an instance backup, which is used to recover the service and its accounts after a failure.
 
 **Offline collection copy**:
-The snapshot metadata and downloaded files of one chosen collection kept in browser IndexedDB for one user's read-only use without a network. It has no artificial expiry and is distinct from a collection snapshot, from the existing collection export, and from an independent backup kit. In the Russian interface, use «офлайн-копия коллекции».
+The snapshot metadata, downloaded files and, when write-prepared, the local
+command overlay of one chosen collection kept in browser IndexedDB for one
+user's use without a network. It has no artificial expiry and is distinct from
+a collection snapshot, from the existing collection export, and from an
+independent backup kit. A copy that is not write-prepared is read-only. In the
+Russian interface, use «офлайн-копия коллекции».
+
+**Write-prepared collection copy**:
+An offline collection copy created or refreshed only from a fresh snapshot
+carrying write contract v1, a server instance epoch, the current membership
+incarnation, a collection state revision and record versions. Only a
+write-prepared copy can save offline commands; old read-only snapshots,
+migrated copies and incompatible servers remain read-only, which means enabling
+offline writing requires preparing a new snapshot. See
+[ADR 0024](docs/adr/0024-offline-write-queue.md).
 
 **Collection snapshot**:
-The consistent server answer about one explicitly named collection at one moment, used to create or refresh its offline collection copy. It is a read-only batch of metadata; files are fetched separately, and no server-side snapshot is stored. In the Russian interface, use «снимок коллекции».
+The consistent server answer about one explicitly named collection at one
+moment, used to create or refresh its offline collection copy. It is a read-only
+batch of metadata; files are fetched separately, and no server-side snapshot is
+stored. A write-prepared snapshot also carries the write basis, record
+versions, templates and maintenance entries. In the Russian interface, use
+«снимок коллекции».
+
+**Offline write queue**:
+The durable IndexedDB set of offline commands, their dependencies, local
+overlay effects, outgoing files and confirmed results for one application
+instance, user and collection. It is persisted together with the collection
+copy, survives session expiry and temporary refusal, and has no automatic age
+expiry. In the Russian interface, use «очередь офлайн-изменений».
+
+**Offline command**:
+One persisted domain change with a stable client `commandId`, immutable
+content, atomic server preconditions and one server transaction. Its server
+effect is applied at most once; repeating the same command returns the recorded
+result while its receipt is replayable. In the Russian interface, use «офлайн-команда».
+
+**Record version**:
+The opaque server-issued `version` of a record in a write-prepared snapshot or
+command result. It changes when covered fields or relations change through any
+online or offline channel; clients compare it for equality only and never
+derive it from `snapshotVersion` or a device clock. In the Russian interface,
+use «версия записи».
+
+**Command receipt**:
+The server record of a command's ID, canonical content hash, epoch, membership,
+accepted time, replay-window end, post-commit state revision and recorded
+result, committed in the same transaction as the business effect. It is
+replayed for the safe replay window and then closed as a tombstone that returns
+`outcome_unknown` rather than repeating the effect. In the Russian
+interface, use «квитанция команды».
+
+**Replay epoch**:
+The opaque server generation (`instanceEpoch`) within which command receipts
+are safe to replay. A supported hosted restore or operator rotation replaces
+it, closing all older command IDs as unknown until the user explicitly reviews
+or recreates them; self-host admits commands only while its open marker file
+and database epoch match. In the Russian interface, use «эпоха повтора».
+
+**«Требует проверки»**:
+The local queue state for an operation whose server outcome cannot be proved
+automatically, such as a closed replay window, a closed epoch or a changed
+membership incarnation. The operation and its local effect stay on the device
+until the user compares the current server state and decides; it is never
+resent automatically.
 
 **Independent backup kit**:
 A readable CSV, or a ZIP containing that CSV and explicitly selected original attachments, downloaded by an explicit online request from a user with current ordinary access to the collection. It is a point-in-time file outside PWA control after download and is distinct from both the offline collection copy and the existing collection export; the owner's closure export window exception does not apply to it. In the Russian interface, use «независимый резервный комплект» or «резервный комплект».
