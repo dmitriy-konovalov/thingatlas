@@ -544,13 +544,29 @@ export function useEntityEditWrite(entityWrite: EntityWriteController, options: 
     }
     saving.value = false;
 
-    if (savedCommandIds.length > 0 && collectionId) {
-      entityWrite.trackOperations(collectionId, savedCommandIds);
-    }
     if (failed) {
+      const retainedCommandIds: string[] = [];
+      for (const commandId of savedCommandIds) {
+        const discarded =
+          client && collectionId
+            ? await client.discardOperation(collectionId, commandId).catch(() => ({ discarded: false }))
+            : { discarded: false };
+        if (!discarded.discarded) {
+          retainedCommandIds.push(commandId);
+        }
+      }
+      if (retainedCommandIds.length > 0 && collectionId) {
+        entityWrite.trackOperations(collectionId, retainedCommandIds);
+      } else {
+        entityWrite.clearStatus();
+      }
       toast.error(t(toValue(options.failureMessageKey)));
       await captureBaseline();
-      return savedCommandIds.length > 0;
+      return false;
+    }
+
+    if (savedCommandIds.length > 0 && collectionId) {
+      entityWrite.trackOperations(collectionId, savedCommandIds);
     }
 
     toast.success(t("offline.entity_form.status_local"));

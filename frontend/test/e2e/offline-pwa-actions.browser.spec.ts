@@ -619,6 +619,8 @@ test.describe("Offline PWA card and list actions", () => {
         { timeout: 30_000 }
       )
       .toEqual({ accepted: 18, conflict: 2 });
+    await panelAfterRestart.getByTestId("batch-result-dismiss").click();
+    await expect(panelAfterRestart).toHaveCount(0);
 
     const sentMoves = api.commands.filter(command => command.envelope.type === "entity.move");
     expect(sentMoves).toHaveLength(20);
@@ -741,14 +743,10 @@ test.describe("Offline PWA card and list actions", () => {
     });
     expect(queue).toHaveLength(3);
 
-    // Wipe inventory remains an online-only action and never becomes a local command.
+    // Wipe inventory remains an online-only admin screen/action and never becomes a local command.
     await page.goto("/collection/tools");
-    const wipeButton = page.getByRole("button", { name: "Стереть данные инвентаризации" }).first();
-    await expect(wipeButton).toBeVisible();
-    await wipeButton.click();
-    await expect(
-      page.getByText("Это действие требует связи с сервером. Офлайн оно не ставится в очередь.").first()
-    ).toBeVisible();
+    await expect(page).toHaveURL(/\/home\/?$/);
+    await expect(page.getByRole("button", { name: "Стереть данные инвентаризации" })).toHaveCount(0);
     expect(await readQueue(page)).toHaveLength(3);
     expect(api.mutations.filter(entry => entry.includes("/actions/wipe"))).toEqual([]);
     expect(api.mutations.filter(entry => !entry.startsWith("POST /api/v1/offline/"))).toEqual([]);

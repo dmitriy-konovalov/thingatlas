@@ -35,19 +35,28 @@ export interface EntityBatchSummary {
 }
 
 const activeBatch = ref<ActiveEntityBatch | null>(null);
+const activeSkipped = ref<(ActiveEntityBatch & { ids: string[] }) | null>(null);
+let dismissedBatchKey: string | null = null;
 
-export function setActiveEntityBatch(collectionId: string, batchId: string): void {
+function batchKey(collectionId: string, batchId: string): string {
+  return `${collectionId}:${batchId}`;
+}
+
+export function setActiveEntityBatch(collectionId: string, batchId: string, skippedIds: string[] = []): void {
   activeBatch.value = { collectionId, batchId };
+  activeSkipped.value = skippedIds.length > 0 ? { collectionId, batchId, ids: [...new Set(skippedIds)] } : null;
+  dismissedBatchKey = null;
 }
 
 export function clearActiveEntityBatch(): void {
   activeBatch.value = null;
+  activeSkipped.value = null;
 }
 
 export function useEntityBatchResults() {
   const offline = useOfflineMode();
   const preferences = useViewPreferences();
-  const { t, te } = useI18n();
+  const { te } = useI18n();
 
   const operations = ref<StoredOfflineOperation[]>([]);
   const snapshot = ref<OfflineWriteSnapshot | null>(null);
@@ -101,7 +110,7 @@ export function useEntityBatchResults() {
       let chosen: string | null = null;
       let chosenSequence = -1;
       for (const [batchId, entry] of latestByBatch) {
-        if (entry.hasOpen && entry.sequence > chosenSequence) {
+        if (entry.hasOpen && entry.sequence > chosenSequence && batchKey(collectionId, batchId) !== dismissedBatchKey) {
           chosen = batchId;
           chosenSequence = entry.sequence;
         }
@@ -138,19 +147,6 @@ export function useEntityBatchResults() {
     }
   }
 
-  function statusLabel(operation: StoredOfflineOperation): string {
-    return t(`offline.queue.states.${operation.status}`);
-  }
-
-  function reasonLabel(operation: StoredOfflineOperation): string | null {
-    const code = operation.lastError?.code ?? operation.result?.code ?? operation.result?.reason ?? null;
-    if (!code) {
-      return null;
-    }
-    const key = `offline.queue.reasons.${code}`;
-    return te(key) ? t(key) : code;
-  }
-
   const summary = computed<EntityBatchSummary>(() => {
     const entries: EntityBatchEntry[] = operations.value.map(operation => {
       const target = operationTarget(operation);
@@ -166,6 +162,25 @@ export function useEntityBatchResults() {
         reasonLabelKey: reasonKey && te(reasonKey) ? reasonKey : null,
       };
     });
+    const current = active.value;
+    const skipped =
+      current &&
+      activeSkipped.value &&
+      activeSkipped.value.collectionId === current.collectionId &&
+      activeSkipped.value.batchId === current.batchId
+        ? activeSkipped.value.ids
+        : [];
+    for (const recordId of skipped) {
+      entries.push({
+        commandId: `skipped:${recordId}`,
+        recordId,
+        name: recordId,
+        status: "conflict",
+        statusLabelKey: "offline.queue.states.conflict",
+        reason: "record_missing",
+        reasonLabelKey: te("offline.queue.reasons.record_missing") ? "offline.queue.reasons.record_missing" : null,
+      });
+    }
     return {
       total: entries.length,
       applied: entries.filter(entry => entry.status === "accepted").length,
@@ -180,6 +195,9 @@ export function useEntityBatchResults() {
   );
 
   function dismiss(): void {
+    if (active.value) {
+      dismissedBatchKey = batchKey(active.value.collectionId, active.value.batchId);
+    }
     clearActiveEntityBatch();
     active.value = null;
     operations.value = [];
@@ -213,7 +231,5 @@ export function useEntityBatchResults() {
     visible,
     refresh,
     dismiss,
-    statusLabel,
-    reasonLabel,
   };
 }

@@ -357,7 +357,14 @@
   import AppOfflineOnboarding from "~/components/Offline/OfflineOnboarding.vue";
   import { useOfflineMode } from "~/composables/use-offline-mode";
   import { useConfirm } from "~/composables/use-confirm";
-  import { isBrowserOffline, isWriteOrAdminRoute, readOnlyRedirectPath } from "~/lib/offline/guard";
+  import {
+    isBrowserOffline,
+    isPreparedOfflineOnlineOnlyBlocked,
+    isPreparedOfflineOnlineOnlyRoute,
+    isWriteOrAdminRoute,
+    preparedOfflineOnlineOnlyRedirectPath,
+    readOnlyRedirectPath,
+  } from "~/lib/offline/guard";
   import CollectionSelector from "~/components/Collection/Selector.vue";
   import StatusIndicator from "~/components/Collection/StatusIndicator.vue";
   import CollectionCreateModal from "~/components/Collection/CreateModal.vue";
@@ -726,6 +733,7 @@
   const authCtx = useAuthContext();
   const offlineMode = useOfflineMode();
   const offlineReadOnly = computed(() => offlineMode.isReadOnly.value);
+  const offlineOnlineOnlyBlocked = computed(() => isPreparedOfflineOnlineOnlyBlocked(offlineMode.state.value));
   const offlineUnavailable = computed(() => {
     if (offlineMode.unavailableCollectionId.value) {
       return true;
@@ -781,14 +789,20 @@
   );
 
   watch(
-    [offlineMode.isReadOnly, () => route.path],
-    ([readOnly, path]) => {
-      if (!readOnly || !isWriteOrAdminRoute(path)) {
-        return;
+    [offlineMode.isReadOnly, offlineOnlineOnlyBlocked, () => route.path],
+    ([readOnly, onlineOnlyBlocked, path]) => {
+      if (readOnly && isWriteOrAdminRoute(path)) {
+        const target = readOnlyRedirectPath(path);
+        if (target) {
+          void navigateTo(target);
+          return;
+        }
       }
-      const target = readOnlyRedirectPath(path);
-      if (target) {
-        void navigateTo(target);
+      if (onlineOnlyBlocked && isPreparedOfflineOnlineOnlyRoute(path)) {
+        const target = preparedOfflineOnlineOnlyRedirectPath(path);
+        if (target) {
+          void navigateTo(target);
+        }
       }
     },
     { immediate: true }

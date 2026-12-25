@@ -117,6 +117,25 @@ function isCollectionAdminPath(path: string): boolean {
   return path === "/collection" || path.startsWith("/collection/");
 }
 
+const ONLINE_ONLY_COLLECTION_PATHS = new Set([
+  "/collection",
+  "/collection/settings",
+  "/collection/members",
+  "/collection/invites",
+  "/collection/notifiers",
+  "/collection/tools",
+]);
+
+/** Collection-level/admin screens that remain online-only in a prepared copy. */
+export function isPreparedOfflineOnlineOnlyRoute(path: string): boolean {
+  const cleanPath = cleanRoutePath(path).replace(/\/+$/, "") || "/";
+  return ONLINE_ONLY_COLLECTION_PATHS.has(cleanPath);
+}
+
+export function preparedOfflineOnlineOnlyRedirectPath(path: string): string | null {
+  return isPreparedOfflineOnlineOnlyRoute(path) ? "/home" : null;
+}
+
 export function isWriteOrAdminRoute(path: string): boolean {
   const cleanPath = cleanRoutePath(path);
   return editRoute(cleanPath) !== null || isCollectionAdminPath(cleanPath);

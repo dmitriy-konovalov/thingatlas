@@ -1,6 +1,7 @@
 <script setup lang="ts">
   import { useI18n } from "vue-i18n";
   import DOMPurify from "dompurify";
+  import { route } from "../../lib/api/base";
   import { Toaster, toast } from "@/components/ui/sonner";
   import { useCollectionReader } from "~/composables/use-collection-reader";
   import { useOfflineMode } from "~/composables/use-offline-mode";
@@ -8,6 +9,7 @@
   import { useViewPreferences } from "~/composables/use-preferences";
   import { createOfflineCollectionReader } from "~~/lib/offline/collection-reader";
   import { buildPrintableLabelItems, renderQrSvgDataUrl } from "~~/lib/offline/offline-labels";
+  import { isBrowserOffline } from "~~/lib/offline/guard";
   import { Separator } from "@/components/ui/separator";
   import { Button } from "@/components/ui/button";
   import { Label } from "@/components/ui/label";
@@ -29,6 +31,9 @@
   const reader = useCollectionReader();
   const offline = useOfflineMode();
   const preferences = useViewPreferences();
+  const localLabelMode = computed(
+    () => reader.getMode() !== "online" || Boolean(offline.state.value?.writePrepared && offline.state.value?.saved)
+  );
 
   const bordered = ref(false);
   const printLocationRow = ref(true);
@@ -229,16 +234,21 @@
   }
 
   function getQRCodeUrl(assetID: string): string {
-    return renderQrSvgDataUrl(labelAddress(assetID), { pixelSize: 4, border: 0 });
+    const data = labelAddress(assetID);
+    if (localLabelMode.value || isBrowserOffline()) {
+      return renderQrSvgDataUrl(data, { pixelSize: 4, border: 0 });
+    }
+    return route(`/qrcode`, { data: encodeURIComponent(data) });
   }
 
   function getItem(
     n: number,
     item: { assetId: string; name: string; parent?: { name: string } | null } | null
   ): LabelData {
-    // Prefer the confirmed server asset ID as-is; only blank pre-printable
-    // label slots derive a numeric placeholder from the slot index.
-    const assetID = item?.assetId && item.assetId.trim().length > 0 ? item.assetId : fmtAssetID(n + 1);
+    // In an offline/prepared copy use the confirmed snapshot asset ID as-is
+    // for the QR address; the ordinary online page keeps its existing format.
+    const rawAssetId = item?.assetId && item.assetId.trim().length > 0 ? item.assetId : null;
+    const assetID = localLabelMode.value && rawAssetId ? rawAssetId : fmtAssetID(item?.assetId ?? n + 1);
 
     return {
       url: getQRCodeUrl(assetID),
@@ -250,10 +260,6 @@
       location: item?.parent?.name ?? labelBlankLine,
     };
   }
-
-  const localLabelMode = computed(
-    () => reader.getMode() !== "online" || Boolean(offline.state.value?.writePrepared && offline.state.value?.saved)
-  );
 
   const { data: allFields, refresh: refreshAllFields } = await useAsyncData("label-generator-items", async () => {
     const collectionId = offline.activeCollectionId.value ?? preferences.value.collectionId ?? null;

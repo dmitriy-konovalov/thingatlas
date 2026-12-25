@@ -4,6 +4,7 @@ import {
   isOfflineWriteBlocked,
   isOnlineOnlyDialogId,
   isPreparedOfflineOnlineOnlyBlocked,
+  isPreparedOfflineOnlineOnlyRoute,
   isWriteDialogId,
   isWriteOrAdminRoute,
   readOnlyRedirectPath,
@@ -192,6 +193,20 @@ describe("offline read-only guard", () => {
     expect(isOnlineOnlyDialogId("import")).toBe(true);
     expect(isOnlineOnlyDialogId("create-entity")).toBe(false);
     expect(isOnlineOnlyDialogId("item-table-updater")).toBe(false);
+
+    for (const path of [
+      "/collection",
+      "/collection/settings",
+      "/collection/members",
+      "/collection/invites",
+      "/collection/notifiers",
+      "/collection/tools",
+    ]) {
+      expect(isPreparedOfflineOnlineOnlyRoute(path), path).toBe(true);
+    }
+    expect(isPreparedOfflineOnlineOnlyRoute("/collection/entity-types")).toBe(false);
+    expect(isPreparedOfflineOnlineOnlyRoute("/home")).toBe(false);
+    expect(isPreparedOfflineOnlineOnlyRoute("/item/entity-1/edit")).toBe(false);
   });
 
   test("blocks collection writes but keeps logout and local settings sync", () => {

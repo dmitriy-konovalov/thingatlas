@@ -9,7 +9,11 @@
   import { toast } from "~/components/ui/sonner";
   import { useI18n } from "vue-i18n";
   import TagSelector from "~/components/Tag/Selector.vue";
-  import { useEntityActions } from "~/composables/use-entity-actions";
+  import {
+    useEntityActions,
+    type EntityActionOutcome,
+    type EntityBatchOutcome,
+  } from "~/composables/use-entity-actions";
 
   const { closeDialog, registerOpenDialogCallback } = useDialog();
 
@@ -83,6 +87,35 @@
     onUnmounted(cleanup);
   });
 
+  const FAILED_UPDATE_KEY = "components.item.view.change_details.failed_to_update_item";
+
+  async function applySingleOutcome(promise: Promise<EntityActionOutcome<unknown>>): Promise<boolean> {
+    const outcome = await promise;
+    if (outcome.kind === "failed") {
+      toast.error(t(FAILED_UPDATE_KEY));
+      return false;
+    }
+    if (outcome.kind === "online") {
+      const response = outcome.result as { error?: unknown };
+      if (response.error) {
+        toast.error(t(FAILED_UPDATE_KEY));
+        return false;
+      }
+    }
+    return true;
+  }
+
+  function applyBatchOutcome(outcome: EntityBatchOutcome): boolean {
+    if (outcome.kind === "failed") {
+      toast.error(t(FAILED_UPDATE_KEY));
+      return false;
+    }
+    if (outcome.kind === "queued") {
+      toast.success(t("offline.batch.saved_count", { count: outcome.saved }));
+    }
+    return true;
+  }
+
   const resetDialogState = () => {
     closeDialog(DialogID.ItemChangeDetails, true);
     enabled.changeLocation = false;
@@ -148,22 +181,18 @@
         if (enabled.addTags) currentTags = currentTags.concat(tagsToAdd);
         if (enabled.removeTags) currentTags = currentTags.filter(l => !tagsToRemove.includes(l));
         const nextTags = Array.from(new Set(currentTags));
-        const outcome = await entityActions.updateEntity(
-          single.id,
-          { tagIds: nextTags },
-          {
-            onlineFallback: () => api.items.patch(single.id, { id: single.id, tagIds: nextTags }),
-          }
-        );
-        if (outcome.kind === "failed") {
+        if (
+          !(await applySingleOutcome(
+            entityActions.updateEntity(
+              single.id,
+              { tagIds: nextTags },
+              {
+                onlineFallback: () => api.items.patch(single.id, { id: single.id, tagIds: nextTags }),
+              }
+            )
+          ))
+        ) {
           failed = true;
-          toast.error(t("components.item.view.change_details.failed_to_update_item"));
-        } else if (outcome.kind === "online") {
-          const response = outcome.result as Awaited<ReturnType<typeof api.items.patch>>;
-          if (response.error) {
-            failed = true;
-            toast.error(t("components.item.view.change_details.failed_to_update_item"));
-          }
         }
       } else {
         const outcome = await entityActions.runBatch(
@@ -179,33 +208,26 @@
               ),
           }
         );
-        if (outcome.kind === "failed") {
+        if (!applyBatchOutcome(outcome)) {
           failed = true;
-          toast.error(t("components.item.view.change_details.failed_to_update_item"));
-        } else if (outcome.kind === "queued") {
-          toast.success(t("offline.batch.saved_count", { count: outcome.saved }));
         }
       }
     }
 
     if (updateLocation && location) {
       if (single) {
-        const outcome = await entityActions.moveEntity(
-          single.id,
-          { parentId: location.id },
-          {
-            onlineFallback: () => api.items.patch(single.id, { id: single.id, parentId: location.id }),
-          }
-        );
-        if (outcome.kind === "failed") {
+        if (
+          !(await applySingleOutcome(
+            entityActions.moveEntity(
+              single.id,
+              { parentId: location.id },
+              {
+                onlineFallback: () => api.items.patch(single.id, { id: single.id, parentId: location.id }),
+              }
+            )
+          ))
+        ) {
           failed = true;
-          toast.error(t("components.item.view.change_details.failed_to_update_item"));
-        } else if (outcome.kind === "online") {
-          const response = outcome.result as Awaited<ReturnType<typeof api.items.patch>>;
-          if (response.error) {
-            failed = true;
-            toast.error(t("components.item.view.change_details.failed_to_update_item"));
-          }
         }
       } else {
         const outcome = await entityActions.runBatch(
@@ -215,11 +237,8 @@
             onlineFallback: () => saveOnlinePatch(frozenItems, location.id, [], []),
           }
         );
-        if (outcome.kind === "failed") {
+        if (!applyBatchOutcome(outcome)) {
           failed = true;
-          toast.error(t("components.item.view.change_details.failed_to_update_item"));
-        } else if (outcome.kind === "queued") {
-          toast.success(t("offline.batch.saved_count", { count: outcome.saved }));
         }
       }
     }

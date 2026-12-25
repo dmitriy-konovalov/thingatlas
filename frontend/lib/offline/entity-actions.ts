@@ -333,7 +333,7 @@ export function buildEntityDuplicateDraft(
   }
   const createId = options.createId ?? createUuid;
   const newEntityId = values.newEntityId ?? options.commandId ?? createId();
-  const copyPrefix = values.copyPrefix === undefined || values.copyPrefix === "" ? "Copy of " : values.copyPrefix;
+  const copyPrefix = values.copyPrefix === undefined ? "Copy of " : values.copyPrefix;
   const copyAttachments = Boolean(values.copyAttachments);
   const copyMaintenance = Boolean(values.copyMaintenance);
   const copyCustomFields = Boolean(values.copyCustomFields);
@@ -384,6 +384,20 @@ export interface EntityBatchBuildOptions {
 export interface EntityBatchBuildResult {
   drafts: OfflineOperationDraft[];
   skipped: string[];
+}
+
+/** Command type shared by one bulk action kind. */
+export function entityBatchCommandType(action: EntityBatchAction): string {
+  switch (action.kind) {
+    case "delete":
+      return "entity.delete";
+    case "move":
+      return "entity.move";
+    case "tags":
+      return "entity.update";
+    case "duplicate":
+      return "entity.duplicate";
+  }
 }
 
 /**

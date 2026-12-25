@@ -101,6 +101,17 @@ describe("offline entity actions (#253)", () => {
     expect(draft?.dependsOn).toEqual([]);
   });
 
+  test("keeps an explicitly chosen empty duplicate prefix", () => {
+    const draft = buildEntityDuplicateDraft(
+      DRILL_ID,
+      { snapshot: baseSnapshot, operations: [] },
+      { newEntityId: "13131313-1313-4131-8131-131313131313", copyPrefix: "", copyAttachments: false },
+      { commandId: "cmd-duplicate-empty-prefix" }
+    );
+    expect(draft?.intent.copyPrefix).toBe("");
+    expect(draft?.localEffect.copyPrefix).toBe("");
+  });
+
   test("duplicates a locally created entity only after the creation result provides its version", () => {
     const localId = "12121212-1212-4121-8121-121212121212";
     const snapshot = structuredClone(baseSnapshot);

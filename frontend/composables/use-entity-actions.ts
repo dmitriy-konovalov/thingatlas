@@ -6,6 +6,7 @@ import {
   buildEntityDuplicateDraft,
   buildEntityMoveActionDraft,
   buildEntityUpdateActionDraft,
+  entityBatchCommandType,
   type EntityActionContext,
   type EntityBatchAction,
   type EntityDuplicateValues,
@@ -24,7 +25,7 @@ export type EntityActionOutcome<T = unknown> =
   | { kind: "failed"; reason: string };
 
 export interface EntityBatchOutcome {
-  kind: "queued" | "online" | "failed";
+  kind: "queued" | "online" | "no_changes" | "failed";
   batchId?: string;
   collectionId?: string;
   saved: number;
@@ -42,8 +43,9 @@ function queueTypeUnavailableReason(availability: OfflineWriteAvailability): str
 /**
  * Shared UI action layer for entity card/list operations (#253). On a visible
  * write-prepared copy every supported action builds a durable domain command
- * from the frozen local base; otherwise the ordinary online REST fallback runs
- * exactly as before. Once a queue attempt starts it never falls through to REST.
+ * from the local base frozen when the action starts; otherwise the ordinary
+ * online REST fallback runs exactly as before. Once a queue attempt starts it
+ * never falls through to REST.
  */
 export function useEntityActions() {
   const entityWrite = useEntityWrite();
@@ -51,6 +53,16 @@ export function useEntityActions() {
 
   function collectionId(): string | null {
     return entityWrite.collectionId.value;
+  }
+
+  function setErrorStatus(reason: string): void {
+    entityWrite.status.value = {
+      phase: "error",
+      labelKey: "offline.entity_form.status_error",
+      reason,
+      commandIds: [],
+      operation: null,
+    };
   }
 
   async function loadContext(targetCollectionId: string): Promise<EntityActionContext | null> {
@@ -65,6 +77,17 @@ export function useEntityActions() {
     return {
       snapshot: view.snapshot,
       operations: view.operations,
+    };
+  }
+
+  async function captureActionContext(): Promise<{
+    targetCollectionId: string | null;
+    context: EntityActionContext | null;
+  }> {
+    const targetCollectionId = collectionId();
+    return {
+      targetCollectionId,
+      context: targetCollectionId ? await loadContext(targetCollectionId) : null,
     };
   }
 
@@ -105,15 +128,10 @@ export function useEntityActions() {
     buildDraft: (context: EntityActionContext) => OfflineOperationDraft | null,
     onlineFallback?: OnlineFallback<T>
   ): Promise<EntityActionOutcome<T>> {
+    const { context: actionContext } = await captureActionContext();
     const resolved = await availabilityFor(type);
     if (resolved.kind === "failed") {
-      entityWrite.status.value = {
-        phase: "error",
-        labelKey: "offline.entity_form.status_error",
-        reason: resolved.reason,
-        commandIds: [],
-        operation: null,
-      };
+      setErrorStatus(resolved.reason);
       return { kind: "failed", reason: resolved.reason };
     }
     if (resolved.kind === "unavailable") {
@@ -127,21 +145,14 @@ export function useEntityActions() {
         return callOnline(onlineFallback);
       }
       const reason = queueTypeUnavailableReason(resolved.availability);
-      entityWrite.status.value = {
-        phase: "error",
-        labelKey: "offline.entity_form.status_error",
-        reason,
-        commandIds: [],
-        operation: null,
-      };
+      setErrorStatus(reason);
       return { kind: "failed", reason };
     }
 
-    const context = await loadContext(resolved.collectionId);
-    if (!context) {
+    if (!actionContext) {
       return { kind: "failed", reason: "not_write_prepared" };
     }
-    const draft = buildDraft(context);
+    const draft = buildDraft(actionContext);
     if (!draft) {
       return { kind: "no_changes" };
     }
@@ -219,48 +230,46 @@ export function useEntityActions() {
       copyCustomFields?: boolean;
     } = {}
   ): Promise<EntityBatchOutcome> {
+    const fail = (reason: string, extra: Partial<EntityBatchOutcome> = {}): EntityBatchOutcome => ({
+      kind: "failed",
+      saved: 0,
+      failed: 0,
+      skipped: [],
+      reason,
+      ...extra,
+    });
     const frozenIds = [...new Set(selectedIds.filter(id => typeof id === "string" && id.length > 0))];
     if (frozenIds.length === 0) {
-      return { kind: "failed", saved: 0, failed: 0, skipped: [], reason: "no_selection" };
+      return fail("no_selection");
     }
-    const type =
-      action.kind === "delete"
-        ? "entity.delete"
-        : action.kind === "move"
-          ? "entity.move"
-          : action.kind === "tags"
-            ? "entity.update"
-            : "entity.duplicate";
+    if (action.kind === "tags" && action.add.length === 0 && action.remove.length === 0) {
+      return { kind: "no_changes", saved: 0, failed: 0, skipped: [] };
+    }
+    const { context: actionContext } = await captureActionContext();
+    const type = entityBatchCommandType(action);
     const resolved = await availabilityFor(type);
     if (resolved.kind === "unavailable") {
       if (options.onlineFallback) {
         await options.onlineFallback();
         return { kind: "online", saved: 0, failed: 0, skipped: [] };
       }
-      return { kind: "failed", saved: 0, failed: 0, skipped: [], reason: "not_saved" };
+      return fail("not_saved");
     }
     if (resolved.kind === "failed") {
-      return { kind: "failed", saved: 0, failed: 0, skipped: [], reason: resolved.reason };
+      return fail(resolved.reason);
     }
     if (!resolved.availability.available) {
       if (supportsOnlineFallback(resolved.availability) && options.onlineFallback) {
         await options.onlineFallback();
         return { kind: "online", saved: 0, failed: 0, skipped: [] };
       }
-      return {
-        kind: "failed",
-        saved: 0,
-        failed: 0,
-        skipped: [],
-        reason: queueTypeUnavailableReason(resolved.availability),
-      };
+      return fail(queueTypeUnavailableReason(resolved.availability));
     }
-    const context = await loadContext(resolved.collectionId);
-    if (!context) {
-      return { kind: "failed", saved: 0, failed: 0, skipped: [], reason: "not_write_prepared" };
+    if (!actionContext) {
+      return fail("not_write_prepared");
     }
     const batchId = createUuid();
-    const built = buildEntityBatchDrafts(frozenIds, context, action, {
+    const built = buildEntityBatchDrafts(frozenIds, actionContext, action, {
       batchId,
       copyPrefix: options.copyPrefix,
       copyAttachments: options.copyAttachments,
@@ -268,19 +277,12 @@ export function useEntityActions() {
       copyCustomFields: options.copyCustomFields,
     });
     if (built.drafts.length === 0) {
-      return {
-        kind: "failed",
-        saved: 0,
-        failed: 0,
-        skipped: built.skipped,
-        reason: "no_matching_records",
-      };
+      return fail("no_matching_records", { skipped: built.skipped });
     }
-    setActiveEntityBatch(resolved.collectionId, batchId);
+    setActiveEntityBatch(resolved.collectionId, batchId, built.skipped);
     let saved = 0;
     let failed = 0;
     let lastFailure = "";
-    await entityWrite.refreshTrackedStatus().catch(() => undefined);
     for (const draft of built.drafts) {
       const result = await entityWrite.saveDraft(draft, { collectionId: resolved.collectionId });
       if (result.kind === "queued") {
@@ -294,15 +296,12 @@ export function useEntityActions() {
       toast.error(t("offline.batch.nothing_selected"));
     }
     if (saved === 0 && failed > 0) {
-      return {
-        kind: "failed",
+      return fail(lastFailure || "unknown", {
         batchId,
         collectionId: resolved.collectionId,
-        saved,
         failed,
         skipped: built.skipped,
-        reason: lastFailure || "unknown",
-      };
+      });
     }
     return {
       kind: "queued",
@@ -321,6 +320,5 @@ export function useEntityActions() {
     deleteEntity,
     duplicateEntity,
     runBatch,
-    buildContext: loadContext,
   };
 }

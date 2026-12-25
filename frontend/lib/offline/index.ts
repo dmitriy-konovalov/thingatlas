@@ -187,8 +187,12 @@ export {
   isBlockedApiWrite,
   isBrowserOffline,
   isOfflineWriteBlocked,
+  isOnlineOnlyDialogId,
+  isPreparedOfflineOnlineOnlyBlocked,
+  isPreparedOfflineOnlineOnlyRoute,
   isWriteDialogId,
   isWriteOrAdminRoute,
+  preparedOfflineOnlineOnlyRedirectPath,
   readOnlyRedirectPath,
 } from "./guard";
 
@@ -263,6 +267,7 @@ export {
   buildEntityDuplicateDraft,
   buildEntityMoveActionDraft,
   buildEntityUpdateActionDraft,
+  entityBatchCommandType,
   pendingEntityDependencies,
   type EntityActionContext,
   type EntityBatchAction,
