@@ -233,6 +233,20 @@ func installOfflineStateSchema(db *ent.Client) {
 }
 
 var sqliteOfflineStateStatements = []string{
+	`CREATE TABLE IF NOT EXISTS offline_file_tasks
+	 (
+	   id uuid NOT NULL PRIMARY KEY,
+	   created_at datetime NOT NULL,
+	   updated_at datetime NOT NULL,
+	   group_id uuid NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+	   principal_id uuid NOT NULL,
+	   command_id uuid NOT NULL,
+	   kind text NOT NULL CHECK (kind IN ('verify_duplicate', 'cleanup_duplicate', 'cleanup_delete')),
+	   paths json
+	 )`,
+	`CREATE UNIQUE INDEX IF NOT EXISTS offlinefiletask_group_id_principal_id_command_id_kind
+	 ON offline_file_tasks (group_id, principal_id, command_id, kind)`,
+	`CREATE INDEX IF NOT EXISTS offlinefiletask_group_id ON offline_file_tasks (group_id)`,
 	`CREATE TRIGGER IF NOT EXISTS offline_state_groups_update
 	 AFTER UPDATE OF name, currency, legacy_label_origins ON groups
 	 BEGIN
@@ -441,6 +455,22 @@ var sqliteOfflineStateStatements = []string{
 }
 
 var postgresOfflineStateStatements = []string{
+	`CREATE TABLE IF NOT EXISTS offline_file_tasks
+	 (
+	   id uuid NOT NULL PRIMARY KEY,
+	   created_at timestamptz NOT NULL,
+	   updated_at timestamptz NOT NULL,
+	   group_id uuid NOT NULL CONSTRAINT offline_file_tasks_groups_offline_file_tasks
+	     REFERENCES groups ON DELETE CASCADE,
+	   principal_id uuid NOT NULL,
+	   command_id uuid NOT NULL,
+	   kind varchar NOT NULL CONSTRAINT offlinefiletask_kind_check
+	     CHECK (kind IN ('verify_duplicate', 'cleanup_duplicate', 'cleanup_delete')),
+	   paths json
+	 )`,
+	`CREATE UNIQUE INDEX IF NOT EXISTS offlinefiletask_group_id_principal_id_command_id_kind
+	 ON offline_file_tasks (group_id, principal_id, command_id, kind)`,
+	`CREATE INDEX IF NOT EXISTS offlinefiletask_group_id ON offline_file_tasks (group_id)`,
 	`CREATE OR REPLACE FUNCTION offline_bump_group(gid uuid) RETURNS void AS $$
 	 BEGIN
 	   IF gid IS NOT NULL THEN
