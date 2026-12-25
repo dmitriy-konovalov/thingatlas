@@ -1,6 +1,11 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import type { OfflineCommandResult, OfflineWriteSnapshot } from "../../lib/offline/write-queue";
+import type {
+  OfflineCommandEnvelope,
+  OfflineCommandResult,
+  OfflineQueuedOperation,
+  OfflineWriteSnapshot,
+} from "../../lib/offline/write-queue";
 
 export interface OfflineWriteFileFixture {
   contentBase64: string;
@@ -14,6 +19,14 @@ export interface OfflineWriteErrorFixture {
   code: string;
 }
 
+export interface OfflineWriteDependencyResolutionFixture {
+  description?: string;
+  dependencyCommandId: string;
+  dependencyResult: string;
+  localOperation: OfflineQueuedOperation;
+  resolvedWire: OfflineCommandEnvelope;
+}
+
 export interface OfflineWriteContractExamples {
   contractVersion: number;
   description: string;
@@ -24,6 +37,7 @@ export interface OfflineWriteContractExamples {
   results: Record<string, OfflineCommandResult>;
   httpErrors: Record<string, OfflineWriteErrorFixture>;
   queueStateExamples: Array<Record<string, unknown>>;
+  dependencyResolution: OfflineWriteDependencyResolutionFixture;
 }
 
 const fixtureUrl = new URL("../../../docs/contracts/offline-write-v1.examples.json", import.meta.url);

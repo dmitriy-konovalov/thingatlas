@@ -5,6 +5,7 @@ import {
   offlineWriteResultFixture,
   writePreparedSnapshotFixture,
 } from "../../test/support/offline-write-fixtures";
+import { buildLocalSnapshot } from "./overlay";
 import { OfflineStore, OFFLINE_DATABASE_NAME, OFFLINE_DATABASE_VERSION } from "./store";
 import { OFFLINE_SCHEMA_VERSION, type OfflineScope, type OfflineSnapshotV1 } from "./types";
 import {
@@ -18,6 +19,7 @@ import {
   type OfflineQueuedOperation,
   type OfflineWriteSnapshot,
   type StoredOfflineConfirmedResult,
+  type StoredOfflineLease,
   type StoredOfflineOperation,
   type StoredOfflineOutgoingFile,
   type StoredOfflineOverlay,
@@ -612,8 +614,8 @@ describe("offline write queue atomicity, overlays and snapshots", () => {
       COLLECTION_A,
     ]);
 
-    const originalPut = IDBObjectStore.prototype.put;
-    vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(function (
+    const originalAdd = IDBObjectStore.prototype.add;
+    vi.spyOn(IDBObjectStore.prototype, "add").mockImplementation(function (
       this: IDBObjectStore,
       value: unknown,
       key?: IDBValidKey
@@ -621,7 +623,7 @@ describe("offline write queue atomicity, overlays and snapshots", () => {
       if (this.name === "outgoingFiles") {
         throw new DOMException("storage full", "QuotaExceededError");
       }
-      return originalPut.call(this, value, key);
+      return originalAdd.call(this, value, key);
     });
 
     const failedFileId = "ffffffff-ffff-4fff-8fff-ffffffffffff";
@@ -676,8 +678,8 @@ describe("offline write queue atomicity, overlays and snapshots", () => {
     ).toBeNull();
 
     // A generic transaction error also rolls back every partial write.
-    const originalPutAgain = IDBObjectStore.prototype.put;
-    vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(function (
+    const originalAddAgain = IDBObjectStore.prototype.add;
+    vi.spyOn(IDBObjectStore.prototype, "add").mockImplementation(function (
       this: IDBObjectStore,
       value: unknown,
       key?: IDBValidKey
@@ -685,7 +687,7 @@ describe("offline write queue atomicity, overlays and snapshots", () => {
       if (this.name === "outgoingFiles") {
         throw new Error("write failed");
       }
-      return originalPutAgain.call(this, value, key);
+      return originalAddAgain.call(this, value, key);
     });
     const failedAgainFileId = "abababab-abab-4bab-8bab-abababababab";
     const failedAgain = await seeded.store.saveOperation(
@@ -1514,7 +1516,14 @@ describe("offline write work claims and problem operations", () => {
       status: "accepted",
       inflight: null,
     });
-    expect(await rawGetAll(seeded.factory, "leases")).toHaveLength(0);
+    expect(await rawGetAll(seeded.factory, "leases")).toEqual([
+      expect.objectContaining({
+        key: COMMAND_UPDATE_NAME,
+        ownerId: "tab-b",
+        fence: 2,
+        expiresAt: 0,
+      }),
+    ]);
   });
 
   test("conflicts and unknown outcomes keep the operation, local effect and outgoing file until user decision", async () => {
@@ -1622,9 +1631,9 @@ describe("offline write work claims and problem operations", () => {
     expect(
       await seeded.store.readOutgoingFile(seeded.scope, { generation: seeded.generation }, OFFLINE_FILE_ID)
     ).toBeNull();
-    expect(
-      await seeded.store.acceptServerState(seeded.scope, { generation: seeded.generation }, reviewCommand)
-    ).toEqual({ discarded: true });
+    expect(await seeded.store.discardOperation(seeded.scope, { generation: seeded.generation }, reviewCommand)).toEqual(
+      { discarded: true }
+    );
     view = await seeded.store.readLocalView(seeded.scope, {
       generation: seeded.generation,
     });
@@ -1727,5 +1736,313 @@ describe("shared offline write contract fixtures", () => {
       commandId: operation.commandId,
     });
     expect(resultCoversOperation(operation as OfflineQueuedOperation, complete)).toBe(true);
+  });
+});
+
+describe("offline write dependency, pause and follow-up safety", () => {
+  test("rejects a new operation that would overwrite another operation's pending outgoing file", async () => {
+    const seeded = await seedPreparedCopy();
+    const first = await seedOutgoingFileOperation(seeded, "0193f4c2-8a7b-7c3d-9e1f-2a3b4c5d6e90", {
+      fileId: OFFLINE_FILE_ID,
+      body: "first",
+    });
+    expect(first.saved).toBe(true);
+    const second = await seeded.store.saveOperation(
+      seeded.scope,
+      { generation: seeded.generation },
+      newOperation({
+        commandId: "0193f4c2-8a7b-7c3d-9e1f-2a3b4c5d6e94",
+        type: "attachment.createFile",
+        intent: { attachmentId: OFFLINE_FILE_ID, entityId: ENTITY_ID },
+        localEffect: {
+          kind: "attachment.createFile",
+          entityId: ENTITY_ID,
+          attachmentId: OFFLINE_FILE_ID,
+          attachmentType: "attachment",
+          title: "offline-note.txt",
+          mimeType: "text/plain",
+          sizeBytes: 6,
+        },
+        outgoingFileIds: [OFFLINE_FILE_ID],
+      }),
+      [
+        {
+          fileId: OFFLINE_FILE_ID,
+          blob: new Blob(["second"], { type: "text/plain" }),
+          mimeType: "text/plain",
+          sizeBytes: 6,
+        },
+      ]
+    );
+    expect(second).toEqual({ saved: false, reason: "file_exists" });
+    expect(await rawGetAll(seeded.factory, "queue")).toHaveLength(1);
+    expect(await rawGetAll(seeded.factory, "outgoingFiles")).toHaveLength(1);
+    expect(
+      await (
+        await seeded.store.readOutgoingFile(seeded.scope, { generation: seeded.generation }, OFFLINE_FILE_ID)
+      )?.blob.text()
+    ).toBe("first");
+  });
+
+  test("resolves $bind placeholders from an accepted dependency and freezes the wire before first send", async () => {
+    const resolution = examples.dependencyResolution;
+    const dependencyResult = offlineWriteResultFixture(resolution.dependencyResult);
+    const seeded = await seedPreparedCopy();
+    const dependencyEntity = structuredClone(dependencyResult.records!.entities![0]!);
+    const dependencySave = await seeded.store.saveOperation(
+      seeded.scope,
+      { generation: seeded.generation },
+      newOperation({
+        commandId: resolution.dependencyCommandId,
+        type: "entity.create",
+        intent: { entityId: dependencyEntity.id },
+        localEffect: { kind: "entity.create", entity: dependencyEntity },
+      })
+    );
+    expect(dependencySave.saved).toBe(true);
+    const dependencyClaim = await seeded.store.claimOperation(
+      seeded.scope,
+      { generation: seeded.generation },
+      resolution.dependencyCommandId,
+      "tab-a",
+      1000,
+      1000
+    );
+    expect(dependencyClaim.claimed).toBe(true);
+    expect(
+      await seeded.store.recordOutcome(
+        seeded.scope,
+        { generation: seeded.generation },
+        resolution.dependencyCommandId,
+        dependencyResult,
+        dependencyClaim.lease!
+      )
+    ).toMatchObject({ recorded: true, accepted: true });
+
+    const local = resolution.localOperation;
+    const dependentSave = await seeded.store.saveOperation(
+      seeded.scope,
+      { generation: seeded.generation },
+      {
+        operationVersion: OFFLINE_OPERATION_VERSION,
+        commandId: local.commandId,
+        batchId: local.batchId,
+        scope: local.scope,
+        membershipId: local.membershipId,
+        instanceEpoch: local.instanceEpoch,
+        type: local.type,
+        intent: local.intent,
+        dependsOn: local.dependsOn,
+        resolvedWire: null,
+        localEffect: local.localEffect,
+        outgoingFileIds: local.outgoingFileIds,
+      }
+    );
+    expect(dependentSave.saved).toBe(true);
+    expect(
+      await seeded.store.claimOperation(
+        seeded.scope,
+        { generation: seeded.generation },
+        local.commandId,
+        "tab-a",
+        1000,
+        1000
+      )
+    ).toEqual({ claimed: false, reason: "wire_unresolved" });
+
+    const frozen = await seeded.store.freezeOperationWire(
+      seeded.scope,
+      { generation: seeded.generation },
+      local.commandId
+    );
+    expect(frozen.frozen).toBe(true);
+    expect(frozen.operation?.resolvedWire).toEqual(resolution.resolvedWire);
+    expect(
+      await seeded.store.freezeOperationWire(seeded.scope, { generation: seeded.generation }, local.commandId)
+    ).toMatchObject({ frozen: true, alreadyFrozen: true });
+
+    const claim = await seeded.store.claimOperation(
+      seeded.scope,
+      { generation: seeded.generation },
+      local.commandId,
+      "tab-a",
+      1000,
+      1000
+    );
+    expect(claim.claimed).toBe(true);
+    expect(claim.operation?.resolvedWire).toEqual(resolution.resolvedWire);
+  });
+
+  test("a retryable failure pauses the operation and keeps the persistent fence monotonic", async () => {
+    const seeded = await seedPreparedCopy();
+    await seeded.store.saveOperation(seeded.scope, { generation: seeded.generation }, newOperation());
+    const claim = await seeded.store.claimOperation(
+      seeded.scope,
+      { generation: seeded.generation },
+      COMMAND_UPDATE_NAME,
+      "tab-a",
+      1000,
+      1000
+    );
+    expect(claim.claimed).toBe(true);
+    const paused = await seeded.store.pauseOperation(
+      seeded.scope,
+      { generation: seeded.generation },
+      COMMAND_UPDATE_NAME,
+      claim.lease!,
+      { code: "server_unavailable", status: 503, retryAfter: "2" }
+    );
+    expect(paused).toMatchObject({
+      paused: true,
+      operation: {
+        commandId: COMMAND_UPDATE_NAME,
+        status: "paused",
+        inflight: null,
+        lastError: { code: "server_unavailable", status: 503, retryAfter: "2" },
+      },
+    });
+    expect(await rawGetAll<StoredOfflineLease>(seeded.factory, "leases")).toEqual([
+      expect.objectContaining({ key: COMMAND_UPDATE_NAME, ownerId: "tab-a", fence: 1, expiresAt: 0 }),
+    ]);
+    const retry = await seeded.store.claimOperation(
+      seeded.scope,
+      { generation: seeded.generation },
+      COMMAND_UPDATE_NAME,
+      "tab-b",
+      1000,
+      1100
+    );
+    expect(retry.claimed).toBe(true);
+    expect(retry.lease).toMatchObject({ ownerId: "tab-b", fence: 2 });
+  });
+
+  test("incompatible or incomplete write metadata is rejected without replacing the visible copy or queue", async () => {
+    const seeded = await seedPreparedCopy({
+      files: [{ fileId: ORIGINAL_ID, body: "photo", kind: "original", mimeType: "image/jpeg" }],
+    });
+    await seeded.store.saveOperation(seeded.scope, { generation: seeded.generation }, newOperation());
+    const read = await seeded.store.readCollection(seeded.scope);
+    const token = {
+      generation: read.generation!,
+      revision: read.revision,
+      sequence: read.sequence,
+    };
+    const unsupported = preparedSnapshot({ snapshotVersion: "snap_unsupported" });
+    (unsupported.write as unknown as { contractVersion: number }).contractVersion = 2;
+    await seeded.store.stageSnapshot(
+      seeded.scope,
+      "stage-unsupported",
+      unsupported as unknown as OfflineSnapshotV1,
+      token,
+      "2026-12-22T10:00:00Z"
+    );
+    expect(
+      await seeded.store.publishStagedSnapshot(seeded.scope, "stage-unsupported", token, "2026-12-22T10:00:00Z")
+    ).toEqual({ applied: false, reason: "incompatible_snapshot" });
+
+    const readAfter = await seeded.store.readCollection(seeded.scope);
+    const tokenAfter = {
+      generation: readAfter.generation!,
+      revision: readAfter.revision,
+      sequence: readAfter.sequence,
+    };
+    const incomplete = preparedSnapshot({ snapshotVersion: "snap_incomplete" });
+    delete incomplete.entities[0]!.version;
+    await seeded.store.stageSnapshot(
+      seeded.scope,
+      "stage-incomplete",
+      incomplete as unknown as OfflineSnapshotV1,
+      tokenAfter,
+      "2026-12-22T10:01:00Z"
+    );
+    expect(
+      await seeded.store.publishStagedSnapshot(seeded.scope, "stage-incomplete", tokenAfter, "2026-12-22T10:01:00Z")
+    ).toEqual({ applied: false, reason: "incompatible_snapshot" });
+
+    const view = await seeded.store.readLocalView(seeded.scope, { generation: seeded.generation });
+    expect(view).toMatchObject({
+      visible: true,
+      writePrepared: true,
+      snapshotVersion: examples.snapshot.snapshotVersion,
+    });
+    expect(view.operations).toHaveLength(1);
+    expect(view.operations[0]).toMatchObject({ commandId: COMMAND_UPDATE_NAME, status: "pending" });
+    expect(await seeded.store.readFile(seeded.scope, ORIGINAL_ID)).not.toBeNull();
+    expect(await rawGetAll(seeded.factory, "staging")).toHaveLength(0);
+  });
+
+  test("local duplication fallback copies only confirmed metadata into fresh placeholder IDs", () => {
+    const snapshot = preparedSnapshot();
+    const localPendingId = "abababab-abab-4bab-8bab-abababababab";
+    const newEntityId = "cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcdcd";
+    const overlays: StoredOfflineOverlay[] = [
+      {
+        instanceId: INSTANCE_ID,
+        principalId: USER_A,
+        collectionId: COLLECTION_A,
+        commandId: "0193f4c2-8a7b-7c3d-9e1f-2a3b4c5d6e90",
+        operationVersion: OFFLINE_OPERATION_VERSION,
+        scope: scope(),
+        sequence: 1,
+        membershipId: FIXTURE_WRITE.membershipId,
+        instanceEpoch: FIXTURE_WRITE.instanceEpoch,
+        effect: {
+          kind: "attachment.createFile",
+          entityId: ENTITY_ID,
+          attachmentId: localPendingId,
+          attachmentType: "attachment",
+          title: "local.txt",
+          mimeType: "text/plain",
+          sizeBytes: 5,
+        },
+      },
+      {
+        instanceId: INSTANCE_ID,
+        principalId: USER_A,
+        collectionId: COLLECTION_A,
+        commandId: "0193f4c2-8a7b-7c3d-9e1f-2a3b4c5d6e91",
+        operationVersion: OFFLINE_OPERATION_VERSION,
+        scope: scope(),
+        sequence: 2,
+        membershipId: FIXTURE_WRITE.membershipId,
+        instanceEpoch: FIXTURE_WRITE.instanceEpoch,
+        effect: {
+          kind: "entity.duplicate",
+          sourceId: ENTITY_ID,
+          newEntityId,
+          copyPrefix: "Copy of ",
+          copyAttachments: true,
+          copyMaintenance: true,
+        },
+      },
+    ];
+    const view = buildLocalSnapshot(snapshot as unknown as OfflineSnapshotV1, [], overlays);
+    const source = view.entities.find(entity => entity.id === ENTITY_ID)!;
+    const duplicate = view.entities.find(entity => entity.id === newEntityId)!;
+    expect(duplicate.name).toBe("Copy of Cordless drill");
+    expect(duplicate.assetId).toBe("");
+    expect(duplicate.version).toBeUndefined();
+    expect(duplicate.attachments).toHaveLength(2);
+    expect(duplicate.attachments.some(attachment => attachment.id === localPendingId)).toBe(false);
+    expect(
+      duplicate.attachments.some(attachment => source.attachments.some(original => original.id === attachment.id))
+    ).toBe(false);
+    expect(duplicate.attachments.every(attachment => attachment.version === undefined)).toBe(true);
+    const original = duplicate.attachments.find(attachment => attachment.kind === "original")!;
+    const thumbnail = duplicate.attachments.find(attachment => attachment.kind === "thumbnail")!;
+    expect(original.thumbnailId).toBe(thumbnail.id);
+    expect(thumbnail.parentAttachmentId).toBe(original.id);
+    expect(duplicate.fields[0]!.id).not.toBe(source.fields[0]!.id);
+
+    const copiedMaintenance = (view.maintenanceEntries ?? []).filter(entry => entry.entityId === newEntityId);
+    expect(copiedMaintenance).toHaveLength(1);
+    expect(copiedMaintenance[0]?.name).toBe("Check battery");
+    expect(copiedMaintenance[0]?.version).toBeUndefined();
+    expect(copiedMaintenance[0]!.id).not.toBe(examples.ids.maintenanceEntry);
+
+    const secondView = buildLocalSnapshot(snapshot as unknown as OfflineSnapshotV1, [], overlays);
+    expect(secondView.entities.find(entity => entity.id === newEntityId)?.attachments.map(entry => entry.id)).toEqual(
+      duplicate.attachments.map(entry => entry.id)
+    );
   });
 });

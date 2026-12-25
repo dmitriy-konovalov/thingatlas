@@ -199,11 +199,11 @@ export interface OfflineWorkLease {
   expiresAt: number;
 }
 
-export interface OfflineOperationInflight {
-  key: string;
-  ownerId: string;
-  fence: number;
-  expiresAt: number;
+export type OfflineOperationInflight = OfflineWorkLease;
+
+/** Active-principal generation guard for queue reads and writes. */
+export interface OfflineWriteGuard {
+  generation: number;
 }
 
 /** Durable operation shape stored in IndexedDB for one scoped collection. */
@@ -345,6 +345,7 @@ export type OfflineWriteFailure =
   | "write_basis_mismatch"
   | "invalid_operation"
   | "command_exists"
+  | "file_exists"
   | "missing_dependency"
   | "file_mismatch"
   | "quota_exceeded"
@@ -379,7 +380,8 @@ export type OfflineClaimFailure =
   | "not_claimable"
   | "lease_held"
   | "dependency_blocked"
-  | "dependency_missing";
+  | "dependency_missing"
+  | "wire_unresolved";
 
 export interface ClaimOfflineOperationResult {
   claimed: boolean;
@@ -398,6 +400,37 @@ export interface DiscardOfflineOperationResult {
   reason?: OfflineWriteFailure | "operation_missing" | "already_accepted";
 }
 
+export type OfflineFreezeWireFailure =
+  | OfflineWriteFailure
+  | "operation_missing"
+  | "operation_resolved"
+  | "already_inflight"
+  | "dependency_missing"
+  | "dependency_blocked"
+  | "dependency_unresolved";
+
+export interface FreezeOfflineWireOptions {
+  payload?: Record<string, unknown>;
+  preconditions?: Record<string, unknown>;
+}
+
+export interface FreezeOfflineWireResult {
+  frozen: boolean;
+  operation?: StoredOfflineOperation;
+  alreadyFrozen?: boolean;
+  reason?: OfflineFreezeWireFailure;
+}
+
+export interface PauseOfflineOperationResult {
+  paused: boolean;
+  operation?: StoredOfflineOperation;
+  reason?: OfflineWriteFailure | "operation_missing" | "operation_resolved" | "lease_lost" | "lease_required";
+}
+
+export type OfflineBindResolution =
+  | { resolved: true; value: unknown }
+  | { resolved: false; reason: "dependency_unresolved" | "invalid_bind"; commandId?: string };
+
 export interface AcquireOfflineLeaseResult {
   acquired: boolean;
   lease?: OfflineWorkLease;
@@ -413,7 +446,7 @@ export const EMPTY_QUEUE_COUNTS: OfflineQueueCounts = {
   accepted: 0,
 };
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isJsonRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
@@ -426,7 +459,7 @@ function isNonEmptyString(value: unknown): value is string {
  * A missing, malformed or unsupported write basis means the copy is read-only.
  */
 export function readWriteBasis(snapshot: unknown): OfflineWriteBasis | null {
-  if (!isRecord(snapshot) || !isRecord(snapshot.write)) {
+  if (!isJsonRecord(snapshot) || !isJsonRecord(snapshot.write)) {
     return null;
   }
   const write = snapshot.write;
@@ -448,7 +481,7 @@ export function readWriteBasis(snapshot: unknown): OfflineWriteBasis | null {
 }
 
 function hasVersion(record: unknown): boolean {
-  return isRecord(record) && isNonEmptyString(record.version);
+  return isJsonRecord(record) && isNonEmptyString(record.version);
 }
 
 /**
@@ -506,10 +539,6 @@ export function isAcceptedResult(result: OfflineCommandResult): boolean {
   return result.status === "applied" || result.status === "unchanged";
 }
 
-export function isOutstandingOperation(operation: Pick<OfflineQueuedOperation, "status">): boolean {
-  return operation.status !== "accepted";
-}
-
 export function queueStatusForResult(result: OfflineCommandResult): OfflineQueueStatus {
   if (isAcceptedResult(result)) {
     return "accepted";
@@ -561,7 +590,7 @@ export function countOperationStatuses(
 }
 
 export function validateCommandResult(value: unknown): value is OfflineCommandResult {
-  if (!isRecord(value)) {
+  if (!isJsonRecord(value)) {
     return false;
   }
   if (value.contractVersion !== OFFLINE_WRITE_CONTRACT_VERSION) {
@@ -588,7 +617,7 @@ export function validateCommandResult(value: unknown): value is OfflineCommandRe
     if (!isNonEmptyString(value.membershipId) || !isNonEmptyString(value.instanceEpoch)) {
       return false;
     }
-    if (!isRecord(value.records) || !isRecord(value.removed)) {
+    if (!isJsonRecord(value.records) || !isJsonRecord(value.removed)) {
       return false;
     }
   }
@@ -704,7 +733,7 @@ export function containsBindPlaceholder(value: unknown): boolean {
   if (Array.isArray(value)) {
     return value.some(containsBindPlaceholder);
   }
-  if (!isRecord(value)) {
+  if (!isJsonRecord(value)) {
     return false;
   }
   if (Object.hasOwn(value, "$bind")) {
@@ -713,43 +742,230 @@ export function containsBindPlaceholder(value: unknown): boolean {
   return Object.values(value).some(containsBindPlaceholder);
 }
 
+function containsWireLeak(value: unknown): boolean {
+  if (Array.isArray(value)) {
+    return value.some(containsWireLeak);
+  }
+  if (!isJsonRecord(value)) {
+    return false;
+  }
+  for (const forbidden of ["$bind", "dependsOn", "localEffect", "localOverlay", "resolvedWire"]) {
+    if (Object.hasOwn(value, forbidden)) {
+      return true;
+    }
+  }
+  return Object.values(value).some(containsWireLeak);
+}
+
+const RESOLVED_WIRE_KEYS = new Set([
+  "contractVersion",
+  "commandId",
+  "batchId",
+  "collectionId",
+  "instanceEpoch",
+  "membershipId",
+  "type",
+  "payload",
+  "preconditions",
+]);
+
 export function validateResolvedWire(
   envelope: OfflineCommandEnvelope | null,
   scope: OfflineScope,
   commandId: string,
+  operationType: string,
+  batchId: string | null,
   membershipId: string,
   instanceEpoch: string
 ): boolean {
   if (envelope === null) {
     return true;
   }
-  if (!isRecord(envelope)) {
+  if (!isJsonRecord(envelope)) {
     return false;
   }
   if (envelope.contractVersion !== OFFLINE_WRITE_CONTRACT_VERSION) {
+    return false;
+  }
+  if (!Object.keys(envelope).every(key => RESOLVED_WIRE_KEYS.has(key))) {
     return false;
   }
   if (
     envelope.commandId !== commandId ||
     envelope.collectionId !== scope.collectionId ||
     envelope.membershipId !== membershipId ||
-    envelope.instanceEpoch !== instanceEpoch
+    envelope.instanceEpoch !== instanceEpoch ||
+    envelope.type !== operationType
   ) {
     return false;
   }
-  if (!isNonEmptyString(envelope.type) || !isRecord(envelope.payload) || !isRecord(envelope.preconditions)) {
+  if (batchId === null) {
+    if (envelope.batchId !== undefined && envelope.batchId !== null) {
+      return false;
+    }
+  } else if (envelope.batchId !== batchId) {
     return false;
   }
-  return !containsBindPlaceholder(envelope);
+  if (!isJsonRecord(envelope.payload) || !isJsonRecord(envelope.preconditions)) {
+    return false;
+  }
+  if (containsBindPlaceholder(envelope) || containsWireLeak(envelope)) {
+    return false;
+  }
+  return true;
 }
 
-export function normalizeOperationError(error: unknown): OfflineOperationError {
-  if (isRecord(error) && typeof error.code === "string") {
-    return {
-      code: error.code,
-      ...(typeof error.reason === "string" || error.reason === null ? { reason: error.reason } : {}),
-      ...(typeof error.status === "number" || error.status === null ? { status: error.status } : {}),
-    };
+const DEFAULT_PRECONDITIONS: Record<string, Record<string, unknown>> = {
+  "entity.create": { entityIdAbsent: true },
+  "entity.update": { entityExists: true },
+  "entity.move": { entityExists: true },
+  "entity.delete": { entityExists: true },
+  "entity.duplicate": { sourceExists: true, newEntityIdAbsent: true },
+  "entity.createFromTemplate": { entityIdAbsent: true, templateVersionMatches: true },
+  "tag.create": { tagIdAbsent: true },
+  "tag.update": { tagExists: true },
+  "tag.delete": { tagExists: true },
+  "entityType.create": { entityTypeIdAbsent: true },
+  "entityType.update": { entityTypeExists: true },
+  "entityType.delete": { entityTypeExists: true },
+  "template.create": { templateIdAbsent: true },
+  "template.update": { templateExists: true },
+  "template.delete": { templateExists: true },
+  "maintenance.create": { entityExists: true, maintenanceIdAbsent: true },
+  "maintenance.update": { maintenanceExists: true },
+  "maintenance.delete": { maintenanceExists: true },
+  "attachment.createFile": { entityExists: true, attachmentIdAbsent: true },
+  "attachment.createLink": { entityExists: true, attachmentIdAbsent: true },
+  "attachment.update": { entityExists: true, attachmentExists: true },
+  "attachment.delete": { entityExists: true, attachmentExists: true },
+};
+
+export function defaultPreconditionsForCommand(type: string): Record<string, unknown> {
+  return structuredClone(DEFAULT_PRECONDITIONS[type] ?? {});
+}
+
+function canonicalizeValue(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(canonicalizeValue);
   }
-  return { code: "unknown" };
+  if (!isJsonRecord(value)) {
+    return value;
+  }
+  const result: Record<string, unknown> = {};
+  for (const key of Object.keys(value).sort()) {
+    result[key] = canonicalizeValue(value[key]);
+  }
+  return result;
+}
+
+export function canonicalizeJson<T>(value: T): T {
+  return canonicalizeValue(value) as T;
+}
+
+export function canonicalJsonString(value: unknown): string {
+  return JSON.stringify(canonicalizeValue(value));
+}
+
+const BIND_KEYS = ["commandId", "field", "recordId", "records"];
+
+function resolveBindValue(
+  value: unknown,
+  acceptedResults: ReadonlyMap<string, OfflineCommandResult>,
+  basis: Pick<OfflineQueuedOperation, "membershipId" | "instanceEpoch">
+): OfflineBindResolution {
+  if (Array.isArray(value)) {
+    const result: unknown[] = [];
+    for (const entry of value) {
+      const resolved = resolveBindValue(entry, acceptedResults, basis);
+      if (!resolved.resolved) {
+        return resolved;
+      }
+      result.push(resolved.value);
+    }
+    return { resolved: true, value: result };
+  }
+  if (!isJsonRecord(value)) {
+    return { resolved: true, value };
+  }
+  if (Object.hasOwn(value, "$bind")) {
+    if (Object.keys(value).length !== 1) {
+      return { resolved: false, reason: "invalid_bind" };
+    }
+    const bind = value.$bind;
+    if (!isJsonRecord(bind)) {
+      return { resolved: false, reason: "invalid_bind" };
+    }
+    const keys = Object.keys(bind).sort();
+    if (
+      keys.length !== BIND_KEYS.length ||
+      keys.some((key, index) => key !== BIND_KEYS[index]) ||
+      !isNonEmptyString(bind.commandId) ||
+      !isNonEmptyString(bind.records) ||
+      !isNonEmptyString(bind.recordId) ||
+      !isNonEmptyString(bind.field)
+    ) {
+      return { resolved: false, reason: "invalid_bind" };
+    }
+    const dependencyResult = acceptedResults.get(bind.commandId);
+    if (
+      !dependencyResult ||
+      !isAcceptedResult(dependencyResult) ||
+      dependencyResult.membershipId !== basis.membershipId ||
+      dependencyResult.instanceEpoch !== basis.instanceEpoch
+    ) {
+      return { resolved: false, reason: "dependency_unresolved", commandId: bind.commandId };
+    }
+    const records = dependencyResult.records?.[bind.records];
+    if (!Array.isArray(records)) {
+      return { resolved: false, reason: "dependency_unresolved", commandId: bind.commandId };
+    }
+    const record = records.find(entry => isJsonRecord(entry) && entry.id === bind.recordId);
+    if (!record || record[bind.field] === undefined || record[bind.field] === null) {
+      return { resolved: false, reason: "dependency_unresolved", commandId: bind.commandId };
+    }
+    return { resolved: true, value: structuredClone(record[bind.field]) };
+  }
+  const result: Record<string, unknown> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    const resolved = resolveBindValue(entry, acceptedResults, basis);
+    if (!resolved.resolved) {
+      return resolved;
+    }
+    result[key] = resolved.value;
+  }
+  return { resolved: true, value: result };
+}
+
+/**
+ * Replace every `$bind` placeholder in an immutable operation intent with the
+ * concrete value from an accepted dependency result. Missing records/fields,
+ * malformed placeholders and membership/epoch mismatches stay unresolved.
+ */
+export function resolveCommandIntentBindings(
+  intent: unknown,
+  acceptedResults: ReadonlyMap<string, OfflineCommandResult>,
+  basis: Pick<OfflineQueuedOperation, "membershipId" | "instanceEpoch">
+): OfflineBindResolution {
+  return resolveBindValue(intent, acceptedResults, basis);
+}
+
+export function buildResolvedWireEnvelope(
+  operation: Pick<
+    OfflineQueuedOperation,
+    "commandId" | "batchId" | "scope" | "membershipId" | "instanceEpoch" | "type"
+  >,
+  payload: Record<string, unknown>,
+  preconditions?: Record<string, unknown>
+): OfflineCommandEnvelope {
+  return canonicalizeJson({
+    contractVersion: OFFLINE_WRITE_CONTRACT_VERSION,
+    commandId: operation.commandId,
+    ...(operation.batchId !== null ? { batchId: operation.batchId } : {}),
+    collectionId: operation.scope.collectionId,
+    instanceEpoch: operation.instanceEpoch,
+    membershipId: operation.membershipId,
+    type: operation.type,
+    payload,
+    preconditions: preconditions ?? defaultPreconditionsForCommand(operation.type),
+  });
 }

@@ -1,9 +1,9 @@
 import type { OfflineSnapshotField, OfflineSnapshotV1 } from "./types";
 import {
+  isJsonRecord,
   readWriteBasis,
   type OfflineCommandResult,
   type OfflineLocalEffect,
-  type OfflineQueuedOperation,
   type OfflineWriteAttachment,
   type OfflineWriteEntity,
   type OfflineWriteMaintenanceEntry,
@@ -18,12 +18,29 @@ type UnknownRecord = Record<string, unknown>;
 
 const ENTITY_PATCH_EXCLUDED_KEYS = new Set(["id", "version", "fields", "attachments", "tagIds"]);
 
-function isRecord(value: unknown): value is UnknownRecord {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
+function hash32(input: string, seed: number): number {
+  let hash = seed >>> 0;
+  for (let index = 0; index < input.length; index += 1) {
+    hash ^= input.charCodeAt(index);
+    hash = Math.imul(hash, 16777619) >>> 0;
+  }
+  return hash >>> 0;
 }
 
-function cloneIssue<T>(value: T): T {
-  return structuredClone(value);
+/**
+ * Deterministic provisional UUID for copied local metadata that has not been
+ * confirmed by the server yet. The same duplicate/newEntityId pair always
+ * produces the same local placeholder IDs and never reuses source IDs.
+ */
+function provisionalDuplicateId(seed: string): string {
+  const hex = [1, 2, 3, 4]
+    .map(salt =>
+      hash32(seed, 0x811c9dc5 ^ salt)
+        .toString(16)
+        .padStart(8, "0")
+    )
+    .join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }
 
 function findEntity(snapshot: OfflineWriteSnapshot, entityId: string | undefined): OfflineWriteEntity | undefined {
@@ -122,7 +139,7 @@ function applyAttachmentEffect(snapshot: OfflineWriteSnapshot, effect: OfflineLo
       return;
     }
     const attachment: OfflineWriteAttachment = effect.attachment
-      ? cloneIssue(effect.attachment)
+      ? structuredClone(effect.attachment)
       : {
           id: effect.attachmentId ?? "",
           kind: "original",
@@ -162,7 +179,7 @@ function applyAttachmentEffect(snapshot: OfflineWriteSnapshot, effect: OfflineLo
       }
     }
     if (effect.attachment) {
-      const merged = { ...found.attachment, ...cloneIssue(effect.attachment) };
+      const merged = { ...found.attachment, ...structuredClone(effect.attachment) };
       found.entity.attachments[found.index] = merged;
     }
     patchRecordScalars(found.attachment as unknown as UnknownRecord, set, ["id", "version"]);
@@ -200,7 +217,7 @@ export function applyLocalEffect(snapshot: OfflineWriteSnapshot, effect: Offline
 
   if (kind === "entity.create" || kind === "entity.createFromTemplate" || kind === "entity.duplicate") {
     if (effect.entity) {
-      upsertById(snapshot.entities, cloneIssue(effect.entity));
+      upsertById(snapshot.entities, structuredClone(effect.entity));
       return snapshot;
     }
     if (kind === "entity.duplicate" && effect.sourceId) {
@@ -209,16 +226,68 @@ export function applyLocalEffect(snapshot: OfflineWriteSnapshot, effect: Offline
       if (!source || !newId) {
         return snapshot;
       }
-      const duplicate = cloneIssue(source) as OfflineWriteEntity;
+      const duplicate = structuredClone(source) as OfflineWriteEntity;
       duplicate.id = newId;
       duplicate.assetId = "";
       delete duplicate.version;
       duplicate.name = `${effect.copyPrefix ?? ""}${source.name}`;
       if (effect.copyCustomFields === false) {
         duplicate.fields = [];
+      } else {
+        duplicate.fields = duplicate.fields.map(field => ({
+          ...field,
+          id: provisionalDuplicateId(`${newId}|field|${field.id}`),
+        }));
       }
       if (effect.copyAttachments === false) {
         duplicate.attachments = [];
+      } else if (effect.attachments) {
+        duplicate.attachments = structuredClone(effect.attachments);
+      } else {
+        // Copy only server-confirmed attachment metadata into fresh local
+        // placeholders. Pending local attachments have no version and are not
+        // silently duplicated; new IDs are not downloaded until fetched.
+        const confirmed = source.attachments.filter(
+          attachment => typeof attachment.version === "string" && attachment.version.length > 0
+        );
+        const idMap = new Map(
+          confirmed.map(attachment => [attachment.id, provisionalDuplicateId(`${newId}|attachment|${attachment.id}`)])
+        );
+        const copied: OfflineWriteAttachment[] = [];
+        for (const attachment of confirmed) {
+          if (attachment.kind === "thumbnail" && !idMap.has(attachment.parentAttachmentId ?? "")) {
+            continue;
+          }
+          const placeholder = structuredClone(attachment);
+          placeholder.id = idMap.get(attachment.id)!;
+          delete placeholder.version;
+          if (placeholder.thumbnailId) {
+            const mappedThumbnail = idMap.get(placeholder.thumbnailId);
+            if (mappedThumbnail) {
+              placeholder.thumbnailId = mappedThumbnail;
+            } else {
+              delete placeholder.thumbnailId;
+            }
+          }
+          if (placeholder.kind === "thumbnail" && placeholder.parentAttachmentId) {
+            placeholder.parentAttachmentId = idMap.get(placeholder.parentAttachmentId)!;
+          }
+          copied.push(placeholder);
+        }
+        duplicate.attachments = copied;
+      }
+      if (effect.copyMaintenance !== false) {
+        const entries = snapshot.maintenanceEntries ?? [];
+        for (const entry of entries) {
+          if (entry.entityId === source.id && typeof entry.version === "string" && entry.version.length > 0) {
+            const copiedEntry = structuredClone(entry);
+            copiedEntry.id = provisionalDuplicateId(`${newId}|maintenance|${entry.id}`);
+            copiedEntry.entityId = newId;
+            delete copiedEntry.version;
+            entries.push(copiedEntry);
+          }
+        }
+        snapshot.maintenanceEntries = entries;
       }
       upsertById(snapshot.entities, duplicate);
     }
@@ -231,7 +300,7 @@ export function applyLocalEffect(snapshot: OfflineWriteSnapshot, effect: Offline
       return snapshot;
     }
     if (effect.entity) {
-      const merged = { ...entity, ...cloneIssue(effect.entity) };
+      const merged = { ...entity, ...structuredClone(effect.entity) };
       upsertById(snapshot.entities, merged);
       return snapshot;
     }
@@ -251,9 +320,9 @@ export function applyLocalEffect(snapshot: OfflineWriteSnapshot, effect: Offline
       for (const field of effect.fields.set ?? []) {
         const index = fields.findIndex(existing => existing.id === field.id);
         if (index >= 0) {
-          fields[index] = cloneIssue(field);
+          fields[index] = structuredClone(field);
         } else {
-          fields.push(cloneIssue(field));
+          fields.push(structuredClone(field));
         }
       }
       if (effect.fields.remove) {
@@ -273,7 +342,7 @@ export function applyLocalEffect(snapshot: OfflineWriteSnapshot, effect: Offline
 
   if (kind === "tag.create") {
     if (effect.tag) {
-      upsertById(snapshot.tags, cloneIssue(effect.tag));
+      upsertById(snapshot.tags, structuredClone(effect.tag));
     }
     return snapshot;
   }
@@ -284,7 +353,7 @@ export function applyLocalEffect(snapshot: OfflineWriteSnapshot, effect: Offline
       return snapshot;
     }
     if (effect.tag) {
-      upsertById(snapshot.tags, { ...tag, ...cloneIssue(effect.tag) });
+      upsertById(snapshot.tags, { ...tag, ...structuredClone(effect.tag) });
       return snapshot;
     }
     patchRecordScalars(tag as unknown as UnknownRecord, effect.set, ["id", "version"]);
@@ -303,7 +372,7 @@ export function applyLocalEffect(snapshot: OfflineWriteSnapshot, effect: Offline
 
   if (kind === "entityType.create") {
     if (effect.entityType) {
-      upsertById(snapshot.entityTypes, cloneIssue(effect.entityType));
+      upsertById(snapshot.entityTypes, structuredClone(effect.entityType));
     }
     return snapshot;
   }
@@ -316,7 +385,7 @@ export function applyLocalEffect(snapshot: OfflineWriteSnapshot, effect: Offline
     if (effect.entityType) {
       upsertById(snapshot.entityTypes, {
         ...type,
-        ...cloneIssue(effect.entityType),
+        ...structuredClone(effect.entityType),
       });
       return snapshot;
     }
@@ -330,7 +399,7 @@ export function applyLocalEffect(snapshot: OfflineWriteSnapshot, effect: Offline
 
   if (kind === "template.create") {
     if (effect.template) {
-      upsertById(ensureTemplates(snapshot), cloneIssue(effect.template));
+      upsertById(ensureTemplates(snapshot), structuredClone(effect.template));
     }
     return snapshot;
   }
@@ -342,7 +411,7 @@ export function applyLocalEffect(snapshot: OfflineWriteSnapshot, effect: Offline
       return snapshot;
     }
     if (effect.template) {
-      upsertById(templates, { ...template, ...cloneIssue(effect.template) });
+      upsertById(templates, { ...template, ...structuredClone(effect.template) });
       return snapshot;
     }
     patchRecordScalars(template as unknown as UnknownRecord, effect.set, ["id", "version"]);
@@ -355,7 +424,7 @@ export function applyLocalEffect(snapshot: OfflineWriteSnapshot, effect: Offline
 
   if (kind === "maintenance.create") {
     if (effect.maintenanceEntry) {
-      upsertById(ensureMaintenanceEntries(snapshot), cloneIssue(effect.maintenanceEntry));
+      upsertById(ensureMaintenanceEntries(snapshot), structuredClone(effect.maintenanceEntry));
     }
     return snapshot;
   }
@@ -367,7 +436,7 @@ export function applyLocalEffect(snapshot: OfflineWriteSnapshot, effect: Offline
       return snapshot;
     }
     if (effect.maintenanceEntry) {
-      upsertById(entries, { ...entry, ...cloneIssue(effect.maintenanceEntry) });
+      upsertById(entries, { ...entry, ...structuredClone(effect.maintenanceEntry) });
       return snapshot;
     }
     patchRecordScalars(entry as unknown as UnknownRecord, effect.set, ["id", "version"]);
@@ -394,24 +463,24 @@ export function applyCommandResult(snapshot: OfflineWriteSnapshot, result: Offli
   const records = result.records;
   if (records) {
     for (const entity of records.entities ?? []) {
-      upsertById(snapshot.entities, cloneIssue(entity));
+      upsertById(snapshot.entities, structuredClone(entity));
     }
     for (const tag of records.tags ?? []) {
-      upsertById(snapshot.tags, cloneIssue(tag));
+      upsertById(snapshot.tags, structuredClone(tag));
     }
     for (const entityType of records.entityTypes ?? []) {
-      upsertById(snapshot.entityTypes, cloneIssue(entityType));
+      upsertById(snapshot.entityTypes, structuredClone(entityType));
     }
     if (records.templates?.length) {
       const templates = ensureTemplates(snapshot);
       for (const template of records.templates) {
-        upsertById(templates, cloneIssue(template));
+        upsertById(templates, structuredClone(template));
       }
     }
     if (records.maintenanceEntries?.length) {
       const entries = ensureMaintenanceEntries(snapshot);
       for (const entry of records.maintenanceEntries) {
-        upsertById(entries, cloneIssue(entry));
+        upsertById(entries, structuredClone(entry));
       }
     }
   }
@@ -475,7 +544,7 @@ export function buildLocalSnapshot(
   confirmedResults: readonly StoredOfflineConfirmedResult[],
   overlays: readonly StoredOfflineOverlay[]
 ): OfflineWriteSnapshot {
-  const snapshot = cloneIssue(base) as unknown as OfflineWriteSnapshot;
+  const snapshot = structuredClone(base) as unknown as OfflineWriteSnapshot;
   const results = [...confirmedResults]
     .filter(record => resultShouldOverlayBase(snapshot, record))
     .sort((left, right) => left.stateRevision - right.stateRevision || left.sequence - right.sequence);
@@ -499,7 +568,7 @@ function collectFileIdsFromEffect(value: unknown, target: Set<string>): void {
     }
     return;
   }
-  if (!isRecord(value)) {
+  if (!isJsonRecord(value)) {
     return;
   }
   for (const [key, entry] of Object.entries(value)) {
@@ -517,7 +586,7 @@ function collectFileIdsFromEffect(value: unknown, target: Set<string>): void {
     }
     if (key === "attachments" && Array.isArray(entry)) {
       for (const attachment of entry) {
-        if (!isRecord(attachment)) {
+        if (!isJsonRecord(attachment)) {
           continue;
         }
         if (typeof attachment.id === "string" && attachment.id.length > 0) {
@@ -534,7 +603,7 @@ function collectFileIdsFromEffect(value: unknown, target: Set<string>): void {
 }
 
 function collectAttachmentIds(records: unknown, target: Set<string>): void {
-  if (!isRecord(records)) {
+  if (!isJsonRecord(records)) {
     return;
   }
   const entities = records.entities;
@@ -542,11 +611,11 @@ function collectAttachmentIds(records: unknown, target: Set<string>): void {
     return;
   }
   for (const entity of entities) {
-    if (!isRecord(entity) || !Array.isArray(entity.attachments)) {
+    if (!isJsonRecord(entity) || !Array.isArray(entity.attachments)) {
       continue;
     }
     for (const attachment of entity.attachments) {
-      if (!isRecord(attachment)) {
+      if (!isJsonRecord(attachment)) {
         continue;
       }
       if (typeof attachment.id === "string" && attachment.id.length > 0) {
@@ -587,12 +656,4 @@ export function queueNeededFileIds(
     collectAttachmentIds(record.result.records, ids);
   }
   return [...ids];
-}
-
-export function operationTouchesEffect(operation: Pick<OfflineQueuedOperation, "localEffect">): boolean {
-  return Boolean(operation.localEffect && typeof operation.localEffect.kind === "string");
-}
-
-export function cloneSnapshotForOverlay(snapshot: OfflineSnapshotV1): OfflineWriteSnapshot {
-  return cloneIssue(snapshot) as unknown as OfflineWriteSnapshot;
 }
