@@ -186,7 +186,7 @@ partial/quota failure left some files uncommitted.
 | `lastOutcome` | Kind of the last check outcome, or `null` after cold start before any check. |
 | `writePrepared` | `true` when the visible copy carries the validated complete write basis. |
 | `writeCompatibility` | `"incompatible_write"` after an unsupported write snapshot, otherwise `null`. |
-| `writePausedReason` | `"session_unverified"`, `"membership_changed"`, `"incompatible_server"`, `"temporary_refusal"`, `"final_refusal"` or `null`. |
+| `writePausedReason` | `"session_unverified"`, `"membership_changed"`, `"incompatible_server"`, `"temporary_refusal"` or `null`. |
 | `queueCounts` | Pending, paused, conflict, requires-review, accepted and total outstanding counts for this visible copy. |
 | `writesSyncing` | A command request is currently in flight for this collection. |
 
@@ -309,7 +309,9 @@ queue attempt. `OFFLINE_COMMAND_TYPES` is the closed command matrix set.
 
 `useOfflineMode()` creates the client with `HttpOfflineCommandSource`, exposes
 the reactive cross-collection `queueSummary`, `flushWrites`, `retryWrites`,
-`retryOperation` and refreshes state on same-user sign-in. Automatic sending
+`retryOperation` and, while a session barrier is active, asks the server for a
+fresh snapshot confirmation on the next authenticated navigation instead of
+clearing the barrier locally. Automatic sending
 runs on launch, `pageshow`, visible `visibilitychange`, `online`, after a
 confirmed snapshot and after a local save; dependent operations wait for their
 accepted dependency and `$bind` resolution, independent operations and other

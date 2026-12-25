@@ -135,6 +135,23 @@ describe("offline command response classification", () => {
     });
   });
 
+  test("an unreadable 403 body stays retryable instead of becoming a final refusal", async () => {
+    const commandId = examples.ids.commandUpdateName!;
+    const broken = new Response(
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.error(new Error("connection lost"));
+        },
+      }),
+      { status: 403, headers: { "Content-Type": "application/json" } }
+    );
+    const outcome = await classifyCommandResponse(broken, commandId);
+    expect(outcome).toEqual({
+      kind: "retryable",
+      error: expect.objectContaining({ code: "unlisted_forbidden_outcome", status: 403 }),
+    });
+  });
+
   test("rejects invalid request codes and retries truncated or malformed successful responses", async () => {
     const commandId = examples.ids.commandUpdateName!;
     expect(await classifyCommandResponse(jsonResponse(examples.httpErrors.invalidRequest, 422), commandId)).toEqual({

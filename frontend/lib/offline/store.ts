@@ -1890,12 +1890,6 @@ export class OfflineStore {
   }
 
   /**
-   * Claim one queued operation for sending across tabs. Only a visible
-   * write-prepared copy whose write basis matches the operation may be claimed;
-   * the persisted fence increases on each ownership change and the command ID
-   * and content never change.
-   */
-  /**
    * Extend an active lease without changing its fence. A tab that resumed
    * after its lease already expired learns it lost ownership and must ignore
    * any late response instead of overwriting the new owner's result.
@@ -1983,6 +1977,12 @@ export class OfflineStore {
     }
   }
 
+  /**
+   * Claim one queued operation for sending across tabs. Only a visible
+   * write-prepared copy whose write basis matches the operation may be claimed;
+   * the persisted fence increases on each ownership change and the command ID
+   * and content never change.
+   */
   async claimOperation(
     scope: OfflineScope,
     guard: OfflineWriteGuard,

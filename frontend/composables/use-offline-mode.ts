@@ -103,8 +103,18 @@ export function useOfflineMode() {
     storeCachedUser(instanceId, user);
 
     if (client && clientPrincipalId === user.id) {
-      if (typeof navigator === "undefined" || navigator.onLine !== false) {
-        void client.notifyAuthenticated().catch(() => undefined);
+      if (client.isSessionPaused() && (typeof navigator === "undefined" || navigator.onLine !== false)) {
+        // A 401 session barrier waits for real server confirmation under the
+        // same principal. A fresh snapshot success clears it; another 401 or
+        // an offline failure keeps it paused without reopening the queue.
+        let target = preferredCollectionId ?? activeCollectionId.value;
+        if (!target) {
+          const saved = await client.listSavedCollectionIds().catch(() => []);
+          target = saved[0] ?? null;
+        }
+        if (target) {
+          await client.refreshCollection(target).catch(() => null);
+        }
       }
       await selectPreferredCollection(preferredCollectionId);
       return;
@@ -206,26 +216,22 @@ export function useOfflineMode() {
 
   const getClient = (): OfflineSyncClient | null => client;
 
-  const flushWrites = async (collectionId?: string | null): Promise<void> => {
-    if (client) {
-      await client.flushWrites(collectionId);
-      await Promise.all([refreshCollectionState(), refreshQueueSummary()]);
+  const runWriteAction = async (action: (current: OfflineSyncClient) => Promise<void>): Promise<void> => {
+    if (!client) {
+      return;
     }
+    await action(client);
+    await Promise.all([refreshCollectionState(), refreshQueueSummary()]);
   };
 
-  const retryWrites = async (collectionId?: string | null): Promise<void> => {
-    if (client) {
-      await client.retryWrites(collectionId);
-      await Promise.all([refreshCollectionState(), refreshQueueSummary()]);
-    }
-  };
+  const flushWrites = (collectionId?: string | null): Promise<void> =>
+    runWriteAction(current => current.flushWrites(collectionId));
 
-  const retryOperation = async (collectionId: string, commandId?: string): Promise<void> => {
-    if (client) {
-      await client.retryOperation(collectionId, commandId);
-      await Promise.all([refreshCollectionState(), refreshQueueSummary()]);
-    }
-  };
+  const retryWrites = (collectionId?: string | null): Promise<void> =>
+    runWriteAction(current => current.retryWrites(collectionId));
+
+  const retryOperation = (collectionId: string, commandId?: string): Promise<void> =>
+    runWriteAction(current => current.retryOperation(collectionId, commandId));
 
   const waitForIdle = async (): Promise<void> => {
     if (client) {

@@ -239,7 +239,7 @@ export type OfflineAccessStatus = "confirmed" | "temporary_refusal" | "final_ref
 export type OfflineDisplayStatus = "online" | "offline" | "syncing";
 
 export type OfflineWritePauseReason =
-  "session_unverified" | "membership_changed" | "incompatible_server" | "temporary_refusal" | "final_refusal" | null;
+  "session_unverified" | "membership_changed" | "incompatible_server" | "temporary_refusal" | null;
 
 export type OfflineFileSyncError =
   | "quota_exceeded"

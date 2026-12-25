@@ -114,29 +114,18 @@ export async function classifyCommandResponse(
   response: Response,
   commandId: string
 ): Promise<OfflineCommandSendOutcome> {
-  let text: string;
+  let text: string | null;
   try {
     text = await response.text();
   } catch {
-    if (response.status === 401) {
-      return { kind: "session_unverified" };
-    }
-    if (response.status === 403) {
-      return { kind: "final_refusal", code: "collection_access_lost" };
-    }
-    return {
-      kind: "retryable",
-      error: {
-        code: response.status === 429 ? "rate_limited" : "malformed_response",
-        status: response.status,
-        retryAfter: retryAfterHeader(response),
-      },
-    };
+    // An unreadable/truncated body is treated as an unparsed response; it
+    // never upgrades a 403 into a final refusal that would delete local data.
+    text = null;
   }
 
   let body: unknown = null;
   let parsed = false;
-  if (text.length > 0) {
+  if (text !== null && text.length > 0) {
     try {
       body = JSON.parse(text);
       parsed = true;

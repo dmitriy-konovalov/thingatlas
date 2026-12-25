@@ -124,7 +124,8 @@ const MAX_WRITE_PASS_ITERATIONS = 100;
 interface WriteInflightEntry {
   controller: AbortController;
   lease: OfflineWorkLease;
-  abortReason: "close" | "offline" | "timeout" | "lease_lost" | null;
+  abortReason: "close" | "removed" | "offline" | "timeout" | "lease_lost" | "barrier" | null;
+  abortError: OfflineOperationError | null;
   renewTimer: ReturnType<typeof setInterval> | null;
   timeout: ReturnType<typeof setTimeout> | null;
 }
@@ -428,7 +429,7 @@ export class OfflineSyncClient {
     runtime.nextAttemptAt.clear();
   }
 
-  private cancelCollectionWrites(collectionId: string, reason: "close" | "offline" | "lease_lost"): void {
+  private cancelCollectionWrites(collectionId: string, reason: "close" | "removed" | "offline"): void {
     const runtime = this.writeRuntime.get(collectionId);
     if (!runtime) {
       return;
@@ -436,6 +437,27 @@ export class OfflineSyncClient {
     this.clearWriteTimers(runtime);
     for (const entry of runtime.inflight.values()) {
       entry.abortReason = reason;
+      if (entry.timeout !== null) {
+        clearTimeout(entry.timeout);
+      }
+      if (entry.renewTimer !== null) {
+        clearInterval(entry.renewTimer);
+      }
+      entry.controller.abort();
+    }
+  }
+
+  private abortSiblingWrites(collectionId: string, commandId: string, error: OfflineOperationError): void {
+    const runtime = this.writeRuntime.get(collectionId);
+    if (!runtime) {
+      return;
+    }
+    for (const [id, entry] of runtime.inflight) {
+      if (id === commandId || entry.abortReason !== null) {
+        continue;
+      }
+      entry.abortReason = "barrier";
+      entry.abortError = error;
       if (entry.timeout !== null) {
         clearTimeout(entry.timeout);
       }
@@ -721,28 +743,36 @@ export class OfflineSyncClient {
     }
   }
 
-  private writePausedReasonFor(
+  private writeBarrierFor(
     view: OfflineLocalView,
     basis: OfflineWriteBasis | null,
     runtime: WriteRuntime | undefined
-  ): OfflineWritePauseReason {
+  ): { reason: OfflineWriteBlockedReason; paused: OfflineWritePauseReason } | null {
+    if (view.saved && !view.visible) {
+      return { reason: "hidden", paused: "temporary_refusal" };
+    }
     if (view.compatibility === "incompatible_write") {
-      return "incompatible_server";
+      return { reason: "incompatible_server", paused: "incompatible_server" };
     }
     if (this.sessionPaused) {
-      return "session_unverified";
+      return { reason: "session_unverified", paused: "session_unverified" };
     }
     if (
       basis &&
       (runtime?.membershipStoppedBasis === writeBasisKey(basis) ||
         this.hasMembershipStoppedOperation(view.operations, basis))
     ) {
-      return "membership_changed";
-    }
-    if (view.saved && !view.visible) {
-      return "temporary_refusal";
+      return { reason: "membership_changed", paused: "membership_changed" };
     }
     return null;
+  }
+
+  private writePausedReasonFor(
+    view: OfflineLocalView,
+    basis: OfflineWriteBasis | null,
+    runtime: WriteRuntime | undefined
+  ): OfflineWritePauseReason {
+    return this.writeBarrierFor(view, basis, runtime)?.paused ?? null;
   }
 
   /**
@@ -793,7 +823,7 @@ export class OfflineSyncClient {
     }
     const basis = view.confirmedSnapshot ? readWriteBasis(view.confirmedSnapshot) : null;
     const runtime = this.writeRuntime.get(collectionId);
-    const pausedReason = this.writePausedReasonFor(view, basis, runtime);
+    const barrier = this.writeBarrierFor(view, basis, runtime);
     const base: OfflineWriteAvailability = {
       available: false,
       reason: null,
@@ -802,16 +832,13 @@ export class OfflineSyncClient {
       visible: view.visible,
       scope,
       writeBasis: basis,
-      writePausedReason: pausedReason,
+      writePausedReason: barrier?.paused ?? null,
     };
     if (!view.saved) {
       return { ...base, reason: "not_saved" };
     }
-    if (!view.visible) {
-      return { ...base, reason: "hidden" };
-    }
-    if (view.compatibility === "incompatible_write") {
-      return { ...base, reason: "incompatible_server" };
+    if (barrier?.reason === "hidden" || barrier?.reason === "incompatible_server") {
+      return { ...base, reason: barrier.reason };
     }
     if (
       !view.writePrepared ||
@@ -829,14 +856,8 @@ export class OfflineSyncClient {
     ) {
       return { ...base, reason: "write_basis_mismatch" };
     }
-    if (this.sessionPaused) {
-      return { ...base, reason: "session_unverified" };
-    }
-    if (
-      runtime?.membershipStoppedBasis === writeBasisKey(basis) ||
-      this.hasMembershipStoppedOperation(view.operations, basis)
-    ) {
-      return { ...base, reason: "membership_changed" };
+    if (barrier) {
+      return { ...base, reason: barrier.reason };
     }
     if (options.dependsOn && options.dependsOn.length > 0) {
       const byId = new Map(view.operations.map(operation => [operation.commandId, operation]));
@@ -1109,6 +1130,7 @@ export class OfflineSyncClient {
       controller: new AbortController(),
       lease,
       abortReason: null,
+      abortError: null,
       renewTimer: null,
       timeout: null,
     };
@@ -1170,7 +1192,20 @@ export class OfflineSyncClient {
         }
         outcome = await classifyCommandResponse(response, operation.commandId);
       } catch (error) {
-        if (entry.abortReason === "close" || entry.abortReason === "lease_lost") {
+        if (entry.abortReason === "close" || entry.abortReason === "removed" || entry.abortReason === "lease_lost") {
+          return "none";
+        }
+        if (entry.abortReason === "barrier") {
+          await store
+            .pauseOperation(
+              scope,
+              guard,
+              operation.commandId,
+              lease,
+              entry.abortError ?? { code: "barrier", reason: "access_barrier" }
+            )
+            .catch(() => undefined);
+          this.emit(collectionId);
           return "none";
         }
         if (entry.abortReason === "offline") {
@@ -1224,6 +1259,10 @@ export class OfflineSyncClient {
           runtime.membershipStoppedBasis = writeBasisKey(operation);
           runtime.attempts.delete(operation.commandId);
           runtime.nextAttemptAt.delete(operation.commandId);
+          this.abortSiblingWrites(collectionId, operation.commandId, {
+            code: "membership_changed",
+            reason: "membership_changed",
+          });
           this.emit(collectionId);
           return "stop";
         }
@@ -1240,14 +1279,14 @@ export class OfflineSyncClient {
       }
 
       if (outcome.kind === "session_unverified") {
-        await store
-          .pauseOperation(scope, guard, operation.commandId, lease, {
-            code: "session_unverified",
-            reason: "session_unverified",
-            status: 401,
-          })
-          .catch(() => undefined);
+        const error = {
+          code: "session_unverified",
+          reason: "session_unverified",
+          status: 401,
+        };
+        await store.pauseOperation(scope, guard, operation.commandId, lease, error).catch(() => undefined);
         this.sessionPaused = true;
+        this.abortSiblingWrites(collectionId, operation.commandId, error);
         for (const rt of this.writeRuntime.values()) {
           this.clearWriteTimers(rt);
         }
@@ -1257,14 +1296,14 @@ export class OfflineSyncClient {
 
       if (outcome.kind === "temporary_refusal") {
         const code = outcome.code;
-        await store
-          .pauseOperation(scope, guard, operation.commandId, lease, {
-            code,
-            reason: "temporary_refusal",
-            status: 403,
-            temporaryRefusal: code,
-          })
-          .catch(() => undefined);
+        const error = {
+          code,
+          reason: "temporary_refusal",
+          status: 403,
+          temporaryRefusal: code,
+        };
+        await store.pauseOperation(scope, guard, operation.commandId, lease, error).catch(() => undefined);
+        this.abortSiblingWrites(collectionId, operation.commandId, error);
         const read = await store.readCollection(scope).catch(() => null);
         if (read?.active && read.generation === guard.generation) {
           await store
@@ -1282,6 +1321,11 @@ export class OfflineSyncClient {
       }
 
       if (outcome.kind === "final_refusal") {
+        this.abortSiblingWrites(collectionId, operation.commandId, {
+          code: outcome.code,
+          reason: "final_refusal",
+          status: 403,
+        });
         const read = await store.readCollection(scope).catch(() => null);
         if (read?.active && read.generation === guard.generation) {
           await store
@@ -1332,8 +1376,6 @@ export class OfflineSyncClient {
     }
     runtime.attempts.delete(commandId);
     runtime.nextAttemptAt.delete(commandId);
-    this.sessionPaused = false;
-    this.offlineEvent = false;
     this.emitAllCollections();
     await this.flushWrites(collectionId);
   }
@@ -1348,13 +1390,16 @@ export class OfflineSyncClient {
       this.clearWriteTimers(runtime);
       runtime.attempts.clear();
     }
-    this.sessionPaused = false;
-    this.offlineEvent = false;
     this.emitAllCollections();
     await this.flushWrites(collectionId);
   }
 
-  /** Called after the same principal's session is freshly confirmed by sign-in. */
+  /** True while a 401 session barrier keeps automatic sending paused. */
+  isSessionPaused(): boolean {
+    return this.sessionPaused;
+  }
+
+  /** Called only after an explicit sign-in confirmed the same principal. */
   async notifyAuthenticated(): Promise<void> {
     if (this.closed || !this.opened) {
       return;
@@ -1651,7 +1696,7 @@ export class OfflineSyncClient {
   async removeCollection(collectionId: string): Promise<void> {
     const store = this.requireStore();
     this.cancelInFlight(collectionId);
-    this.cancelCollectionWrites(collectionId, "close");
+    this.cancelCollectionWrites(collectionId, "removed");
     const fileRuntime = this.fileRuntimeFor(collectionId);
     fileRuntime.failedFileIds = [];
     fileRuntime.error = null;

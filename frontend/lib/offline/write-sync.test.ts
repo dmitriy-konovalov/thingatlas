@@ -402,13 +402,61 @@ describe("offline queue access barriers", () => {
     await harness.client.flushWrites();
     expect(harness.commands.calls).toHaveLength(1);
 
+    // Manual retry of one or all commands must not bypass the session barrier.
+    await harness.client.retryOperation(COLLECTION_A, COMMAND_UPDATE_NAME);
+    await harness.client.retryWrites(COLLECTION_A);
+    expect(harness.commands.calls).toHaveLength(1);
+    expect(harness.client.isSessionPaused()).toBe(true);
+    expect((await harness.client.getState(COLLECTION_A)).writePausedReason).toBe("session_unverified");
+
     // Same-user re-authentication clears the barrier and retries the same command ID.
-    harness.commands.enqueue(jsonResponse(appliedResultFixture("entityUpdateNameApplied", COMMAND_UPDATE_NAME)));
     await harness.client.notifyAuthenticated();
     expect(harness.commands.calls).toHaveLength(2);
     expect(harness.commands.calls[1]!.envelope.commandId).toBe(COMMAND_UPDATE_NAME);
+    expect(harness.client.isSessionPaused()).toBe(false);
     view = await harness.client.getLocalView(COLLECTION_A);
     expect(view?.operations[0]?.status).toBe("accepted");
+  });
+
+  test("a 401 barrier aborts sibling in-flight operations claimed in the same pass", async () => {
+    const factory = new IDBFactory();
+    const harness = makeClient(factory, { autoSync: false });
+    await harness.client.open();
+    await prepareCollection(harness, COLLECTION_A);
+    const sibling = "0193f4c2-8a7b-7c3d-9e1f-2a3b4c5d6fb1";
+    await harness.client.saveOperation(COLLECTION_A, updateNameDraft(COMMAND_UPDATE_NAME));
+    await harness.client.saveOperation(COLLECTION_A, updateNotesDraft(sibling));
+    let siblingAborted = false;
+    const responder = (
+      _collectionId: string,
+      envelope: { commandId: string },
+      _file: Blob | null,
+      options?: { signal?: AbortSignal }
+    ) => {
+      if (envelope.commandId === COMMAND_UPDATE_NAME) {
+        return jsonResponse(examples.httpErrors.sessionUnverified, 401);
+      }
+      return new Promise<Response>((_resolve, reject) => {
+        options?.signal?.addEventListener("abort", () => {
+          siblingAborted = true;
+          reject(new DOMException("Aborted", "AbortError"));
+        });
+      });
+    };
+    harness.commands.enqueue(responder);
+    harness.commands.enqueue(responder);
+    await harness.client.flushWrites(COLLECTION_A);
+    await harness.client.waitForIdle();
+    expect(siblingAborted).toBe(true);
+    const view = await harness.client.getLocalView(COLLECTION_A);
+    expect(view?.operations.find(op => op.commandId === COMMAND_UPDATE_NAME)).toMatchObject({
+      status: "paused",
+      lastError: { code: "session_unverified" },
+    });
+    expect(view?.operations.find(op => op.commandId === sibling)).toMatchObject({
+      status: "paused",
+      lastError: { code: "session_unverified" },
+    });
   });
 
   test("a fresh confirmed snapshot restores the paused session queue", async () => {
