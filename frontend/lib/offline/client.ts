@@ -61,6 +61,7 @@ import {
   type OfflineLocalView,
   type OfflineNewOperation,
   type OfflineOperationDraft,
+  type OfflineOperationError,
   type OfflineOutgoingFileInput,
   type OfflineQueueSummary,
   type OfflineWorkLease,
@@ -332,14 +333,7 @@ export class OfflineSyncClient {
     for (const runtime of this.writeRuntime.values()) {
       this.clearWriteTimers(runtime);
       for (const entry of runtime.inflight.values()) {
-        entry.abortReason = "close";
-        if (entry.timeout !== null) {
-          clearTimeout(entry.timeout);
-        }
-        if (entry.renewTimer !== null) {
-          clearInterval(entry.renewTimer);
-        }
-        entry.controller.abort();
+        this.abortInflightEntry(entry, "close");
       }
       runtime.inflight.clear();
     }
@@ -429,6 +423,24 @@ export class OfflineSyncClient {
     runtime.nextAttemptAt.clear();
   }
 
+  private abortInflightEntry(
+    entry: WriteInflightEntry,
+    reason: WriteInflightEntry["abortReason"],
+    error: OfflineOperationError | null = null
+  ): void {
+    entry.abortReason = reason;
+    entry.abortError = error;
+    if (entry.timeout !== null) {
+      clearTimeout(entry.timeout);
+      entry.timeout = null;
+    }
+    if (entry.renewTimer !== null) {
+      clearInterval(entry.renewTimer);
+      entry.renewTimer = null;
+    }
+    entry.controller.abort();
+  }
+
   private cancelCollectionWrites(collectionId: string, reason: "close" | "removed" | "offline"): void {
     const runtime = this.writeRuntime.get(collectionId);
     if (!runtime) {
@@ -436,35 +448,29 @@ export class OfflineSyncClient {
     }
     this.clearWriteTimers(runtime);
     for (const entry of runtime.inflight.values()) {
-      entry.abortReason = reason;
-      if (entry.timeout !== null) {
-        clearTimeout(entry.timeout);
-      }
-      if (entry.renewTimer !== null) {
-        clearInterval(entry.renewTimer);
-      }
-      entry.controller.abort();
+      this.abortInflightEntry(entry, reason);
     }
   }
 
-  private abortSiblingWrites(collectionId: string, commandId: string, error: OfflineOperationError): void {
-    const runtime = this.writeRuntime.get(collectionId);
-    if (!runtime) {
-      return;
-    }
-    for (const [id, entry] of runtime.inflight) {
-      if (id === commandId || entry.abortReason !== null) {
+  private abortSiblingWrites(
+    collectionId: string,
+    commandId: string,
+    error: OfflineOperationError,
+    allCollections = false
+  ): void {
+    for (const [runtimeCollectionId, runtime] of this.writeRuntime) {
+      if (!allCollections && runtimeCollectionId !== collectionId) {
         continue;
       }
-      entry.abortReason = "barrier";
-      entry.abortError = error;
-      if (entry.timeout !== null) {
-        clearTimeout(entry.timeout);
+      for (const [id, entry] of runtime.inflight) {
+        if (runtimeCollectionId === collectionId && id === commandId) {
+          continue;
+        }
+        if (entry.abortReason !== null) {
+          continue;
+        }
+        this.abortInflightEntry(entry, "barrier", error);
       }
-      if (entry.renewTimer !== null) {
-        clearInterval(entry.renewTimer);
-      }
-      entry.controller.abort();
     }
   }
 
@@ -1286,7 +1292,7 @@ export class OfflineSyncClient {
         };
         await store.pauseOperation(scope, guard, operation.commandId, lease, error).catch(() => undefined);
         this.sessionPaused = true;
-        this.abortSiblingWrites(collectionId, operation.commandId, error);
+        this.abortSiblingWrites(collectionId, operation.commandId, error, true);
         for (const rt of this.writeRuntime.values()) {
           this.clearWriteTimers(rt);
         }
