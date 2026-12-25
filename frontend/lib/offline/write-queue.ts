@@ -226,6 +226,20 @@ export interface OfflineQueuedOperation {
   result: OfflineCommandResult | null;
 }
 
+/** Client-facing operation draft; the active write basis fills scope/basis. */
+export interface OfflineOperationDraft {
+  commandId: string;
+  batchId?: string | null;
+  type: string;
+  intent: Record<string, unknown>;
+  localEffect: OfflineLocalEffect;
+  dependsOn?: string[];
+  resolvedWire?: OfflineCommandEnvelope | null;
+  outgoingFileIds?: string[];
+  membershipId?: string;
+  instanceEpoch?: string;
+}
+
 export interface OfflineNewOperation {
   operationVersion?: typeof OFFLINE_OPERATION_VERSION;
   commandId: string;
@@ -347,9 +361,13 @@ export type OfflineWriteFailure =
   | "not_write_prepared"
   | "write_basis_mismatch"
   | "invalid_operation"
+  | "unsupported_operation"
+  | "session_unverified"
+  | "membership_changed"
   | "command_exists"
   | "file_exists"
   | "missing_dependency"
+  | "dependency_blocked"
   | "file_mismatch"
   | "quota_exceeded"
   | "transaction_failed";
@@ -434,6 +452,12 @@ export interface AcquireOfflineLeaseResult {
   acquired: boolean;
   lease?: OfflineWorkLease;
   reason?: OfflineWriteFailure | "lease_held";
+}
+
+export interface RenewOfflineLeaseResult {
+  renewed: boolean;
+  lease?: OfflineWorkLease;
+  reason?: OfflineWriteFailure | "lease_lost";
 }
 
 export const EMPTY_QUEUE_COUNTS: OfflineQueueCounts = {

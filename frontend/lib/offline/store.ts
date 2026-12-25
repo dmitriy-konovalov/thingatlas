@@ -29,6 +29,7 @@ import {
   validateCommandResult,
   validateResolvedWire,
   type AcquireOfflineLeaseResult,
+  type RenewOfflineLeaseResult,
   type ClaimOfflineOperationResult,
   type DiscardOfflineOperationResult,
   type FreezeOfflineWireResult,
@@ -1428,7 +1429,9 @@ export class OfflineStore {
       const storedCopy = await requestToPromise<StoredOfflineCopy | undefined>(
         tx.objectStore("copies").get(scopeKey(scope))
       );
-      const copy = storedCopy && storedCopy.schemaVersion === OFFLINE_SCHEMA_VERSION ? storedCopy : null;
+      const copy = normalizeStoredCopy(
+        storedCopy && storedCopy.schemaVersion === OFFLINE_SCHEMA_VERSION ? storedCopy : null
+      );
       if (!copy) {
         return {
           active: true,
@@ -1883,6 +1886,94 @@ export class OfflineStore {
         return { acquired: false, reason: "quota_exceeded" };
       }
       return { acquired: false, reason: "transaction_failed" };
+    }
+  }
+
+  /**
+   * Extend an active lease without changing its fence. A tab that resumed
+   * after its lease already expired learns it lost ownership and must ignore
+   * any late response instead of overwriting the new owner's result.
+   */
+  async renewLease(
+    scope: OfflineScope,
+    guard: OfflineWriteGuard,
+    lease: OfflineWorkLease,
+    ttlMs: number,
+    nowMs: number = Date.now()
+  ): Promise<RenewOfflineLeaseResult> {
+    if (!this.writeStoresAvailable) {
+      return { renewed: false, reason: "schema_unavailable" };
+    }
+    if (
+      !isJsonRecord(lease) ||
+      typeof lease.key !== "string" ||
+      lease.key.length === 0 ||
+      typeof lease.ownerId !== "string" ||
+      lease.ownerId.length === 0 ||
+      typeof lease.fence !== "number" ||
+      !Number.isFinite(lease.fence) ||
+      !Number.isFinite(ttlMs) ||
+      ttlMs <= 0 ||
+      !Number.isFinite(nowMs)
+    ) {
+      return { renewed: false, reason: "invalid_operation" };
+    }
+    try {
+      return await this.run(["principals", "leases", "queue"], "readwrite", async tx => {
+        const principal = await requestToPromise<StoredPrincipal | undefined>(
+          tx.objectStore("principals").get(scope.instanceId)
+        );
+        if (principal?.principalId !== scope.principalId || principal.generation !== guard.generation) {
+          return { renewed: false, reason: "principal_changed" };
+        }
+        const leases = tx.objectStore("leases");
+        const leaseKey = scopeKey(scope, lease.key);
+        const existing = await requestToPromise<StoredOfflineLease | undefined>(leases.get(leaseKey));
+        if (
+          !existing ||
+          existing.ownerId !== lease.ownerId ||
+          existing.fence !== lease.fence ||
+          existing.key !== lease.key ||
+          existing.expiresAt <= nowMs
+        ) {
+          return { renewed: false, reason: "lease_lost" };
+        }
+        const renewed: StoredOfflineLease = {
+          ...existing,
+          expiresAt: nowMs + ttlMs,
+        };
+        await requestToPromise(leases.put(renewed));
+        const queueStore = tx.objectStore("queue");
+        const operation = await requestToPromise<StoredOfflineOperation | undefined>(
+          queueStore.get(scopeKey(scope, lease.key))
+        );
+        if (
+          operation?.inflight &&
+          operation.inflight.ownerId === lease.ownerId &&
+          operation.inflight.fence === lease.fence
+        ) {
+          await requestToPromise(
+            queueStore.put({
+              ...operation,
+              inflight: { ...operation.inflight, expiresAt: renewed.expiresAt },
+            } satisfies StoredOfflineOperation)
+          );
+        }
+        return {
+          renewed: true,
+          lease: {
+            key: lease.key,
+            ownerId: lease.ownerId,
+            fence: lease.fence,
+            expiresAt: renewed.expiresAt,
+          },
+        };
+      });
+    } catch (error) {
+      if (isQuotaExceededError(error)) {
+        return { renewed: false, reason: "quota_exceeded" };
+      }
+      return { renewed: false, reason: "transaction_failed" };
     }
   }
 
@@ -2449,6 +2540,31 @@ export class OfflineStore {
             result: structuredClone(result),
           };
           await requestToPromise(queueStore.put(resolved));
+          if (result.status === "membership_changed" || result.code === "membership_changed") {
+            // The server proved this membership incarnation no longer applies:
+            // stop every still-sendable operation of the same old basis so no
+            // dependant or independent command is auto-sent under it.
+            const operations = await requestToPromise<StoredOfflineOperation[]>(queueStore.getAll());
+            for (const other of operations) {
+              if (!recordInScope(other, scope) || other.commandId === commandId) {
+                continue;
+              }
+              if (
+                other.membershipId === operation.membershipId &&
+                other.instanceEpoch === operation.instanceEpoch &&
+                (other.status === "pending" || other.status === "paused")
+              ) {
+                await requestToPromise(
+                  queueStore.put({
+                    ...other,
+                    status: "requires_review",
+                    inflight: null,
+                    lastError: { code: "membership_changed", reason: "membership_changed" },
+                  } satisfies StoredOfflineOperation)
+                );
+              }
+            }
+          }
           await markStoredLeaseExpired(tx, scope, commandId);
           return { recorded: true, accepted: false, operation: resolved };
         }

@@ -35,14 +35,22 @@ const READ_ONLY_ALLOWED_WRITE_PATHS = [
 const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 /**
- * Only a visible, confirmed, active local copy enters the read-only mode.
- * Collections without an offline copy keep ordinary online behavior.
+ * Read-only decision for the UI guard. Collections without an offline copy
+ * keep ordinary online behavior. A visible write-prepared copy accepts local
+ * commands in online, offline and syncing states until an explicit session,
+ * membership, incompatibility or refusal barrier pauses it.
  */
 export function isOfflineWriteBlocked(state: OfflineCollectionState | null | undefined): boolean {
   if (!state || !state.saved) {
     return false;
   }
-  return !state.principalActive || state.status !== "online" || !state.readAvailable;
+  if (!state.principalActive || !state.readAvailable || state.visibility !== "visible") {
+    return true;
+  }
+  if (state.writePrepared) {
+    return state.writePausedReason !== null;
+  }
+  return state.status !== "online";
 }
 
 /** True when the browser reports no usable network connection. */

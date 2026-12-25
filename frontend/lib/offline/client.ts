@@ -1,4 +1,11 @@
 import {
+  classifyCommandResponse,
+  computeRetryDelayMs,
+  DEFAULT_RETRY_BASE_DELAY_MS,
+  DEFAULT_RETRY_MAX_DELAY_MS,
+  type OfflineCommandSendOutcome,
+} from "./command-outcome";
+import {
   classifyFileResponse,
   findSnapshotAttachment,
   isAbortError,
@@ -8,8 +15,10 @@ import {
 } from "./files";
 import { classifySnapshotResponse } from "./outcome";
 import {
+  HttpOfflineCommandSource,
   HttpOfflineFileSource,
   HttpOfflineSnapshotSource,
+  type OfflineCommandSource,
   type OfflineFileSource,
   type OfflineSnapshotSource,
 } from "./source";
@@ -32,9 +41,35 @@ import {
   type OfflineScope,
   type OfflineSnapshotAttachment,
   type OfflineSnapshotV1,
+  type OfflineWritePauseReason,
   type SnapshotCheckOutcome,
   type SnapshotOutcome,
 } from "./types";
+import {
+  isOfflineCommandType,
+  type OfflineWriteAvailability,
+  type OfflineWriteAvailabilityOptions,
+  type OfflineWriteBlockedReason,
+} from "./write-interface";
+import {
+  hasCompleteWritePreparedSnapshot,
+  EMPTY_QUEUE_COUNTS,
+  isAcceptedResult,
+  OFFLINE_OPERATION_VERSION,
+  readWriteBasis,
+  type OfflineCommandEnvelope,
+  type OfflineLocalView,
+  type OfflineNewOperation,
+  type OfflineOperationDraft,
+  type OfflineOperationError,
+  type OfflineOutgoingFileInput,
+  type OfflineQueueSummary,
+  type OfflineWorkLease,
+  type OfflineWriteBasis,
+  type OfflineWriteFailure,
+  type SaveOfflineOperationResult,
+  type StoredOfflineOperation,
+} from "./write-queue";
 
 export interface OfflineSyncClientOptions {
   instanceId: string;
@@ -42,10 +77,26 @@ export interface OfflineSyncClientOptions {
   source: OfflineSnapshotSource;
   /** File bytes transport. When provided, confirmed snapshots start file sync automatically. */
   fileSource?: OfflineFileSource;
+  /** Command route transport for queued offline writes. */
+  commandSource?: OfflineCommandSource;
   store?: OfflineStore;
   indexedDB?: IDBFactory;
   databaseName?: string;
   now?: () => Date;
+  /** Monotonic clock in epoch milliseconds for leases and retry delays. */
+  nowMs?: () => number;
+  /** Stable per-tab lease owner identifier; generated when omitted. */
+  ownerId?: string;
+  /** Cross-tab operation lease duration before another tab may take over. */
+  leaseTtlMs?: number;
+  /** Upper bound for one command request before retry with the same ID. */
+  commandTimeoutMs?: number;
+  retryBaseDelayMs?: number;
+  retryMaxDelayMs?: number;
+  /** Connectivity probe before automatic sending; defaults to navigator.onLine. */
+  isOnline?: () => boolean;
+  /** Whether a successful local save triggers an immediate foreground send. */
+  autoSync?: boolean;
   /** Upper bound for a foreground snapshot check before it is treated as offline. */
   snapshotTimeoutMs?: number;
 }
@@ -67,6 +118,46 @@ export interface OfflineLifecycleEnvironment {
 }
 
 const DEFAULT_SNAPSHOT_TIMEOUT_MS = 15_000;
+const DEFAULT_COMMAND_TIMEOUT_MS = 30_000;
+const DEFAULT_LEASE_TTL_MS = 30_000;
+const MAX_WRITE_PASS_ITERATIONS = 100;
+
+interface WriteInflightEntry {
+  controller: AbortController;
+  lease: OfflineWorkLease;
+  abortReason: "close" | "removed" | "offline" | "timeout" | "lease_lost" | "barrier" | null;
+  abortError: OfflineOperationError | null;
+  renewTimer: ReturnType<typeof setInterval> | null;
+  timeout: ReturnType<typeof setTimeout> | null;
+}
+
+interface WriteRuntime {
+  running: Promise<void> | null;
+  rerun: boolean;
+  runningBackground: boolean;
+  attempts: Map<string, number>;
+  nextAttemptAt: Map<string, number>;
+  timers: Map<string, ReturnType<typeof setTimeout>>;
+  inflight: Map<string, WriteInflightEntry>;
+  membershipStoppedBasis: string | null;
+}
+
+function newWriteRuntime(): WriteRuntime {
+  return {
+    running: null,
+    rerun: false,
+    runningBackground: false,
+    attempts: new Map(),
+    nextAttemptAt: new Map(),
+    timers: new Map(),
+    inflight: new Map(),
+    membershipStoppedBasis: null,
+  };
+}
+
+function writeBasisKey(basis: Pick<OfflineWriteBasis, "membershipId" | "instanceEpoch">): string {
+  return `${basis.instanceEpoch}|${basis.membershipId}`;
+}
 
 interface RuntimeState {
   token: number;
@@ -110,6 +201,10 @@ function newFileSyncRuntime(): FileSyncRuntime {
   };
 }
 
+function defaultIsOnline(): boolean {
+  return typeof navigator === "undefined" || navigator.onLine !== false;
+}
+
 function generateId(): string {
   const cryptoApi = globalThis.crypto;
   if (cryptoApi && typeof cryptoApi.randomUUID === "function") {
@@ -129,10 +224,19 @@ export class OfflineSyncClient {
   private readonly principalId: string;
   private readonly source: OfflineSnapshotSource;
   private readonly fileSource?: OfflineFileSource;
+  private readonly commandSource: OfflineCommandSource;
   private readonly providedStore?: OfflineStore;
   private readonly indexedDBFactory?: IDBFactory;
   private readonly databaseName?: string;
   private readonly now: () => Date;
+  private readonly nowMs: () => number;
+  private readonly ownerId: string;
+  private readonly leaseTtlMs: number;
+  private readonly commandTimeoutMs: number;
+  private readonly retryBaseDelayMs: number;
+  private readonly retryMaxDelayMs: number;
+  private readonly isOnline: () => boolean;
+  private readonly autoSync: boolean;
   private readonly snapshotTimeoutMs: number;
 
   private store: OfflineStore | null = null;
@@ -146,9 +250,12 @@ export class OfflineSyncClient {
 
   private readonly runtime = new Map<string, RuntimeState>();
   private readonly fileRuntime = new Map<string, FileSyncRuntime>();
+  private readonly writeRuntime = new Map<string, WriteRuntime>();
   private readonly listeners = new Set<(collectionId: string) => void>();
   private readonly pending = new Set<Promise<unknown>>();
   private stopLifecycle: (() => void) | null = null;
+  private sessionPaused = false;
+  private offlineEvent = false;
 
   constructor(options: OfflineSyncClientOptions) {
     if (!options.instanceId.trim()) {
@@ -161,10 +268,19 @@ export class OfflineSyncClient {
     this.principalId = options.principalId;
     this.source = options.source;
     this.fileSource = options.fileSource;
+    this.commandSource = options.commandSource ?? new HttpOfflineCommandSource();
     this.providedStore = options.store;
     this.indexedDBFactory = options.indexedDB;
     this.databaseName = options.databaseName;
     this.now = options.now ?? (() => new Date());
+    this.nowMs = options.nowMs ?? (() => this.now().getTime());
+    this.ownerId = options.ownerId ?? `tab-${generateId()}`;
+    this.leaseTtlMs = Math.max(1, options.leaseTtlMs ?? DEFAULT_LEASE_TTL_MS);
+    this.commandTimeoutMs = Math.max(1, options.commandTimeoutMs ?? DEFAULT_COMMAND_TIMEOUT_MS);
+    this.retryBaseDelayMs = Math.max(1, options.retryBaseDelayMs ?? DEFAULT_RETRY_BASE_DELAY_MS);
+    this.retryMaxDelayMs = Math.max(this.retryBaseDelayMs, options.retryMaxDelayMs ?? DEFAULT_RETRY_MAX_DELAY_MS);
+    this.isOnline = options.isOnline ?? defaultIsOnline;
+    this.autoSync = options.autoSync ?? true;
     this.snapshotTimeoutMs = Math.max(1, options.snapshotTimeoutMs ?? DEFAULT_SNAPSHOT_TIMEOUT_MS);
   }
 
@@ -206,9 +322,20 @@ export class OfflineSyncClient {
     this.closed = true;
     this.stopLifecycle?.();
     this.stopLifecycle = null;
-    const collectionIds = new Set<string>([...this.runtime.keys(), ...this.fileRuntime.keys()]);
+    const collectionIds = new Set<string>([
+      ...this.runtime.keys(),
+      ...this.fileRuntime.keys(),
+      ...this.writeRuntime.keys(),
+    ]);
     for (const collectionId of collectionIds) {
       this.cancelInFlight(collectionId);
+    }
+    for (const runtime of this.writeRuntime.values()) {
+      this.clearWriteTimers(runtime);
+      for (const entry of runtime.inflight.values()) {
+        this.abortInflightEntry(entry, "close");
+      }
+      runtime.inflight.clear();
     }
     if (this.ownsStore) {
       this.store?.close();
@@ -227,6 +354,9 @@ export class OfflineSyncClient {
 
   setActiveCollection(collectionId: string | null): void {
     this.activeCollectionId = collectionId;
+    if (collectionId && !this.closed && this.opened) {
+      void this.flushWrites(collectionId).catch(() => undefined);
+    }
   }
 
   getActiveCollectionId(): string | null {
@@ -274,6 +404,87 @@ export class OfflineSyncClient {
       this.fileRuntime.set(collectionId, runtime);
     }
     return runtime;
+  }
+
+  private writeRuntimeFor(collectionId: string): WriteRuntime {
+    let runtime = this.writeRuntime.get(collectionId);
+    if (!runtime) {
+      runtime = newWriteRuntime();
+      this.writeRuntime.set(collectionId, runtime);
+    }
+    return runtime;
+  }
+
+  private clearWriteTimers(runtime: WriteRuntime): void {
+    for (const timer of runtime.timers.values()) {
+      clearTimeout(timer);
+    }
+    runtime.timers.clear();
+    runtime.nextAttemptAt.clear();
+  }
+
+  private abortInflightEntry(
+    entry: WriteInflightEntry,
+    reason: WriteInflightEntry["abortReason"],
+    error: OfflineOperationError | null = null
+  ): void {
+    entry.abortReason = reason;
+    entry.abortError = error;
+    if (entry.timeout !== null) {
+      clearTimeout(entry.timeout);
+      entry.timeout = null;
+    }
+    if (entry.renewTimer !== null) {
+      clearInterval(entry.renewTimer);
+      entry.renewTimer = null;
+    }
+    entry.controller.abort();
+  }
+
+  private cancelCollectionWrites(collectionId: string, reason: "close" | "removed" | "offline"): void {
+    const runtime = this.writeRuntime.get(collectionId);
+    if (!runtime) {
+      return;
+    }
+    this.clearWriteTimers(runtime);
+    for (const entry of runtime.inflight.values()) {
+      this.abortInflightEntry(entry, reason);
+    }
+  }
+
+  private abortSiblingWrites(
+    collectionId: string,
+    commandId: string,
+    error: OfflineOperationError,
+    allCollections = false
+  ): void {
+    for (const [runtimeCollectionId, runtime] of this.writeRuntime) {
+      if (!allCollections && runtimeCollectionId !== collectionId) {
+        continue;
+      }
+      for (const [id, entry] of runtime.inflight) {
+        if (runtimeCollectionId === collectionId && id === commandId) {
+          continue;
+        }
+        if (entry.abortReason !== null) {
+          continue;
+        }
+        this.abortInflightEntry(entry, "barrier", error);
+      }
+    }
+  }
+
+  private hasMembershipStoppedOperation(
+    operations: readonly StoredOfflineOperation[],
+    basis: OfflineWriteBasis
+  ): boolean {
+    return operations.some(
+      operation =>
+        (operation.status === "requires_review" || operation.status === "conflict") &&
+        operation.membershipId === basis.membershipId &&
+        operation.instanceEpoch === basis.instanceEpoch &&
+        operation.lastError?.code === "membership_changed"
+    );
   }
 
   private abortFileSync(collectionId: string): void {
@@ -355,6 +566,7 @@ export class OfflineSyncClient {
           if (this.fileSource) {
             void this.startFileSync(collectionId);
           }
+          this.handleSnapshotConfirmed(collectionId, outcome.snapshot);
         } else if (outcome.kind === "final_refusal" && outcome.applied) {
           runtime.finalRefusal = true;
         }
@@ -483,6 +695,725 @@ export class OfflineSyncClient {
       ...(outcome.status !== undefined ? { status: outcome.status } : {}),
       ...(outcome.retryAfter !== undefined ? { retryAfter: outcome.retryAfter } : {}),
     };
+  }
+
+  private emitAllCollections(): void {
+    const ids = new Set<string>([...this.runtime.keys(), ...this.fileRuntime.keys(), ...this.writeRuntime.keys()]);
+    if (this.activeCollectionId) {
+      ids.add(this.activeCollectionId);
+    }
+    for (const id of ids) {
+      this.emit(id);
+    }
+  }
+
+  private handleSnapshotConfirmed(collectionId: string, snapshot: OfflineSnapshotV1): void {
+    const basis = readWriteBasis(snapshot);
+    const runtime = this.writeRuntimeFor(collectionId);
+    if (basis && runtime.membershipStoppedBasis && runtime.membershipStoppedBasis !== writeBasisKey(basis)) {
+      runtime.membershipStoppedBasis = null;
+    }
+    this.sessionPaused = false;
+    this.offlineEvent = false;
+    if (!this.closed) {
+      void this.flushWrites().catch(() => undefined);
+    }
+  }
+
+  private failureFromAvailability(reason: OfflineWriteBlockedReason | null): OfflineWriteFailure {
+    switch (reason) {
+      case "not_saved":
+        return "not_saved";
+      case "hidden":
+        return "not_visible";
+      case "incompatible_server":
+        return "incompatible_server";
+      case "not_write_prepared":
+        return "not_write_prepared";
+      case "unsupported_operation":
+        return "unsupported_operation";
+      case "session_unverified":
+        return "session_unverified";
+      case "membership_changed":
+        return "membership_changed";
+      case "write_basis_mismatch":
+        return "write_basis_mismatch";
+      case "dependency_missing":
+        return "missing_dependency";
+      case "dependency_blocked":
+        return "dependency_blocked";
+      case "principal_changed":
+      case "not_open":
+      default:
+        return "principal_changed";
+    }
+  }
+
+  private writeBarrierFor(
+    view: OfflineLocalView,
+    basis: OfflineWriteBasis | null,
+    runtime: WriteRuntime | undefined
+  ): { reason: OfflineWriteBlockedReason; paused: OfflineWritePauseReason } | null {
+    if (view.saved && !view.visible) {
+      return { reason: "hidden", paused: "temporary_refusal" };
+    }
+    if (view.compatibility === "incompatible_write") {
+      return { reason: "incompatible_server", paused: "incompatible_server" };
+    }
+    if (this.sessionPaused) {
+      return { reason: "session_unverified", paused: "session_unverified" };
+    }
+    if (
+      basis &&
+      (runtime?.membershipStoppedBasis === writeBasisKey(basis) ||
+        this.hasMembershipStoppedOperation(view.operations, basis))
+    ) {
+      return { reason: "membership_changed", paused: "membership_changed" };
+    }
+    return null;
+  }
+
+  private writePausedReasonFor(
+    view: OfflineLocalView,
+    basis: OfflineWriteBasis | null,
+    runtime: WriteRuntime | undefined
+  ): OfflineWritePauseReason {
+    return this.writeBarrierFor(view, basis, runtime)?.paused ?? null;
+  }
+
+  /**
+   * Returning the visible local snapshot: confirmed base, accepted results not
+   * yet reflected by a snapshot, then pending local effects in save order.
+   */
+  async getLocalView(collectionId: string): Promise<OfflineLocalView | null> {
+    if (!this.opened || !this.store || this.generation === null) {
+      return null;
+    }
+    const view = await this.store.readLocalView(this.scope(collectionId), {
+      generation: this.generation,
+    });
+    return view.active ? view : null;
+  }
+
+  async getQueueSummary(): Promise<OfflineQueueSummary | null> {
+    if (!this.opened || !this.store || this.generation === null) {
+      return null;
+    }
+    return this.store.getQueueSummary(this.instanceId, this.principalId, {
+      generation: this.generation,
+    });
+  }
+
+  async checkWriteAvailability(
+    collectionId: string,
+    options: OfflineWriteAvailabilityOptions = {}
+  ): Promise<OfflineWriteAvailability> {
+    const unavailable: OfflineWriteAvailability = {
+      available: false,
+      reason: "not_open",
+      writePrepared: false,
+      saved: false,
+      visible: false,
+      scope: this.scope(collectionId),
+      writeBasis: null,
+      writePausedReason: null,
+    };
+    if (!this.opened || !this.store || this.generation === null) {
+      return unavailable;
+    }
+    const store = this.store;
+    const scope = this.scope(collectionId);
+    const view = await store.readLocalView(scope, { generation: this.generation });
+    if (!view.active || view.generation !== this.generation) {
+      return { ...unavailable, reason: "principal_changed" };
+    }
+    const basis = view.confirmedSnapshot ? readWriteBasis(view.confirmedSnapshot) : null;
+    const runtime = this.writeRuntime.get(collectionId);
+    const barrier = this.writeBarrierFor(view, basis, runtime);
+    const base: OfflineWriteAvailability = {
+      available: false,
+      reason: null,
+      writePrepared: view.writePrepared && view.visible,
+      saved: view.saved,
+      visible: view.visible,
+      scope,
+      writeBasis: basis,
+      writePausedReason: barrier?.paused ?? null,
+    };
+    if (!view.saved) {
+      return { ...base, reason: "not_saved" };
+    }
+    if (barrier?.reason === "hidden" || barrier?.reason === "incompatible_server") {
+      return { ...base, reason: barrier.reason };
+    }
+    if (
+      !view.writePrepared ||
+      !hasCompleteWritePreparedSnapshot(view.confirmedSnapshot as OfflineSnapshotV1) ||
+      !basis
+    ) {
+      return { ...base, reason: "not_write_prepared" };
+    }
+    if (options.type !== undefined && !isOfflineCommandType(options.type)) {
+      return { ...base, reason: "unsupported_operation" };
+    }
+    if (
+      (options.membershipId !== undefined && options.membershipId !== basis.membershipId) ||
+      (options.instanceEpoch !== undefined && options.instanceEpoch !== basis.instanceEpoch)
+    ) {
+      return { ...base, reason: "write_basis_mismatch" };
+    }
+    if (barrier) {
+      return { ...base, reason: barrier.reason };
+    }
+    if (options.dependsOn && options.dependsOn.length > 0) {
+      const byId = new Map(view.operations.map(operation => [operation.commandId, operation]));
+      for (const dependencyId of options.dependsOn) {
+        const dependency = byId.get(dependencyId);
+        if (!dependency) {
+          return { ...base, reason: "dependency_missing" };
+        }
+        if (dependency.status === "conflict" || dependency.status === "requires_review") {
+          return { ...base, reason: "dependency_blocked" };
+        }
+      }
+    }
+    return { ...base, available: true, reason: null };
+  }
+
+  /**
+   * Save one durable domain command under the current confirmed write basis
+   * and immediately make its local effect visible. Network sending is
+   * triggered in the foreground and never blocks this local commit.
+   */
+  async saveOperation(
+    collectionId: string,
+    draft: OfflineOperationDraft,
+    outgoingFiles: OfflineOutgoingFileInput[] = []
+  ): Promise<SaveOfflineOperationResult> {
+    const availability = await this.checkWriteAvailability(collectionId, {
+      type: draft.type,
+      dependsOn: draft.dependsOn,
+      membershipId: draft.membershipId,
+      instanceEpoch: draft.instanceEpoch,
+    });
+    if (!availability.available || !availability.writeBasis || !availability.scope) {
+      return { saved: false, reason: this.failureFromAvailability(availability.reason) };
+    }
+    if (this.generation === null) {
+      return { saved: false, reason: "principal_changed" };
+    }
+    const operation: OfflineNewOperation = {
+      operationVersion: OFFLINE_OPERATION_VERSION,
+      commandId: draft.commandId,
+      batchId: draft.batchId ?? null,
+      scope: availability.scope,
+      membershipId: availability.writeBasis.membershipId,
+      instanceEpoch: availability.writeBasis.instanceEpoch,
+      type: draft.type,
+      intent: draft.intent,
+      dependsOn: draft.dependsOn ?? [],
+      resolvedWire: draft.resolvedWire ?? null,
+      localEffect: draft.localEffect,
+      outgoingFileIds: draft.outgoingFileIds ?? [],
+    };
+    let saved: SaveOfflineOperationResult;
+    try {
+      saved = await this.requireStore().saveOperation(
+        availability.scope,
+        { generation: this.generation },
+        operation,
+        outgoingFiles
+      );
+    } catch {
+      return { saved: false, reason: "transaction_failed" };
+    }
+    if (saved.saved) {
+      this.emit(collectionId);
+      if (this.autoSync) {
+        void this.flushWrites(collectionId).catch(() => undefined);
+      }
+    }
+    return saved;
+  }
+
+  private async runFlushWrites(collectionId?: string | null): Promise<void> {
+    if (this.closed || !this.opened || !this.store || this.generation === null) {
+      return;
+    }
+    if (this.sessionPaused || this.offlineEvent || !this.isOnline()) {
+      return;
+    }
+    const ids = collectionId
+      ? [collectionId]
+      : await this.store.listSavedCollectionIds(this.instanceId, this.principalId);
+    await Promise.all(ids.map(id => this.runCollectionWrites(id).catch(() => undefined)));
+  }
+
+  /** Send ready operations for one collection or all saved collections now. */
+  flushWrites(collectionId?: string | null): Promise<void> {
+    return this.track(this.runFlushWrites(collectionId));
+  }
+
+  private async runCollectionWrites(collectionId: string): Promise<void> {
+    const runtime = this.writeRuntimeFor(collectionId);
+    if (runtime.running) {
+      runtime.rerun = true;
+      return runtime.running;
+    }
+    const run = (async () => {
+      try {
+        do {
+          runtime.rerun = false;
+          await this.executeCollectionWritePass(collectionId, runtime);
+        } while (runtime.rerun && !this.closed && !this.sessionPaused && !this.offlineEvent && this.isOnline());
+      } finally {
+        runtime.running = null;
+      }
+    })();
+    runtime.running = run;
+    return run;
+  }
+
+  private async executeCollectionWritePass(collectionId: string, runtime: WriteRuntime): Promise<void> {
+    const store = this.requireStore();
+    if (this.generation === null) {
+      return;
+    }
+    const guard = { generation: this.generation };
+    const scope = this.scope(collectionId);
+    for (let iteration = 0; iteration < MAX_WRITE_PASS_ITERATIONS; iteration += 1) {
+      if (this.closed || this.sessionPaused || this.offlineEvent || !this.isOnline()) {
+        return;
+      }
+      const view = await store.readLocalView(scope, guard);
+      if (!view.active || view.generation !== guard.generation || !view.saved || !view.visible || !view.writePrepared) {
+        return;
+      }
+      const basis = readWriteBasis(view.confirmedSnapshot as OfflineSnapshotV1);
+      if (!basis) {
+        return;
+      }
+      const basisKey = writeBasisKey(basis);
+      if (runtime.membershipStoppedBasis === basisKey || this.hasMembershipStoppedOperation(view.operations, basis)) {
+        runtime.membershipStoppedBasis = basisKey;
+        return;
+      }
+      const candidates = view.operations.filter(
+        operation => operation.status === "pending" || operation.status === "paused"
+      );
+      if (candidates.length === 0) {
+        return;
+      }
+      const claimed: Array<{ operation: StoredOfflineOperation; lease: OfflineWorkLease }> = [];
+      for (const candidate of candidates) {
+        if (this.closed || this.sessionPaused || this.offlineEvent || !this.isOnline()) {
+          return;
+        }
+        const now = this.nowMs();
+        const nextAttempt = runtime.nextAttemptAt.get(candidate.commandId);
+        if (nextAttempt !== undefined && nextAttempt > now) {
+          continue;
+        }
+        if (candidate.membershipId !== basis.membershipId || candidate.instanceEpoch !== basis.instanceEpoch) {
+          continue;
+        }
+        const claim = await store.claimOperation(scope, guard, candidate.commandId, this.ownerId, this.leaseTtlMs, now);
+        if (!claim.claimed || !claim.operation || !claim.lease) {
+          if (claim.reason === "lease_held") {
+            this.scheduleLeaseWake(collectionId, runtime, candidate, now);
+          } else if (
+            claim.reason === "dependency_blocked" ||
+            claim.reason === "dependency_missing" ||
+            claim.reason === "dependency_unresolved"
+          ) {
+            this.emit(collectionId);
+          }
+          continue;
+        }
+        claimed.push({ operation: claim.operation, lease: claim.lease });
+      }
+      if (claimed.length === 0) {
+        return;
+      }
+      // Independent claims send concurrently so one slow upload cannot stall
+      // other independent operations in the same collection.
+      const results = await Promise.all(
+        claimed.map(({ operation, lease }) => this.sendClaimedOperation(collectionId, guard, operation, lease, runtime))
+      );
+      if (results.some(result => result === "stop")) {
+        return;
+      }
+      if (!results.some(result => result === "progress")) {
+        return;
+      }
+    }
+  }
+
+  private scheduleRetryTimer(collectionId: string, commandId: string, delayMs: number, runtime: WriteRuntime): void {
+    const key = `retry:${commandId}`;
+    const existing = runtime.timers.get(key);
+    if (existing !== undefined) {
+      clearTimeout(existing);
+    }
+    const timer = setTimeout(
+      () => {
+        runtime.timers.delete(key);
+        runtime.nextAttemptAt.delete(commandId);
+        if (!this.closed) {
+          void this.flushWrites(collectionId).catch(() => undefined);
+        }
+      },
+      Math.max(0, delayMs)
+    );
+    runtime.timers.set(key, timer);
+  }
+
+  private scheduleLeaseWake(
+    collectionId: string,
+    runtime: WriteRuntime,
+    operation: StoredOfflineOperation,
+    nowMs: number
+  ): void {
+    const expiresAt = operation.inflight?.expiresAt;
+    if (!expiresAt || expiresAt <= nowMs) {
+      return;
+    }
+    const key = `lease:${operation.commandId}`;
+    if (runtime.timers.has(key)) {
+      return;
+    }
+    const timer = setTimeout(
+      () => {
+        runtime.timers.delete(key);
+        if (!this.closed) {
+          void this.flushWrites(collectionId).catch(() => undefined);
+        }
+      },
+      Math.max(1, expiresAt - nowMs + 1)
+    );
+    runtime.timers.set(key, timer);
+  }
+
+  private async handleRetryableSendFailure(
+    collectionId: string,
+    guard: { generation: number },
+    operation: StoredOfflineOperation,
+    lease: OfflineWorkLease,
+    runtime: WriteRuntime,
+    error: { code: string; reason?: string | null; status?: number | null; retryAfter?: string | null }
+  ): Promise<void> {
+    const store = this.requireStore();
+    const scope = this.scope(collectionId);
+    const paused = await store
+      .pauseOperation(scope, guard, operation.commandId, lease, error)
+      .catch(() => ({ paused: false as const }));
+    if (!paused.paused) {
+      return;
+    }
+    const attempts = (runtime.attempts.get(operation.commandId) ?? 0) + 1;
+    runtime.attempts.set(operation.commandId, attempts);
+    const delay = computeRetryDelayMs(
+      error,
+      attempts,
+      { baseDelayMs: this.retryBaseDelayMs, maxDelayMs: this.retryMaxDelayMs },
+      this.nowMs()
+    );
+    runtime.nextAttemptAt.set(operation.commandId, this.nowMs() + delay);
+    this.scheduleRetryTimer(collectionId, operation.commandId, delay, runtime);
+    this.emit(collectionId);
+  }
+
+  private async sendClaimedOperation(
+    collectionId: string,
+    guard: { generation: number },
+    operation: StoredOfflineOperation,
+    lease: OfflineWorkLease,
+    runtime: WriteRuntime
+  ): Promise<"progress" | "stop" | "none"> {
+    const store = this.requireStore();
+    const scope = this.scope(collectionId);
+    const entry: WriteInflightEntry = {
+      controller: new AbortController(),
+      lease,
+      abortReason: null,
+      abortError: null,
+      renewTimer: null,
+      timeout: null,
+    };
+    runtime.inflight.set(operation.commandId, entry);
+    const timeout = setTimeout(() => {
+      if (entry.abortReason === null) {
+        entry.abortReason = "timeout";
+        entry.controller.abort();
+      }
+    }, this.commandTimeoutMs);
+    entry.timeout = timeout;
+    const renewInterval = Math.max(10, Math.floor(this.leaseTtlMs / 2));
+    entry.renewTimer = setInterval(() => {
+      if (entry.abortReason !== null) {
+        return;
+      }
+      void store
+        .renewLease(scope, guard, lease, this.leaseTtlMs, this.nowMs())
+        .then(renewed => {
+          if (!renewed.renewed && renewed.reason === "lease_lost" && entry.abortReason === null) {
+            entry.abortReason = "lease_lost";
+            entry.controller.abort();
+          }
+        })
+        .catch(() => undefined);
+    }, renewInterval);
+
+    try {
+      let outcome: OfflineCommandSendOutcome | null = null;
+      try {
+        const wire: OfflineCommandEnvelope | null = operation.resolvedWire;
+        if (!wire) {
+          await this.handleRetryableSendFailure(collectionId, guard, operation, lease, runtime, {
+            code: "invalid_operation",
+            reason: "wire_unresolved",
+          });
+          return "progress";
+        }
+        let response: Response;
+        if (operation.type === "attachment.createFile") {
+          const fileId =
+            operation.outgoingFileIds[0] ??
+            (typeof wire.payload.attachmentId === "string" ? wire.payload.attachmentId : "");
+          const outgoing = await store.readOutgoingFile(scope, guard, fileId).catch(() => null);
+          if (!outgoing) {
+            await this.handleRetryableSendFailure(collectionId, guard, operation, lease, runtime, {
+              code: "file_unavailable",
+              reason: fileId,
+            });
+            return "progress";
+          }
+          response = await this.commandSource.sendAttachmentCommand(collectionId, wire, outgoing.blob, {
+            signal: entry.controller.signal,
+          });
+        } else {
+          response = await this.commandSource.sendCommand(collectionId, wire, {
+            signal: entry.controller.signal,
+          });
+        }
+        outcome = await classifyCommandResponse(response, operation.commandId);
+      } catch (error) {
+        if (entry.abortReason === "close" || entry.abortReason === "removed" || entry.abortReason === "lease_lost") {
+          return "none";
+        }
+        if (entry.abortReason === "barrier") {
+          await store
+            .pauseOperation(
+              scope,
+              guard,
+              operation.commandId,
+              lease,
+              entry.abortError ?? { code: "barrier", reason: "access_barrier" }
+            )
+            .catch(() => undefined);
+          this.emit(collectionId);
+          return "none";
+        }
+        if (entry.abortReason === "offline") {
+          await store
+            .pauseOperation(scope, guard, operation.commandId, lease, {
+              code: "offline",
+              reason: "connectivity_lost",
+            })
+            .catch(() => undefined);
+          runtime.attempts.delete(operation.commandId);
+          runtime.nextAttemptAt.delete(operation.commandId);
+          this.emit(collectionId);
+          return "none";
+        }
+        const failure =
+          entry.abortReason === "timeout"
+            ? { code: "timeout", reason: "request_timeout" }
+            : {
+                code: "network_error",
+                reason: error instanceof Error ? error.name : "network_error",
+              };
+        await this.handleRetryableSendFailure(collectionId, guard, operation, lease, runtime, failure);
+        return "progress";
+      }
+
+      if (outcome.kind === "cancelled") {
+        return "none";
+      }
+
+      if (outcome.kind === "result") {
+        const recorded = await store
+          .recordOutcome(scope, guard, operation.commandId, outcome.result, lease)
+          .catch(() => ({ recorded: false as const, reason: "transaction_failed" as const }));
+        if (!recorded.recorded) {
+          if (
+            recorded.reason === "lease_lost" ||
+            recorded.reason === "operation_resolved" ||
+            recorded.reason === "operation_missing" ||
+            recorded.reason === "principal_changed"
+          ) {
+            return "none";
+          }
+          await this.handleRetryableSendFailure(collectionId, guard, operation, lease, runtime, {
+            code: recorded.reason ?? "result_not_recorded",
+            reason: "result_not_recorded",
+          });
+          return "progress";
+        }
+        const result = outcome.result;
+        if (result.status === "membership_changed" || result.code === "membership_changed") {
+          runtime.membershipStoppedBasis = writeBasisKey(operation);
+          runtime.attempts.delete(operation.commandId);
+          runtime.nextAttemptAt.delete(operation.commandId);
+          this.abortSiblingWrites(collectionId, operation.commandId, {
+            code: "membership_changed",
+            reason: "membership_changed",
+          });
+          this.emit(collectionId);
+          return "stop";
+        }
+        if (isAcceptedResult(result)) {
+          runtime.attempts.delete(operation.commandId);
+          runtime.nextAttemptAt.delete(operation.commandId);
+          this.emit(collectionId);
+          return "progress";
+        }
+        runtime.attempts.delete(operation.commandId);
+        runtime.nextAttemptAt.delete(operation.commandId);
+        this.emit(collectionId);
+        return "progress";
+      }
+
+      if (outcome.kind === "session_unverified") {
+        const error = {
+          code: "session_unverified",
+          reason: "session_unverified",
+          status: 401,
+        };
+        await store.pauseOperation(scope, guard, operation.commandId, lease, error).catch(() => undefined);
+        this.sessionPaused = true;
+        this.abortSiblingWrites(collectionId, operation.commandId, error, true);
+        for (const rt of this.writeRuntime.values()) {
+          this.clearWriteTimers(rt);
+        }
+        this.emitAllCollections();
+        return "stop";
+      }
+
+      if (outcome.kind === "temporary_refusal") {
+        const code = outcome.code;
+        const error = {
+          code,
+          reason: "temporary_refusal",
+          status: 403,
+          temporaryRefusal: code,
+        };
+        await store.pauseOperation(scope, guard, operation.commandId, lease, error).catch(() => undefined);
+        this.abortSiblingWrites(collectionId, operation.commandId, error);
+        const read = await store.readCollection(scope).catch(() => null);
+        if (read?.active && read.generation === guard.generation) {
+          await store
+            .applyTemporaryRefusal(
+              scope,
+              code,
+              { generation: guard.generation, revision: read.revision, sequence: read.sequence },
+              this.now().toISOString()
+            )
+            .catch(() => undefined);
+        }
+        this.clearWriteTimers(runtime);
+        this.emit(collectionId);
+        return "stop";
+      }
+
+      if (outcome.kind === "final_refusal") {
+        this.abortSiblingWrites(collectionId, operation.commandId, {
+          code: outcome.code,
+          reason: "final_refusal",
+          status: 403,
+        });
+        const read = await store.readCollection(scope).catch(() => null);
+        if (read?.active && read.generation === guard.generation) {
+          await store
+            .applyFinalRefusal(scope, {
+              generation: guard.generation,
+              revision: read.revision,
+              sequence: read.sequence,
+            })
+            .catch(() => undefined);
+        }
+        const collectionRuntime = this.runtimeFor(collectionId);
+        collectionRuntime.finalRefusal = true;
+        this.clearWriteTimers(runtime);
+        this.emit(collectionId);
+        return "stop";
+      }
+
+      await this.handleRetryableSendFailure(collectionId, guard, operation, lease, runtime, outcome.error);
+      return "progress";
+    } finally {
+      clearTimeout(timeout);
+      entry.timeout = null;
+      if (entry.renewTimer !== null) {
+        clearInterval(entry.renewTimer);
+        entry.renewTimer = null;
+      }
+      if (runtime.inflight.get(operation.commandId) === entry) {
+        runtime.inflight.delete(operation.commandId);
+      }
+    }
+  }
+
+  /** Manual retry for one command or one collection after a recoverable failure. */
+  async retryOperation(collectionId: string, commandId?: string): Promise<void> {
+    if (this.closed || !this.opened) {
+      return;
+    }
+    if (!commandId) {
+      await this.retryWrites(collectionId);
+      return;
+    }
+    const runtime = this.writeRuntimeFor(collectionId);
+    const timerKey = `retry:${commandId}`;
+    const timer = runtime.timers.get(timerKey);
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      runtime.timers.delete(timerKey);
+    }
+    runtime.attempts.delete(commandId);
+    runtime.nextAttemptAt.delete(commandId);
+    this.emitAllCollections();
+    await this.flushWrites(collectionId);
+  }
+
+  /** Manual retry for one collection or every saved collection. */
+  async retryWrites(collectionId?: string | null): Promise<void> {
+    if (this.closed || !this.opened) {
+      return;
+    }
+    const runtimes = collectionId ? [this.writeRuntimeFor(collectionId)] : [...this.writeRuntime.values()];
+    for (const runtime of runtimes) {
+      this.clearWriteTimers(runtime);
+      runtime.attempts.clear();
+    }
+    this.emitAllCollections();
+    await this.flushWrites(collectionId);
+  }
+
+  /** True while a 401 session barrier keeps automatic sending paused. */
+  isSessionPaused(): boolean {
+    return this.sessionPaused;
+  }
+
+  /** Called only after an explicit sign-in confirmed the same principal. */
+  async notifyAuthenticated(): Promise<void> {
+    if (this.closed || !this.opened) {
+      return;
+    }
+    this.sessionPaused = false;
+    this.offlineEvent = false;
+    this.emitAllCollections();
+    await this.flushWrites();
   }
 
   async setFileSelection(collectionId: string, selection: OfflineFileSelection): Promise<string[]> {
@@ -771,10 +1702,12 @@ export class OfflineSyncClient {
   async removeCollection(collectionId: string): Promise<void> {
     const store = this.requireStore();
     this.cancelInFlight(collectionId);
+    this.cancelCollectionWrites(collectionId, "removed");
     const fileRuntime = this.fileRuntimeFor(collectionId);
     fileRuntime.failedFileIds = [];
     fileRuntime.error = null;
     await store.removeCollection(this.scope(collectionId));
+    this.writeRuntime.delete(collectionId);
     const runtime = this.runtimeFor(collectionId);
     runtime.lastOutcome = null;
     runtime.forcedOffline = false;
@@ -785,15 +1718,23 @@ export class OfflineSyncClient {
   /** Explicit sign-out: clears every copy of this principal even without network. */
   async logout(): Promise<void> {
     const store = this.requireStore();
-    const collectionIds = new Set<string>([...this.runtime.keys(), ...this.fileRuntime.keys()]);
+    const collectionIds = new Set<string>([
+      ...this.runtime.keys(),
+      ...this.fileRuntime.keys(),
+      ...this.writeRuntime.keys(),
+    ]);
     if (this.activeCollectionId) {
       collectionIds.add(this.activeCollectionId);
     }
     for (const collectionId of collectionIds) {
       this.cancelInFlight(collectionId);
+      this.cancelCollectionWrites(collectionId, "close");
     }
     this.runtime.clear();
     this.fileRuntime.clear();
+    this.writeRuntime.clear();
+    this.sessionPaused = false;
+    this.offlineEvent = false;
     await store.clearPrincipal(this.instanceId, this.principalId);
     for (const collectionId of collectionIds) {
       this.emit(collectionId);
@@ -803,6 +1744,15 @@ export class OfflineSyncClient {
   async getState(collectionId: string): Promise<OfflineCollectionState> {
     const store = this.requireStore();
     const read = await store.readCollection(this.scope(collectionId));
+    const localView =
+      this.generation !== null
+        ? await store.readLocalView(this.scope(collectionId), { generation: this.generation }).catch(() => null)
+        : null;
+    const writeRuntime = this.writeRuntime.get(collectionId);
+    const basis =
+      localView?.confirmedSnapshot !== null && localView?.confirmedSnapshot !== undefined
+        ? readWriteBasis(localView.confirmedSnapshot as OfflineSnapshotV1)
+        : null;
     const runtime = this.runtime.get(collectionId) ?? newRuntimeState();
     const fileRuntime = this.fileRuntime.get(collectionId) ?? newFileSyncRuntime();
     const copy = read.active ? read.copy : null;
@@ -884,6 +1834,11 @@ export class OfflineSyncClient {
       failedFileIds: read.active ? [...fileRuntime.failedFileIds] : [],
       fileSyncError: read.active ? fileRuntime.error : null,
       lastOutcome: runtime.lastOutcome?.kind ?? null,
+      writePrepared: Boolean(localView?.visible && localView.writePrepared),
+      writeCompatibility: localView?.compatibility ?? null,
+      writePausedReason: localView ? this.writePausedReasonFor(localView, basis, writeRuntime) : null,
+      queueCounts: localView?.counts ?? { ...EMPTY_QUEUE_COUNTS },
+      writesSyncing: Boolean(writeRuntime && writeRuntime.inflight.size > 0),
     };
   }
 
@@ -906,11 +1861,16 @@ export class OfflineSyncClient {
 
   async getVisibleSnapshot(collectionId: string): Promise<OfflineSnapshotV1 | null> {
     const store = this.requireStore();
-    const read = await store.readCollection(this.scope(collectionId));
-    if (!read.active || !read.copy || read.copy.visibility !== "visible") {
+    if (this.generation === null) {
       return null;
     }
-    return read.copy.snapshot;
+    const view = await store.readLocalView(this.scope(collectionId), {
+      generation: this.generation,
+    });
+    if (!view.active || !view.visible || !view.snapshot) {
+      return null;
+    }
+    return view.snapshot as OfflineSnapshotV1;
   }
 
   async getFile(collectionId: string, fileId: string): Promise<StoredOfflineFile | null> {
@@ -929,34 +1889,46 @@ export class OfflineSyncClient {
     return this.refreshCollection(collectionId);
   }
 
-  /** Launch/open foreground check. */
+  private async runForegroundSync(): Promise<SnapshotCheckOutcome | null> {
+    const refreshed = this.refreshActiveSavedCollection().catch(() => null);
+    const flushed = this.flushWrites().catch(() => undefined);
+    const [outcome] = await Promise.all([refreshed, flushed]);
+    return outcome;
+  }
+
+  /** Launch/open foreground check and ready queue sending. */
   handleLaunch(): Promise<SnapshotCheckOutcome | null> {
-    return this.refreshActiveSavedCollection();
+    return this.runForegroundSync();
   }
 
   /**
-   * Reconnect handler. The browser event only triggers a real server check;
-   * it never marks the app online by itself.
+   * Reconnect handler. The browser event only triggers a real server check
+   * and foreground send attempts; it never marks the app online by itself.
    */
   handleOnline(): Promise<SnapshotCheckOutcome | null> {
-    return this.refreshActiveSavedCollection();
+    this.offlineEvent = false;
+    return this.runForegroundSync();
   }
 
   handlePageShow(): Promise<SnapshotCheckOutcome | null> {
-    return this.refreshActiveSavedCollection();
+    return this.runForegroundSync();
   }
 
   handleVisibilityVisible(): Promise<SnapshotCheckOutcome | null> {
-    return this.refreshActiveSavedCollection();
+    return this.runForegroundSync();
   }
 
   handleOffline(): void {
+    this.offlineEvent = true;
     const collectionId = this.activeCollectionId;
     const ids = new Set<string>(collectionId ? [collectionId] : []);
     for (const id of this.runtime.keys()) {
       ids.add(id);
     }
     for (const id of this.fileRuntime.keys()) {
+      ids.add(id);
+    }
+    for (const id of this.writeRuntime.keys()) {
       ids.add(id);
     }
     for (const id of ids) {
@@ -976,6 +1948,7 @@ export class OfflineSyncClient {
         runtime.syncing = false;
       }
       runtime.forcedOffline = true;
+      this.cancelCollectionWrites(id, "offline");
       this.emit(id);
     }
   }

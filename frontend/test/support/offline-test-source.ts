@@ -1,4 +1,11 @@
-import type { OfflineFileSource, OfflineSnapshotSource, SnapshotFetchOptions } from "../../lib/offline/source";
+import type {
+  OfflineCommandSendOptions,
+  OfflineCommandSource,
+  OfflineFileSource,
+  OfflineSnapshotSource,
+  SnapshotFetchOptions,
+} from "../../lib/offline/source";
+import type { OfflineCommandEnvelope } from "../../lib/offline/write-queue";
 
 export type TestSnapshotResponder = (
   collectionId: string,
@@ -53,6 +60,79 @@ export class TestOfflineFileSource implements OfflineFileSource {
     } catch (error) {
       return Promise.reject(error);
     }
+  }
+}
+
+export type TestCommandResponder = (
+  collectionId: string,
+  envelope: OfflineCommandEnvelope,
+  file: Blob | null,
+  options?: OfflineCommandSendOptions
+) => Response | Promise<Response>;
+
+export interface TestCommandCall {
+  collectionId: string;
+  envelope: OfflineCommandEnvelope;
+  file: Blob | null;
+  signal?: AbortSignal;
+}
+
+/** Scripted command-route transport for offline write sync tests. */
+export class TestOfflineCommandSource implements OfflineCommandSource {
+  readonly calls: TestCommandCall[] = [];
+  private readonly responders: TestCommandResponder[] = [];
+
+  enqueue(responder: Response | TestCommandResponder | Error): this {
+    if (responder instanceof Error) {
+      this.responders.push(() => Promise.reject(responder));
+    } else if (typeof responder === "function") {
+      this.responders.push(responder);
+    } else {
+      this.responders.push(() => responder);
+    }
+    return this;
+  }
+
+  enqueueNetworkError(error: Error = new TypeError("Failed to fetch")): this {
+    return this.enqueue(error);
+  }
+
+  private respond(
+    collectionId: string,
+    envelope: OfflineCommandEnvelope,
+    file: Blob | null,
+    options?: OfflineCommandSendOptions
+  ): Promise<Response> {
+    this.calls.push({ collectionId, envelope, file, signal: options?.signal });
+    if (options?.signal?.aborted) {
+      return Promise.reject(new DOMException("Aborted", "AbortError"));
+    }
+    const responder = this.responders.shift();
+    if (!responder) {
+      return Promise.reject(new TypeError("Failed to fetch"));
+    }
+    try {
+      return Promise.resolve(responder(collectionId, envelope, file, options));
+    } catch (error) {
+      return Promise.reject(error);
+    }
+  }
+
+  sendCommand(
+    collectionId: string,
+    envelope: OfflineCommandEnvelope,
+    options?: OfflineCommandSendOptions
+  ): Promise<Response> {
+    return this.respond(collectionId, envelope, null, options);
+  }
+
+  sendAttachmentCommand(
+    collectionId: string,
+    envelope: OfflineCommandEnvelope,
+    file: Blob,
+    options?: OfflineCommandSendOptions
+  ): Promise<Response> {
+    return this.respond(collectionId, envelope, file, options);
   }
 }
 

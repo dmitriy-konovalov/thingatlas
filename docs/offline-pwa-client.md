@@ -184,6 +184,11 @@ partial/quota failure left some files uncommitted.
 | `downloadedBytes`, `requiredBytes` | Actual committed/partial bytes versus advisory required bytes. |
 | `downloadingFileId`, `failedFileIds`, `fileSyncError` | Current file, last failed file IDs and typed file error (`quota_exceeded`, `interrupted`, `file_unavailable`, refusal or session error). |
 | `lastOutcome` | Kind of the last check outcome, or `null` after cold start before any check. |
+| `writePrepared` | `true` when the visible copy carries the validated complete write basis. |
+| `writeCompatibility` | `"incompatible_write"` after an unsupported write snapshot, otherwise `null`. |
+| `writePausedReason` | `"session_unverified"`, `"membership_changed"`, `"incompatible_server"`, `"temporary_refusal"` or `null`. |
+| `queueCounts` | Pending, paused, conflict, requires-review, accepted and total outstanding counts for this visible copy. |
+| `writesSyncing` | A command request is currently in flight for this collection. |
 
 State rules implemented by the module:
 
@@ -205,7 +210,12 @@ State rules implemented by the module:
 - No timestamps or timers expire a copy. Moving the clock forward does not hide
   or delete it. Clearing browser storage simply means no copy exists on the
   next `open()`.
-- There is no mutation queue or background sync registration.
+- A read-only copy remains read-only; a visible write-prepared copy allows
+  local commands and overlays in online, offline and syncing states until a
+  session, membership, compatibility or refusal barrier pauses it. Foreground
+  sending uses singleton `setTimeout` retries only while the PWA is open; there
+  is no background sync, periodic sync, push wake-up or service-worker
+  requirement.
 
 ## App wiring for status and write blocking (#173)
 
@@ -232,9 +242,10 @@ composable exposes the full `OfflineCollectionState` (`dataReady`,
 the #175 collection settings screen, plus `getClient()` for its storage actions
 and `waitForIdle()` for lifecycle-driven tests.
 
-Write blocking has four layers, all driven by the same state and only active
-when `state.saved && state.principalActive` and the copy is not visible with
-`status === "online"`:
+Write blocking has four layers, all driven by the same state. For a readable
+write-prepared copy, the layers apply only when `writePausedReason` is set;
+read-only copies keep the original rule that any saved copy outside `online`
+is blocked:
 
 - The auth middleware and a layout watcher redirect direct edit/admin URLs
   (`/item/:id/edit`, `/location/:id/edit`, `/collection/*`) to their read-only
@@ -249,8 +260,72 @@ when `state.saved && state.principalActive` and the copy is not visible with
   behavior continues without an offline copy.
 - The main item/location/tag/template/maintenance/table/card controls are
   disabled or hidden in read-only mode; read actions, local preferences,
-  settings and explicit sign-out/cleanup remain available. Nothing is queued
-  or sent after reconnect.
+  settings and explicit sign-out/cleanup remain available.
+
+## Offline write transport and sync interface (#245)
+
+`frontend/lib/offline/source.ts` adds `OfflineCommandSource` and
+`HttpOfflineCommandSource` for the contract routes
+`POST /api/v1/offline/collections/{collectionId}/commands` (canonical JSON
+command envelope) and
+`POST /api/v1/offline/collections/{collectionId}/attachments`
+(multipart `command` plus exact `file` bytes). Both use same-origin
+`credentials`, `cache: "no-store"` and no global API redirect/session
+interceptors, so typed `401`/`403` outcomes remain under the sync controller.
+`frontend/lib/offline/command-outcome.ts` classifies a response into an
+accepted/conflict/unknown command result or a session, temporary/final
+refusal, retryable failure with `Retry-After` parsing, or cancellation.
+
+`OfflineSyncClient` accepts `commandSource`, `ownerId`, `leaseTtlMs`,
+`commandTimeoutMs`, retry backoff options, `isOnline` and `autoSync`. Its write
+surface is:
+
+- `client.saveOperation(collectionId, draft, outgoingFiles)` — validates the
+  active write basis and availability, atomically stores the operation,
+  overlay, dependencies and outgoing files, emits a local change and triggers
+  foreground sending. Local commit does not wait for the network, and a queue
+  failure never falls through to REST.
+- `client.checkWriteAvailability(collectionId, options)` — returns whether a
+  command (and optional dependencies) can be saved under the current visible
+  write basis, with a typed blocked reason (`not_saved`, `hidden`,
+  `not_write_prepared`, `incompatible_server`, `unsupported_operation`,
+  `session_unverified`, `membership_changed`, `dependency_blocked`, etc.).
+- `client.getLocalView(collectionId)` and `client.getVisibleSnapshot(...)` —
+  the confirmed snapshot with accepted results not yet represented by a
+  snapshot and pending local overlays on top.
+- `client.flushWrites(collectionId?)`, `client.retryOperation(collectionId,
+  commandId?)`, `client.retryWrites(collectionId?)` and
+  `client.notifyAuthenticated()` — foreground send attempts, manual retry
+  after a recoverable failure and same-principal re-authentication.
+- `client.getQueueSummary()` — total outstanding counts across visible saved
+  collections; `client.subscribe` also fires on queue/overlay/result changes.
+
+`submitCollectionWrite(client, request)` in
+`frontend/lib/offline/write-interface.ts` is the shared single write path: it
+queues a supported command for a write-prepared collection even while online,
+falls back to the provided REST action only when no command path applies
+(unsaved or read-only copy, online-only action), and never calls REST after a
+queue attempt. `OFFLINE_COMMAND_TYPES` is the closed command matrix set.
+
+`useOfflineMode()` creates the client with `HttpOfflineCommandSource`, exposes
+the reactive cross-collection `queueSummary`, `flushWrites`, `retryWrites`,
+`retryOperation` and, while a session barrier is active, asks the server for a
+fresh snapshot confirmation on the next authenticated navigation instead of
+clearing the barrier locally. Automatic sending
+runs on launch, `pageshow`, visible `visibilitychange`, `online`, after a
+confirmed snapshot and after a local save; dependent operations wait for their
+accepted dependency and `$bind` resolution, independent operations and other
+collections send concurrently, and cross-tab leases serialize ownership using
+the persistent operation fence. An expired session pauses sending until the
+same principal authenticates again; a membership change stops old-basis
+operations for explicit review; `handleOffline()` aborts in-flight sends and
+pauses them; `close()` leaves the persisted lease for another tab to take over
+after expiry with the same command ID and frozen wire envelope.
+
+`useCollectionReader()` reads a write-prepared visible copy from the client's
+local view (online and offline) so cards, search and tree show local edits
+before confirmation and across snapshot races; accepted results and newer
+snapshots replace local values atomically without a rollback flash.
 
 ## Foreground sync and lifecycle
 
