@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"errors"
 	"io"
 	"net/http"
@@ -117,7 +116,7 @@ func (a *app) mwOfflineCommandShape(next errchain.Handler) errchain.Handler {
 		if err != nil || envelope.CollectionID != pathID {
 			return offlineInvalidRequestError()
 		}
-		r.Body = io.NopCloser(bytes.NewReader(raw))
+		r = r.WithContext(v1.WithOfflineCommandEnvelope(r.Context(), envelope))
 		return next.ServeHTTP(w, r)
 	})
 }

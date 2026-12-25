@@ -118,6 +118,13 @@ func parseOfflineCommandForTest(
 	return envelope
 }
 
+func offlineResponseHTTPStatus(response OfflineCommandResponse) int {
+	if response.Status == "applied" || response.Status == "unchanged" {
+		return 200
+	}
+	return 409
+}
+
 func decodeOfflineCommandResult(t *testing.T, response OfflineCommandResponse) OfflineCommandResult {
 	t.Helper()
 	var result OfflineCommandResult
@@ -208,7 +215,7 @@ func runOfflineCommandEntityFlow(t *testing.T, client *ent.Client, repos *AllRep
 	createEnvelope := parseOfflineCommandForTest(t, uuid.New(), "entity.create", fixture.epoch, fixture.membership,
 		createOfflineEntityCommandBody(t, fixture, uuid.New(), firstID, fixture.itemType.ID, &parentID, nil, "Hex keys"), nil)
 	created := runOfflineCommand(t, repos, fixture, createEnvelope, OfflineCommandOptions{})
-	require.Equal(t, 200, created.HTTPStatus, string(created.Body))
+	require.Equal(t, 200, offlineResponseHTTPStatus(created), string(created.Body))
 	createResult := decodeOfflineCommandResult(t, created)
 	assert.Equal(t, "applied", createResult.Status)
 	require.NotNil(t, createResult.Records)
@@ -236,7 +243,7 @@ func runOfflineCommandEntityFlow(t *testing.T, client *ent.Client, repos *AllRep
 	// Exact replay after lost response returns the exact recorded body and
 	// never creates a second entity.
 	replay := runOfflineCommand(t, repos, fixture, createEnvelope, OfflineCommandOptions{})
-	require.Equal(t, 200, replay.HTTPStatus)
+	require.Equal(t, 200, offlineResponseHTTPStatus(replay))
 	assert.Equal(t, created.Body, replay.Body)
 	entityCount, err := client.Entity.Query().Count(ctx)
 	require.NoError(t, err)
@@ -246,7 +253,7 @@ func runOfflineCommandEntityFlow(t *testing.T, client *ent.Client, repos *AllRep
 	otherPayload := createOfflineEntityCommandBody(t, fixture, uuid.New(), firstID, fixture.itemType.ID, &parentID, nil, "Changed content")
 	otherEnvelope := parseOfflineCommandForTest(t, createEnvelope.CommandID, "entity.create", fixture.epoch, fixture.membership, otherPayload, nil)
 	conflict := runOfflineCommand(t, repos, fixture, otherEnvelope, OfflineCommandOptions{})
-	require.Equal(t, 409, conflict.HTTPStatus)
+	require.Equal(t, 409, offlineResponseHTTPStatus(conflict))
 	conflictResult := decodeOfflineCommandResult(t, conflict)
 	assert.Equal(t, "conflict", conflictResult.Status)
 	assert.Equal(t, "command_id_conflict", conflictResult.Code)
@@ -295,7 +302,7 @@ func runOfflineCommandEntityFlow(t *testing.T, client *ent.Client, repos *AllRep
 		},
 	}, nil)
 	nameConflict := runOfflineCommand(t, repos, fixture, conflictName, OfflineCommandOptions{})
-	require.Equal(t, 409, nameConflict.HTTPStatus)
+	require.Equal(t, 409, offlineResponseHTTPStatus(nameConflict))
 	nameConflictResult := decodeOfflineCommandResult(t, nameConflict)
 	assert.Equal(t, "conflict", nameConflictResult.Status)
 	assert.Equal(t, "precondition_conflict", nameConflictResult.Code)
@@ -380,7 +387,7 @@ func runOfflineCommandEntityFlow(t *testing.T, client *ent.Client, repos *AllRep
 	require.NoError(t, onlineTx.Commit())
 	outcome := <-done
 	require.NoError(t, outcome.err)
-	require.Equal(t, 409, outcome.response.HTTPStatus)
+	require.Equal(t, 409, offlineResponseHTTPStatus(outcome.response))
 	raceResult := decodeOfflineCommandResult(t, outcome.response)
 	assert.Equal(t, "conflict", raceResult.Status)
 	assert.Equal(t, "precondition_conflict", raceResult.Code)
@@ -413,7 +420,7 @@ func runOfflineCommandReplayWindowAndEpoch(t *testing.T, repos *AllRepos) {
 		Now:                  func() time.Time { return start },
 	}
 	created := runOfflineCommand(t, repos, fixture, envelope, options)
-	require.Equal(t, 200, created.HTTPStatus, string(created.Body))
+	require.Equal(t, 200, offlineResponseHTTPStatus(created), string(created.Body))
 	createdResult := decodeOfflineCommandResult(t, created)
 	assert.Equal(t, "2026-12-21T12:00:00Z", createdResult.AcceptedAt)
 	assert.Equal(t, "2026-12-21T13:00:00Z", createdResult.ReplayWindowEndsAt)
@@ -423,7 +430,7 @@ func runOfflineCommandReplayWindowAndEpoch(t *testing.T, repos *AllRepos) {
 		ReplayWindow:         time.Hour,
 		Now:                  func() time.Time { return start.Add(30 * time.Minute) },
 	})
-	require.Equal(t, 200, inWindow.HTTPStatus)
+	require.Equal(t, 200, offlineResponseHTTPStatus(inWindow))
 	assert.Equal(t, created.Body, inWindow.Body)
 
 	expired := runOfflineCommand(t, repos, fixture, envelope, OfflineCommandOptions{
@@ -431,9 +438,9 @@ func runOfflineCommandReplayWindowAndEpoch(t *testing.T, repos *AllRepos) {
 		ReplayWindow:         time.Hour,
 		Now:                  func() time.Time { return start.Add(2 * time.Hour) },
 	})
-	require.Equal(t, 409, expired.HTTPStatus)
+	require.Equal(t, 409, offlineResponseHTTPStatus(expired))
 	expiredResult := decodeOfflineCommandResult(t, expired)
-	assert.Equal(t, "outcome_unknown", expiredResult.Status)
+	assert.Equal(t, offlineCommandStatusOutcomeUnknown, expiredResult.Status)
 	assert.Equal(t, "replay_window_closed", expiredResult.Code)
 	require.NotNil(t, expiredResult.StateRevision)
 
@@ -442,7 +449,7 @@ func runOfflineCommandReplayWindowAndEpoch(t *testing.T, repos *AllRepos) {
 		ReplayWindow:         time.Hour,
 		Now:                  func() time.Time { return start.Add(3 * time.Hour) },
 	})
-	require.Equal(t, 409, again.HTTPStatus)
+	require.Equal(t, 409, offlineResponseHTTPStatus(again))
 	assert.Equal(t, "replay_window_closed", decodeOfflineCommandResult(t, again).Code)
 
 	receipt, err := repos.Offline.Current(ctx)
@@ -466,9 +473,9 @@ func runOfflineCommandReplayWindowAndEpoch(t *testing.T, repos *AllRepos) {
 		ctx, fixture.group.ID, fixture.user.ID, wrongEpoch, fixture.epoch, OfflineCommandOptions{AutoIncrementAssetID: true},
 	)
 	require.NoError(t, err)
-	require.Equal(t, 409, wrongEpochResponse.HTTPStatus)
+	require.Equal(t, 409, offlineResponseHTTPStatus(wrongEpochResponse))
 	wrongEpochResult := decodeOfflineCommandResult(t, wrongEpochResponse)
-	assert.Equal(t, "outcome_unknown", wrongEpochResult.Status)
+	assert.Equal(t, offlineCommandStatusOutcomeUnknown, wrongEpochResult.Status)
 	assert.Equal(t, "epoch_closed", wrongEpochResult.Code)
 	exists, err := repos.Entities.db.Entity.Query().Where(entity.ID(wrongEpochID)).Exist(ctx)
 	require.NoError(t, err)
@@ -493,7 +500,7 @@ func runOfflineCommandMembershipAndDependencies(t *testing.T, client *ent.Client
 	itemPayload := createOfflineEntityCommandBody(t, fixture, uuid.New(), itemID, fixture.itemType.ID, &missingLocation, nil, "Placed item")
 	itemEnvelope := parseOfflineCommandForTest(t, uuid.New(), "entity.create", fixture.epoch, fixture.membership, itemPayload, nil)
 	missing := runOfflineCommand(t, repos, fixture, itemEnvelope, OfflineCommandOptions{})
-	require.Equal(t, 409, missing.HTTPStatus)
+	require.Equal(t, 409, offlineResponseHTTPStatus(missing))
 	missingResult := decodeOfflineCommandResult(t, missing)
 	assert.Equal(t, "conflict", missingResult.Status)
 	assert.Equal(t, "dependency_missing", missingResult.Code)
@@ -510,12 +517,12 @@ func runOfflineCommandMembershipAndDependencies(t *testing.T, client *ent.Client
 	locationEnvelope := parseOfflineCommandForTest(t, uuid.New(), "entity.create", fixture.epoch, fixture.membership,
 		createOfflineEntityCommandBody(t, fixture, uuid.New(), locationID, fixture.locationType.ID, nil, nil, "New shelf"), nil)
 	locationCreated := runOfflineCommand(t, repos, fixture, locationEnvelope, OfflineCommandOptions{})
-	require.Equal(t, 200, locationCreated.HTTPStatus, string(locationCreated.Body))
+	require.Equal(t, 200, offlineResponseHTTPStatus(locationCreated), string(locationCreated.Body))
 	itemPayload["parentId"] = locationID.String()
 	itemPayload[testCollectionField] = fixture.group.ID.String()
 	itemRetry := parseOfflineCommandForTest(t, uuid.New(), "entity.create", fixture.epoch, fixture.membership, itemPayload, nil)
 	placed := runOfflineCommand(t, repos, fixture, itemRetry, OfflineCommandOptions{})
-	require.Equal(t, 200, placed.HTTPStatus, string(placed.Body))
+	require.Equal(t, 200, offlineResponseHTTPStatus(placed), string(placed.Body))
 	placedResult := decodeOfflineCommandResult(t, placed)
 	assert.Equal(t, "applied", placedResult.Status)
 	require.NotNil(t, placedResult.Records)
@@ -542,7 +549,7 @@ func runOfflineCommandMembershipAndDependencies(t *testing.T, client *ent.Client
 	oldMembershipCommand := parseOfflineCommandForTest(t, oldCommandID, "entity.create", fixture.epoch, oldMembership,
 		createOfflineEntityCommandBody(t, fixture, uuid.New(), uuid.New(), fixture.itemType.ID, &fixture.location.ID, nil, "Old membership item"), nil)
 	changed := runOfflineCommand(t, repos, fixture, oldMembershipCommand, OfflineCommandOptions{})
-	require.Equal(t, 409, changed.HTTPStatus)
+	require.Equal(t, 409, offlineResponseHTTPStatus(changed))
 	changedResult := decodeOfflineCommandResult(t, changed)
 	assert.Equal(t, "membership_changed", changedResult.Status)
 	assert.Equal(t, "membership_changed", changedResult.Code)
@@ -555,7 +562,7 @@ func runOfflineCommandMembershipAndDependencies(t *testing.T, client *ent.Client
 	newMembershipCommand := parseOfflineCommandForTest(t, uuid.New(), "entity.create", fixture.epoch, fixture.membership,
 		createOfflineEntityCommandBody(t, fixture, uuid.New(), uuid.New(), fixture.itemType.ID, &fixture.location.ID, nil, "New membership item"), nil)
 	created := runOfflineCommand(t, repos, fixture, newMembershipCommand, OfflineCommandOptions{})
-	require.Equal(t, 200, created.HTTPStatus, string(created.Body))
+	require.Equal(t, 200, offlineResponseHTTPStatus(created), string(created.Body))
 	assert.Equal(t, "applied", decodeOfflineCommandResult(t, created).Status)
 
 	// A removed membership is a final access loss before any effect.
@@ -633,12 +640,12 @@ func runOfflineCommandCommercialLimit(t *testing.T, repos *AllRepos) {
 	locationCommand := parseOfflineCommandForTest(t, uuid.New(), "entity.create", fixture.epoch, fixture.membership,
 		createOfflineEntityCommandBody(t, fixture, uuid.New(), uuid.New(), locationType.ID, nil, nil, "Allowed location"), nil)
 	locationResponse := runOfflineCommand(t, repos, fixture, locationCommand, OfflineCommandOptions{})
-	require.Equal(t, 200, locationResponse.HTTPStatus, string(locationResponse.Body))
+	require.Equal(t, 200, offlineResponseHTTPStatus(locationResponse), string(locationResponse.Body))
 
 	itemCommand := parseOfflineCommandForTest(t, uuid.New(), "entity.create", fixture.epoch, fixture.membership,
 		createOfflineEntityCommandBody(t, fixture, uuid.New(), uuid.New(), itemType.ID, nil, nil, "Blocked item"), nil)
 	itemResponse := runOfflineCommand(t, repos, fixture, itemCommand, OfflineCommandOptions{})
-	require.Equal(t, 409, itemResponse.HTTPStatus, string(itemResponse.Body))
+	require.Equal(t, 409, offlineResponseHTTPStatus(itemResponse), string(itemResponse.Body))
 	itemResult := decodeOfflineCommandResult(t, itemResponse)
 	assert.Equal(t, "rejected", itemResult.Status)
 	assert.Equal(t, "itemLimitReached", itemResult.Code)
@@ -685,7 +692,7 @@ func runOfflineCommandConcurrentReplay(t *testing.T, repos *AllRepos) {
 	for i := 0; i < workers; i++ {
 		outcome := <-results
 		require.NoError(t, outcome.err)
-		require.Equal(t, 200, outcome.response.HTTPStatus, string(outcome.response.Body))
+		require.Equal(t, 200, offlineResponseHTTPStatus(outcome.response), string(outcome.response.Body))
 		if firstBody == nil {
 			firstBody = outcome.response.Body
 		}
@@ -717,7 +724,7 @@ func runOfflineCommandConcurrentReplay(t *testing.T, repos *AllRepos) {
 	for i := 0; i < workers; i++ {
 		outcome := <-conflictResults
 		require.NoError(t, outcome.err)
-		require.Equal(t, 409, outcome.response.HTTPStatus, string(outcome.response.Body))
+		require.Equal(t, 409, offlineResponseHTTPStatus(outcome.response), string(outcome.response.Body))
 		decoded := decodeOfflineCommandResult(t, outcome.response)
 		assert.Equal(t, "command_id_conflict", decoded.Code)
 	}
@@ -751,14 +758,14 @@ func runOfflineCommandFieldsAndTags(t *testing.T, repos *AllRepos) {
 	created := runOfflineCommand(t, repos, fixture,
 		parseOfflineCommandForTest(t, uuid.New(), "entity.create", fixture.epoch, fixture.membership, createPayload, nil),
 		OfflineCommandOptions{})
-	require.Equal(t, 200, created.HTTPStatus, string(created.Body))
+	require.Equal(t, 200, offlineResponseHTTPStatus(created), string(created.Body))
 
 	tagAdd := runOfflineCommand(t, repos, fixture, parseOfflineCommandForTest(t, uuid.New(), "entity.update", fixture.epoch, fixture.membership, map[string]any{
 		testCollectionField: fixture.group.ID.String(),
 		testEntityIDField:   targetID.String(),
 		"tags":              map[string]any{"add": []string{}, "remove": []string{fixture.tag.ID.String()}},
 	}, nil), OfflineCommandOptions{})
-	require.Equal(t, 200, tagAdd.HTTPStatus, string(tagAdd.Body))
+	require.Equal(t, 200, offlineResponseHTTPStatus(tagAdd), string(tagAdd.Body))
 
 	fieldMismatch := runOfflineCommand(t, repos, fixture, parseOfflineCommandForTest(t, uuid.New(), "entity.update", fixture.epoch, fixture.membership, map[string]any{
 		testCollectionField: fixture.group.ID.String(),
@@ -773,7 +780,7 @@ func runOfflineCommandFieldsAndTags(t *testing.T, repos *AllRepos) {
 			}},
 		},
 	}, nil), OfflineCommandOptions{})
-	require.Equal(t, 409, fieldMismatch.HTTPStatus, string(fieldMismatch.Body))
+	require.Equal(t, 409, offlineResponseHTTPStatus(fieldMismatch), string(fieldMismatch.Body))
 	fieldMismatchResult := decodeOfflineCommandResult(t, fieldMismatch)
 	assert.Equal(t, "precondition_conflict", fieldMismatchResult.Code)
 
@@ -793,7 +800,7 @@ func runOfflineCommandFieldsAndTags(t *testing.T, repos *AllRepos) {
 			}},
 		},
 	}, nil), OfflineCommandOptions{})
-	require.Equal(t, 200, fieldUpdate.HTTPStatus, string(fieldUpdate.Body))
+	require.Equal(t, 200, offlineResponseHTTPStatus(fieldUpdate), string(fieldUpdate.Body))
 	updateResult := decodeOfflineCommandResult(t, fieldUpdate)
 	require.Len(t, updateResult.Records.Entities, 1)
 	assert.Len(t, updateResult.Records.Entities[0].Fields, 2)
@@ -814,7 +821,7 @@ func runOfflineCommandFieldsAndTags(t *testing.T, repos *AllRepos) {
 			"remove": []any{brandNewFieldID.String()},
 		},
 	}, nil), OfflineCommandOptions{})
-	require.Equal(t, 200, fieldRemove.HTTPStatus, string(fieldRemove.Body))
+	require.Equal(t, 200, offlineResponseHTTPStatus(fieldRemove), string(fieldRemove.Body))
 	removeResult := decodeOfflineCommandResult(t, fieldRemove)
 	require.Len(t, removeResult.Records.Entities, 1)
 	assert.Len(t, removeResult.Records.Entities[0].Fields, 1)

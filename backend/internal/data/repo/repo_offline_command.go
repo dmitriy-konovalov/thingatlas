@@ -29,6 +29,8 @@ const (
 	OfflineCommandMaxBodyBytes = 1 << 20
 	// DefaultOfflineReplayWindow is the default 30-day replay window.
 	DefaultOfflineReplayWindow = 30 * 24 * time.Hour
+
+	offlineCommandStatusOutcomeUnknown = "outcome_unknown"
 )
 
 var (
@@ -103,10 +105,11 @@ type OfflineCommandResult struct {
 	Current            *OfflineCommandResultRecords  `json:"current,omitempty"`
 }
 
-// OfflineCommandResponse is the DB transaction outcome returned to the API.
+// OfflineCommandResponse is the domain outcome of one command. The API layer
+// maps Status to an HTTP status and writes the recorded Body bytes unchanged.
 type OfflineCommandResponse struct {
-	HTTPStatus int
-	Body       []byte
+	Status string
+	Body   []byte
 }
 
 // OfflineCommandOptions configures server-side assignment and replay window.
@@ -127,7 +130,7 @@ func (o OfflineCommandOptions) replayEnd(acceptedAt time.Time) time.Time {
 	if o.ReplayWindow > 0 {
 		return acceptedAt.Add(o.ReplayWindow)
 	}
-	return acceptedAt.AddDate(0, 0, 30)
+	return acceptedAt.Add(DefaultOfflineReplayWindow)
 }
 
 // MarshalOfflineCommandResult encodes one result envelope once so a recorded
@@ -136,18 +139,27 @@ func MarshalOfflineCommandResult(result OfflineCommandResult) ([]byte, error) {
 	return json.Marshal(result)
 }
 
-// OfflineCommandEpochClosedBody builds the outcome_unknown epoch_closed result
-// for a command whose epoch no longer matches the server generation.
-func OfflineCommandEpochClosedBody(envelope OfflineCommandEnvelope) ([]byte, error) {
-	return MarshalOfflineCommandResult(OfflineCommandResult{
+// OfflineCommandEpochClosedResult builds the outcome_unknown epoch_closed
+// domain result for a command whose epoch no longer matches the server
+// generation.
+func OfflineCommandEpochClosedResult(envelope OfflineCommandEnvelope) OfflineCommandResult {
+	return OfflineCommandResult{
 		ContractVersion: OfflineCommandContractVersion,
 		CommandID:       envelope.CommandID,
 		BatchID:         envelope.BatchID,
-		Status:          "outcome_unknown",
+		Status:          offlineCommandStatusOutcomeUnknown,
 		Code:            "epoch_closed",
 		InstanceEpoch:   envelope.InstanceEpoch,
 		MembershipID:    envelope.MembershipID,
-	})
+	}
+}
+
+func offlineEpochClosedResponse(envelope OfflineCommandEnvelope) (OfflineCommandResponse, error) {
+	body, err := MarshalOfflineCommandResult(OfflineCommandEpochClosedResult(envelope))
+	if err != nil {
+		return OfflineCommandResponse{}, err
+	}
+	return OfflineCommandResponse{Status: offlineCommandStatusOutcomeUnknown, Body: body}, nil
 }
 
 // ParseOfflineCommandEnvelope validates the fixed v1 envelope shape, rejects
@@ -497,21 +509,21 @@ func (r *EntityRepository) executeOfflineCommandOnce(
 		Where(offlinewritestate.SingletonEQ(true)).
 		Only(ctx)
 	if ent.IsNotFound(err) {
-		body, bodyErr := OfflineCommandEpochClosedBody(envelope)
-		if bodyErr != nil {
-			return OfflineCommandResponse{}, false, bodyErr
+		response, responseErr := offlineEpochClosedResponse(envelope)
+		if responseErr != nil {
+			return OfflineCommandResponse{}, false, responseErr
 		}
-		return OfflineCommandResponse{HTTPStatus: 409, Body: body}, false, nil
+		return response, false, nil
 	}
 	if err != nil {
 		return OfflineCommandResponse{}, false, err
 	}
 	if !state.ReplayOpen || state.InstanceEpoch != expectedEpoch || envelope.InstanceEpoch != state.InstanceEpoch {
-		body, bodyErr := OfflineCommandEpochClosedBody(envelope)
-		if bodyErr != nil {
-			return OfflineCommandResponse{}, false, bodyErr
+		response, responseErr := offlineEpochClosedResponse(envelope)
+		if responseErr != nil {
+			return OfflineCommandResponse{}, false, responseErr
 		}
-		return OfflineCommandResponse{HTTPStatus: 409, Body: body}, false, nil
+		return response, false, nil
 	}
 	currentEpoch := state.InstanceEpoch
 
@@ -541,7 +553,7 @@ func (r *EntityRepository) executeOfflineCommandOnce(
 		if bodyErr != nil {
 			return OfflineCommandResponse{}, false, bodyErr
 		}
-		return OfflineCommandResponse{HTTPStatus: 409, Body: body}, false, nil
+		return OfflineCommandResponse{Status: "membership_changed", Body: body}, false, nil
 	}
 
 	now := options.now()
@@ -655,7 +667,7 @@ func (r *EntityRepository) executeOfflineCommandOnce(
 		if apply.Changed {
 			r.publishMutationEvent(gid)
 		}
-		return OfflineCommandResponse{HTTPStatus: 200, Body: body}, false, nil
+		return OfflineCommandResponse{Status: apply.Status, Body: body}, false, nil
 	}
 
 	revision, revErr := txc.stateRevision()
@@ -695,7 +707,7 @@ func (r *EntityRepository) executeOfflineCommandOnce(
 	if marshalErr != nil {
 		return OfflineCommandResponse{}, false, marshalErr
 	}
-	return OfflineCommandResponse{HTTPStatus: 409, Body: body}, false, nil
+	return OfflineCommandResponse{Status: apply.Status, Body: body}, false, nil
 }
 
 func offlineRejectedResponse(
@@ -724,7 +736,7 @@ func offlineRejectedResponse(
 	if err != nil {
 		return OfflineCommandResponse{}, err
 	}
-	return OfflineCommandResponse{HTTPStatus: 409, Body: body}, nil
+	return OfflineCommandResponse{Status: "rejected", Body: body}, nil
 }
 
 func (r *EntityRepository) replayOfflineCommandReceipt(
@@ -746,7 +758,7 @@ func (r *EntityRepository) replayOfflineCommandReceipt(
 			ContractVersion: OfflineCommandContractVersion,
 			CommandID:       envelope.CommandID,
 			BatchID:         envelope.BatchID,
-			Status:          "outcome_unknown",
+			Status:          offlineCommandStatusOutcomeUnknown,
 			Code:            "receipt_closed",
 			StateRevision:   &revision,
 			InstanceEpoch:   envelope.InstanceEpoch,
@@ -755,7 +767,7 @@ func (r *EntityRepository) replayOfflineCommandReceipt(
 		if err != nil {
 			return OfflineCommandResponse{}, false, err
 		}
-		return OfflineCommandResponse{HTTPStatus: 409, Body: body}, false, nil
+		return OfflineCommandResponse{Status: offlineCommandStatusOutcomeUnknown, Body: body}, false, nil
 	}
 	if receipt.ContentHash != envelope.ContentHash {
 		conflicts := []OfflineCommandConflict{}
@@ -774,14 +786,14 @@ func (r *EntityRepository) replayOfflineCommandReceipt(
 		if err != nil {
 			return OfflineCommandResponse{}, false, err
 		}
-		return OfflineCommandResponse{HTTPStatus: 409, Body: body}, false, nil
+		return OfflineCommandResponse{Status: "conflict", Body: body}, false, nil
 	}
 	if receipt.Status == offlinecommandreceipt.StatusClosed {
 		body, err := offlineReplayWindowClosedBody(envelope, revision, currentEpoch, currentMembership)
 		if err != nil {
 			return OfflineCommandResponse{}, false, err
 		}
-		return OfflineCommandResponse{HTTPStatus: 409, Body: body}, false, nil
+		return OfflineCommandResponse{Status: offlineCommandStatusOutcomeUnknown, Body: body}, false, nil
 	}
 	if !now.Before(receipt.ReplayWindowEndsAt) {
 		body, err := offlineReplayWindowClosedBody(envelope, revision, currentEpoch, currentMembership)
@@ -798,9 +810,13 @@ func (r *EntityRepository) replayOfflineCommandReceipt(
 			return OfflineCommandResponse{}, false, err
 		}
 		*committed = true
-		return OfflineCommandResponse{HTTPStatus: 409, Body: body}, false, nil
+		return OfflineCommandResponse{Status: offlineCommandStatusOutcomeUnknown, Body: body}, false, nil
 	}
-	return OfflineCommandResponse{HTTPStatus: 200, Body: []byte(receipt.ResultBody)}, false, nil
+	status := "applied"
+	if receipt.Status == offlinecommandreceipt.StatusUnchanged {
+		status = "unchanged"
+	}
+	return OfflineCommandResponse{Status: status, Body: []byte(receipt.ResultBody)}, false, nil
 }
 
 func offlineReplayWindowClosedBody(
@@ -812,7 +828,7 @@ func offlineReplayWindowClosedBody(
 		ContractVersion: OfflineCommandContractVersion,
 		CommandID:       envelope.CommandID,
 		BatchID:         envelope.BatchID,
-		Status:          "outcome_unknown",
+		Status:          offlineCommandStatusOutcomeUnknown,
 		Code:            "replay_window_closed",
 		StateRevision:   &revision,
 		InstanceEpoch:   epoch,

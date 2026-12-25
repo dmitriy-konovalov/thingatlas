@@ -229,6 +229,7 @@ func planOfflineEntityScalars(
 	}
 	conflicts := make([]OfflineCommandConflict, 0)
 	changed := false
+	var validationPatch EntityPatch
 	currentVersion := current.Version
 	for _, field := range setKeys {
 		if field == "parentId" || field == "locationId" || field == "entityTypeId" ||
@@ -239,10 +240,11 @@ func planOfflineEntityScalars(
 		if !ok {
 			return false, nil, fmt.Errorf("unsupported scalar %s", field)
 		}
-		desired, desiredErr := parseOfflineScalarValue(field, kind, ops.Set[field])
+		desired, desiredErr := parseOfflineScalarValue(kind, ops.Set[field])
 		if desiredErr != nil {
 			return false, nil, desiredErr
 		}
+		setOfflineScalarPatchField(&validationPatch, field, desired)
 		currentValue := readOfflineEntityScalar(current, field)
 		if offlineScalarValuesEqual(currentValue, desired) {
 			continue
@@ -251,7 +253,7 @@ func planOfflineEntityScalars(
 		if !ok {
 			return false, nil, fmt.Errorf("expected value is required for %s", field)
 		}
-		expected, expectedErr := parseOfflineScalarValue(field, kind, rawExpected)
+		expected, expectedErr := parseOfflineScalarValue(kind, rawExpected)
 		if expectedErr != nil {
 			return false, nil, expectedErr
 		}
@@ -269,10 +271,13 @@ func planOfflineEntityScalars(
 		setOfflineScalarPatchField(patch, field, desired)
 		changed = true
 	}
+	if err := validationPatch.ValidatePatch(); err != nil {
+		return false, nil, errors.New("validation_failed")
+	}
 	return changed, conflicts, nil
 }
 
-func parseOfflineScalarValue(field, kind string, raw json.RawMessage) (any, error) {
+func parseOfflineScalarValue(kind string, raw json.RawMessage) (any, error) {
 	trimmed := bytes.TrimSpace(raw)
 	if len(trimmed) == 0 {
 		return nil, errors.New("empty scalar value")
@@ -284,9 +289,6 @@ func parseOfflineScalarValue(field, kind string, raw json.RawMessage) (any, erro
 		}
 		var value string
 		if err := json.Unmarshal(trimmed, &value); err != nil {
-			return nil, err
-		}
-		if err := validateOfflineScalarString(field, value); err != nil {
 			return nil, err
 		}
 		return value, nil
@@ -342,24 +344,6 @@ func parseOfflineScalarValue(field, kind string, raw json.RawMessage) (any, erro
 	default:
 		return nil, errors.New("unsupported scalar kind")
 	}
-}
-
-func validateOfflineScalarString(field, value string) error {
-	switch field {
-	case "name":
-		if !validateOfflineName(value) {
-			return errors.New("name must be non-empty and at most 255 characters")
-		}
-	case "description", "notes", "soldNotes", "warrantyDetails":
-		if !validateOfflineOptionalString(value, 1000) {
-			return fmt.Errorf("%s must be at most 1000 characters", field)
-		}
-	case "manufacturer", "modelNumber", "serialNumber", "purchaseFrom", "soldTo":
-		if !validateOfflineOptionalString(value, 255) {
-			return fmt.Errorf("%s must be at most 255 characters", field)
-		}
-	}
-	return nil
 }
 
 func readOfflineEntityScalar(entity OfflineSnapshotEntity, field string) any {

@@ -248,10 +248,6 @@ func validateOfflineName(name string) bool {
 	return name != "" && utf8.RuneCountInString(name) <= 255
 }
 
-func validateOfflineOptionalString(value string, max int) bool {
-	return utf8.RuneCountInString(value) <= max
-}
-
 func validateOfflineFiniteNonNegative(value float64) bool {
 	return !math.IsNaN(value) && !math.IsInf(value, 0) && value >= 0
 }
@@ -342,44 +338,48 @@ func validateOfflineEntityCreatePayload(payload offlineEntityCreatePayload) erro
 	if payload.EntityID == uuid.Nil {
 		return errors.New("entityId is required")
 	}
-	if !validateOfflineName(payload.Name) {
-		return errors.New("name must be non-empty and at most 255 characters")
+	patch := EntityPatch{
+		Name:             &payload.Name,
+		Description:      &payload.Description,
+		Notes:            &payload.Notes,
+		Manufacturer:     &payload.Manufacturer,
+		ModelNumber:      &payload.ModelNumber,
+		SerialNumber:     &payload.SerialNumber,
+		Archived:         payload.Archived,
+		Insured:          payload.Insured,
+		LifetimeWarranty: payload.LifetimeWarranty,
+		WarrantyDetails:  &payload.WarrantyDetails,
+		PurchaseFrom:     &payload.PurchaseFrom,
+		PurchasePrice:    payload.PurchasePrice,
+		SoldTo:           &payload.SoldTo,
+		SoldPrice:        payload.SoldPrice,
+		SoldNotes:        &payload.SoldNotes,
+		AssetID:          payload.AssetID,
+		Quantity:         payload.Quantity,
 	}
-	if !validateOfflineOptionalString(payload.Description, 1000) ||
-		!validateOfflineOptionalString(payload.Notes, 1000) ||
-		!validateOfflineOptionalString(payload.SoldNotes, 1000) ||
-		!validateOfflineOptionalString(payload.WarrantyDetails, 1000) {
-		return errors.New("optional text field is too long")
-	}
-	if !validateOfflineOptionalString(payload.Manufacturer, 255) ||
-		!validateOfflineOptionalString(payload.ModelNumber, 255) ||
-		!validateOfflineOptionalString(payload.SerialNumber, 255) ||
-		!validateOfflineOptionalString(payload.PurchaseFrom, 255) ||
-		!validateOfflineOptionalString(payload.SoldTo, 255) {
-		return errors.New("optional identifier field is too long")
-	}
-	if payload.Quantity != nil && !validateOfflineFiniteNonNegative(*payload.Quantity) {
-		return errors.New("quantity must be a non-negative finite number")
-	}
-	if payload.PurchasePrice != nil && !validateOfflineFiniteNonNegative(*payload.PurchasePrice) {
-		return errors.New("purchasePrice must be a non-negative finite number")
-	}
-	if payload.SoldPrice != nil && !validateOfflineFiniteNonNegative(*payload.SoldPrice) {
-		return errors.New("soldPrice must be a non-negative finite number")
-	}
-	if _, err := parseOfflineDate(payload.PurchaseDate); err != nil {
-		return errors.New("purchaseDate must be YYYY-MM-DD or null")
-	}
-	if _, err := parseOfflineDate(payload.SoldDate); err != nil {
-		return errors.New("soldDate must be YYYY-MM-DD or null")
-	}
-	if _, err := parseOfflineDate(payload.WarrantyExpires); err != nil {
-		return errors.New("warrantyExpires must be YYYY-MM-DD or null")
-	}
-	if payload.AssetID != nil {
-		if _, err := parseEntityPatchAssetID(*payload.AssetID); err != nil {
-			return errors.New("assetId must be a valid non-negative asset ID")
+	if payload.PurchaseDate != nil {
+		parsed, err := parseOfflineDate(payload.PurchaseDate)
+		if err != nil {
+			return errors.New("purchaseDate must be YYYY-MM-DD or null")
 		}
+		patch.PurchaseDate = &parsed
+	}
+	if payload.SoldDate != nil {
+		parsed, err := parseOfflineDate(payload.SoldDate)
+		if err != nil {
+			return errors.New("soldDate must be YYYY-MM-DD or null")
+		}
+		patch.SoldDate = &parsed
+	}
+	if payload.WarrantyExpires != nil {
+		parsed, err := parseOfflineDate(payload.WarrantyExpires)
+		if err != nil {
+			return errors.New("warrantyExpires must be YYYY-MM-DD or null")
+		}
+		patch.WarrantyExpires = &parsed
+	}
+	if err := patch.ValidatePatch(); err != nil {
+		return errors.New("validation_failed")
 	}
 	seenFieldIDs := map[uuid.UUID]bool{}
 	for _, field := range payload.Fields {

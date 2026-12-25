@@ -18,6 +18,9 @@ var ErrOfflineEpochUnavailable = errors.New("offline replay epoch is unavailable
 // ErrOfflineWritePaused reports that restore reconciliation closed writes.
 var ErrOfflineWritePaused = errors.New("collection writes are closed until restore reconciliation")
 
+// ErrOfflineEpochClosed reports that the command epoch is not the open server generation.
+var ErrOfflineEpochClosed = errors.New("offline replay epoch is closed")
+
 func (svc *GroupService) offlineEpochMarkerPath() string {
 	return config.ResolveOfflineEpochFile(svc.offlineEpochFile)
 }
@@ -103,11 +106,7 @@ func (svc *GroupService) OfflineCommand(
 		return repo.OfflineCommandResponse{}, err
 	}
 	if !writable || envelope.InstanceEpoch != epoch {
-		body, bodyErr := repo.OfflineCommandEpochClosedBody(envelope)
-		if bodyErr != nil {
-			return repo.OfflineCommandResponse{}, bodyErr
-		}
-		return repo.OfflineCommandResponse{HTTPStatus: 409, Body: body}, nil
+		return repo.OfflineCommandResponse{}, ErrOfflineEpochClosed
 	}
 	return svc.repos.Entities.ExecuteOfflineCommand(
 		auth.Context,
