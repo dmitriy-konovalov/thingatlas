@@ -2004,6 +2004,12 @@ describe("offline write dependency, pause and follow-up safety", () => {
     );
     expect(retry.claimed).toBe(true);
     expect(retry.lease).toMatchObject({ ownerId: "tab-b", fence: 2 });
+    expect(retry.operation).toMatchObject({
+      commandId: COMMAND_UPDATE_NAME,
+      status: "pending",
+      lastError: null,
+      inflight: { ownerId: "tab-b", fence: 2 },
+    });
   });
 
   test("incompatible or incomplete write metadata is rejected without replacing the visible copy or queue", async () => {

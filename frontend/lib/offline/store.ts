@@ -2045,7 +2045,12 @@ export class OfflineStore {
           fence: lease.fence,
           expiresAt: lease.expiresAt,
         };
-        const updated: StoredOfflineOperation = { ...prepared, inflight };
+        const updated: StoredOfflineOperation = {
+          ...prepared,
+          status: "pending",
+          lastError: null,
+          inflight,
+        };
         await requestToPromise(queueStore.put(updated));
         return { claimed: true, lease, operation: updated };
       });
