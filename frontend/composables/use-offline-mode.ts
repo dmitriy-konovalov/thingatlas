@@ -233,6 +233,38 @@ export function useOfflineMode() {
   const retryOperation = (collectionId: string, commandId?: string): Promise<void> =>
     runWriteAction(current => current.retryOperation(collectionId, commandId));
 
+  const removeCollection = async (collectionId: string): Promise<void> => {
+    if (!client) {
+      return;
+    }
+    await client.removeCollection(collectionId);
+    await Promise.all([refreshCollectionState(), refreshQueueSummary()]);
+  };
+
+  const discardOperation = (collectionId: string, commandId: string): Promise<void> =>
+    runWriteAction(async current => {
+      await current.discardOperation(collectionId, commandId);
+    });
+
+  const acceptServerState = (collectionId: string, commandId: string): Promise<void> =>
+    runWriteAction(async current => {
+      await current.acceptServerState(collectionId, commandId);
+    });
+
+  const resubmitOperation = (collectionId: string, commandId: string, edits: Record<string, unknown>): Promise<void> =>
+    runWriteAction(async current => {
+      await current.resubmitOperation(collectionId, commandId, edits);
+    });
+
+  const transferOperations = (
+    collectionId: string,
+    commandIds: string[],
+    reconciledCommandIds: string[] = []
+  ): Promise<void> =>
+    runWriteAction(async current => {
+      await current.transferOperations(collectionId, commandIds, reconciledCommandIds);
+    });
+
   const waitForIdle = async (): Promise<void> => {
     if (client) {
       await client.waitForIdle();
@@ -283,6 +315,11 @@ export function useOfflineMode() {
     flushWrites,
     retryWrites,
     retryOperation,
+    removeCollection,
+    discardOperation,
+    acceptServerState,
+    resubmitOperation,
+    transferOperations,
     waitForIdle,
     signOut,
   };

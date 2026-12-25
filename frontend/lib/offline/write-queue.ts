@@ -370,12 +370,29 @@ export type OfflineWriteFailure =
   | "dependency_blocked"
   | "file_mismatch"
   | "quota_exceeded"
-  | "transaction_failed";
+  | "transaction_failed"
+  | "operation_missing"
+  | "operation_resolved"
+  | "target_missing"
+  | "record_exists"
+  | "uncertain_creation";
 
 export interface SaveOfflineOperationResult {
   saved: boolean;
   operation?: StoredOfflineOperation;
   reason?: OfflineWriteFailure;
+}
+
+export interface AcceptServerStateResult {
+  applied: boolean;
+  snapshotChanged?: boolean;
+  needsRefresh?: boolean;
+  reason?: OfflineWriteFailure | "already_accepted";
+}
+
+export interface TransferOfflineOperationsResult {
+  transferred: string[];
+  failures: Array<{ commandId: string; reason: OfflineWriteFailure }>;
 }
 
 export type OfflineRecordOutcomeFailure =

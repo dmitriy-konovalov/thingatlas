@@ -356,6 +356,7 @@
   import AppOfflineStatus from "~/components/App/OfflineStatus.vue";
   import AppOfflineOnboarding from "~/components/Offline/OfflineOnboarding.vue";
   import { useOfflineMode } from "~/composables/use-offline-mode";
+  import { useConfirm } from "~/composables/use-confirm";
   import { isBrowserOffline, isWriteOrAdminRoute, readOnlyRedirectPath } from "~/lib/offline/guard";
   import CollectionSelector from "~/components/Collection/Selector.vue";
   import StatusIndicator from "~/components/Collection/StatusIndicator.vue";
@@ -377,6 +378,7 @@
   const username = computed(() => authCtx.user?.name || "User");
 
   const { openDialog } = useDialog();
+  const confirm = useConfirm();
 
   const preferences = useViewPreferences();
 
@@ -882,6 +884,15 @@
   }
 
   async function logout() {
+    const outstanding = offlineMode.queueSummary.value?.totalOutstanding ?? 0;
+    if (outstanding > 0) {
+      const result = await confirm.open({
+        message: `${t("offline.confirm.sign_out_title")}\n\n${t("offline.confirm.sign_out", { count: outstanding })}`,
+      });
+      if (result.isCanceled) {
+        return;
+      }
+    }
     await offlineMode.signOut();
     try {
       const result = await authCtx.logout(api);

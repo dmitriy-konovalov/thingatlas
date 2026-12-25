@@ -52,11 +52,21 @@ import {
   type OfflineWriteBlockedReason,
 } from "./write-interface";
 import {
+  buildResubmissionDraft,
+  buildTransferredDraft,
+  classifyTransferCandidate,
+  generateCommandId,
+  isOperationOnOldBasis,
+  isUncertainOldCreation,
+} from "./queue-review";
+import {
   hasCompleteWritePreparedSnapshot,
   EMPTY_QUEUE_COUNTS,
   isAcceptedResult,
   OFFLINE_OPERATION_VERSION,
   readWriteBasis,
+  type AcceptServerStateResult,
+  type DiscardOfflineOperationResult,
   type OfflineCommandEnvelope,
   type OfflineLocalView,
   type OfflineNewOperation,
@@ -67,8 +77,10 @@ import {
   type OfflineWorkLease,
   type OfflineWriteBasis,
   type OfflineWriteFailure,
+  type OfflineWriteSnapshot,
   type SaveOfflineOperationResult,
   type StoredOfflineOperation,
+  type TransferOfflineOperationsResult,
 } from "./write-queue";
 
 export interface OfflineSyncClientOptions {
@@ -934,6 +946,310 @@ export class OfflineSyncClient {
       }
     }
     return saved;
+  }
+
+  /**
+   * Explicitly discard one unresolved local operation with its overlay and
+   * outgoing files. Accepted results are immutable.
+   */
+  async discardOperation(collectionId: string, commandId: string): Promise<DiscardOfflineOperationResult> {
+    if (this.closed || !this.opened || !this.store || this.generation === null) {
+      return { discarded: false, reason: "schema_unavailable" };
+    }
+    const result = await this.store
+      .discardOperation(this.scope(collectionId), { generation: this.generation }, commandId)
+      .catch(() => ({ discarded: false as const, reason: "transaction_failed" as const }));
+    if (result.discarded) {
+      const runtime = this.writeRuntime.get(collectionId);
+      const timerKey = `retry:${commandId}`;
+      const timer = runtime?.timers.get(timerKey);
+      if (timer !== undefined) {
+        clearTimeout(timer);
+        runtime?.timers.delete(timerKey);
+      }
+      runtime?.nextAttemptAt.delete(commandId);
+      const entry = runtime?.inflight.get(commandId);
+      if (entry) {
+        this.abortInflightEntry(entry, "removed");
+      }
+      this.emit(collectionId);
+    }
+    return result;
+  }
+
+  /**
+   * Explicitly accept the server state for one unresolved operation: remove
+   * the local effect, apply authoritative conflict records, and refresh a
+   * snapshot when the outcome was unknown and no current records were supplied.
+   */
+  async acceptServerState(collectionId: string, commandId: string): Promise<AcceptServerStateResult> {
+    if (this.closed || !this.opened || !this.store || this.generation === null) {
+      return { applied: false, reason: "schema_unavailable" };
+    }
+    const result = await this.store
+      .acceptServerOperation(this.scope(collectionId), { generation: this.generation }, commandId)
+      .catch(() => ({ applied: false as const, reason: "transaction_failed" as const }));
+    if (!result.applied) {
+      return result;
+    }
+    if (result.needsRefresh && this.isOnline() && !this.closed) {
+      await this.refreshCollection(collectionId).catch(() => null);
+    }
+    this.emit(collectionId);
+    return result;
+  }
+
+  /**
+   * Explicitly submit a new version of a conflicted/reviewed operation with a
+   * new command ID and expectations rebuilt from the current authoritative state.
+   */
+  async resubmitOperation(
+    collectionId: string,
+    commandId: string,
+    edits: Record<string, unknown> = {}
+  ): Promise<SaveOfflineOperationResult> {
+    if (this.closed || !this.opened || !this.store || this.generation === null) {
+      return { saved: false, reason: "schema_unavailable" };
+    }
+    const store = this.store;
+    const guard = { generation: this.generation };
+    const scope = this.scope(collectionId);
+    const view = await store.readLocalView(scope, guard).catch(() => null);
+    if (!view || !view.active) {
+      return { saved: false, reason: "principal_changed" };
+    }
+    if (!view.saved) {
+      return { saved: false, reason: "not_saved" };
+    }
+    if (!view.visible) {
+      return { saved: false, reason: "not_visible" };
+    }
+    const operation = view.operations.find(entry => entry.commandId === commandId);
+    if (!operation) {
+      return { saved: false, reason: "operation_missing" };
+    }
+    if (operation.status === "accepted") {
+      return { saved: false, reason: "operation_resolved" };
+    }
+    const built = buildResubmissionDraft(operation, view.confirmedSnapshot, edits);
+    if (!built.ok) {
+      return { saved: false, reason: this.draftFailure(built.reason) };
+    }
+    const availability = await this.checkWriteAvailability(collectionId, { type: built.draft.type });
+    if (!availability.available || !availability.writeBasis || !availability.scope) {
+      if (availability.reason === "unsupported_operation") {
+        return { saved: false, reason: "unsupported_operation" };
+      }
+      return { saved: false, reason: this.failureFromAvailability(availability.reason) };
+    }
+    const input = this.newOperationInput(availability.scope, availability.writeBasis, built.draft);
+    const saved = await store
+      .replaceOperation(scope, guard, commandId, input, [])
+      .catch(() => ({ saved: false as const, reason: "transaction_failed" as const }));
+    if (saved.saved) {
+      this.emit(collectionId);
+      if (this.autoSync) {
+        void this.flushWrites(collectionId).catch(() => undefined);
+      }
+    }
+    return saved;
+  }
+
+  /**
+   * Explicitly transfer still-existing old-membership operations onto the
+   * fresh write-prepared snapshot. Only allowed creates/values/files and edits
+   * to currently existing records are transferred, each with a new command ID;
+   * uncertain old creations require an explicit reconciliation acknowledgement.
+   */
+  async transferOperations(
+    collectionId: string,
+    commandIds: string[],
+    reconciledCommandIds: string[] = []
+  ): Promise<TransferOfflineOperationsResult> {
+    const outcome: TransferOfflineOperationsResult = { transferred: [], failures: [] };
+    if (this.closed || !this.opened || !this.store || this.generation === null) {
+      for (const commandId of commandIds) {
+        outcome.failures.push({ commandId, reason: "schema_unavailable" });
+      }
+      return outcome;
+    }
+    const store = this.store;
+    const guard = { generation: this.generation };
+    const scope = this.scope(collectionId);
+    const view = await store.readLocalView(scope, guard).catch(() => null);
+    const uniqueIds = [...new Set(commandIds)].filter(id => typeof id === "string" && id.length > 0);
+    if (!view || !view.active) {
+      for (const commandId of uniqueIds) {
+        outcome.failures.push({ commandId, reason: "principal_changed" });
+      }
+      return outcome;
+    }
+    if (!view.saved) {
+      for (const commandId of uniqueIds) {
+        outcome.failures.push({ commandId, reason: "not_saved" });
+      }
+      return outcome;
+    }
+    if (!view.visible) {
+      for (const commandId of uniqueIds) {
+        outcome.failures.push({ commandId, reason: "not_visible" });
+      }
+      return outcome;
+    }
+    const snapshot = view.confirmedSnapshot;
+    const basis = snapshot ? readWriteBasis(snapshot as unknown as OfflineSnapshotV1) : null;
+    if (
+      !snapshot ||
+      !basis ||
+      !view.writePrepared ||
+      !hasCompleteWritePreparedSnapshot(snapshot as unknown as OfflineSnapshotV1)
+    ) {
+      for (const commandId of uniqueIds) {
+        outcome.failures.push({ commandId, reason: "not_write_prepared" });
+      }
+      return outcome;
+    }
+
+    const byId = new Map(view.operations.map(operation => [operation.commandId, operation]));
+    const reconciled = new Set(reconciledCommandIds);
+    const selected: StoredOfflineOperation[] = [];
+    for (const commandId of uniqueIds) {
+      const operation = byId.get(commandId);
+      if (!operation) {
+        outcome.failures.push({ commandId, reason: "operation_missing" });
+        continue;
+      }
+      if (operation.status === "accepted") {
+        outcome.failures.push({ commandId, reason: "operation_resolved" });
+        continue;
+      }
+      if (!isOperationOnOldBasis(operation, basis)) {
+        outcome.failures.push({ commandId, reason: "write_basis_mismatch" });
+        continue;
+      }
+      const candidate = classifyTransferCandidate(operation, snapshot as unknown as OfflineWriteSnapshot);
+      if (!candidate.eligible) {
+        const reason: OfflineWriteFailure =
+          candidate.reason === "target_missing"
+            ? "target_missing"
+            : candidate.reason === "record_exists"
+              ? "record_exists"
+              : candidate.reason === "dependency_missing"
+                ? "missing_dependency"
+                : "unsupported_operation";
+        outcome.failures.push({ commandId, reason });
+        continue;
+      }
+      if (isUncertainOldCreation(operation) && !reconciled.has(commandId)) {
+        outcome.failures.push({ commandId, reason: "uncertain_creation" });
+        continue;
+      }
+      selected.push(operation);
+    }
+    selected.sort(
+      (left, right) => (left.sequence ?? 0) - (right.sequence ?? 0) || left.commandId.localeCompare(right.commandId)
+    );
+    const commandIdMap = new Map<string, string>();
+    for (const operation of selected) {
+      commandIdMap.set(operation.commandId, generateCommandId());
+    }
+
+    for (const operation of selected) {
+      const newCommandId = commandIdMap.get(operation.commandId);
+      if (!newCommandId) {
+        continue;
+      }
+      const built = buildTransferredDraft(
+        operation,
+        snapshot as unknown as OfflineWriteSnapshot,
+        newCommandId,
+        commandIdMap
+      );
+      if (!built.ok) {
+        outcome.failures.push({ commandId: operation.commandId, reason: this.draftFailure(built.reason) });
+        commandIdMap.delete(operation.commandId);
+        continue;
+      }
+      const outgoingInputs: OfflineOutgoingFileInput[] = [];
+      let fileFailure: OfflineWriteFailure | null = null;
+      for (const fileId of operation.outgoingFileIds ?? []) {
+        const file = await store.readOutgoingFile(scope, guard, fileId).catch(() => null);
+        if (!file) {
+          fileFailure = "file_mismatch";
+          break;
+        }
+        const input: OfflineOutgoingFileInput = {
+          fileId: file.fileId,
+          blob: file.blob,
+          mimeType: file.mimeType,
+          sizeBytes: file.sizeBytes,
+          kind: file.kind,
+        };
+        if (file.parentAttachmentId !== undefined) {
+          input.parentAttachmentId = file.parentAttachmentId;
+        }
+        if (file.title !== undefined) {
+          input.title = file.title;
+        }
+        outgoingInputs.push(input);
+      }
+      if (fileFailure) {
+        outcome.failures.push({ commandId: operation.commandId, reason: fileFailure });
+        commandIdMap.delete(operation.commandId);
+        continue;
+      }
+      const input = this.newOperationInput(scope, basis, built.draft);
+      const saved = await store
+        .replaceOperation(scope, guard, operation.commandId, input, outgoingInputs)
+        .catch(() => ({ saved: false as const, reason: "transaction_failed" as const }));
+      if (!saved.saved) {
+        outcome.failures.push({ commandId: operation.commandId, reason: saved.reason ?? "transaction_failed" });
+        commandIdMap.delete(operation.commandId);
+        continue;
+      }
+      outcome.transferred.push(newCommandId);
+    }
+    if (outcome.transferred.length > 0) {
+      this.emit(collectionId);
+      if (this.autoSync) {
+        void this.flushWrites(collectionId).catch(() => undefined);
+      }
+    }
+    return outcome;
+  }
+
+  private draftFailure(reason: string): OfflineWriteFailure {
+    if (reason === "dependency_missing") {
+      return "missing_dependency";
+    }
+    if (reason === "unsupported") {
+      return "unsupported_operation";
+    }
+    if (reason === "target_missing" || reason === "record_exists" || reason === "uncertain_creation") {
+      return reason;
+    }
+    return "unsupported_operation";
+  }
+
+  private newOperationInput(
+    scope: OfflineScope,
+    basis: OfflineWriteBasis,
+    draft: OfflineOperationDraft
+  ): OfflineNewOperation {
+    return {
+      operationVersion: OFFLINE_OPERATION_VERSION,
+      commandId: draft.commandId,
+      batchId: draft.batchId ?? null,
+      scope,
+      membershipId: basis.membershipId,
+      instanceEpoch: basis.instanceEpoch,
+      type: draft.type,
+      intent: draft.intent,
+      dependsOn: draft.dependsOn ?? [],
+      resolvedWire: draft.resolvedWire ?? null,
+      localEffect: draft.localEffect,
+      outgoingFileIds: draft.outgoingFileIds ?? [],
+    };
   }
 
   private async runFlushWrites(collectionId?: string | null): Promise<void> {

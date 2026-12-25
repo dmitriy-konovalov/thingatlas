@@ -1,5 +1,5 @@
 import { findSnapshotAttachment, isBlobBackedAttachment, isQuotaExceededError, requiredOfflineFileIds } from "./files";
-import { buildLocalSnapshot, queueNeededFileIds } from "./overlay";
+import { applyCommandResult, buildLocalSnapshot, queueNeededFileIds } from "./overlay";
 import {
   DEFAULT_FILE_SELECTION,
   OFFLINE_SCHEMA_VERSION,
@@ -12,6 +12,7 @@ import {
 import {
   EMPTY_QUEUE_COUNTS,
   OFFLINE_OPERATION_VERSION,
+  OFFLINE_WRITE_CONTRACT_VERSION,
   buildResolvedWireEnvelope,
   canonicalJsonString,
   containsBindPlaceholder,
@@ -28,6 +29,7 @@ import {
   resultCoversOperation,
   validateCommandResult,
   validateResolvedWire,
+  type AcceptServerStateResult,
   type AcquireOfflineLeaseResult,
   type RenewOfflineLeaseResult,
   type ClaimOfflineOperationResult,
@@ -1582,12 +1584,43 @@ export class OfflineStore {
     input: OfflineNewOperation,
     outgoingFiles: OfflineOutgoingFileInput[] = []
   ): Promise<SaveOfflineOperationResult> {
+    return this.saveOperationInternal(scope, guard, input, outgoingFiles, null);
+  }
+
+  /**
+   * Atomically replace one unresolved operation with a fresh explicit command
+   * under the current write basis. Used by conflict resolution and explicit
+   * transfer after a new membership incarnation.
+   */
+  async replaceOperation(
+    scope: OfflineScope,
+    guard: OfflineWriteGuard,
+    replaceCommandId: string,
+    input: OfflineNewOperation,
+    outgoingFiles: OfflineOutgoingFileInput[] = []
+  ): Promise<SaveOfflineOperationResult> {
+    if (typeof replaceCommandId !== "string" || replaceCommandId.length === 0) {
+      return { saved: false, reason: "invalid_operation" };
+    }
+    if (replaceCommandId === input.commandId) {
+      return { saved: false, reason: "invalid_operation" };
+    }
+    return this.saveOperationInternal(scope, guard, input, outgoingFiles, replaceCommandId);
+  }
+
+  private async saveOperationInternal(
+    scope: OfflineScope,
+    guard: OfflineWriteGuard,
+    input: OfflineNewOperation,
+    outgoingFiles: OfflineOutgoingFileInput[],
+    replaceCommandId: string | null
+  ): Promise<SaveOfflineOperationResult> {
     if (!this.writeStoresAvailable) {
       return { saved: false, reason: "schema_unavailable" };
     }
     try {
       return await this.run(
-        ["principals", "versions", "copies", "queue", "overlays", "outgoingFiles"],
+        ["principals", "versions", "copies", "queue", "overlays", "confirmedResults", "outgoingFiles", "leases"],
         "readwrite",
         async tx => {
           const principal = await requestToPromise<StoredPrincipal | undefined>(
@@ -1731,6 +1764,17 @@ export class OfflineStore {
           }
 
           const queueStore = tx.objectStore("queue");
+          if (replaceCommandId !== null) {
+            const replaced = await requestToPromise<StoredOfflineOperation | undefined>(
+              queueStore.get(scopeKey(scope, replaceCommandId))
+            );
+            if (!replaced) {
+              return { saved: false, reason: "operation_missing" };
+            }
+            if (replaced.status === "accepted") {
+              return { saved: false, reason: "operation_resolved" };
+            }
+          }
           for (const dependency of dependsOn) {
             const existing = await requestToPromise<StoredOfflineOperation | undefined>(
               queueStore.get(scopeKey(scope, dependency))
@@ -1747,7 +1791,12 @@ export class OfflineStore {
           }
           const outgoingStore = tx.objectStore("outgoingFiles");
           const existingOutgoingFiles = await requestToPromise<StoredOfflineOutgoingFile[]>(outgoingStore.getAll());
-          if (existingOutgoingFiles.some(file => recordInScope(file, scope) && requestedFileIds.has(file.fileId))) {
+          if (
+            existingOutgoingFiles.some(
+              file =>
+                recordInScope(file, scope) && file.commandId !== replaceCommandId && requestedFileIds.has(file.fileId)
+            )
+          ) {
             return { saved: false, reason: "file_exists" };
           }
 
@@ -1755,6 +1804,14 @@ export class OfflineStore {
           const versionKey = scopeKey(scope);
           const version = await requestToPromise<StoredVersion | undefined>(versionsStore.get(versionKey));
           const sequence = (version?.operationSequence ?? 0) + 1;
+
+          if (replaceCommandId !== null) {
+            await requestToPromise(queueStore.delete(scopeKey(scope, replaceCommandId)));
+            await requestToPromise(tx.objectStore("overlays").delete(scopeKey(scope, replaceCommandId)));
+            await requestToPromise(tx.objectStore("confirmedResults").delete(scopeKey(scope, replaceCommandId)));
+            await deleteOutgoingFilesForCommand(tx, scope, replaceCommandId);
+            await markStoredLeaseExpired(tx, scope, replaceCommandId);
+          }
 
           const operation: StoredOfflineOperation = {
             operationVersion: OFFLINE_OPERATION_VERSION,
@@ -2574,6 +2631,122 @@ export class OfflineStore {
         return { recorded: false, reason: "quota_exceeded" };
       }
       return { recorded: false, reason: "transaction_failed" };
+    }
+  }
+
+  /**
+   * Explicit user decision to accept the server state for one unresolved
+   * operation: remove its local overlay/outgoing files, apply the conflict's
+   * authoritative current records to the confirmed copy when supplied, and
+   * signal whether a fresh snapshot should be fetched for unknown outcomes.
+   */
+  async acceptServerOperation(
+    scope: OfflineScope,
+    guard: OfflineWriteGuard,
+    commandId: string
+  ): Promise<AcceptServerStateResult> {
+    if (!this.writeStoresAvailable) {
+      return { applied: false, reason: "schema_unavailable" };
+    }
+    try {
+      return await this.run(
+        ["principals", "copies", "queue", "overlays", "confirmedResults", "outgoingFiles", "leases"],
+        "readwrite",
+        async tx => {
+          const principal = await requestToPromise<StoredPrincipal | undefined>(
+            tx.objectStore("principals").get(scope.instanceId)
+          );
+          if (principal?.principalId !== scope.principalId || principal.generation !== guard.generation) {
+            return { applied: false, reason: "principal_changed" };
+          }
+          const queueStore = tx.objectStore("queue");
+          const queueKey = scopeKey(scope, commandId);
+          const operation = await requestToPromise<StoredOfflineOperation | undefined>(queueStore.get(queueKey));
+          if (!operation) {
+            return { applied: false, reason: "operation_missing" };
+          }
+          if (operation.status === "accepted") {
+            return { applied: false, reason: "already_accepted" };
+          }
+
+          await requestToPromise(queueStore.delete(queueKey));
+          await requestToPromise(tx.objectStore("overlays").delete(queueKey));
+          await requestToPromise(tx.objectStore("confirmedResults").delete(queueKey));
+          await deleteOutgoingFilesForCommand(tx, scope, commandId);
+          await markStoredLeaseExpired(tx, scope, commandId);
+
+          const result = operation.result;
+          const current = result?.current;
+          const removed: Record<string, string[]> = {};
+          for (const conflict of result?.conflicts ?? []) {
+            if (conflict.field !== "exists" || conflict.current !== false) {
+              continue;
+            }
+            const bucket =
+              conflict.recordType === "entity"
+                ? "entities"
+                : conflict.recordType === "tag"
+                  ? "tags"
+                  : conflict.recordType === "entityType"
+                    ? "entityTypes"
+                    : conflict.recordType === "template"
+                      ? "templates"
+                      : conflict.recordType === "maintenanceEntry" || conflict.recordType === "maintenance"
+                        ? "maintenanceEntries"
+                        : conflict.recordType === "attachment"
+                          ? "attachments"
+                          : null;
+            if (bucket) {
+              removed[bucket] = [...(removed[bucket] ?? []), conflict.recordId];
+            }
+          }
+          const hasCurrent = Boolean(
+            current && Object.values(current).some(list => Array.isArray(list) && list.length > 0)
+          );
+          const hasRemoved = Object.values(removed).some(list => list.length > 0);
+          let snapshotChanged = false;
+          if (hasCurrent || hasRemoved) {
+            const copies = tx.objectStore("copies");
+            const copy = await requestToPromise<StoredOfflineCopy | undefined>(copies.get(scopeKey(scope)));
+            if (copy && copy.schemaVersion === OFFLINE_SCHEMA_VERSION) {
+              const snapshot = structuredClone(copy.snapshot) as unknown as OfflineWriteSnapshot;
+              let partialResult: OfflineCommandResult;
+              try {
+                partialResult = {
+                  contractVersion: OFFLINE_WRITE_CONTRACT_VERSION,
+                  commandId,
+                  status: "applied",
+                  stateRevision: result?.stateRevision ?? 0,
+                  records: current ?? {},
+                  removed,
+                };
+                applyCommandResult(snapshot, partialResult);
+                snapshotChanged = true;
+              } catch {
+                snapshotChanged = false;
+              }
+              if (snapshotChanged) {
+                await requestToPromise(
+                  copies.put({
+                    ...copy,
+                    snapshot: snapshot as unknown as OfflineSnapshotV1,
+                  } satisfies StoredOfflineCopy)
+                );
+              }
+            }
+          }
+          return {
+            applied: true,
+            snapshotChanged,
+            needsRefresh: !hasCurrent,
+          };
+        }
+      );
+    } catch (error) {
+      if (isQuotaExceededError(error)) {
+        return { applied: false, reason: "quota_exceeded" };
+      }
+      return { applied: false, reason: "transaction_failed" };
     }
   }
 
