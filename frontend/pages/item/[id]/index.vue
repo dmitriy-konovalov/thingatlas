@@ -51,8 +51,8 @@
   import EntityWriteStatus from "~/components/Entity/WriteStatus.vue";
   import { useCommercialErrorToast } from "~/composables/use-commercial-error";
   import { useCollectionReader } from "~/composables/use-collection-reader";
-  import { useOfflineViewVersion } from "~/composables/use-offline-view-version";
-  import { useEntityWriteStatus } from "~/composables/use-entity-write";
+  import { useOfflineRefresh } from "~/composables/use-offline-view-version";
+  import { isUnconfirmedEntityWritePhase, useEntityWriteStatus } from "~/composables/use-entity-write";
 
   const { t } = useI18n();
   const showCommercialError = useCommercialErrorToast();
@@ -72,7 +72,6 @@
   const itemId = computed<string>(() => route.params.id as string);
   const preferences = useViewPreferences();
   const offlineCollectionId = computed(() => offline.activeCollectionId.value ?? undefined);
-  const viewVersion = useOfflineViewVersion();
   const { status: writeStatus } = useEntityWriteStatus(itemId, offlineCollectionId);
   const offlineLocalRead = computed(() => {
     const state = offline.state.value;
@@ -123,11 +122,10 @@
     }
   );
 
-  watch(viewVersion, () => {
-    if (reader.getMode() !== "online") {
-      void refresh();
-    }
-  });
+  useOfflineRefresh(
+    () => refresh(),
+    () => reader.getMode() !== "online"
+  );
 
   const lastRoute = ref(route.fullPath);
   watchEffect(() => {
@@ -265,7 +263,7 @@
     }
 
     if (!item.value.assetId) {
-      if (writeStatus.value && ["local", "paused", "conflict", "requires_review"].includes(writeStatus.value.phase)) {
+      if (isUnconfirmedEntityWritePhase(writeStatus.value?.phase)) {
         return [
           {
             name: "items.asset_id",

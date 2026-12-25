@@ -385,7 +385,7 @@
       primary: editState.primary,
     });
     if (error) {
-      toast.error(t("items.toast.failed_delete_attachment"));
+      toast.error(t("items.toast.failed_update_attachment"));
       return;
     }
     setAttachments(data.attachments);

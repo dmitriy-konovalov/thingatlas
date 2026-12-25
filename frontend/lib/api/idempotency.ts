@@ -43,12 +43,18 @@ function readStoredKey(name: string): { storage: Storage | null; key: string | n
   }
 }
 
-/** Generate a UUID v4 from `crypto.getRandomValues`, which also works on HTTP. */
-function generateUuid(): string {
-  const cryptoApi = globalThis.crypto;
+export function createUuid(): string {
+  try {
+    if (typeof globalThis.crypto?.randomUUID === "function") {
+      return globalThis.crypto.randomUUID();
+    }
+  } catch {
+    // Fall through to the portable RFC 4122 generator.
+  }
 
+  const cryptoApi = globalThis.crypto;
   if (typeof cryptoApi?.getRandomValues !== "function") {
-    throw new Error("Unable to generate an idempotency key: secure randomness is unavailable");
+    throw new Error("Unable to generate a UUID: secure randomness is unavailable");
   }
 
   const bytes = new Uint8Array(16);
@@ -59,20 +65,11 @@ function generateUuid(): string {
   bytes[8] = ((bytes[8] ?? 0) & 0x3f) | 0x80;
 
   const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
-
   return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join("-");
 }
 
 export function createIdempotencyKey(): string {
-  try {
-    if (typeof globalThis.crypto?.randomUUID === "function") {
-      return globalThis.crypto.randomUUID();
-    }
-  } catch {
-    // Fall through to the portable generator.
-  }
-
-  return generateUuid();
+  return createUuid();
 }
 
 /**

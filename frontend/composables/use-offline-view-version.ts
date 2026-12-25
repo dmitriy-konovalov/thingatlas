@@ -18,3 +18,13 @@ export function useOfflineViewVersion() {
   );
   return version;
 }
+
+/** Refresh local reader-backed data when the collection view or queue changes. */
+export function useOfflineRefresh(refresh: () => unknown, enabled: () => boolean = () => true) {
+  const version = useOfflineViewVersion();
+  watch(version, () => {
+    if (enabled()) {
+      void refresh();
+    }
+  });
+}

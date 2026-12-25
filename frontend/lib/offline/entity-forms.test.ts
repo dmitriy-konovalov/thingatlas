@@ -6,6 +6,7 @@ import {
   buildEntityUpdateDraft,
   collectEntityDependencyCommandIds,
   normalizeOfflineEntityFields,
+  rebaseOfflineEntityScalars,
 } from "./entity-forms";
 import type { StoredOfflineOperation } from "./write-queue";
 
@@ -344,5 +345,41 @@ describe("entity form command builders", () => {
         entityTypeId: typeId,
       })
     ).toEqual(["cmd-tag", "cmd-entity", "cmd-location"]);
+  });
+
+  test("serializes only overlapping edits on the same entity as dependencies", () => {
+    const nameEdit = operation({
+      commandId: "cmd-name",
+      localEffect: { kind: "entity.update", entityId: baseEntity.id, set: { name: "Renamed" } },
+    });
+    const independent = operation({
+      commandId: "cmd-description",
+      localEffect: { kind: "entity.update", entityId: baseEntity.id, set: { description: "Updated" } },
+    });
+    const overlapping = operation({
+      commandId: "cmd-name-again",
+      localEffect: { kind: "entity.update", entityId: baseEntity.id, set: { name: "Renamed again" } },
+    });
+
+    expect(
+      collectEntityDependencyCommandIds([nameEdit], {
+        entityId: baseEntity.id,
+        effect: independent.localEffect,
+      })
+    ).toEqual([]);
+    expect(
+      collectEntityDependencyCommandIds([nameEdit], {
+        entityId: baseEntity.id,
+        effect: overlapping.localEffect,
+      })
+    ).toEqual(["cmd-name"]);
+  });
+
+  test("rebases confirmed scalar values only onto untouched form fields", () => {
+    const previous = { ...baseEntity, assetId: "" };
+    const next = { ...baseEntity, assetId: "000-001", name: "Server renamed" };
+    const untouchedForm = { ...previous, name: "User edited" };
+
+    expect(rebaseOfflineEntityScalars(previous, next, untouchedForm)).toEqual({ assetId: "000-001" });
   });
 });

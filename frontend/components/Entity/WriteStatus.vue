@@ -11,7 +11,7 @@
     <component
       :is="icon"
       class="size-4 shrink-0"
-      :class="{ 'animate-spin': status.phase === 'saving' }"
+      :class="{ 'animate-spin': meta?.icon === 'loading' }"
       aria-hidden="true"
     />
     <span class="font-medium">{{ label }}</span>
@@ -20,9 +20,14 @@
 </template>
 
 <script setup lang="ts">
-  import { computed } from "vue";
+  import { computed, type Component } from "vue";
   import { useI18n } from "vue-i18n";
-  import type { EntityWriteStatus } from "~/composables/use-entity-write";
+  import {
+    ENTITY_WRITE_PHASE_META,
+    type EntityWritePhaseIcon,
+    type EntityWritePhaseTone,
+    type EntityWriteStatus,
+  } from "~/composables/use-entity-write";
   import MdiAlertCircleOutline from "~icons/mdi/alert-circle-outline";
   import MdiCheckCircleOutline from "~icons/mdi/check-circle-outline";
   import MdiCloudOffOutline from "~icons/mdi/cloud-off-outline";
@@ -57,39 +62,23 @@
     return t("offline.entity_form.reason_detail", { reason });
   });
 
-  const toneClass = computed(() => {
-    switch (props.status?.phase) {
-      case "accepted":
-      case "online":
-        return "border-emerald-500/40 bg-emerald-500/10 text-emerald-800 dark:text-emerald-200";
-      case "paused":
-        return "border-amber-500/40 bg-amber-500/10 text-amber-900 dark:text-amber-200";
-      case "conflict":
-      case "requires_review":
-      case "error":
-        return "border-destructive/40 bg-destructive/10 text-destructive";
-      default:
-        return "border-primary/25 bg-primary/5 text-foreground";
-    }
-  });
+  const meta = computed(() => (props.status ? ENTITY_WRITE_PHASE_META[props.status.phase] : null));
 
-  const icon = computed(() => {
-    switch (props.status?.phase) {
-      case "saving":
-        return MdiLoading;
-      case "local":
-        return MdiContentSaveOutline;
-      case "paused":
-        return MdiCloudOffOutline;
-      case "accepted":
-      case "online":
-        return MdiCheckCircleOutline;
-      case "conflict":
-      case "requires_review":
-      case "error":
-        return MdiAlertCircleOutline;
-      default:
-        return MdiInformationOutline;
-    }
-  });
+  const toneClasses: Record<EntityWritePhaseTone, string> = {
+    neutral: "border-primary/25 bg-primary/5 text-foreground",
+    success: "border-emerald-500/40 bg-emerald-500/10 text-emerald-800 dark:text-emerald-200",
+    warning: "border-amber-500/40 bg-amber-500/10 text-amber-900 dark:text-amber-200",
+    danger: "border-destructive/40 bg-destructive/10 text-destructive",
+  };
+  const toneClass = computed(() => toneClasses[meta.value?.tone ?? "neutral"]);
+
+  const icons: Record<EntityWritePhaseIcon, Component> = {
+    info: MdiInformationOutline,
+    loading: MdiLoading,
+    local: MdiContentSaveOutline,
+    offline: MdiCloudOffOutline,
+    check: MdiCheckCircleOutline,
+    alert: MdiAlertCircleOutline,
+  };
+  const icon = computed(() => icons[meta.value?.icon ?? "info"]);
 </script>

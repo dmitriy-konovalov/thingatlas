@@ -15,7 +15,7 @@
       <div class="flex gap-2">
         <TooltipProvider :delay-duration="0">
           <!-- Template selector button -->
-          <Tooltip v-if="!selectedEntityType?.isLocation">
+          <Tooltip v-if="!selectedEntityType?.isLocation && !localWriteMode">
             <TooltipTrigger>
               <TemplateSelector v-model="selectedTemplate" compact @template-selected="handleTemplateSelected" />
             </TooltipTrigger>
@@ -186,7 +186,7 @@
         "
         :max-length="1000"
       />
-      <TagSelector v-model="form.tags" :tags="tags ?? []" />
+      <TagSelector v-model="form.tags" :tags="tags ?? []" :allow-create="!localWriteMode" />
       <EntityCreateAttachments
         v-model="form.photos"
         :prepared="localWriteMode"
@@ -262,13 +262,7 @@
   import { useCommercialErrorToast } from "~/composables/use-commercial-error";
   import { useEntityWrite } from "~/composables/use-entity-write";
   import { useCollectionReader } from "~/composables/use-collection-reader";
-  import {
-    buildEntityCreateDraft,
-    collectEntityDependencyCommandIds,
-    normalizeOfflineEntityFields,
-    snapshotTemplateForCreateModal,
-  } from "~~/lib/offline/entity-forms";
-  import type { OfflineSnapshotV1 } from "~~/lib/offline";
+  import { buildEntityCreateDraft, collectEntityDependencyCommandIds, createUuid } from "~~/lib/offline/entity-forms";
 
   const { t } = useI18n();
   const showCommercialError = useCommercialErrorToast();
@@ -333,20 +327,6 @@
   );
 
   async function loadTemplate(id: string): Promise<EntityTemplateOut | null> {
-    if (localWriteMode.value) {
-      const client = entityWrite.offline.getClient();
-      const collectionId = entityWrite.collectionId.value;
-      if (!client || !collectionId) {
-        return null;
-      }
-      const view = await client.getLocalView(collectionId).catch(() => null);
-      const snapshot = view?.snapshot as unknown as OfflineSnapshotV1 | null | undefined;
-      if (!snapshot) {
-        return null;
-      }
-      const template = snapshot.templates?.find(entry => entry.id === id);
-      return snapshotTemplateForCreateModal(template, snapshot) as unknown as EntityTemplateOut | null;
-    }
     const { data, error } = await api.templates.get(id);
     return error ? null : (data ?? null);
   }
@@ -372,6 +352,14 @@
     // type's default template, so don't overwrite it when the type changes.
     // (Locations don't use templates, so they still clear it below.)
     if (templateUserSelected.value && !et?.isLocation) {
+      return;
+    }
+
+    if (localWriteMode.value) {
+      selectedTemplate.value = null;
+      templateData.value = null;
+      templateUserSelected.value = false;
+      showTemplateDetails.value = false;
       return;
     }
 
@@ -432,6 +420,7 @@
   const pendingPhotoItemId = ref<string | null>(null);
 
   async function handleTemplateSelected(template: EntityTemplateSummary | null) {
+    if (localWriteMode.value) return;
     if (!template) {
       // Template was deselected, clear template data and remove from storage
       templateData.value = null;
@@ -480,17 +469,15 @@
   }
 
   async function restoreLastTemplate() {
+    if (localWriteMode.value) return;
     const lastTemplateId = localStorage.getItem(LAST_TEMPLATE_KEY);
     if (!lastTemplateId) return;
 
     // Load the template details
-    const data = await loadTemplate(lastTemplateId);
-    if (!data) {
-      // Template might have been deleted, clear the stored ID. While offline
-      // in a prepared collection the snapshot may simply not include it yet.
-      if (!localWriteMode.value) {
-        localStorage.removeItem(LAST_TEMPLATE_KEY);
-      }
+    const { data, error } = await api.templates.get(lastTemplateId);
+    if (error || !data) {
+      // Template might have been deleted, clear the stored ID
+      localStorage.removeItem(LAST_TEMPLATE_KEY);
       return;
     }
 
@@ -661,14 +648,6 @@
     onUnmounted(cleanup);
   });
 
-  function createEntityId(): string {
-    const cryptoApi = globalThis.crypto;
-    if (cryptoApi && typeof cryptoApi.randomUUID === "function") {
-      return cryptoApi.randomUUID();
-    }
-    return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
-  }
-
   function resolveCreatePlacement(): {
     parentId: string | null;
     locationId: string | null;
@@ -709,10 +688,6 @@
   function buildCreateDraft(entityId: string, dependsOn: string[]) {
     const isLocation = Boolean(selectedEntityType.value?.isLocation);
     const { parentId, locationId } = resolveCreatePlacement();
-    const template = templateData.value;
-    const templateFields = template?.fields
-      ? normalizeOfflineEntityFields(template.fields.map(field => ({ ...field, id: null })))
-      : [];
     return buildEntityCreateDraft(
       {
         entityId,
@@ -721,16 +696,16 @@
         locationId,
         name: form.name,
         description: form.description,
-        notes: template?.notes ?? "",
+        notes: "",
         quantity: isLocation ? 1 : form.quantity,
-        insured: template?.defaultInsured ?? false,
+        insured: false,
         archived: false,
-        manufacturer: form.manufacturer || template?.defaultManufacturer || "",
-        modelNumber: form.modelNumber || template?.defaultModelNumber || "",
-        lifetimeWarranty: template?.defaultLifetimeWarranty ?? false,
-        warrantyDetails: template?.defaultWarrantyDetails ?? "",
+        manufacturer: form.manufacturer || "",
+        modelNumber: form.modelNumber || "",
+        lifetimeWarranty: false,
+        warrantyDetails: "",
         tagIds: form.tags,
-        fields: templateFields,
+        fields: [],
       },
       { dependsOn }
     );
@@ -864,7 +839,7 @@
       return;
     }
 
-    const entityId = createEntityId();
+    const entityId = createUuid();
     const entityTypeId = selectedEntityType.value.id;
     const dependsOn = await createDependencies(entityTypeId);
     const draft = buildCreateDraft(entityId, dependsOn);

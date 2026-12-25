@@ -1,10 +1,13 @@
-import type { OfflineSnapshotField, OfflineSnapshotTemplate, OfflineSnapshotV1 } from "./types";
+import { createUuid } from "../api/idempotency";
+import type { OfflineSnapshotField } from "./types";
 import type {
   OfflineLocalEffect,
   OfflineOperationDraft,
   OfflineWriteEntity,
   StoredOfflineOperation,
 } from "./write-queue";
+
+export { createUuid };
 
 /**
  * Pure command builders for the offline item and location forms (#246).
@@ -96,11 +99,7 @@ const SCALAR_BOOLEAN_KEYS = new Set<OfflineEntityScalarKey>(["insured", "archive
 const SCALAR_DATE_KEYS = new Set<OfflineEntityScalarKey>(["purchaseDate", "soldDate", "warrantyExpires"]);
 
 function defaultCreateId(): string {
-  const cryptoApi = globalThis.crypto;
-  if (cryptoApi && typeof cryptoApi.randomUUID === "function") {
-    return cryptoApi.randomUUID();
-  }
-  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+  return createUuid();
 }
 
 function uniqueStrings(values: readonly (string | null | undefined)[] | undefined): string[] {
@@ -571,7 +570,29 @@ export function buildEntityMoveDraft(
   };
 }
 
-function operationEntityId(operation: StoredOfflineOperation): string | null {
+/**
+ * Rebase server-confirmed scalar values onto fields the user has not edited
+ * since the previous local-view baseline. Returns only values that changed
+ * authoritatively and stayed untouched in the mounted form.
+ */
+export function rebaseOfflineEntityScalars(
+  previous: Pick<OfflineWriteEntity, OfflineEntityScalarKey>,
+  next: Pick<OfflineWriteEntity, OfflineEntityScalarKey>,
+  current: Partial<Record<OfflineEntityScalarKey, unknown>>
+): Partial<Record<OfflineEntityScalarKey, unknown>> {
+  const rebased: Partial<Record<OfflineEntityScalarKey, unknown>> = {};
+  for (const key of OFFLINE_ENTITY_SCALAR_KEYS) {
+    const currentValue = normalizeOfflineEntityScalarValue(key, current[key]);
+    const previousValue = normalizeOfflineEntityScalarValue(key, (previous as unknown as Record<string, unknown>)[key]);
+    const nextValue = normalizeOfflineEntityScalarValue(key, (next as unknown as Record<string, unknown>)[key]);
+    if (valuesEqual(currentValue, previousValue) && !valuesEqual(previousValue, nextValue)) {
+      rebased[key] = nextValue;
+    }
+  }
+  return rebased;
+}
+
+export function offlineOperationEntityId(operation: { localEffect: OfflineLocalEffect }): string | null {
   const effect = operation.localEffect;
   if (typeof effect.entityId === "string" && effect.entityId.length > 0) {
     return effect.entityId;
@@ -579,12 +600,22 @@ function operationEntityId(operation: StoredOfflineOperation): string | null {
   if (effect.entity && typeof effect.entity.id === "string" && effect.entity.id.length > 0) {
     return effect.entity.id;
   }
-  if (effect.kind === "entity.duplicate") {
-    if (typeof effect.newEntityId === "string" && effect.newEntityId.length > 0) {
-      return effect.newEntityId;
-    }
+  if (typeof effect.newEntityId === "string" && effect.newEntityId.length > 0) {
+    return effect.newEntityId;
   }
   return null;
+}
+
+/** True when placement/type inputs differ from the base record. */
+export function entityPlacementChanged(
+  base: { parentId?: string | null; locationId?: string | null; entityTypeId?: string | null },
+  next: { parentId?: string | null; locationId?: string | null; entityTypeId?: string | null }
+): boolean {
+  return (
+    (base.parentId ?? null) !== (next.parentId ?? null) ||
+    (base.locationId ?? null) !== (next.locationId ?? null) ||
+    (base.entityTypeId ?? null) !== (next.entityTypeId ?? null)
+  );
 }
 
 function operationTagId(operation: StoredOfflineOperation): string | null {
@@ -613,9 +644,51 @@ function operationEntityTypeId(operation: StoredOfflineOperation): string | null
   return null;
 }
 
+function changesEntity(operation: StoredOfflineOperation): boolean {
+  const kind = operation.localEffect.kind || operation.type;
+  return kind === "entity.create" || kind === "entity.createFromTemplate" || kind === "entity.duplicate";
+}
+
+function scalarKeys(effect: OfflineLocalEffect): Set<string> {
+  return new Set(Object.keys(effect.set ?? {}));
+}
+
+function tagIds(effect: OfflineLocalEffect): Set<string> {
+  return new Set([...(effect.tags?.add ?? []), ...(effect.tags?.remove ?? [])]);
+}
+
+function fieldIds(effect: OfflineLocalEffect): Set<string> {
+  return new Set([...(effect.fields?.set ?? []).map(field => field.id), ...(effect.fields?.remove ?? [])]);
+}
+
+function setsOverlap(left: Set<string>, right: Set<string>): boolean {
+  for (const value of left) {
+    if (right.has(value)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function entityEditsOverlap(earlier: OfflineLocalEffect, current: OfflineLocalEffect): boolean {
+  if (earlier.kind === "entity.move" || current.kind === "entity.move") {
+    const placementKeys = ["parentId", "locationId", "entityTypeId", "syncChildEntityLocations"];
+    const left = new Set(placementKeys.filter(key => Object.hasOwn(earlier.set ?? {}, key)));
+    const right = new Set(placementKeys.filter(key => Object.hasOwn(current.set ?? {}, key)));
+    return setsOverlap(left, right);
+  }
+  return (
+    setsOverlap(scalarKeys(earlier), scalarKeys(current)) ||
+    setsOverlap(tagIds(earlier), tagIds(current)) ||
+    setsOverlap(fieldIds(earlier), fieldIds(current))
+  );
+}
+
 /**
  * Find still-unaccepted operations that must be accepted before a new entity
- * command can refer to their locally created record or field.
+ * command can run. It includes locally created records/tags/types plus only
+ * earlier edits that touch the same fields, so independent edits merge and a
+ * conflict on one field does not block another field.
  */
 export function collectEntityDependencyCommandIds(
   operations: readonly StoredOfflineOperation[] | null | undefined,
@@ -625,6 +698,7 @@ export function collectEntityDependencyCommandIds(
     locationId?: string | null;
     tagIds?: readonly string[] | null;
     entityTypeId?: string | null;
+    effect?: Pick<OfflineLocalEffect, "kind" | "set" | "tags" | "fields"> & Partial<OfflineLocalEffect>;
   }
 ): string[] {
   if (!operations || operations.length === 0) {
@@ -639,56 +713,25 @@ export function collectEntityDependencyCommandIds(
     if (operation.status === "accepted") {
       continue;
     }
-    const operationEntity = operationEntityId(operation);
-    const matchesEntity = entityId !== null && operationEntity === entityId;
-    const createsEntity =
-      operation.type === "entity.create" ||
-      operation.type === "entity.createFromTemplate" ||
-      operation.type === "entity.duplicate" ||
-      operation.localEffect.kind === "entity.create" ||
-      operation.localEffect.kind === "entity.createFromTemplate" ||
-      operation.localEffect.kind === "entity.duplicate";
+    const operationEntity = offlineOperationEntityId(operation);
+    const createsEntity = changesEntity(operation);
+    const matchesCreate = entityId !== null && createsEntity && operationEntity === entityId;
     const matchesRelatedCreate = createsEntity && operationEntity !== null && relatedCreateIds.has(operationEntity);
     const tagId = operationTagId(operation);
     const matchesTag = tagId !== null && tagIds.has(tagId);
     const typeId = operationEntityTypeId(operation);
     const matchesType = entityTypeId !== null && typeId === entityTypeId;
+    const matchesOverlappingEdit =
+      entityId !== null &&
+      operationEntity === entityId &&
+      request.effect !== undefined &&
+      entityEditsOverlap(operation.localEffect, request.effect as OfflineLocalEffect);
     if (
-      (matchesEntity || matchesRelatedCreate || matchesTag || matchesType) &&
+      (matchesCreate || matchesRelatedCreate || matchesTag || matchesType || matchesOverlappingEdit) &&
       !commandIds.includes(operation.commandId)
     ) {
       commandIds.push(operation.commandId);
     }
   }
   return commandIds;
-}
-
-/**
- * Convert an offline write-prepared snapshot template to the subset of the
- * template editor response used by CreateModal. This keeps template restore
- * working while offline until #250 owns the full template flow.
- */
-export function snapshotTemplateForCreateModal(
-  template: OfflineSnapshotTemplate | undefined,
-  snapshot: OfflineSnapshotV1
-): Record<string, unknown> | null {
-  if (!template) {
-    return null;
-  }
-  const defaultLocationId = template.defaultLocationId;
-  const location = defaultLocationId ? snapshot.entities.find(entity => entity.id === defaultLocationId) : null;
-  const defaultTags = template.defaultTagIds
-    .map(tagId => snapshot.tags.find(tag => tag.id === tagId))
-    .filter((tag): tag is NonNullable<typeof tag> => Boolean(tag));
-  return {
-    ...template,
-    defaultLocation: location
-      ? {
-          id: location.id,
-          name: location.name,
-        }
-      : null,
-    defaultTags: defaultTags.map(tag => ({ id: tag.id, name: tag.name })),
-    fields: template.fields.map(field => ({ ...field })),
-  };
 }

@@ -13,7 +13,7 @@
   import LocationTreeRoot from "~/components/Location/Tree/Root.vue";
   import BaseCard from "@/components/Base/Card.vue";
   import { useCollectionReader } from "~/composables/use-collection-reader";
-  import { useOfflineViewVersion } from "~/composables/use-offline-view-version";
+  import { useOfflineRefresh } from "~/composables/use-offline-view-version";
 
   const { t } = useI18n();
 
@@ -28,7 +28,6 @@
   });
 
   const reader = useCollectionReader();
-  const viewVersion = useOfflineViewVersion();
 
   const { data: tree, refresh: refreshTree } = useAsyncData(async () => {
     const { data, error } = await reader.items.getTree({
@@ -42,11 +41,10 @@
     return data;
   });
 
-  watch(viewVersion, () => {
-    if (reader.getMode() === "local") {
-      void refreshTree();
-    }
-  });
+  useOfflineRefresh(
+    () => refreshTree(),
+    () => reader.getMode() !== "online"
+  );
 
   const locationTreeId = "locationTree";
   const showItemsKey = "showItems";

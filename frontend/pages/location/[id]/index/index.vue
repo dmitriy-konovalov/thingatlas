@@ -37,7 +37,7 @@
   import TagChip from "~/components/Tag/Chip.vue";
   import EntityWriteStatus from "~/components/Entity/WriteStatus.vue";
   import { useCollectionReader } from "~/composables/use-collection-reader";
-  import { useOfflineViewVersion } from "~/composables/use-offline-view-version";
+  import { useOfflineRefresh } from "~/composables/use-offline-view-version";
   import { useEntityWriteStatus } from "~/composables/use-entity-write";
 
   definePageMeta({
@@ -57,7 +57,6 @@
 
   const locationId = computed<string>(() => route.params.id as string);
   const offlineCollectionId = computed(() => offline.activeCollectionId.value ?? undefined);
-  const viewVersion = useOfflineViewVersion();
   const { status: writeStatus } = useEntityWriteStatus(locationId, offlineCollectionId);
   const offlineLocalRead = computed(() => {
     const state = offline.state.value;
@@ -95,11 +94,10 @@
     }
   );
 
-  watch(viewVersion, () => {
-    if (reader.getMode() !== "online") {
-      void refreshLocation();
-    }
-  });
+  useOfflineRefresh(
+    () => refreshLocation(),
+    () => reader.getMode() !== "online"
+  );
 
   const confirm = useConfirm();
 

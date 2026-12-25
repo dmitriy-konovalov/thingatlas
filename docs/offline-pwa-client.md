@@ -665,16 +665,22 @@ can extend the forms without reimplementing them:
 
 - `frontend/lib/offline/entity-forms.ts` builds pure `entity.create`,
   `entity.update` and `entity.move` drafts, normalizes date/custom-field
-  values, and collects pending dependency command IDs (`tag.create`,
-  `entityType.create`, local parent/location creates and earlier operations on
-  the same record). `entity.update` sends only changed scalars with matching
+  values, rebases server-confirmed scalar values onto untouched form fields,
+  and collects pending dependency command IDs (`tag.create`,
+  `entityType.create`, local parent/location creates and earlier edits that
+  overlap the same scalar, tag or custom-field operation, so independent edits
+  stay independent). `entity.update` sends only changed scalars with matching
   `expected` values, addressed `tags:{add,remove}` and addressed custom-field
   operations.
 - `frontend/composables/use-entity-write.ts` is the form-side single write path
   over `submitCollectionWrite`/`saveOperation`. It blocks read-only copies
   before any REST fallback, tracks queued commands and exposes the distinct
-  local-save, pause, server-accepted, conflict, review and error states; entity
-  detail pages use the same local view through `useEntityWriteStatus`.
+  local-save, pause, server-accepted, conflict, review and error states with one
+  shared phase table and status precedence. The shared `useEntityEditWrite`
+  controller owns the local baseline, confirms untouched server-assigned values
+  (such as `assetId`) before each update, and reuses the same dependency and
+  retry logic for both editors; entity detail pages use the same local view and
+  status resolution through `useEntityWriteStatus`.
 - `frontend/components/Entity/WriteStatus.vue` renders those states with the
   contract labels («Сохранено на устройстве», «Пауза», «Принято сервером»,
   «Конфликт», «Требует проверки») and a localized failure reason.
@@ -690,6 +696,10 @@ mutations, so #254 connects local attachments in those two components without
 rewriting the field editors. `data-testid="offline-placement-notice"` and
 `buildEntityMoveDraft` mark the placement/type hook for #253 so moves, deletes,
 duplicates and bulk actions can reuse the same write controller and status
-component. The old read-only and hidden copy guards still redirect direct edit
-URLs and refuse local writes, and an ordinary online form without a prepared
-copy keeps its existing REST path.
+component. Placement/type/type-conversion controls are actually disabled in
+the editors, not only visually dimmed. In a prepared copy the create modal
+hides templates and inline tag creation that still belong to #250/#248 instead
+of sending direct REST writes; the ordinary online form without a prepared copy
+keeps its existing REST path. The old read-only and hidden copy guards still
+redirect direct edit URLs and refuse local writes. Search, the locations tree
+and detail screens refresh from the local view through `useOfflineRefresh`.

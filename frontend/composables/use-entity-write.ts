@@ -1,7 +1,25 @@
 import { computed, onScopeDispose, ref, toValue, watch, type MaybeRefOrGetter } from "vue";
+import { useI18n } from "vue-i18n";
+import { toast } from "@/components/ui/sonner";
 import { submitCollectionWrite, type OfflineWriteGatewayResult } from "~~/lib/offline/write-interface";
-import type { OfflineOperationDraft, OfflineSyncClient, StoredOfflineOperation } from "~~/lib/offline";
+import type {
+  OfflineOperationDraft,
+  OfflineSnapshotField,
+  OfflineSyncClient,
+  OfflineWriteEntity,
+  StoredOfflineOperation,
+} from "~~/lib/offline";
+import {
+  buildEntityUpdateDraft,
+  collectEntityDependencyCommandIds,
+  createUuid,
+  normalizeOfflineEntityFields,
+  offlineOperationEntityId,
+  rebaseOfflineEntityScalars,
+  type OfflineEntityUpdateValues,
+} from "~~/lib/offline/entity-forms";
 import { useOfflineMode } from "./use-offline-mode";
+import { useOfflineRefresh } from "./use-offline-view-version";
 import { useViewPreferences } from "./use-preferences";
 
 export type EntityWritePhase =
@@ -15,6 +33,79 @@ export type EntityWritePhase =
   | "error"
   | "online"
   | "no_changes";
+
+export type EntityWritePhaseTone = "neutral" | "success" | "warning" | "danger";
+export type EntityWritePhaseIcon = "info" | "loading" | "local" | "offline" | "check" | "alert";
+
+export interface EntityWritePhaseMeta {
+  labelKey: string;
+  tone: EntityWritePhaseTone;
+  icon: EntityWritePhaseIcon;
+  /** The optimistic local value (for example a pending asset ID) is still unconfirmed. */
+  unconfirmed: boolean;
+}
+
+export const ENTITY_WRITE_PHASE_META: Record<EntityWritePhase, EntityWritePhaseMeta> = {
+  idle: { labelKey: "", tone: "neutral", icon: "info", unconfirmed: false },
+  saving: {
+    labelKey: "offline.entity_form.status_saving",
+    tone: "neutral",
+    icon: "loading",
+    unconfirmed: false,
+  },
+  local: {
+    labelKey: "offline.entity_form.status_local",
+    tone: "neutral",
+    icon: "local",
+    unconfirmed: true,
+  },
+  paused: {
+    labelKey: "offline.entity_form.status_paused",
+    tone: "warning",
+    icon: "offline",
+    unconfirmed: true,
+  },
+  accepted: {
+    labelKey: "offline.entity_form.status_accepted",
+    tone: "success",
+    icon: "check",
+    unconfirmed: false,
+  },
+  conflict: {
+    labelKey: "offline.entity_form.status_conflict",
+    tone: "danger",
+    icon: "alert",
+    unconfirmed: true,
+  },
+  requires_review: {
+    labelKey: "offline.entity_form.status_requires_review",
+    tone: "danger",
+    icon: "alert",
+    unconfirmed: true,
+  },
+  error: {
+    labelKey: "offline.entity_form.status_error",
+    tone: "danger",
+    icon: "alert",
+    unconfirmed: false,
+  },
+  online: {
+    labelKey: "offline.entity_form.status_online",
+    tone: "success",
+    icon: "check",
+    unconfirmed: false,
+  },
+  no_changes: {
+    labelKey: "offline.entity_form.status_no_changes",
+    tone: "neutral",
+    icon: "info",
+    unconfirmed: false,
+  },
+};
+
+export function isUnconfirmedEntityWritePhase(phase: EntityWritePhase | null | undefined): boolean {
+  return Boolean(phase && ENTITY_WRITE_PHASE_META[phase].unconfirmed);
+}
 
 export interface EntityWriteStatus {
   phase: EntityWritePhase;
@@ -33,82 +124,65 @@ export type EntityWriteSaveResult<T> =
       availability: null;
     };
 
-function statusLabelKey(phase: EntityWritePhase): string {
-  switch (phase) {
-    case "saving":
-      return "offline.entity_form.status_saving";
-    case "local":
-      return "offline.entity_form.status_local";
-    case "paused":
-      return "offline.entity_form.status_paused";
-    case "accepted":
-      return "offline.entity_form.status_accepted";
-    case "conflict":
-      return "offline.entity_form.status_conflict";
-    case "requires_review":
-      return "offline.entity_form.status_requires_review";
-    case "error":
-      return "offline.entity_form.status_error";
-    case "online":
-      return "offline.entity_form.status_online";
-    case "no_changes":
-      return "offline.entity_form.status_no_changes";
-    case "idle":
-    default:
-      return "";
-  }
-}
+const OPERATION_STATUS_PHASE: Record<StoredOfflineOperation["status"], EntityWritePhase> = {
+  pending: "local",
+  paused: "paused",
+  accepted: "accepted",
+  conflict: "conflict",
+  requires_review: "requires_review",
+};
+
+const STATUS_PRIORITY: readonly StoredOfflineOperation["status"][] = [
+  "requires_review",
+  "conflict",
+  "pending",
+  "paused",
+  "accepted",
+];
 
 function statusFromOperation(operation: StoredOfflineOperation): EntityWriteStatus {
-  let phase: EntityWritePhase = "error";
-  switch (operation.status) {
-    case "pending":
-      phase = "local";
-      break;
-    case "paused":
-      phase = "paused";
-      break;
-    case "accepted":
-      phase = "accepted";
-      break;
-    case "conflict":
-      phase = "conflict";
-      break;
-    case "requires_review":
-      phase = "requires_review";
-      break;
-  }
+  const phase = OPERATION_STATUS_PHASE[operation.status] ?? "error";
   const reason =
     operation.status === "accepted"
       ? null
       : (operation.lastError?.code ?? operation.result?.code ?? operation.result?.reason ?? null);
   return {
     phase,
-    labelKey: statusLabelKey(phase),
+    labelKey: ENTITY_WRITE_PHASE_META[phase].labelKey,
     reason,
     commandIds: [operation.commandId],
     operation,
   };
 }
 
-function entityIdOfOperation(operation: StoredOfflineOperation): string | null {
-  const effect = operation.localEffect;
-  if (typeof effect.entityId === "string" && effect.entityId.length > 0) {
-    return effect.entityId;
+function latestOperation(operations: readonly StoredOfflineOperation[]): StoredOfflineOperation {
+  return [...operations].sort(
+    (left, right) => left.sequence - right.sequence || left.commandId.localeCompare(right.commandId)
+  )[operations.length - 1]!;
+}
+
+/**
+ * One precedence rule for form and detail status so both surfaces agree on
+ * which operation describes the record: problems and pending work win over
+ * accepted history, and ties pick the latest sequence.
+ */
+export function resolveEntityWriteStatus(operations: readonly StoredOfflineOperation[]): EntityWriteStatus | null {
+  if (operations.length === 0) {
+    return null;
   }
-  if (effect.entity && typeof effect.entity.id === "string" && effect.entity.id.length > 0) {
-    return effect.entity.id;
+  for (const status of STATUS_PRIORITY) {
+    const matches = operations.filter(operation => operation.status === status);
+    if (matches.length > 0) {
+      return statusFromOperation(latestOperation(matches));
+    }
   }
-  if (typeof effect.newEntityId === "string" && effect.newEntityId.length > 0) {
-    return effect.newEntityId;
-  }
-  return null;
+  return statusFromOperation(latestOperation(operations));
 }
 
 export function makeErrorWriteStatus(reason: string): EntityWriteStatus {
   return {
     phase: "error",
-    labelKey: statusLabelKey("error"),
+    labelKey: ENTITY_WRITE_PHASE_META.error.labelKey,
     reason,
     commandIds: [],
     operation: null,
@@ -184,31 +258,10 @@ export function useEntityWrite() {
     const operations = trackedCommandIds
       .map(commandId => byId.get(commandId))
       .filter((operation): operation is StoredOfflineOperation => Boolean(operation));
-    if (operations.length === 0) {
-      return;
+    const resolved = resolveEntityWriteStatus(operations);
+    if (resolved) {
+      status.value = resolved;
     }
-    if (operations.some(operation => operation.status === "requires_review")) {
-      const operation = operations.find(entry => entry.status === "requires_review")!;
-      status.value = statusFromOperation(operation);
-      return;
-    }
-    if (operations.some(operation => operation.status === "conflict")) {
-      const operation = operations.find(entry => entry.status === "conflict")!;
-      status.value = statusFromOperation(operation);
-      return;
-    }
-    if (operations.some(operation => operation.status === "pending")) {
-      const operation = operations.find(entry => entry.status === "pending")!;
-      status.value = statusFromOperation(operation);
-      return;
-    }
-    if (operations.some(operation => operation.status === "paused")) {
-      const operation = operations.find(entry => entry.status === "paused")!;
-      status.value = statusFromOperation(operation);
-      return;
-    }
-    const accepted = operations[operations.length - 1]!;
-    status.value = statusFromOperation(accepted);
   }
 
   function trackOperations(collectionIdToTrack: string, commandIds: readonly string[]): void {
@@ -218,7 +271,7 @@ export function useEntityWrite() {
     if (commandIds.length > 0) {
       status.value = {
         phase: "local",
-        labelKey: statusLabelKey("local"),
+        labelKey: ENTITY_WRITE_PHASE_META.local.labelKey,
         reason: null,
         commandIds: trackedCommandIds,
         operation: null,
@@ -253,7 +306,7 @@ export function useEntityWrite() {
 
     status.value = {
       phase: "saving",
-      labelKey: statusLabelKey("saving"),
+      labelKey: ENTITY_WRITE_PHASE_META.saving.labelKey,
       reason: null,
       commandIds: [],
       operation: null,
@@ -279,7 +332,7 @@ export function useEntityWrite() {
     if (result.kind === "online") {
       status.value = {
         phase: "online",
-        labelKey: statusLabelKey("online"),
+        labelKey: ENTITY_WRITE_PHASE_META.online.labelKey,
         reason: null,
         commandIds: [],
         operation: null,
@@ -293,7 +346,7 @@ export function useEntityWrite() {
   function markNoChanges(): void {
     status.value = {
       phase: "no_changes",
-      labelKey: statusLabelKey("no_changes"),
+      labelKey: ENTITY_WRITE_PHASE_META.no_changes.labelKey,
       reason: null,
       commandIds: [],
       operation: null,
@@ -338,6 +391,145 @@ export function useEntityWrite() {
   };
 }
 
+export interface EntityEditWriteOptions {
+  entityId: MaybeRefOrGetter<string>;
+  failureMessageKey: MaybeRefOrGetter<string>;
+  /** Current form values, or null before the form data is loaded. */
+  values: () => OfflineEntityUpdateValues | null;
+  /** Apply server-confirmed scalar values for fields the user has not touched. */
+  onScalarsRebased?: (values: Partial<Record<string, unknown>>) => void;
+  onFieldsNormalized?: (fields: OfflineSnapshotField[]) => void;
+  /** Page-specific guard; return false when the save must be aborted. */
+  beforeSave?: (baseline: OfflineWriteEntity) => boolean;
+  detailPath?: (entityId: string) => string;
+}
+
+export type EntityWriteController = ReturnType<typeof useEntityWrite>;
+
+/**
+ * Shared baseline and save flow for the item/location editors. It always
+ * refreshes the baseline from the local view before building an update so a
+ * server-confirmed value (such as an assigned asset ID) is rebased into fields
+ * the user has not edited and never sent back as an empty edit.
+ */
+export function useEntityEditWrite(entityWrite: EntityWriteController, options: EntityEditWriteOptions) {
+  const { t } = useI18n();
+  const baseline = ref<OfflineWriteEntity | null>(null);
+  const saving = ref(false);
+  let captureToken = 0;
+
+  const entityId = computed(() => toValue(options.entityId) ?? "");
+
+  async function captureBaseline(): Promise<OfflineWriteEntity | null> {
+    if (!entityWrite.localWriteMode.value) {
+      baseline.value = null;
+      return null;
+    }
+    const client = entityWrite.offline.getClient();
+    const collectionId = entityWrite.collectionId.value;
+    const id = entityId.value;
+    if (!client || !collectionId || !id) {
+      baseline.value = null;
+      return null;
+    }
+    const token = ++captureToken;
+    const view = await client.getLocalView(collectionId).catch(() => null);
+    if (token !== captureToken) {
+      return baseline.value;
+    }
+    const entity = view?.snapshot?.entities.find(entry => entry.id === id);
+    const next = entity ? (structuredClone(entity) as unknown as OfflineWriteEntity) : null;
+    const previous = baseline.value;
+    baseline.value = next;
+    if (previous && next) {
+      const formValues = options.values();
+      if (formValues) {
+        const rebased = rebaseOfflineEntityScalars(previous, next, formValues.scalars ?? {});
+        if (Object.keys(rebased).length > 0) {
+          options.onScalarsRebased?.(rebased);
+        }
+      }
+    }
+    return next;
+  }
+
+  async function saveLocalEdit(redirect = false): Promise<boolean> {
+    const id = entityId.value;
+    if (!id) {
+      return false;
+    }
+    await captureBaseline();
+    const currentBaseline = baseline.value;
+    if (!currentBaseline) {
+      toast.error(t(toValue(options.failureMessageKey)));
+      return false;
+    }
+    if (options.beforeSave && !options.beforeSave(currentBaseline)) {
+      return false;
+    }
+    const formValues = options.values();
+    if (!formValues) {
+      toast.error(t(toValue(options.failureMessageKey)));
+      return false;
+    }
+
+    const normalizedFields = normalizeOfflineEntityFields(formValues.fields, createUuid);
+    options.onFieldsNormalized?.(normalizedFields);
+
+    const client = entityWrite.offline.getClient();
+    const collectionId = entityWrite.collectionId.value;
+    const view = client && collectionId ? await client.getLocalView(collectionId).catch(() => null) : null;
+    const draftBase = buildEntityUpdateDraft(
+      id,
+      currentBaseline,
+      {
+        scalars: formValues.scalars,
+        tagIds: formValues.tagIds ?? currentBaseline.tagIds,
+        fields: normalizedFields,
+      },
+      { dependsOn: [] }
+    );
+    if (!draftBase) {
+      entityWrite.markNoChanges();
+      return false;
+    }
+    const dependsOn = collectEntityDependencyCommandIds(view?.operations, {
+      entityId: id,
+      tagIds: draftBase.localEffect.tags?.add ?? [],
+      effect: draftBase.localEffect,
+    });
+    const draft = { ...draftBase, dependsOn };
+
+    saving.value = true;
+    const result = await entityWrite.saveDraft(draft, { collectionId });
+    saving.value = false;
+
+    if (result.kind !== "queued") {
+      toast.error(t(toValue(options.failureMessageKey)));
+      return false;
+    }
+
+    toast.success(t("offline.entity_form.status_local"));
+    await captureBaseline();
+    if (redirect && options.detailPath) {
+      await navigateTo(options.detailPath(id));
+    }
+    return true;
+  }
+
+  useOfflineRefresh(
+    () => captureBaseline(),
+    () => entityWrite.localWriteMode.value && Boolean(entityId.value)
+  );
+
+  return {
+    baseline,
+    saving,
+    captureBaseline,
+    saveLocalEdit,
+  };
+}
+
 /**
  * Reactive status for one record, used by detail screens after a form save
  * navigates away. It reads the same local view and local queue operation as
@@ -370,7 +562,7 @@ export function useEntityWriteStatus(
     if (token !== refreshToken) {
       return;
     }
-    operations.value = view?.operations.filter(operation => entityIdOfOperation(operation) === id) ?? [];
+    operations.value = view?.operations.filter(operation => offlineOperationEntityId(operation) === id) ?? [];
   }
 
   function connect(current: OfflineSyncClient | null): void {
@@ -389,16 +581,7 @@ export function useEntityWriteStatus(
     }
   }
 
-  const status = computed<EntityWriteStatus | null>(() => {
-    if (operations.value.length === 0) {
-      return null;
-    }
-    const sorted = [...operations.value].sort(
-      (left, right) => left.sequence - right.sequence || left.commandId.localeCompare(right.commandId)
-    );
-    const latest = sorted[sorted.length - 1]!;
-    return statusFromOperation(latest);
-  });
+  const status = computed<EntityWriteStatus | null>(() => resolveEntityWriteStatus(operations.value));
 
   watch(
     () => [toValue(entityId), resolvedCollectionId.value, offline.ready.value, offline.state.value],

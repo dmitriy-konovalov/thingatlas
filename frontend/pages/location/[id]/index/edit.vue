@@ -24,14 +24,8 @@
   import { useEntityTypeStore } from "~/stores/entityTypes";
   import { useCommercialErrorToast } from "~/composables/use-commercial-error";
   import { useCollectionReader } from "~/composables/use-collection-reader";
-  import { useEntityWrite } from "~/composables/use-entity-write";
-  import {
-    buildEntityUpdateDraft,
-    collectEntityDependencyCommandIds,
-    normalizeOfflineEntityFields,
-    type OfflineEntityFieldInput,
-    type OfflineEntityScalarKey,
-  } from "~~/lib/offline/entity-forms";
+  import { useEntityEditWrite, useEntityWrite } from "~/composables/use-entity-write";
+  import { createUuid, type OfflineEntityFieldInput, type OfflineEntityScalarKey } from "~~/lib/offline/entity-forms";
   import type { OfflineWriteEntity } from "~~/lib/offline";
 
   const { t } = useI18n();
@@ -55,23 +49,49 @@
   const tagStore = useTagStore();
   const tags = computed(() => tagStore.tags);
 
-  const writeBaseline = ref<OfflineWriteEntity | null>(null);
+  const item = ref<EntityOut & { tagIds: string[] }>(null as never);
 
-  async function captureWriteBaseline(): Promise<void> {
-    if (!localWriteMode.value) {
-      writeBaseline.value = null;
-      return;
-    }
-    const client = entityWrite.offline.getClient();
-    const collectionId = entityWrite.collectionId.value;
-    if (!client || !collectionId) {
-      writeBaseline.value = null;
-      return;
-    }
-    const view = await client.getLocalView(collectionId).catch(() => null);
-    const entity = view?.snapshot?.entities.find(entry => entry.id === locationId.value);
-    writeBaseline.value = entity ? (structuredClone(entity) as unknown as OfflineWriteEntity) : null;
+  function placementChangedFromBaseline(baseline: OfflineWriteEntity): boolean {
+    return (
+      (baseline.parentId ?? null) !== (parent.value?.id || null) ||
+      (baseline.entityTypeId ?? null) !== (item.value.entityType?.id ?? null)
+    );
   }
+
+  const { saving, captureBaseline, saveLocalEdit } = useEntityEditWrite(entityWrite, {
+    entityId: locationId,
+    failureMessageKey: "locations.toast.failed_update_location",
+    values: () =>
+      item.value
+        ? {
+            scalars: item.value as unknown as Partial<Record<OfflineEntityScalarKey, unknown>>,
+            tagIds: item.value.tagIds,
+            fields: item.value.fields as unknown as OfflineEntityFieldInput[],
+          }
+        : null,
+    onScalarsRebased: values => {
+      if (item.value) {
+        Object.assign(item.value, values);
+      }
+    },
+    onFieldsNormalized: fields => {
+      if (item.value) {
+        item.value.fields = fields as unknown as EntityFieldData[];
+      }
+    },
+    beforeSave: currentBaseline => {
+      if (!item.value.entityType) {
+        toast.error(t("locations.toast.failed_update_location"));
+        return false;
+      }
+      if (!item.value.entityType.isLocation || placementChangedFromBaseline(currentBaseline)) {
+        toast.warning(t("offline.entity_form.placement_unavailable"));
+        return false;
+      }
+      return true;
+    },
+    detailPath: id => `/location/${id}`,
+  });
 
   const {
     data: nullableItem,
@@ -89,12 +109,10 @@
       parent.value = data.parent;
     }
 
-    await captureWriteBaseline();
+    await captureBaseline();
 
     return data;
   });
-
-  const item = ref<EntityOut & { tagIds: string[] }>(null as never);
 
   watchEffect(() => {
     if (nullableItem.value) {
@@ -109,91 +127,7 @@
     refresh();
   });
 
-  const saving = ref(false);
   const parent = ref<any>({});
-
-  function newFieldId(): string {
-    const cryptoApi = globalThis.crypto;
-    if (cryptoApi && typeof cryptoApi.randomUUID === "function") {
-      return cryptoApi.randomUUID();
-    }
-    return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
-  }
-
-  function placementChangedFromBaseline(): boolean {
-    const baseline = writeBaseline.value;
-    if (!baseline) {
-      return false;
-    }
-    return (
-      (baseline.parentId ?? null) !== (parent.value?.id || null) ||
-      (baseline.entityTypeId ?? null) !== (item.value.entityType?.id ?? null)
-    );
-  }
-
-  async function saveLocationLocally(redirect: boolean): Promise<boolean> {
-    if (!item.value.entityType) {
-      toast.error(t("locations.toast.failed_update_location"));
-      return false;
-    }
-    if (!writeBaseline.value) {
-      await captureWriteBaseline();
-    }
-    if (!writeBaseline.value) {
-      toast.error(t("locations.toast.failed_update_location"));
-      return false;
-    }
-    if (!item.value.entityType.isLocation || placementChangedFromBaseline()) {
-      toast.warning(t("offline.entity_form.placement_unavailable"));
-      return false;
-    }
-
-    const normalizedFields = normalizeOfflineEntityFields(
-      item.value.fields as unknown as OfflineEntityFieldInput[],
-      newFieldId
-    );
-    item.value.fields = normalizedFields as unknown as EntityFieldData[];
-
-    const client = entityWrite.offline.getClient();
-    const collectionId = entityWrite.collectionId.value;
-    const view = client && collectionId ? await client.getLocalView(collectionId).catch(() => null) : null;
-    const baselineTagIds = new Set(writeBaseline.value.tagIds);
-    const dependsOn = collectEntityDependencyCommandIds(view?.operations, {
-      entityId: locationId.value,
-      tagIds: item.value.tagIds.filter(tagId => !baselineTagIds.has(tagId)),
-      entityTypeId: item.value.entityType.id,
-    });
-    const draft = buildEntityUpdateDraft(
-      locationId.value,
-      writeBaseline.value,
-      {
-        scalars: item.value as unknown as Partial<Record<OfflineEntityScalarKey, unknown>>,
-        tagIds: item.value.tagIds,
-        fields: normalizedFields,
-      },
-      { dependsOn, createId: newFieldId }
-    );
-    if (!draft) {
-      entityWrite.markNoChanges();
-      return false;
-    }
-
-    saving.value = true;
-    const result = await entityWrite.saveDraft(draft, { collectionId });
-    saving.value = false;
-
-    if (result.kind !== "queued") {
-      toast.error(t("locations.toast.failed_update_location"));
-      return false;
-    }
-
-    toast.success(t("offline.entity_form.status_local"));
-    await captureWriteBaseline();
-    if (redirect) {
-      await navigateTo("/location/" + locationId.value);
-    }
-    return true;
-  }
 
   async function saveLocation(redirect: boolean) {
     if (!item.value.entityType) {
@@ -207,7 +141,7 @@
 
     const isConvertingToItem = !item.value.entityType.isLocation;
     if (localWriteMode.value) {
-      await saveLocationLocally(redirect);
+      await saveLocalEdit(redirect);
       return;
     }
 
@@ -297,7 +231,7 @@
 
   function addField() {
     item.value.fields.push({
-      id: localWriteMode.value ? newFieldId() : null,
+      id: localWriteMode.value ? createUuid() : null,
       name: "Field Name",
       type: "text",
       textValue: "",
@@ -358,23 +292,30 @@
           <template #title> {{ $t("locations.update_location") }} </template>
           <div class="mb-6 grid gap-4 border-t px-5 pt-2 md:grid-cols-2">
             <!-- #253 placement/type hook: connect moves and type changes through buildEntityMoveDraft/useEntityWrite. -->
-            <div :class="{ 'pointer-events-none opacity-60': localWriteMode }" :aria-disabled="localWriteMode">
+            <div
+              :class="{ 'opacity-60': localWriteMode }"
+              :aria-disabled="localWriteMode"
+              data-testid="location-parent-field"
+            >
               <LocationSelector
                 v-model="parent"
                 :label="$t('components.location.selector.parent_location')"
                 :current-location="item"
+                :disabled="localWriteMode"
               />
             </div>
-            <TagSelector v-model="item.tagIds" :tags="tags" />
+            <TagSelector v-model="item.tagIds" :tags="tags" :allow-create="!localWriteMode" />
             <div
               class="flex flex-col gap-1"
-              :class="{ 'pointer-events-none opacity-60': localWriteMode }"
+              :class="{ 'opacity-60': localWriteMode }"
               :aria-disabled="localWriteMode"
+              data-testid="location-entity-type-field"
             >
               <Label class="px-1">{{ $t("global.entity_type") }}</Label>
               <EntitySelector
                 :entity-types="entityTypeStore.allTypes"
                 :selected-entity-type="item.entityType?.id"
+                :disabled="localWriteMode"
                 @entity-type-changed="id => (item.entityType = entityTypeStore.findById(id))"
               />
             </div>

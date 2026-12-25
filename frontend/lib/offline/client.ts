@@ -1,3 +1,4 @@
+import { createUuid } from "../api/idempotency";
 import {
   classifyCommandResponse,
   computeRetryDelayMs,
@@ -205,14 +206,6 @@ function defaultIsOnline(): boolean {
   return typeof navigator === "undefined" || navigator.onLine !== false;
 }
 
-function generateId(): string {
-  const cryptoApi = globalThis.crypto;
-  if (cryptoApi && typeof cryptoApi.randomUUID === "function") {
-    return cryptoApi.randomUUID();
-  }
-  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
-}
-
 /**
  * Foreground storage/sync controller for one principal in one application
  * instance. The UI must await open() before showing any collection and call
@@ -274,7 +267,7 @@ export class OfflineSyncClient {
     this.databaseName = options.databaseName;
     this.now = options.now ?? (() => new Date());
     this.nowMs = options.nowMs ?? (() => this.now().getTime());
-    this.ownerId = options.ownerId ?? `tab-${generateId()}`;
+    this.ownerId = options.ownerId ?? `tab-${createUuid()}`;
     this.leaseTtlMs = Math.max(1, options.leaseTtlMs ?? DEFAULT_LEASE_TTL_MS);
     this.commandTimeoutMs = Math.max(1, options.commandTimeoutMs ?? DEFAULT_COMMAND_TIMEOUT_MS);
     this.retryBaseDelayMs = Math.max(1, options.retryBaseDelayMs ?? DEFAULT_RETRY_BASE_DELAY_MS);
@@ -621,7 +614,7 @@ export class OfflineSyncClient {
     }
 
     if (outcome.kind === "confirmed") {
-      const stagingId = `snapshot-${++this.nextStagingId}-${generateId()}`;
+      const stagingId = `snapshot-${++this.nextStagingId}-${createUuid()}`;
       const nowIso = this.now().toISOString();
       try {
         const staged = await store.stageSnapshot(scope, stagingId, outcome.snapshot, base, nowIso);

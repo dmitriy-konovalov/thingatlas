@@ -116,6 +116,10 @@
       required: false,
       default: undefined,
     },
+    allowCreate: {
+      type: Boolean,
+      default: true,
+    },
   });
 
   const modelValue = useVModel(props, "modelValue", emit);
@@ -154,7 +158,7 @@
       .filter(i => !modelValue.value.includes(i.value));
 
     // Only show "Create" option if search term is not empty and no exact match exists
-    if (searchTerm.value.trim() !== "") {
+    if (props.allowCreate && searchTerm.value.trim() !== "") {
       const trimmedSearchTerm = searchTerm.value.trim();
       const hasExactMatch = props.tags.some(tag => tag.name.toLowerCase() === trimmedSearchTerm.toLowerCase());
 
@@ -167,6 +171,9 @@
   });
 
   const createAndAdd = async (name: string, color = "") => {
+    if (!props.allowCreate) {
+      return;
+    }
     if (name.length > 50) {
       toast.error(t("components.tag.create_modal.toast.tag_name_too_long"));
       return;
