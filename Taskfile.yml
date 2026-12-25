@@ -101,9 +101,12 @@ tasks:
       # server. Rate limiting is an authentication safeguard, not what these
       # tests exercise, so keep the suite deterministic.
       HBOX_AUTH_RATE_LIMIT_ENABLED: "false"
+      HBOX_OFFLINE_EPOCH_FILE: .data/offline-epoch
     desc: Runs all go test and lint related tasks
     dir: backend
     cmds:
+      - mkdir -p .data
+      - go run ./app/api offline-epoch rotate
       - go run ./app/api/ {{ .CLI_ARGS }} &
     silent: true
 
@@ -215,9 +218,12 @@ tasks:
     env:
       UNSAFE_DISABLE_PASSWORD_PROJECTION: "yes_i_am_sure"
       HBOX_AUTH_RATE_LIMIT_ENABLED: "false"
+      HBOX_OFFLINE_EPOCH_FILE: .data/offline-epoch
     desc: Runs end-to-end test on a live server (only for use in CI)
     cmds:
       - cd backend && go build ./app/api
+      - mkdir -p .data
+      - backend/api offline-epoch rotate
       - backend/api &
       - sleep 15
       - cd frontend && pnpm run test:ci
@@ -234,9 +240,12 @@ tasks:
       HBOX_DATABASE_HOST: 127.0.0.1
       HBOX_DATABASE_PORT: '{{.HBOX_DATABASE_PORT | default "5432"}}'
       HBOX_DATABASE_SSL_MODE: disable
+      HBOX_OFFLINE_EPOCH_FILE: .data/offline-epoch
     desc: Runs end-to-end test on a live server with postgresql (only for use in CI)
     cmds:
       - cd backend && go build ./app/api
+      - mkdir -p .data
+      - backend/api offline-epoch rotate
       - backend/api &
       - sleep 15
       - cd frontend && pnpm run test:ci

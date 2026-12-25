@@ -236,6 +236,7 @@ export {
   type OfflineRemovedRecords,
   type OfflineResultRecords,
   type OfflineWriteBasis,
+  type OfflineWriteEntity,
   type OfflineWriteFailure,
   type OfflineWriteGuard,
   type OfflineWriteMaintenanceEntry,
@@ -255,6 +256,29 @@ export {
 } from "./write-queue";
 
 export { applyCommandResult, applyLocalEffect, buildLocalSnapshot, queueNeededFileIds } from "./overlay";
+
+export {
+  OFFLINE_ENTITY_SCALAR_KEYS,
+  buildEntityCreateDraft,
+  buildEntityMoveDraft,
+  buildEntityUpdateDraft,
+  collectEntityDependencyCommandIds,
+  createUuid,
+  entityPlacementChanged,
+  normalizeOfflineDateValue,
+  normalizeOfflineEntityFields,
+  offlineOperationEntityId,
+  rebaseOfflineEntityFields,
+  rebaseOfflineEntityScalars,
+  rebaseOfflineEntityTags,
+  type OfflineEntityCreateValues,
+  type OfflineEntityDraftOptions,
+  type OfflineEntityFieldInput,
+  type OfflineEntityMoveValues,
+  type OfflineEntityScalarKey,
+  type OfflineEntityScalarValues,
+  type OfflineEntityUpdateValues,
+} from "./entity-forms";
 
 export {
   buildResubmissionDraft,

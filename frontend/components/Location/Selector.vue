@@ -6,14 +6,21 @@
 
     <Popover v-model:open="open">
       <PopoverTrigger as-child>
-        <Button :id="id" variant="outline" role="combobox" :aria-expanded="open" class="w-full justify-between">
+        <Button
+          :id="id"
+          variant="outline"
+          role="combobox"
+          :aria-expanded="open"
+          :disabled="disabled"
+          class="w-full justify-between"
+        >
           <span class="min-w-0 flex-auto truncate text-left">
             {{ value && value.name ? value.name : $t("components.location.selector.select_location") }}
           </span>
 
           <span class="ml-2 flex items-center">
             <button
-              v-if="value"
+              v-if="value && !disabled"
               type="button"
               class="shrink-0 rounded p-1 hover:bg-primary/20"
               :aria-label="$t('components.location.selector.clear')"
@@ -75,6 +82,7 @@
     modelValue?: EntitySummary | null;
     currentLocation?: EntitySummary;
     label?: string;
+    disabled?: boolean;
   };
 
   const props = defineProps<Props>();
@@ -87,6 +95,7 @@
   const value = useVModel(props, "modelValue", emit);
 
   function selectLocation(location: EntitySummary) {
+    if (props.disabled) return;
     if (value.value?.id !== location.id) {
       value.value = location;
     } else {
@@ -96,6 +105,7 @@
   }
 
   function clearSelection() {
+    if (props.disabled) return;
     value.value = null;
     search.value = "";
     open.value = false;
