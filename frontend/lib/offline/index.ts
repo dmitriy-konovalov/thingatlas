@@ -67,6 +67,7 @@ export {
   OFFLINE_COMMAND_TYPES,
   isOfflineCommandType,
   submitCollectionWrite,
+  supportsOnlineFallback,
   type OfflineCommandType,
   type OfflineWriteAvailability,
   type OfflineWriteAvailabilityOptions,
@@ -131,7 +132,12 @@ export {
   type OfflineTreeItem,
 } from "./search";
 
-export { OfflineCollectionReader, createOfflineCollectionReader, type OfflineStats } from "./collection-reader";
+export {
+  OfflineCollectionReader,
+  createOfflineCollectionReader,
+  type OfflineMaintenanceEntryWithDetails,
+  type OfflineStats,
+} from "./collection-reader";
 
 export {
   buildAssetListPath,
@@ -255,6 +261,22 @@ export {
 } from "./write-queue";
 
 export { applyCommandResult, applyLocalEffect, buildLocalSnapshot, queueNeededFileIds } from "./overlay";
+
+export {
+  MAINTENANCE_DESCRIPTION_MAX_LENGTH,
+  MAINTENANCE_NAME_MAX_LENGTH,
+  buildMaintenanceCompleteDraft,
+  buildMaintenanceCreateDraft,
+  buildMaintenanceDeleteDraft,
+  buildMaintenanceUpdateDraft,
+  maintenanceCommandPayload,
+  maintenanceRecordFromSnapshotEntry,
+  normalizeMaintenanceCostInput,
+  normalizeMaintenanceWriteValues,
+  type MaintenanceDraftBuildResult,
+  type MaintenanceRecordInput,
+  type MaintenanceWriteValues,
+} from "./maintenance-forms";
 
 export {
   buildResubmissionDraft,

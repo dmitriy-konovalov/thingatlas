@@ -7,6 +7,7 @@ import type {
   EntityTypeSummary,
   Group,
   GroupStatistics,
+  MaintenanceFilterStatus,
   TagOut,
   TreeItem,
 } from "~~/lib/api/types/data-contracts";
@@ -18,6 +19,7 @@ import {
   type OfflineCollectionReader,
   type OfflineItemQuery,
   type OfflineLocalView,
+  type OfflineMaintenanceEntryWithDetails,
   type OfflineSnapshotV1,
 } from "~~/lib/offline";
 import { useOfflineMode } from "~/composables/use-offline-mode";
@@ -275,6 +277,26 @@ export function useCollectionReader() {
         localRead(
           () => api().entityTypes.getAll() as Promise<CollectionReadResult<EntityTypeSummary[]>>,
           reader => reader.getEntityTypes()
+        ),
+    },
+
+    maintenance: {
+      getAll: (status?: MaintenanceFilterStatus): Promise<CollectionReadResult<OfflineMaintenanceEntryWithDetails[]>> =>
+        localRead(
+          () =>
+            api().maintenance.getAll({ status }) as Promise<CollectionReadResult<OfflineMaintenanceEntryWithDetails[]>>,
+          reader => reader.getAllMaintenance(status)
+        ),
+      getLog: (
+        itemId: string,
+        status?: MaintenanceFilterStatus
+      ): Promise<CollectionReadResult<OfflineMaintenanceEntryWithDetails[]>> =>
+        localRead(
+          () =>
+            api().items.maintenance.getLog(itemId, { status }) as Promise<
+              CollectionReadResult<OfflineMaintenanceEntryWithDetails[]>
+            >,
+          reader => reader.getItemMaintenance(itemId, status)
         ),
     },
 

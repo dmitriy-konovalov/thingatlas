@@ -341,7 +341,11 @@ export function applyLocalEffect(
   }
 
   if (kind === "entity.delete") {
-    removeById(snapshot.entities, effect.entityId ?? effect.entity?.id);
+    const entityId = effect.entityId ?? effect.entity?.id;
+    removeById(snapshot.entities, entityId);
+    if (entityId && snapshot.maintenanceEntries) {
+      snapshot.maintenanceEntries = snapshot.maintenanceEntries.filter(entry => entry.entityId !== entityId);
+    }
     return snapshot;
   }
 

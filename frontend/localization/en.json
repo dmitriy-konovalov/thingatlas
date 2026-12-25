@@ -76,6 +76,21 @@
         "collection_unavailable": "This collection is not saved on this device for offline use.",
         "label_not_found_in_copy": "This record is not in the offline copy. Check it on the server when you are back online.",
         "read_only_action": "Changes are unavailable while the collection is read-only. Wait until the server confirms access.",
+        "maintenance": {
+            "saved_locally": "Maintenance entry saved on this device",
+            "item_unavailable": "Item unavailable",
+            "errors": {
+                "invalid_name": "Enter an entry name up to 255 characters.",
+                "description_too_long": "Notes must be at most 2500 characters.",
+                "invalid_cost": "Enter a valid cost.",
+                "maintenance_dates_required": "Set a completed or scheduled date.",
+                "target_missing": "The linked item is no longer available in this offline copy.",
+                "not_write_prepared": "This offline copy cannot save maintenance changes yet.",
+                "write_basis_mismatch": "The offline copy changed. Refresh it and try again.",
+                "transaction_failed": "The change could not be saved on this device. Free some space and try again.",
+                "not_saved": "The collection is not saved on this device for offline changes."
+            }
+        },
         "cold_start": {
             "title": "Cold start",
             "ready": "The app shell is cached. The PWA will open without a network.",

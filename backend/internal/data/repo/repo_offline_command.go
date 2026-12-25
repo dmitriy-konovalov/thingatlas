@@ -381,11 +381,14 @@ type offlineCommandApplyResult struct {
 type offlineCommandHandler func(ctx *offlineCommandTxContext, envelope OfflineCommandEnvelope) (offlineCommandApplyResult, error)
 
 var offlineCommandHandlers = map[string]offlineCommandHandler{
-	"entity.create":    handleOfflineEntityCreate,
-	"entity.update":    handleOfflineEntityUpdate,
-	"entity.move":      handleOfflineEntityMove,
-	"entity.delete":    handleOfflineEntityDelete,
-	"entity.duplicate": handleOfflineEntityDuplicate,
+	"entity.create":      handleOfflineEntityCreate,
+	"entity.update":      handleOfflineEntityUpdate,
+	"entity.move":        handleOfflineEntityMove,
+	"entity.delete":      handleOfflineEntityDelete,
+	"entity.duplicate":   handleOfflineEntityDuplicate,
+	"maintenance.create": handleOfflineMaintenanceCreate,
+	"maintenance.update": handleOfflineMaintenanceUpdate,
+	"maintenance.delete": handleOfflineMaintenanceDelete,
 }
 
 type offlineCommandTxContext struct {

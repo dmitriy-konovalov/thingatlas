@@ -22,17 +22,27 @@
   import Markdown from "~/components/global/Markdown.vue";
   import { toast } from "@/components/ui/sonner";
   import { useDialog } from "@/components/ui/dialog-provider";
-  import { toDateOnlyString } from "~/lib/datelib/dateOnly";
+  import type { StoredOfflineOperation } from "~~/lib/offline";
+  import { useCollectionReader } from "~/composables/use-collection-reader";
+  import { useViewPreferences } from "~/composables/use-preferences";
+  import { maintenanceWriteErrorTranslationKey, useMaintenanceWrites } from "~/composables/use-maintenance-writes";
   import { DialogID } from "../ui/dialog-provider/utils";
+
+  type MaintenanceListEntry = MaintenanceEntryWithDetails & {
+    itemAvailable?: boolean;
+  };
 
   const maintenanceFilterStatus = ref(MaintenanceFilterStatus.MaintenanceFilterStatusScheduled);
 
-  const api = useUserApi();
   const { t } = useI18n();
   const confirm = useConfirm();
   const { openDialog } = useDialog();
   const offline = useOfflineMode();
+  const preferences = useViewPreferences();
+  const reader = useCollectionReader();
+  const writes = useMaintenanceWrites();
   const isReadOnly = computed(() => offline.isReadOnly.value);
+  const localOperations = ref<StoredOfflineOperation[]>([]);
 
   const props = defineProps({
     currentItemId: {
@@ -43,20 +53,108 @@
 
   const { data: maintenanceDataList, refresh: refreshList } = useAsyncData(
     async () => {
-      const { data } =
+      const result =
         props.currentItemId !== undefined
-          ? await api.items.maintenance.getLog(props.currentItemId, { status: maintenanceFilterStatus.value })
-          : await api.maintenance.getAll({ status: maintenanceFilterStatus.value });
-      console.log(data);
-      return data;
+          ? await reader.maintenance.getLog(props.currentItemId, maintenanceFilterStatus.value)
+          : await reader.maintenance.getAll(maintenanceFilterStatus.value);
+      return (result.error ? [] : result.data) as MaintenanceListEntry[];
     },
     {
-      watch: [maintenanceFilterStatus],
+      watch: [maintenanceFilterStatus, () => props.currentItemId],
     }
   );
 
+  function activeCollectionId(): string | null {
+    return offline.activeCollectionId.value ?? preferences.value.collectionId ?? null;
+  }
+
+  async function refreshLocalOperations(): Promise<void> {
+    const client = offline.getClient();
+    const collectionId = activeCollectionId();
+    if (!client || !collectionId) {
+      localOperations.value = [];
+      return;
+    }
+    const view = await client.getLocalView(collectionId).catch(() => null);
+    localOperations.value = view?.operations ?? [];
+  }
+
+  async function reloadList(): Promise<void> {
+    await Promise.allSettled([refreshList(), refreshLocalOperations()]);
+  }
+
+  let stopSyncSubscription: (() => void) | null = null;
+
+  function attachSyncSubscription(): void {
+    stopSyncSubscription?.();
+    stopSyncSubscription =
+      offline.getClient()?.subscribe(() => {
+        void reloadList();
+      }) ?? null;
+  }
+
+  onMounted(() => {
+    attachSyncSubscription();
+    void refreshLocalOperations();
+  });
+
+  watch(
+    () => offline.ready.value,
+    () => {
+      attachSyncSubscription();
+      void reloadList();
+    }
+  );
+
+  watch(
+    () => offline.activeCollectionId.value,
+    () => {
+      attachSyncSubscription();
+      void reloadList();
+    }
+  );
+
+  onUnmounted(() => {
+    stopSyncSubscription?.();
+  });
+
+  function itemUnavailable(entry: MaintenanceListEntry): boolean {
+    return entry.itemAvailable === false;
+  }
+
+  function operationTargetsEntry(operation: StoredOfflineOperation, entryId: string): boolean {
+    const effect = operation.localEffect;
+    const intent = operation.intent as Record<string, unknown>;
+    return (
+      effect.maintenanceEntry?.id === entryId || effect.maintenanceId === entryId || intent.maintenanceId === entryId
+    );
+  }
+
+  function entryLocalStatus(entry: MaintenanceListEntry): string | null {
+    const pending = localOperations.value.filter(
+      operation => operation.status !== "accepted" && operationTargetsEntry(operation, entry.id)
+    );
+    if (pending.length === 0) {
+      return null;
+    }
+    if (pending.some(operation => operation.status === "requires_review")) {
+      return "requires_review";
+    }
+    if (pending.some(operation => operation.status === "conflict")) {
+      return "conflict";
+    }
+    if (pending.some(operation => operation.status === "paused")) {
+      return "paused";
+    }
+    return "pending";
+  }
+
+  function entryLocalStatusLabel(entry: MaintenanceListEntry): string {
+    const status = entryLocalStatus(entry);
+    return status ? t(`offline.queue.states.${status}`) : "";
+  }
+
   const stats = computed(() => {
-    console.log(maintenanceDataList);
     if (!maintenanceDataList.value) return [];
 
     const count = maintenanceDataList.value ? maintenanceDataList.value.length || 0 : 0;
@@ -89,35 +187,41 @@
     ];
   });
 
-  async function deleteEntry(id: string) {
+  async function deleteEntry(maintenanceEntry: MaintenanceEntry) {
     const result = await confirm.open(t("maintenance.modal.delete_confirmation"));
     if (result.isCanceled) {
       return;
     }
 
-    const { error } = await api.maintenance.delete(id);
-
-    if (error) {
+    const outcome = await writes.deleteEntry(maintenanceEntry);
+    if (outcome.kind === "failed") {
+      toast.error(t(maintenanceWriteErrorTranslationKey(outcome)));
+      return;
+    }
+    if (outcome.kind === "online" && outcome.result.error) {
       toast.error(t("maintenance.toast.failed_to_delete"));
       return;
     }
-    refreshList();
+    if (outcome.kind === "queued") {
+      toast.success(t("offline.maintenance.saved_locally"));
+    }
+    await reloadList();
   }
 
   async function completeEntry(maintenanceEntry: MaintenanceEntry) {
-    const { error } = await api.maintenance.update(maintenanceEntry.id, {
-      name: maintenanceEntry.name,
-      // Local YYYY-MM-DD — using a Date object would JSON-stringify to UTC and
-      // shift the day for users east of UTC.
-      completedDate: toDateOnlyString(new Date()),
-      scheduledDate: (maintenanceEntry.scheduledDate as string) ?? "",
-      description: maintenanceEntry.description,
-      cost: maintenanceEntry.cost,
-    });
-    if (error) {
-      toast.error(t("maintenance.toast.failed_to_update"));
+    const outcome = await writes.completeEntry(maintenanceEntry);
+    if (outcome.kind === "failed") {
+      toast.error(t(maintenanceWriteErrorTranslationKey(outcome)));
+      return;
     }
-    refreshList();
+    if (outcome.kind === "online" && outcome.result.error) {
+      toast.error(t("maintenance.toast.failed_to_update"));
+      return;
+    }
+    if (outcome.kind === "queued") {
+      toast.success(t("offline.maintenance.saved_locally"));
+    }
+    await reloadList();
   }
 </script>
 
@@ -175,7 +279,7 @@
             params: { type: 'create', itemId: props.currentItemId },
             onClose: result => {
               if (result) {
-                refreshList();
+                reloadList();
               }
             },
           })
@@ -188,13 +292,20 @@
   </section>
   <section>
     <!-- begin -->
-    <MaintenanceEditModal ref="maintenanceEditModal" @changed="refreshList" />
+    <MaintenanceEditModal ref="maintenanceEditModal" @changed="reloadList" />
     <div class="container space-y-6">
       <BaseCard v-for="e in maintenanceDataList" :key="e.id">
         <BaseSectionHeader class="border-b p-6">
           <span class="mb-2">
             <span v-if="!props.currentItemId">
-              <NuxtLink class="hover:underline" :to="`/item/${(e as MaintenanceEntryWithDetails).itemID}/maintenance`">
+              <template v-if="itemUnavailable(e as MaintenanceListEntry)">
+                <span class="text-muted-foreground">{{ $t("offline.maintenance.item_unavailable") }}</span>
+              </template>
+              <NuxtLink
+                v-else
+                class="hover:underline"
+                :to="`/item/${(e as MaintenanceEntryWithDetails).itemID}/maintenance`"
+              >
                 {{ (e as MaintenanceEntryWithDetails).itemName }}
               </NuxtLink>
               -
@@ -202,7 +313,7 @@
             {{ e.name }}
           </span>
           <template #description>
-            <div class="flex flex-wrap gap-2">
+            <div class="flex flex-wrap items-center gap-2">
               <Badge v-if="validDate(e.completedDate)" variant="outline">
                 <MdiCheck class="mr-2" />
                 <DateTime :date="e.completedDate" format="human" datetime-type="date" />
@@ -218,9 +329,26 @@
                       <Currency :amount="e.cost" />
                     </Badge>
                   </TooltipTrigger>
-                  <TooltipContent> {{ $t("maintenance.modal.cost") }} </TooltipContent>
+                  <TooltipContent>
+                    {{ $t("maintenance.modal.cost") }}
+                  </TooltipContent>
                 </Tooltip>
               </TooltipProvider>
+              <Badge
+                v-if="entryLocalStatus(e as MaintenanceListEntry)"
+                variant="outline"
+                data-testid="maintenance-local-status"
+                :data-status="entryLocalStatus(e as MaintenanceListEntry)"
+              >
+                {{ entryLocalStatusLabel(e as MaintenanceListEntry) }}
+              </Badge>
+              <Badge
+                v-if="itemUnavailable(e as MaintenanceListEntry)"
+                variant="destructive"
+                data-testid="maintenance-item-unavailable"
+              >
+                {{ $t("offline.maintenance.item_unavailable") }}
+              </Badge>
             </div>
           </template>
         </BaseSectionHeader>
@@ -230,13 +358,13 @@
         <ButtonGroup class="flex flex-wrap justify-end p-4">
           <Button
             size="sm"
-            :disabled="isReadOnly"
+            :disabled="isReadOnly || itemUnavailable(e as MaintenanceListEntry)"
             @click="
               openDialog(DialogID.EditMaintenance, {
                 params: { type: 'update', maintenanceEntry: e },
                 onClose: result => {
                   if (result) {
-                    refreshList();
+                    reloadList();
                   }
                 },
               })
@@ -249,7 +377,7 @@
             v-if="!validDate(e.completedDate)"
             size="sm"
             variant="outline"
-            :disabled="isReadOnly"
+            :disabled="isReadOnly || itemUnavailable(e as MaintenanceListEntry)"
             @click="completeEntry(e)"
           >
             <MdiCheck />
@@ -258,13 +386,17 @@
           <Button
             size="sm"
             variant="outline"
-            :disabled="isReadOnly"
+            :disabled="isReadOnly || itemUnavailable(e as MaintenanceListEntry)"
             @click="
               openDialog(DialogID.EditMaintenance, {
-                params: { type: 'duplicate', maintenanceEntry: e, itemId: props.currentItemId! },
+                params: {
+                  type: 'duplicate',
+                  maintenanceEntry: e,
+                  itemId: e.itemID,
+                },
                 onClose: result => {
                   if (result) {
-                    refreshList();
+                    reloadList();
                   }
                 },
               })
@@ -273,7 +405,12 @@
             <MdiContentDuplicate />
             {{ $t("maintenance.list.duplicate") }}
           </Button>
-          <Button size="sm" variant="destructive" :disabled="isReadOnly" @click="deleteEntry(e.id)">
+          <Button
+            size="sm"
+            variant="destructive"
+            :disabled="isReadOnly || itemUnavailable(e as MaintenanceListEntry)"
+            @click="deleteEntry(e)"
+          >
             <MdiDelete />
             {{ $t("maintenance.list.delete") }}
           </Button>
@@ -289,7 +426,7 @@
               params: { type: 'create', itemId: props.currentItemId },
               onClose: result => {
                 if (result) {
-                  refreshList();
+                  reloadList();
                 }
               },
             })

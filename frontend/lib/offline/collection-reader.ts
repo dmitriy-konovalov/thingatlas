@@ -1,4 +1,4 @@
-import { EntityPathType } from "../api/types/data-contracts";
+import { EntityPathType, MaintenanceFilterStatus } from "../api/types/data-contracts";
 import type {
   EntityFieldData,
   EntityListResult,
@@ -8,11 +8,13 @@ import type {
   EntityTypeSummary,
   Group,
   ItemAttachment,
+  MaintenanceEntryWithDetails,
   TagOut,
   TagSummary,
   TreeItem,
 } from "../api/types/data-contracts";
 import type { PaginationResult } from "../api/types/non-generated";
+import { toDateOnlyString } from "../datelib/dateOnly";
 import {
   MAX_ANCESTOR_DEPTH,
   OfflineQueryError,
@@ -28,11 +30,21 @@ import type {
   OfflineSnapshotAttachment,
   OfflineSnapshotEntity,
   OfflineSnapshotEntityType,
+  OfflineSnapshotMaintenanceEntry,
   OfflineSnapshotTag,
   OfflineSnapshotV1,
 } from "./types";
 
 const NIL_UUID = "00000000-0000-0000-0000-000000000000";
+
+export interface OfflineMaintenanceEntryWithDetails extends MaintenanceEntryWithDetails {
+  /** False when the linked item is absent from the visible snapshot. */
+  itemAvailable?: boolean;
+}
+
+function maintenanceHasCompletedDate(entry: OfflineSnapshotMaintenanceEntry): boolean {
+  return typeof entry.completedDate === "string" && entry.completedDate.trim() !== "";
+}
 
 export interface OfflineStats {
   totalUsers: number;
@@ -390,6 +402,83 @@ export class OfflineCollectionReader {
       }
     }
     return [...values];
+  }
+
+  private mapMaintenanceEntry(entry: OfflineSnapshotMaintenanceEntry): OfflineMaintenanceEntryWithDetails {
+    const entity = this.index.getEntity(entry.entityId);
+    return {
+      id: entry.id,
+      itemID: entry.entityId,
+      itemName: entity?.name ?? "",
+      itemAvailable: entity !== null,
+      completedDate: entry.completedDate ?? "",
+      scheduledDate: entry.scheduledDate ?? "",
+      name: entry.name,
+      description: entry.description,
+      cost: entry.cost,
+    };
+  }
+
+  private filterMaintenanceEntries(
+    entries: OfflineSnapshotMaintenanceEntry[],
+    status: MaintenanceFilterStatus | undefined,
+    itemId?: string
+  ): OfflineMaintenanceEntryWithDetails[] {
+    const today = toDateOnlyString(new Date());
+    const filter = status ?? MaintenanceFilterStatus.MaintenanceFilterStatusBoth;
+    return entries
+      .filter(entry => itemId === undefined || entry.entityId === itemId)
+      .filter(entry => {
+        const completed = maintenanceHasCompletedDate(entry);
+        if (itemId === undefined) {
+          if (filter === MaintenanceFilterStatus.MaintenanceFilterStatusScheduled) {
+            return !completed;
+          }
+          if (filter === MaintenanceFilterStatus.MaintenanceFilterStatusCompleted) {
+            return completed;
+          }
+          return true;
+        }
+        const completedValue = typeof entry.completedDate === "string" ? entry.completedDate : "";
+        const upcomingOrOpen = !completed || completedValue > today;
+        if (filter === MaintenanceFilterStatus.MaintenanceFilterStatusScheduled) {
+          return upcomingOrOpen;
+        }
+        if (filter === MaintenanceFilterStatus.MaintenanceFilterStatusCompleted) {
+          return !upcomingOrOpen;
+        }
+        return true;
+      })
+      .sort((left, right) => {
+        if (itemId !== undefined) {
+          if (filter === MaintenanceFilterStatus.MaintenanceFilterStatusCompleted) {
+            return (
+              compareStrings(right.completedDate ?? "", left.completedDate ?? "") || compareStrings(left.id, right.id)
+            );
+          }
+          if (filter === MaintenanceFilterStatus.MaintenanceFilterStatusBoth) {
+            return (
+              compareStrings(right.scheduledDate ?? "", left.scheduledDate ?? "") ||
+              compareStrings(right.completedDate ?? "", left.completedDate ?? "") ||
+              compareStrings(left.id, right.id)
+            );
+          }
+        }
+        return compareStrings(left.scheduledDate ?? "", right.scheduledDate ?? "") || compareStrings(left.id, right.id);
+      })
+      .map(entry => this.mapMaintenanceEntry(entry));
+  }
+
+  getAllMaintenance(status?: MaintenanceFilterStatus): OfflineMaintenanceEntryWithDetails[] {
+    return this.filterMaintenanceEntries(this.snapshot.maintenanceEntries ?? [], status);
+  }
+
+  getItemMaintenance(itemId: string, status?: MaintenanceFilterStatus): OfflineMaintenanceEntryWithDetails[] {
+    return this.filterMaintenanceEntries(this.snapshot.maintenanceEntries ?? [], status, itemId);
+  }
+
+  hasMaintenanceEntity(itemId: string): boolean {
+    return this.index.getEntity(itemId) !== null;
   }
 
   getTags(): TagOut[] {
