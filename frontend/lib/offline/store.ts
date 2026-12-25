@@ -774,6 +774,21 @@ export class OfflineStore {
         if (existing) {
           await requestToPromise(copies.put({ ...existing, writeIncompatible: true } satisfies StoredOfflineCopy));
         }
+        if (this.writeStoresAvailable) {
+          const queueStore = tx.objectStore("queue");
+          const operations = await requestToPromise<StoredOfflineOperation[]>(queueStore.getAll());
+          for (const operation of operations) {
+            if (recordInScope(operation, scope) && operation.status === "pending") {
+              await requestToPromise(
+                queueStore.put({
+                  ...operation,
+                  status: "paused",
+                  lastError: { code: "incompatible_server", reason: "snapshot_incompatible" },
+                } satisfies StoredOfflineOperation)
+              );
+            }
+          }
+        }
         await cleanStaging();
         return { applied: false, reason: "incompatible_snapshot" };
       }
@@ -860,7 +875,10 @@ export class OfflineStore {
             continue;
           }
           if (!newBasis) {
-            if (operation.status === "pending") {
+            if (
+              operation.status === "pending" ||
+              (operation.status === "paused" && operation.lastError?.code === "incompatible_server")
+            ) {
               await requestToPromise(
                 queueStore.put({
                   ...operation,
@@ -880,6 +898,23 @@ export class OfflineStore {
                 ...operation,
                 status: "requires_review",
                 lastError: { code: "membership_changed", reason: "snapshot_basis_changed" },
+              } satisfies StoredOfflineOperation)
+            );
+            continue;
+          }
+          if (
+            operation.status === "paused" &&
+            operation.membershipId === newBasis.membershipId &&
+            operation.instanceEpoch === newBasis.instanceEpoch &&
+            (operation.lastError?.code === "incompatible_server" ||
+              operation.lastError?.code === "write_paused" ||
+              operation.lastError?.temporaryRefusal !== undefined)
+          ) {
+            await requestToPromise(
+              queueStore.put({
+                ...operation,
+                status: "pending",
+                lastError: null,
               } satisfies StoredOfflineOperation)
             );
           }

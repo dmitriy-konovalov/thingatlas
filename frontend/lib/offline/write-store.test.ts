@@ -1254,14 +1254,14 @@ describe("offline write hiding, deletion and owner isolation", () => {
       snapshotVersion: "snap_restored",
     });
     expect(restored.operations.map(operation => [operation.commandId, operation.status])).toEqual([
-      ["0193f4c2-8a7b-7c3d-9e1f-2a3b4c5d6e90", "paused"],
+      ["0193f4c2-8a7b-7c3d-9e1f-2a3b4c5d6e90", "pending"],
     ]);
     expect(
       restored.snapshot?.entities
         .find(entity => entity.id === ENTITY_ID)
         ?.attachments.some(attachment => attachment.id === OFFLINE_FILE_ID)
     ).toBe(true);
-    expect(restored.counts).toMatchObject({ paused: 1, totalOutstanding: 1 });
+    expect(restored.counts).toMatchObject({ pending: 1, totalOutstanding: 1 });
     expect(
       await seeded.store.readOutgoingFile(seeded.scope, { generation: seeded.generation }, OFFLINE_FILE_ID)
     ).not.toBeNull();
@@ -2057,7 +2057,11 @@ describe("offline write dependency, pause and follow-up safety", () => {
       snapshotVersion: examples.snapshot.snapshotVersion,
     });
     expect(view.operations).toHaveLength(1);
-    expect(view.operations[0]).toMatchObject({ commandId: COMMAND_UPDATE_NAME, status: "pending" });
+    expect(view.operations[0]).toMatchObject({
+      commandId: COMMAND_UPDATE_NAME,
+      status: "paused",
+      lastError: { code: "incompatible_server" },
+    });
     expect(
       await seeded.store.saveOperation(
         seeded.scope,
