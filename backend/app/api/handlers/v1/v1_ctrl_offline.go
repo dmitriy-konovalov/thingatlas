@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -31,6 +32,9 @@ const (
 	OfflineCodeSnapshotUnavailable  = "snapshot_unavailable"
 	OfflineCodeFileUnavailable      = "file_unavailable"
 	OfflineCodeWritePaused          = "write_paused"
+
+	offlineCodePersonalDataConsentRequired    = "personal_data_consent_required"
+	offlineCodePersonalDataConsentUnavailable = "personal_data_consent_unavailable"
 )
 
 // OfflineBackupKitSelection is the request body of the ZIP backup kit. The IDs
@@ -133,62 +137,270 @@ func (ctrl *V1Controller) HandleOfflineCollectionCommand() errchain.HandlerFunc 
 			return validate.NewRequestErrorCode(errors.New("invalid offline request"), http.StatusBadRequest, OfflineCodeInvalidRequest)
 		}
 
-		status := "outcome_unknown"
-		var body []byte
 		response, err := ctrl.svc.Group.OfflineCommand(auth, ctrl.config.Cloud.Enabled, envelope)
-		switch {
-		case err == nil:
-			status = response.Status
-			body = response.Body
-		case errors.Is(err, services.ErrOfflineEpochClosed):
-			var marshalErr error
-			body, marshalErr = json.Marshal(repo.OfflineCommandEpochClosedResult(envelope))
-			if marshalErr != nil {
-				return validate.NewRequestErrorCode(
-					errors.New("collection snapshot is unavailable"),
-					http.StatusServiceUnavailable,
-					OfflineCodeSnapshotUnavailable,
-				)
+		return ctrl.respondOfflineCommand(w, r, envelope, response, err)
+	}
+}
+
+// HandleOfflineCollectionAttachmentCommand godoc
+//
+//	@Summary		Submit one offline attachment upload command
+//	@Description	Accepts one attachment.createFile command as multipart/form-data with a command envelope part and exact file bytes. The file is staged and verified before the attachment row and replay receipt commit atomically.
+//	@Tags			Offline
+//	@Accept			multipart/form-data
+//	@Produce		json
+//	@Param			collectionId	path		string	true	"Collection ID"
+//	@Param			command			formData	file	true	"Command envelope JSON part"
+//	@Param			file			formData	file	true	"Exact attachment file bytes"
+//	@Success		200				{object}	repo.OfflineCommandResult
+//	@Failure		400				{object}	validate.ErrorResponse		"Malformed request"
+//	@Failure		401				{object}	validate.ErrorResponse		"Session is not verified"
+//	@Failure		403				{object}	validate.ErrorResponse		"Collection access is temporarily suspended or finally lost"
+//	@Failure		409				{object}	repo.OfflineCommandResult	"Conflict, rejection, unknown outcome or changed membership"
+//	@Failure		413				{object}	validate.ErrorResponse		"Upload exceeds the configured size limit"
+//	@Failure		503				{object}	validate.ErrorResponse		"Collection writes are closed during restore, or snapshot is unavailable"
+//	@Router			/v1/offline/collections/{collectionId}/attachments [POST]
+//	@Security		Bearer
+func (ctrl *V1Controller) HandleOfflineCollectionAttachmentCommand() errchain.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) error {
+		allowSlowUpload(w, r)
+		auth := services.NewContext(r.Context())
+		if auth.GID == uuid.Nil {
+			return validate.NewRequestErrorCode(errors.New("invalid collection ID"), http.StatusBadRequest, OfflineCodeInvalidRequest)
+		}
+		maxFileBytes := offlineAttachmentMaxFileBytes(ctrl.maxUploadSize)
+		if maxUploadBytes := OfflineAttachmentMaxBodyBytes(ctrl.maxUploadSize); maxUploadBytes > 0 {
+			r.Body = http.MaxBytesReader(w, r.Body, maxUploadBytes)
+		}
+
+		invalidRequest := func() error {
+			return validate.NewRequestErrorCode(
+				errors.New("invalid offline attachment request"),
+				http.StatusBadRequest,
+				OfflineCodeInvalidRequest,
+			)
+		}
+		tooLarge := func() error {
+			return validate.NewRequestErrorCode(
+				errors.New("uploaded file exceeds the size limit"),
+				http.StatusRequestEntityTooLarge,
+				OfflineCodeInvalidRequest,
+			)
+		}
+		parseCommand := func(part *multipart.Part) (repo.OfflineCommandEnvelope, error) {
+			raw, readErr := io.ReadAll(io.LimitReader(part, repo.OfflineCommandMaxBodyBytes+1))
+			_ = part.Close()
+			if readErr != nil {
+				var maxBytesErr *http.MaxBytesError
+				if errors.As(readErr, &maxBytesErr) {
+					return repo.OfflineCommandEnvelope{}, tooLarge()
+				}
+				return repo.OfflineCommandEnvelope{}, invalidRequest()
 			}
-		case errors.Is(err, services.ErrOfflineWritePaused):
-			return validate.NewRequestErrorCode(
-				errors.New("collection writes are closed until restore reconciliation"),
-				http.StatusServiceUnavailable,
-				OfflineCodeWritePaused,
+			if len(raw) == 0 || len(raw) > repo.OfflineCommandMaxBodyBytes {
+				return repo.OfflineCommandEnvelope{}, invalidRequest()
+			}
+			envelope, parseErr := repo.ParseOfflineCommandEnvelope(raw)
+			if parseErr != nil || envelope.CollectionID != auth.GID || envelope.Type != "attachment.createFile" {
+				return repo.OfflineCommandEnvelope{}, invalidRequest()
+			}
+			return envelope, nil
+		}
+		runUpload := func(envelope repo.OfflineCommandEnvelope, content io.Reader) error {
+			response, uploadErr := ctrl.svc.Group.OfflineAttachmentUpload(
+				auth, ctrl.config.Cloud.Enabled, envelope, content, maxFileBytes,
 			)
-		case errors.Is(err, repo.ErrOfflineCollectionAccessLost):
-			return validate.NewRequestErrorCode(
-				errors.New("collection access is unavailable"),
-				http.StatusForbidden,
-				OfflineCodeCollectionAccessLost,
-			)
-		default:
-			oplog.Error(r.Context(), oplog.EventHTTPError).
-				Str("error_type", oplog.ErrorType(err)).
-				Msg("failed to apply offline collection command")
+			if uploadErr != nil {
+				var maxBytesErr *http.MaxBytesError
+				if errors.Is(uploadErr, repo.ErrOfflineUploadTooLarge) || errors.As(uploadErr, &maxBytesErr) {
+					return tooLarge()
+				}
+				if errors.Is(uploadErr, repo.ErrOfflineUploadIncomplete) {
+					return invalidRequest()
+				}
+			}
+			return ctrl.respondOfflineCommand(w, r, envelope, response, uploadErr)
+		}
+
+		multipartReader, err := r.MultipartReader()
+		if err != nil {
+			return invalidRequest()
+		}
+		firstPart, err := multipartReader.NextPart()
+		if err != nil {
+			var maxBytesErr *http.MaxBytesError
+			if errors.As(err, &maxBytesErr) {
+				return tooLarge()
+			}
+			return invalidRequest()
+		}
+
+		if firstPart.FormName() != "command" {
+			_ = firstPart.Close()
+			return invalidRequest()
+		}
+		envelope, parseErr := parseCommand(firstPart)
+		if parseErr != nil {
+			return parseErr
+		}
+		filePart, nextErr := multipartReader.NextPart()
+		if errors.Is(nextErr, io.EOF) {
+			// Receipt replay can return the recorded result without the
+			// file part; a new command without a file is rejected by the
+			// service after the receipt lookup, without staging anything.
+			return runUpload(envelope, nil)
+		}
+		if nextErr != nil {
+			var maxBytesErr *http.MaxBytesError
+			if errors.As(nextErr, &maxBytesErr) {
+				return tooLarge()
+			}
+			return invalidRequest()
+		}
+		if filePart.FormName() != "file" {
+			_ = filePart.Close()
+			return invalidRequest()
+		}
+		defer func() { _ = filePart.Close() }()
+		content := &offlineMultipartFileReader{part: filePart, reader: multipartReader}
+		return runUpload(envelope, content)
+	}
+}
+
+// offlineMultipartFileReader streams the file part and verifies that no extra
+// multipart parts follow it before the command transaction can begin.
+type offlineMultipartFileReader struct {
+	part    *multipart.Part
+	reader  *multipart.Reader
+	checked bool
+}
+
+func (r *offlineMultipartFileReader) Read(p []byte) (int, error) {
+	n, err := r.part.Read(p)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return n, err
+	}
+	if n > 0 {
+		return n, nil
+	}
+	if r.checked {
+		return 0, io.EOF
+	}
+	r.checked = true
+	next, nextErr := r.reader.NextPart()
+	if errors.Is(nextErr, io.EOF) {
+		return 0, io.EOF
+	}
+	if nextErr != nil {
+		return 0, nextErr
+	}
+	_ = next.Close()
+	return 0, errors.New("unexpected multipart part")
+}
+
+// OfflineAttachmentMaxBodyBytes is the multipart body cap for the offline
+// attachment route, including its overhead allowance.
+func OfflineAttachmentMaxBodyBytes(maxUploadSizeMB int64) int64 {
+	if maxUploadSizeMB <= 0 {
+		return 0
+	}
+	return (maxUploadSizeMB + 1) << 20
+}
+
+func offlineAttachmentMaxFileBytes(maxUploadSizeMB int64) int64 {
+	if maxUploadSizeMB <= 0 {
+		return 0
+	}
+	return maxUploadSizeMB << 20
+}
+
+func (ctrl *V1Controller) respondOfflineCommand(
+	w http.ResponseWriter,
+	r *http.Request,
+	envelope repo.OfflineCommandEnvelope,
+	response repo.OfflineCommandResponse,
+	err error,
+) error {
+	status := "outcome_unknown"
+	var body []byte
+	switch {
+	case err == nil:
+		status = response.Status
+		body = response.Body
+	case errors.Is(err, services.ErrOfflineEpochClosed):
+		var marshalErr error
+		body, marshalErr = json.Marshal(repo.OfflineCommandEpochClosedResult(envelope))
+		if marshalErr != nil {
 			return validate.NewRequestErrorCode(
 				errors.New("collection snapshot is unavailable"),
 				http.StatusServiceUnavailable,
 				OfflineCodeSnapshotUnavailable,
 			)
 		}
-
-		httpStatus := http.StatusConflict
-		if status == "applied" || status == "unchanged" {
-			httpStatus = http.StatusOK
-		}
-		allowSlowResponse(w, r)
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		w.Header().Set("Content-Length", strconv.Itoa(len(body)))
-		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Del("X-ThingAtlas-Offline-Cache")
-		w.WriteHeader(httpStatus)
-		if _, writeErr := w.Write(body); writeErr != nil {
-			log.Warn().Str("event", oplog.EventHTTPError).Str("error_type", oplog.ErrorType(writeErr)).
-				Msg("failed to write offline command response")
-		}
-		return nil
+	case errors.Is(err, services.ErrOfflineWritePaused):
+		return validate.NewRequestErrorCode(
+			errors.New("collection writes are closed until restore reconciliation"),
+			http.StatusServiceUnavailable,
+			OfflineCodeWritePaused,
+		)
+	case errors.Is(err, repo.ErrOfflineCollectionAccessLost), errors.Is(err, services.ErrOfflineCollectionAccessLost):
+		return validate.NewRequestErrorCode(
+			errors.New("collection access is unavailable"),
+			http.StatusForbidden,
+			OfflineCodeCollectionAccessLost,
+		)
+	case errors.Is(err, services.ErrOfflineCollectionSuspended):
+		return validate.NewRequestErrorCode(
+			errors.New("collection access is temporarily suspended"),
+			http.StatusForbidden,
+			OfflineCodeCollectionSuspended,
+		)
+	case errors.Is(err, services.ErrOfflineSessionUnverified):
+		return validate.NewRequestErrorCode(
+			errors.New("session is not verified"),
+			http.StatusUnauthorized,
+			OfflineCodeSessionUnverified,
+		)
+	case errors.Is(err, services.ErrOfflinePersonalDataConsentRequired):
+		w.Header().Set("X-ThingAtlas-Consent-URL", ctrl.config.Cloud.PersonalDataConsentURL)
+		return validate.NewRequestErrorCode(
+			errors.New("repeat personal-data consent is required"),
+			http.StatusForbidden,
+			offlineCodePersonalDataConsentRequired,
+		)
+	case errors.Is(err, services.ErrOfflinePersonalDataConsentUnavailable):
+		w.Header().Set("X-ThingAtlas-Consent-URL", ctrl.config.Cloud.PersonalDataConsentURL)
+		return validate.NewRequestErrorCode(
+			errors.New("personal-data consent status is unavailable"),
+			http.StatusForbidden,
+			offlineCodePersonalDataConsentUnavailable,
+		)
+	default:
+		oplog.Error(r.Context(), oplog.EventHTTPError).
+			Str("error_type", oplog.ErrorType(err)).
+			Msg("failed to apply offline collection command")
+		return validate.NewRequestErrorCode(
+			errors.New("collection snapshot is unavailable"),
+			http.StatusServiceUnavailable,
+			OfflineCodeSnapshotUnavailable,
+		)
 	}
+
+	httpStatus := http.StatusConflict
+	if status == "applied" || status == "unchanged" {
+		httpStatus = http.StatusOK
+	}
+	allowSlowResponse(w, r)
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Content-Length", strconv.Itoa(len(body)))
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Del("X-ThingAtlas-Offline-Cache")
+	w.WriteHeader(httpStatus)
+	if _, writeErr := w.Write(body); writeErr != nil {
+		log.Warn().Str("event", oplog.EventHTTPError).Str("error_type", oplog.ErrorType(writeErr)).
+			Msg("failed to write offline command response")
+	}
+	return nil
 }
 
 // HandleOfflineCollectionFile godoc

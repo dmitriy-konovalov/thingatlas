@@ -302,7 +302,7 @@ func TestEntityRepository_OfflineSnapshotComposition(t *testing.T) {
 		}
 	}
 	require.NotNil(t, gotOriginal)
-	assert.Equal(t, "original", gotOriginal.Kind)
+	assert.Equal(t, offlineAttachmentKindOriginal, gotOriginal.Kind)
 	assert.Equal(t, "photo", gotOriginal.Type)
 	assert.True(t, gotOriginal.Primary)
 	assert.Equal(t, "drill.png", gotOriginal.Title)
@@ -325,7 +325,7 @@ func TestEntityRepository_OfflineSnapshotComposition(t *testing.T) {
 	assert.Nil(t, gotThumbnail.URL)
 
 	require.NotNil(t, gotExternal)
-	assert.Equal(t, "original", gotExternal.Kind)
+	assert.Equal(t, offlineAttachmentKindOriginal, gotExternal.Kind)
 	assert.Equal(t, "manual", gotExternal.Type)
 	assert.True(t, gotExternal.ExternalLink)
 	require.NotNil(t, gotExternal.URL)
@@ -334,7 +334,7 @@ func TestEntityRepository_OfflineSnapshotComposition(t *testing.T) {
 	assert.Equal(t, int64(0), gotExternal.SizeBytes)
 
 	require.NotNil(t, gotLegacy, "online attachment metadata must stay present even with a legacy/foreign stored path")
-	assert.Equal(t, "original", gotLegacy.Kind)
+	assert.Equal(t, offlineAttachmentKindOriginal, gotLegacy.Kind)
 	assert.Equal(t, "attachment", gotLegacy.Type)
 	assert.Equal(t, "legacy.bin", gotLegacy.Title)
 	assert.False(t, gotLegacy.ExternalLink)

@@ -3,7 +3,6 @@ package v1
 import (
 	"fmt"
 	"net/http"
-	"net/url"
 	"strings"
 
 	"github.com/google/uuid"
@@ -25,33 +24,8 @@ type externalAttachmentRequest struct {
 	AttachmentType string `json:"attachment_type"`
 }
 
-func parseExternalHTTPURL(raw string) (*url.URL, bool) {
-	u, err := url.ParseRequestURI(strings.TrimSpace(raw))
-	if err != nil {
-		return nil, false
-	}
-	if !strings.EqualFold(u.Scheme, "http") && !strings.EqualFold(u.Scheme, schemeHTTPS) {
-		return nil, false
-	}
-	if u.Host == "" || u.User != nil {
-		return nil, false
-	}
-	return u, true
-}
-
 func redactExternalURLForTrace(raw string) string {
-	u, ok := parseExternalHTTPURL(raw)
-	if !ok {
-		return ""
-	}
-	u.User = nil
-	u.RawQuery = ""
-	u.Fragment = ""
-	return u.String()
-}
-
-func sanitizeExternalURLTitle(raw string) string {
-	u, ok := parseExternalHTTPURL(raw)
+	u, ok := repo.ParseExternalAttachmentURL(raw)
 	if !ok {
 		return ""
 	}
@@ -102,7 +76,7 @@ func (ctrl *V1Controller) HandleEntityAttachmentExternalCreate() errchain.Handle
 			)
 		}
 		if body.SourceType == "link" {
-			if _, ok := parseExternalHTTPURL(body.ExternalID); !ok {
+			if _, ok := repo.ParseExternalAttachmentURL(body.ExternalID); !ok {
 				return repo.EntityOut{}, validate.NewRequestError(
 					validate.NewFieldErrors().Append("external_id", "external_id must be a valid http/https URL"),
 					http.StatusBadRequest,
@@ -112,7 +86,7 @@ func (ctrl *V1Controller) HandleEntityAttachmentExternalCreate() errchain.Handle
 
 		title := strings.TrimSpace(body.Title)
 		if title == "" {
-			title = sanitizeExternalURLTitle(body.ExternalID)
+			title = repo.SanitizeExternalAttachmentTitle(body.ExternalID)
 		}
 
 		span.SetAttributes(

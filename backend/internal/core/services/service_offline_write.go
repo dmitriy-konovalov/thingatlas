@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"errors"
+	"io"
 	"strings"
 	"time"
 
@@ -20,6 +21,18 @@ var ErrOfflineWritePaused = errors.New("collection writes are closed until resto
 
 // ErrOfflineEpochClosed reports that the command epoch is not the open server generation.
 var ErrOfflineEpochClosed = errors.New("offline replay epoch is closed")
+
+// ErrOfflineSessionUnverified reports that a hosted session ceased to be
+// authorized before an upload could commit.
+var ErrOfflineSessionUnverified = errors.New("offline session is not verified")
+
+// ErrOfflinePersonalDataConsentRequired reports that repeat personal-data
+// consent became required before an upload could commit.
+var ErrOfflinePersonalDataConsentRequired = errors.New("personal-data consent is required")
+
+// ErrOfflinePersonalDataConsentUnavailable reports that consent status could
+// not be verified before an upload could commit.
+var ErrOfflinePersonalDataConsentUnavailable = errors.New("personal-data consent status is unavailable")
 
 func (svc *GroupService) offlineEpochMarkerPath() string {
 	return config.ResolveOfflineEpochFile(svc.offlineEpochFile)
@@ -98,6 +111,123 @@ func (svc *GroupService) OfflineCommand(
 	hosted bool,
 	envelope repo.OfflineCommandEnvelope,
 ) (repo.OfflineCommandResponse, error) {
+	return svc.offlineCommand(auth, hosted, envelope, nil)
+}
+
+// OfflineAttachmentUpload accepts one streaming attachment.createFile file
+// part. It checks access, session, consent, restore gates and the replay epoch
+// before reading the body, stages and verifies the bytes, rechecks those gates
+// inside the command transaction before commit, and always cleans the hidden
+// staging object before returning.
+func (svc *GroupService) OfflineAttachmentUpload(
+	auth Context,
+	hosted bool,
+	envelope repo.OfflineCommandEnvelope,
+	content io.Reader,
+	maxFileBytes int64,
+) (repo.OfflineCommandResponse, error) {
+	epoch, err := svc.verifyOfflineAttachmentWrite(auth, hosted, envelope)
+	if err != nil {
+		return repo.OfflineCommandResponse{}, err
+	}
+	replay, found, err := svc.repos.Entities.LookupOfflineCommandReceipt(
+		auth.Context, auth.GID, auth.UID, envelope, epoch,
+		repo.OfflineCommandOptions{ReplayWindow: svc.offlineReplayWindow},
+	)
+	if err != nil {
+		return repo.OfflineCommandResponse{}, err
+	}
+	if found {
+		return replay, nil
+	}
+	if content == nil {
+		return repo.OfflineCommandResponse{}, repo.ErrOfflineUploadIncomplete
+	}
+	uploadID := uuid.New()
+	upload, err := svc.repos.Attachments.StageOfflineUpload(
+		auth.Context, auth.GID, uploadID, content, maxFileBytes,
+	)
+	if err != nil {
+		return repo.OfflineCommandResponse{}, err
+	}
+	defer func() {
+		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(auth.Context), 5*time.Second)
+		defer cancel()
+		_ = svc.repos.Attachments.DiscardOfflineUpload(cleanupCtx, auth.GID, upload)
+	}()
+	if _, err := svc.verifyOfflineAttachmentWrite(auth, hosted, envelope); err != nil {
+		return repo.OfflineCommandResponse{}, err
+	}
+	return svc.offlineCommand(auth, hosted, envelope, &upload)
+}
+
+func (svc *GroupService) verifyOfflineAttachmentWrite(
+	auth Context,
+	hosted bool,
+	envelope repo.OfflineCommandEnvelope,
+) (string, error) {
+	if err := svc.recheckOfflineAttachmentAccess(auth, hosted); err != nil {
+		return "", err
+	}
+	if svc.restore != nil && !svc.restore.WritesOpen() {
+		return "", ErrOfflineWritePaused
+	}
+	epoch, writable, err := svc.OfflineWriteEpoch(auth, hosted)
+	if err != nil {
+		return "", err
+	}
+	if !writable || envelope.InstanceEpoch != epoch {
+		return "", ErrOfflineEpochClosed
+	}
+	return epoch, nil
+}
+
+func (svc *GroupService) recheckOfflineAttachmentAccess(auth Context, hosted bool) error {
+	if hosted && auth.HostedSessionID != uuid.Nil {
+		if svc.hostedSessions == nil {
+			return ErrOfflineSessionUnverified
+		}
+		if err := svc.hostedSessions.Authorize(auth.Context, auth.HostedSessionID); err != nil {
+			return ErrOfflineSessionUnverified
+		}
+	}
+	if hosted && svc.personalDataConsent != nil {
+		if consent := svc.personalDataConsent(); consent != nil &&
+			auth.User != nil && auth.User.OidcIssuer != nil && auth.User.OidcSubject != nil &&
+			*auth.User.OidcIssuer != "" && *auth.User.OidcSubject != "" {
+			status, err := consent.Status(auth.Context, *auth.User.OidcIssuer, *auth.User.OidcSubject)
+			if err != nil {
+				return ErrOfflinePersonalDataConsentUnavailable
+			}
+			if status.Restricted {
+				return ErrOfflinePersonalDataConsentRequired
+			}
+		}
+	}
+	if err := svc.OfflineCollectionAccess(auth, auth.GID, hosted); err != nil {
+		return err
+	}
+	if hosted && svc.restore != nil {
+		if !svc.restore.WritesOpen() {
+			return ErrOfflineWritePaused
+		}
+		allowed, err := svc.restore.FilesAllowed(auth.Context, auth.GID)
+		if err != nil {
+			return err
+		}
+		if !allowed {
+			return ErrOfflineWritePaused
+		}
+	}
+	return nil
+}
+
+func (svc *GroupService) offlineCommand(
+	auth Context,
+	hosted bool,
+	envelope repo.OfflineCommandEnvelope,
+	upload *repo.OfflineUploadStaging,
+) (repo.OfflineCommandResponse, error) {
 	if svc.restore != nil && !svc.restore.WritesOpen() {
 		return repo.OfflineCommandResponse{}, ErrOfflineWritePaused
 	}
@@ -117,6 +247,7 @@ func (svc *GroupService) OfflineCommand(
 		repo.OfflineCommandOptions{
 			AutoIncrementAssetID: svc.autoIncrementAssetID,
 			ReplayWindow:         svc.offlineReplayWindow,
+			Upload:               upload,
 		},
 	)
 }
