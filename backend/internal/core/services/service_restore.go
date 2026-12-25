@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/rs/zerolog/log"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/revocations"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/oplog"
 )
 
@@ -48,12 +49,19 @@ type restoreState struct {
 // collection files, and keeps writes closed until the operator confirms the
 // shared reconciliation.
 type RestoreService struct {
-	repos *repo.AllRepos
-	state atomic.Pointer[restoreState]
+	repos   *repo.AllRepos
+	state   atomic.Pointer[restoreState]
+	journal *revocations.Journal
 }
 
 func newRestoreService(repos *repo.AllRepos) *RestoreService {
 	return &RestoreService{repos: repos}
+}
+
+// SetOfflineJournal attaches the hosted independent journal whose replay
+// epoch gates offline writes. It is configured once at startup before traffic.
+func (svc *RestoreService) SetOfflineJournal(journal *revocations.Journal) {
+	svc.journal = journal
 }
 
 // Start loads the current restore marker or prepares a new one. backupID and
@@ -102,7 +110,15 @@ func (svc *RestoreService) Start(ctx context.Context, backupID string, consisten
 		)
 	}
 
-	run, err := svc.repos.Restore.Start(ctx, backupID, consistentPoint, time.Now().UTC())
+	epoch := ""
+	if svc.journal != nil {
+		rotatedEpoch, _, err := svc.journal.RotateEpoch(ctx, uuid.New())
+		if err != nil {
+			return fmt.Errorf("rotate offline replay epoch: %w", err)
+		}
+		epoch = rotatedEpoch
+	}
+	run, err := svc.repos.Restore.StartWithEpoch(ctx, backupID, consistentPoint, time.Now().UTC(), epoch)
 	if err != nil {
 		return err
 	}

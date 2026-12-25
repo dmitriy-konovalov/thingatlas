@@ -5,8 +5,11 @@ import {
   type OfflineSnapshotEntity,
   type OfflineSnapshotEntityType,
   type OfflineSnapshotField,
+  type OfflineSnapshotMaintenanceEntry,
   type OfflineSnapshotTag,
+  type OfflineSnapshotTemplate,
   type OfflineSnapshotV1,
+  type OfflineSnapshotWrite,
 } from "./types";
 
 export class OfflineSnapshotValidationError extends Error {
@@ -79,6 +82,14 @@ function finiteNumber(value: unknown, path: string): number {
   return value;
 }
 
+function nonNegativeInteger(value: unknown, path: string): number {
+  const result = finiteNumber(value, path);
+  if (!Number.isInteger(result) || result < 0) {
+    fail(`${path} must be a non-negative integer`);
+  }
+  return result;
+}
+
 function stringList(value: unknown, path: string): string[] {
   return array(value, path).map((entry, index) => nonEmptyString(entry, `${path}[${index}]`));
 }
@@ -89,6 +100,24 @@ function utcTimestamp(value: unknown, path: string): string {
     fail(`${path} must be an RFC 3339 UTC timestamp`);
   }
   return result;
+}
+
+function dateOnly(value: unknown, path: string): string | null {
+  const result = nullableString(value, path);
+  if (result !== null && !/^\d{4}-\d{2}-\d{2}$/.test(result)) {
+    fail(`${path} must be a YYYY-MM-DD date or null`);
+  }
+  return result;
+}
+
+function validateVersion(input: JsonRecord, path: string, required: boolean): string | undefined {
+  if (input.version === undefined) {
+    if (required) {
+      fail(`${path}.version is required for a write-prepared snapshot`);
+    }
+    return undefined;
+  }
+  return nonEmptyString(input.version, `${path}.version`);
 }
 
 function validateCollection(value: unknown, expectedCollectionId: string): OfflineSnapshotCollection {
@@ -107,11 +136,13 @@ function validateCollection(value: unknown, expectedCollectionId: string): Offli
   };
 }
 
-function validateTag(value: unknown, index: number): OfflineSnapshotTag {
+function validateTag(value: unknown, index: number, requireVersion: boolean): OfflineSnapshotTag {
   const path = `tags[${index}]`;
   const input = record(value, path);
+  const version = validateVersion(input, path, requireVersion);
   return {
     id: nonEmptyString(input.id, `${path}.id`),
+    ...(version === undefined ? {} : { version }),
     parentId: nullableString(input.parentId, `${path}.parentId`),
     name: string(input.name, `${path}.name`),
     description: string(input.description, `${path}.description`),
@@ -120,15 +151,21 @@ function validateTag(value: unknown, index: number): OfflineSnapshotTag {
   };
 }
 
-function validateEntityType(value: unknown, index: number): OfflineSnapshotEntityType {
+function validateEntityType(value: unknown, index: number, requireVersion: boolean): OfflineSnapshotEntityType {
   const path = `entityTypes[${index}]`;
   const input = record(value, path);
+  const version = validateVersion(input, path, requireVersion);
   return {
     id: nonEmptyString(input.id, `${path}.id`),
+    ...(version === undefined ? {} : { version }),
     name: string(input.name, `${path}.name`),
     description: string(input.description, `${path}.description`),
     isLocation: boolean(input.isLocation, `${path}.isLocation`),
     icon: string(input.icon, `${path}.icon`),
+    defaultTemplateId:
+      input.defaultTemplateId === undefined
+        ? null
+        : nullableString(input.defaultTemplateId, `${path}.defaultTemplateId`),
   };
 }
 
@@ -145,7 +182,7 @@ function validateField(value: unknown, path: string): OfflineSnapshotField {
   };
 }
 
-function validateAttachment(value: unknown, path: string): OfflineSnapshotAttachment {
+function validateAttachment(value: unknown, path: string, requireVersion: boolean): OfflineSnapshotAttachment {
   const input = record(value, path);
   const kind = nonEmptyString(input.kind, `${path}.kind`);
   if (kind !== "original" && kind !== "thumbnail") {
@@ -174,8 +211,10 @@ function validateAttachment(value: unknown, path: string): OfflineSnapshotAttach
     fail(`${path}.parentAttachmentId is required for a thumbnail`);
   }
 
+  const version = validateVersion(input, path, requireVersion);
   const attachment: OfflineSnapshotAttachment = {
     id: nonEmptyString(input.id, `${path}.id`),
+    ...(version === undefined ? {} : { version }),
     kind,
     type: nonEmptyString(input.type, `${path}.type`),
     primary: boolean(input.primary, `${path}.primary`),
@@ -196,18 +235,20 @@ function validateAttachment(value: unknown, path: string): OfflineSnapshotAttach
   return attachment;
 }
 
-function validateEntity(value: unknown, index: number): OfflineSnapshotEntity {
+function validateEntity(value: unknown, index: number, requireVersion: boolean): OfflineSnapshotEntity {
   const path = `entities[${index}]`;
   const input = record(value, path);
+  const version = validateVersion(input, path, requireVersion);
   const fields = array(input.fields, `${path}.fields`).map((entry, fieldIndex) =>
     validateField(entry, `${path}.fields[${fieldIndex}]`)
   );
   const attachments = array(input.attachments, `${path}.attachments`).map((entry, attachmentIndex) =>
-    validateAttachment(entry, `${path}.attachments[${attachmentIndex}]`)
+    validateAttachment(entry, `${path}.attachments[${attachmentIndex}]`, requireVersion)
   );
 
   return {
     id: nonEmptyString(input.id, `${path}.id`),
+    ...(version === undefined ? {} : { version }),
     assetId: string(input.assetId, `${path}.assetId`),
     name: string(input.name, `${path}.name`),
     description: string(input.description, `${path}.description`),
@@ -239,9 +280,82 @@ function validateEntity(value: unknown, index: number): OfflineSnapshotEntity {
   };
 }
 
+function validateTemplate(value: unknown, index: number, requireVersion: boolean): OfflineSnapshotTemplate {
+  const path = `templates[${index}]`;
+  const input = record(value, path);
+  const version = validateVersion(input, path, requireVersion);
+  const fields = array(input.fields, `${path}.fields`).map((entry, fieldIndex) =>
+    validateField(entry, `${path}.fields[${fieldIndex}]`)
+  );
+  return {
+    id: nonEmptyString(input.id, `${path}.id`),
+    ...(version === undefined ? {} : { version }),
+    name: string(input.name, `${path}.name`),
+    description: string(input.description, `${path}.description`),
+    notes: string(input.notes, `${path}.notes`),
+    defaultQuantity: finiteNumber(input.defaultQuantity, `${path}.defaultQuantity`),
+    defaultInsured: boolean(input.defaultInsured, `${path}.defaultInsured`),
+    defaultName: string(input.defaultName, `${path}.defaultName`),
+    defaultDescription: string(input.defaultDescription, `${path}.defaultDescription`),
+    defaultManufacturer: string(input.defaultManufacturer, `${path}.defaultManufacturer`),
+    defaultModelNumber: string(input.defaultModelNumber, `${path}.defaultModelNumber`),
+    defaultLifetimeWarranty: boolean(input.defaultLifetimeWarranty, `${path}.defaultLifetimeWarranty`),
+    defaultWarrantyDetails: string(input.defaultWarrantyDetails, `${path}.defaultWarrantyDetails`),
+    defaultLocationId: nullableString(input.defaultLocationId, `${path}.defaultLocationId`),
+    defaultTagIds: stringList(input.defaultTagIds, `${path}.defaultTagIds`),
+    includeWarrantyFields: boolean(input.includeWarrantyFields, `${path}.includeWarrantyFields`),
+    includePurchaseFields: boolean(input.includePurchaseFields, `${path}.includePurchaseFields`),
+    includeSoldFields: boolean(input.includeSoldFields, `${path}.includeSoldFields`),
+    fields,
+  };
+}
+
+function validateMaintenanceEntry(
+  value: unknown,
+  index: number,
+  requireVersion: boolean
+): OfflineSnapshotMaintenanceEntry {
+  const path = `maintenanceEntries[${index}]`;
+  const input = record(value, path);
+  const version = validateVersion(input, path, requireVersion);
+  const cost = string(input.cost, `${path}.cost`);
+  if (!/^-?\d+(?:\.\d+)?$/.test(cost)) {
+    fail(`${path}.cost must be a decimal string`);
+  }
+  return {
+    id: nonEmptyString(input.id, `${path}.id`),
+    ...(version === undefined ? {} : { version }),
+    entityId: nonEmptyString(input.entityId, `${path}.entityId`),
+    completedDate: dateOnly(input.completedDate, `${path}.completedDate`),
+    scheduledDate: dateOnly(input.scheduledDate, `${path}.scheduledDate`),
+    name: string(input.name, `${path}.name`),
+    description: string(input.description, `${path}.description`),
+    cost,
+  };
+}
+
+function validateWrite(value: unknown): OfflineSnapshotWrite {
+  const input = record(value, "write");
+  if (input.contractVersion !== OFFLINE_CONTRACT_VERSION) {
+    fail("unsupported write.contractVersion");
+  }
+  return {
+    contractVersion: OFFLINE_CONTRACT_VERSION,
+    stateRevision: nonNegativeInteger(input.stateRevision, "write.stateRevision"),
+    instanceEpoch: nonEmptyString(input.instanceEpoch, "write.instanceEpoch"),
+    membershipId: nonEmptyString(input.membershipId, "write.membershipId"),
+  };
+}
+
 /**
  * Validate a complete snapshot response and return a clean copy containing
  * only documented fields. Unknown properties are dropped rather than stored.
+ *
+ * A snapshot without `write` is a valid read-only snapshot, including older
+ * copies without versions, templates or maintenance entries. A snapshot with
+ * a write section is accepted only when the complete write contract v1 basis
+ * is present; an unsupported or incomplete write section rejects the whole
+ * response so the client keeps its previous copy and queue paused.
  */
 export function validateSnapshot(value: unknown, expectedCollectionId: string): OfflineSnapshotV1 {
   const input = record(value, "snapshot");
@@ -254,10 +368,29 @@ export function validateSnapshot(value: unknown, expectedCollectionId: string): 
     fail("snapshot collectionId does not match the requested collection");
   }
   const capturedAt = utcTimestamp(input.capturedAt, "capturedAt");
+  const write = Object.hasOwn(input, "write") ? validateWrite(input.write) : undefined;
+  const writePrepared = write !== undefined;
+
   const collection = validateCollection(input.collection, expectedCollectionId);
-  const tags = array(input.tags, "tags").map(validateTag);
-  const entityTypes = array(input.entityTypes, "entityTypes").map(validateEntityType);
-  const entities = array(input.entities, "entities").map(validateEntity);
+  const tags = array(input.tags, "tags").map((entry, index) => validateTag(entry, index, writePrepared));
+  const entityTypes = array(input.entityTypes, "entityTypes").map((entry, index) =>
+    validateEntityType(entry, index, writePrepared)
+  );
+  const entities = array(input.entities, "entities").map((entry, index) => validateEntity(entry, index, writePrepared));
+  const templates =
+    input.templates === undefined
+      ? writePrepared
+        ? fail("templates is required for a write-prepared snapshot")
+        : []
+      : array(input.templates, "templates").map((entry, index) => validateTemplate(entry, index, writePrepared));
+  const maintenanceEntries =
+    input.maintenanceEntries === undefined
+      ? writePrepared
+        ? fail("maintenanceEntries is required for a write-prepared snapshot")
+        : []
+      : array(input.maintenanceEntries, "maintenanceEntries").map((entry, index) =>
+          validateMaintenanceEntry(entry, index, writePrepared)
+        );
 
   const seenEntityIds = new Set<string>();
   for (const entity of entities) {
@@ -277,14 +410,33 @@ export function validateSnapshot(value: unknown, expectedCollectionId: string): 
     }
   }
 
+  const seenTemplateIds = new Set<string>();
+  for (const template of templates) {
+    if (seenTemplateIds.has(template.id)) {
+      fail(`duplicate template id ${template.id}`);
+    }
+    seenTemplateIds.add(template.id);
+  }
+
+  const seenMaintenanceIds = new Set<string>();
+  for (const entry of maintenanceEntries) {
+    if (seenMaintenanceIds.has(entry.id)) {
+      fail(`duplicate maintenance id ${entry.id}`);
+    }
+    seenMaintenanceIds.add(entry.id);
+  }
+
   return {
     contractVersion: OFFLINE_CONTRACT_VERSION,
     snapshotVersion,
     collectionId,
     capturedAt,
+    ...(write === undefined ? {} : { write }),
     collection,
     tags,
     entityTypes,
     entities,
+    templates,
+    maintenanceEntries,
   };
 }

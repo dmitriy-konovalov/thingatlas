@@ -297,6 +297,18 @@ func (f NotifierFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, er
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.NotifierMutation", m)
 }
 
+// The OfflineWriteStateFunc type is an adapter to allow the use of ordinary
+// function as OfflineWriteState mutator.
+type OfflineWriteStateFunc func(context.Context, *ent.OfflineWriteStateMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f OfflineWriteStateFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.OfflineWriteStateMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.OfflineWriteStateMutation", m)
+}
+
 // The PasswordResetTokensFunc type is an adapter to allow the use of ordinary
 // function as PasswordResetTokens mutator.
 type PasswordResetTokensFunc func(context.Context, *ent.PasswordResetTokensMutation) (ent.Value, error)

@@ -51,6 +51,8 @@ const (
 	FieldDeletionConfirmedAt = "deletion_confirmed_at"
 	// FieldMaintenanceRemindersEnabled holds the string denoting the maintenance_reminders_enabled field in the database.
 	FieldMaintenanceRemindersEnabled = "maintenance_reminders_enabled"
+	// FieldStateRevision holds the string denoting the state_revision field in the database.
+	FieldStateRevision = "state_revision"
 	// FieldLegacyLabelOrigins holds the string denoting the legacy_label_origins field in the database.
 	FieldLegacyLabelOrigins = "legacy_label_origins"
 	// EdgeUsers holds the string denoting the users edge name in mutations.
@@ -184,6 +186,7 @@ var Columns = []string{
 	FieldPreparationConfirmedAt,
 	FieldDeletionConfirmedAt,
 	FieldMaintenanceRemindersEnabled,
+	FieldStateRevision,
 	FieldLegacyLabelOrigins,
 }
 
@@ -226,6 +229,10 @@ var (
 	ProvisioningSubjectValidator func(string) error
 	// DefaultMaintenanceRemindersEnabled holds the default value on creation for the "maintenance_reminders_enabled" field.
 	DefaultMaintenanceRemindersEnabled bool
+	// DefaultStateRevision holds the default value on creation for the "state_revision" field.
+	DefaultStateRevision int64
+	// StateRevisionValidator is a validator for the "state_revision" field. It is called by the builders before save.
+	StateRevisionValidator func(int64) error
 	// DefaultLegacyLabelOrigins holds the default value on creation for the "legacy_label_origins" field.
 	DefaultLegacyLabelOrigins []string
 	// DefaultID holds the default value on creation for the "id" field.
@@ -328,6 +335,11 @@ func ByDeletionConfirmedAt(opts ...sql.OrderTermOption) OrderOption {
 // ByMaintenanceRemindersEnabled orders the results by the maintenance_reminders_enabled field.
 func ByMaintenanceRemindersEnabled(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldMaintenanceRemindersEnabled, opts...).ToFunc()
+}
+
+// ByStateRevision orders the results by the state_revision field.
+func ByStateRevision(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldStateRevision, opts...).ToFunc()
 }
 
 // ByUsersCount orders the results by users count.

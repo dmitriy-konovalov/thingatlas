@@ -2,10 +2,14 @@
 package repo
 
 import (
+	"context"
+
+	"github.com/rs/zerolog/log"
 	"github.com/sysadminsmedia/homebox/backend/internal/core/services/reporting/eventbus"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/search"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/config"
+	"github.com/sysadminsmedia/homebox/backend/internal/sys/oplog"
 )
 
 // AllRepos is a container for all the repository interfaces
@@ -27,11 +31,19 @@ type AllRepos struct {
 	HostedSessions      *HostedSessionRepository
 	AppKeys             *AppKeyRepository
 	Restore             *RestoreRepository
+	Offline             *OfflineStateRepository
 }
 
 // New constructs the repository container. searchEngine selects the free-text
 // search implementation; nil falls back to the default database engine.
 func New(db *ent.Client, bus *eventbus.EventBus, storage config.Storage, pubSubConn string, thumbnail config.Thumbnail, searchEngine search.Engine) *AllRepos {
+	installOfflineStateSchema(db)
+	if _, err := ensureOfflineWriteState(context.Background(), db); err != nil {
+		log.Error().Str("event", oplog.EventServiceLifecycle).
+			Str("error_type", oplog.ErrorType(err)).
+			Str("code", "offline_write_state").
+			Msg("failed to initialize offline write state")
+	}
 	if searchEngine == nil {
 		searchEngine = search.NewDatabaseEngine(db)
 	}
@@ -59,5 +71,6 @@ func New(db *ent.Client, bus *eventbus.EventBus, storage config.Storage, pubSubC
 		HostedSessions:      &HostedSessionRepository{db: db},
 		AppKeys:             NewAppKeyRepository(db),
 		Restore:             &RestoreRepository{db: db},
+		Offline:             NewOfflineStateRepository(db),
 	}
 }

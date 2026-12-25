@@ -16,8 +16,17 @@ export interface OfflineSnapshotCollection {
   legacyLabelOrigins: string[];
 }
 
+export interface OfflineSnapshotWrite {
+  contractVersion: typeof OFFLINE_CONTRACT_VERSION;
+  stateRevision: number;
+  instanceEpoch: string;
+  membershipId: string;
+}
+
 export interface OfflineSnapshotTag {
   id: string;
+  /** Opaque record version; present on write-prepared snapshots. */
+  version?: string;
   parentId: string | null;
   name: string;
   description: string;
@@ -27,10 +36,13 @@ export interface OfflineSnapshotTag {
 
 export interface OfflineSnapshotEntityType {
   id: string;
+  version?: string;
   name: string;
   description: string;
   isLocation: boolean;
   icon: string;
+  /** Normalized to null for older snapshots that omit the field. */
+  defaultTemplateId?: string | null;
 }
 
 export interface OfflineSnapshotField {
@@ -45,6 +57,7 @@ export interface OfflineSnapshotField {
 
 export interface OfflineSnapshotAttachment {
   id: string;
+  version?: string;
   kind: "original" | "thumbnail";
   parentAttachmentId?: string;
   type: string;
@@ -59,6 +72,7 @@ export interface OfflineSnapshotAttachment {
 
 export interface OfflineSnapshotEntity {
   id: string;
+  version?: string;
   assetId: string;
   name: string;
   description: string;
@@ -89,15 +103,68 @@ export interface OfflineSnapshotEntity {
   attachments: OfflineSnapshotAttachment[];
 }
 
+export interface OfflineSnapshotTemplate {
+  id: string;
+  version?: string;
+  name: string;
+  description: string;
+  notes: string;
+  defaultQuantity: number;
+  defaultInsured: boolean;
+  defaultName: string;
+  defaultDescription: string;
+  defaultManufacturer: string;
+  defaultModelNumber: string;
+  defaultLifetimeWarranty: boolean;
+  defaultWarrantyDetails: string;
+  defaultLocationId: string | null;
+  defaultTagIds: string[];
+  includeWarrantyFields: boolean;
+  includePurchaseFields: boolean;
+  includeSoldFields: boolean;
+  fields: OfflineSnapshotField[];
+}
+
+export interface OfflineSnapshotMaintenanceEntry {
+  id: string;
+  version?: string;
+  entityId: string;
+  completedDate: string | null;
+  scheduledDate: string | null;
+  name: string;
+  description: string;
+  cost: string;
+}
+
 export interface OfflineSnapshotV1 {
   contractVersion: typeof OFFLINE_CONTRACT_VERSION;
   snapshotVersion: string;
   collectionId: string;
   capturedAt: string;
+  /** Present only for a write-prepared snapshot accepted by write contract v1. */
+  write?: OfflineSnapshotWrite;
   collection: OfflineSnapshotCollection;
   tags: OfflineSnapshotTag[];
   entityTypes: OfflineSnapshotEntityType[];
   entities: OfflineSnapshotEntity[];
+  templates?: OfflineSnapshotTemplate[];
+  maintenanceEntries?: OfflineSnapshotMaintenanceEntry[];
+}
+
+/**
+ * Narrow a validated snapshot to the complete write-prepared shape. Only this
+ * shape carries versions and may enable offline writes.
+ */
+export interface OfflineWritePreparedSnapshotV1 extends OfflineSnapshotV1 {
+  write: OfflineSnapshotWrite;
+  templates: OfflineSnapshotTemplate[];
+  maintenanceEntries: OfflineSnapshotMaintenanceEntry[];
+}
+
+export function isWritePreparedSnapshot(
+  snapshot: OfflineSnapshotV1 | null | undefined
+): snapshot is OfflineWritePreparedSnapshotV1 {
+  return Boolean(snapshot?.write && snapshot.write.contractVersion === OFFLINE_CONTRACT_VERSION);
 }
 
 export interface OfflineFileSelection {

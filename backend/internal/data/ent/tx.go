@@ -60,6 +60,8 @@ type Tx struct {
 	MaintenanceEntry *MaintenanceEntryClient
 	// Notifier is the client for interacting with the Notifier builders.
 	Notifier *NotifierClient
+	// OfflineWriteState is the client for interacting with the OfflineWriteState builders.
+	OfflineWriteState *OfflineWriteStateClient
 	// PasswordResetTokens is the client for interacting with the PasswordResetTokens builders.
 	PasswordResetTokens *PasswordResetTokensClient
 	// RestoreRun is the client for interacting with the RestoreRun builders.
@@ -227,6 +229,7 @@ func (tx *Tx) init() {
 	tx.MCPBatchCommand = NewMCPBatchCommandClient(tx.config)
 	tx.MaintenanceEntry = NewMaintenanceEntryClient(tx.config)
 	tx.Notifier = NewNotifierClient(tx.config)
+	tx.OfflineWriteState = NewOfflineWriteStateClient(tx.config)
 	tx.PasswordResetTokens = NewPasswordResetTokensClient(tx.config)
 	tx.RestoreRun = NewRestoreRunClient(tx.config)
 	tx.Tag = NewTagClient(tx.config)

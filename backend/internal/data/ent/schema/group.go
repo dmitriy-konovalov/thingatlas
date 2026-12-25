@@ -85,6 +85,13 @@ func (Group) Fields() []ent.Field {
 		field.Bool("maintenance_reminders_enabled").
 			Default(false).
 			StructTag(`json:"-"`),
+		// state_revision orders collection snapshots and offline command
+		// results. Database triggers bump it in the same transaction as every
+		// collection content or collection-metadata change.
+		field.Int64("state_revision").
+			Default(0).
+			NonNegative().
+			StructTag(`json:"-"`),
 		// legacy_label_origins lists the origin URLs of earlier label QR/AR
 		// links whose scans should resolve inside this collection. The API
 		// validates and normalizes entries before storage.

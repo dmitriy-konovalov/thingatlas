@@ -5712,12 +5712,22 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/repo.OfflineSnapshotEntityType"
+        maintenanceEntries:
+          type: array
+          items:
+            $ref: "#/components/schemas/repo.OfflineSnapshotMaintenanceEntry"
         snapshotVersion:
           type: string
         tags:
           type: array
           items:
             $ref: "#/components/schemas/repo.OfflineSnapshotTag"
+        templates:
+          type: array
+          items:
+            $ref: "#/components/schemas/repo.OfflineSnapshotTemplate"
+        write:
+          $ref: "#/components/schemas/repo.OfflineSnapshotWrite"
     repo.OfflineSnapshotAttachment:
       type: object
       properties:
@@ -5746,6 +5756,8 @@ components:
         url:
           type: string
           nullable: true
+        version:
+          type: string
     repo.OfflineSnapshotCollection:
       type: object
       properties:
@@ -5827,6 +5839,8 @@ components:
             type: string
         updatedAt:
           type: string
+        version:
+          type: string
         warrantyDetails:
           type: string
         warrantyExpires:
@@ -5835,6 +5849,9 @@ components:
     repo.OfflineSnapshotEntityType:
       type: object
       properties:
+        defaultTemplateId:
+          type: string
+          nullable: true
         description:
           type: string
         icon:
@@ -5844,6 +5861,8 @@ components:
         isLocation:
           type: boolean
         name:
+          type: string
+        version:
           type: string
     repo.OfflineSnapshotField:
       type: object
@@ -5863,6 +5882,27 @@ components:
           nullable: true
         type:
           type: string
+    repo.OfflineSnapshotMaintenanceEntry:
+      type: object
+      properties:
+        completedDate:
+          type: string
+          nullable: true
+        cost:
+          type: string
+        description:
+          type: string
+        entityId:
+          type: string
+        id:
+          type: string
+        name:
+          type: string
+        scheduledDate:
+          type: string
+          nullable: true
+        version:
+          type: string
     repo.OfflineSnapshotTag:
       type: object
       properties:
@@ -5878,6 +5918,65 @@ components:
           type: string
         parentId:
           type: string
+        version:
+          type: string
+    repo.OfflineSnapshotTemplate:
+      type: object
+      properties:
+        defaultDescription:
+          type: string
+        defaultInsured:
+          type: boolean
+        defaultLifetimeWarranty:
+          type: boolean
+        defaultLocationId:
+          type: string
+          nullable: true
+        defaultManufacturer:
+          type: string
+        defaultModelNumber:
+          type: string
+        defaultName:
+          type: string
+        defaultQuantity:
+          type: number
+        defaultTagIds:
+          type: array
+          items:
+            type: string
+        defaultWarrantyDetails:
+          type: string
+        description:
+          type: string
+        fields:
+          type: array
+          items:
+            $ref: "#/components/schemas/repo.OfflineSnapshotField"
+        id:
+          type: string
+        includePurchaseFields:
+          type: boolean
+        includeSoldFields:
+          type: boolean
+        includeWarrantyFields:
+          type: boolean
+        name:
+          type: string
+        notes:
+          type: string
+        version:
+          type: string
+    repo.OfflineSnapshotWrite:
+      type: object
+      properties:
+        contractVersion:
+          type: integer
+        instanceEpoch:
+          type: string
+        membershipId:
+          type: string
+        stateRevision:
+          type: integer
     repo.PaginationResult-repo_EntitySummary:
       type: object
       properties:

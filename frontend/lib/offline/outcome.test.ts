@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, test, vi } from "vitest";
 import {
   COLLECTION_A,
@@ -13,7 +14,7 @@ import { requiredOfflineFileIds } from "./files";
 import { classifySnapshotResponse } from "./outcome";
 import { validateSnapshot } from "./snapshot-validation";
 import { HttpOfflineSnapshotSource } from "./source";
-import type { OfflineSnapshotV1 } from "./types";
+import { isWritePreparedSnapshot, type OfflineSnapshotV1 } from "./types";
 
 describe("snapshot validation", () => {
   test("copies only documented fields and drops unexpected credential fields", () => {
@@ -199,5 +200,103 @@ describe("required offline file IDs", () => {
     expect(requiredOfflineFileIds(snapshot, { originalTypes: ["photo"], originalIds: [] }).sort()).toEqual(
       [ORIGINAL_ID, THUMBNAIL_ID].sort()
     );
+  });
+});
+
+describe("offline write snapshot basis validation", () => {
+  test("accepts the shared contract fixture as a complete write-prepared snapshot", () => {
+    const fixture = JSON.parse(
+      readFileSync(new URL("../../../docs/contracts/offline-write-v1.examples.json", import.meta.url), "utf8")
+    ) as { snapshot: Record<string, unknown>; ids: { collectionId: string } };
+    const snapshot = validateSnapshot(fixture.snapshot, fixture.ids.collectionId);
+    expect(isWritePreparedSnapshot(snapshot)).toBe(true);
+    expect(snapshot.write).toEqual({
+      contractVersion: 1,
+      stateRevision: 42,
+      instanceEpoch: "epoch_01JQ8Z6M4Z7Q2K8R5T1V3X9B2C",
+      membershipId: "mem_01JQ8Z6N2R7Q2K8R5T1V3X9B2C",
+    });
+    expect(snapshot.collection.legacyLabelOrigins).toEqual(["https://homebox.example.com"]);
+    expect(snapshot.tags[0]?.version).toBe("ver_01JQ8Z7A1B2C3D4E5F6G7H8J9K");
+    expect(snapshot.entityTypes[0]?.defaultTemplateId).toBeNull();
+    expect(snapshot.entities[1]?.attachments[0]?.version).toBe("ver_01JQ8Z7A5B2C3D4E5F6G7H8J9K");
+    expect(snapshot.templates?.[0]?.version).toBe("ver_01JQ8Z7C1B2C3D4E5F6G7H8J9K");
+    expect(snapshot.maintenanceEntries?.[0]?.version).toBe("ver_01JQ8Z7D1B2C3D4E5F6G7H8J9K");
+    expect(snapshot.maintenanceEntries?.[0]?.cost).toBe("0");
+  });
+
+  test("older snapshots without write stay valid read-only copies and never become write-prepared", () => {
+    const older = makeSnapshot(COLLECTION_A, "snap_old");
+    const snapshot = validateSnapshot(older, COLLECTION_A);
+    expect(snapshot.write).toBeUndefined();
+    expect(isWritePreparedSnapshot(snapshot)).toBe(false);
+    expect(snapshot.templates).toEqual([]);
+    expect(snapshot.maintenanceEntries).toEqual([]);
+    expect(snapshot.entityTypes[0]?.defaultTemplateId).toBeNull();
+    expect(Object.hasOwn(snapshot, "write")).toBe(false);
+  });
+
+  test("rejects an unsupported or incomplete write basis so the old copy stays read-only", () => {
+    const valid = makeSnapshot(COLLECTION_A, "snap_write") as unknown as Record<string, unknown>;
+    const write = {
+      contractVersion: 1,
+      stateRevision: 3,
+      instanceEpoch: "epoch_test",
+      membershipId: "mem_test",
+    };
+    const versioned = structuredClone(valid);
+    versioned.write = write;
+    // Missing record versions, templates and maintenanceEntries.
+    expect(() => validateSnapshot(versioned, COLLECTION_A)).toThrowError(/version is required|templates/);
+
+    const complete = structuredClone(valid) as unknown as {
+      write: Record<string, unknown>;
+      tags: Array<Record<string, unknown>>;
+      entityTypes: Array<Record<string, unknown>>;
+      entities: Array<Record<string, unknown>>;
+      templates: unknown[];
+      maintenanceEntries: unknown[];
+    };
+    complete.write = write;
+    complete.tags[0]!.version = "ver_tag";
+    complete.entityTypes[0]!.version = "ver_type";
+    complete.entityTypes[0]!.defaultTemplateId = null;
+    complete.entities[0]!.version = "ver_entity";
+    const entity = complete.entities[0] as { attachments: Array<Record<string, unknown>> };
+    for (const attachment of entity.attachments) {
+      attachment.version = "ver_attachment";
+    }
+    complete.templates = [];
+    complete.maintenanceEntries = [];
+    expect(isWritePreparedSnapshot(validateSnapshot(complete, COLLECTION_A))).toBe(true);
+
+    const higher = structuredClone(complete);
+    higher.write.contractVersion = 2;
+    expect(() => validateSnapshot(higher, COLLECTION_A)).toThrowError(/write.contractVersion/);
+
+    const emptyEpoch = structuredClone(complete);
+    emptyEpoch.write.instanceEpoch = "";
+    expect(() => validateSnapshot(emptyEpoch, COLLECTION_A)).toThrowError(/instanceEpoch/);
+
+    const emptyMembership = structuredClone(complete);
+    emptyMembership.write.membershipId = "";
+    expect(() => validateSnapshot(emptyMembership, COLLECTION_A)).toThrowError(/membershipId/);
+
+    const negativeRevision = structuredClone(complete);
+    negativeRevision.write.stateRevision = -1;
+    expect(() => validateSnapshot(negativeRevision, COLLECTION_A)).toThrowError(/stateRevision/);
+
+    const missingTemplateVersion = structuredClone(complete);
+    missingTemplateVersion.templates = [{ id: "template-id" }];
+    expect(() => validateSnapshot(missingTemplateVersion, COLLECTION_A)).toThrowError(/version/);
+  });
+
+  test("classifies a snapshot with a higher write contract version as an incompatible unknown response", async () => {
+    const snapshot = makeSnapshot(COLLECTION_A, "snap_write");
+    const outcome = await classifySnapshotResponse(
+      jsonResponse({ ...snapshot, write: { contractVersion: 2 } }),
+      COLLECTION_A
+    );
+    expect(outcome.kind).toBe("unknown");
   });
 });

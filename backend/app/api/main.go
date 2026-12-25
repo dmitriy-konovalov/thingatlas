@@ -228,6 +228,7 @@ func run(cfg *config.Config) error {
 		services.WithExportPlumbing(app.bus, app.db, cfg.Storage, cfg.Database.PubSubConnString, sqlDialect),
 		services.WithExportQueue(cfg.Exports),
 		services.WithMailer(&app.mailer),
+		services.WithOfflineEpochFile(cfg.OfflineEpochFile),
 	}
 	serviceOptions = append(serviceOptions, personalDataConsentOptions(cfg)...)
 	serviceOptions = append(serviceOptions, maintenanceReminderOptions(cfg, &app.mailer)...)

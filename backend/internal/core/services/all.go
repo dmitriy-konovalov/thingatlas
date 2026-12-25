@@ -43,6 +43,7 @@ type options struct {
 	mailer               *mailer.Mailer
 	personalDataConsent  *PersonalDataConsentSettings
 	maintenanceReminders MaintenanceReminderSettings
+	offlineEpochFile     string
 }
 
 func WithAutoIncrementAssetID(v bool) func(*options) {
@@ -107,6 +108,14 @@ func WithExportQueue(cfg config.ExportQueueConfig) func(*options) {
 	}
 }
 
+// WithOfflineEpochFile configures the self-host operator-managed replay epoch
+// marker outside the database backup scope.
+func WithOfflineEpochFile(path string) func(*options) {
+	return func(o *options) {
+		o.offlineEpochFile = path
+	}
+}
+
 // WithMailer hands the SMTP mailer to services that send mail (currently only
 // password reset). A nil or unconfigured mailer disables those code paths
 // rather than panicking.
@@ -157,7 +166,7 @@ func New(repos *repo.AllRepos, opts ...OptionsFunc) *AllServices {
 		personalDataConsent = NewPersonalDataConsentService(*options.personalDataConsent)
 	}
 
-	group := &GroupService{repos: repos, hostedSessions: hostedSessions, restore: restore}
+	group := &GroupService{repos: repos, hostedSessions: hostedSessions, restore: restore, offlineEpochFile: options.offlineEpochFile}
 	appKeys := newAppKeyService(repos, group)
 	maintenanceReminders := newMaintenanceReminderService(repos, group, restore, options.maintenanceReminders)
 

@@ -122,6 +122,7 @@ func NewGroupRepository(db *ent.Client, attachments *AttachmentRepo) *GroupRepos
 			UpdatedAt:           g.UpdatedAt,
 			Currency:            strings.ToUpper(g.Currency),
 			LegacyLabelOrigins:  legacyLabelOrigins,
+			StateRevision:       g.StateRevision,
 			Hosted:              g.Hosted,
 			ClosureRevision:     g.ClosureRevision,
 			ProvisioningIssuer:  g.ProvisioningIssuer,
@@ -162,6 +163,7 @@ type (
 		UpdatedAt          time.Time        `json:"updatedAt,omitempty"`
 		Currency           string           `json:"currency,omitempty"`
 		LegacyLabelOrigins []string         `json:"legacyLabelOrigins"`
+		StateRevision      int64            `json:"-"`
 		CommercialStatus   CommercialStatus `json:"commercialStatus,omitempty" enums:"unconfirmed,active,inactive"`
 		Hosted             bool             `json:"-"`
 		// ClosureRevision is the last recorded closure or cancellation
@@ -681,6 +683,25 @@ func (r *GroupRepository) OfflineCollectionAccessibleMember(ctx context.Context,
 			group.HasUsersWith(user.ID(userID)),
 		).
 		Exist(ctx)
+}
+
+// OfflineMembershipIncarnation returns the non-empty opaque membership
+// incarnation of one active member. Legacy rows with a NULL or nil stored
+// incarnation map to the stable OfflineLegacyMembershipID token.
+func (r *GroupRepository) OfflineMembershipIncarnation(ctx context.Context, groupID, userID uuid.UUID) (string, bool, error) {
+	row, err := r.db.UserGroup.Query().
+		Where(usergroup.GroupID(groupID), usergroup.UserID(userID)).
+		Only(ctx)
+	if ent.IsNotFound(err) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	if row.MembershipID == nil || *row.MembershipID == uuid.Nil {
+		return OfflineLegacyMembershipID, true, nil
+	}
+	return row.MembershipID.String(), true, nil
 }
 
 // IsOwnerOf reports whether userID has role=owner on groupID. This is the

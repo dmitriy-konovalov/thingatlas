@@ -22,6 +22,8 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/attachment"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entity"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entityfield"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entitytemplate"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/templatefield"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/types"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/config"
 )
@@ -446,6 +448,19 @@ func runOfflineSnapshotSingleReadPoint(t *testing.T, client *ent.Client, repos *
 	require.NoError(t, err)
 	require.Len(t, item.Fields, 1)
 
+	defaultName := "before-template"
+	template, err := repos.EntityTemplates.Create(ctx, group.ID, EntityTemplateCreate{
+		Name:        "Read point template",
+		DefaultName: &defaultName,
+		Fields:      []TemplateField{{Type: "text", Name: "State", TextValue: "before"}},
+	})
+	require.NoError(t, err)
+	maintenance, err := repos.MaintEntry.Create(ctx, group.ID, item.ID, MaintenanceEntryCreate{
+		ScheduledDate: types.DateFromString("2027-01-15"),
+		Name:          "before-maintenance",
+	})
+	require.NoError(t, err)
+
 	var writerErr error
 	hook := func(context.Context) {
 		writerCtx := context.Background()
@@ -485,6 +500,19 @@ func runOfflineSnapshotSingleReadPoint(t *testing.T, client *ent.Client, repos *
 			writerErr = err
 			return
 		}
+		if _, err := tx.TemplateField.Update().
+			Where(templatefield.HasEntityTemplateWith(entitytemplate.ID(template.ID))).
+			SetTextValue("after").
+			Save(writerCtx); err != nil {
+			writerErr = err
+			return
+		}
+		if _, err := tx.MaintenanceEntry.UpdateOneID(maintenance.ID).
+			SetName("after-maintenance").
+			Save(writerCtx); err != nil {
+			writerErr = err
+			return
+		}
 		writerErr = tx.Commit()
 	}
 	hookCtx := context.WithValue(ctx, offlineSnapshotHookKey{}, hook)
@@ -506,6 +534,12 @@ func runOfflineSnapshotSingleReadPoint(t *testing.T, client *ent.Client, repos *
 	}
 	assert.Equal(t, "before-tag", tagNames[tagRow.ID], "tag names must match the same read point")
 	assert.Equal(t, "second-tag", tagNames[secondTag.ID])
+	require.Len(t, snapshot.Templates, 1)
+	assert.Equal(t, "before-template", snapshot.Templates[0].DefaultName)
+	require.Len(t, snapshot.Templates[0].Fields, 1)
+	assert.Equal(t, "before", snapshot.Templates[0].Fields[0].TextValue, "template value must match the same read point")
+	require.Len(t, snapshot.MaintenanceEntries, 1)
+	assert.Equal(t, "before-maintenance", snapshot.MaintenanceEntries[0].Name, "maintenance value must match the same read point")
 
 	next, err := repos.Entities.OfflineSnapshot(ctx, group.ID)
 	require.NoError(t, err)
@@ -527,6 +561,10 @@ func runOfflineSnapshotSingleReadPoint(t *testing.T, client *ent.Client, repos *
 		tagNames[snapshotTag.ID] = snapshotTag.Name
 	}
 	assert.Equal(t, "after-tag", tagNames[tagRow.ID])
+	require.Len(t, next.Templates, 1)
+	assert.Equal(t, "after", next.Templates[0].Fields[0].TextValue)
+	require.Len(t, next.MaintenanceEntries, 1)
+	assert.Equal(t, "after-maintenance", next.MaintenanceEntries[0].Name)
 }
 
 func TestOfflineSnapshotSingleReadPointSQLite(t *testing.T) {

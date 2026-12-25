@@ -8165,6 +8165,12 @@ const docTemplate = `{
                         "$ref": "#/definitions/repo.OfflineSnapshotEntityType"
                     }
                 },
+                "maintenanceEntries": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/repo.OfflineSnapshotMaintenanceEntry"
+                    }
+                },
                 "snapshotVersion": {
                     "type": "string"
                 },
@@ -8173,6 +8179,15 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/repo.OfflineSnapshotTag"
                     }
+                },
+                "templates": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/repo.OfflineSnapshotTemplate"
+                    }
+                },
+                "write": {
+                    "$ref": "#/definitions/repo.OfflineSnapshotWrite"
                 }
             }
         },
@@ -8214,6 +8229,9 @@ const docTemplate = `{
                 "url": {
                     "type": "string",
                     "x-nullable": true
+                },
+                "version": {
+                    "type": "string"
                 }
             }
         },
@@ -8335,6 +8353,9 @@ const docTemplate = `{
                 "updatedAt": {
                     "type": "string"
                 },
+                "version": {
+                    "type": "string"
+                },
                 "warrantyDetails": {
                     "type": "string"
                 },
@@ -8347,6 +8368,10 @@ const docTemplate = `{
         "repo.OfflineSnapshotEntityType": {
             "type": "object",
             "properties": {
+                "defaultTemplateId": {
+                    "type": "string",
+                    "x-nullable": true
+                },
                 "description": {
                     "type": "string"
                 },
@@ -8360,6 +8385,9 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "name": {
+                    "type": "string"
+                },
+                "version": {
                     "type": "string"
                 }
             }
@@ -8391,6 +8419,37 @@ const docTemplate = `{
                 }
             }
         },
+        "repo.OfflineSnapshotMaintenanceEntry": {
+            "type": "object",
+            "properties": {
+                "completedDate": {
+                    "type": "string",
+                    "x-nullable": true
+                },
+                "cost": {
+                    "type": "string"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "entityId": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "scheduledDate": {
+                    "type": "string",
+                    "x-nullable": true
+                },
+                "version": {
+                    "type": "string"
+                }
+            }
+        },
         "repo.OfflineSnapshotTag": {
             "type": "object",
             "properties": {
@@ -8411,6 +8470,95 @@ const docTemplate = `{
                 },
                 "parentId": {
                     "type": "string"
+                },
+                "version": {
+                    "type": "string"
+                }
+            }
+        },
+        "repo.OfflineSnapshotTemplate": {
+            "type": "object",
+            "properties": {
+                "defaultDescription": {
+                    "type": "string"
+                },
+                "defaultInsured": {
+                    "type": "boolean"
+                },
+                "defaultLifetimeWarranty": {
+                    "type": "boolean"
+                },
+                "defaultLocationId": {
+                    "type": "string",
+                    "x-nullable": true
+                },
+                "defaultManufacturer": {
+                    "type": "string"
+                },
+                "defaultModelNumber": {
+                    "type": "string"
+                },
+                "defaultName": {
+                    "type": "string"
+                },
+                "defaultQuantity": {
+                    "type": "number"
+                },
+                "defaultTagIds": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "defaultWarrantyDetails": {
+                    "type": "string"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "fields": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/repo.OfflineSnapshotField"
+                    }
+                },
+                "id": {
+                    "type": "string"
+                },
+                "includePurchaseFields": {
+                    "type": "boolean"
+                },
+                "includeSoldFields": {
+                    "type": "boolean"
+                },
+                "includeWarrantyFields": {
+                    "type": "boolean"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "notes": {
+                    "type": "string"
+                },
+                "version": {
+                    "type": "string"
+                }
+            }
+        },
+        "repo.OfflineSnapshotWrite": {
+            "type": "object",
+            "properties": {
+                "contractVersion": {
+                    "type": "integer"
+                },
+                "instanceEpoch": {
+                    "type": "string"
+                },
+                "membershipId": {
+                    "type": "string"
+                },
+                "stateRevision": {
+                    "type": "integer"
                 }
             }
         },

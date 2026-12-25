@@ -100,6 +100,10 @@ func (_m *Notifier) GetID() uuid.UUID {
 	return _m.ID
 }
 
+func (_m *OfflineWriteState) GetID() uuid.UUID {
+	return _m.ID
+}
+
 func (_m *PasswordResetTokens) GetID() uuid.UUID {
 	return _m.ID
 }

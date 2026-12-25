@@ -29,6 +29,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/maintenanceentry"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/mcpbatchcommand"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/notifier"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/offlinewritestate"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/passwordresettokens"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/restorerun"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/schema"
@@ -826,8 +827,14 @@ func init() {
 	groupDescMaintenanceRemindersEnabled := groupFields[15].Descriptor()
 	// group.DefaultMaintenanceRemindersEnabled holds the default value on creation for the maintenance_reminders_enabled field.
 	group.DefaultMaintenanceRemindersEnabled = groupDescMaintenanceRemindersEnabled.Default.(bool)
+	// groupDescStateRevision is the schema descriptor for state_revision field.
+	groupDescStateRevision := groupFields[16].Descriptor()
+	// group.DefaultStateRevision holds the default value on creation for the state_revision field.
+	group.DefaultStateRevision = groupDescStateRevision.Default.(int64)
+	// group.StateRevisionValidator is a validator for the "state_revision" field. It is called by the builders before save.
+	group.StateRevisionValidator = groupDescStateRevision.Validators[0].(func(int64) error)
 	// groupDescLegacyLabelOrigins is the schema descriptor for legacy_label_origins field.
-	groupDescLegacyLabelOrigins := groupFields[16].Descriptor()
+	groupDescLegacyLabelOrigins := groupFields[17].Descriptor()
 	// group.DefaultLegacyLabelOrigins holds the default value on creation for the legacy_label_origins field.
 	group.DefaultLegacyLabelOrigins = groupDescLegacyLabelOrigins.Default.([]string)
 	// groupDescID is the schema descriptor for id field.
@@ -1291,6 +1298,41 @@ func init() {
 	notifierDescID := notifierMixinFields0[0].Descriptor()
 	// notifier.DefaultID holds the default value on creation for the id field.
 	notifier.DefaultID = notifierDescID.Default.(func() uuid.UUID)
+	offlinewritestateMixin := schema.OfflineWriteState{}.Mixin()
+	offlinewritestateMixinFields0 := offlinewritestateMixin[0].Fields()
+	_ = offlinewritestateMixinFields0
+	offlinewritestateFields := schema.OfflineWriteState{}.Fields()
+	_ = offlinewritestateFields
+	// offlinewritestateDescCreatedAt is the schema descriptor for created_at field.
+	offlinewritestateDescCreatedAt := offlinewritestateMixinFields0[1].Descriptor()
+	// offlinewritestate.DefaultCreatedAt holds the default value on creation for the created_at field.
+	offlinewritestate.DefaultCreatedAt = offlinewritestateDescCreatedAt.Default.(func() time.Time)
+	// offlinewritestateDescUpdatedAt is the schema descriptor for updated_at field.
+	offlinewritestateDescUpdatedAt := offlinewritestateMixinFields0[2].Descriptor()
+	// offlinewritestate.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	offlinewritestate.DefaultUpdatedAt = offlinewritestateDescUpdatedAt.Default.(func() time.Time)
+	// offlinewritestate.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	offlinewritestate.UpdateDefaultUpdatedAt = offlinewritestateDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// offlinewritestateDescSingleton is the schema descriptor for singleton field.
+	offlinewritestateDescSingleton := offlinewritestateFields[0].Descriptor()
+	// offlinewritestate.DefaultSingleton holds the default value on creation for the singleton field.
+	offlinewritestate.DefaultSingleton = offlinewritestateDescSingleton.Default.(bool)
+	// offlinewritestateDescInstanceEpoch is the schema descriptor for instance_epoch field.
+	offlinewritestateDescInstanceEpoch := offlinewritestateFields[1].Descriptor()
+	// offlinewritestate.InstanceEpochValidator is a validator for the "instance_epoch" field. It is called by the builders before save.
+	offlinewritestate.InstanceEpochValidator = offlinewritestateDescInstanceEpoch.Validators[0].(func(string) error)
+	// offlinewritestateDescReplayOpen is the schema descriptor for replay_open field.
+	offlinewritestateDescReplayOpen := offlinewritestateFields[2].Descriptor()
+	// offlinewritestate.DefaultReplayOpen holds the default value on creation for the replay_open field.
+	offlinewritestate.DefaultReplayOpen = offlinewritestateDescReplayOpen.Default.(bool)
+	// offlinewritestateDescRotatedAt is the schema descriptor for rotated_at field.
+	offlinewritestateDescRotatedAt := offlinewritestateFields[3].Descriptor()
+	// offlinewritestate.DefaultRotatedAt holds the default value on creation for the rotated_at field.
+	offlinewritestate.DefaultRotatedAt = offlinewritestateDescRotatedAt.Default.(func() time.Time)
+	// offlinewritestateDescID is the schema descriptor for id field.
+	offlinewritestateDescID := offlinewritestateMixinFields0[0].Descriptor()
+	// offlinewritestate.DefaultID holds the default value on creation for the id field.
+	offlinewritestate.DefaultID = offlinewritestateDescID.Default.(func() uuid.UUID)
 	passwordresettokensMixin := schema.PasswordResetTokens{}.Mixin()
 	passwordresettokensMixinFields0 := passwordresettokensMixin[0].Fields()
 	_ = passwordresettokensMixinFields0

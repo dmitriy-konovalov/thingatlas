@@ -261,3 +261,33 @@ func TestJournalRefusesWorkingDatabase(t *testing.T) {
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "separate PostgreSQL database")
 }
+
+func TestJournalEpochRotatesIdempotently(t *testing.T) {
+	db := journalTestDB(t)
+	ctx := t.Context()
+	journal, err := Claim(ctx, db, 1)
+	require.NoError(t, err)
+
+	initial, err := journal.Epoch(ctx)
+	require.NoError(t, err)
+	require.NotEmpty(t, initial)
+
+	operationID := uuid.New()
+	first, firstAt, err := journal.RotateEpoch(ctx, operationID)
+	require.NoError(t, err)
+	require.NotEmpty(t, first)
+	require.NotEqual(t, initial, first)
+	require.False(t, firstAt.IsZero())
+
+	replayed, replayedAt, err := journal.RotateEpoch(ctx, operationID)
+	require.NoError(t, err)
+	require.Equal(t, first, replayed)
+	require.Equal(t, firstAt, replayedAt)
+
+	second, _, err := journal.RotateEpoch(ctx, uuid.New())
+	require.NoError(t, err)
+	require.NotEqual(t, first, second)
+	current, err := journal.Epoch(ctx)
+	require.NoError(t, err)
+	require.Equal(t, second, current)
+}

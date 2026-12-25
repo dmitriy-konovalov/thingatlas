@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/group"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/offlinewritestate"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/restorerun"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/usergroup"
 )
@@ -110,6 +111,19 @@ func (r *RestoreRepository) Latest(ctx context.Context) (*RestoreRunOut, error) 
 // is history without value for recovery: the new backup defines the current
 // provenance.
 func (r *RestoreRepository) Start(ctx context.Context, backupID string, consistentPoint, startedAt time.Time) (*RestoreRunOut, error) {
+	return r.StartWithEpoch(ctx, backupID, consistentPoint, startedAt, "")
+}
+
+// StartWithEpoch starts a restore run and rotates the offline replay epoch in
+// the same transaction. An empty epoch asks the repository to generate one;
+// hosted deployments pass the epoch already recorded in the independent
+// journal so both generations match.
+func (r *RestoreRepository) StartWithEpoch(
+	ctx context.Context,
+	backupID string,
+	consistentPoint, startedAt time.Time,
+	epoch string,
+) (*RestoreRunOut, error) {
 	tx, err := r.db.Tx(ctx)
 	if err != nil {
 		return nil, err
@@ -125,6 +139,9 @@ func (r *RestoreRepository) Start(ctx context.Context, backupID string, consiste
 		SetStartedAt(startedAt).
 		Save(ctx)
 	if err != nil {
+		return nil, err
+	}
+	if _, err := rotateOfflineWriteStateTx(ctx, tx.Client(), epoch, false, nil); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -176,7 +193,13 @@ func (r *RestoreRepository) SetAttachmentChecks(ctx context.Context, id uuid.UUI
 
 // SetReconciled opens writes. It refuses a run that was not prepared first.
 func (r *RestoreRepository) SetReconciled(ctx context.Context, id uuid.UUID, reconciledAt time.Time) error {
-	n, err := r.db.RestoreRun.Update().
+	tx, err := r.db.Tx(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	n, err := tx.RestoreRun.Update().
 		Where(restorerun.ID(id), restorerun.PreparedAtNotNil()).
 		SetReconciledAt(reconciledAt).
 		Save(ctx)
@@ -186,7 +209,13 @@ func (r *RestoreRepository) SetReconciled(ctx context.Context, id uuid.UUID, rec
 	if n == 0 {
 		return ErrRestoreNotPrepared
 	}
-	return nil
+	if _, err := tx.OfflineWriteState.Update().
+		Where(offlinewritestate.SingletonEQ(true)).
+		SetReplayOpen(true).
+		Save(ctx); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // ErrRestoreNotPrepared reports a reconcile attempt before preparation

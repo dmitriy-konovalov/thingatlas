@@ -612,6 +612,7 @@ var (
 		{Name: "preparation_confirmed_at", Type: field.TypeTime, Nullable: true},
 		{Name: "deletion_confirmed_at", Type: field.TypeTime, Nullable: true},
 		{Name: "maintenance_reminders_enabled", Type: field.TypeBool, Default: false},
+		{Name: "state_revision", Type: field.TypeInt64, Default: 0},
 		{Name: "legacy_label_origins", Type: field.TypeJSON},
 	}
 	// GroupsTable holds the schema information for the "groups" table.
@@ -964,6 +965,30 @@ var (
 			},
 		},
 	}
+	// OfflineWriteStatesColumns holds the columns for the "offline_write_states" table.
+	OfflineWriteStatesColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeUUID},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "singleton", Type: field.TypeBool, Default: true},
+		{Name: "instance_epoch", Type: field.TypeString},
+		{Name: "replay_open", Type: field.TypeBool, Default: true},
+		{Name: "rotated_at", Type: field.TypeTime},
+		{Name: "rotation_operation_id", Type: field.TypeUUID, Nullable: true},
+	}
+	// OfflineWriteStatesTable holds the schema information for the "offline_write_states" table.
+	OfflineWriteStatesTable = &schema.Table{
+		Name:       "offline_write_states",
+		Columns:    OfflineWriteStatesColumns,
+		PrimaryKey: []*schema.Column{OfflineWriteStatesColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "offlinewritestate_singleton",
+				Unique:  true,
+				Columns: []*schema.Column{OfflineWriteStatesColumns[3]},
+			},
+		},
+	}
 	// PasswordResetTokensColumns holds the columns for the "password_reset_tokens" table.
 	PasswordResetTokensColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeUUID},
@@ -1190,6 +1215,7 @@ var (
 		McpBatchCommandsTable,
 		MaintenanceEntriesTable,
 		NotifiersTable,
+		OfflineWriteStatesTable,
 		PasswordResetTokensTable,
 		RestoreRunsTable,
 		TagsTable,
