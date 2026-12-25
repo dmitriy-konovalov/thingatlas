@@ -25,7 +25,7 @@ func TestOfflineWriteBasisCSVImportChangesVersions(t *testing.T) {
 		"HB.location,HB.name,HB.quantity\nloc,Imported item,1\n",
 	))
 	require.NoError(t, err)
-	assert.Greater(t, imported, 0)
+	assert.Positive(t, imported)
 
 	afterGroup, err := tRepos.Groups.GroupByID(ctx, group.ID)
 	require.NoError(t, err)

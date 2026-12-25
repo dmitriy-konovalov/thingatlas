@@ -87,41 +87,9 @@ func Claim(ctx context.Context, db *sql.DB, generation int64) (*Journal, error) 
 	// Version 1 journals predate the lifecycle stream. The upgrade is
 	// idempotent and happens before the version check so an older binary then
 	// refuses the newer layout instead of reading it incorrectly.
-	if version == 1 {
-		for _, statement := range lifecycleSchema {
-			if _, err := tx.ExecContext(ctx, statement); err != nil {
-				return nil, err
-			}
-		}
-		if _, err := tx.ExecContext(ctx, `UPDATE membership_revocation_schema SET version = 2 WHERE singleton AND version = 1`); err != nil {
-			return nil, err
-		}
-		version = 2
-	}
-	if version == 2 {
-		for _, statement := range deletionSchema {
-			if _, err := tx.ExecContext(ctx, statement); err != nil {
-				return nil, err
-			}
-		}
-		if _, err := tx.ExecContext(ctx, `UPDATE membership_revocation_schema SET version = 3 WHERE singleton AND version = 2`); err != nil {
-			return nil, err
-		}
-		version = 3
-	}
-	if version == 3 {
-		for _, statement := range offlineEpochSchema {
-			if _, err := tx.ExecContext(ctx, statement); err != nil {
-				return nil, err
-			}
-		}
-		if _, err := tx.ExecContext(ctx, `UPDATE membership_revocation_schema SET version = 4 WHERE singleton AND version = 3`); err != nil {
-			return nil, err
-		}
-		version = 4
-	}
-	if version != journalSchemaVersion {
-		return nil, fmt.Errorf("%w: %d", ErrSchemaVersion, version)
+	version, err = upgradeJournalSchema(ctx, tx, version)
+	if err != nil {
+		return nil, err
 	}
 	if _, err := tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS membership_revocation_writer (
 		singleton boolean PRIMARY KEY CHECK (singleton), generation bigint NOT NULL CHECK (generation >= 0)
@@ -163,6 +131,38 @@ func Claim(ctx context.Context, db *sql.DB, generation int64) (*Journal, error) 
 		return nil, err
 	}
 	return &Journal{db: db, generation: generation}, nil
+}
+
+func upgradeJournalSchema(ctx context.Context, tx *sql.Tx, version int) (int, error) {
+	upgrade := func(from, to int, statements []string) (int, error) {
+		if version != from {
+			return version, nil
+		}
+		for _, statement := range statements {
+			if _, err := tx.ExecContext(ctx, statement); err != nil {
+				return version, err
+			}
+		}
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE membership_revocation_schema SET version = $1 WHERE singleton AND version = $2`, to, from); err != nil {
+			return version, err
+		}
+		return to, nil
+	}
+	var err error
+	if version, err = upgrade(1, 2, lifecycleSchema); err != nil {
+		return version, err
+	}
+	if version, err = upgrade(2, 3, deletionSchema); err != nil {
+		return version, err
+	}
+	if version, err = upgrade(3, 4, offlineEpochSchema); err != nil {
+		return version, err
+	}
+	if version != journalSchemaVersion {
+		return version, fmt.Errorf("%w: %d", ErrSchemaVersion, version)
+	}
+	return version, nil
 }
 
 // NewEpoch returns a fresh opaque replay epoch token.

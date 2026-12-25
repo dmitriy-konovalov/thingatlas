@@ -152,7 +152,7 @@ type OfflineSnapshotTemplate struct {
 	DefaultModelNumber      string                 `json:"defaultModelNumber"`
 	DefaultLifetimeWarranty bool                   `json:"defaultLifetimeWarranty"`
 	DefaultWarrantyDetails  string                 `json:"defaultWarrantyDetails"`
-	DefaultLocationID       *uuid.UUID             `json:"defaultLocationId" extensions:"x-nullable"`
+	DefaultLocationID       *uuid.UUID             `json:"defaultLocationId"       extensions:"x-nullable"`
 	DefaultTagIDs           []uuid.UUID            `json:"defaultTagIds"`
 	IncludeWarrantyFields   bool                   `json:"includeWarrantyFields"`
 	IncludePurchaseFields   bool                   `json:"includePurchaseFields"`
@@ -234,6 +234,7 @@ func (r *EntityRepository) OfflineSnapshotTx(
 	return offlineSnapshotWithClient(ctx, tx.Client(), gid, actorID, instanceEpoch, true)
 }
 
+//nolint:gocyclo // one projection intentionally maps every contract section from one read point.
 func offlineSnapshotWithClient(
 	ctx context.Context,
 	client *ent.Client,
