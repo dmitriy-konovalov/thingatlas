@@ -590,7 +590,7 @@ test.describe("Offline PWA outgoing queue UI", () => {
     await seedOffline(page, {
       selectedCollectionId: COLLECTION_A,
       collections: [
-        { snapshot: snapshotA, committedFiles: [{ fileId: examples.ids.attachmentPhoto!, content: "photo" }] },
+        { snapshot: snapshotA },
         {
           snapshot: snapshotB,
           operations: [
@@ -689,6 +689,7 @@ test.describe("Offline PWA outgoing queue UI", () => {
     page,
     context,
     baseURL,
+    browserName,
   }) => {
     const snapshot = makePreparedSnapshot(COLLECTION_A, "Home");
     await mockQueueApi(page, { snapshots: [snapshot] });
@@ -699,7 +700,9 @@ test.describe("Offline PWA outgoing queue UI", () => {
       collections: [
         {
           snapshot,
-          committedFiles: [{ fileId: examples.ids.attachmentPhoto!, content: "saved-photo" }],
+          ...(browserName === "webkit"
+            ? {}
+            : { committedFiles: [{ fileId: examples.ids.attachmentPhoto!, content: "saved-photo" }] }),
           operations: [
             conflictOperation(snapshot, COLLECTION_A, {
               commandId: "cf000000-0000-4000-8000-000000000001",
@@ -906,7 +909,12 @@ test.describe("Offline PWA outgoing queue UI", () => {
     page,
     context,
     baseURL,
+    browserName,
   }) => {
+    test.skip(
+      browserName === "webkit",
+      "Playwright WebKit ephemeral contexts cannot store Blobs in IndexedDB; a persistent context stores them"
+    );
     const oldSnapshot = makePreparedSnapshot(COLLECTION_A, "Home", { snapshotVersion: "snap_old" });
     const newSnapshot = makePreparedSnapshot(COLLECTION_A, "Home", {
       snapshotVersion: "snap_new_membership",
@@ -1184,7 +1192,6 @@ test.describe("Offline PWA outgoing queue UI", () => {
       collections: [
         {
           snapshot: snapshotA,
-          committedFiles: [{ fileId: examples.ids.attachmentPhoto!, content: "photo" }],
           operations: [
             conflictOperation(snapshotA, COLLECTION_A, {
               commandId: "cf300000-0000-4000-8000-000000000001",
@@ -1279,7 +1286,6 @@ test.describe("Offline PWA outgoing queue UI", () => {
       collections: [
         {
           snapshot: snapshotA,
-          committedFiles: [{ fileId: examples.ids.attachmentPhoto!, content: "photo" }],
           operations: [
             makeOperation(snapshotA, COLLECTION_A, {
               commandId: "cf400000-0000-4000-8000-000000000001",
