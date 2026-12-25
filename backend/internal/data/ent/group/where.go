@@ -1304,6 +1304,29 @@ func HasMaintenanceRemindersWith(preds ...predicate.HostedMaintenanceReminder) p
 	})
 }
 
+// HasOfflineCommandReceipts applies the HasEdge predicate on the "offline_command_receipts" edge.
+func HasOfflineCommandReceipts() predicate.Group {
+	return predicate.Group(func(s *sql.Selector) {
+		step := sqlgraph.NewStep(
+			sqlgraph.From(Table, FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, OfflineCommandReceiptsTable, OfflineCommandReceiptsColumn),
+		)
+		sqlgraph.HasNeighbors(s, step)
+	})
+}
+
+// HasOfflineCommandReceiptsWith applies the HasEdge predicate on the "offline_command_receipts" edge with a given conditions (other predicates).
+func HasOfflineCommandReceiptsWith(preds ...predicate.OfflineCommandReceipt) predicate.Group {
+	return predicate.Group(func(s *sql.Selector) {
+		step := newOfflineCommandReceiptsStep()
+		sqlgraph.HasNeighborsWith(s, step, func(s *sql.Selector) {
+			for _, p := range preds {
+				p(s)
+			}
+		})
+	})
+}
+
 // HasUserGroups applies the HasEdge predicate on the "user_groups" edge.
 func HasUserGroups() predicate.Group {
 	return predicate.Group(func(s *sql.Selector) {

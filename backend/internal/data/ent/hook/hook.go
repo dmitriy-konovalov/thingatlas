@@ -297,6 +297,18 @@ func (f NotifierFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, er
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.NotifierMutation", m)
 }
 
+// The OfflineCommandReceiptFunc type is an adapter to allow the use of ordinary
+// function as OfflineCommandReceipt mutator.
+type OfflineCommandReceiptFunc func(context.Context, *ent.OfflineCommandReceiptMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f OfflineCommandReceiptFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.OfflineCommandReceiptMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.OfflineCommandReceiptMutation", m)
+}
+
 // The OfflineWriteStateFunc type is an adapter to allow the use of ordinary
 // function as OfflineWriteState mutator.
 type OfflineWriteStateFunc func(context.Context, *ent.OfflineWriteStateMutation) (ent.Value, error)

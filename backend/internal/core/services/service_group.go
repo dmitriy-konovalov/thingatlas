@@ -35,6 +35,8 @@ type GroupService struct {
 	restore               *RestoreService
 	offlineEpochFile      string
 	offlineRequireJournal bool
+	autoIncrementAssetID  bool
+	offlineReplayWindow   time.Duration
 }
 
 // requireOwner asserts the acting user owns the collection identified by

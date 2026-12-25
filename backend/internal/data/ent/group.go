@@ -89,11 +89,13 @@ type GroupEdges struct {
 	McpBatchCommands []*MCPBatchCommand `json:"mcp_batch_commands,omitempty"`
 	// MaintenanceReminders holds the value of the maintenance_reminders edge.
 	MaintenanceReminders []*HostedMaintenanceReminder `json:"maintenance_reminders,omitempty"`
+	// OfflineCommandReceipts holds the value of the offline_command_receipts edge.
+	OfflineCommandReceipts []*OfflineCommandReceipt `json:"offline_command_receipts,omitempty"`
 	// UserGroups holds the value of the user_groups edge.
 	UserGroups []*UserGroup `json:"user_groups,omitempty"`
 	// loadedTypes holds the information for reporting if a
 	// type was loaded (or requested) in eager-loading or not.
-	loadedTypes [12]bool
+	loadedTypes [13]bool
 }
 
 // UsersOrErr returns the Users value or an error if the edge
@@ -195,10 +197,19 @@ func (e GroupEdges) MaintenanceRemindersOrErr() ([]*HostedMaintenanceReminder, e
 	return nil, &NotLoadedError{edge: "maintenance_reminders"}
 }
 
+// OfflineCommandReceiptsOrErr returns the OfflineCommandReceipts value or an error if the edge
+// was not loaded in eager-loading.
+func (e GroupEdges) OfflineCommandReceiptsOrErr() ([]*OfflineCommandReceipt, error) {
+	if e.loadedTypes[11] {
+		return e.OfflineCommandReceipts, nil
+	}
+	return nil, &NotLoadedError{edge: "offline_command_receipts"}
+}
+
 // UserGroupsOrErr returns the UserGroups value or an error if the edge
 // was not loaded in eager-loading.
 func (e GroupEdges) UserGroupsOrErr() ([]*UserGroup, error) {
-	if e.loadedTypes[11] {
+	if e.loadedTypes[12] {
 		return e.UserGroups, nil
 	}
 	return nil, &NotLoadedError{edge: "user_groups"}
@@ -440,6 +451,11 @@ func (_m *Group) QueryMcpBatchCommands() *MCPBatchCommandQuery {
 // QueryMaintenanceReminders queries the "maintenance_reminders" edge of the Group entity.
 func (_m *Group) QueryMaintenanceReminders() *HostedMaintenanceReminderQuery {
 	return NewGroupClient(_m.config).QueryMaintenanceReminders(_m)
+}
+
+// QueryOfflineCommandReceipts queries the "offline_command_receipts" edge of the Group entity.
+func (_m *Group) QueryOfflineCommandReceipts() *OfflineCommandReceiptQuery {
+	return NewGroupClient(_m.config).QueryOfflineCommandReceipts(_m)
 }
 
 // QueryUserGroups queries the "user_groups" edge of the Group entity.

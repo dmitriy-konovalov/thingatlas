@@ -78,6 +78,9 @@ type MaintenanceEntry func(*sql.Selector)
 // Notifier is the predicate function for notifier builders.
 type Notifier func(*sql.Selector)
 
+// OfflineCommandReceipt is the predicate function for offlinecommandreceipt builders.
+type OfflineCommandReceipt func(*sql.Selector)
+
 // OfflineWriteState is the predicate function for offlinewritestate builders.
 type OfflineWriteState func(*sql.Selector)
 

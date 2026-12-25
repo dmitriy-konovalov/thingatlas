@@ -40,6 +40,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/maintenanceentry"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/mcpbatchcommand"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/notifier"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/offlinecommandreceipt"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/offlinewritestate"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/passwordresettokens"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/restorerun"
@@ -102,6 +103,8 @@ type Client struct {
 	MaintenanceEntry *MaintenanceEntryClient
 	// Notifier is the client for interacting with the Notifier builders.
 	Notifier *NotifierClient
+	// OfflineCommandReceipt is the client for interacting with the OfflineCommandReceipt builders.
+	OfflineCommandReceipt *OfflineCommandReceiptClient
 	// OfflineWriteState is the client for interacting with the OfflineWriteState builders.
 	OfflineWriteState *OfflineWriteStateClient
 	// PasswordResetTokens is the client for interacting with the PasswordResetTokens builders.
@@ -151,6 +154,7 @@ func (c *Client) init() {
 	c.MCPBatchCommand = NewMCPBatchCommandClient(c.config)
 	c.MaintenanceEntry = NewMaintenanceEntryClient(c.config)
 	c.Notifier = NewNotifierClient(c.config)
+	c.OfflineCommandReceipt = NewOfflineCommandReceiptClient(c.config)
 	c.OfflineWriteState = NewOfflineWriteStateClient(c.config)
 	c.PasswordResetTokens = NewPasswordResetTokensClient(c.config)
 	c.RestoreRun = NewRestoreRunClient(c.config)
@@ -274,6 +278,7 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		MCPBatchCommand:              NewMCPBatchCommandClient(cfg),
 		MaintenanceEntry:             NewMaintenanceEntryClient(cfg),
 		Notifier:                     NewNotifierClient(cfg),
+		OfflineCommandReceipt:        NewOfflineCommandReceiptClient(cfg),
 		OfflineWriteState:            NewOfflineWriteStateClient(cfg),
 		PasswordResetTokens:          NewPasswordResetTokensClient(cfg),
 		RestoreRun:                   NewRestoreRunClient(cfg),
@@ -324,6 +329,7 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		MCPBatchCommand:              NewMCPBatchCommandClient(cfg),
 		MaintenanceEntry:             NewMaintenanceEntryClient(cfg),
 		Notifier:                     NewNotifierClient(cfg),
+		OfflineCommandReceipt:        NewOfflineCommandReceiptClient(cfg),
 		OfflineWriteState:            NewOfflineWriteStateClient(cfg),
 		PasswordResetTokens:          NewPasswordResetTokensClient(cfg),
 		RestoreRun:                   NewRestoreRunClient(cfg),
@@ -366,8 +372,9 @@ func (c *Client) Use(hooks ...Hook) {
 		c.GroupInvitationToken, c.HostedInvitationBinding,
 		c.HostedInvitationContinuation, c.HostedLogoutReceipt,
 		c.HostedMaintenanceReminder, c.HostedSession, c.MCPBatchCommand,
-		c.MaintenanceEntry, c.Notifier, c.OfflineWriteState, c.PasswordResetTokens,
-		c.RestoreRun, c.Tag, c.TemplateField, c.User, c.UserGroup,
+		c.MaintenanceEntry, c.Notifier, c.OfflineCommandReceipt, c.OfflineWriteState,
+		c.PasswordResetTokens, c.RestoreRun, c.Tag, c.TemplateField, c.User,
+		c.UserGroup,
 	} {
 		n.Use(hooks...)
 	}
@@ -383,8 +390,9 @@ func (c *Client) Intercept(interceptors ...Interceptor) {
 		c.GroupInvitationToken, c.HostedInvitationBinding,
 		c.HostedInvitationContinuation, c.HostedLogoutReceipt,
 		c.HostedMaintenanceReminder, c.HostedSession, c.MCPBatchCommand,
-		c.MaintenanceEntry, c.Notifier, c.OfflineWriteState, c.PasswordResetTokens,
-		c.RestoreRun, c.Tag, c.TemplateField, c.User, c.UserGroup,
+		c.MaintenanceEntry, c.Notifier, c.OfflineCommandReceipt, c.OfflineWriteState,
+		c.PasswordResetTokens, c.RestoreRun, c.Tag, c.TemplateField, c.User,
+		c.UserGroup,
 	} {
 		n.Intercept(interceptors...)
 	}
@@ -441,6 +449,8 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.MaintenanceEntry.mutate(ctx, m)
 	case *NotifierMutation:
 		return c.Notifier.mutate(ctx, m)
+	case *OfflineCommandReceiptMutation:
+		return c.OfflineCommandReceipt.mutate(ctx, m)
 	case *OfflineWriteStateMutation:
 		return c.OfflineWriteState.mutate(ctx, m)
 	case *PasswordResetTokensMutation:
@@ -3070,6 +3080,22 @@ func (c *GroupClient) QueryMaintenanceReminders(_m *Group) *HostedMaintenanceRem
 	return query
 }
 
+// QueryOfflineCommandReceipts queries the offline_command_receipts edge of a Group.
+func (c *GroupClient) QueryOfflineCommandReceipts(_m *Group) *OfflineCommandReceiptQuery {
+	query := (&OfflineCommandReceiptClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(group.Table, group.FieldID, id),
+			sqlgraph.To(offlinecommandreceipt.Table, offlinecommandreceipt.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, group.OfflineCommandReceiptsTable, group.OfflineCommandReceiptsColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
 // QueryUserGroups queries the user_groups edge of a Group.
 func (c *GroupClient) QueryUserGroups(_m *Group) *UserGroupQuery {
 	query := (&UserGroupClient{config: c.config}).Query()
@@ -4484,6 +4510,155 @@ func (c *NotifierClient) mutate(ctx context.Context, m *NotifierMutation) (Value
 	}
 }
 
+// OfflineCommandReceiptClient is a client for the OfflineCommandReceipt schema.
+type OfflineCommandReceiptClient struct {
+	config
+}
+
+// NewOfflineCommandReceiptClient returns a client for the OfflineCommandReceipt from the given config.
+func NewOfflineCommandReceiptClient(c config) *OfflineCommandReceiptClient {
+	return &OfflineCommandReceiptClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `offlinecommandreceipt.Hooks(f(g(h())))`.
+func (c *OfflineCommandReceiptClient) Use(hooks ...Hook) {
+	c.hooks.OfflineCommandReceipt = append(c.hooks.OfflineCommandReceipt, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `offlinecommandreceipt.Intercept(f(g(h())))`.
+func (c *OfflineCommandReceiptClient) Intercept(interceptors ...Interceptor) {
+	c.inters.OfflineCommandReceipt = append(c.inters.OfflineCommandReceipt, interceptors...)
+}
+
+// Create returns a builder for creating a OfflineCommandReceipt entity.
+func (c *OfflineCommandReceiptClient) Create() *OfflineCommandReceiptCreate {
+	mutation := newOfflineCommandReceiptMutation(c.config, OpCreate)
+	return &OfflineCommandReceiptCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of OfflineCommandReceipt entities.
+func (c *OfflineCommandReceiptClient) CreateBulk(builders ...*OfflineCommandReceiptCreate) *OfflineCommandReceiptCreateBulk {
+	return &OfflineCommandReceiptCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *OfflineCommandReceiptClient) MapCreateBulk(slice any, setFunc func(*OfflineCommandReceiptCreate, int)) *OfflineCommandReceiptCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &OfflineCommandReceiptCreateBulk{err: fmt.Errorf("calling to OfflineCommandReceiptClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*OfflineCommandReceiptCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &OfflineCommandReceiptCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for OfflineCommandReceipt.
+func (c *OfflineCommandReceiptClient) Update() *OfflineCommandReceiptUpdate {
+	mutation := newOfflineCommandReceiptMutation(c.config, OpUpdate)
+	return &OfflineCommandReceiptUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *OfflineCommandReceiptClient) UpdateOne(_m *OfflineCommandReceipt) *OfflineCommandReceiptUpdateOne {
+	mutation := newOfflineCommandReceiptMutation(c.config, OpUpdateOne, withOfflineCommandReceipt(_m))
+	return &OfflineCommandReceiptUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *OfflineCommandReceiptClient) UpdateOneID(id uuid.UUID) *OfflineCommandReceiptUpdateOne {
+	mutation := newOfflineCommandReceiptMutation(c.config, OpUpdateOne, withOfflineCommandReceiptID(id))
+	return &OfflineCommandReceiptUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for OfflineCommandReceipt.
+func (c *OfflineCommandReceiptClient) Delete() *OfflineCommandReceiptDelete {
+	mutation := newOfflineCommandReceiptMutation(c.config, OpDelete)
+	return &OfflineCommandReceiptDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *OfflineCommandReceiptClient) DeleteOne(_m *OfflineCommandReceipt) *OfflineCommandReceiptDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *OfflineCommandReceiptClient) DeleteOneID(id uuid.UUID) *OfflineCommandReceiptDeleteOne {
+	builder := c.Delete().Where(offlinecommandreceipt.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &OfflineCommandReceiptDeleteOne{builder}
+}
+
+// Query returns a query builder for OfflineCommandReceipt.
+func (c *OfflineCommandReceiptClient) Query() *OfflineCommandReceiptQuery {
+	return &OfflineCommandReceiptQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeOfflineCommandReceipt},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a OfflineCommandReceipt entity by its id.
+func (c *OfflineCommandReceiptClient) Get(ctx context.Context, id uuid.UUID) (*OfflineCommandReceipt, error) {
+	return c.Query().Where(offlinecommandreceipt.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *OfflineCommandReceiptClient) GetX(ctx context.Context, id uuid.UUID) *OfflineCommandReceipt {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// QueryGroup queries the group edge of a OfflineCommandReceipt.
+func (c *OfflineCommandReceiptClient) QueryGroup(_m *OfflineCommandReceipt) *GroupQuery {
+	query := (&GroupClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(offlinecommandreceipt.Table, offlinecommandreceipt.FieldID, id),
+			sqlgraph.To(group.Table, group.FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, true, offlinecommandreceipt.GroupTable, offlinecommandreceipt.GroupColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// Hooks returns the client hooks.
+func (c *OfflineCommandReceiptClient) Hooks() []Hook {
+	return c.hooks.OfflineCommandReceipt
+}
+
+// Interceptors returns the client interceptors.
+func (c *OfflineCommandReceiptClient) Interceptors() []Interceptor {
+	return c.inters.OfflineCommandReceipt
+}
+
+func (c *OfflineCommandReceiptClient) mutate(ctx context.Context, m *OfflineCommandReceiptMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&OfflineCommandReceiptCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&OfflineCommandReceiptUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&OfflineCommandReceiptUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&OfflineCommandReceiptDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown OfflineCommandReceipt mutation op: %q", m.Op())
+	}
+}
+
 // OfflineWriteStateClient is a client for the OfflineWriteState schema.
 type OfflineWriteStateClient struct {
 	config
@@ -5630,8 +5805,8 @@ type (
 		EntityTemplate, EntityType, Export, Group, GroupInvitationToken,
 		HostedInvitationBinding, HostedInvitationContinuation, HostedLogoutReceipt,
 		HostedMaintenanceReminder, HostedSession, MCPBatchCommand, MaintenanceEntry,
-		Notifier, OfflineWriteState, PasswordResetTokens, RestoreRun, Tag,
-		TemplateField, User, UserGroup []ent.Hook
+		Notifier, OfflineCommandReceipt, OfflineWriteState, PasswordResetTokens,
+		RestoreRun, Tag, TemplateField, User, UserGroup []ent.Hook
 	}
 	inters struct {
 		APIKey, AccountDeletion, AppKey, AppKeyCollection, Attachment, AuthRoles,
@@ -5639,7 +5814,7 @@ type (
 		EntityTemplate, EntityType, Export, Group, GroupInvitationToken,
 		HostedInvitationBinding, HostedInvitationContinuation, HostedLogoutReceipt,
 		HostedMaintenanceReminder, HostedSession, MCPBatchCommand, MaintenanceEntry,
-		Notifier, OfflineWriteState, PasswordResetTokens, RestoreRun, Tag,
-		TemplateField, User, UserGroup []ent.Interceptor
+		Notifier, OfflineCommandReceipt, OfflineWriteState, PasswordResetTokens,
+		RestoreRun, Tag, TemplateField, User, UserGroup []ent.Interceptor
 	}
 )

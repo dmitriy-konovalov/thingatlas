@@ -2,6 +2,8 @@
 package services
 
 import (
+	"time"
+
 	"github.com/sysadminsmedia/homebox/backend/internal/core/currencies"
 	"github.com/sysadminsmedia/homebox/backend/internal/core/services/reporting/eventbus"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent"
@@ -45,6 +47,7 @@ type options struct {
 	maintenanceReminders  MaintenanceReminderSettings
 	offlineEpochFile      string
 	offlineRequireJournal bool
+	offlineReplayWindow   time.Duration
 }
 
 func WithAutoIncrementAssetID(v bool) func(*options) {
@@ -126,6 +129,15 @@ func WithOfflineJournalRequired(required bool) func(*options) {
 	}
 }
 
+// WithOfflineReplayWindow overrides the default 30-day replay receipt window.
+func WithOfflineReplayWindow(window time.Duration) func(*options) {
+	return func(o *options) {
+		if window > 0 {
+			o.offlineReplayWindow = window
+		}
+	}
+}
+
 // WithMailer hands the SMTP mailer to services that send mail (currently only
 // password reset). A nil or unconfigured mailer disables those code paths
 // rather than panicking.
@@ -182,6 +194,8 @@ func New(repos *repo.AllRepos, opts ...OptionsFunc) *AllServices {
 		restore:               restore,
 		offlineEpochFile:      options.offlineEpochFile,
 		offlineRequireJournal: options.offlineRequireJournal,
+		autoIncrementAssetID:  options.autoIncrementAssetID,
+		offlineReplayWindow:   options.offlineReplayWindow,
 	}
 	appKeys := newAppKeyService(repos, group)
 	maintenanceReminders := newMaintenanceReminderService(repos, group, restore, options.maintenanceReminders)

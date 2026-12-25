@@ -77,6 +77,8 @@ const (
 	EdgeMcpBatchCommands = "mcp_batch_commands"
 	// EdgeMaintenanceReminders holds the string denoting the maintenance_reminders edge name in mutations.
 	EdgeMaintenanceReminders = "maintenance_reminders"
+	// EdgeOfflineCommandReceipts holds the string denoting the offline_command_receipts edge name in mutations.
+	EdgeOfflineCommandReceipts = "offline_command_receipts"
 	// EdgeUserGroups holds the string denoting the user_groups edge name in mutations.
 	EdgeUserGroups = "user_groups"
 	// Table holds the table name of the group in the database.
@@ -156,6 +158,13 @@ const (
 	MaintenanceRemindersInverseTable = "hosted_maintenance_reminders"
 	// MaintenanceRemindersColumn is the table column denoting the maintenance_reminders relation/edge.
 	MaintenanceRemindersColumn = "group_id"
+	// OfflineCommandReceiptsTable is the table that holds the offline_command_receipts relation/edge.
+	OfflineCommandReceiptsTable = "offline_command_receipts"
+	// OfflineCommandReceiptsInverseTable is the table name for the OfflineCommandReceipt entity.
+	// It exists in this package in order to avoid circular dependency with the "offlinecommandreceipt" package.
+	OfflineCommandReceiptsInverseTable = "offline_command_receipts"
+	// OfflineCommandReceiptsColumn is the table column denoting the offline_command_receipts relation/edge.
+	OfflineCommandReceiptsColumn = "group_id"
 	// UserGroupsTable is the table that holds the user_groups relation/edge.
 	UserGroupsTable = "user_groups"
 	// UserGroupsInverseTable is the table name for the UserGroup entity.
@@ -496,6 +505,20 @@ func ByMaintenanceReminders(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOpt
 	}
 }
 
+// ByOfflineCommandReceiptsCount orders the results by offline_command_receipts count.
+func ByOfflineCommandReceiptsCount(opts ...sql.OrderTermOption) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborsCount(s, newOfflineCommandReceiptsStep(), opts...)
+	}
+}
+
+// ByOfflineCommandReceipts orders the results by offline_command_receipts terms.
+func ByOfflineCommandReceipts(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborTerms(s, newOfflineCommandReceiptsStep(), append([]sql.OrderTerm{term}, terms...)...)
+	}
+}
+
 // ByUserGroupsCount orders the results by user_groups count.
 func ByUserGroupsCount(opts ...sql.OrderTermOption) OrderOption {
 	return func(s *sql.Selector) {
@@ -584,6 +607,13 @@ func newMaintenanceRemindersStep() *sqlgraph.Step {
 		sqlgraph.From(Table, FieldID),
 		sqlgraph.To(MaintenanceRemindersInverseTable, FieldID),
 		sqlgraph.Edge(sqlgraph.O2M, false, MaintenanceRemindersTable, MaintenanceRemindersColumn),
+	)
+}
+func newOfflineCommandReceiptsStep() *sqlgraph.Step {
+	return sqlgraph.NewStep(
+		sqlgraph.From(Table, FieldID),
+		sqlgraph.To(OfflineCommandReceiptsInverseTable, FieldID),
+		sqlgraph.Edge(sqlgraph.O2M, false, OfflineCommandReceiptsTable, OfflineCommandReceiptsColumn),
 	)
 }
 func newUserGroupsStep() *sqlgraph.Step {

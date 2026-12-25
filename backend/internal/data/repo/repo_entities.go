@@ -453,6 +453,15 @@ func mapEntityOut(e *ent.Entity) EntityOut {
 
 // resolveDefaultEntityType finds or creates the default entity type for a group.
 func (r *EntityRepository) resolveDefaultEntityType(ctx context.Context, gid uuid.UUID, isLocation bool) (uuid.UUID, error) {
+	return resolveDefaultEntityTypeWithClient(ctx, r.db, gid, isLocation)
+}
+
+func resolveDefaultEntityTypeWithClient(
+	ctx context.Context,
+	client *ent.Client,
+	gid uuid.UUID,
+	isLocation bool,
+) (uuid.UUID, error) {
 	ctx, span := entityTracer().Start(ctx, "repo.EntityRepository.resolveDefaultEntityType",
 		trace.WithAttributes(
 			attribute.String("group.id", gid.String()),
@@ -460,7 +469,7 @@ func (r *EntityRepository) resolveDefaultEntityType(ctx context.Context, gid uui
 		))
 	defer span.End()
 
-	et, err := r.db.EntityType.Query().
+	et, err := client.EntityType.Query().
 		Where(
 			entitytype.HasGroupWith(group.ID(gid)),
 			entitytype.IsLocation(isLocation),
@@ -475,7 +484,7 @@ func (r *EntityRepository) resolveDefaultEntityType(ctx context.Context, gid uui
 			}
 			createCtx, createSpan := entityTracer().Start(ctx, "repo.EntityRepository.resolveDefaultEntityType.create",
 				trace.WithAttributes())
-			created, err := r.db.EntityType.Create().
+			created, err := client.EntityType.Create().
 				SetName(name).
 				SetDescription("").
 				SetIsLocation(isLocation).

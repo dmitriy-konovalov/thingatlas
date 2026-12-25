@@ -23,6 +23,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/hostedmaintenancereminder"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/mcpbatchcommand"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/notifier"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/offlinecommandreceipt"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/predicate"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/tag"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/user"
@@ -543,6 +544,21 @@ func (_u *GroupUpdate) AddMaintenanceReminders(v ...*HostedMaintenanceReminder) 
 	return _u.AddMaintenanceReminderIDs(ids...)
 }
 
+// AddOfflineCommandReceiptIDs adds the "offline_command_receipts" edge to the OfflineCommandReceipt entity by IDs.
+func (_u *GroupUpdate) AddOfflineCommandReceiptIDs(ids ...uuid.UUID) *GroupUpdate {
+	_u.mutation.AddOfflineCommandReceiptIDs(ids...)
+	return _u
+}
+
+// AddOfflineCommandReceipts adds the "offline_command_receipts" edges to the OfflineCommandReceipt entity.
+func (_u *GroupUpdate) AddOfflineCommandReceipts(v ...*OfflineCommandReceipt) *GroupUpdate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddOfflineCommandReceiptIDs(ids...)
+}
+
 // Mutation returns the GroupMutation object of the builder.
 func (_u *GroupUpdate) Mutation() *GroupMutation {
 	return _u.mutation
@@ -777,6 +793,27 @@ func (_u *GroupUpdate) RemoveMaintenanceReminders(v ...*HostedMaintenanceReminde
 		ids[i] = v[i].ID
 	}
 	return _u.RemoveMaintenanceReminderIDs(ids...)
+}
+
+// ClearOfflineCommandReceipts clears all "offline_command_receipts" edges to the OfflineCommandReceipt entity.
+func (_u *GroupUpdate) ClearOfflineCommandReceipts() *GroupUpdate {
+	_u.mutation.ClearOfflineCommandReceipts()
+	return _u
+}
+
+// RemoveOfflineCommandReceiptIDs removes the "offline_command_receipts" edge to OfflineCommandReceipt entities by IDs.
+func (_u *GroupUpdate) RemoveOfflineCommandReceiptIDs(ids ...uuid.UUID) *GroupUpdate {
+	_u.mutation.RemoveOfflineCommandReceiptIDs(ids...)
+	return _u
+}
+
+// RemoveOfflineCommandReceipts removes "offline_command_receipts" edges to OfflineCommandReceipt entities.
+func (_u *GroupUpdate) RemoveOfflineCommandReceipts(v ...*OfflineCommandReceipt) *GroupUpdate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveOfflineCommandReceiptIDs(ids...)
 }
 
 // Save executes the query and returns the number of nodes affected by the update operation.
@@ -1460,6 +1497,51 @@ func (_u *GroupUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 		}
 		_spec.Edges.Add = append(_spec.Edges.Add, edge)
 	}
+	if _u.mutation.OfflineCommandReceiptsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   group.OfflineCommandReceiptsTable,
+			Columns: []string{group.OfflineCommandReceiptsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(offlinecommandreceipt.FieldID, field.TypeUUID),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedOfflineCommandReceiptsIDs(); len(nodes) > 0 && !_u.mutation.OfflineCommandReceiptsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   group.OfflineCommandReceiptsTable,
+			Columns: []string{group.OfflineCommandReceiptsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(offlinecommandreceipt.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.OfflineCommandReceiptsIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   group.OfflineCommandReceiptsTable,
+			Columns: []string{group.OfflineCommandReceiptsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(offlinecommandreceipt.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
 			err = &NotFoundError{group.Label}
@@ -1982,6 +2064,21 @@ func (_u *GroupUpdateOne) AddMaintenanceReminders(v ...*HostedMaintenanceReminde
 	return _u.AddMaintenanceReminderIDs(ids...)
 }
 
+// AddOfflineCommandReceiptIDs adds the "offline_command_receipts" edge to the OfflineCommandReceipt entity by IDs.
+func (_u *GroupUpdateOne) AddOfflineCommandReceiptIDs(ids ...uuid.UUID) *GroupUpdateOne {
+	_u.mutation.AddOfflineCommandReceiptIDs(ids...)
+	return _u
+}
+
+// AddOfflineCommandReceipts adds the "offline_command_receipts" edges to the OfflineCommandReceipt entity.
+func (_u *GroupUpdateOne) AddOfflineCommandReceipts(v ...*OfflineCommandReceipt) *GroupUpdateOne {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddOfflineCommandReceiptIDs(ids...)
+}
+
 // Mutation returns the GroupMutation object of the builder.
 func (_u *GroupUpdateOne) Mutation() *GroupMutation {
 	return _u.mutation
@@ -2216,6 +2313,27 @@ func (_u *GroupUpdateOne) RemoveMaintenanceReminders(v ...*HostedMaintenanceRemi
 		ids[i] = v[i].ID
 	}
 	return _u.RemoveMaintenanceReminderIDs(ids...)
+}
+
+// ClearOfflineCommandReceipts clears all "offline_command_receipts" edges to the OfflineCommandReceipt entity.
+func (_u *GroupUpdateOne) ClearOfflineCommandReceipts() *GroupUpdateOne {
+	_u.mutation.ClearOfflineCommandReceipts()
+	return _u
+}
+
+// RemoveOfflineCommandReceiptIDs removes the "offline_command_receipts" edge to OfflineCommandReceipt entities by IDs.
+func (_u *GroupUpdateOne) RemoveOfflineCommandReceiptIDs(ids ...uuid.UUID) *GroupUpdateOne {
+	_u.mutation.RemoveOfflineCommandReceiptIDs(ids...)
+	return _u
+}
+
+// RemoveOfflineCommandReceipts removes "offline_command_receipts" edges to OfflineCommandReceipt entities.
+func (_u *GroupUpdateOne) RemoveOfflineCommandReceipts(v ...*OfflineCommandReceipt) *GroupUpdateOne {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveOfflineCommandReceiptIDs(ids...)
 }
 
 // Where appends a list predicates to the GroupUpdate builder.
@@ -2922,6 +3040,51 @@ func (_u *GroupUpdateOne) sqlSave(ctx context.Context) (_node *Group, err error)
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
 				IDSpec: sqlgraph.NewFieldSpec(hostedmaintenancereminder.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
+	if _u.mutation.OfflineCommandReceiptsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   group.OfflineCommandReceiptsTable,
+			Columns: []string{group.OfflineCommandReceiptsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(offlinecommandreceipt.FieldID, field.TypeUUID),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedOfflineCommandReceiptsIDs(); len(nodes) > 0 && !_u.mutation.OfflineCommandReceiptsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   group.OfflineCommandReceiptsTable,
+			Columns: []string{group.OfflineCommandReceiptsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(offlinecommandreceipt.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.OfflineCommandReceiptsIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   group.OfflineCommandReceiptsTable,
+			Columns: []string{group.OfflineCommandReceiptsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(offlinecommandreceipt.FieldID, field.TypeUUID),
 			},
 		}
 		for _, k := range nodes {

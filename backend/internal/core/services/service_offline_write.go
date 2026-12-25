@@ -15,6 +15,9 @@ import (
 // independent replay journal.
 var ErrOfflineEpochUnavailable = errors.New("offline replay epoch is unavailable")
 
+// ErrOfflineWritePaused reports that restore reconciliation closed writes.
+var ErrOfflineWritePaused = errors.New("collection writes are closed until restore reconciliation")
+
 func (svc *GroupService) offlineEpochMarkerPath() string {
 	return config.ResolveOfflineEpochFile(svc.offlineEpochFile)
 }
@@ -83,6 +86,75 @@ func (svc *GroupService) OfflineSnapshot(auth Context, hosted bool) (repo.Offlin
 		return svc.repos.Entities.OfflineSnapshotWithWrite(auth.Context, auth.GID, auth.UID, epoch)
 	}
 	return svc.repos.Entities.OfflineSnapshot(auth.Context, auth.GID)
+}
+
+// OfflineCommand applies one durable offline domain command when the current
+// restore gate, replay epoch, membership and collection access permit it.
+func (svc *GroupService) OfflineCommand(
+	auth Context,
+	hosted bool,
+	envelope repo.OfflineCommandEnvelope,
+) (repo.OfflineCommandResponse, error) {
+	if svc.restore != nil && !svc.restore.WritesOpen() {
+		return repo.OfflineCommandResponse{}, ErrOfflineWritePaused
+	}
+	epoch, writable, err := svc.currentOfflineCommandEpoch(auth, hosted)
+	if err != nil {
+		return repo.OfflineCommandResponse{}, err
+	}
+	if !writable || envelope.InstanceEpoch != epoch {
+		body, bodyErr := repo.OfflineCommandEpochClosedBody(envelope)
+		if bodyErr != nil {
+			return repo.OfflineCommandResponse{}, bodyErr
+		}
+		return repo.OfflineCommandResponse{HTTPStatus: 409, Body: body}, nil
+	}
+	return svc.repos.Entities.ExecuteOfflineCommand(
+		auth.Context,
+		auth.GID,
+		auth.UID,
+		envelope,
+		epoch,
+		repo.OfflineCommandOptions{
+			AutoIncrementAssetID: svc.autoIncrementAssetID,
+			ReplayWindow:         svc.offlineReplayWindow,
+		},
+	)
+}
+
+func (svc *GroupService) currentOfflineCommandEpoch(auth Context, hosted bool) (string, bool, error) {
+	state, err := svc.repos.Offline.Current(auth.Context)
+	if err != nil {
+		return "", false, err
+	}
+	if state == nil || strings.TrimSpace(state.InstanceEpoch) == "" || !state.ReplayOpen {
+		return "", false, nil
+	}
+	if hosted {
+		if svc.revocations == nil || svc.revocations.journal == nil {
+			if svc.offlineRequireJournal {
+				return "", false, nil
+			}
+			return state.InstanceEpoch, true, nil
+		}
+		journalEpoch, err := svc.revocations.journal.Epoch(auth.Context)
+		if err != nil {
+			return "", false, err
+		}
+		if journalEpoch == "" || journalEpoch != state.InstanceEpoch {
+			return "", false, nil
+		}
+		return state.InstanceEpoch, true, nil
+	}
+	markerPath := svc.offlineEpochMarkerPath()
+	if markerPath == "" {
+		return "", false, nil
+	}
+	marker, err := config.ReadOfflineEpochMarker(markerPath)
+	if err != nil || !marker.Open || marker.Epoch != state.InstanceEpoch {
+		return "", false, nil
+	}
+	return state.InstanceEpoch, true, nil
 }
 
 // RotateOfflineReplayEpoch durably records a fresh hosted replay epoch in the

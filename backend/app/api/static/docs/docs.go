@@ -2917,6 +2917,82 @@ const docTemplate = `{
                 }
             }
         },
+        "/v1/offline/collections/{collectionId}/commands": {
+            "post": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "description": "Applies one durable v1 domain command atomically with its replay receipt. The same command ID and canonical content returns the recorded result; different content is refused.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Offline"
+                ],
+                "summary": "Submit one offline collection command",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Collection ID",
+                        "name": "collectionId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Command envelope",
+                        "name": "payload",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/repo.OfflineCommandEnvelope"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/repo.OfflineCommandResult"
+                        }
+                    },
+                    "400": {
+                        "description": "Malformed command",
+                        "schema": {
+                            "$ref": "#/definitions/validate.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Session is not verified",
+                        "schema": {
+                            "$ref": "#/definitions/validate.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Collection access is temporarily suspended or finally lost",
+                        "schema": {
+                            "$ref": "#/definitions/validate.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict, rejection, unknown outcome or changed membership",
+                        "schema": {
+                            "$ref": "#/definitions/repo.OfflineCommandResult"
+                        }
+                    },
+                    "503": {
+                        "description": "Collection writes are closed during restore, or snapshot is unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/validate.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/v1/offline/collections/{collectionId}/files/{fileId}": {
             "get": {
                 "security": [
@@ -5444,6 +5520,13 @@ const docTemplate = `{
                         "$ref": "#/definitions/ent.Notifier"
                     }
                 },
+                "offline_command_receipts": {
+                    "description": "OfflineCommandReceipts holds the value of the offline_command_receipts edge.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ent.OfflineCommandReceipt"
+                    }
+                },
                 "tags": {
                     "description": "Tags holds the value of the tags edge.",
                     "type": "array",
@@ -5892,6 +5975,96 @@ const docTemplate = `{
                     "allOf": [
                         {
                             "$ref": "#/definitions/ent.User"
+                        }
+                    ]
+                }
+            }
+        },
+        "ent.OfflineCommandReceipt": {
+            "type": "object",
+            "properties": {
+                "accepted_at": {
+                    "description": "AcceptedAt holds the value of the \"accepted_at\" field.",
+                    "type": "string"
+                },
+                "command_id": {
+                    "description": "CommandID holds the value of the \"command_id\" field.",
+                    "type": "string"
+                },
+                "command_type": {
+                    "description": "CommandType holds the value of the \"command_type\" field.",
+                    "type": "string"
+                },
+                "content_hash": {
+                    "description": "ContentHash holds the value of the \"content_hash\" field.",
+                    "type": "string"
+                },
+                "created_at": {
+                    "description": "CreatedAt holds the value of the \"created_at\" field.",
+                    "type": "string"
+                },
+                "edges": {
+                    "description": "Edges holds the relations/edges for other nodes in the graph.\nThe values are being populated by the OfflineCommandReceiptQuery when eager-loading is set.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.OfflineCommandReceiptEdges"
+                        }
+                    ]
+                },
+                "group_id": {
+                    "description": "GroupID holds the value of the \"group_id\" field.",
+                    "type": "string"
+                },
+                "id": {
+                    "description": "ID of the ent.",
+                    "type": "string"
+                },
+                "instance_epoch": {
+                    "description": "InstanceEpoch holds the value of the \"instance_epoch\" field.",
+                    "type": "string"
+                },
+                "membership_id": {
+                    "description": "MembershipID holds the value of the \"membership_id\" field.",
+                    "type": "string"
+                },
+                "principal_id": {
+                    "description": "PrincipalID holds the value of the \"principal_id\" field.",
+                    "type": "string"
+                },
+                "replay_window_ends_at": {
+                    "description": "ReplayWindowEndsAt holds the value of the \"replay_window_ends_at\" field.",
+                    "type": "string"
+                },
+                "result_body": {
+                    "description": "ResultBody holds the value of the \"result_body\" field.",
+                    "type": "string"
+                },
+                "state_revision": {
+                    "description": "StateRevision holds the value of the \"state_revision\" field.",
+                    "type": "integer"
+                },
+                "status": {
+                    "description": "Status holds the value of the \"status\" field.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/offlinecommandreceipt.Status"
+                        }
+                    ]
+                },
+                "updated_at": {
+                    "description": "UpdatedAt holds the value of the \"updated_at\" field.",
+                    "type": "string"
+                }
+            }
+        },
+        "ent.OfflineCommandReceiptEdges": {
+            "type": "object",
+            "properties": {
+                "group": {
+                    "description": "Group holds the value of the group edge.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.Group"
                         }
                     ]
                 }
@@ -6363,6 +6536,21 @@ const docTemplate = `{
                 "StatusPreviewed",
                 "StatusApplying",
                 "StatusApplied"
+            ]
+        },
+        "offlinecommandreceipt.Status": {
+            "type": "string",
+            "enum": [
+                "applied",
+                "applied",
+                "unchanged",
+                "closed"
+            ],
+            "x-enum-varnames": [
+                "DefaultStatus",
+                "StatusApplied",
+                "StatusUnchanged",
+                "StatusClosed"
             ]
         },
         "repo.APIKeyCreate": {
@@ -8188,6 +8376,186 @@ const docTemplate = `{
                 },
                 "write": {
                     "$ref": "#/definitions/repo.OfflineSnapshotWrite"
+                }
+            }
+        },
+        "repo.OfflineCommandConflict": {
+            "type": "object",
+            "properties": {
+                "current": {},
+                "currentVersion": {
+                    "type": "string"
+                },
+                "expected": {},
+                "field": {
+                    "type": "string"
+                },
+                "recordId": {
+                    "type": "string"
+                },
+                "recordType": {
+                    "type": "string"
+                }
+            }
+        },
+        "repo.OfflineCommandEnvelope": {
+            "type": "object",
+            "properties": {
+                "batchId": {
+                    "type": "string"
+                },
+                "collectionId": {
+                    "type": "string"
+                },
+                "commandId": {
+                    "type": "string"
+                },
+                "contractVersion": {
+                    "type": "integer"
+                },
+                "instanceEpoch": {
+                    "type": "string"
+                },
+                "membershipId": {
+                    "type": "string"
+                },
+                "payload": {
+                    "type": "object"
+                },
+                "preconditions": {
+                    "type": "object"
+                },
+                "type": {
+                    "type": "string"
+                }
+            }
+        },
+        "repo.OfflineCommandRemovedRecords": {
+            "type": "object",
+            "properties": {
+                "attachments": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "entities": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "entityTypes": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "maintenanceEntries": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "tags": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "templates": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "repo.OfflineCommandResult": {
+            "type": "object",
+            "properties": {
+                "acceptedAt": {
+                    "type": "string"
+                },
+                "batchId": {
+                    "type": "string"
+                },
+                "code": {
+                    "type": "string"
+                },
+                "commandId": {
+                    "type": "string"
+                },
+                "conflicts": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/repo.OfflineCommandConflict"
+                    }
+                },
+                "contractVersion": {
+                    "type": "integer"
+                },
+                "current": {
+                    "$ref": "#/definitions/repo.OfflineCommandResultRecords"
+                },
+                "instanceEpoch": {
+                    "type": "string"
+                },
+                "membershipId": {
+                    "type": "string"
+                },
+                "reason": {
+                    "type": "string"
+                },
+                "records": {
+                    "$ref": "#/definitions/repo.OfflineCommandResultRecords"
+                },
+                "removed": {
+                    "$ref": "#/definitions/repo.OfflineCommandRemovedRecords"
+                },
+                "replayWindowEndsAt": {
+                    "type": "string"
+                },
+                "stateRevision": {
+                    "type": "integer"
+                },
+                "status": {
+                    "type": "string"
+                }
+            }
+        },
+        "repo.OfflineCommandResultRecords": {
+            "type": "object",
+            "properties": {
+                "entities": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/repo.OfflineSnapshotEntity"
+                    }
+                },
+                "entityTypes": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/repo.OfflineSnapshotEntityType"
+                    }
+                },
+                "maintenanceEntries": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/repo.OfflineSnapshotMaintenanceEntry"
+                    }
+                },
+                "tags": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/repo.OfflineSnapshotTag"
+                    }
+                },
+                "templates": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/repo.OfflineSnapshotTemplate"
+                    }
                 }
             }
         },

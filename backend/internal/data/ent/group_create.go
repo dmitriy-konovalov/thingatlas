@@ -21,6 +21,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/hostedmaintenancereminder"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/mcpbatchcommand"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/notifier"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/offlinecommandreceipt"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/tag"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/user"
 )
@@ -475,6 +476,21 @@ func (_c *GroupCreate) AddMaintenanceReminders(v ...*HostedMaintenanceReminder) 
 	return _c.AddMaintenanceReminderIDs(ids...)
 }
 
+// AddOfflineCommandReceiptIDs adds the "offline_command_receipts" edge to the OfflineCommandReceipt entity by IDs.
+func (_c *GroupCreate) AddOfflineCommandReceiptIDs(ids ...uuid.UUID) *GroupCreate {
+	_c.mutation.AddOfflineCommandReceiptIDs(ids...)
+	return _c
+}
+
+// AddOfflineCommandReceipts adds the "offline_command_receipts" edges to the OfflineCommandReceipt entity.
+func (_c *GroupCreate) AddOfflineCommandReceipts(v ...*OfflineCommandReceipt) *GroupCreate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _c.AddOfflineCommandReceiptIDs(ids...)
+}
+
 // Mutation returns the GroupMutation object of the builder.
 func (_c *GroupCreate) Mutation() *GroupMutation {
 	return _c.mutation
@@ -892,6 +908,22 @@ func (_c *GroupCreate) createSpec() (*Group, *sqlgraph.CreateSpec) {
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
 				IDSpec: sqlgraph.NewFieldSpec(hostedmaintenancereminder.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges = append(_spec.Edges, edge)
+	}
+	if nodes := _c.mutation.OfflineCommandReceiptsIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   group.OfflineCommandReceiptsTable,
+			Columns: []string{group.OfflineCommandReceiptsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(offlinecommandreceipt.FieldID, field.TypeUUID),
 			},
 		}
 		for _, k := range nodes {
