@@ -168,6 +168,7 @@ func handleOfflineEntityUpdate(
 		}, nil
 	}
 
+	var plan *entityPatchPlan
 	if scalarChanged || tagChanged {
 		if tagChanged {
 			patch.TagIDs = finalTagIDs
@@ -175,26 +176,41 @@ func handleOfflineEntityUpdate(
 		if err := patch.ValidatePatch(); err != nil {
 			return offlineRejected("invalid_request", "validation_failed"), nil
 		}
-		plan, planErr := buildSinglePatchPlan(c.ctx, c.tx, c.gid, payload.EntityID, patch)
+		built, planErr := buildSinglePatchPlan(c.ctx, c.tx, c.gid, payload.EntityID, patch)
 		if planErr != nil {
 			if validate.IsFieldError(planErr) || ent.IsNotFound(planErr) {
 				return offlineRejected("invalid_request", "validation_failed"), nil
 			}
 			return offlineCommandApplyResult{}, planErr
 		}
-		if plan.changed {
-			if err := c.repo.applyEntityPatchPlan(c.ctx, c.tx, c.gid, plan); err != nil {
-				return offlineCommandApplyResult{}, err
-			}
-		}
+		plan = &built
 	}
 
+	const updateSavepoint = "offline_command_update_apply"
+	if _, err := c.tx.ExecContext(c.ctx, "SAVEPOINT "+updateSavepoint); err != nil {
+		return offlineCommandApplyResult{}, err
+	}
+	rollbackUpdate := func() error {
+		if _, rbErr := c.tx.ExecContext(c.ctx, "ROLLBACK TO SAVEPOINT "+updateSavepoint); rbErr != nil {
+			return rbErr
+		}
+		_, relErr := c.tx.ExecContext(c.ctx, "RELEASE SAVEPOINT "+updateSavepoint)
+		return relErr
+	}
+	if plan != nil && plan.changed {
+		if err := c.repo.applyEntityPatchPlan(c.ctx, c.tx, c.gid, *plan); err != nil {
+			return offlineCommandApplyResult{}, err
+		}
+	}
 	if len(fieldPlans) > 0 {
 		conflictID, err := applyOfflineFieldPlans(c.ctx, c.tx, c.gid, payload.EntityID, fieldPlans)
 		if err != nil {
 			return offlineCommandApplyResult{}, err
 		}
 		if conflictID != uuid.Nil {
+			if rbErr := rollbackUpdate(); rbErr != nil {
+				return offlineCommandApplyResult{}, rbErr
+			}
 			conflicts := []OfflineCommandConflict{{
 				RecordType:     "entityField",
 				RecordID:       conflictID,
@@ -205,6 +221,9 @@ func handleOfflineEntityUpdate(
 			}}
 			return offlineConflict("precondition_conflict", "field_id_conflict", conflicts, targetSelection), nil
 		}
+	}
+	if _, err := c.tx.ExecContext(c.ctx, "RELEASE SAVEPOINT "+updateSavepoint); err != nil {
+		return offlineCommandApplyResult{}, err
 	}
 
 	return offlineCommandApplyResult{
@@ -766,7 +785,7 @@ func planOfflineEntityFieldPatch(
 			result := offlineRejected("invalid_request", "field_expected_required")
 			return nil, &result, nil
 		}
-		if err := validateOfflineFieldExpected(*op.Expected); err != nil {
+		if err := normalizeOfflineFieldExpected(op.Expected); err != nil {
 			result := offlineRejected("invalid_request", err.Error())
 			return nil, &result, nil
 		}
@@ -814,7 +833,7 @@ func planOfflineEntityFieldPatch(
 			result := offlineRejected("invalid_request", "field_expected_required")
 			return nil, &result, nil
 		}
-		if err := validateOfflineFieldExpected(*op.Expected); err != nil {
+		if err := normalizeOfflineFieldExpected(op.Expected); err != nil {
 			result := offlineRejected("invalid_request", err.Error())
 			return nil, &result, nil
 		}
@@ -883,7 +902,7 @@ func offlineFieldConflictValue(field OfflineSnapshotField) map[string]any {
 	}
 }
 
-func validateOfflineFieldExpected(expected offlineFieldExpected) error {
+func normalizeOfflineFieldExpected(expected *offlineFieldExpected) error {
 	if expected.ID == nil || expected.Name == nil || expected.Type == "" {
 		return errors.New("field_expected_incomplete")
 	}
@@ -920,6 +939,12 @@ func validateOfflineFieldExpected(expected offlineFieldExpected) error {
 		if expected.TimeValue == nil {
 			return errors.New("field_expected_incomplete")
 		}
+		parsed, err := time.Parse(time.RFC3339Nano, *expected.TimeValue)
+		if err != nil || parsed.IsZero() {
+			return errors.New("field_expected_incomplete")
+		}
+		normalized := parsed.UTC().Format(time.RFC3339Nano)
+		expected.TimeValue = &normalized
 	default:
 		return errors.New("field_expected_incomplete")
 	}
@@ -967,10 +992,8 @@ func compareOfflineFieldExpected(
 		if existing.TimeValue != nil {
 			current = *existing.TimeValue
 		}
-		if *expected.TimeValue != "" {
-			if current == nil || *expected.TimeValue != current.(string) {
-				conflicts = append(conflicts, add("timeValue", *expected.TimeValue, current))
-			}
+		if current == nil || *expected.TimeValue != current.(string) {
+			conflicts = append(conflicts, add("timeValue", *expected.TimeValue, current))
 		}
 	}
 	return conflicts

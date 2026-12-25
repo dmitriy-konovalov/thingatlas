@@ -318,7 +318,7 @@ func parseOfflineFieldValueSet(
 			return offlineFieldValueSet{}, errors.New("time field requires timeValue")
 		}
 		parsed, err := time.Parse(time.RFC3339Nano, *timeValue)
-		if err != nil {
+		if err != nil || parsed.IsZero() {
 			return offlineFieldValueSet{}, errors.New("timeValue must be an RFC 3339 timestamp")
 		}
 		formatted := parsed.UTC().Format(time.RFC3339Nano)
@@ -649,23 +649,24 @@ func handleOfflineEntityCreate(
 	if len(tagIDs) > 0 {
 		create.AddTagIDs(tagIDs...)
 	}
-	const entitySavepoint = "offline_command_entity_create"
-	if _, err := c.tx.ExecContext(c.ctx, "SAVEPOINT "+entitySavepoint); err != nil {
+	const createSavepoint = "offline_command_create_apply"
+	if _, err := c.tx.ExecContext(c.ctx, "SAVEPOINT "+createSavepoint); err != nil {
 		return offlineCommandApplyResult{}, err
+	}
+	rollbackCreate := func() error {
+		if _, rbErr := c.tx.ExecContext(c.ctx, "ROLLBACK TO SAVEPOINT "+createSavepoint); rbErr != nil {
+			return rbErr
+		}
+		_, relErr := c.tx.ExecContext(c.ctx, "RELEASE SAVEPOINT "+createSavepoint)
+		return relErr
 	}
 	if _, err := create.Save(c.ctx); err != nil {
 		if ent.IsConstraintError(err) {
-			if _, rbErr := c.tx.ExecContext(c.ctx, "ROLLBACK TO SAVEPOINT "+entitySavepoint); rbErr != nil {
+			if rbErr := rollbackCreate(); rbErr != nil {
 				return offlineCommandApplyResult{}, rbErr
-			}
-			if _, relErr := c.tx.ExecContext(c.ctx, "RELEASE SAVEPOINT "+entitySavepoint); relErr != nil {
-				return offlineCommandApplyResult{}, relErr
 			}
 			return offlineRecordIDConflict(offlineEntityRecordType, payload.EntityID, uuid.Nil, nil), nil
 		}
-		return offlineCommandApplyResult{}, err
-	}
-	if _, err := c.tx.ExecContext(c.ctx, "RELEASE SAVEPOINT "+entitySavepoint); err != nil {
 		return offlineCommandApplyResult{}, err
 	}
 	for _, field := range payload.Fields {
@@ -681,8 +682,14 @@ func handleOfflineEntityCreate(
 			return offlineCommandApplyResult{}, err
 		}
 		if conflict {
+			if rbErr := rollbackCreate(); rbErr != nil {
+				return offlineCommandApplyResult{}, rbErr
+			}
 			return offlineRecordIDConflict("entityField", *field.ID, uuid.Nil, nil), nil
 		}
+	}
+	if _, err := c.tx.ExecContext(c.ctx, "RELEASE SAVEPOINT "+createSavepoint); err != nil {
+		return offlineCommandApplyResult{}, err
 	}
 
 	affectedEntities := []uuid.UUID{payload.EntityID}
