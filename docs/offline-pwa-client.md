@@ -697,9 +697,10 @@ rewriting the field editors. `data-testid="offline-placement-notice"` and
 `buildEntityMoveDraft` mark the placement/type hook for #253 so moves, deletes,
 duplicates and bulk actions can reuse the same write controller and status
 component. Placement/type/type-conversion controls are actually disabled in
-the editors, not only visually dimmed. In a prepared copy the create modal
-hides templates and inline tag creation that still belong to #250/#248 instead
-of sending direct REST writes; the ordinary online form without a prepared copy
-keeps its existing REST path. The old read-only and hidden copy guards still
+the editors, not only visually dimmed. In a prepared copy the general create
+modal hides template selection (offline template-based creation uses the
+dedicated #250 template flow) and inline tag creation that still belongs to
+#248 instead of sending direct REST writes; the ordinary online form without a
+prepared copy keeps its existing REST path. The old read-only and hidden copy guards still
 redirect direct edit URLs and refuse local writes. Search, the locations tree
 and detail screens refresh from the local view through `useOfflineRefresh`.
