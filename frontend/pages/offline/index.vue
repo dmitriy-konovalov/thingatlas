@@ -328,7 +328,7 @@
     const current = client();
     if (!current || busy[entry.id]) return;
     if (isSaved(entry.id)) {
-      const outstanding = queueCountsFor(entry.id).totalOutstanding;
+      const outstanding = await offline.getUnsubmittedCount(entry.id);
       if (outstanding > 0) {
         const result = await confirm.open({
           message: `${t("offline.confirm.remove_copy_title")}\n\n${t("offline.confirm.remove_copy", { count: outstanding })}`,

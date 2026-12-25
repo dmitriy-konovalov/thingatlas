@@ -120,26 +120,29 @@
       }).length
   );
 
+  function translate(key: string, fallback: string): string {
+    const translated = t(key);
+    return translated === key ? fallback : translated;
+  }
+
   function operationTypeLabel(operation: StoredOfflineOperation): string {
     const key = operation.type
       .replaceAll(".", "_")
       .replace(/([a-z])([A-Z])/g, "$1_$2")
       .toLowerCase();
-    const translationKey = `offline.queue.operation_types.${key}`;
-    const translated = t(translationKey);
-    return translated === translationKey ? t("offline.queue.operation_types.unknown") : translated;
+    return translate(`offline.queue.operation_types.${key}`, t("offline.queue.operation_types.unknown"));
   }
 
   function fieldLabel(field: string): string {
-    const key = `offline.queue.fields.${field}`;
-    const translated = t(key);
-    return translated === key ? field : translated;
+    return translate(`offline.queue.fields.${field}`, field);
   }
 
   function formatValue(value: unknown): string {
     if (value === undefined) return t("offline.queue.review.empty_value");
     if (value === null) return t("offline.queue.review.empty_value");
-    if (typeof value === "boolean") return value ? "true" : "false";
+    if (typeof value === "boolean") {
+      return value ? t("offline.queue.review.yes") : t("offline.queue.review.no");
+    }
     if (typeof value === "string") return value.length > 0 ? value : t("offline.queue.review.empty_value");
     if (typeof value === "number") return String(value);
     if (Array.isArray(value)) {
@@ -155,16 +158,15 @@
 
   function reasonText(operation: StoredOfflineOperation): string {
     const raw = operation.lastError?.code ?? operation.result?.code ?? operation.result?.status ?? "unknown";
-    const key = `offline.queue.reasons.${raw}`;
-    const translated = t(key);
-    return translated === key ? t("offline.queue.reasons.unknown") : translated;
+    return translate(`offline.queue.reasons.${raw}`, t("offline.queue.reasons.unknown"));
   }
 
   function transferReasonText(reason: string | null): string {
     if (!reason) return "";
-    const key = `offline.queue.review.transfer_reason.${reason}`;
-    const translated = t(key);
-    return translated === key ? t("offline.queue.review.transfer_reason.unsupported") : translated;
+    return translate(
+      `offline.queue.review.transfer_reason.${reason}`,
+      t("offline.queue.review.transfer_reason.unsupported")
+    );
   }
 
   function candidateState(candidate: OfflineTransferCandidate): "eligible" | "uncertain" | "excluded" {
@@ -414,9 +416,7 @@
         toast.success(t("offline.queue.review.resubmitted"));
       } else {
         const reason = result.reason ?? "unknown";
-        const key = `offline.queue.reasons.${reason}`;
-        const translated = t(key);
-        toast.error(translated === key ? t("offline.queue.reasons.unknown") : translated);
+        toast.error(translate(`offline.queue.reasons.${reason}`, t("offline.queue.reasons.unknown")));
       }
       await refreshAfterAction();
     } finally {
@@ -666,6 +666,29 @@
                     }}
                   </Button>
                 </div>
+              </div>
+
+              <div class="mt-3 flex flex-wrap gap-2 border-t border-[color:var(--offline-line)] pt-3">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  class="h-9 border-[color:var(--offline-line)]"
+                  :disabled="busyCommand === candidate.operation.commandId"
+                  :data-testid="`transfer-accept-server-${candidate.operation.commandId}`"
+                  @click="acceptServer(candidate.operation)"
+                >
+                  {{ t("offline.queue.review.accept_server") }}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  class="h-9 border-[color:var(--offline-line)] text-[color:var(--offline-danger)]"
+                  :disabled="busyCommand === candidate.operation.commandId"
+                  :data-testid="`transfer-discard-${candidate.operation.commandId}`"
+                  @click="discardOperation(candidate.operation)"
+                >
+                  {{ t("offline.queue.review.discard_local") }}
+                </Button>
               </div>
             </article>
           </div>

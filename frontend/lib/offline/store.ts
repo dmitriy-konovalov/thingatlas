@@ -15,6 +15,7 @@ import {
   OFFLINE_WRITE_CONTRACT_VERSION,
   buildResolvedWireEnvelope,
   canonicalJsonString,
+  conflictRecordBucket,
   containsBindPlaceholder,
   countOperationStatuses,
   defaultPreconditionsForCommand,
@@ -1574,6 +1575,38 @@ export class OfflineStore {
   }
 
   /**
+   * Count unsubmitted operations that a destructive purge would delete,
+   * including temporarily hidden copies whose queue is not shown in the
+   * status summary. Accepted results are excluded like totalOutstanding.
+   */
+  async countUnsubmittedOperations(
+    instanceId: string,
+    principalId: string,
+    guard?: { generation: number },
+    collectionId?: string
+  ): Promise<number> {
+    if (!this.writeStoresAvailable) {
+      return 0;
+    }
+    return this.run(["principals", "queue"], "readonly", async tx => {
+      const principal = await requestToPromise<StoredPrincipal | undefined>(
+        tx.objectStore("principals").get(instanceId)
+      );
+      if (principal?.principalId !== principalId || (guard && principal.generation !== guard.generation)) {
+        return 0;
+      }
+      const operations = await requestToPromise<StoredOfflineOperation[]>(tx.objectStore("queue").getAll());
+      return operations.filter(
+        operation =>
+          operation.instanceId === instanceId &&
+          operation.principalId === principalId &&
+          operation.status !== "accepted" &&
+          (collectionId === undefined || operation.collectionId === collectionId)
+      ).length;
+    });
+  }
+
+  /**
    * Atomically save a new domain operation, its local overlay and any outgoing
    * files in one IndexedDB transaction. A quota or transaction failure returns
    * failure and leaves the previous snapshot, queue and files intact.
@@ -2682,20 +2715,7 @@ export class OfflineStore {
             if (conflict.field !== "exists" || conflict.current !== false) {
               continue;
             }
-            const bucket =
-              conflict.recordType === "entity"
-                ? "entities"
-                : conflict.recordType === "tag"
-                  ? "tags"
-                  : conflict.recordType === "entityType"
-                    ? "entityTypes"
-                    : conflict.recordType === "template"
-                      ? "templates"
-                      : conflict.recordType === "maintenanceEntry" || conflict.recordType === "maintenance"
-                        ? "maintenanceEntries"
-                        : conflict.recordType === "attachment"
-                          ? "attachments"
-                          : null;
+            const bucket = conflictRecordBucket(conflict.recordType);
             if (bucket) {
               removed[bucket] = [...(removed[bucket] ?? []), conflict.recordId];
             }
@@ -2710,27 +2730,51 @@ export class OfflineStore {
             const copy = await requestToPromise<StoredOfflineCopy | undefined>(copies.get(scopeKey(scope)));
             if (copy && copy.schemaVersion === OFFLINE_SCHEMA_VERSION) {
               const snapshot = structuredClone(copy.snapshot) as unknown as OfflineWriteSnapshot;
-              let partialResult: OfflineCommandResult;
+              const previousRevision = snapshot.write?.stateRevision ?? 0;
+              const effectiveRevision = Math.max(previousRevision, result?.stateRevision ?? 0);
+              let partialResult: OfflineCommandResult | undefined;
               try {
                 partialResult = {
                   contractVersion: OFFLINE_WRITE_CONTRACT_VERSION,
                   commandId,
                   status: "applied",
-                  stateRevision: result?.stateRevision ?? 0,
+                  stateRevision: effectiveRevision,
+                  membershipId: operation.membershipId,
+                  instanceEpoch: operation.instanceEpoch,
                   records: current ?? {},
                   removed,
                 };
                 applyCommandResult(snapshot, partialResult);
+                if (snapshot.write) {
+                  snapshot.write = { ...snapshot.write, stateRevision: effectiveRevision };
+                }
                 snapshotChanged = true;
               } catch {
                 snapshotChanged = false;
               }
-              if (snapshotChanged) {
+              if (snapshotChanged && partialResult) {
                 await requestToPromise(
                   copies.put({
                     ...copy,
                     snapshot: snapshot as unknown as OfflineSnapshotV1,
                   } satisfies StoredOfflineCopy)
+                );
+                // Protect accepted server values from a later snapshot with a
+                // lower stateRevision; a snapshot at/above it replaces this overlay.
+                await requestToPromise(
+                  tx.objectStore("confirmedResults").put({
+                    instanceId: scope.instanceId,
+                    principalId: scope.principalId,
+                    collectionId: scope.collectionId,
+                    commandId,
+                    operationVersion: OFFLINE_OPERATION_VERSION,
+                    scope: operation.scope,
+                    sequence: operation.sequence,
+                    membershipId: operation.membershipId,
+                    instanceEpoch: operation.instanceEpoch,
+                    stateRevision: effectiveRevision,
+                    result: partialResult,
+                  } satisfies StoredOfflineConfirmedResult)
                 );
               }
             }

@@ -884,7 +884,7 @@
   }
 
   async function logout() {
-    const outstanding = offlineMode.queueSummary.value?.totalOutstanding ?? 0;
+    const outstanding = await offlineMode.getUnsubmittedCount();
     if (outstanding > 0) {
       const result = await confirm.open({
         message: `${t("offline.confirm.sign_out_title")}\n\n${t("offline.confirm.sign_out", { count: outstanding })}`,

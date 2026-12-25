@@ -163,7 +163,7 @@
   }
 
   async function logoutAllDevices() {
-    const outstanding = useOfflineMode().queueSummary.value?.totalOutstanding ?? 0;
+    const outstanding = await useOfflineMode().getUnsubmittedCount();
     const baseMessage = t("profile.logout_all_confirm", { product: productName.value });
     const message =
       outstanding > 0 ? `${baseMessage}\n\n${t("offline.confirm.sign_out", { count: outstanding })}` : baseMessage;

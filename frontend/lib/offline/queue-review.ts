@@ -1,9 +1,11 @@
 import type { OfflineWritePauseReason } from "./types";
 import {
+  conflictRecordBucket,
   isJsonRecord,
   type OfflineCommandResult,
   type OfflineLocalEffect,
   type OfflineOperationDraft,
+  type OfflineRecordBucket,
   type OfflineResultRecords,
   type OfflineWriteSnapshot,
   type StoredOfflineOperation,
@@ -382,6 +384,31 @@ export function isOperationOnOldBasis(
   return operation.membershipId !== basis.membershipId || operation.instanceEpoch !== basis.instanceEpoch;
 }
 
+const UNCERTAIN_SEND_CODES = new Set([
+  "outcome_unknown",
+  "replay_window_closed",
+  "epoch_closed",
+  "receipt_closed",
+  "command_id_conflict",
+  "membership_changed",
+  "network_error",
+  "timeout",
+  "offline",
+  "malformed_response",
+  "rate_limited",
+  "server_error",
+  "server_unavailable",
+  "unlisted_status",
+  "unlisted_forbidden_outcome",
+  "unlisted_client_error",
+]);
+
+/**
+ * A creation from the old queue is uncertain whenever the server might have
+ * applied it without returning a confirmed result: unknown outcomes, stopped
+ * membership outcomes, a request that could have been sent before pausing
+ * (network/timeout/5xx/malformed), or a persisted in-flight claim.
+ */
 export function isUncertainOldCreation(operation: StoredOfflineOperation): boolean {
   if (!isCreationOperationType(operation.type)) {
     return false;
@@ -389,36 +416,56 @@ export function isUncertainOldCreation(operation: StoredOfflineOperation): boole
   if (operation.status === "requires_review") {
     return true;
   }
+  if (operation.status === "pending" && operation.inflight !== null) {
+    return true;
+  }
   const code = operation.lastError?.code;
-  return (
-    code === "outcome_unknown" ||
-    code === "replay_window_closed" ||
-    code === "epoch_closed" ||
-    code === "receipt_closed" ||
-    code === "command_id_conflict" ||
-    code === "membership_changed" ||
+  if (code !== undefined && UNCERTAIN_SEND_CODES.has(code)) {
+    return true;
+  }
+  if ((operation.lastError?.status ?? 0) >= 500) {
+    return true;
+  }
+  if (
     operation.result?.status === "outcome_unknown" ||
     operation.result?.status === "membership_changed" ||
     operation.result?.code === "command_id_conflict"
-  );
-}
-
-function hasSnapshotRecord(snapshot: OfflineWriteSnapshot, recordType: string, recordId: string): boolean {
-  if (recordType === "entity") return snapshot.entities.some(entity => entity.id === recordId);
-  if (recordType === "tag") return snapshot.tags.some(tag => tag.id === recordId);
-  if (recordType === "entityType") return snapshot.entityTypes.some(type => type.id === recordId);
-  if (recordType === "template") return (snapshot.templates ?? []).some(template => template.id === recordId);
-  if (recordType === "maintenanceEntry") {
-    return (snapshot.maintenanceEntries ?? []).some(entry => entry.id === recordId);
-  }
-  if (recordType === "attachment") {
-    return snapshot.entities.some(entity => entity.attachments.some(attachment => attachment.id === recordId));
+  ) {
+    return true;
   }
   return false;
 }
 
+function snapshotRecordsForBucket(
+  snapshot: OfflineWriteSnapshot,
+  bucket: OfflineRecordBucket
+): ReadonlyArray<{ id: string }> {
+  switch (bucket) {
+    case "entities":
+      return snapshot.entities;
+    case "tags":
+      return snapshot.tags;
+    case "entityTypes":
+      return snapshot.entityTypes;
+    case "templates":
+      return snapshot.templates ?? [];
+    case "maintenanceEntries":
+      return snapshot.maintenanceEntries ?? [];
+    case "attachments":
+      return snapshot.entities.flatMap(entity => entity.attachments);
+  }
+}
+
+function hasSnapshotRecord(snapshot: OfflineWriteSnapshot, recordType: string, recordId: string): boolean {
+  const bucket = conflictRecordBucket(recordType);
+  if (!bucket) {
+    return false;
+  }
+  return snapshotRecordsForBucket(snapshot, bucket).some(record => record.id === recordId);
+}
+
 function snapshotHasAttachment(snapshot: OfflineWriteSnapshot, attachmentId: string): boolean {
-  return snapshot.entities.some(entity => entity.attachments.some(attachment => attachment.id === attachmentId));
+  return snapshotRecordsForBucket(snapshot, "attachments").some(attachment => attachment.id === attachmentId);
 }
 
 function checkEntityCreateDependencies(intent: Record<string, unknown>, snapshot: OfflineWriteSnapshot): boolean {
@@ -442,92 +489,85 @@ function checkEntityCreateDependencies(intent: Record<string, unknown>, snapshot
   return true;
 }
 
-function classifyCreateDependencies(operation: StoredOfflineOperation, snapshot: OfflineWriteSnapshot): boolean {
+function classifyCreateDependencies(
+  operation: StoredOfflineOperation,
+  snapshot: OfflineWriteSnapshot
+): OfflineTransferExclusion | null {
   const effect = operation.localEffect;
   const intent = isJsonRecord(operation.intent) ? operation.intent : {};
   if (operation.type === "entity.create") {
     const entityId = firstString(effect.entity?.id, effect.entityId, intent.entityId);
-    if (!entityId || hasSnapshotRecord(snapshot, "entity", entityId)) {
-      return false;
-    }
-    return checkEntityCreateDependencies(intent, snapshot);
+    if (!entityId) return "dependency_missing";
+    if (hasSnapshotRecord(snapshot, "entity", entityId)) return "record_exists";
+    return checkEntityCreateDependencies(intent, snapshot) ? null : "dependency_missing";
   }
   if (operation.type === "tag.create") {
     const tagId = firstString(effect.tag?.id, effect.tagId, intent.tagId);
-    if (!tagId || hasSnapshotRecord(snapshot, "tag", tagId)) {
-      return false;
-    }
+    if (!tagId) return "dependency_missing";
+    if (hasSnapshotRecord(snapshot, "tag", tagId)) return "record_exists";
     const parentId = firstString(effect.tag?.parentId, intent.parentId);
     if (parentId && parentId !== "00000000-0000-0000-0000-000000000000") {
-      return snapshot.tags.some(tag => tag.id === parentId);
+      return snapshot.tags.some(tag => tag.id === parentId) ? null : "dependency_missing";
     }
-    return true;
+    return null;
   }
   if (operation.type === "entityType.create") {
     const typeId = firstString(effect.entityType?.id, effect.entityTypeId, intent.entityTypeId);
-    if (!typeId || hasSnapshotRecord(snapshot, "entityType", typeId)) {
-      return false;
-    }
+    if (!typeId) return "dependency_missing";
+    if (hasSnapshotRecord(snapshot, "entityType", typeId)) return "record_exists";
     const defaultTemplateId = firstString(effect.entityType?.defaultTemplateId, intent.defaultTemplateId);
-    return !defaultTemplateId || (snapshot.templates ?? []).some(template => template.id === defaultTemplateId);
+    return !defaultTemplateId || (snapshot.templates ?? []).some(template => template.id === defaultTemplateId)
+      ? null
+      : "dependency_missing";
   }
   if (operation.type === "template.create") {
     const templateId = firstString(effect.template?.id, effect.templateId, intent.templateId);
-    if (!templateId || hasSnapshotRecord(snapshot, "template", templateId)) {
-      return false;
-    }
+    if (!templateId) return "dependency_missing";
+    if (hasSnapshotRecord(snapshot, "template", templateId)) return "record_exists";
     const locationId = firstString(effect.template?.defaultLocationId, intent.defaultLocationId);
     if (locationId && !snapshot.entities.some(entity => entity.id === locationId)) {
-      return false;
+      return "dependency_missing";
     }
     const tagIds = Array.isArray(effect.template?.defaultTagIds)
       ? effect.template.defaultTagIds
       : Array.isArray(intent.defaultTagIds)
         ? intent.defaultTagIds
         : [];
-    return tagIds.every(tagId => !nonEmptyString(tagId) || snapshot.tags.some(tag => tag.id === tagId));
+    return tagIds.every(tagId => !nonEmptyString(tagId) || snapshot.tags.some(tag => tag.id === tagId))
+      ? null
+      : "dependency_missing";
   }
   if (operation.type === "maintenance.create") {
     const maintenanceId = firstString(effect.maintenanceEntry?.id, effect.maintenanceId, intent.maintenanceId);
     const entityId = firstString(effect.entityId, effect.maintenanceEntry?.entityId, intent.entityId);
-    return (
-      Boolean(maintenanceId) &&
-      !hasSnapshotRecord(snapshot, "maintenanceEntry", maintenanceId) &&
-      Boolean(entityId) &&
-      snapshot.entities.some(entity => entity.id === entityId)
-    );
+    if (!maintenanceId || !entityId) return "dependency_missing";
+    if (hasSnapshotRecord(snapshot, "maintenanceEntry", maintenanceId)) return "record_exists";
+    return snapshot.entities.some(entity => entity.id === entityId) ? null : "dependency_missing";
   }
   if (operation.type === "attachment.createFile" || operation.type === "attachment.createLink") {
     const attachmentId = firstString(effect.attachment?.id, effect.attachmentId, intent.attachmentId);
     const entityId = firstString(effect.entityId, intent.entityId);
-    return (
-      Boolean(attachmentId) &&
-      !snapshotHasAttachment(snapshot, attachmentId) &&
-      Boolean(entityId) &&
-      snapshot.entities.some(entity => entity.id === entityId)
-    );
+    if (!attachmentId || !entityId) return "dependency_missing";
+    if (snapshotHasAttachment(snapshot, attachmentId)) return "record_exists";
+    return snapshot.entities.some(entity => entity.id === entityId) ? null : "dependency_missing";
   }
   if (operation.type === "entity.createFromTemplate") {
     const entityId = firstString(effect.entity?.id, effect.entityId, intent.entityId);
     const templateId = firstString(intent.templateId);
-    return (
-      Boolean(entityId) &&
-      !hasSnapshotRecord(snapshot, "entity", entityId) &&
-      Boolean(templateId) &&
-      (snapshot.templates ?? []).some(template => template.id === templateId)
-    );
+    if (!entityId || !templateId) return "dependency_missing";
+    if (hasSnapshotRecord(snapshot, "entity", entityId)) return "record_exists";
+    return (snapshot.templates ?? []).some(template => template.id === templateId) ? null : "dependency_missing";
   }
   if (operation.type === "entity.duplicate") {
     const newEntityId = firstString(effect.newEntityId, effect.entityId, intent.newEntityId);
     const sourceId = firstString(effect.sourceId, intent.sourceId);
-    return (
-      Boolean(newEntityId) &&
-      Boolean(sourceId) &&
-      !hasSnapshotRecord(snapshot, "entity", newEntityId) &&
-      snapshot.entities.some(entity => entity.id === sourceId && nonEmptyString(entity.version))
-    );
+    if (!newEntityId || !sourceId) return "dependency_missing";
+    if (hasSnapshotRecord(snapshot, "entity", newEntityId)) return "record_exists";
+    return snapshot.entities.some(entity => entity.id === sourceId && nonEmptyString(entity.version))
+      ? null
+      : "target_missing";
   }
-  return false;
+  return "unsupported";
 }
 
 export function classifyTransferCandidate(
@@ -545,16 +585,9 @@ export function classifyTransferCandidate(
     return { operation, eligible: false, uncertainCreation, reason: "move" };
   }
   if (CREATE_TYPES.has(operation.type)) {
-    if (!classifyCreateDependencies(operation, snapshot)) {
-      const target = operationTarget(operation);
-      const targetExists = target ? hasSnapshotRecord(snapshot, target.recordType, target.recordId) : false;
-      const idFailed = isEntityOrRecordIdPresent(operation, snapshot);
-      return {
-        operation,
-        eligible: false,
-        uncertainCreation,
-        reason: targetExists || idFailed ? "record_exists" : "dependency_missing",
-      };
+    const reason = classifyCreateDependencies(operation, snapshot);
+    if (reason) {
+      return { operation, eligible: false, uncertainCreation, reason };
     }
     return { operation, eligible: true, uncertainCreation, reason: null };
   }
@@ -566,35 +599,6 @@ export function classifyTransferCandidate(
     return { operation, eligible: true, uncertainCreation, reason: null };
   }
   return { operation, eligible: false, uncertainCreation, reason: "unsupported" };
-}
-
-function isEntityOrRecordIdPresent(operation: StoredOfflineOperation, snapshot: OfflineWriteSnapshot): boolean {
-  const effect = operation.localEffect;
-  const intent = isJsonRecord(operation.intent) ? operation.intent : {};
-  if (operation.type === "maintenance.create") {
-    const id = firstString(effect.maintenanceEntry?.id, effect.maintenanceId, intent.maintenanceId);
-    return Boolean(id) && snapshot.maintenanceEntries?.some(entry => entry.id === id) === true;
-  }
-  if (operation.type === "attachment.createFile" || operation.type === "attachment.createLink") {
-    const id = firstString(effect.attachment?.id, effect.attachmentId, intent.attachmentId);
-    return Boolean(id) && snapshotHasAttachment(snapshot, id);
-  }
-  const target = operationTarget(operation);
-  if (!target) {
-    return false;
-  }
-  if (operation.type === "tag.create")
-    return Boolean(target.recordId) && snapshot.tags.some(tag => tag.id === target.recordId);
-  if (operation.type === "entityType.create") {
-    return Boolean(target.recordId) && snapshot.entityTypes.some(type => type.id === target.recordId);
-  }
-  if (operation.type === "template.create") {
-    return Boolean(target.recordId) && (snapshot.templates ?? []).some(template => template.id === target.recordId);
-  }
-  if (operation.type === "entity.create" || operation.type === "entity.createFromTemplate") {
-    return Boolean(target.recordId) && snapshot.entities.some(entity => entity.id === target.recordId);
-  }
-  return false;
 }
 
 function rewriteBindReferences(value: unknown, commandIdMap: Map<string, string>): unknown {
@@ -660,9 +664,9 @@ function buildCreateDraft(
   commandId: string,
   commandIdMap: Map<string, string>
 ): OfflineDraftBuildResult {
-  if (!classifyCreateDependencies(operation, snapshot)) {
-    const candidate = classifyTransferCandidate(operation, snapshot);
-    return { ok: false, reason: candidate.reason ?? "dependency_missing" };
+  const createReason = classifyCreateDependencies(operation, snapshot);
+  if (createReason) {
+    return { ok: false, reason: createReason };
   }
   const dependsOn = mappedDependencies(operation, commandIdMap);
   if (dependsOn === null) {
@@ -736,46 +740,35 @@ function buildUpdateDraft(
     ? (rewriteBindReferences(intent, commandIdMap) as Record<string, unknown>)
     : intent;
 
+  const applySetPatch = (location: "scalars" | "top"): OfflineOperationDraft => {
+    const existingSet =
+      location === "scalars"
+        ? isJsonRecord(rewrittenIntent.scalars) && isJsonRecord(rewrittenIntent.scalars.set)
+          ? rewrittenIntent.scalars.set
+          : operationLocalValues(operation)
+        : isJsonRecord(rewrittenIntent.set)
+          ? rewrittenIntent.set
+          : operationLocalValues(operation);
+    const set = mergeEdits(existingSet, edits);
+    const expected = rebuildSetExpected(current, set);
+    if (location === "scalars") {
+      const scalars = isJsonRecord(rewrittenIntent.scalars) ? rewrittenIntent.scalars : {};
+      rewrittenIntent.scalars = { ...scalars, set, expected };
+    } else {
+      rewrittenIntent.set = set;
+      rewrittenIntent.expected = expected;
+    }
+    localEffect.set = { ...(isJsonRecord(effect.set) ? effect.set : {}), ...set };
+    localEffect.expected = expected;
+    return newDraft(commandId, type, rewrittenIntent, localEffect, dependsOn, []);
+  };
+
   if (type === "entity.update") {
-    const scalars = isJsonRecord(rewrittenIntent.scalars) ? rewrittenIntent.scalars : {};
-    const oldSet = isJsonRecord(scalars.set) ? scalars.set : operationLocalValues(operation);
-    const set = mergeEdits(oldSet, edits);
-    const expected = rebuildSetExpected(current, set);
-    rewrittenIntent.scalars = { ...scalars, set, expected };
-    localEffect.set = { ...(isJsonRecord(effect.set) ? effect.set : {}), ...set };
-    localEffect.expected = expected;
-    return {
-      ok: true,
-      draft: newDraft(commandId, type, rewrittenIntent, localEffect, dependsOn, []),
-    };
+    return { ok: true, draft: applySetPatch("scalars") };
   }
 
-  if (type === "entity.move") {
-    const oldSet = isJsonRecord(rewrittenIntent.set) ? rewrittenIntent.set : operationLocalValues(operation);
-    const set = mergeEdits(oldSet, edits);
-    const expected = rebuildSetExpected(current, set);
-    rewrittenIntent.set = set;
-    rewrittenIntent.expected = expected;
-    localEffect.set = { ...(isJsonRecord(effect.set) ? effect.set : {}), ...set };
-    localEffect.expected = expected;
-    return {
-      ok: true,
-      draft: newDraft(commandId, type, rewrittenIntent, localEffect, dependsOn, []),
-    };
-  }
-
-  if (type === "tag.update" || type === "entityType.update") {
-    const oldSet = isJsonRecord(rewrittenIntent.set) ? rewrittenIntent.set : operationLocalValues(operation);
-    const set = mergeEdits(oldSet, edits);
-    const expected = rebuildSetExpected(current, set);
-    rewrittenIntent.set = set;
-    rewrittenIntent.expected = expected;
-    localEffect.set = { ...(isJsonRecord(effect.set) ? effect.set : {}), ...set };
-    localEffect.expected = expected;
-    return {
-      ok: true,
-      draft: newDraft(commandId, type, rewrittenIntent, localEffect, dependsOn, []),
-    };
+  if (type === "entity.move" || type === "tag.update" || type === "entityType.update" || type === "attachment.update") {
+    return { ok: true, draft: applySetPatch("top") };
   }
 
   if (type === "template.update") {
@@ -783,11 +776,7 @@ function buildUpdateDraft(
       rewrittenIntent.expectedVersion = current.version;
     }
     if (isJsonRecord(rewrittenIntent.set) || isJsonRecord(effect.set)) {
-      const oldSet = isJsonRecord(rewrittenIntent.set) ? rewrittenIntent.set : (effect.set as Record<string, unknown>);
-      const set = mergeEdits(oldSet, edits);
-      rewrittenIntent.set = set;
-      rewrittenIntent.expected = rebuildSetExpected(current, set);
-      localEffect.set = set;
+      return { ok: true, draft: applySetPatch("top") };
     }
     return {
       ok: true,
@@ -797,28 +786,11 @@ function buildUpdateDraft(
 
   if (type === "maintenance.update") {
     if (isJsonRecord(rewrittenIntent.set) || isJsonRecord(effect.set)) {
-      const oldSet = isJsonRecord(rewrittenIntent.set) ? rewrittenIntent.set : (effect.set as Record<string, unknown>);
-      const set = mergeEdits(oldSet, edits);
-      rewrittenIntent.set = set;
-      rewrittenIntent.expected = rebuildSetExpected(current, set);
-      localEffect.set = set;
-    } else if ("expectedVersion" in rewrittenIntent && nonEmptyString(current.version)) {
+      return { ok: true, draft: applySetPatch("top") };
+    }
+    if ("expectedVersion" in rewrittenIntent && nonEmptyString(current.version)) {
       rewrittenIntent.expectedVersion = current.version;
     }
-    return {
-      ok: true,
-      draft: newDraft(commandId, type, rewrittenIntent, localEffect, dependsOn, []),
-    };
-  }
-
-  if (type === "attachment.update") {
-    const oldSet = isJsonRecord(rewrittenIntent.set) ? rewrittenIntent.set : operationLocalValues(operation);
-    const set = mergeEdits(oldSet, edits);
-    const expected = rebuildSetExpected(current, set);
-    rewrittenIntent.set = set;
-    rewrittenIntent.expected = expected;
-    localEffect.set = { ...(isJsonRecord(effect.set) ? effect.set : {}), ...set };
-    localEffect.expected = expected;
     return {
       ok: true,
       draft: newDraft(commandId, type, rewrittenIntent, localEffect, dependsOn, []),
@@ -836,7 +808,18 @@ export function generateCommandId(cryptoApi: Crypto | undefined = globalThis.cry
   if (cryptoApi && typeof cryptoApi.randomUUID === "function") {
     return cryptoApi.randomUUID();
   }
-  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+  const bytes = new Uint8Array(16);
+  if (cryptoApi && typeof cryptoApi.getRandomValues === "function") {
+    cryptoApi.getRandomValues(bytes);
+  } else {
+    for (let index = 0; index < bytes.length; index += 1) {
+      bytes[index] = Math.floor(Math.random() * 256);
+    }
+  }
+  bytes[6] = ((bytes[6] ?? 0) & 0x0f) | 0x40;
+  bytes[8] = ((bytes[8] ?? 0) & 0x3f) | 0x80;
+  const hex = [...bytes].map(byte => byte.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
 /**

@@ -52,18 +52,11 @@ import {
   type OfflineWriteBlockedReason,
 } from "./write-interface";
 import {
-  buildResubmissionDraft,
-  buildTransferredDraft,
-  classifyTransferCandidate,
-  generateCommandId,
-  isOperationOnOldBasis,
-  isUncertainOldCreation,
-} from "./queue-review";
-import {
   hasCompleteWritePreparedSnapshot,
   EMPTY_QUEUE_COUNTS,
   isAcceptedResult,
   OFFLINE_OPERATION_VERSION,
+  isJsonRecord,
   readWriteBasis,
   type AcceptServerStateResult,
   type DiscardOfflineOperationResult,
@@ -171,6 +164,18 @@ function writeBasisKey(basis: Pick<OfflineWriteBasis, "membershipId" | "instance
   return `${basis.instanceEpoch}|${basis.membershipId}`;
 }
 
+const CROSS_TAB_CHANNEL = "thingatlas-offline-sync";
+const CROSS_TAB_STORAGE_KEY = "thingatlas-offline-purge";
+
+interface CrossTabPurgeMessage {
+  kind: "purge_principal" | "purge_collection";
+  instanceId: string;
+  principalId: string;
+  collectionId?: string;
+  sourceId: string;
+  nonce: string;
+}
+
 interface RuntimeState {
   token: number;
   syncing: boolean;
@@ -251,6 +256,9 @@ export class OfflineSyncClient {
   private readonly autoSync: boolean;
   private readonly snapshotTimeoutMs: number;
 
+  private readonly tabId = generateId();
+  private crossTabChannel: BroadcastChannel | null = null;
+  private storageListener: ((event: StorageEvent) => void) | null = null;
   private store: OfflineStore | null = null;
   private ownsStore = false;
   private opened = false;
@@ -294,6 +302,111 @@ export class OfflineSyncClient {
     this.isOnline = options.isOnline ?? defaultIsOnline;
     this.autoSync = options.autoSync ?? true;
     this.snapshotTimeoutMs = Math.max(1, options.snapshotTimeoutMs ?? DEFAULT_SNAPSHOT_TIMEOUT_MS);
+    this.setupCrossTab();
+  }
+
+  private setupCrossTab(): void {
+    if (typeof window === "undefined") {
+      return;
+    }
+    if (typeof BroadcastChannel !== "undefined") {
+      try {
+        const channel = new BroadcastChannel(CROSS_TAB_CHANNEL);
+        channel.onmessage = event => this.handlePurgeMessage(event.data);
+        this.crossTabChannel = channel;
+      } catch {
+        this.crossTabChannel = null;
+      }
+    }
+    if (typeof window.addEventListener === "function") {
+      const listener = (event: StorageEvent) => {
+        if (event.key !== CROSS_TAB_STORAGE_KEY || !event.newValue) {
+          return;
+        }
+        try {
+          this.handlePurgeMessage(JSON.parse(event.newValue));
+        } catch {
+          // Ignore malformed cross-tab hints.
+        }
+      };
+      window.addEventListener("storage", listener);
+      this.storageListener = listener;
+    }
+  }
+
+  private broadcastPurge(collectionId?: string): void {
+    const message: CrossTabPurgeMessage = {
+      kind: collectionId ? "purge_collection" : "purge_principal",
+      instanceId: this.instanceId,
+      principalId: this.principalId,
+      ...(collectionId ? { collectionId } : {}),
+      sourceId: this.tabId,
+      nonce: generateId(),
+    };
+    if (this.crossTabChannel) {
+      try {
+        this.crossTabChannel.postMessage(message);
+      } catch {
+        // A closed channel must not block local purge.
+      }
+    }
+    if (typeof localStorage !== "undefined") {
+      try {
+        localStorage.setItem(CROSS_TAB_STORAGE_KEY, JSON.stringify(message));
+      } catch {
+        // Storage may be unavailable in private modes.
+      }
+    }
+  }
+
+  private handlePurgeMessage(value: unknown): void {
+    if (!isJsonRecord(value) || value.sourceId === this.tabId) {
+      return;
+    }
+    if (value.instanceId !== this.instanceId || value.principalId !== this.principalId) {
+      return;
+    }
+    if (value.kind === "purge_collection" && typeof value.collectionId === "string") {
+      this.applyExternalPurge(value.collectionId);
+    } else if (value.kind === "purge_principal") {
+      this.applyExternalPurge();
+    }
+  }
+
+  private applyExternalPurge(collectionId?: string): void {
+    if (this.closed) {
+      return;
+    }
+    const ids = new Set<string>();
+    if (collectionId) {
+      ids.add(collectionId);
+    } else {
+      for (const id of this.runtime.keys()) ids.add(id);
+      for (const id of this.fileRuntime.keys()) ids.add(id);
+      for (const id of this.writeRuntime.keys()) ids.add(id);
+      if (this.activeCollectionId) ids.add(this.activeCollectionId);
+    }
+    for (const id of ids) {
+      this.cancelInFlight(id);
+      this.cancelCollectionWrites(id, collectionId ? "removed" : "close");
+      if (collectionId) {
+        const fileRuntime = this.fileRuntime.get(id);
+        if (fileRuntime) {
+          fileRuntime.failedFileIds = [];
+          fileRuntime.error = null;
+        }
+      }
+    }
+    if (!collectionId) {
+      this.runtime.clear();
+      this.fileRuntime.clear();
+      this.writeRuntime.clear();
+      this.sessionPaused = false;
+      this.offlineEvent = false;
+    }
+    for (const id of ids) {
+      this.emit(id);
+    }
   }
 
   async open(): Promise<void> {
@@ -355,6 +468,18 @@ export class OfflineSyncClient {
     this.store = null;
     this.listeners.clear();
     this.pending.clear();
+    if (this.crossTabChannel) {
+      try {
+        this.crossTabChannel.close();
+      } catch {
+        // Ignore already closed channels.
+      }
+      this.crossTabChannel = null;
+    }
+    if (this.storageListener && typeof window !== "undefined") {
+      window.removeEventListener("storage", this.storageListener);
+      this.storageListener = null;
+    }
   }
 
   subscribe(listener: (collectionId: string) => void): () => void {
@@ -581,6 +706,7 @@ export class OfflineSyncClient {
           this.handleSnapshotConfirmed(collectionId, outcome.snapshot);
         } else if (outcome.kind === "final_refusal" && outcome.applied) {
           runtime.finalRefusal = true;
+          this.broadcastPurge(collectionId);
         }
         this.emit(collectionId);
       }
@@ -807,6 +933,21 @@ export class OfflineSyncClient {
     return view.active ? view : null;
   }
 
+  /** Count unsubmitted operations a sign-out or copy removal would delete, including hidden copies. */
+  async getUnsubmittedCount(collectionId?: string | null): Promise<number> {
+    if (!this.opened || !this.store || this.generation === null) {
+      return 0;
+    }
+    return this.store
+      .countUnsubmittedOperations(
+        this.instanceId,
+        this.principalId,
+        { generation: this.generation },
+        collectionId ?? undefined
+      )
+      .catch(() => 0);
+  }
+
   async getQueueSummary(): Promise<OfflineQueueSummary | null> {
     if (!this.opened || !this.store || this.generation === null) {
       return null;
@@ -1031,6 +1172,7 @@ export class OfflineSyncClient {
     if (operation.status === "accepted") {
       return { saved: false, reason: "operation_resolved" };
     }
+    const { buildResubmissionDraft } = await import("./queue-review");
     const built = buildResubmissionDraft(operation, view.confirmedSnapshot, edits);
     if (!built.ok) {
       return { saved: false, reason: this.draftFailure(built.reason) };
@@ -1067,34 +1209,35 @@ export class OfflineSyncClient {
     reconciledCommandIds: string[] = []
   ): Promise<TransferOfflineOperationsResult> {
     const outcome: TransferOfflineOperationsResult = { transferred: [], failures: [] };
-    if (this.closed || !this.opened || !this.store || this.generation === null) {
-      for (const commandId of commandIds) {
-        outcome.failures.push({ commandId, reason: "schema_unavailable" });
+    const uniqueIds = [...new Set(commandIds)].filter(id => typeof id === "string" && id.length > 0);
+    const {
+      buildTransferredDraft,
+      classifyTransferCandidate,
+      generateCommandId,
+      isOperationOnOldBasis,
+      isUncertainOldCreation,
+    } = await import("./queue-review");
+    const failAll = (reason: OfflineWriteFailure): TransferOfflineOperationsResult => {
+      for (const commandId of uniqueIds) {
+        outcome.failures.push({ commandId, reason });
       }
       return outcome;
+    };
+    if (this.closed || !this.opened || !this.store || this.generation === null) {
+      return failAll("schema_unavailable");
     }
     const store = this.store;
     const guard = { generation: this.generation };
     const scope = this.scope(collectionId);
     const view = await store.readLocalView(scope, guard).catch(() => null);
-    const uniqueIds = [...new Set(commandIds)].filter(id => typeof id === "string" && id.length > 0);
     if (!view || !view.active) {
-      for (const commandId of uniqueIds) {
-        outcome.failures.push({ commandId, reason: "principal_changed" });
-      }
-      return outcome;
+      return failAll("principal_changed");
     }
     if (!view.saved) {
-      for (const commandId of uniqueIds) {
-        outcome.failures.push({ commandId, reason: "not_saved" });
-      }
-      return outcome;
+      return failAll("not_saved");
     }
     if (!view.visible) {
-      for (const commandId of uniqueIds) {
-        outcome.failures.push({ commandId, reason: "not_visible" });
-      }
-      return outcome;
+      return failAll("not_visible");
     }
     const snapshot = view.confirmedSnapshot;
     const basis = snapshot ? readWriteBasis(snapshot as unknown as OfflineSnapshotV1) : null;
@@ -1104,10 +1247,7 @@ export class OfflineSyncClient {
       !view.writePrepared ||
       !hasCompleteWritePreparedSnapshot(snapshot as unknown as OfflineSnapshotV1)
     ) {
-      for (const commandId of uniqueIds) {
-        outcome.failures.push({ commandId, reason: "not_write_prepared" });
-      }
-      return outcome;
+      return failAll("not_write_prepared");
     }
 
     const byId = new Map(view.operations.map(operation => [operation.commandId, operation]));
@@ -1129,15 +1269,10 @@ export class OfflineSyncClient {
       }
       const candidate = classifyTransferCandidate(operation, snapshot as unknown as OfflineWriteSnapshot);
       if (!candidate.eligible) {
-        const reason: OfflineWriteFailure =
-          candidate.reason === "target_missing"
-            ? "target_missing"
-            : candidate.reason === "record_exists"
-              ? "record_exists"
-              : candidate.reason === "dependency_missing"
-                ? "missing_dependency"
-                : "unsupported_operation";
-        outcome.failures.push({ commandId, reason });
+        outcome.failures.push({
+          commandId,
+          reason: this.draftFailure(candidate.reason ?? "unsupported"),
+        });
         continue;
       }
       if (isUncertainOldCreation(operation) && !reconciled.has(commandId)) {
@@ -1650,13 +1785,16 @@ export class OfflineSyncClient {
         });
         const read = await store.readCollection(scope).catch(() => null);
         if (read?.active && read.generation === guard.generation) {
-          await store
+          const applied = await store
             .applyFinalRefusal(scope, {
               generation: guard.generation,
               revision: read.revision,
               sequence: read.sequence,
             })
-            .catch(() => undefined);
+            .catch(() => null);
+          if (applied?.applied) {
+            this.broadcastPurge(collectionId);
+          }
         }
         const collectionRuntime = this.runtimeFor(collectionId);
         collectionRuntime.finalRefusal = true;
@@ -1956,6 +2094,7 @@ export class OfflineSyncClient {
               runtime.finalRefusal = true;
               runtime.lastOutcome = { kind: "final_refusal", code: outcome.code, applied: true };
               fileRuntime.error = "final_refusal";
+              this.broadcastPurge(collectionId);
               this.emit(collectionId);
             }
           } catch {
@@ -2023,6 +2162,7 @@ export class OfflineSyncClient {
     fileRuntime.failedFileIds = [];
     fileRuntime.error = null;
     await store.removeCollection(this.scope(collectionId));
+    this.broadcastPurge(collectionId);
     this.writeRuntime.delete(collectionId);
     const runtime = this.runtimeFor(collectionId);
     runtime.lastOutcome = null;
@@ -2052,6 +2192,7 @@ export class OfflineSyncClient {
     this.sessionPaused = false;
     this.offlineEvent = false;
     await store.clearPrincipal(this.instanceId, this.principalId);
+    this.broadcastPurge();
     for (const collectionId of collectionIds) {
       this.emit(collectionId);
     }

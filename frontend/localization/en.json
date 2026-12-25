@@ -282,7 +282,7 @@
             "compare_body": "The server already has different values. Compare them and choose what to do.",
             "decide_title": "Needs a decision",
             "decide_body": "The command outcome is not final. Check the record and choose what to do.",
-            "membership_title": "New membership version",
+            "membership_title": "Collection membership changed",
             "membership_body": "After a new invitation the old queue is not sent automatically. Choose eligible changes to transfer onto the fresh snapshot.",
             "membership_open": "Transfer changes",
             "incompatible": "The server does not support offline writes. The queue is preserved and waits for a compatible snapshot.",
@@ -429,7 +429,9 @@
                     "dependency_missing": "A required record or dependency is unavailable.",
                     "unsupported": "This action is not transferred.",
                     "uncertain_creation": "Confirm there is no duplicate first."
-                }
+                },
+                "yes": "Yes",
+                "no": "No"
             },
             "problems_title": "Problem changes ({count})",
             "other_title": "Other outgoing changes ({count})",

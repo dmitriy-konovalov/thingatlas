@@ -241,35 +241,23 @@ export function useOfflineMode() {
     await Promise.all([refreshCollectionState(), refreshQueueSummary()]);
   };
 
-  const discardOperation = (collectionId: string, commandId: string): Promise<void> =>
-    runWriteAction(async current => {
-      await current.discardOperation(collectionId, commandId);
-    });
-
-  const acceptServerState = (collectionId: string, commandId: string): Promise<void> =>
-    runWriteAction(async current => {
-      await current.acceptServerState(collectionId, commandId);
-    });
-
-  const resubmitOperation = (collectionId: string, commandId: string, edits: Record<string, unknown>): Promise<void> =>
-    runWriteAction(async current => {
-      await current.resubmitOperation(collectionId, commandId, edits);
-    });
-
-  const transferOperations = (
-    collectionId: string,
-    commandIds: string[],
-    reconciledCommandIds: string[] = []
-  ): Promise<void> =>
-    runWriteAction(async current => {
-      await current.transferOperations(collectionId, commandIds, reconciledCommandIds);
-    });
-
   const waitForIdle = async (): Promise<void> => {
     if (client) {
       await client.waitForIdle();
       await refreshCollectionState();
     }
+  };
+
+  /** Unsubmitted operations that sign-out or copy removal would delete, including hidden copies. */
+  const getUnsubmittedCount = async (collectionId?: string | null): Promise<number> => {
+    if (!client) {
+      return 0;
+    }
+    const count = await client.getUnsubmittedCount(collectionId);
+    if (collectionId) {
+      return count;
+    }
+    return Math.max(count, queueSummary.value?.totalOutstanding ?? 0);
   };
 
   /** Explicit sign-out: clears the principal's copies even with no network. */
@@ -308,6 +296,7 @@ export function useOfflineMode() {
     setUnavailableCollection,
     initializeForUser,
     setActiveCollection,
+    getUnsubmittedCount,
     refresh,
     refreshQueueSummary,
     getCollectionState,
@@ -316,10 +305,6 @@ export function useOfflineMode() {
     retryWrites,
     retryOperation,
     removeCollection,
-    discardOperation,
-    acceptServerState,
-    resubmitOperation,
-    transferOperations,
     waitForIdle,
     signOut,
   };

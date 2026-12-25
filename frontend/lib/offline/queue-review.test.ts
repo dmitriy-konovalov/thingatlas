@@ -5,6 +5,8 @@ import {
   buildTransferredDraft,
   classifyTransferCandidate,
   countQueueCategories,
+  generateCommandId,
+  isUncertainOldCreation,
   operationCompareRows,
   operationLocalValues,
 } from "./queue-review";
@@ -111,6 +113,13 @@ describe("offline queue categories", () => {
     });
     expect(countQueueCategories(ops.slice(1, 2), "session_unverified").signIn).toBe(1);
     expect(snapshot.write?.membershipId).toBeTruthy();
+  });
+});
+
+describe("offline command identifiers", () => {
+  test("generates UUID-shaped command IDs even without crypto.randomUUID", () => {
+    const uuid = generateCommandId({ getRandomValues: (array: Uint8Array) => array } as unknown as Crypto);
+    expect(uuid).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
   });
 });
 
@@ -227,6 +236,45 @@ describe("offline membership transfer planning", () => {
     expect(classifyTransferCandidate(remove, snapshot)).toMatchObject({ eligible: false, reason: "delete" });
     expect(classifyTransferCandidate(move, snapshot)).toMatchObject({ eligible: false, reason: "move" });
     expect(classifyTransferCandidate(bulk, snapshot)).toMatchObject({ eligible: false, reason: "bulk" });
+  });
+
+  test("marks old creations as uncertain when an attempt could have reached the server", () => {
+    const snapshot = writePreparedSnapshotFixture();
+    const create = operation({
+      commandId: "cmd-create",
+      type: "entity.create",
+      intent: {
+        entityId: NEW_ENTITY_ID,
+        entityTypeId: snapshot.entityTypes[0]!.id,
+        parentId: null,
+        locationId: null,
+        tagIds: [],
+      },
+      localEffect: { kind: "entity.create" },
+    });
+    expect(isUncertainOldCreation(create)).toBe(false);
+    expect(
+      isUncertainOldCreation({
+        ...create,
+        inflight: { key: create.commandId, ownerId: "tab", fence: 1, expiresAt: 1000 },
+      })
+    ).toBe(true);
+    expect(isUncertainOldCreation({ ...create, status: "paused", lastError: { code: "network_error" } })).toBe(true);
+    expect(isUncertainOldCreation({ ...create, status: "paused", lastError: { code: "timeout" } })).toBe(true);
+    expect(
+      isUncertainOldCreation({
+        ...create,
+        status: "paused",
+        lastError: { code: "server_unavailable", status: 502 },
+      })
+    ).toBe(true);
+    expect(
+      isUncertainOldCreation({
+        ...create,
+        status: "paused",
+        lastError: { code: "session_unverified", status: 401 },
+      })
+    ).toBe(false);
   });
 
   test("gives each transferred operation a new command ID and rebuilt expectations", () => {

@@ -1105,6 +1105,65 @@ test.describe("Offline PWA outgoing queue UI", () => {
       fileId: ATTACHMENT_ID,
       content: "hello",
     });
+
+    // Excluded old operations remain resolvable by discard or accepting the server state.
+    await expect(page.getByTestId(`transfer-discard-${oldDelete}`)).toBeVisible();
+    await page.getByTestId(`transfer-discard-${oldDelete}`).click();
+    await expect(page.getByTestId(`offline-transfer-${oldDelete}`)).toHaveCount(0);
+    const queueAfterDiscard = await readStore(page, "queue");
+    expect(queueAfterDiscard.some(operation => operation.commandId === oldDelete)).toBe(false);
+    expect((await readStore(page, "overlays")).some(overlay => overlay.commandId === oldDelete)).toBe(false);
+  });
+
+  test("another open tab closes its copy work when offline is disabled in one tab", async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    const snapshot = makePreparedSnapshot(COLLECTION_A, "Home");
+    await mockQueueApi(page, { snapshots: [snapshot] });
+    await prepareSession(page, context, baseURL);
+    await seedOffline(page, {
+      selectedCollectionId: COLLECTION_A,
+      collections: [
+        {
+          snapshot,
+          operations: [
+            conflictOperation(snapshot, COLLECTION_A, {
+              commandId: "cf350000-0000-4000-8000-000000000001",
+              sequence: 1,
+              field: "name",
+              local: "Local drill",
+              expected: "Cordless drill",
+              server: "Server drill",
+            }),
+          ],
+        },
+      ],
+    });
+    await openSeededPage(page, "/offline", true);
+
+    const secondPage = await context.newPage();
+    await mockQueueApi(secondPage, { snapshots: [snapshot] });
+    await prepareSession(secondPage, context, baseURL);
+    await openSeededPage(secondPage, "/offline", true);
+    const secondCard = secondPage.getByTestId(`offline-collection-${COLLECTION_A}`);
+    await expect(secondCard.getByTestId("offline-collection-status")).toBeVisible();
+
+    const firstCard = page.getByTestId(`offline-collection-${COLLECTION_A}`);
+    await firstCard.getByTestId("offline-remove-collection").click();
+    const dialog = page.getByRole("alertdialog");
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText("не отправлено правок: 1");
+    await dialog.getByRole("button", { name: "Подтвердить" }).click();
+    await expect(firstCard.getByTestId("offline-save-collection")).toBeVisible();
+
+    // The other tab cancels its work and refreshes to the cleared copy without a manual reload.
+    await expect(secondCard.getByTestId("offline-save-collection")).toBeVisible();
+    await expect(secondPage.getByTestId("offline-status")).toHaveCount(0);
+    expect((await storeCounts(secondPage)).queue).toBe(0);
+    expect((await storeCounts(secondPage)).copies).toBe(0);
+    await secondPage.close();
   });
 
   test("disabling offline confirms the collection queue count, keeps it on cancel and deletes only that scope on confirm", async ({

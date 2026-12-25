@@ -42,7 +42,9 @@ afterEach(() => {
   }
 });
 
-function snapshotFor(overrides: { membershipId?: string; stateRevision?: number; snapshotVersion?: string; entityName?: string } = {}): OfflineWriteSnapshot {
+function snapshotFor(
+  overrides: { membershipId?: string; stateRevision?: number; snapshotVersion?: string; entityName?: string } = {}
+): OfflineWriteSnapshot {
   const snapshot = writePreparedSnapshotFixture();
   snapshot.snapshotVersion = overrides.snapshotVersion ?? "snap_v1";
   if (overrides.stateRevision !== undefined) {
@@ -239,13 +241,16 @@ describe("offline conflict resolution actions", () => {
     const harness = makeClient(factory);
     await harness.client.open();
     await prepare(harness.client, harness.snapshots);
-    expect((await harness.client.saveOperation(COLLECTION_A, updateDraft(COMMAND_UPDATE, "Local drill"))).saved).toBe(true);
+    expect((await harness.client.saveOperation(COLLECTION_A, updateDraft(COMMAND_UPDATE, "Local drill"))).saved).toBe(
+      true
+    );
 
     harness.commands.enqueue(jsonResponse(conflictResult(COMMAND_UPDATE), 409));
     await harness.client.flushWrites(COLLECTION_A);
     expect((await harness.client.getLocalView(COLLECTION_A))?.operations[0]?.status).toBe("conflict");
     expect(
-      (await harness.client.getLocalView(COLLECTION_A))?.snapshot?.entities.find(entity => entity.id === ENTITY_ID)?.name
+      (await harness.client.getLocalView(COLLECTION_A))?.snapshot?.entities.find(entity => entity.id === ENTITY_ID)
+        ?.name
     ).toBe("Local drill");
 
     const accepted = await harness.client.acceptServerState(COLLECTION_A, COMMAND_UPDATE);
@@ -256,6 +261,30 @@ describe("offline conflict resolution actions", () => {
     expect(view?.snapshot?.entities.find(entity => entity.id === ENTITY_ID)?.name).toBe("Cordless drill 18 V");
     expect(view?.confirmedSnapshot?.entities.find(entity => entity.id === ENTITY_ID)?.version).toBe("ver_server_18");
     expect(await harness.client.getQueueSummary()).toMatchObject({ totalOutstanding: 0, accepted: 0 });
+    const copies = await rawGetAll<{ snapshot: OfflineSnapshotV1 }>(factory, "copies");
+    expect(copies[0]!.snapshot.write?.stateRevision).toBe(43);
+    expect(await rawGetAll(factory, "confirmedResults")).toHaveLength(1);
+
+    // A later stale snapshot with a lower stateRevision must not roll back accepted server values.
+    harness.snapshots.enqueue(jsonResponse(snapshotFor({ snapshotVersion: "snap_stale", stateRevision: 42 })));
+    expect(await harness.client.refreshCollection(COLLECTION_A)).toMatchObject({ kind: "confirmed", applied: true });
+    const staleView = await harness.client.getLocalView(COLLECTION_A);
+    expect(staleView?.snapshot?.entities.find(entity => entity.id === ENTITY_ID)?.name).toBe("Cordless drill 18 V");
+  });
+
+  test("counts unsubmitted operations in hidden copies for purge confirmations", async () => {
+    const factory = new IDBFactory();
+    const harness = makeClient(factory);
+    await harness.client.open();
+    await prepare(harness.client, harness.snapshots);
+    await harness.client.saveOperation(COLLECTION_A, updateDraft(COMMAND_UPDATE, "Hidden edit"));
+    harness.snapshots.enqueue(jsonResponse(examples.httpErrors.collectionSuspended, 403));
+    expect(await harness.client.refreshCollection(COLLECTION_A)).toMatchObject({ kind: "temporary_refusal" });
+    expect((await harness.client.getState(COLLECTION_A)).visibility).toBe("hidden");
+    expect((await harness.client.getQueueSummary())?.totalOutstanding).toBe(0);
+    expect(await harness.client.getUnsubmittedCount()).toBe(1);
+    expect(await harness.client.getUnsubmittedCount(COLLECTION_A)).toBe(1);
+    expect(await harness.client.getUnsubmittedCount("bbbbbbbb-bbbb-4bbb-9bbb-bbbbbbbbbbbb")).toBe(0);
   });
 
   test("resubmitting a conflict creates a new command from current server expectations", async () => {
@@ -299,8 +328,9 @@ describe("offline conflict resolution actions", () => {
       },
     });
     expect(
-      (await harness.client.getLocalView(COLLECTION_A))?.operations.find(operation => operation.commandId === newCommandId)
-        ?.status
+      (await harness.client.getLocalView(COLLECTION_A))?.operations.find(
+        operation => operation.commandId === newCommandId
+      )?.status
     ).toBe("accepted");
   });
 });

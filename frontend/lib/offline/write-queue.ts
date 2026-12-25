@@ -477,6 +477,24 @@ export interface RenewOfflineLeaseResult {
   reason?: OfflineWriteFailure | "lease_lost";
 }
 
+export type OfflineRecordBucket =
+  "entities" | "tags" | "entityTypes" | "templates" | "maintenanceEntries" | "attachments";
+
+const CONFLICT_RECORD_BUCKETS: Record<string, OfflineRecordBucket> = {
+  entity: "entities",
+  tag: "tags",
+  entityType: "entityTypes",
+  template: "templates",
+  maintenanceEntry: "maintenanceEntries",
+  maintenance: "maintenanceEntries",
+  attachment: "attachments",
+};
+
+/** Map a conflict recordType to the result/snapshot collection bucket. */
+export function conflictRecordBucket(recordType: string): OfflineRecordBucket | null {
+  return CONFLICT_RECORD_BUCKETS[recordType] ?? null;
+}
+
 export const EMPTY_QUEUE_COUNTS: OfflineQueueCounts = {
   pending: 0,
   paused: 0,
