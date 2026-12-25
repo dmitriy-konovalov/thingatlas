@@ -410,6 +410,9 @@ var offlineCommandHandlers = map[string]offlineCommandHandler{
 	"attachment.createLink":                handleOfflineAttachmentCreateLink,
 	"attachment.update":                    handleOfflineAttachmentUpdate,
 	"attachment.delete":                    handleOfflineAttachmentDelete,
+	"maintenance.create":                   handleOfflineMaintenanceCreate,
+	"maintenance.update":                   handleOfflineMaintenanceUpdate,
+	"maintenance.delete":                   handleOfflineMaintenanceDelete,
 	"template.create":                      handleOfflineTemplateCreate,
 	"template.update":                      handleOfflineTemplateUpdate,
 	"template.delete":                      handleOfflineTemplateDelete,
@@ -731,6 +734,29 @@ func (r *EntityRepository) executeOfflineCommandOnce(
 				ctx,
 				`SELECT id FROM entities WHERE id = $1 AND group_entities = $2 FOR UPDATE`,
 				target.EntityID,
+				gid,
+			); err != nil {
+				return OfflineCommandResponse{}, false, err
+			}
+		}
+	}
+
+	// Maintenance rows trigger the same collection-row revision update, so a
+	// maintenance update/delete locks its row before the group row to match the
+	// ordinary REST write order and avoid opposite-order deadlocks on PostgreSQL.
+	if (envelope.Type == "maintenance.update" || envelope.Type == "maintenance.delete") &&
+		r.db.Dialect() == "postgres" {
+		var target struct {
+			MaintenanceID uuid.UUID `json:"maintenanceId"`
+		}
+		if json.Unmarshal(envelope.Payload, &target) == nil && target.MaintenanceID != uuid.Nil {
+			if _, err := tx.ExecContext(
+				ctx,
+				`SELECT id FROM maintenance_entries
+				 WHERE id = $1
+				   AND entity_id IN (SELECT id FROM entities WHERE group_entities = $2)
+				 FOR UPDATE`,
+				target.MaintenanceID,
 				gid,
 			); err != nil {
 				return OfflineCommandResponse{}, false, err

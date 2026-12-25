@@ -519,7 +519,7 @@ func runOfflineCommandAttachmentUpdateDelete(t *testing.T, client *ent.Client, r
 	staleDeletePayload := map[string]any{
 		testEntityIDField:                  item.ID.String(),
 		offlineAttachmentFieldAttachmentID: firstID.String(),
-		testExpectedVersionField:           "ver_stale",
+		testExpectedVersionField:           testStaleVersion,
 		testCollectionField:                fixture.group.ID.String(),
 	}
 	staleDelete := runOfflineCommand(t, repos, fixture, parseOfflineCommandForTest(t, uuid.New(), "attachment.delete", fixture.epoch, fixture.membership, staleDeletePayload, map[string]any{

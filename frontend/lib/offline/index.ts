@@ -133,6 +133,13 @@ export {
 } from "./search";
 
 export {
+  OfflineCollectionReader,
+  createOfflineCollectionReader,
+  type OfflineMaintenanceEntryWithDetails,
+  type OfflineStats,
+} from "./collection-reader";
+
+export {
   NIL_UUID,
   buildEntityTagPatchDraft,
   buildEntityTypeCreateDraft,
@@ -152,8 +159,6 @@ export {
   type TagRecordInput,
   type TagWriteValues,
 } from "./reference-forms";
-
-export { OfflineCollectionReader, createOfflineCollectionReader, type OfflineStats } from "./collection-reader";
 
 export {
   buildAssetListPath,
@@ -278,6 +283,22 @@ export {
 } from "./write-queue";
 
 export { applyCommandResult, applyLocalEffect, buildLocalSnapshot, queueNeededFileIds } from "./overlay";
+
+export {
+  MAINTENANCE_DESCRIPTION_MAX_LENGTH,
+  MAINTENANCE_NAME_MAX_LENGTH,
+  buildMaintenanceCompleteDraft,
+  buildMaintenanceCreateDraft,
+  buildMaintenanceDeleteDraft,
+  buildMaintenanceUpdateDraft,
+  maintenanceRecordFromSnapshotEntry,
+  normalizeMaintenanceCostInput,
+  normalizeMaintenanceWriteValues,
+  operationTargetsMaintenance,
+  type MaintenanceDraftBuildResult,
+  type MaintenanceRecordInput,
+  type MaintenanceWriteValues,
+} from "./maintenance-forms";
 
 export {
   OFFLINE_ENTITY_SCALAR_KEYS,
