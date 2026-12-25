@@ -30,13 +30,8 @@
   import { useCollectionReader } from "~/composables/use-collection-reader";
   import { useOfflineRefresh } from "~/composables/use-offline-view-version";
   import { useEntityEditWrite, useEntityWrite } from "~/composables/use-entity-write";
-  import {
-    createUuid,
-    entityPlacementChanged,
-    type OfflineEntityFieldInput,
-    type OfflineEntityScalarKey,
-  } from "~~/lib/offline/entity-forms";
-  import type { OfflineWriteEntity } from "~~/lib/offline";
+  import { createUuid, type OfflineEntityFieldInput, type OfflineEntityScalarKey } from "~~/lib/offline/entity-forms";
+  import { buildEntityMoveActionDraft } from "~~/lib/offline/entity-actions";
 
   const { t } = useI18n();
   const showCommercialError = useCommercialErrorToast();
@@ -60,14 +55,6 @@
   const tags = computed(() => tagStore.tags);
 
   const item = ref<EntityOut & { tagIds: string[] }>(null as never);
-
-  function placementChangedFromBaseline(baseline: OfflineWriteEntity): boolean {
-    return entityPlacementChanged(baseline, {
-      parentId: formParentId(),
-      locationId: formLocationId(),
-      entityTypeId: item.value.entityType?.id ?? null,
-    });
-  }
 
   const { saving, captureBaseline, saveLocalEdit } = useEntityEditWrite(entityWrite, {
     entityId: itemId,
@@ -95,18 +82,23 @@
         item.value.fields = fields as unknown as EntityFieldData[];
       }
     },
-    beforeSave: currentBaseline => {
+    moveValues: () =>
+      item.value
+        ? {
+            parentId: formParentId(),
+            locationId: formLocationId(),
+            entityTypeId: item.value.entityType?.id ?? null,
+            syncChildEntityLocations: Boolean(item.value.syncChildEntityLocations),
+          }
+        : null,
+    beforeSave: () => {
       if (!item.value.entityType) {
         toast.error(t("items.toast.failed_save"));
         return false;
       }
-      if (item.value.entityType.isLocation || placementChangedFromBaseline(currentBaseline)) {
-        toast.warning(t("offline.entity_form.placement_unavailable"));
-        return false;
-      }
       return true;
     },
-    detailPath: id => `/item/${id}`,
+    detailPath: id => (item.value?.entityType?.isLocation ? `/location/${id}` : `/item/${id}`),
   });
 
   const {
@@ -434,7 +426,6 @@
   }
 
   async function maybeSyncWithParentLocation() {
-    if (localWriteMode.value) return;
     if (parent.value && parent.value.id) {
       const { data, error } = await reader.items.get(parent.value.id);
 
@@ -456,15 +447,52 @@
   }
 
   function onLocationChanged() {
-    if (localWriteMode.value) return;
     // Location says where the item is stored, not what it belongs to, so the
     // parent stays selected (#1688).
     locationExplicit.value = !!location.value?.id;
   }
 
+  async function queueSyncChildEntityLocationsLocally(): Promise<void> {
+    if (!item.value.entityType) {
+      return;
+    }
+    const client = entityWrite.offline.getClient();
+    const collectionId = entityWrite.collectionId.value;
+    if (!client || !collectionId) {
+      return;
+    }
+    const previous = item.value.syncChildEntityLocations;
+    const view = await client.getLocalView(collectionId).catch(() => null);
+    if (!view?.snapshot) {
+      item.value.syncChildEntityLocations = !previous;
+      return;
+    }
+    const draft = buildEntityMoveActionDraft(
+      itemId.value,
+      { snapshot: view.snapshot, operations: view.operations },
+      {
+        parentId: formParentId(),
+        locationId: formLocationId(),
+        entityTypeId: item.value.entityType.id,
+        syncChildEntityLocations: Boolean(item.value.syncChildEntityLocations),
+      }
+    );
+    if (!draft) {
+      return;
+    }
+    const result = await entityWrite.saveDraft(draft, { collectionId });
+    if (result.kind !== "queued") {
+      item.value.syncChildEntityLocations = !previous;
+      toast.error(t("items.toast.failed_save"));
+      return;
+    }
+    toast.success(t("offline.entity_form.status_local"));
+    await captureBaseline();
+  }
+
   async function syncChildEntityLocations() {
     if (localWriteMode.value) {
-      toast.warning(t("offline.entity_form.placement_unavailable"));
+      await queueSyncChildEntityLocationsLocally();
       return;
     }
     if (!location.value?.id && !parent.value?.id) {
@@ -543,23 +571,10 @@
         <BaseCard class="overflow-visible">
           <template #title> {{ $t("items.edit_details") }} </template>
           <div class="mb-6 grid gap-4 border-t px-5 pt-2 md:grid-cols-2">
-            <!-- #253 placement/type hook: connect moves and type changes through buildEntityMoveDraft/useEntityWrite. -->
-            <div
-              :class="{ 'opacity-60': localWriteMode }"
-              :aria-disabled="localWriteMode"
-              data-testid="item-location-field"
-            >
-              <LocationSelector
-                v-model="location"
-                :disabled="localWriteMode"
-                @update:model-value="onLocationChanged()"
-              />
+            <div data-testid="item-location-field">
+              <LocationSelector v-model="location" @update:model-value="onLocationChanged()" />
             </div>
-            <div
-              :class="{ 'opacity-60': localWriteMode }"
-              :aria-disabled="localWriteMode"
-              data-testid="item-parent-field"
-            >
+            <div data-testid="item-parent-field">
               <ItemSelector
                 v-model="parent"
                 v-model:search="query"
@@ -570,45 +585,22 @@
                 :exclude-items="[item]"
                 :is-loading="isLoading"
                 :trigger-search="triggerSearch"
-                :disabled="localWriteMode"
                 @update:model-value="maybeSyncWithParentLocation()"
               />
             </div>
-            <div
-              class="flex flex-col gap-2"
-              :class="{ 'opacity-60': localWriteMode }"
-              :aria-disabled="localWriteMode"
-              data-testid="item-sync-field"
-            >
+            <div class="flex flex-col gap-2" data-testid="item-sync-field">
               <Label class="px-1">{{ $t("items.sync_child_locations") }}</Label>
-              <Switch
-                v-model="item.syncChildEntityLocations"
-                :disabled="localWriteMode"
-                @update:model-value="syncChildEntityLocations()"
-              />
+              <Switch v-model="item.syncChildEntityLocations" @update:model-value="syncChildEntityLocations()" />
             </div>
             <TagSelector v-model="item.tagIds" :tags="tags" :allow-create="!localWriteMode" />
-            <div
-              class="flex flex-col gap-1"
-              :class="{ 'opacity-60': localWriteMode }"
-              :aria-disabled="localWriteMode"
-              data-testid="item-entity-type-field"
-            >
+            <div class="flex flex-col gap-1" data-testid="item-entity-type-field">
               <Label class="px-1">{{ $t("global.entity_type") }}</Label>
               <EntitySelector
                 :entity-types="entityTypeStore.allTypes"
                 :selected-entity-type="item.entityType?.id"
-                :disabled="localWriteMode"
                 @entity-type-changed="id => (item.entityType = entityTypeStore.findById(id))"
               />
             </div>
-            <p
-              v-if="localWriteMode"
-              class="text-xs text-muted-foreground md:col-span-2"
-              data-testid="offline-placement-notice"
-            >
-              {{ $t("offline.entity_form.placement_unavailable") }}
-            </p>
           </div>
 
           <div class="border-t sm:p-0">

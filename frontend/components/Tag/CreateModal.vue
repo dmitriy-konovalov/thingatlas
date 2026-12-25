@@ -47,6 +47,7 @@
   import TagSingleSelector from "~/components/Tag/SingleSelector.vue";
   import type { TagOut } from "~~/lib/api/types/data-contracts";
   import { useTagStore } from "~/stores/tags";
+  import { useReferenceWrite } from "~/composables/use-reference-write";
 
   const { t } = useI18n();
 
@@ -83,7 +84,7 @@
     loading.value = false;
   }
 
-  const api = useUserApi();
+  const referenceWrite = useReferenceWrite();
   const { shift } = useMagicKeys();
 
   async function create(close = true) {
@@ -100,26 +101,30 @@
 
     if (shift?.value) close = false;
 
-    const { error, data } = await api.tags.create({
+    const result = await referenceWrite.createTag({
       name: form.name,
       description: form.description,
       color: form.color,
       icon: form.icon,
-      parentId: form.parentTag?.id,
+      parentId: form.parentTag?.id ?? null,
     });
 
-    if (error) {
+    if (!result.saved || !result.data) {
       toast.error(t("components.tag.create_modal.toast.create_failed"));
       loading.value = false;
       return;
     }
 
-    toast.success(t("components.tag.create_modal.toast.create_success"));
+    const createdTag = result.data;
+    toast.success(
+      result.queued ? t("offline.queue.states.pending") : t("components.tag.create_modal.toast.create_success")
+    );
+    await tagStore.refresh();
     reset();
 
     if (close) {
       closeDialog(DialogID.CreateTag);
-      await navigateTo(`/tag/${data.id}`);
+      await navigateTo(`/tag/${createdTag.id}`);
     }
   }
 </script>

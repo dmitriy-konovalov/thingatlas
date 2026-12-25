@@ -3,7 +3,14 @@ import type { UserOut } from "~~/lib/api/types/data-contracts";
 import { linkedCollectionId } from "~/lib/collection-link";
 import { resetSilentLoginSuppression } from "~/composables/use-silent-login";
 import { useOfflineMode } from "~/composables/use-offline-mode";
-import { isBrowserOffline, isWriteOrAdminRoute, readOnlyRedirectPath } from "~/lib/offline/guard";
+import {
+  isBrowserOffline,
+  isPreparedOfflineOnlineOnlyBlocked,
+  isPreparedOfflineOnlineOnlyRoute,
+  isWriteOrAdminRoute,
+  preparedOfflineOnlineOnlyRedirectPath,
+  readOnlyRedirectPath,
+} from "~/lib/offline/guard";
 import {
   offlineInstanceId,
   readActiveOfflinePrincipal,
@@ -190,6 +197,12 @@ export default defineNuxtRouteMiddleware(async to => {
 
       if (offline.isReadOnly.value && isWriteOrAdminRoute(to.path)) {
         const redirect = readOnlyRedirectPath(to.path);
+        if (redirect && redirect !== to.path) {
+          return navigateTo(redirect);
+        }
+      }
+      if (isPreparedOfflineOnlineOnlyBlocked(offline.state.value) && isPreparedOfflineOnlineOnlyRoute(to.path)) {
+        const redirect = preparedOfflineOnlineOnlyRedirectPath(to.path);
         if (redirect && redirect !== to.path) {
           return navigateTo(redirect);
         }

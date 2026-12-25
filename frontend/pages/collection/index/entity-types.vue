@@ -1,12 +1,7 @@
 <script setup lang="ts">
   import { useI18n } from "vue-i18n";
   import { toast } from "@/components/ui/sonner";
-  import type {
-    EntityTypeCreate,
-    EntityTypeSummary,
-    EntityTypeUpdate,
-    EntityTemplateSummary,
-  } from "~~/lib/api/types/data-contracts";
+  import type { EntityTypeSummary, EntityTemplateSummary } from "~~/lib/api/types/data-contracts";
   import MdiPlus from "~icons/mdi/plus";
   import MdiPencil from "~icons/mdi/pencil";
   import MdiDelete from "~icons/mdi/delete";
@@ -24,15 +19,16 @@
   import TemplateSelector from "~/components/Template/Selector.vue";
   import { useEntityTypeStore } from "~/stores/entityTypes";
   import { entityTypeName } from "~/lib/entity-type-name";
+  import { useReferenceWrite } from "~/composables/use-reference-write";
 
   const { t } = useI18n();
 
   useHead({ title: () => t("collection.tabs.entity_types") });
 
-  const api = useUserApi();
   const confirm = useConfirm();
   const { openDialog, closeDialog } = useDialog();
   const entityTypeStore = useEntityTypeStore();
+  const referenceWrite = useReferenceWrite();
 
   const entityTypes = computed(() => entityTypeStore.allTypes);
 
@@ -61,19 +57,21 @@
       name: createForm.name,
       icon: createForm.icon,
       isLocation: createForm.isLocation,
-      ...(createTemplate.value?.id ? { defaultTemplateId: createTemplate.value.id } : {}),
-    } as EntityTypeCreate;
+      defaultTemplateId: createTemplate.value?.id ?? null,
+    };
 
-    const { error } = await api.entityTypes.create(payload);
-    if (error) {
+    const result = await referenceWrite.createEntityType(payload);
+    if (!result.saved) {
       toast.error(t("components.entityTypes.toasts.create_failed"));
       return;
     }
 
-    toast.success(t("components.entityTypes.toasts.create_success"));
+    toast.success(
+      result.queued ? t("offline.queue.states.pending") : t("components.entityTypes.toasts.create_success")
+    );
     resetCreateForm();
     closeDialog(DialogID.CreateEntityType);
-    entityTypeStore.refresh();
+    await entityTypeStore.refresh().catch(() => undefined);
   }
 
   // Update form
@@ -97,13 +95,14 @@
     updateForm.icon = et.icon;
     updateForm.isLocation = et.isLocation;
     updateForm.originalIsItem = !et.isLocation;
-    updateTemplate.value = et.defaultTemplate
-      ? ({
-          id: et.defaultTemplate.id,
-          name: et.defaultTemplate.name,
-          description: et.defaultTemplate.description,
-        } as EntityTemplateSummary)
-      : null;
+    updateTemplate.value =
+      et.defaultTemplateId && et.defaultTemplate
+        ? ({
+            id: et.defaultTemplate.id,
+            name: et.defaultTemplate.name,
+            description: et.defaultTemplate.description,
+          } as EntityTemplateSummary)
+        : null;
     openDialog(DialogID.UpdateEntityType);
   }
 
@@ -114,28 +113,32 @@
     }
 
     const payload = {
-      id: updateForm.id,
       // Keep the stored system name when the localized label was not edited.
       name: updateForm.name === updateForm.initialDisplayName ? updateForm.originalName : updateForm.name,
       icon: updateForm.icon,
       isLocation: updateForm.isLocation,
-      ...(updateTemplate.value?.id ? { defaultTemplateId: updateTemplate.value.id } : {}),
-    } as EntityTypeUpdate;
+      defaultTemplateId: updateTemplate.value?.id ?? null,
+    };
 
     if (updateForm.originalIsItem && updateForm.isLocation) {
       const { isCanceled } = await confirm.open(t("components.entityTypes.confirm.convert_item_to_location"));
       if (isCanceled) return;
     }
 
-    const { error } = await api.entityTypes.update(updateForm.id, payload);
-    if (error) {
+    const current = entityTypes.value.find(type => type.id === updateForm.id) ?? null;
+    const result = await referenceWrite.updateEntityType(updateForm.id, payload, current);
+    if (!result.saved) {
       toast.error(t("components.entityTypes.toasts.update_failed"));
       return;
     }
 
-    toast.success(t("components.entityTypes.toasts.update_success"));
+    if (result.changed !== false) {
+      toast.success(
+        result.queued ? t("offline.queue.states.pending") : t("components.entityTypes.toasts.update_success")
+      );
+      await entityTypeStore.refresh().catch(() => undefined);
+    }
     closeDialog(DialogID.UpdateEntityType);
-    entityTypeStore.refresh();
   }
 
   async function deleteEntityType(et: EntityTypeSummary) {
@@ -146,14 +149,16 @@
     );
     if (isCanceled) return;
 
-    const { error } = await api.entityTypes.delete(et.id);
-    if (error) {
+    const result = await referenceWrite.deleteEntityType(et.id, et);
+    if (!result.saved) {
       toast.error(t("components.entityTypes.toasts.delete_confirm_failed"));
       return;
     }
 
-    toast.success(t("components.entityTypes.toasts.delete_success"));
-    entityTypeStore.refresh();
+    toast.success(
+      result.queued ? t("offline.queue.states.pending") : t("components.entityTypes.toasts.delete_success")
+    );
+    await entityTypeStore.refresh().catch(() => undefined);
   }
 </script>
 
@@ -239,7 +244,10 @@
                 {{ t("components.entityTypes.card.badge_container") }}
               </Badge>
             </div>
-            <p v-if="et.defaultTemplate && !et.isLocation" class="text-xs text-muted-foreground">
+            <p
+              v-if="et.defaultTemplateId && et.defaultTemplate && !et.isLocation"
+              class="text-xs text-muted-foreground"
+            >
               {{ t("components.entityTypes.card.default_template", { name: et.defaultTemplate.name }) }}
             </p>
           </div>

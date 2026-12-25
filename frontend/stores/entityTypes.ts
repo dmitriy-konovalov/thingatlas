@@ -1,6 +1,7 @@
 import { defineStore } from "pinia";
 import type { EntityTypeSummary } from "~~/lib/api/types/data-contracts";
 import { defaultEntityTypeIds } from "~/lib/entity-type-name";
+import { bindOfflineStoreRefresh } from "~/composables/use-offline-store-sync";
 
 export const useEntityTypeStore = defineStore("entityTypes", {
   state: () => ({
@@ -24,6 +25,7 @@ export const useEntityTypeStore = defineStore("entityTypes", {
   },
   actions: {
     async ensureFetched() {
+      bindOfflineStoreRefresh("entityTypes", () => this.refresh());
       if (this.types !== null) return;
 
       if (this.refreshPromise === null) {

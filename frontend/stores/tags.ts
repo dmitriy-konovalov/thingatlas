@@ -1,5 +1,6 @@
 import { defineStore } from "pinia";
 import type { TagOut, TagSummary } from "~~/lib/api/types/data-contracts";
+import { bindOfflineStoreRefresh } from "~/composables/use-offline-store-sync";
 
 export const useTagStore = defineStore("tags", {
   state: () => ({
@@ -19,6 +20,7 @@ export const useTagStore = defineStore("tags", {
   },
   actions: {
     async ensureAllTagsFetched() {
+      bindOfflineStoreRefresh("tags", () => this.refresh());
       if (this.allTags !== null) {
         return;
       }

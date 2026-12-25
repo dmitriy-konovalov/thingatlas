@@ -73,14 +73,14 @@ func offlineCreatePayload(
 	name string,
 ) map[string]any {
 	payload := map[string]any{
-		testCommandEntityIDField: entityID.String(),
-		"entityTypeId":           entityTypeID.String(),
-		"parentId":               nil,
-		"locationId":             nil,
-		"name":                   name,
+		testCommandEntityIDField:     entityID.String(),
+		testCommandEntityTypeIDField: entityTypeID.String(),
+		testCommandParentIDField:     nil,
+		"locationId":                 nil,
+		"name":                       name,
 	}
 	if parentID != nil {
-		payload["parentId"] = parentID.String()
+		payload[testCommandParentIDField] = parentID.String()
 	}
 	return payload
 }
@@ -134,7 +134,7 @@ func TestOfflineCommandSelfHostAPI(t *testing.T) {
 	require.Equal(t, http.StatusOK, createdResponse.Code, createdResponse.Body.String())
 	assertOfflineNoStore(t, createdResponse)
 	created := decodeOfflineCommandAPIResult(t, createdResponse)
-	assert.Equal(t, "applied", created.Status)
+	assert.Equal(t, testCommandAppliedStatus, created.Status)
 	require.NotNil(t, created.Records)
 	var createdEntity *repo.OfflineSnapshotEntity
 	for i := range created.Records.Entities {
@@ -378,7 +378,7 @@ func TestOfflineCommandHostedRestoreWritePaused(t *testing.T) {
 		offlineCreatePayload(itemID, itemType.ID, &location.ID, "Restored item"), nil)
 	fresh := offlineCommandPOST(t, router, token, collection, freshBody)
 	require.Equal(t, http.StatusOK, fresh.Code, fresh.Body.String())
-	assert.Equal(t, "applied", decodeOfflineCommandAPIResult(t, fresh).Status)
+	assert.Equal(t, testCommandAppliedStatus, decodeOfflineCommandAPIResult(t, fresh).Status)
 }
 
 func TestOfflineCommandHostedConsentAndCommercialLimit(t *testing.T) {
@@ -480,7 +480,7 @@ func TestOfflineCommandPostgresAPI(t *testing.T) {
 		offlineCreatePayload(createID, itemType.ID, nil, "Postgres created"), nil)
 	created := offlineCommandPOST(t, router, token, group.ID, createBody)
 	require.Equal(t, http.StatusOK, created.Code, created.Body.String())
-	assert.Equal(t, "applied", decodeOfflineCommandAPIResult(t, created).Status)
+	assert.Equal(t, testCommandAppliedStatus, decodeOfflineCommandAPIResult(t, created).Status)
 
 	foreignBody := offlineCommandBody(t, uuid.New(), foreignGroup.ID, snapshot.Write.InstanceEpoch, snapshot.Write.MembershipID, "entity.create",
 		offlineCreatePayload(uuid.New(), itemType.ID, nil, "Foreign postgres item"), nil)
@@ -581,5 +581,5 @@ func TestOfflineCommandPostgresHostedAPI(t *testing.T) {
 		offlineCreatePayload(itemID, itemType.ID, nil, "Postgres restored item"), nil)
 	fresh := offlineCommandPOST(t, router, token, collection, freshCommand)
 	require.Equal(t, http.StatusOK, fresh.Code, fresh.Body.String())
-	assert.Equal(t, "applied", decodeOfflineCommandAPIResult(t, fresh).Status)
+	assert.Equal(t, testCommandAppliedStatus, decodeOfflineCommandAPIResult(t, fresh).Status)
 }

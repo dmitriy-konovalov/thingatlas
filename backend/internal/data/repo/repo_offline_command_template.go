@@ -315,7 +315,7 @@ func offlineTemplateVersionConflict(
 		[]OfflineCommandConflict{{
 			RecordType:     offlineTemplateRecordType,
 			RecordID:       current.ID,
-			Field:          "version",
+			Field:          offlineConflictFieldVersion,
 			Expected:       expectedVersion,
 			Current:        currentVersion,
 			CurrentVersion: &currentVersion,

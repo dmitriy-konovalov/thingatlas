@@ -17,6 +17,7 @@ import {
 type UnknownRecord = Record<string, unknown>;
 
 const ENTITY_PATCH_EXCLUDED_KEYS = new Set(["id", "version", "fields", "attachments", "tagIds"]);
+const ENTITY_PLACEMENT_KEYS = new Set(["parentId", "locationId", "entityTypeId", "syncChildEntityLocations"]);
 
 function fnv1a32(input: string, seed: number): number {
   let hash = seed >>> 0;
@@ -96,7 +97,7 @@ function patchEntityScalars(target: UnknownRecord, set: UnknownRecord | undefine
     if (ENTITY_PATCH_EXCLUDED_KEYS.has(key)) {
       continue;
     }
-    if (Object.hasOwn(target, key)) {
+    if (Object.hasOwn(target, key) || ENTITY_PLACEMENT_KEYS.has(key)) {
       target[key] = value;
     }
   }
@@ -309,7 +310,25 @@ export function applyLocalEffect(
       upsertById(snapshot.entities, merged);
       return snapshot;
     }
+    const previousSync = Boolean(entity.syncChildEntityLocations);
     patchEntityScalars(entity as unknown as UnknownRecord, effect.set);
+    if (kind === "entity.move") {
+      const effectiveSync =
+        typeof effect.set?.syncChildEntityLocations === "boolean" ? effect.set.syncChildEntityLocations : previousSync;
+      if (effectiveSync && Array.isArray(effect.children)) {
+        const childIds = new Set(
+          effect.children
+            .map(child => (child && typeof child === "object" && "id" in child ? child.id : null))
+            .filter((id): id is string => typeof id === "string" && id.length > 0)
+        );
+        for (const candidate of snapshot.entities) {
+          if (candidate.id !== entity.id && childIds.has(candidate.id) && candidate.parentId === entity.id) {
+            candidate.locationId = null;
+          }
+        }
+      }
+      return snapshot;
+    }
     if (effect.tags) {
       const tags = new Set(entity.tagIds);
       for (const tagId of effect.tags.add ?? []) {
@@ -341,7 +360,21 @@ export function applyLocalEffect(
   }
 
   if (kind === "entity.delete") {
-    removeById(snapshot.entities, effect.entityId ?? effect.entity?.id);
+    const entityId = effect.entityId ?? effect.entity?.id;
+    removeById(snapshot.entities, entityId);
+    if (entityId) {
+      for (const candidate of snapshot.entities) {
+        if (candidate.parentId === entityId) {
+          candidate.parentId = null;
+        }
+        if (candidate.locationId === entityId) {
+          candidate.locationId = null;
+        }
+      }
+      if (Array.isArray(snapshot.maintenanceEntries)) {
+        snapshot.maintenanceEntries = snapshot.maintenanceEntries.filter(entry => entry.entityId !== entityId);
+      }
+    }
     return snapshot;
   }
 
@@ -368,6 +401,12 @@ export function applyLocalEffect(
     const tagId = effect.tagId ?? effect.tag?.id;
     removeById(snapshot.tags, tagId);
     if (tagId) {
+      const nilParent = "00000000-0000-0000-0000-000000000000";
+      for (const child of snapshot.tags) {
+        if (child.parentId === tagId) {
+          child.parentId = nilParent;
+        }
+      }
       for (const entity of snapshot.entities) {
         entity.tagIds = entity.tagIds.filter(id => id !== tagId);
       }

@@ -807,7 +807,7 @@ func handleOfflineAttachmentDelete(
 		conflicts := []OfflineCommandConflict{{
 			RecordType:     offlineAttachmentRecordType,
 			RecordID:       payload.AttachmentID,
-			Field:          "version",
+			Field:          offlineConflictFieldVersion,
 			Expected:       payload.ExpectedVersion,
 			Current:        current.Version,
 			CurrentVersion: &current.Version,

@@ -15,6 +15,7 @@
   import { DialogID } from "~/components/ui/dialog-provider/utils";
   import type { NotifierCreate, NotifierOut } from "~~/lib/api/types/data-contracts";
   import { useAppStatus } from "~/composables/use-app-status";
+  import { isBrowserOffline } from "~/lib/offline/guard";
 
   definePageMeta({
     middleware: ["auth"],
@@ -27,8 +28,28 @@
   useHead({ title: () => t("collection.tabs.notifiers") });
 
   const api = useUserApi();
+  const offline = useOfflineMode();
   const confirm = useConfirm();
   const { openDialog, closeDialog } = useDialog();
+
+  const notificationsOnlineOnly = computed(() => {
+    if (isBrowserOffline()) {
+      return true;
+    }
+    const state = offline.state.value;
+    if (!state || !state.saved) {
+      return false;
+    }
+    return state.status !== "online" || state.accessStatus !== "confirmed" || offline.isReadOnly.value;
+  });
+
+  function refuseOfflineNotificationChange(): boolean {
+    if (!notificationsOnlineOnly.value) {
+      return false;
+    }
+    toast.error(t("offline.maintenance.notifications_online_only"));
+    return true;
+  }
 
   const isOwner = computed(() => selectedCollection.value?.role === "owner");
   const hostedRemindersEnabled = ref(false);
@@ -37,7 +58,7 @@
   const hostedError = ref(false);
 
   const loadHostedSettings = async () => {
-    if (!isCloud.value || !selectedCollection.value || !isOwner.value) {
+    if (!isCloud.value || !selectedCollection.value || !isOwner.value || notificationsOnlineOnly.value) {
       hostedRemindersEnabled.value = false;
       hostedError.value = false;
       return;
@@ -58,6 +79,7 @@
   };
 
   const updateHostedSetting = async (enabled: boolean) => {
+    if (refuseOfflineNotificationChange()) return;
     if (!isCloud.value || !selectedCollection.value || !isOwner.value || hostedSaving.value) return;
     hostedSaving.value = true;
     const previous = hostedRemindersEnabled.value;
@@ -85,9 +107,9 @@
   };
 
   watch(
-    [() => selectedCollection.value?.id, isCloud],
+    [() => selectedCollection.value?.id, isCloud, notificationsOnlineOnly],
     () => {
-      if (isCloud.value) {
+      if (isCloud.value && !notificationsOnlineOnly.value) {
         void loadHostedSettings();
       }
     },
@@ -95,7 +117,7 @@
   );
 
   const notifiers = useAsyncData(async () => {
-    if (isCloud.value) {
+    if (isCloud.value || notificationsOnlineOnly.value) {
       return [];
     }
     const { data } = await api.notifiers.getAll();
@@ -106,6 +128,7 @@
   const notifier = ref<NotifierCreate | null>(null);
 
   const openNotifierDialog = (v: NotifierOut | null) => {
+    if (refuseOfflineNotificationChange()) return;
     if (v) {
       targetID.value = v.id;
       notifier.value = {
@@ -126,7 +149,7 @@
   };
 
   const createNotifier = async () => {
-    if (!notifier.value) return;
+    if (refuseOfflineNotificationChange() || !notifier.value) return;
 
     if (targetID.value) {
       await editNotifier();
@@ -149,7 +172,7 @@
   };
 
   const editNotifier = async () => {
-    if (!notifier.value) return;
+    if (refuseOfflineNotificationChange() || !notifier.value) return;
 
     const result = await api.notifiers.update(targetID.value, {
       name: notifier.value.name,
@@ -168,6 +191,7 @@
   };
 
   const deleteNotifier = async (id: string) => {
+    if (refuseOfflineNotificationChange()) return;
     const result = await confirm.open(t("profile.delete_notifier_confirm"));
 
     if (result.isCanceled) return;
@@ -183,7 +207,7 @@
   };
 
   const testNotifier = async () => {
-    if (!notifier.value) return;
+    if (refuseOfflineNotificationChange() || !notifier.value) return;
 
     const { error } = await api.notifiers.test(notifier.value.url);
 
@@ -197,6 +221,14 @@
 </script>
 
 <template>
+  <div
+    v-if="notificationsOnlineOnly"
+    role="status"
+    data-testid="notifications-online-only"
+    class="mb-4 rounded-md border bg-card p-4 text-sm text-muted-foreground"
+  >
+    {{ $t("offline.maintenance.notifications_online_only") }}
+  </div>
   <div v-if="isCloud" class="space-y-4" data-testid="hosted-notifications">
     <div v-if="!isOwner" class="rounded-md border bg-card p-4 text-sm text-muted-foreground">
       {{ $t("collection.notifications.owner_only") }}
@@ -219,7 +251,7 @@
         v-else
         :model-value="hostedRemindersEnabled"
         :label="$t('collection.notifications.enable')"
-        :disabled="hostedSaving"
+        :disabled="hostedSaving || notificationsOnlineOnly"
         data-testid="hosted-maintenance-reminders-toggle"
         @update:model-value="updateHostedSetting"
       />
@@ -273,7 +305,12 @@
             <TooltipProvider :delay-duration="0" class="flex justify-end gap-2">
               <Tooltip>
                 <TooltipTrigger>
-                  <Button variant="destructive" size="icon" @click="deleteNotifier(n.id)">
+                  <Button
+                    variant="destructive"
+                    size="icon"
+                    :disabled="notificationsOnlineOnly"
+                    @click="deleteNotifier(n.id)"
+                  >
                     <MdiDelete />
                   </Button>
                 </TooltipTrigger>
@@ -281,7 +318,12 @@
               </Tooltip>
               <Tooltip>
                 <TooltipTrigger>
-                  <Button variant="outline" size="icon" @click="openNotifierDialog(n)">
+                  <Button
+                    variant="outline"
+                    size="icon"
+                    :disabled="notificationsOnlineOnly"
+                    @click="openNotifierDialog(n)"
+                  >
                     <MdiPencil />
                   </Button>
                 </TooltipTrigger>
@@ -303,7 +345,13 @@
       </div>
 
       <div class="mt-4">
-        <Button variant="secondary" size="sm" @click="openNotifierDialog(null)">
+        <Button
+          variant="secondary"
+          size="sm"
+          :disabled="notificationsOnlineOnly"
+          data-testid="create-notifier"
+          @click="openNotifierDialog(null)"
+        >
           {{ $t("global.create") }}
         </Button>
       </div>

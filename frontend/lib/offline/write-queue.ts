@@ -167,6 +167,8 @@ export interface OfflineLocalEffect {
   fields?: { set?: OfflineSnapshotField[]; remove?: string[] };
   tags?: { add?: string[]; remove?: string[] };
   attachments?: OfflineWriteAttachment[];
+  children?: Array<{ id: string; version?: unknown }>;
+  name?: string;
   copyPrefix?: string;
   copyAttachments?: boolean;
   copyMaintenance?: boolean;

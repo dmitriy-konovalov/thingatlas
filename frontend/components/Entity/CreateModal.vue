@@ -15,7 +15,7 @@
       <div class="flex gap-2">
         <TooltipProvider :delay-duration="0">
           <!-- Template selector button -->
-          <Tooltip v-if="!selectedEntityType?.isLocation && !localWriteMode">
+          <Tooltip v-if="!selectedEntityType?.isLocation">
             <TooltipTrigger>
               <TemplateSelector v-model="selectedTemplate" compact @template-selected="handleTemplateSelected" />
             </TooltipTrigger>
@@ -277,6 +277,8 @@
     type PendingOfflineAttachmentFile,
     type PendingOfflineAttachmentLink,
   } from "~~/lib/offline";
+  import { buildCreateEntityFromTemplateDraft } from "~~/lib/offline/template-writes";
+  import { templateWriteErrorTranslationKey } from "~/composables/use-template-writes";
 
   const { t, te } = useI18n();
   const showCommercialError = useCommercialErrorToast();
@@ -341,7 +343,7 @@
   );
 
   async function loadTemplate(id: string): Promise<EntityTemplateOut | null> {
-    const { data, error } = await api.templates.get(id);
+    const { data, error } = await reader.templates.get(id);
     return error ? null : (data ?? null);
   }
 
@@ -443,7 +445,6 @@
   } | null>(null);
 
   async function handleTemplateSelected(template: EntityTemplateSummary | null) {
-    if (localWriteMode.value) return;
     if (!template) {
       // Template was deselected, clear template data and remove from storage
       templateData.value = null;
@@ -492,12 +493,11 @@
   }
 
   async function restoreLastTemplate() {
-    if (localWriteMode.value) return;
     const lastTemplateId = localStorage.getItem(LAST_TEMPLATE_KEY);
     if (!lastTemplateId) return;
 
     // Load the template details
-    const { data, error } = await api.templates.get(lastTemplateId);
+    const { data, error } = await reader.templates.get(lastTemplateId);
     if (error || !data) {
       // Template might have been deleted, clear the stored ID
       localStorage.removeItem(LAST_TEMPLATE_KEY);
@@ -879,8 +879,43 @@
 
     const entityId = createUuid();
     const entityTypeId = selectedEntityType.value.id;
-    const dependsOn = await createDependencies(entityTypeId);
-    const draft = buildCreateDraft(entityId, dependsOn);
+    const isLocation = Boolean(selectedEntityType.value.isLocation);
+    let draft = null as
+      ReturnType<typeof buildCreateDraft> | ReturnType<typeof buildCreateEntityFromTemplateDraft> | null;
+    if (localWriteMode.value && templateData.value && !isLocation) {
+      const client = entityWrite.offline.getClient();
+      const collectionId = entityWrite.collectionId.value;
+      const view = client && collectionId ? await client.getLocalView(collectionId).catch(() => null) : null;
+      if (!view?.snapshot) {
+        loading.value = false;
+        toast.error(t("offline.templates.item_create_failed"));
+        return;
+      }
+      const placement = resolveCreatePlacement();
+      const built = buildCreateEntityFromTemplateDraft(
+        templateData.value.id,
+        {
+          name: form.name,
+          description: form.description,
+          quantity: form.quantity,
+          parentId: placement.parentId,
+          locationId: placement.locationId,
+          entityTypeId,
+          tagIds: [...form.tags],
+        },
+        { snapshot: view.snapshot, operations: view.operations },
+        { entityId }
+      );
+      if (!built.ok) {
+        loading.value = false;
+        toast.error(t(templateWriteErrorTranslationKey({ code: built.code, reason: built.code })));
+        return;
+      }
+      draft = built.draft;
+    } else {
+      const dependsOn = await createDependencies(entityTypeId);
+      draft = buildCreateDraft(entityId, dependsOn);
+    }
     let onlineResult: boolean | null = null;
 
     const result = await entityWrite.saveDraft(draft, {

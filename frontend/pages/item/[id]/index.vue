@@ -53,6 +53,8 @@
   import { useCollectionReader } from "~/composables/use-collection-reader";
   import { useOfflineRefresh } from "~/composables/use-offline-view-version";
   import { isUnconfirmedEntityWritePhase, useEntityWriteStatus } from "~/composables/use-entity-write";
+  import { useEntityActions } from "~/composables/use-entity-actions";
+  import { useTemplateWrites } from "~/composables/use-template-writes";
 
   const { t } = useI18n();
   const showCommercialError = useCommercialErrorToast();
@@ -73,6 +75,8 @@
   const preferences = useViewPreferences();
   const offlineCollectionId = computed(() => offline.activeCollectionId.value ?? undefined);
   const { status: writeStatus } = useEntityWriteStatus(itemId, offlineCollectionId);
+  const entityActions = useEntityActions();
+  const templateWrites = useTemplateWrites();
   const offlineLocalRead = computed(() => {
     const state = offline.state.value;
     return Boolean(
@@ -162,16 +166,36 @@
       return;
     }
 
-    const resp = await api.items.patch(item.value.id, {
-      id: item.value.id,
-      quantity: newQuantity,
-    });
+    const current = item.value;
+    const outcome = await entityActions.updateEntity(
+      current.id,
+      { scalars: { quantity: newQuantity } },
+      {
+        onlineFallback: () =>
+          api.items.patch(current.id, {
+            id: current.id,
+            quantity: newQuantity,
+          }),
+      }
+    );
 
+    if (outcome.kind === "queued") {
+      item.value = { ...current, quantity: newQuantity };
+      toast.success(t("offline.entity_form.status_local"));
+      return;
+    }
+    if (outcome.kind === "no_changes") {
+      return;
+    }
+    if (outcome.kind === "failed") {
+      toast.error(t("items.toast.failed_adjust_quantity"));
+      return;
+    }
+    const resp = outcome.result as Awaited<ReturnType<typeof api.items.patch>>;
     if (resp.error) {
       toast.error(t("items.toast.failed_adjust_quantity"));
       return;
     }
-
     if (resp.data) {
       item.value = resp.data;
     }
@@ -628,14 +652,31 @@
           copyPrefix: preferences.value.duplicateSettings.copyPrefixOverride ?? t("items.duplicate.prefix"),
         };
 
-    const { error, data, status } = await api.items.duplicate(itemId.value, duplicateSettings);
+    const outcome = await entityActions.duplicateEntity(itemId.value, duplicateSettings, {
+      onlineFallback: () => api.items.duplicate(itemId.value, duplicateSettings),
+    });
 
-    if (error) {
-      showCommercialError(status, data, "items.toast.failed_duplicate_item");
+    if (outcome.kind === "queued") {
+      toast.success(t("offline.entity_form.status_local"));
+      if (outcome.newEntityId) {
+        await navigateTo(`/item/${outcome.newEntityId}`);
+      }
+      return;
+    }
+    if (outcome.kind === "no_changes") {
+      return;
+    }
+    if (outcome.kind === "failed") {
+      toast.error(t("items.toast.failed_duplicate_item"));
+      return;
+    }
+    const resp = outcome.result as Awaited<ReturnType<typeof api.items.duplicate>>;
+    if (resp.error) {
+      showCommercialError(resp.status, resp.data, "items.toast.failed_duplicate_item");
       return;
     }
 
-    navigateTo(`/item/${data.id}`);
+    navigateTo(`/item/${resp.data.id}`);
   }
 
   function handleDuplicateClick(event: MouseEvent) {
@@ -655,13 +696,27 @@
       return;
     }
 
-    const { error } = await api.items.delete(itemId.value);
-    if (error) {
+    const outcome = await entityActions.deleteEntity(itemId.value, {
+      onlineFallback: () => api.items.delete(itemId.value),
+    });
+    if (outcome.kind === "failed") {
       toast.error(t("items.toast.failed_delete_item"));
       return;
     }
-    toast.success(t("items.toast.item_deleted"));
-    navigateTo("/home");
+    if (outcome.kind === "queued") {
+      toast.success(t("offline.entity_form.status_local"));
+      navigateTo("/home");
+      return;
+    }
+    if (outcome.kind === "online") {
+      const resp = outcome.result as Awaited<ReturnType<typeof api.items.delete>>;
+      if (resp.error) {
+        toast.error(t("items.toast.failed_delete_item"));
+        return;
+      }
+      toast.success(t("items.toast.item_deleted"));
+      navigateTo("/home");
+    }
   }
 
   async function saveAsTemplate() {
@@ -705,14 +760,49 @@
       ),
     };
 
-    const { data, error } = await api.templates.create(templateData);
-    if (error) {
+    const outcome = await templateWrites.createTemplate({
+      name: templateData.name,
+      description: templateData.description,
+      notes: templateData.notes,
+      defaultName: templateData.defaultName,
+      defaultDescription: templateData.defaultDescription,
+      defaultQuantity: templateData.defaultQuantity,
+      defaultInsured: templateData.defaultInsured,
+      defaultManufacturer: templateData.defaultManufacturer,
+      defaultModelNumber: templateData.defaultModelNumber,
+      defaultLifetimeWarranty: templateData.defaultLifetimeWarranty,
+      defaultWarrantyDetails: templateData.defaultWarrantyDetails,
+      defaultLocationId: templateData.defaultLocationId || null,
+      defaultTagIds: templateData.defaultTagIds,
+      includeWarrantyFields: templateData.includeWarrantyFields,
+      includePurchaseFields: templateData.includePurchaseFields,
+      includeSoldFields: templateData.includeSoldFields,
+      fields: templateData.fields.map(field => ({
+        id: field.id,
+        type: field.type,
+        name: field.name,
+        textValue: field.textValue,
+        numberValue: field.numberValue,
+        booleanValue: field.booleanValue,
+        timeValue: field.timeValue,
+      })),
+    });
+    if (outcome.kind === "failed") {
+      toast.error(t("components.template.toast.create_failed"));
+      return;
+    }
+    if (outcome.kind === "queued") {
+      toast.success(t("offline.templates.saved_locally"));
+      navigateTo(`/template/${outcome.recordId}`);
+      return;
+    }
+    if (outcome.result.error) {
       toast.error(t("components.template.toast.create_failed"));
       return;
     }
 
     toast.success(t("components.template.toast.saved_as_template", { name: templateData.name }));
-    navigateTo(`/template/${data.id}`);
+    navigateTo(`/template/${outcome.result.data!.id}`);
   }
 
   async function createSubitem() {
@@ -802,9 +892,10 @@
               <LabelMaker
                 v-if="typeof item.assetId === 'string' && item.assetId != ''"
                 :id="item.assetId"
+                :entity-id="item.id"
                 type="asset"
               />
-              <LabelMaker v-else :id="item.id" type="item" />
+              <LabelMaker v-else :id="item.id" :entity-id="item.id" type="item" />
               <Button
                 class="w-9 md:w-auto"
                 :aria-label="$t('global.create_subitem')"
@@ -818,7 +909,13 @@
               <!-- More actions dropdown -->
               <DropdownMenu>
                 <DropdownMenuTrigger as-child>
-                  <Button variant="outline" size="icon" :aria-label="$t('global.more_actions')" :disabled="isReadOnly">
+                  <Button
+                    variant="outline"
+                    size="icon"
+                    data-testid="item-actions-menu"
+                    :aria-label="$t('global.more_actions')"
+                    :disabled="isReadOnly"
+                  >
                     <MdiDotsVertical class="size-5" />
                   </Button>
                 </DropdownMenuTrigger>
@@ -909,6 +1006,7 @@
                     size="icon"
                     variant="outline"
                     class="size-8 rounded-full"
+                    data-testid="item-quantity-decrease"
                     :disabled="isReadOnly"
                     @click="adjustQuantity(-1)"
                   >
@@ -918,6 +1016,7 @@
                     size="icon"
                     variant="outline"
                     class="size-8 rounded-full"
+                    data-testid="item-quantity-increase"
                     :disabled="isReadOnly"
                     @click="adjustQuantity(1)"
                   >

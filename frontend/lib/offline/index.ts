@@ -67,6 +67,7 @@ export {
   OFFLINE_COMMAND_TYPES,
   isOfflineCommandType,
   submitCollectionWrite,
+  supportsOnlineFallback,
   type OfflineCommandType,
   type OfflineWriteAvailability,
   type OfflineWriteAvailabilityOptions,
@@ -131,7 +132,33 @@ export {
   type OfflineTreeItem,
 } from "./search";
 
-export { OfflineCollectionReader, createOfflineCollectionReader, type OfflineStats } from "./collection-reader";
+export {
+  OfflineCollectionReader,
+  createOfflineCollectionReader,
+  type OfflineMaintenanceEntryWithDetails,
+  type OfflineStats,
+} from "./collection-reader";
+
+export {
+  NIL_UUID,
+  buildEntityTagPatchDraft,
+  buildEntityTypeCreateDraft,
+  buildEntityTypeDeleteDraft,
+  buildEntityTypeUpdateDraft,
+  buildTagCreateDraft,
+  buildTagDeleteDraft,
+  buildTagUpdateDraft,
+  normalizeReferenceParentId,
+  normalizeTemplateId,
+  pendingEntityTypeDependencies,
+  pendingTagDependencies,
+  type EntityTagPatchDraftInput,
+  type EntityTypeRecordInput,
+  type EntityTypeWriteValues,
+  type PendingRecordDependencies,
+  type TagRecordInput,
+  type TagWriteValues,
+} from "./reference-forms";
 
 export {
   buildAssetListPath,
@@ -187,8 +214,12 @@ export {
   isBlockedApiWrite,
   isBrowserOffline,
   isOfflineWriteBlocked,
+  isOnlineOnlyDialogId,
+  isPreparedOfflineOnlineOnlyBlocked,
+  isPreparedOfflineOnlineOnlyRoute,
   isWriteDialogId,
   isWriteOrAdminRoute,
+  preparedOfflineOnlineOnlyRedirectPath,
   readOnlyRedirectPath,
 } from "./guard";
 
@@ -256,6 +287,54 @@ export {
 } from "./write-queue";
 
 export { applyCommandResult, applyLocalEffect, buildLocalSnapshot, queueNeededFileIds } from "./overlay";
+
+export {
+  buildEntityBatchDrafts,
+  buildEntityDeleteDraft,
+  buildEntityDuplicateDraft,
+  buildEntityMoveActionDraft,
+  buildEntityUpdateActionDraft,
+  entityBatchCommandType,
+  pendingEntityDependencies,
+  type EntityActionContext,
+  type EntityBatchAction,
+  type EntityBatchBuildOptions,
+  type EntityBatchBuildResult,
+  type EntityDeleteActionOptions,
+  type EntityDuplicateActionOptions,
+  type EntityDuplicateValues,
+  type EntityMoveActionValues,
+  type EntityVersionBind,
+  type PendingEntityDependencies,
+} from "./entity-actions";
+
+export {
+  buildPrintableLabelItems,
+  buildPrintableSnapshot,
+  renderOfflineLabelPng,
+  renderQrSvgDataUrl,
+  resolveOfflineLabelFromView,
+  type OfflineLabelData,
+  type OfflineLabelRequest,
+  type OfflineLabelResolution,
+  type OfflineLabelType,
+} from "./offline-labels";
+
+export {
+  MAINTENANCE_DESCRIPTION_MAX_LENGTH,
+  MAINTENANCE_NAME_MAX_LENGTH,
+  buildMaintenanceCompleteDraft,
+  buildMaintenanceCreateDraft,
+  buildMaintenanceDeleteDraft,
+  buildMaintenanceUpdateDraft,
+  maintenanceRecordFromSnapshotEntry,
+  normalizeMaintenanceCostInput,
+  normalizeMaintenanceWriteValues,
+  operationTargetsMaintenance,
+  type MaintenanceDraftBuildResult,
+  type MaintenanceRecordInput,
+  type MaintenanceWriteValues,
+} from "./maintenance-forms";
 
 export {
   OFFLINE_ENTITY_SCALAR_KEYS,

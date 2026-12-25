@@ -30,6 +30,7 @@ const (
 	testSyncChildrenField     = "syncChildEntityLocations"
 	testEntityExistsField     = "entityExists"
 	testExpectedVersionField  = "expectedVersion"
+	testStaleVersion          = "ver_stale"
 	testSourceIDField         = "sourceId"
 	testNewEntityIDField      = "newEntityId"
 	testCopyPrefixField       = "copyPrefix"
@@ -273,7 +274,7 @@ func runOfflineCommandEntityMutations(t *testing.T, client *ent.Client, repos *A
 	}
 	beforeDelete := findSnapshotEntity(t, mustSnapshot(t, repos, fixture), itemID)
 	staleDelete := decodeOfflineCommandResult(t, runOfflineCommand(t, repos, fixture,
-		deleteCommand(uuid.New(), "ver_stale"), OfflineCommandOptions{}))
+		deleteCommand(uuid.New(), testStaleVersion), OfflineCommandOptions{}))
 	assert.Equal(t, "conflict", staleDelete.Status)
 	assert.Equal(t, "precondition_conflict", staleDelete.Code)
 	assert.Equal(t, "version_mismatch", staleDelete.Reason)
@@ -451,7 +452,7 @@ func runOfflineCommandEntityDuplicate(t *testing.T, client *ent.Client, repos *A
 		map[string]any{
 			testCollectionField:       fixture.group.ID.String(),
 			testSourceIDField:         source.ID.String(),
-			testExpectedVersionField:  "ver_stale",
+			testExpectedVersionField:  testStaleVersion,
 			testNewEntityIDField:      uuid.NewString(),
 			testCopyPrefixField:       testDefaultCopyPrefix,
 			testCopyAttachmentsField:  true,

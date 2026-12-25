@@ -37,11 +37,14 @@
   import FormTextArea from "~/components/Form/TextArea.vue";
   import Button from "@/components/ui/button/Button.vue";
   import { hasMaintenanceDate } from "~/lib/maintenance";
+  import { useMaintenanceWrites, maintenanceWriteErrorTranslationKey } from "~/composables/use-maintenance-writes";
+  import type { MaintenanceEntryWithDetails } from "~~/lib/api/types/data-contracts";
 
   const { closeDialog, registerOpenDialogCallback } = useDialog();
 
   const { t } = useI18n();
-  const api = useUserApi();
+  const writes = useMaintenanceWrites();
+  let currentMaintenanceEntry: MaintenanceEntryWithDetails | null = null;
 
   const entry = reactive({
     id: null as string | null,
@@ -67,49 +70,71 @@
     await createEntry();
   }
 
-  async function createEntry() {
-    if (!entry.itemIds) {
-      return;
-    }
-
-    await Promise.allSettled(
-      entry.itemIds.map(async itemId => {
-        const { error } = await api.items.maintenance.create(itemId, {
-          name: entry.name,
-          completedDate: entry.completedDate,
-          scheduledDate: entry.scheduledDate,
-          description: entry.description,
-          cost: parseFloat(entry.cost) ? entry.cost : "0",
-        });
-
-        if (error) {
-          toast.error(t("maintenance.toast.failed_to_create"));
-          return;
-        }
-      })
-    );
-
-    closeDialog(DialogID.EditMaintenance, true);
-  }
-
-  async function editEntry() {
-    if (!entry.id) {
-      return;
-    }
-
-    const { error } = await api.maintenance.update(entry.id, {
+  function formValues() {
+    return {
       name: entry.name,
       completedDate: entry.completedDate,
       scheduledDate: entry.scheduledDate,
       description: entry.description,
-      cost: parseFloat(entry.cost) ? entry.cost : "0",
-    });
+      cost: entry.cost,
+    };
+  }
 
-    if (error) {
-      toast.error(t("maintenance.toast.failed_to_update"));
+  async function createEntry() {
+    if (!entry.itemIds || entry.itemIds.length === 0) {
       return;
     }
 
+    const outcomes = await writes.createEntries(entry.itemIds, formValues());
+    let succeeded = 0;
+    let reportedFailure = false;
+    for (const outcome of outcomes) {
+      if (outcome.kind === "queued") {
+        succeeded += 1;
+        continue;
+      }
+      if (outcome.kind === "failed") {
+        if (!reportedFailure) {
+          toast.error(t(maintenanceWriteErrorTranslationKey(outcome)));
+          reportedFailure = true;
+        }
+        continue;
+      }
+      if (outcome.result.error) {
+        if (!reportedFailure) {
+          toast.error(t("maintenance.toast.failed_to_create"));
+          reportedFailure = true;
+        }
+        continue;
+      }
+      succeeded += 1;
+    }
+
+    if (succeeded > 0) {
+      if (outcomes.some(outcome => outcome.kind === "queued")) {
+        toast.success(t("offline.maintenance.saved_locally"));
+      }
+      closeDialog(DialogID.EditMaintenance, true);
+    }
+  }
+
+  async function editEntry() {
+    if (!entry.id || !currentMaintenanceEntry) {
+      return;
+    }
+
+    const outcome = await writes.updateEntry(currentMaintenanceEntry, formValues());
+    if (outcome.kind === "failed") {
+      toast.error(t(maintenanceWriteErrorTranslationKey(outcome)));
+      return;
+    }
+    if (outcome.kind === "online" && outcome.result.error) {
+      toast.error(t("maintenance.toast.failed_to_update"));
+      return;
+    }
+    if (outcome.kind === "queued") {
+      toast.success(t("offline.maintenance.saved_locally"));
+    }
     closeDialog(DialogID.EditMaintenance, true);
   }
 
@@ -117,15 +142,17 @@
     const cleanup = registerOpenDialogCallback(DialogID.EditMaintenance, params => {
       switch (params.type) {
         case "create":
+          currentMaintenanceEntry = null;
           entry.id = null;
           entry.name = "";
           entry.completedDate = "";
           entry.scheduledDate = "";
           entry.description = "";
           entry.cost = "";
-          entry.itemIds = typeof params.itemId === "string" ? [params.itemId] : params.itemId;
+          entry.itemIds = typeof params.itemId === "string" ? [params.itemId] : (params.itemId ?? []);
           break;
         case "update":
+          currentMaintenanceEntry = params.maintenanceEntry as MaintenanceEntryWithDetails;
           entry.id = params.maintenanceEntry.id;
           entry.name = params.maintenanceEntry.name;
           // Backend already returns YYYY-MM-DD via types.Date — keep as string
@@ -137,13 +164,18 @@
           entry.itemIds = null;
           break;
         case "duplicate":
+          currentMaintenanceEntry = null;
           entry.id = null;
           entry.name = params.maintenanceEntry.name;
           entry.completedDate = "";
           entry.scheduledDate = "";
           entry.description = params.maintenanceEntry.description;
           entry.cost = params.maintenanceEntry.cost;
-          entry.itemIds = [params.itemId];
+          entry.itemIds = [
+            typeof params.itemId === "string"
+              ? params.itemId
+              : ((params.maintenanceEntry as MaintenanceEntryWithDetails).itemID ?? ""),
+          ].filter(Boolean);
           break;
       }
     });

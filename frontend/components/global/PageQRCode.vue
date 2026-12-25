@@ -1,17 +1,25 @@
 <script setup lang="ts">
   import { DialogID } from "@/components/ui/dialog-provider/utils";
-  import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
   import { route } from "~/lib/api/base";
+  import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
   import MdiQrcode from "~icons/mdi/qrcode";
+  import { renderQrSvgDataUrl } from "~~/lib/offline/offline-labels";
+  import { isBrowserOffline } from "~~/lib/offline/guard";
   import { Button } from "@/components/ui/button";
   import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
   import { useDialog } from "@/components/ui/dialog-provider";
 
   const { openDialog } = useDialog();
 
+  const offline = useOfflineMode();
+
   function getQRCodeUrl(): string {
     const currentURL = window.location.href;
-    // Adjust route import as needed
+    const localOnly =
+      isBrowserOffline() || (offline.saved.value && (offline.isReadOnly.value || offline.status.value !== "online"));
+    if (localOnly) {
+      return renderQrSvgDataUrl(currentURL, { pixelSize: 6, border: 2 });
+    }
     return route(`/qrcode`, { data: encodeURIComponent(currentURL) });
   }
 </script>

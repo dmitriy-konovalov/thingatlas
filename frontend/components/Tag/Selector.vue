@@ -94,12 +94,15 @@
   } from "@/components/ui/tags-input";
   import type { TagOut } from "~/lib/api/types/data-contracts";
   import { Label } from "@/components/ui/label";
+  import { useTagStore } from "~/stores/tags";
+  import { useReferenceWrite } from "~/composables/use-reference-write";
 
   const { t } = useI18n();
 
   const id = useId();
 
-  const api = useUserApi();
+  const tagStore = useTagStore();
+  const referenceWrite = useReferenceWrite();
 
   const emit = defineEmits(["update:modelValue"]);
   const props = defineProps({
@@ -178,21 +181,25 @@
       toast.error(t("components.tag.create_modal.toast.tag_name_too_long"));
       return;
     }
-    const { error, data } = await api.tags.create({
+    const result = await referenceWrite.createTag({
       name,
       color,
       description: "",
       icon: "",
+      parentId: null,
     });
 
-    if (error) {
+    if (!result.saved || !result.data) {
       toast.error(t("components.tag.create_modal.toast.create_failed"));
       return;
     }
 
-    toast.success(t("components.tag.create_modal.toast.create_success"));
+    toast.success(
+      result.queued ? t("offline.queue.states.pending") : t("components.tag.create_modal.toast.create_success")
+    );
+    await tagStore.refresh();
 
-    modelValue.value = [...modelValue.value, data.id];
+    modelValue.value = [...modelValue.value, result.data.id];
   };
 
   // TODO: when reka-ui 2 is release use hook to set cursor to end when tag is added with click

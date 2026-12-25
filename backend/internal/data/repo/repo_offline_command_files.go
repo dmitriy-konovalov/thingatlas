@@ -493,7 +493,7 @@ func offlineVersionMismatchConflict(
 		[]OfflineCommandConflict{{
 			RecordType:     offlineEntityRecordType,
 			RecordID:       recordID,
-			Field:          "version",
+			Field:          offlineConflictFieldVersion,
 			Expected:       expected,
 			Current:        current,
 			CurrentVersion: &version,

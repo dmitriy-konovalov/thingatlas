@@ -39,6 +39,7 @@
   import { useCollectionReader } from "~/composables/use-collection-reader";
   import { useOfflineRefresh } from "~/composables/use-offline-view-version";
   import { useEntityWriteStatus } from "~/composables/use-entity-write";
+  import { useEntityActions } from "~/composables/use-entity-actions";
 
   definePageMeta({
     middleware: ["auth"],
@@ -58,6 +59,7 @@
   const locationId = computed<string>(() => route.params.id as string);
   const offlineCollectionId = computed(() => offline.activeCollectionId.value ?? undefined);
   const { status: writeStatus } = useEntityWriteStatus(locationId, offlineCollectionId);
+  const entityActions = useEntityActions();
   const offlineLocalRead = computed(() => {
     const state = offline.state.value;
     return Boolean(
@@ -122,14 +124,27 @@
       return;
     }
 
-    const { error } = await api.items.deleteLocation(locationId.value);
-    if (error) {
+    const outcome = await entityActions.deleteEntity(locationId.value, {
+      onlineFallback: () => api.items.deleteLocation(locationId.value),
+    });
+    if (outcome.kind === "failed") {
       toast.error(t("locations.toast.failed_delete_location"));
       return;
     }
-
-    toast.success(t("locations.toast.location_deleted"));
-    navigateTo("/locations");
+    if (outcome.kind === "queued") {
+      toast.success(t("offline.entity_form.status_local"));
+      navigateTo("/locations");
+      return;
+    }
+    if (outcome.kind === "online") {
+      const resp = outcome.result as Awaited<ReturnType<typeof api.items.deleteLocation>>;
+      if (resp.error) {
+        toast.error(t("locations.toast.failed_delete_location"));
+        return;
+      }
+      toast.success(t("locations.toast.location_deleted"));
+      navigateTo("/locations");
+    }
   }
 
   function openCreateItem() {
@@ -363,7 +378,7 @@
               </div>
             </div>
             <div class="ml-auto mt-2 flex flex-wrap items-center justify-between gap-2">
-              <LabelMaker :id="location.id" type="location" />
+              <LabelMaker :id="location.id" :entity-id="location.id" type="location" />
               <Button class="w-9 md:w-auto" :disabled="isReadOnly" @click="openCreateItem">
                 <MdiPlus name="mdi-plus" />
                 <span class="hidden md:inline">
