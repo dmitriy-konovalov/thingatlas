@@ -2777,6 +2777,93 @@ const docTemplate = `{
                 }
             }
         },
+        "/v1/offline/collections/{collectionId}/attachments": {
+            "post": {
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "description": "Accepts one attachment.createFile command as multipart/form-data with a command envelope part and exact file bytes. The file is staged and verified before the attachment row and replay receipt commit atomically.",
+                "consumes": [
+                    "multipart/form-data"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Offline"
+                ],
+                "summary": "Submit one offline attachment upload command",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Collection ID",
+                        "name": "collectionId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "file",
+                        "description": "Command envelope JSON part",
+                        "name": "command",
+                        "in": "formData",
+                        "required": true
+                    },
+                    {
+                        "type": "file",
+                        "description": "Exact attachment file bytes",
+                        "name": "file",
+                        "in": "formData",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/repo.OfflineCommandResult"
+                        }
+                    },
+                    "400": {
+                        "description": "Malformed request",
+                        "schema": {
+                            "$ref": "#/definitions/validate.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Session is not verified",
+                        "schema": {
+                            "$ref": "#/definitions/validate.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Collection access is temporarily suspended or finally lost",
+                        "schema": {
+                            "$ref": "#/definitions/validate.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict, rejection, unknown outcome or changed membership",
+                        "schema": {
+                            "$ref": "#/definitions/repo.OfflineCommandResult"
+                        }
+                    },
+                    "413": {
+                        "description": "Upload exceeds the configured size limit",
+                        "schema": {
+                            "$ref": "#/definitions/validate.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Collection writes are closed during restore, or snapshot is unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/validate.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/v1/offline/collections/{collectionId}/backup-kit.csv": {
             "get": {
                 "security": [

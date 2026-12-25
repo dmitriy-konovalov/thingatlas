@@ -3,7 +3,9 @@ package main
 import (
 	"errors"
 	"io"
+	"mime"
 	"net/http"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -117,6 +119,26 @@ func (a *app) mwOfflineCommandShape(next errchain.Handler) errchain.Handler {
 			return offlineInvalidRequestError()
 		}
 		r = r.WithContext(v1.WithOfflineCommandEnvelope(r.Context(), envelope))
+		return next.ServeHTTP(w, r)
+	})
+}
+
+// mwOfflineAttachmentShape validates the multipart attachment route shape and
+// applies the upload body cap before session or collection checks. The command
+// and file parts are parsed by the handler after collection access is known.
+func (a *app) mwOfflineAttachmentShape(next errchain.Handler) errchain.Handler {
+	return errchain.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
+		pathID, err := uuid.Parse(chi.URLParam(r, "collectionId"))
+		if err != nil || pathID == uuid.Nil {
+			return offlineInvalidRequestError()
+		}
+		mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+		if err != nil || !strings.EqualFold(mediaType, "multipart/form-data") {
+			return offlineInvalidRequestError()
+		}
+		if limit := v1.OfflineAttachmentMaxBodyBytes(a.conf.Web.MaxUploadSize); limit > 0 {
+			r.Body = http.MaxBytesReader(w, r.Body, limit)
+		}
 		return next.ServeHTTP(w, r)
 	})
 }

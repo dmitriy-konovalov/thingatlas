@@ -48,7 +48,7 @@ func offlineCommandBody(
 		case "entity.create":
 			preconditions = map[string]any{"entityIdAbsent": true}
 		case "entity.update":
-			preconditions = map[string]any{"entityExists": true}
+			preconditions = map[string]any{testOfflineEntityExistsField: true}
 		}
 	}
 	raw, err := json.Marshal(map[string]any{
@@ -174,8 +174,8 @@ func TestOfflineCommandSelfHostAPI(t *testing.T) {
 	nameBody := offlineCommandBody(t, uuid.New(), group.ID, epoch, membership, "entity.update", map[string]any{
 		testCommandEntityIDField: newItemID.String(),
 		"scalars": map[string]any{
-			"set":      map[string]any{"name": "Renamed offline"},
-			"expected": map[string]any{"name": "Offline item"},
+			"set":                    map[string]any{"name": "Renamed offline"},
+			testOfflineExpectedField: map[string]any{"name": "Offline item"},
 		},
 	}, nil)
 	nameResponse := offlineCommandPOST(t, router, token, group.ID, nameBody)
@@ -183,8 +183,8 @@ func TestOfflineCommandSelfHostAPI(t *testing.T) {
 	notesBody := offlineCommandBody(t, uuid.New(), group.ID, epoch, membership, "entity.update", map[string]any{
 		testCommandEntityIDField: newItemID.String(),
 		"scalars": map[string]any{
-			"set":      map[string]any{"notes": "Kept note"},
-			"expected": map[string]any{"notes": ""},
+			"set":                    map[string]any{"notes": "Kept note"},
+			testOfflineExpectedField: map[string]any{"notes": ""},
 		},
 	}, nil)
 	notesResponse := offlineCommandPOST(t, router, token, group.ID, notesBody)
@@ -198,8 +198,8 @@ func TestOfflineCommandSelfHostAPI(t *testing.T) {
 	staleBody := offlineCommandBody(t, uuid.New(), group.ID, epoch, membership, "entity.update", map[string]any{
 		testCommandEntityIDField: newItemID.String(),
 		"scalars": map[string]any{
-			"set":      map[string]any{"name": "Stale"},
-			"expected": map[string]any{"name": "Offline item"},
+			"set":                    map[string]any{"name": "Stale"},
+			testOfflineExpectedField: map[string]any{"name": "Offline item"},
 		},
 	}, nil)
 	staleResponse := offlineCommandPOST(t, router, token, group.ID, staleBody)
@@ -464,8 +464,8 @@ func TestOfflineCommandPostgresAPI(t *testing.T) {
 	updateBody := offlineCommandBody(t, uuid.New(), group.ID, snapshot.Write.InstanceEpoch, snapshot.Write.MembershipID, "entity.update", map[string]any{
 		testCommandEntityIDField: item.ID.String(),
 		"scalars": map[string]any{
-			"set":      map[string]any{"name": "Postgres updated"},
-			"expected": map[string]any{"name": item.Name},
+			"set":                    map[string]any{"name": "Postgres updated"},
+			testOfflineExpectedField: map[string]any{"name": item.Name},
 		},
 	}, nil)
 	updated := offlineCommandPOST(t, router, token, group.ID, updateBody)

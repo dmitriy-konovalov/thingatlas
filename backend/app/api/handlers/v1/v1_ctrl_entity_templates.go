@@ -2,6 +2,7 @@ package v1
 
 import (
 	"net/http"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/hay-kot/httpkit/errchain"
@@ -142,12 +143,18 @@ func (ctrl *V1Controller) HandleEntityTemplatesCreateItem() errchain.HandlerFunc
 
 		// Build custom fields from template
 		fields := lo.Map(template.Fields, func(f repo.TemplateField, _ int) repo.EntityFieldData {
+			var timeValue *string
+			if f.Type == "time" && !f.TimeValue.IsZero() {
+				formatted := f.TimeValue.UTC().Format(time.RFC3339Nano)
+				timeValue = &formatted
+			}
 			return repo.EntityFieldData{
 				Type:         f.Type,
 				Name:         f.Name,
 				TextValue:    f.TextValue,
 				NumberValue:  f.NumberValue,
 				BooleanValue: f.BooleanValue,
+				TimeValue:    timeValue,
 			}
 		})
 

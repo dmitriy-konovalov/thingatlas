@@ -7,6 +7,7 @@ import {
   type OfflineOperationDraft,
   type OfflineRecordBucket,
   type OfflineResultRecords,
+  type OfflineWriteEntity,
   type OfflineWriteSnapshot,
   type StoredOfflineOperation,
 } from "./write-queue";
@@ -778,6 +779,20 @@ function buildUpdateDraft(
     if (isJsonRecord(rewrittenIntent.set) || isJsonRecord(effect.set)) {
       return { ok: true, draft: applySetPatch("top") };
     }
+    if (Object.keys(edits).length > 0) {
+      for (const [key, value] of Object.entries(edits)) {
+        if (key === "templateId" || key === "expectedVersion" || key === "id" || key === "version") {
+          continue;
+        }
+        rewrittenIntent[key] = structuredClone(value);
+      }
+      if (isJsonRecord(localEffect.template)) {
+        localEffect.template = {
+          ...localEffect.template,
+          ...(structuredClone(edits) as Record<string, unknown>),
+        };
+      }
+    }
     return {
       ok: true,
       draft: newDraft(commandId, type, rewrittenIntent, localEffect, dependsOn, []),
@@ -822,10 +837,159 @@ export function generateCommandId(cryptoApi: Crypto | undefined = globalThis.cry
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
+const CREATE_FROM_TEMPLATE_EDITABLE_FIELDS = [
+  "name",
+  "description",
+  "notes",
+  "quantity",
+  "parentId",
+  "entityTypeId",
+] as const;
+
+function currentTemplateForResubmission(
+  operation: StoredOfflineOperation,
+  snapshot: OfflineWriteSnapshot | null,
+  templateId: string
+): Record<string, unknown> | null {
+  const currentTemplates = operation.result?.current?.templates;
+  if (Array.isArray(currentTemplates)) {
+    const current = currentTemplates.find(entry => entry.id === templateId);
+    if (current) {
+      return current as unknown as Record<string, unknown>;
+    }
+  }
+  const fromSnapshot = (snapshot?.templates ?? []).find(template => template.id === templateId);
+  return fromSnapshot ? (fromSnapshot as unknown as Record<string, unknown>) : null;
+}
+
+function buildCreateFromTemplateResubmission(
+  operation: StoredOfflineOperation,
+  snapshot: OfflineWriteSnapshot | null,
+  edits: Record<string, unknown>,
+  commandId: string
+): OfflineDraftBuildResult {
+  const intent = isJsonRecord(operation.intent) ? operation.intent : {};
+  const effect = operation.localEffect;
+  const templateId = firstString(intent.templateId);
+  const entityId = firstString(intent.entityId, effect.entity?.id, effect.entityId);
+  if (!templateId || !entityId) {
+    return { ok: false, reason: "target_missing" };
+  }
+  const currentTemplate = currentTemplateForResubmission(operation, snapshot, templateId);
+  if (!currentTemplate || !nonEmptyString(currentTemplate.version)) {
+    return { ok: false, reason: "target_missing" };
+  }
+  const basis = structuredClone(currentTemplate);
+  const oldValues = isJsonRecord(intent.values) ? intent.values : {};
+  const localEntity: Record<string, unknown> = (effect.entity ?? {}) as Record<string, unknown>;
+  const values: Record<string, unknown> = {
+    name: oldValues.name !== undefined ? oldValues.name : localEntity.name,
+    description: oldValues.description !== undefined ? oldValues.description : localEntity.description,
+    notes: oldValues.notes !== undefined ? oldValues.notes : localEntity.notes,
+    quantity: oldValues.quantity !== undefined ? oldValues.quantity : localEntity.quantity,
+    parentId: oldValues.parentId !== undefined ? oldValues.parentId : (localEntity.parentId ?? null),
+    locationId: oldValues.locationId !== undefined ? oldValues.locationId : (localEntity.locationId ?? null),
+    entityTypeId: oldValues.entityTypeId !== undefined ? oldValues.entityTypeId : localEntity.entityTypeId,
+    tagIds: Array.isArray(oldValues.tagIds)
+      ? [...oldValues.tagIds]
+      : Array.isArray(localEntity.tagIds)
+        ? [...localEntity.tagIds]
+        : [],
+  };
+  for (const field of CREATE_FROM_TEMPLATE_EDITABLE_FIELDS) {
+    if (!Object.hasOwn(edits, field)) {
+      continue;
+    }
+    const value = edits[field];
+    if (field === "parentId" && (value === "" || value === undefined)) {
+      values[field] = null;
+    } else if (field === "entityTypeId" && !nonEmptyString(value)) {
+      continue;
+    } else if (field === "quantity") {
+      const numeric = typeof value === "number" ? value : Number(value);
+      if (Number.isFinite(numeric)) {
+        values[field] = numeric;
+      }
+    } else {
+      values[field] = value;
+    }
+  }
+  const basisFields = Array.isArray(basis.fields) ? (basis.fields as Array<Record<string, unknown>>) : [];
+  const fields = basisFields.map(field => ({
+    ...structuredClone(field),
+    id: generateCommandId(),
+  }));
+  const timestamp =
+    typeof localEntity.createdAt === "string" && localEntity.createdAt.length > 0
+      ? localEntity.createdAt
+      : new Date().toISOString();
+  const updatedAt =
+    typeof localEntity.updatedAt === "string" && localEntity.updatedAt.length > 0 ? localEntity.updatedAt : timestamp;
+  const tagIds = Array.isArray(values.tagIds)
+    ? [...new Set(values.tagIds.filter(nonEmptyString))].sort((left, right) =>
+        left < right ? -1 : left > right ? 1 : 0
+      )
+    : [];
+  const stringOrNull = (value: unknown): string | null => (typeof value === "string" ? value : null);
+  const nextEntity: OfflineWriteEntity = {
+    ...(structuredClone(localEntity) as Partial<OfflineWriteEntity>),
+    id: entityId,
+    assetId: typeof localEntity.assetId === "string" ? localEntity.assetId : "",
+    name: typeof values.name === "string" ? values.name : "",
+    description: typeof values.description === "string" ? values.description : "",
+    notes: typeof values.notes === "string" ? values.notes : "",
+    quantity: typeof values.quantity === "number" ? values.quantity : Number(values.quantity ?? 0),
+    insured: Boolean(basis.defaultInsured),
+    archived: false,
+    createdAt: timestamp,
+    updatedAt,
+    parentId: stringOrNull(values.parentId),
+    locationId: stringOrNull(values.locationId),
+    entityTypeId: stringOrNull(values.entityTypeId),
+    tagIds,
+    serialNumber: typeof localEntity.serialNumber === "string" ? localEntity.serialNumber : "",
+    modelNumber: typeof basis.defaultModelNumber === "string" ? basis.defaultModelNumber : "",
+    manufacturer: typeof basis.defaultManufacturer === "string" ? basis.defaultManufacturer : "",
+    purchaseDate: stringOrNull(localEntity.purchaseDate),
+    purchaseFrom: typeof localEntity.purchaseFrom === "string" ? localEntity.purchaseFrom : "",
+    purchasePrice: typeof localEntity.purchasePrice === "number" ? localEntity.purchasePrice : 0,
+    soldDate: stringOrNull(localEntity.soldDate),
+    soldTo: typeof localEntity.soldTo === "string" ? localEntity.soldTo : "",
+    soldPrice: typeof localEntity.soldPrice === "number" ? localEntity.soldPrice : 0,
+    soldNotes: typeof localEntity.soldNotes === "string" ? localEntity.soldNotes : "",
+    lifetimeWarranty: Boolean(basis.defaultLifetimeWarranty),
+    warrantyExpires: stringOrNull(localEntity.warrantyExpires),
+    warrantyDetails: typeof basis.defaultWarrantyDetails === "string" ? basis.defaultWarrantyDetails : "",
+    fields: fields as OfflineWriteEntity["fields"],
+    attachments: Array.isArray(localEntity.attachments)
+      ? (localEntity.attachments as OfflineWriteEntity["attachments"])
+      : [],
+  };
+  const nextIntent = {
+    entityId,
+    templateId,
+    templateVersion: basis.version,
+    templateBasis: basis,
+    values,
+  };
+  return {
+    ok: true,
+    draft: newDraft(
+      commandId,
+      "entity.createFromTemplate",
+      nextIntent,
+      { kind: "entity.createFromTemplate", entity: nextEntity },
+      [],
+      []
+    ),
+  };
+}
+
 /**
  * Rebuild a conflicted or requires-review operation as a fresh explicit
  * command against the current authoritative record, with a new command ID and
- * refreshed expectations. Suitable edits currently cover the update commands.
+ * refreshed expectations. Suitable edits cover update commands and explicit
+ * resubmission of a template-created item against the current template basis.
  */
 export function buildResubmissionDraft(
   operation: StoredOfflineOperation,
@@ -835,6 +999,9 @@ export function buildResubmissionDraft(
 ): OfflineDraftBuildResult {
   if (operation.status === "accepted") {
     return { ok: false, reason: "unsupported" };
+  }
+  if (operation.type === "entity.createFromTemplate") {
+    return buildCreateFromTemplateResubmission(operation, snapshot, edits, commandId);
   }
   if (!UPDATE_TYPES.has(operation.type) && operation.type !== "entity.move") {
     return { ok: false, reason: "unsupported" };
@@ -887,14 +1054,18 @@ export function buildTransferredDraft(
 }
 
 export function editableOperationFields(operation: StoredOfflineOperation): string[] {
+  const values = operationLocalValues(operation);
+  const scalar = (key: string) => {
+    const value = values[key];
+    return value === null || ["string", "number", "boolean"].includes(typeof value);
+  };
+  if (operation.type === "entity.createFromTemplate") {
+    return CREATE_FROM_TEMPLATE_EDITABLE_FIELDS.filter(field => field in values && scalar(field));
+  }
   if (!UPDATE_TYPES.has(operation.type) && operation.type !== "entity.move") {
     return [];
   }
-  const values = operationLocalValues(operation);
-  return Object.keys(values).filter(key => {
-    const value = values[key];
-    return value === null || ["string", "number", "boolean"].includes(typeof value);
-  });
+  return Object.keys(values).filter(scalar);
 }
 
 export interface OfflineLocalRecordSummary {

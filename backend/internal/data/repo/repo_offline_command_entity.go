@@ -143,26 +143,26 @@ const (
 )
 
 var offlineEditableScalarKinds = map[string]string{
-	"name":             offlineScalarKindString,
-	"description":      offlineScalarKindString,
-	"notes":            offlineScalarKindString,
-	"manufacturer":     offlineScalarKindString,
-	"modelNumber":      offlineScalarKindString,
-	"serialNumber":     offlineScalarKindString,
-	"archived":         offlineScalarKindBool,
-	"insured":          offlineScalarKindBool,
-	"lifetimeWarranty": offlineScalarKindBool,
-	"warrantyExpires":  offlineScalarKindDate,
-	"warrantyDetails":  offlineScalarKindString,
-	"purchaseDate":     offlineScalarKindDate,
-	"purchaseFrom":     offlineScalarKindString,
-	"purchasePrice":    offlineScalarKindNumber,
-	"soldDate":         offlineScalarKindDate,
-	"soldTo":           offlineScalarKindString,
-	"soldPrice":        offlineScalarKindNumber,
-	"soldNotes":        offlineScalarKindString,
-	"assetId":          offlineScalarKindAssetID,
-	"quantity":         offlineScalarKindNumber,
+	"name":                  offlineScalarKindString,
+	offlineFieldDescription: offlineScalarKindString,
+	"notes":                 offlineScalarKindString,
+	"manufacturer":          offlineScalarKindString,
+	"modelNumber":           offlineScalarKindString,
+	"serialNumber":          offlineScalarKindString,
+	"archived":              offlineScalarKindBool,
+	"insured":               offlineScalarKindBool,
+	"lifetimeWarranty":      offlineScalarKindBool,
+	"warrantyExpires":       offlineScalarKindDate,
+	"warrantyDetails":       offlineScalarKindString,
+	"purchaseDate":          offlineScalarKindDate,
+	"purchaseFrom":          offlineScalarKindString,
+	"purchasePrice":         offlineScalarKindNumber,
+	"soldDate":              offlineScalarKindDate,
+	"soldTo":                offlineScalarKindString,
+	"soldPrice":             offlineScalarKindNumber,
+	"soldNotes":             offlineScalarKindString,
+	"assetId":               offlineScalarKindAssetID,
+	offlineFieldQuantity:    offlineScalarKindNumber,
 }
 
 func offlineRejected(code, reason string) offlineCommandApplyResult {
@@ -193,7 +193,7 @@ func offlineLimitFailure(err error) (offlineCommandApplyResult, bool) {
 	case CommercialLimitItems:
 		return offlineRejected("itemLimitReached", "item_limit_reached"), true
 	case CommercialLimitAttachments:
-		return offlineRejected("attachmentLimitReached", "attachment_limit_reached"), true
+		return offlineRejected("limit_exceeded", "attachment_limit_reached"), true
 	case CommercialLimitGuests:
 		return offlineRejected("guestLimitReached", "guest_limit_reached"), true
 	default:

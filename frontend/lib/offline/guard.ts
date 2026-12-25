@@ -9,6 +9,7 @@ const WRITE_DIALOG_IDS = new Set([
   "create-group-invite",
   "create-notifier",
   "create-template",
+  "create-from-template",
   "update-tag",
   "update-template",
   "update-location",

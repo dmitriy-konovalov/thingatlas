@@ -17,18 +17,26 @@ import (
 )
 
 const (
-	testCollectionField  = "_collectionId"
-	testEntityIDField    = "entityId"
-	testNotesField       = "notes"
-	testScalarsField     = "scalars"
-	testExpectedField    = "expected"
-	testVoltageName      = "Voltage"
-	testTextValueField   = "textValue"
-	testFieldsField      = "fields"
-	testTimeValueField   = "timeValue"
-	testCheckedField     = "Checked"
-	testNumberValueField = "numberValue"
-	testCyclesField      = "Cycles"
+	testCollectionField    = "_collectionId"
+	testEntityIDField      = "entityId"
+	testNotesField         = "notes"
+	testScalarsField       = "scalars"
+	testExpectedField      = "expected"
+	testVoltageName        = "Voltage"
+	testTextValueField     = "textValue"
+	testFieldsField        = "fields"
+	testTimeValueField     = "timeValue"
+	testCheckedField       = "Checked"
+	testNumberValueField   = "numberValue"
+	testCyclesField        = "Cycles"
+	testDescriptionField   = "description"
+	testQuantityField      = "quantity"
+	testTagIDsField        = "tagIds"
+	testTemplateIDField    = "templateId"
+	testTemplateVerField   = "templateVersion"
+	testTemplateBasisField = "templateBasis"
+	testValuesField        = "values"
+	testBooleanValueField  = "booleanValue"
 )
 
 type offlineCommandFixture struct {
@@ -97,7 +105,13 @@ func parseOfflineCommandForTest(
 		case "entity.create":
 			preconditions = map[string]any{"entityIdAbsent": true}
 		case "entity.update":
-			preconditions = map[string]any{"entityExists": true}
+			preconditions = map[string]any{offlinePreconditionEntityExists: true}
+		case "template.create":
+			preconditions = map[string]any{"templateIdAbsent": true}
+		case "template.update", "template.delete":
+			preconditions = map[string]any{"templateExists": true}
+		case "entity.createFromTemplate":
+			preconditions = map[string]any{"entityIdAbsent": true, "templateVersionMatches": true}
 		}
 	}
 	collectionID := payload[testCollectionField]
@@ -125,7 +139,7 @@ func parseOfflineCommandForTest(
 }
 
 func offlineResponseHTTPStatus(response OfflineCommandResponse) int {
-	if response.Status == "applied" || response.Status == "unchanged" {
+	if response.Status == offlineCommandStatusApplied || response.Status == offlineCommandStatusUnchanged {
 		return 200
 	}
 	return 409
@@ -149,38 +163,38 @@ func createOfflineEntityCommandBody(
 ) map[string]any {
 	t.Helper()
 	payload := map[string]any{
-		testEntityIDField:   entityID.String(),
-		"entityTypeId":      entityTypeID.String(),
-		"parentId":          nil,
-		"locationId":        nil,
-		"name":              name,
-		"description":       "",
-		"quantity":          1,
-		"insured":           false,
-		"archived":          false,
-		testNotesField:      "",
-		"serialNumber":      "",
-		"modelNumber":       "",
-		"manufacturer":      "",
-		"purchaseDate":      nil,
-		"purchaseFrom":      "",
-		"purchasePrice":     0,
-		"soldDate":          nil,
-		"soldTo":            "",
-		"soldPrice":         0,
-		"soldNotes":         "",
-		"lifetimeWarranty":  false,
-		"warrantyExpires":   nil,
-		"warrantyDetails":   "",
-		"tagIds":            []uuid.UUID{},
-		testFieldsField:     []any{},
-		testCollectionField: fixture.group.ID.String(),
+		testEntityIDField:     entityID.String(),
+		testEntityTypeIDField: entityTypeID.String(),
+		testParentIDField:     nil,
+		locationField:         nil,
+		"name":                name,
+		testDescriptionField:  "",
+		testQuantityField:     1,
+		"insured":             false,
+		"archived":            false,
+		testNotesField:        "",
+		"serialNumber":        "",
+		"modelNumber":         "",
+		"manufacturer":        "",
+		"purchaseDate":        nil,
+		"purchaseFrom":        "",
+		"purchasePrice":       0,
+		"soldDate":            nil,
+		"soldTo":              "",
+		"soldPrice":           0,
+		"soldNotes":           "",
+		"lifetimeWarranty":    false,
+		"warrantyExpires":     nil,
+		"warrantyDetails":     "",
+		testTagIDsField:       []uuid.UUID{},
+		testFieldsField:       []any{},
+		testCollectionField:   fixture.group.ID.String(),
 	}
 	if parentID != nil {
-		payload["parentId"] = parentID.String()
+		payload[testParentIDField] = parentID.String()
 	}
 	if locationID != nil {
-		payload["locationId"] = locationID.String()
+		payload[locationField] = locationID.String()
 	}
 	return payload
 }
@@ -223,7 +237,7 @@ func runOfflineCommandEntityFlow(t *testing.T, client *ent.Client, repos *AllRep
 	created := runOfflineCommand(t, repos, fixture, createEnvelope, OfflineCommandOptions{})
 	require.Equal(t, 200, offlineResponseHTTPStatus(created), string(created.Body))
 	createResult := decodeOfflineCommandResult(t, created)
-	assert.Equal(t, "applied", createResult.Status)
+	assert.Equal(t, offlineCommandStatusApplied, createResult.Status)
 	require.NotNil(t, createResult.Records)
 	require.Len(t, createResult.Records.Entities, 2, "new entity and changed parent are returned")
 	var createdEntity, parentEntity *OfflineSnapshotEntity
@@ -280,7 +294,7 @@ func runOfflineCommandEntityFlow(t *testing.T, client *ent.Client, repos *AllRep
 		},
 	}, nil)
 	nameResult := decodeOfflineCommandResult(t, runOfflineCommand(t, repos, fixture, updateName, OfflineCommandOptions{}))
-	assert.Equal(t, "applied", nameResult.Status)
+	assert.Equal(t, offlineCommandStatusApplied, nameResult.Status)
 	require.NotNil(t, nameResult.Records)
 	require.Len(t, nameResult.Records.Entities, 1)
 	assert.Equal(t, "Hex keys set", nameResult.Records.Entities[0].Name)
@@ -294,7 +308,7 @@ func runOfflineCommandEntityFlow(t *testing.T, client *ent.Client, repos *AllRep
 		},
 	}, nil)
 	notesResult := decodeOfflineCommandResult(t, runOfflineCommand(t, repos, fixture, updateNotes, OfflineCommandOptions{}))
-	assert.Equal(t, "applied", notesResult.Status)
+	assert.Equal(t, offlineCommandStatusApplied, notesResult.Status)
 	require.Len(t, notesResult.Records.Entities, 1)
 	assert.Equal(t, "Hex keys set", notesResult.Records.Entities[0].Name)
 	assert.Equal(t, "Battery is in the case.", notesResult.Records.Entities[0].Notes)
@@ -343,7 +357,7 @@ func runOfflineCommandEntityFlow(t *testing.T, client *ent.Client, repos *AllRep
 		},
 	}, nil)
 	merged := decodeOfflineCommandResult(t, runOfflineCommand(t, repos, fixture, applyName, OfflineCommandOptions{}))
-	assert.Equal(t, "applied", merged.Status)
+	assert.Equal(t, offlineCommandStatusApplied, merged.Status)
 	require.Len(t, merged.Records.Entities, 1)
 	assert.Equal(t, "Merged name", merged.Records.Entities[0].Name)
 	assert.Equal(t, "online notes", merged.Records.Entities[0].Notes)
@@ -532,13 +546,13 @@ func runOfflineCommandMembershipAndDependencies(t *testing.T, client *ent.Client
 		createOfflineEntityCommandBody(t, fixture, uuid.New(), locationID, fixture.locationType.ID, nil, nil, "New shelf"), nil)
 	locationCreated := runOfflineCommand(t, repos, fixture, locationEnvelope, OfflineCommandOptions{})
 	require.Equal(t, 200, offlineResponseHTTPStatus(locationCreated), string(locationCreated.Body))
-	itemPayload["parentId"] = locationID.String()
+	itemPayload[testParentIDField] = locationID.String()
 	itemPayload[testCollectionField] = fixture.group.ID.String()
 	itemRetry := parseOfflineCommandForTest(t, uuid.New(), "entity.create", fixture.epoch, fixture.membership, itemPayload, nil)
 	placed := runOfflineCommand(t, repos, fixture, itemRetry, OfflineCommandOptions{})
 	require.Equal(t, 200, offlineResponseHTTPStatus(placed), string(placed.Body))
 	placedResult := decodeOfflineCommandResult(t, placed)
-	assert.Equal(t, "applied", placedResult.Status)
+	assert.Equal(t, offlineCommandStatusApplied, placedResult.Status)
 	require.NotNil(t, placedResult.Records)
 	found := false
 	for _, entityRecord := range placedResult.Records.Entities {
@@ -607,8 +621,8 @@ func runOfflineCommandMembershipAndDependencies(t *testing.T, client *ent.Client
 	changed := runOfflineCommand(t, repos, fixture, oldMembershipCommand, OfflineCommandOptions{})
 	require.Equal(t, 409, offlineResponseHTTPStatus(changed))
 	changedResult := decodeOfflineCommandResult(t, changed)
-	assert.Equal(t, "membership_changed", changedResult.Status)
-	assert.Equal(t, "membership_changed", changedResult.Code)
+	assert.Equal(t, offlineCommandStatusMembershipChanged, changedResult.Status)
+	assert.Equal(t, offlineCommandStatusMembershipChanged, changedResult.Code)
 	assert.Equal(t, oldMembership, changedResult.MembershipID)
 	notCreated, err := client.Entity.Query().Where(entity.NameEQ("Old membership item")).Exist(ctx)
 	require.NoError(t, err)
@@ -619,7 +633,7 @@ func runOfflineCommandMembershipAndDependencies(t *testing.T, client *ent.Client
 		createOfflineEntityCommandBody(t, fixture, uuid.New(), uuid.New(), fixture.itemType.ID, &fixture.location.ID, nil, "New membership item"), nil)
 	created := runOfflineCommand(t, repos, fixture, newMembershipCommand, OfflineCommandOptions{})
 	require.Equal(t, 200, offlineResponseHTTPStatus(created), string(created.Body))
-	assert.Equal(t, "applied", decodeOfflineCommandResult(t, created).Status)
+	assert.Equal(t, offlineCommandStatusApplied, decodeOfflineCommandResult(t, created).Status)
 
 	// A removed membership is a final access loss before any effect.
 	require.NoError(t, repos.Groups.RemoveMember(ctx, fixture.group.ID, fixture.user.ID))
@@ -811,7 +825,7 @@ func runOfflineCommandFieldsAndTags(t *testing.T, repos *AllRepos) {
 		"id": fieldID.String(), "type": "text", "name": testVoltageName,
 		testTextValueField: "18 V",
 	}}
-	createPayload["tagIds"] = []string{fixture.tag.ID.String()}
+	createPayload[testTagIDsField] = []string{fixture.tag.ID.String()}
 	created := runOfflineCommand(t, repos, fixture,
 		parseOfflineCommandForTest(t, uuid.New(), "entity.create", fixture.epoch, fixture.membership, createPayload, nil),
 		OfflineCommandOptions{})

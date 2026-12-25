@@ -128,6 +128,25 @@
                 "unknown": "The change was not saved."
             }
         },
+        "templates": {
+            "create_item": "Create item",
+            "create_item_title": "Create item from template",
+            "item_create_failed": "Could not create item from template.",
+            "item_created": "Item created from template.",
+            "item_saved_locally": "Item saved on this device. It will be sent when the connection returns.",
+            "saved_locally": "Template saved on this device. It will be sent when the connection returns.",
+            "deleted_locally": "Template deleted on this device. The change will be sent when the connection returns.",
+            "errors": {
+                "name_required": "Enter a name.",
+                "field_invalid": "Check template field names and values.",
+                "quantity_invalid": "Quantity must be a non-negative number.",
+                "location_missing": "Choose an existing location.",
+                "tag_missing": "One of the default tags no longer exists.",
+                "entity_type_missing": "Choose an existing item type.",
+                "parent_missing": "Choose an existing parent item or location.",
+                "template_missing": "The template no longer exists."
+            }
+        },
         "cold_start": {
             "title": "Cold start",
             "ready": "The app shell is cached. The PWA will open without a network.",
@@ -408,6 +427,7 @@
             "reasons": {
                 "precondition_conflict": "The server already has a different value for this field.",
                 "record_missing": "The record no longer exists on the server.",
+                "dependency_blocked": "A related change needs a decision before this one can be sent.",
                 "dependency_missing": "A required record or dependency is unavailable.",
                 "rule_violation": "The server rejected the change by collection rules.",
                 "invalid_request": "The command failed validation.",
@@ -426,6 +446,9 @@
                 "network_error": "The connection was lost while sending.",
                 "offline": "No network connection.",
                 "session_unverified": "The session is not verified.",
+                "not_write_prepared": "This saved copy is not ready for offline changes.",
+                "write_basis_mismatch": "The local write basis changed. Refresh the collection copy.",
+                "transaction_failed": "Could not save the change on this device.",
                 "write_paused": "Writing is temporarily paused by the server.",
                 "incompatible_server": "The server does not support offline writes.",
                 "unknown": "No reason was given."
