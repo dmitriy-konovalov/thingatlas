@@ -15,6 +15,7 @@
   const api = useUserApi();
   const { t } = useI18n();
   const tagStore = useTagStore();
+  const referenceWrite = useReferenceWrite();
 
   const allTags = computed(() => tagStore.tags);
 
@@ -93,34 +94,30 @@
 
     // Process items sequentially to avoid database locking issues with concurrent write transactions
     for (const item of items.value) {
-      const patch: EntityPatch = {
-        id: item.id,
-      };
+      if (enabled.addTags || enabled.removeTags) {
+        const tagsResult = await referenceWrite.updateEntityTags(
+          item.id,
+          enabled.addTags ? tagsToAdd : [],
+          enabled.removeTags ? tagsToRemove : [],
+          item.tags.map(l => l.id)
+        );
+        if (!tagsResult.saved) {
+          toast.error(t("components.item.view.change_details.failed_to_update_item"));
+          continue;
+        }
+      }
 
       if (enabled.changeLocation) {
-        patch.parentId = location!.id;
-      }
-
-      let currentTags = item.tags.map(l => l.id);
-
-      if (enabled.addTags) {
-        currentTags = currentTags.concat(tagsToAdd);
-      }
-
-      if (enabled.removeTags) {
-        currentTags = currentTags.filter(l => !tagsToRemove.includes(l));
-      }
-
-      if (enabled.addTags || enabled.removeTags) {
-        patch.tagIds = Array.from(new Set(currentTags));
-      }
-
-      const { error, data } = await api.items.patch(item.id, patch);
-
-      if (error) {
-        console.error("failed to update item", item.id, data);
-        toast.error(t("components.item.view.change_details.failed_to_update_item"));
-        continue;
+        const patch: EntityPatch = {
+          id: item.id,
+          parentId: location!.id,
+        };
+        const { error, data } = await api.items.patch(item.id, patch);
+        if (error) {
+          console.error("failed to update item", item.id, data);
+          toast.error(t("components.item.view.change_details.failed_to_update_item"));
+          continue;
+        }
       }
     }
 

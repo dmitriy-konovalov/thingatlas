@@ -27,6 +27,7 @@
   import type { TagOut } from "~~/lib/api/types/data-contracts";
   import { useTagStore } from "~/stores/tags";
   import { useCollectionReader } from "~/composables/use-collection-reader";
+  import { useReferenceWrite } from "~/composables/use-reference-write";
 
   definePageMeta({
     middleware: ["auth"],
@@ -41,8 +42,8 @@
   const tagStore = useTagStore();
 
   const route = useRoute();
-  const api = useUserApi();
   const reader = useCollectionReader();
+  const referenceWrite = useReferenceWrite();
 
   const tagId = computed<string>(() => route.params.id as string);
 
@@ -65,14 +66,15 @@
       return;
     }
 
-    const { error } = await api.tags.delete(tagId.value);
+    const result = await referenceWrite.deleteTag(tagId.value, tag.value);
 
-    if (error) {
+    if (!result.saved) {
       toast.error(t("tags.toast.failed_delete_tag"));
       return;
     }
-    toast.success(t("tags.toast.tag_deleted"));
-    navigateTo("/tags");
+    toast.success(result.queued ? t("offline.queue.states.pending") : t("tags.toast.tag_deleted"));
+    await tagStore.refresh();
+    await navigateTo("/tags");
   }
 
   const updating = ref(false);
@@ -153,9 +155,12 @@
   function openUpdate() {
     updateData.name = tag.value?.name || "";
     updateData.description = tag.value?.description || "";
-    updateData.color = "";
+    updateData.color = tag.value?.color || "";
     updateData.icon = tag.value?.icon || "";
     if (tag.value?.parent) {
+      const parent = tagStore.tags.find(t => t.id === tag.value?.parentId);
+      updateData.parentTag = parent || null;
+    } else if (tag.value?.parentId && tag.value.parentId !== "00000000-0000-0000-0000-000000000000") {
       const parent = tagStore.tags.find(t => t.id === tag.value?.parentId);
       updateData.parentTag = parent || null;
     } else {
@@ -171,22 +176,29 @@
     }
 
     updating.value = true;
-    const { error, data } = await api.tags.update(tagId.value, {
-      name: updateData.name,
-      description: updateData.description,
-      color: updateData.color,
-      icon: updateData.icon,
-      parentId: updateData.parentTag?.id,
-    });
+    const result = await referenceWrite.updateTag(
+      tagId.value,
+      {
+        name: updateData.name,
+        description: updateData.description,
+        color: updateData.color,
+        icon: updateData.icon,
+        parentId: updateData.parentTag?.id ?? null,
+      },
+      tag.value
+    );
 
-    if (error) {
+    if (!result.saved) {
       updating.value = false;
       toast.error(t("tags.toast.failed_update_tag"));
       return;
     }
 
-    toast.success(t("tags.toast.tag_updated"));
-    tag.value = data;
+    if (result.changed !== false && result.data) {
+      toast.success(result.queued ? t("offline.queue.states.pending") : t("tags.toast.tag_updated"));
+      tag.value = result.data;
+      await tagStore.refresh();
+    }
 
     closeDialog(DialogID.UpdateTag);
     updating.value = false;

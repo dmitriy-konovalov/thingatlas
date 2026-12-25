@@ -67,6 +67,7 @@ export {
   OFFLINE_COMMAND_TYPES,
   isOfflineCommandType,
   submitCollectionWrite,
+  supportsOnlineFallback,
   type OfflineCommandType,
   type OfflineWriteAvailability,
   type OfflineWriteAvailabilityOptions,
@@ -130,6 +131,27 @@ export {
   type OfflineQueryResult,
   type OfflineTreeItem,
 } from "./search";
+
+export {
+  NIL_UUID,
+  buildEntityTagPatchDraft,
+  buildEntityTypeCreateDraft,
+  buildEntityTypeDeleteDraft,
+  buildEntityTypeUpdateDraft,
+  buildTagCreateDraft,
+  buildTagDeleteDraft,
+  buildTagUpdateDraft,
+  normalizeReferenceParentId,
+  normalizeTemplateId,
+  pendingEntityTypeDependencies,
+  pendingTagDependencies,
+  type EntityTagPatchDraftInput,
+  type EntityTypeRecordInput,
+  type EntityTypeWriteValues,
+  type PendingRecordDependencies,
+  type TagRecordInput,
+  type TagWriteValues,
+} from "./reference-forms";
 
 export { OfflineCollectionReader, createOfflineCollectionReader, type OfflineStats } from "./collection-reader";
 

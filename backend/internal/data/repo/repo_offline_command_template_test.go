@@ -465,7 +465,7 @@ func runOfflineCommandTemplateFlow(t *testing.T, repos *AllRepos) {
 	require.NoError(t, err)
 	beforeDeleteSnapshot, err := repos.Entities.OfflineSnapshotWithWrite(ctx, fixture.group.ID, fixture.user.ID, fixture.epoch)
 	require.NoError(t, err)
-	beforeDeleteType := findSnapshotEntityType(beforeDeleteSnapshot, fixture.itemType.ID)
+	beforeDeleteType := findTemplateSnapshotEntityType(beforeDeleteSnapshot, fixture.itemType.ID)
 	require.NotNil(t, beforeDeleteType)
 	deleteResponse := runOfflineCommand(t, repos, fixture,
 		parseOfflineCommandForTest(t, uuid.New(), "template.delete", fixture.epoch, fixture.membership, map[string]any{
@@ -518,7 +518,7 @@ func runOfflineCommandTemplateFlow(t *testing.T, repos *AllRepos) {
 	assert.Equal(t, timeFieldTime, *timeTemplate.Fields[0].TimeValue)
 }
 
-func findSnapshotEntityType(snapshot OfflineCollectionSnapshot, id uuid.UUID) *OfflineSnapshotEntityType {
+func findTemplateSnapshotEntityType(snapshot OfflineCollectionSnapshot, id uuid.UUID) *OfflineSnapshotEntityType {
 	for i := range snapshot.EntityTypes {
 		if snapshot.EntityTypes[i].ID == id {
 			return &snapshot.EntityTypes[i]

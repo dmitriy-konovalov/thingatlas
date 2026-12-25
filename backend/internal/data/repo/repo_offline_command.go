@@ -25,7 +25,6 @@ import (
 const (
 	// OfflineCommandContractVersion is the write command contract version.
 	OfflineCommandContractVersion = 1
-	offlineFieldDescription       = "description"
 	offlineFieldParentID          = "parentId"
 	offlineFieldQuantity          = "quantity"
 	offlineFieldBooleanValue      = "booleanValue"
@@ -42,6 +41,18 @@ const (
 	offlinePlacementFieldLocationID   = "locationId"
 	offlinePlacementFieldEntityTypeID = "entityTypeId"
 	offlinePlacementFieldSyncChildren = "syncChildEntityLocations"
+
+	offlineFieldDescription               = "description"
+	offlineFieldEntityTypeID              = offlinePlacementFieldEntityTypeID
+	offlineFieldIsLocation                = "isLocation"
+	offlineFieldDefaultTemplateID         = "defaultTemplateId"
+	offlineFieldExpectedVersion           = "expectedVersion"
+	offlineFieldTagID                     = "tagId"
+	offlineFieldColor                     = "color"
+	offlinePreconditionTagIDAbsent        = "tagIdAbsent"
+	offlinePreconditionTagExists          = "tagExists"
+	offlinePreconditionEntityTypeIDAbsent = "entityTypeIdAbsent"
+	offlinePreconditionEntityTypeExists   = "entityTypeExists"
 )
 
 var (
@@ -382,6 +393,9 @@ type offlineCommandApplyResult struct {
 	RecordSelection  offlineRecordSelection
 	Removed          *OfflineCommandRemovedRecords
 	Changed          bool
+	// TagChanged asks the post-commit event publisher to emit the tag mutation
+	// event in addition to the collection content mutation event.
+	TagChanged bool
 }
 
 type offlineCommandHandler func(ctx *offlineCommandTxContext, envelope OfflineCommandEnvelope) (offlineCommandApplyResult, error)
@@ -400,6 +414,12 @@ var offlineCommandHandlers = map[string]offlineCommandHandler{
 	"template.update":                      handleOfflineTemplateUpdate,
 	"template.delete":                      handleOfflineTemplateDelete,
 	"entity.createFromTemplate":            handleOfflineEntityCreateFromTemplate,
+	"tag.create":                           handleOfflineTagCreate,
+	"tag.update":                           handleOfflineTagUpdate,
+	"tag.delete":                           handleOfflineTagDelete,
+	"entityType.create":                    handleOfflineEntityTypeCreate,
+	"entityType.update":                    handleOfflineEntityTypeUpdate,
+	"entityType.delete":                    handleOfflineEntityTypeDelete,
 }
 
 type offlineCommandTxContext struct {
@@ -921,6 +941,9 @@ func (r *EntityRepository) executeOfflineCommandOnce(
 		committed = true
 		if apply.Changed {
 			r.publishMutationEvent(gid)
+			if apply.TagChanged {
+				r.publishTagMutationEvent(gid)
+			}
 		}
 		if apply.Changed && envelope.Type == offlineCommandTypeAttachmentCreateFile && options.Upload != nil {
 			var notification struct {

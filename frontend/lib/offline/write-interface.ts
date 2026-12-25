@@ -124,6 +124,11 @@ export type OfflineWriteGatewayResult<T = unknown> =
       availability: OfflineWriteAvailability;
     };
 
+/**
+ * Only collections without a write-prepared copy (or online-only actions) may
+ * use the ordinary REST fallback. Paused, hidden, expired-session, membership
+ * and dependency states must never fall through to REST.
+ */
 export function supportsOnlineFallback(availability: Pick<OfflineWriteAvailability, "available" | "reason">): boolean {
   if (availability.available) {
     return false;

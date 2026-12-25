@@ -2,6 +2,7 @@ package repo
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -315,6 +316,242 @@ func (r *TagRepository) checkCycle(ctx context.Context, movingID, proposedParent
 		return true, nil
 	}
 	return false, nil
+}
+
+var (
+	// ErrTagParentNotFound reports a parent tag that is missing or belongs to another collection.
+	ErrTagParentNotFound = errors.New("parent tag not found or does not belong to this group")
+	// ErrTagMaxDepth reports a tag hierarchy deeper than five levels.
+	ErrTagMaxDepth = errors.New("max depth of 5 exceeded")
+	// ErrTagCycle reports a tag hierarchy move that would create a cycle.
+	ErrTagCycle = errors.New("cycle detected")
+)
+
+// offlineGetSubtreeDepth mirrors getSubtreeDepth with repository queries so the
+// same logic runs inside an offline command transaction where raw SQL drivers
+// are not available.
+func (r *TagRepository) offlineGetSubtreeDepth(ctx context.Context, id uuid.UUID) (int, error) {
+	if id == uuid.Nil {
+		return 0, nil
+	}
+	frontier := []uuid.UUID{id}
+	visited := map[uuid.UUID]bool{id: true}
+	maxDepth := 0
+	for depth := 1; len(frontier) > 0; depth++ {
+		maxDepth = depth
+		next := make([]uuid.UUID, 0)
+		for _, parentID := range frontier {
+			children, err := r.db.Tag.Query().
+				Where(tag.HasParentWith(tag.ID(parentID))).
+				IDs(ctx)
+			if err != nil {
+				return 0, err
+			}
+			for _, childID := range children {
+				if visited[childID] {
+					continue
+				}
+				visited[childID] = true
+				next = append(next, childID)
+			}
+		}
+		frontier = next
+	}
+	return maxDepth, nil
+}
+
+// offlineCheckDepth mirrors checkDepth with repository queries.
+func (r *TagRepository) offlineCheckDepth(ctx context.Context, parentID uuid.UUID) (int, error) {
+	if parentID == uuid.Nil {
+		return 0, nil
+	}
+	current := parentID
+	depth := 0
+	visited := map[uuid.UUID]bool{}
+	for current != uuid.Nil {
+		if visited[current] {
+			return 0, ErrTagCycle
+		}
+		visited[current] = true
+		row, err := r.db.Tag.Query().
+			Where(tag.ID(current)).
+			WithParent().
+			Only(ctx)
+		if err != nil {
+			if ent.IsNotFound(err) {
+				return 0, nil
+			}
+			return 0, err
+		}
+		depth++
+		if row.Edges.Parent != nil {
+			current = row.Edges.Parent.ID
+		} else {
+			current = uuid.Nil
+		}
+	}
+	return depth, nil
+}
+
+// offlineCheckCycle mirrors checkCycle with repository queries.
+func (r *TagRepository) offlineCheckCycle(ctx context.Context, movingID, proposedParentID uuid.UUID) (bool, error) {
+	if movingID == proposedParentID {
+		return true, nil
+	}
+	current := proposedParentID
+	visited := map[uuid.UUID]bool{}
+	for current != uuid.Nil {
+		if current == movingID {
+			return true, nil
+		}
+		if visited[current] {
+			return false, nil
+		}
+		visited[current] = true
+		row, err := r.db.Tag.Query().
+			Where(tag.ID(current)).
+			WithParent().
+			Only(ctx)
+		if err != nil {
+			if ent.IsNotFound(err) {
+				return false, nil
+			}
+			return false, err
+		}
+		if row.Edges.Parent != nil {
+			current = row.Edges.Parent.ID
+		} else {
+			current = uuid.Nil
+		}
+	}
+	return false, nil
+}
+
+func (r *TagRepository) validateParentForCreateOffline(ctx context.Context, groupID, parentID uuid.UUID) error {
+	if parentID == uuid.Nil {
+		return nil
+	}
+	exists, err := r.db.Tag.Query().
+		Where(tag.ID(parentID), tag.HasGroupWith(group.ID(groupID))).
+		Exist(ctx)
+	if err != nil {
+		return err
+	}
+	if !exists {
+		return ErrTagParentNotFound
+	}
+	parentDepth, err := r.offlineCheckDepth(ctx, parentID)
+	if err != nil {
+		return err
+	}
+	if parentDepth+1 > 5 {
+		return ErrTagMaxDepth
+	}
+	return nil
+}
+
+func (r *TagRepository) validateParentForUpdateOffline(ctx context.Context, groupID, movingID, parentID uuid.UUID) error {
+	if parentID == uuid.Nil {
+		return nil
+	}
+	exists, err := r.db.Tag.Query().
+		Where(tag.ID(parentID), tag.HasGroupWith(group.ID(groupID))).
+		Exist(ctx)
+	if err != nil {
+		return err
+	}
+	if !exists {
+		return ErrTagParentNotFound
+	}
+	isCycle, err := r.offlineCheckCycle(ctx, movingID, parentID)
+	if err != nil {
+		return err
+	}
+	if isCycle {
+		return ErrTagCycle
+	}
+	parentDepth, err := r.offlineCheckDepth(ctx, parentID)
+	if err != nil {
+		return err
+	}
+	mySubtreeDepth, err := r.offlineGetSubtreeDepth(ctx, movingID)
+	if err != nil {
+		return err
+	}
+	if parentDepth+mySubtreeDepth > 5 {
+		return ErrTagMaxDepth
+	}
+	return nil
+}
+
+// createWithID creates a tag with a caller-supplied ID inside the repository's
+// current transaction client for offline commands. It does not publish an
+// event so commands publish only after commit.
+func (r *TagRepository) createWithID(ctx context.Context, groupID, id uuid.UUID, data TagCreate) (TagOut, error) {
+	if err := r.validateParentForCreateOffline(ctx, groupID, data.ParentID); err != nil {
+		return TagOut{}, err
+	}
+	q := r.db.Tag.Create().
+		SetName(data.Name).
+		SetDescription(data.Description).
+		SetColor(data.Color).
+		SetIcon(data.Icon).
+		SetGroupID(groupID)
+	if id != uuid.Nil {
+		q.SetID(id)
+	}
+	if data.ParentID != uuid.Nil {
+		q.SetParentID(data.ParentID)
+	}
+	createdTag, err := q.Save(ctx)
+	if err != nil {
+		return TagOut{}, err
+	}
+	return r.getOne(ctx, tag.ID(createdTag.ID), tag.HasGroupWith(group.ID(groupID)))
+}
+
+type tagFieldPatch struct {
+	Name        *string
+	Description *string
+	Color       *string
+	Icon        *string
+	// ParentID is nil when unchanged; a pointer to uuid.Nil clears the parent.
+	ParentID *uuid.UUID
+}
+
+// updateFields applies an addressed partial update inside the offline command
+// transaction client. It does not publish an event before commit.
+func (r *TagRepository) updateFields(ctx context.Context, groupID, id uuid.UUID, patch tagFieldPatch) (bool, error) {
+	if patch.ParentID != nil {
+		if err := r.validateParentForUpdateOffline(ctx, groupID, id, *patch.ParentID); err != nil {
+			return false, err
+		}
+	}
+	q := r.db.Tag.Update().Where(tag.ID(id), tag.HasGroupWith(group.ID(groupID)))
+	if patch.Name != nil {
+		q.SetName(*patch.Name)
+	}
+	if patch.Description != nil {
+		q.SetDescription(*patch.Description)
+	}
+	if patch.Color != nil {
+		q.SetColor(*patch.Color)
+	}
+	if patch.Icon != nil {
+		q.SetIcon(*patch.Icon)
+	}
+	if patch.ParentID != nil {
+		if *patch.ParentID == uuid.Nil {
+			q.ClearParent()
+		} else {
+			q.SetParentID(*patch.ParentID)
+		}
+	}
+	affected, err := q.Save(ctx)
+	if err != nil {
+		return false, err
+	}
+	return affected > 0, nil
 }
 
 // Create creates a new tag in the specified group.
