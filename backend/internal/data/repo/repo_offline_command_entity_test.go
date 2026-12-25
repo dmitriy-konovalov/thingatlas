@@ -30,8 +30,6 @@ const (
 	testNumberValueField   = "numberValue"
 	testCyclesField        = "Cycles"
 	testDescriptionField   = "description"
-	testEntityTypeField    = "entityTypeId"
-	testParentIDField      = "parentId"
 	testQuantityField      = "quantity"
 	testTagIDsField        = "tagIds"
 	testTemplateIDField    = "templateId"
@@ -165,32 +163,32 @@ func createOfflineEntityCommandBody(
 ) map[string]any {
 	t.Helper()
 	payload := map[string]any{
-		testEntityIDField:    entityID.String(),
-		testEntityTypeField:  entityTypeID.String(),
-		testParentIDField:    nil,
-		locationField:        nil,
-		"name":               name,
-		testDescriptionField: "",
-		testQuantityField:    1,
-		"insured":            false,
-		"archived":           false,
-		testNotesField:       "",
-		"serialNumber":       "",
-		"modelNumber":        "",
-		"manufacturer":       "",
-		"purchaseDate":       nil,
-		"purchaseFrom":       "",
-		"purchasePrice":      0,
-		"soldDate":           nil,
-		"soldTo":             "",
-		"soldPrice":          0,
-		"soldNotes":          "",
-		"lifetimeWarranty":   false,
-		"warrantyExpires":    nil,
-		"warrantyDetails":    "",
-		testTagIDsField:      []uuid.UUID{},
-		testFieldsField:      []any{},
-		testCollectionField:  fixture.group.ID.String(),
+		testEntityIDField:     entityID.String(),
+		testEntityTypeIDField: entityTypeID.String(),
+		testParentIDField:     nil,
+		locationField:         nil,
+		"name":                name,
+		testDescriptionField:  "",
+		testQuantityField:     1,
+		"insured":             false,
+		"archived":            false,
+		testNotesField:        "",
+		"serialNumber":        "",
+		"modelNumber":         "",
+		"manufacturer":        "",
+		"purchaseDate":        nil,
+		"purchaseFrom":        "",
+		"purchasePrice":       0,
+		"soldDate":            nil,
+		"soldTo":              "",
+		"soldPrice":           0,
+		"soldNotes":           "",
+		"lifetimeWarranty":    false,
+		"warrantyExpires":     nil,
+		"warrantyDetails":     "",
+		testTagIDsField:       []uuid.UUID{},
+		testFieldsField:       []any{},
+		testCollectionField:   fixture.group.ID.String(),
 	}
 	if parentID != nil {
 		payload[testParentIDField] = parentID.String()

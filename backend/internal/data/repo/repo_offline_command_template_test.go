@@ -306,13 +306,13 @@ func runOfflineCommandTemplateFlow(t *testing.T, repos *AllRepos) {
 		testTemplateVerField:   basisTemplate.Version,
 		testTemplateBasisField: basisTemplate,
 		testValuesField: map[string]any{
-			"name":               "Cordless drill spare",
-			testDescriptionField: "18 V",
-			testQuantityField:    3,
-			testParentIDField:    fixture.location.ID.String(),
-			locationField:        nil,
-			testEntityTypeField:  fixture.itemType.ID.String(),
-			testTagIDsField:      []string{fixture.tag.ID.String()},
+			"name":                "Cordless drill spare",
+			testDescriptionField:  "18 V",
+			testQuantityField:     3,
+			testParentIDField:     fixture.location.ID.String(),
+			locationField:         nil,
+			testEntityTypeIDField: fixture.itemType.ID.String(),
+			testTagIDsField:       []string{fixture.tag.ID.String()},
 		},
 	}
 	fromTemplateEnvelope := parseOfflineCommandForTest(t, uuid.New(), "entity.createFromTemplate", fixture.epoch, fixture.membership, createFromTemplatePayload, nil)
@@ -379,7 +379,7 @@ func runOfflineCommandTemplateFlow(t *testing.T, repos *AllRepos) {
 		testValuesField: map[string]any{
 			"name": "Should not exist", testDescriptionField: "", testQuantityField: 1,
 			testParentIDField: fixture.location.ID.String(), locationField: nil,
-			testEntityTypeField: fixture.itemType.ID.String(), testTagIDsField: []string{fixture.tag.ID.String()},
+			testEntityTypeIDField: fixture.itemType.ID.String(), testTagIDsField: []string{fixture.tag.ID.String()},
 		},
 	}
 	staleFromTemplate := decodeOfflineCommandResult(t, runOfflineCommand(t, repos, fixture,
@@ -407,7 +407,7 @@ func runOfflineCommandTemplateFlow(t *testing.T, repos *AllRepos) {
 		testValuesField: map[string]any{
 			"name": "Missing tag item", testDescriptionField: "", testQuantityField: 1,
 			testParentIDField: fixture.location.ID.String(), locationField: nil,
-			testEntityTypeField: fixture.itemType.ID.String(), testTagIDsField: []string{missingTagID.String()},
+			testEntityTypeIDField: fixture.itemType.ID.String(), testTagIDsField: []string{missingTagID.String()},
 		},
 	}
 	missingTagResult := decodeOfflineCommandResult(t, runOfflineCommand(t, repos, fixture,
@@ -428,7 +428,7 @@ func runOfflineCommandTemplateFlow(t *testing.T, repos *AllRepos) {
 		testValuesField: map[string]any{
 			"name": "Missing type item", testDescriptionField: "", testQuantityField: 1,
 			testParentIDField: fixture.location.ID.String(), locationField: nil,
-			testEntityTypeField: uuid.NewString(), testTagIDsField: []string{fixture.tag.ID.String()},
+			testEntityTypeIDField: uuid.NewString(), testTagIDsField: []string{fixture.tag.ID.String()},
 		},
 	}
 	missingTypeResult := decodeOfflineCommandResult(t, runOfflineCommand(t, repos, fixture,

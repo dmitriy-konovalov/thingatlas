@@ -25,10 +25,7 @@ import (
 const (
 	// OfflineCommandContractVersion is the write command contract version.
 	OfflineCommandContractVersion = 1
-	offlineCommandStatusApplied   = "applied"
-	offlineCommandStatusUnchanged = "unchanged"
 	offlineFieldDescription       = "description"
-	offlineFieldEntityTypeID      = "entityTypeId"
 	offlineFieldParentID          = "parentId"
 	offlineFieldQuantity          = "quantity"
 	offlineFieldBooleanValue      = "booleanValue"
@@ -37,7 +34,14 @@ const (
 	// DefaultOfflineReplayWindow is the default 30-day replay window.
 	DefaultOfflineReplayWindow = 30 * 24 * time.Hour
 
+	offlineCommandStatusApplied        = "applied"
+	offlineCommandStatusUnchanged      = "unchanged"
 	offlineCommandStatusOutcomeUnknown = "outcome_unknown"
+
+	offlinePlacementFieldParentID     = "parentId"
+	offlinePlacementFieldLocationID   = "locationId"
+	offlinePlacementFieldEntityTypeID = "entityTypeId"
+	offlinePlacementFieldSyncChildren = "syncChildEntityLocations"
 )
 
 var (
@@ -383,6 +387,9 @@ type offlineCommandHandler func(ctx *offlineCommandTxContext, envelope OfflineCo
 var offlineCommandHandlers = map[string]offlineCommandHandler{
 	"entity.create":             handleOfflineEntityCreate,
 	"entity.update":             handleOfflineEntityUpdate,
+	"entity.move":               handleOfflineEntityMove,
+	"entity.delete":             handleOfflineEntityDelete,
+	"entity.duplicate":          handleOfflineEntityDuplicate,
 	"template.create":           handleOfflineTemplateCreate,
 	"template.update":           handleOfflineTemplateUpdate,
 	"template.delete":           handleOfflineTemplateDelete,
@@ -425,19 +432,36 @@ func (r *EntityRepository) ExecuteOfflineCommand(
 	if expectedEpoch == "" {
 		return OfflineCommandResponse{}, errors.New("offline command requires an authoritative epoch")
 	}
+	if envelope.Type == "entity.duplicate" {
+		if err := r.ensureOfflineDuplicateFileTask(ctx, gid, principalID, envelope); err != nil {
+			return OfflineCommandResponse{}, err
+		}
+	}
 	var lastErr error
 	for attempt := 0; attempt < 8; attempt++ {
 		response, retry, err := r.executeOfflineCommandOnce(ctx, gid, principalID, envelope, expectedEpoch, options)
 		if err == nil {
+			taskErr := r.processOfflineFileTasksForCommand(ctx, gid, principalID, envelope.CommandID)
+			if taskErr != nil {
+				if response.Status == offlineCommandStatusApplied || response.Status == offlineCommandStatusUnchanged {
+					return OfflineCommandResponse{}, taskErr
+				}
+				if envelope.Type == "entity.duplicate" {
+					_ = r.abandonOfflineVerifyFileTask(ctx, gid, principalID, envelope.CommandID)
+				}
+			}
 			return response, nil
 		}
 		if !retry && !isRetryableOfflineCommandError(err) {
+			r.finishOfflineFileTasksAfterError(ctx, gid, principalID, envelope)
 			return OfflineCommandResponse{}, err
 		}
 		if errors.Is(err, ErrOfflineCollectionAccessLost) {
+			r.finishOfflineFileTasksAfterError(ctx, gid, principalID, envelope)
 			return OfflineCommandResponse{}, err
 		}
 		if ctx.Err() != nil {
+			r.finishOfflineFileTasksAfterError(ctx, gid, principalID, envelope)
 			return OfflineCommandResponse{}, ctx.Err()
 		}
 		lastErr = err
@@ -446,7 +470,19 @@ func (r *EntityRepository) ExecuteOfflineCommand(
 	if lastErr == nil {
 		lastErr = errors.New("offline command could not be recorded")
 	}
+	r.finishOfflineFileTasksAfterError(ctx, gid, principalID, envelope)
 	return OfflineCommandResponse{}, lastErr
+}
+
+func (r *EntityRepository) finishOfflineFileTasksAfterError(
+	ctx context.Context,
+	gid, principalID uuid.UUID,
+	envelope OfflineCommandEnvelope,
+) {
+	taskErr := r.processOfflineFileTasksForCommand(ctx, gid, principalID, envelope.CommandID)
+	if taskErr != nil && envelope.Type == "entity.duplicate" {
+		_ = r.abandonOfflineVerifyFileTask(ctx, gid, principalID, envelope.CommandID)
+	}
 }
 
 func lockOfflineCreateReferences(ctx context.Context, tx *ent.Tx, gid uuid.UUID, payload json.RawMessage) error {

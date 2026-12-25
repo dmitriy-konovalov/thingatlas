@@ -81,36 +81,37 @@ type OfflineSnapshotEntityType struct {
 }
 
 type OfflineSnapshotEntity struct {
-	ID               uuid.UUID                   `json:"id"`
-	Version          string                      `json:"version"`
-	AssetID          string                      `json:"assetId"`
-	Name             string                      `json:"name"`
-	Description      string                      `json:"description"`
-	Notes            string                      `json:"notes"`
-	Quantity         float64                     `json:"quantity"`
-	Insured          bool                        `json:"insured"`
-	Archived         bool                        `json:"archived"`
-	CreatedAt        string                      `json:"createdAt"`
-	UpdatedAt        string                      `json:"updatedAt"`
-	ParentID         *uuid.UUID                  `json:"parentId"         extensions:"x-nullable"`
-	LocationID       *uuid.UUID                  `json:"locationId"       extensions:"x-nullable"`
-	EntityTypeID     *uuid.UUID                  `json:"entityTypeId"     extensions:"x-nullable"`
-	TagIDs           []uuid.UUID                 `json:"tagIds"`
-	SerialNumber     string                      `json:"serialNumber"`
-	ModelNumber      string                      `json:"modelNumber"`
-	Manufacturer     string                      `json:"manufacturer"`
-	PurchaseDate     *string                     `json:"purchaseDate"     extensions:"x-nullable"`
-	PurchaseFrom     string                      `json:"purchaseFrom"`
-	PurchasePrice    float64                     `json:"purchasePrice"`
-	SoldDate         *string                     `json:"soldDate"         extensions:"x-nullable"`
-	SoldTo           string                      `json:"soldTo"`
-	SoldPrice        float64                     `json:"soldPrice"`
-	SoldNotes        string                      `json:"soldNotes"`
-	LifetimeWarranty bool                        `json:"lifetimeWarranty"`
-	WarrantyExpires  *string                     `json:"warrantyExpires"  extensions:"x-nullable"`
-	WarrantyDetails  string                      `json:"warrantyDetails"`
-	Fields           []OfflineSnapshotField      `json:"fields"`
-	Attachments      []OfflineSnapshotAttachment `json:"attachments"`
+	ID                       uuid.UUID                   `json:"id"`
+	Version                  string                      `json:"version"`
+	AssetID                  string                      `json:"assetId"`
+	Name                     string                      `json:"name"`
+	Description              string                      `json:"description"`
+	Notes                    string                      `json:"notes"`
+	Quantity                 float64                     `json:"quantity"`
+	Insured                  bool                        `json:"insured"`
+	Archived                 bool                        `json:"archived"`
+	CreatedAt                string                      `json:"createdAt"`
+	UpdatedAt                string                      `json:"updatedAt"`
+	SyncChildEntityLocations bool                        `json:"syncChildEntityLocations"`
+	ParentID                 *uuid.UUID                  `json:"parentId"                 extensions:"x-nullable"`
+	LocationID               *uuid.UUID                  `json:"locationId"               extensions:"x-nullable"`
+	EntityTypeID             *uuid.UUID                  `json:"entityTypeId"             extensions:"x-nullable"`
+	TagIDs                   []uuid.UUID                 `json:"tagIds"`
+	SerialNumber             string                      `json:"serialNumber"`
+	ModelNumber              string                      `json:"modelNumber"`
+	Manufacturer             string                      `json:"manufacturer"`
+	PurchaseDate             *string                     `json:"purchaseDate"             extensions:"x-nullable"`
+	PurchaseFrom             string                      `json:"purchaseFrom"`
+	PurchasePrice            float64                     `json:"purchasePrice"`
+	SoldDate                 *string                     `json:"soldDate"                 extensions:"x-nullable"`
+	SoldTo                   string                      `json:"soldTo"`
+	SoldPrice                float64                     `json:"soldPrice"`
+	SoldNotes                string                      `json:"soldNotes"`
+	LifetimeWarranty         bool                        `json:"lifetimeWarranty"`
+	WarrantyExpires          *string                     `json:"warrantyExpires"          extensions:"x-nullable"`
+	WarrantyDetails          string                      `json:"warrantyDetails"`
+	Fields                   []OfflineSnapshotField      `json:"fields"`
+	Attachments              []OfflineSnapshotAttachment `json:"attachments"`
 }
 
 type OfflineSnapshotField struct {
@@ -531,35 +532,36 @@ func offlineSnapshotWithClient(
 
 		attachments, attachmentVersions := snapshotAttachments(gid, row.ID, row.Edges.Attachments)
 		item := OfflineSnapshotEntity{
-			ID:               row.ID,
-			AssetID:          AssetID(row.AssetID).String(),
-			Name:             row.Name,
-			Description:      row.Description,
-			Notes:            row.Notes,
-			Quantity:         row.Quantity,
-			Insured:          row.Insured,
-			Archived:         row.Archived,
-			CreatedAt:        row.CreatedAt.UTC().Format(time.RFC3339Nano),
-			UpdatedAt:        row.UpdatedAt.UTC().Format(time.RFC3339Nano),
-			ParentID:         parentID,
-			LocationID:       locationID,
-			EntityTypeID:     entityTypeID,
-			TagIDs:           entityTagIDs,
-			SerialNumber:     row.SerialNumber,
-			ModelNumber:      row.ModelNumber,
-			Manufacturer:     row.Manufacturer,
-			PurchaseDate:     snapshotDate(row.PurchaseDate),
-			PurchaseFrom:     row.PurchaseFrom,
-			PurchasePrice:    row.PurchasePrice,
-			SoldDate:         snapshotDate(row.SoldDate),
-			SoldTo:           row.SoldTo,
-			SoldPrice:        row.SoldPrice,
-			SoldNotes:        row.SoldNotes,
-			LifetimeWarranty: row.LifetimeWarranty,
-			WarrantyExpires:  snapshotDate(row.WarrantyExpires),
-			WarrantyDetails:  row.WarrantyDetails,
-			Fields:           fields,
-			Attachments:      attachments,
+			ID:                       row.ID,
+			AssetID:                  AssetID(row.AssetID).String(),
+			Name:                     row.Name,
+			Description:              row.Description,
+			Notes:                    row.Notes,
+			Quantity:                 row.Quantity,
+			Insured:                  row.Insured,
+			Archived:                 row.Archived,
+			CreatedAt:                row.CreatedAt.UTC().Format(time.RFC3339Nano),
+			UpdatedAt:                row.UpdatedAt.UTC().Format(time.RFC3339Nano),
+			SyncChildEntityLocations: row.SyncChildEntityLocations,
+			ParentID:                 parentID,
+			LocationID:               locationID,
+			EntityTypeID:             entityTypeID,
+			TagIDs:                   entityTagIDs,
+			SerialNumber:             row.SerialNumber,
+			ModelNumber:              row.ModelNumber,
+			Manufacturer:             row.Manufacturer,
+			PurchaseDate:             snapshotDate(row.PurchaseDate),
+			PurchaseFrom:             row.PurchaseFrom,
+			PurchasePrice:            row.PurchasePrice,
+			SoldDate:                 snapshotDate(row.SoldDate),
+			SoldTo:                   row.SoldTo,
+			SoldPrice:                row.SoldPrice,
+			SoldNotes:                row.SoldNotes,
+			LifetimeWarranty:         row.LifetimeWarranty,
+			WarrantyExpires:          snapshotDate(row.WarrantyExpires),
+			WarrantyDetails:          row.WarrantyDetails,
+			Fields:                   fields,
+			Attachments:              attachments,
 		}
 		item.Version = offlineEntityVersion(row, item, attachmentVersions, maintenanceByEntity[row.ID], entityChildren[row.ID])
 		entities = append(entities, item)
