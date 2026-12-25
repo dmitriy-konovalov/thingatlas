@@ -21,6 +21,25 @@ export function bindOfflineStoreRefresh(storeKey: string, refresh: () => Promise
   const run = () => {
     void Promise.resolve(refresh()).catch(() => undefined);
   };
+  const refreshWritePrepared = async (collectionId: string): Promise<void> => {
+    const client = offline.getClient();
+    if (!client) {
+      return;
+    }
+    const state = await client.getState(collectionId).catch(() => null);
+    // Only write-prepared copies have editable local overlays. Read-only or
+    // online copies keep ordinary REST reads and must not issue extra requests
+    // from background sync notifications.
+    if (!state?.writePrepared) {
+      return;
+    }
+    const active = offline.activeCollectionId.value ?? preferences.value.collectionId ?? null;
+    if (active && active !== collectionId) {
+      return;
+    }
+    await offline.refresh().catch(() => undefined);
+    run();
+  };
   const attach = () => {
     unsubscribers.get(storeKey)?.();
     unsubscribers.delete(storeKey);
@@ -33,22 +52,26 @@ export function bindOfflineStoreRefresh(storeKey: string, refresh: () => Promise
       if (active && collectionId !== active) {
         return;
       }
-      run();
+      void refreshWritePrepared(collectionId);
     });
     unsubscribers.set(storeKey, unsubscribe);
   };
   watch(() => offline.ready.value, attach);
   watch(
     () => offline.activeCollectionId.value,
-    () => {
+    collectionId => {
       attach();
-      run();
+      if (collectionId) {
+        void refreshWritePrepared(collectionId);
+      }
     }
   );
   watch(
     () => offline.state.value?.snapshotVersion,
     () => {
-      run();
+      if (offline.state.value?.writePrepared && offline.activeCollectionId.value) {
+        void refreshWritePrepared(offline.activeCollectionId.value);
+      }
     }
   );
   attach();

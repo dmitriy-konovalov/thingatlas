@@ -222,15 +222,6 @@ export function useReferenceWrite() {
             color: "",
             icon: "",
           };
-    const draft = buildTagUpdateDraft({ tagId, commandId: generateCommandId(), current, values }, context.operations);
-    if (!draft) {
-      return {
-        saved: true,
-        queued: false,
-        changed: false,
-        data: fallback ?? localTagFromRecord(current, fallback),
-      };
-    }
     const nextValues: TagWriteValues = {
       name: values.name ?? current.name,
       description: values.description ?? current.description,
@@ -257,6 +248,22 @@ export function useReferenceWrite() {
       icon: nextValues.icon,
       ...(parentId !== NIL_UUID ? { parentId } : {}),
     } as TagCreate;
+    const draft = buildTagUpdateDraft({ tagId, commandId: generateCommandId(), current, values }, context.operations);
+    if (!draft) {
+      const fallbackBlocked = await fallbackBlockReason(context, "tag.update");
+      if (fallbackBlocked === "local") {
+        return {
+          saved: true,
+          queued: false,
+          changed: false,
+          data: fallback ?? localTag,
+        };
+      }
+      if (fallbackBlocked) {
+        return { saved: false, queued: false, reason: fallbackBlocked };
+      }
+      return submitFallbackUpdate(() => api.tags.update(tagId, payload));
+    }
     return submit(context, draft, localTag, () => api.tags.update(tagId, payload));
   }
 
@@ -359,18 +366,6 @@ export function useReferenceWrite() {
             isLocation: false,
             icon: "",
           };
-    const draft = buildEntityTypeUpdateDraft(
-      { entityTypeId, commandId: generateCommandId(), current, values },
-      context.operations
-    );
-    if (!draft) {
-      return {
-        saved: true,
-        queued: false,
-        changed: false,
-        data: fallback ?? localEntityTypeFromRecord(current, fallback),
-      };
-    }
     const nextValues: EntityTypeWriteValues = {
       name: values.name ?? current.name,
       isLocation: values.isLocation ?? current.isLocation,
@@ -399,6 +394,25 @@ export function useReferenceWrite() {
       isLocation: nextValues.isLocation,
       ...(defaultTemplateId ? { defaultTemplateId } : {}),
     } as EntityTypeUpdate;
+    const draft = buildEntityTypeUpdateDraft(
+      { entityTypeId, commandId: generateCommandId(), current, values },
+      context.operations
+    );
+    if (!draft) {
+      const fallbackBlocked = await fallbackBlockReason(context, "entityType.update");
+      if (fallbackBlocked === "local") {
+        return {
+          saved: true,
+          queued: false,
+          changed: false,
+          data: fallback ?? localType,
+        };
+      }
+      if (fallbackBlocked) {
+        return { saved: false, queued: false, reason: fallbackBlocked };
+      }
+      return submitFallbackUpdate(() => api.entityTypes.update(entityTypeId, payload));
+    }
     return submit(context, draft, localType, () => api.entityTypes.update(entityTypeId, payload));
   }
 
@@ -448,6 +462,35 @@ export function useReferenceWrite() {
       return submitFallbackDelete(() => api.entityTypes.delete(entityTypeId));
     }
     return submit<void>(context, draft, undefined, () => api.entityTypes.delete(entityTypeId));
+  }
+
+  /**
+   * Decide whether an unchanged update may skip REST. A write-prepared local
+   * copy reports "local" so the dialog closes without sending a command; a
+   * blocked copy returns its reason and never falls through to REST.
+   */
+  async function fallbackBlockReason(context: LocalWriteContext, type: string): Promise<string | null> {
+    if (!context.client) {
+      return null;
+    }
+    const availability = await context.client.checkWriteAvailability(context.collectionId, { type });
+    if (availability.available) {
+      return "local";
+    }
+    if (!supportsOnlineFallback(availability)) {
+      return availability.reason ?? "not_write_prepared";
+    }
+    return null;
+  }
+
+  async function submitFallbackUpdate<T>(
+    onlineFallback: () => Promise<{ data?: T; error?: unknown }>
+  ): Promise<ReferenceWriteResult<T>> {
+    const online = await onlineFallback();
+    if (online.error) {
+      return { saved: false, queued: false, reason: "online_failed" };
+    }
+    return { saved: true, queued: false, changed: true, data: online.data };
   }
 
   async function submitFallbackDelete(
