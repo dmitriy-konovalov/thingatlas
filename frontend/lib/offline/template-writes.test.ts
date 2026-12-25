@@ -600,6 +600,7 @@ describe("offline template write drafts", () => {
       ]
     );
     expect(deletedSnapshot.templates?.some(template => template.id === TEMPLATE.id)).toBe(false);
+    expect(deletedSnapshot.entityTypes[0]!.defaultTemplateId).toBeNull();
   });
 
   test("collection reader exposes snapshot templates in the API shape", () => {

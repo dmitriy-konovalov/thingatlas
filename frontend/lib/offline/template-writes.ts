@@ -548,12 +548,11 @@ export function buildCreateEntityFromTemplateDraft(
   const parentId =
     values.parentId !== undefined ? normalizeUUID(values.parentId) : normalizeUUID(template.defaultLocationId);
   const locationId = normalizeUUID(values.locationId);
-  let entityTypeId = normalizeUUID(values.entityTypeId);
+  const entityTypeId = normalizeUUID(values.entityTypeId);
   if (!entityTypeId) {
-    const fallbackType = context.snapshot.entityTypes.find(type => !type.isLocation);
-    entityTypeId = fallbackType?.id ?? null;
-  }
-  if (!entityTypeId) {
+    // Require the explicit type instead of guessing from snapshot order; the
+    // server's default type is chosen by creation order, which the snapshot
+    // does not carry. The create-item modal always selects an explicit type.
     return { ok: false, code: "entity_type_missing", fieldName: "entityTypeId" };
   }
   const tagIds = uniqueSortedIds(values.tagIds !== undefined ? values.tagIds : template.defaultTagIds);

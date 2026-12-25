@@ -375,6 +375,7 @@
             "reasons": {
                 "precondition_conflict": "The server already has a different value for this field.",
                 "record_missing": "The record no longer exists on the server.",
+                "dependency_blocked": "A related change needs a decision before this one can be sent.",
                 "dependency_missing": "A required record or dependency is unavailable.",
                 "rule_violation": "The server rejected the change by collection rules.",
                 "invalid_request": "The command failed validation.",
@@ -393,6 +394,9 @@
                 "network_error": "The connection was lost while sending.",
                 "offline": "No network connection.",
                 "session_unverified": "The session is not verified.",
+                "not_write_prepared": "This saved copy is not ready for offline changes.",
+                "write_basis_mismatch": "The local write basis changed. Refresh the collection copy.",
+                "transaction_failed": "Could not save the change on this device.",
                 "write_paused": "Writing is temporarily paused by the server.",
                 "incompatible_server": "The server does not support offline writes.",
                 "unknown": "No reason was given."

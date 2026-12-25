@@ -163,6 +163,38 @@ func runOfflineCommandTemplateFlow(t *testing.T, repos *AllRepos) {
 	assert.Equal(t, "conflict", foreignTagResult.Status)
 	assert.Equal(t, "dependency_missing", foreignTagResult.Code)
 	assert.Equal(t, foreignTag.ID, (*foreignTagResult.Conflicts)[0].RecordID)
+	foreignTemplate, err := repos.EntityTemplates.Create(ctx, foreignGroup.ID, EntityTemplateCreate{
+		Name:   "Foreign template",
+		Fields: []TemplateField{{Type: "text", Name: "Foreign field", TextValue: "secret"}},
+	})
+	require.NoError(t, err)
+	require.Len(t, foreignTemplate.Fields, 1)
+	foreignTemplateID := foreignTemplate.ID
+	foreignCreateTemplatePayload := templateCreatePayload(t, fixture, foreignTemplateID, "Collides with foreign template", fixture.tag.ID, nil, nil)
+	foreignTemplateConflict := decodeOfflineCommandResult(t, runOfflineCommand(t, repos, fixture,
+		parseOfflineCommandForTest(t, uuid.New(), "template.create", fixture.epoch, fixture.membership, foreignCreateTemplatePayload, nil),
+		OfflineCommandOptions{}))
+	assert.Equal(t, "conflict", foreignTemplateConflict.Status)
+	assert.Equal(t, "record_id_conflict", foreignTemplateConflict.Code)
+	require.NotNil(t, foreignTemplateConflict.Current)
+	assert.Empty(t, foreignTemplateConflict.Current.Templates)
+	foreignFieldID := *foreignTemplate.Fields[0].ID
+	foreignFieldPayload := templateCreatePayload(t, fixture, uuid.New(), "Collides with foreign field", fixture.tag.ID, nil, []map[string]any{{
+		"id": foreignFieldID.String(), "type": "text", "name": "Foreign field collision",
+		"textValue": "x", "numberValue": 0, "booleanValue": false, "timeValue": nil,
+	}})
+	foreignFieldConflict := decodeOfflineCommandResult(t, runOfflineCommand(t, repos, fixture,
+		parseOfflineCommandForTest(t, uuid.New(), "template.create", fixture.epoch, fixture.membership, foreignFieldPayload, nil),
+		OfflineCommandOptions{}))
+	assert.Equal(t, "conflict", foreignFieldConflict.Status)
+	assert.Equal(t, "record_id_conflict", foreignFieldConflict.Code)
+	require.NotNil(t, foreignFieldConflict.Conflicts)
+	require.Len(t, *foreignFieldConflict.Conflicts, 1)
+	assert.Equal(t, foreignFieldID, (*foreignFieldConflict.Conflicts)[0].RecordID)
+	foreignTemplateStill, err := repos.EntityTemplates.GetOne(ctx, foreignGroup.ID, foreignTemplateID)
+	require.NoError(t, err)
+	assert.Equal(t, "Foreign template", foreignTemplateStill.Name)
+
 	foreignLocationPayload := templateCreatePayload(t, fixture, uuid.New(), "Foreign location template", fixture.tag.ID, &foreignLocation.ID, nil)
 	foreignLocationResult := decodeOfflineCommandResult(t, runOfflineCommand(t, repos, fixture,
 		parseOfflineCommandForTest(t, uuid.New(), "template.create", fixture.epoch, fixture.membership, foreignLocationPayload, nil),

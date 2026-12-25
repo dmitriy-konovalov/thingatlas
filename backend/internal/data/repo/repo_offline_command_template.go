@@ -387,7 +387,10 @@ func validateOfflineTemplateFieldIDs(
 		ids = append(ids, field.ID)
 	}
 	rows, err := c.tx.TemplateField.Query().
-		Where(templatefield.IDIn(ids...)).
+		Where(
+			templatefield.IDIn(ids...),
+			templatefield.HasEntityTemplateWith(entitytemplate.HasGroupWith(group.ID(c.gid))),
+		).
 		WithEntityTemplate().
 		All(c.ctx)
 	if err != nil {
@@ -549,7 +552,7 @@ func createOfflineTemplateFieldRows(
 	c *offlineCommandTxContext,
 	templateID uuid.UUID,
 	fields []offlineTemplateFieldValue,
-) error {
+) (uuid.UUID, error) {
 	for _, field := range fields {
 		create := c.tx.TemplateField.Create().
 			SetID(field.ID).
@@ -563,10 +566,10 @@ func createOfflineTemplateFieldRows(
 			create.SetTimeValue(field.TimeValue)
 		}
 		if _, err := create.Save(c.ctx); err != nil {
-			return err
+			return field.ID, err
 		}
 	}
-	return nil
+	return uuid.Nil, nil
 }
 
 //nolint:gocyclo // create validation, dependency checks and insertion stay in one transactional handler
@@ -593,7 +596,7 @@ func handleOfflineTemplateCreate(
 	selection := offlineRecordSelection{TemplateIDs: []uuid.UUID{content.TemplateID}}
 
 	exists, err := c.tx.EntityTemplate.Query().
-		Where(entitytemplate.ID(content.TemplateID)).
+		Where(entitytemplate.ID(content.TemplateID), entitytemplate.HasGroupWith(group.ID(c.gid))).
 		Exist(c.ctx)
 	if err != nil {
 		return offlineCommandApplyResult{}, err
@@ -644,16 +647,39 @@ func handleOfflineTemplateCreate(
 	if len(tagIDs) > 0 {
 		create.SetDefaultTagIds(tagIDs)
 	}
+	const templateSavepoint = "offline_command_template_create_apply"
+	if _, err := c.tx.ExecContext(c.ctx, "SAVEPOINT "+templateSavepoint); err != nil {
+		return offlineCommandApplyResult{}, err
+	}
+	rollbackTemplate := func() error {
+		if _, rbErr := c.tx.ExecContext(c.ctx, "ROLLBACK TO SAVEPOINT "+templateSavepoint); rbErr != nil {
+			return rbErr
+		}
+		_, relErr := c.tx.ExecContext(c.ctx, "RELEASE SAVEPOINT "+templateSavepoint)
+		return relErr
+	}
 	if _, err := create.Save(c.ctx); err != nil {
 		if ent.IsConstraintError(err) {
+			if rbErr := rollbackTemplate(); rbErr != nil {
+				return offlineCommandApplyResult{}, rbErr
+			}
 			return offlineRecordIDConflict(offlineTemplateRecordType, content.TemplateID, uuid.Nil, nil), nil
 		}
 		return offlineCommandApplyResult{}, err
 	}
-	if err := createOfflineTemplateFieldRows(c, content.TemplateID, fields); err != nil {
+	if fieldID, err := createOfflineTemplateFieldRows(c, content.TemplateID, fields); err != nil {
 		if ent.IsConstraintError(err) {
-			return offlineRecordIDConflict(offlineTemplateFieldRecord, content.TemplateID, uuid.Nil, nil), nil
+			if rbErr := rollbackTemplate(); rbErr != nil {
+				return offlineCommandApplyResult{}, rbErr
+			}
+			if fieldID == uuid.Nil {
+				fieldID = content.TemplateID
+			}
+			return offlineRecordIDConflict(offlineTemplateFieldRecord, fieldID, uuid.Nil, nil), nil
 		}
+		return offlineCommandApplyResult{}, err
+	}
+	if _, err := c.tx.ExecContext(c.ctx, "RELEASE SAVEPOINT "+templateSavepoint); err != nil {
 		return offlineCommandApplyResult{}, err
 	}
 	return offlineCommandApplyResult{
@@ -756,7 +782,12 @@ func handleOfflineTemplateUpdate(
 	}
 
 	existingFields, err := c.tx.TemplateField.Query().
-		Where(templatefield.HasEntityTemplateWith(entitytemplate.ID(payload.TemplateID))).
+		Where(
+			templatefield.HasEntityTemplateWith(
+				entitytemplate.ID(payload.TemplateID),
+				entitytemplate.HasGroupWith(group.ID(c.gid)),
+			),
+		).
 		All(c.ctx)
 	if err != nil {
 		return offlineCommandApplyResult{}, err
@@ -771,13 +802,28 @@ func handleOfflineTemplateUpdate(
 		if _, keep := desiredByID[existing.ID]; keep {
 			continue
 		}
-		if err := c.tx.TemplateField.DeleteOneID(existing.ID).Exec(c.ctx); err != nil {
+		if _, err := c.tx.TemplateField.Delete().
+			Where(
+				templatefield.ID(existing.ID),
+				templatefield.HasEntityTemplateWith(
+					entitytemplate.ID(payload.TemplateID),
+					entitytemplate.HasGroupWith(group.ID(c.gid)),
+				),
+			).
+			Exec(c.ctx); err != nil {
 			return offlineCommandApplyResult{}, err
 		}
 	}
 	for _, field := range fields {
 		if _, exists := existingByID[field.ID]; exists {
-			updateField := c.tx.TemplateField.UpdateOneID(field.ID).
+			updateField := c.tx.TemplateField.Update().
+				Where(
+					templatefield.ID(field.ID),
+					templatefield.HasEntityTemplateWith(
+						entitytemplate.ID(payload.TemplateID),
+						entitytemplate.HasGroupWith(group.ID(c.gid)),
+					),
+				).
 				SetType(templatefield.Type(field.Type)).
 				SetName(field.Name).
 				SetTextValue(field.TextValue).
@@ -791,7 +837,17 @@ func handleOfflineTemplateUpdate(
 			}
 			continue
 		}
-		if err := createOfflineTemplateFieldRows(c, payload.TemplateID, []offlineTemplateFieldValue{field}); err != nil {
+		const fieldSavepoint = "offline_command_template_field_create"
+		if _, err := c.tx.ExecContext(c.ctx, "SAVEPOINT "+fieldSavepoint); err != nil {
+			return offlineCommandApplyResult{}, err
+		}
+		if _, err := createOfflineTemplateFieldRows(c, payload.TemplateID, []offlineTemplateFieldValue{field}); err != nil {
+			if _, rbErr := c.tx.ExecContext(c.ctx, "ROLLBACK TO SAVEPOINT "+fieldSavepoint); rbErr != nil {
+				return offlineCommandApplyResult{}, rbErr
+			}
+			if _, relErr := c.tx.ExecContext(c.ctx, "RELEASE SAVEPOINT "+fieldSavepoint); relErr != nil {
+				return offlineCommandApplyResult{}, relErr
+			}
 			if ent.IsConstraintError(err) {
 				return offlineConflict(
 					"record_id_conflict",
@@ -807,6 +863,9 @@ func handleOfflineTemplateUpdate(
 					selection,
 				), nil
 			}
+			return offlineCommandApplyResult{}, err
+		}
+		if _, err := c.tx.ExecContext(c.ctx, "RELEASE SAVEPOINT "+fieldSavepoint); err != nil {
 			return offlineCommandApplyResult{}, err
 		}
 	}
@@ -873,7 +932,12 @@ func handleOfflineTemplateDelete(
 		}
 	}
 	if _, err := c.tx.TemplateField.Delete().
-		Where(templatefield.HasEntityTemplateWith(entitytemplate.ID(payload.TemplateID))).
+		Where(
+			templatefield.HasEntityTemplateWith(
+				entitytemplate.ID(payload.TemplateID),
+				entitytemplate.HasGroupWith(group.ID(c.gid)),
+			),
+		).
 		Exec(c.ctx); err != nil {
 		return offlineCommandApplyResult{}, err
 	}

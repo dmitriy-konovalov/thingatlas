@@ -265,4 +265,142 @@ describe("offline template sync from the open PWA", () => {
     );
     expect(restartView?.snapshot?.entities.find(entity => entity.id === NEW_ENTITY_ID)?.name).toBe("Offline item");
   });
+
+  test("resubmits a template-changed item conflict against the current template basis", async () => {
+    const factory = new IDBFactory();
+    const snapshots = new TestOfflineSnapshotSource();
+    const commands = new TestOfflineCommandSource();
+    const client = createOfflineSyncClient({
+      instanceId: INSTANCE_ID,
+      principalId: USER_A,
+      source: snapshots,
+      commandSource: commands,
+      indexedDB: factory,
+      now: () => new Date("2026-12-21T12:00:00Z"),
+      autoSync: false,
+    });
+    clients.push(client);
+    await client.open();
+    snapshots.enqueue(jsonResponse(examples.snapshot));
+    expect(await client.saveCollection(COLLECTION_A)).toMatchObject({ kind: "confirmed", applied: true });
+    const view = await client.getLocalView(COLLECTION_A);
+    const template = view!.snapshot!.templates!.find(entry => entry.id === examples.ids.templateDrill)!;
+    const entityId = "0193f4c2-8a7b-7c3d-9e1f-2a3b4c5d7401";
+    const commandId = "0193f4c2-8a7b-7c3d-9e1f-2a3b4c5d7402";
+    const draft = buildCreateEntityFromTemplateDraft(
+      template.id,
+      {
+        name: "Local template item",
+        description: template.defaultDescription,
+        quantity: 1,
+        parentId: LOCATION,
+        locationId: null,
+        entityTypeId: ITEM_TYPE,
+        tagIds: [TAG],
+      },
+      { snapshot: view!.snapshot!, operations: view!.operations },
+      { commandId, entityId }
+    );
+    expect(draft.ok).toBe(true);
+    if (!draft.ok) return;
+    expect((await client.saveOperation(COLLECTION_A, draft.draft)).saved).toBe(true);
+
+    const changedTemplate = {
+      ...structuredClone(template),
+      version: "ver_online_template",
+      name: "Online changed template",
+      defaultDescription: "new default description",
+      fields: [{ ...template.fields[0]!, textValue: "24 V" }],
+    };
+    commands.enqueue(() =>
+      jsonResponse(
+        {
+          contractVersion: 1,
+          commandId,
+          status: "conflict",
+          code: "precondition_conflict",
+          reason: "template_changed",
+          stateRevision: 43,
+          conflicts: [
+            {
+              recordType: "template",
+              recordId: template.id,
+              field: "version",
+              expected: template.version,
+              current: "ver_online_template",
+              currentVersion: "ver_online_template",
+            },
+          ],
+          current: {
+            entities: [],
+            tags: [],
+            entityTypes: [],
+            templates: [changedTemplate],
+            maintenanceEntries: [],
+          },
+        },
+        409
+      )
+    );
+    await client.flushWrites(COLLECTION_A);
+    await client.waitForIdle();
+    const conflicted = await client.getLocalView(COLLECTION_A);
+    expect(conflicted?.operations.find(operation => operation.commandId === commandId)?.status).toBe("conflict");
+
+    const resubmitted = await client.resubmitOperation(COLLECTION_A, commandId, {
+      name: "Renamed against current template",
+    });
+    expect(resubmitted.saved).toBe(true);
+    const afterResubmit = await client.getLocalView(COLLECTION_A);
+    expect(afterResubmit?.operations.some(operation => operation.commandId === commandId)).toBe(false);
+    const fresh = afterResubmit?.operations.find(
+      operation => operation.type === "entity.createFromTemplate" && operation.status !== "accepted"
+    );
+    expect(fresh).toBeTruthy();
+    expect(fresh!.intent).toMatchObject({
+      entityId,
+      templateId: template.id,
+      templateVersion: "ver_online_template",
+      templateBasis: { id: template.id, version: "ver_online_template", name: "Online changed template" },
+      values: { name: "Renamed against current template", tagIds: [TAG] },
+    });
+    expect(fresh!.localEffect.entity).toMatchObject({
+      id: entityId,
+      name: "Renamed against current template",
+      description: template.defaultDescription,
+    });
+
+    const baseEntity = examples.snapshot.entities.find(entity => entity.id === examples.ids.itemDrill)!;
+    const acceptedEntity = {
+      ...structuredClone(baseEntity),
+      id: entityId,
+      version: "ver_resubmitted_item",
+      assetId: "000-556",
+      name: "Renamed against current template",
+      description: template.defaultDescription,
+      parentId: LOCATION,
+      tagIds: [TAG],
+      attachments: [],
+    };
+    commands.enqueue((_collectionId, envelope) => {
+      expect(envelope.commandId).toBe(fresh!.commandId);
+      expect(envelope.payload.templateVersion).toBe("ver_online_template");
+      expect((envelope.payload.templateBasis as Record<string, unknown>).version).toBe("ver_online_template");
+      expect(envelope.payload.values).toMatchObject({ name: "Renamed against current template" });
+      return jsonResponse(
+        acceptedResult(fresh!.commandId, 44, {
+          entities: [acceptedEntity as never],
+          tags: [],
+          entityTypes: [],
+          templates: [],
+          maintenanceEntries: [],
+        })
+      );
+    });
+    await client.flushWrites(COLLECTION_A);
+    await client.waitForIdle();
+    const finalView = await client.getLocalView(COLLECTION_A);
+    expect(finalView?.counts.totalOutstanding).toBe(0);
+    expect(finalView?.snapshot?.entities.find(entity => entity.id === entityId)?.assetId).toBe("000-556");
+  });
 });

@@ -7,7 +7,7 @@ import type {
   TemplateField,
 } from "~~/lib/api/types/data-contracts";
 import type { OfflineCommandType } from "~~/lib/offline/write-interface";
-import { submitCollectionWrite } from "~~/lib/offline/write-interface";
+import { submitCollectionWrite, supportsOnlineFallback } from "~~/lib/offline/write-interface";
 import {
   buildCreateEntityFromTemplateDraft,
   buildTemplateCreateDraft,
@@ -104,35 +104,55 @@ async function callOnline<T>(fallback: () => Promise<unknown>): Promise<Template
   }
 }
 
+const TEMPLATE_WRITE_BUILDER_CODES = new Set([
+  "name_required",
+  "field_invalid",
+  "quantity_invalid",
+  "location_missing",
+  "tag_missing",
+  "entity_type_missing",
+  "parent_missing",
+  "template_missing",
+]);
+
+const TEMPLATE_WRITE_REASON_CODES = new Set([
+  "precondition_conflict",
+  "record_missing",
+  "dependency_missing",
+  "dependency_blocked",
+  "rule_violation",
+  "invalid_request",
+  "record_id_conflict",
+  "type_in_use",
+  "limit_exceeded",
+  "attachment_storage_full",
+  "outcome_unknown",
+  "replay_window_closed",
+  "epoch_closed",
+  "receipt_closed",
+  "command_id_conflict",
+  "membership_changed",
+  "file_unavailable",
+  "timeout",
+  "network_error",
+  "offline",
+  "session_unverified",
+  "write_paused",
+  "incompatible_server",
+  "not_write_prepared",
+  "write_basis_mismatch",
+  "transaction_failed",
+]);
+
 export function templateWriteErrorTranslationKey(outcome: { reason?: string; code?: string }): string {
   const code = outcome.code ?? outcome.reason ?? "unknown";
-  const builderCodes = new Set([
-    "name_required",
-    "field_invalid",
-    "quantity_invalid",
-    "location_missing",
-    "tag_missing",
-    "entity_type_missing",
-    "parent_missing",
-    "template_missing",
-  ]);
-  if (builderCodes.has(code)) {
+  if (TEMPLATE_WRITE_BUILDER_CODES.has(code)) {
     return `offline.templates.errors.${code}`;
   }
-  return `offline.queue.reasons.${code}`;
-}
-
-export function templateWriteFailed(outcome: TemplateWriteOutcome<unknown>): outcome is {
-  kind: "failed";
-  reason: string;
-  code?: string;
-  recordId?: string;
-} {
-  return outcome.kind === "failed";
-}
-
-function onlineResultFailed<T>(outcome: TemplateWriteOutcome<T>): boolean {
-  return outcome.kind === "online" && Boolean(outcome.result.error);
+  if (TEMPLATE_WRITE_REASON_CODES.has(code)) {
+    return `offline.queue.reasons.${code}`;
+  }
+  return "offline.queue.reasons.unknown";
 }
 
 export function useTemplateWrites() {
@@ -158,14 +178,10 @@ export function useTemplateWrites() {
     try {
       availability = await client.checkWriteAvailability(collectionId, { type });
     } catch {
-      return callOnline(onlineFallback);
+      return { kind: "failed", reason: "transaction_failed" };
     }
     if (!availability.available) {
-      if (
-        availability.reason === "not_saved" ||
-        availability.reason === "not_write_prepared" ||
-        availability.reason === "unsupported_operation"
-      ) {
+      if (supportsOnlineFallback(availability)) {
         return callOnline(onlineFallback);
       }
       return { kind: "failed", reason: availability.reason ?? "not_write_prepared" };
@@ -258,6 +274,5 @@ export function useTemplateWrites() {
     updateTemplate,
     deleteTemplate,
     createItemFromTemplate,
-    onlineResultFailed,
   };
 }

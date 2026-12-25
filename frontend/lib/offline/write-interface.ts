@@ -124,7 +124,7 @@ export type OfflineWriteGatewayResult<T = unknown> =
       availability: OfflineWriteAvailability;
     };
 
-function supportsOnlineFallback(availability: OfflineWriteAvailability): boolean {
+export function supportsOnlineFallback(availability: Pick<OfflineWriteAvailability, "available" | "reason">): boolean {
   if (availability.available) {
     return false;
   }
