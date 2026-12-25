@@ -5,7 +5,8 @@
     aria-live="polite"
     aria-atomic="true"
     data-testid="offline-status"
-    :data-status="status"
+    :data-status="status ?? 'offline'"
+    :data-queue="queueTone"
     class="offline-shell offline-status-rail shrink-0"
   >
     <NuxtLink
@@ -20,13 +21,39 @@
           :class="{ 'animate-spin [animation-direction:reverse]': status === 'syncing' }"
           aria-hidden="true"
         />
-        <span class="offline-display text-sm font-semibold">{{ $t(`offline.status.${status}`) }}</span>
+        <span class="offline-display text-sm font-semibold">{{ primaryLabel }}</span>
       </span>
-      <span v-if="collectionName" class="hidden min-w-0 truncate text-xs text-[color:var(--offline-muted)] sm:inline">
+      <span
+        v-if="collectionName && status !== null"
+        class="hidden min-w-0 truncate text-xs text-[color:var(--offline-muted)] sm:inline"
+      >
         {{ collectionName }}
       </span>
+      <span
+        v-if="outstanding > 0"
+        data-testid="offline-status-queue"
+        class="offline-status-queue-chip"
+        :data-tone="queueTone"
+      >
+        <MdiTrayArrowUp class="size-3.5 shrink-0" aria-hidden="true" />
+        <span data-testid="offline-status-queue-remaining" class="whitespace-nowrap">
+          {{ t("offline.status.queue_remaining", { count: outstanding }) }}
+        </span>
+        <template v-if="problemCount > 0">
+          <span aria-hidden="true">·</span>
+          <span data-testid="offline-status-queue-problems" class="whitespace-nowrap">
+            {{ t("offline.status.queue_problems", { count: problemCount }) }}
+          </span>
+        </template>
+      </span>
       <span class="ml-auto flex min-w-0 items-center gap-2 pl-2 text-xs font-medium text-[color:var(--offline-muted)]">
-        <span class="truncate">{{ detail }}</span>
+        <span
+          data-testid="offline-status-detail"
+          class="truncate"
+          :class="{ 'hidden sm:inline': outstanding > 0 && status !== null }"
+        >
+          {{ detail }}
+        </span>
         <span
           class="size-1.5 shrink-0 -rotate-45 border-b-[1.5px] border-r-[1.5px] border-current opacity-70"
           aria-hidden="true"
@@ -37,11 +64,13 @@
 </template>
 
 <script setup lang="ts">
-  import { computed } from "vue";
+  import { computed, onMounted } from "vue";
   import { useI18n } from "vue-i18n";
+  import MdiAlertCircleOutline from "~icons/mdi/alert-circle-outline";
   import MdiCloudCheckOutline from "~icons/mdi/cloud-check-outline";
   import MdiCloudOffOutline from "~icons/mdi/cloud-off-outline";
   import MdiSync from "~icons/mdi/sync";
+  import MdiTrayArrowUp from "~icons/mdi/tray-arrow-up";
   import { useOfflineMode } from "~/composables/use-offline-mode";
   import { useCollections } from "~/composables/use-collections";
   import { fmtDate } from "~/composables/use-formatters";
@@ -51,8 +80,20 @@
   const { selectedCollection } = useCollections();
 
   const status = computed(() => offline.status.value);
-  const visible = computed(() => offline.saved.value && status.value !== null);
+  const queueSummary = computed(() => offline.queueSummary.value);
+  const outstanding = computed(() => queueSummary.value?.totalOutstanding ?? 0);
+  const problemCount = computed(() =>
+    queueSummary.value ? queueSummary.value.conflict + queueSummary.value.requiresReview : 0
+  );
+  const pausedCount = computed(() => queueSummary.value?.paused ?? 0);
+  const visible = computed(() => (offline.saved.value && status.value !== null) || outstanding.value > 0);
   const collectionName = computed(() => selectedCollection.value?.name ?? "");
+
+  onMounted(() => {
+    if (offline.ready.value) {
+      void offline.refreshQueueSummary();
+    }
+  });
 
   const progress = computed(() => {
     const state = offline.state.value;
@@ -73,6 +114,9 @@
   });
 
   const detail = computed(() => {
+    if (status.value === null) {
+      return outstanding.value > 0 ? "" : t("offline.status.read_only");
+    }
     if (status.value === "syncing") {
       if (offline.state.value?.filesSyncing) return `${progress.value}%`;
       return t("offline.status.checking");
@@ -94,9 +138,25 @@
     return t("offline.status.read_only");
   });
 
+  const primaryLabel = computed(() => {
+    if (status.value !== null) {
+      return t(`offline.status.${status.value}`);
+    }
+    return t("offline.status.queue");
+  });
+
+  const queueTone = computed(() => {
+    if (problemCount.value > 0) return "problem";
+    if (pausedCount.value > 0) return "paused";
+    return "pending";
+  });
+
   const icon = computed(() => {
-    if (status.value === "online") return MdiCloudCheckOutline;
     if (status.value === "syncing") return MdiSync;
-    return MdiCloudOffOutline;
+    if (status.value === "online") {
+      return problemCount.value > 0 ? MdiAlertCircleOutline : MdiCloudCheckOutline;
+    }
+    if (status.value === "offline") return MdiCloudOffOutline;
+    return MdiTrayArrowUp;
   });
 </script>

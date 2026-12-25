@@ -16,13 +16,26 @@
   import MdiEyeOffOutline from "~icons/mdi/eye-off-outline";
   import MdiChevronRight from "~icons/mdi/chevron-right";
   import MdiLoading from "~icons/mdi/loading";
+  import MdiTrayArrowUp from "~icons/mdi/tray-arrow-up";
+  import MdiAccountKeyOutline from "~icons/mdi/account-key-outline";
+  import MdiClockOutline from "~icons/mdi/clock-outline";
+  import MdiCompareHorizontal from "~icons/mdi/compare-horizontal";
+  import MdiHelpCircleOutline from "~icons/mdi/help-circle-outline";
+  import MdiSwapHorizontal from "~icons/mdi/swap-horizontal";
   import BaseContainer from "@/components/Base/Container.vue";
   import { Button } from "@/components/ui/button";
+  import { useConfirm } from "~/composables/use-confirm";
   import { useOfflineMode } from "~/composables/use-offline-mode";
   import {
     checkOfflineColdStartReadiness,
+    countQueueCategories,
+    emptyQueueCategoryCounts,
+    isOperationOnOldBasis,
+    readWriteBasis,
     type OfflineColdStartState,
     type OfflineCollectionState,
+    type OfflineLocalView,
+    type OfflineQueueCategory,
     type OfflineSnapshotV1,
     type OfflineSyncClient,
   } from "~~/lib/offline";
@@ -34,6 +47,7 @@
 
   const { t } = useI18n();
   const offline = useOfflineMode();
+  const confirm = useConfirm();
   const { collections, load: loadCollections } = useCollections();
 
   useHead({ title: () => t("offline.settings.title") });
@@ -41,7 +55,9 @@
   const savedIds = ref<string[]>([]);
   const states = reactive<Record<string, OfflineCollectionState | null>>({});
   const snapshots = reactive<Record<string, OfflineSnapshotV1 | null>>({});
+  const localViews = reactive<Record<string, OfflineLocalView | null>>({});
   const busy = reactive<Record<string, boolean>>({});
+  const sending = reactive<Record<string, boolean>>({});
   const storageEstimate = ref<{ usage: number; quota: number } | null>(null);
   const loading = ref(true);
   const coldStartState = ref<OfflineColdStartState>("pending");
@@ -204,9 +220,14 @@
     const current = client();
     if (!current) return;
     try {
-      const [state, snapshot] = await Promise.all([current.getState(id), current.getVisibleSnapshot(id)]);
+      const [state, snapshot, localView] = await Promise.all([
+        current.getState(id),
+        current.getVisibleSnapshot(id),
+        current.getLocalView(id).catch(() => null),
+      ]);
       states[id] = state;
       snapshots[id] = snapshot;
+      localViews[id] = localView;
     } catch {
       // Keep the last rendered state if storage is momentarily unavailable.
     }
@@ -219,6 +240,7 @@
     savedIds.value = ids;
     const allIds = new Set([...collections.value.map(collection => collection.id), ...ids]);
     await Promise.all([...allIds].map(id => refreshCollection(id)));
+    await offline.refreshQueueSummary();
   }
 
   async function refreshStorageEstimate(): Promise<void> {
@@ -269,6 +291,7 @@
         if (entries.value.some(entry => entry.id === id)) {
           void refreshCollection(id);
         }
+        void offline.refreshQueueSummary();
       });
     }
   }
@@ -278,6 +301,7 @@
     () => {
       attachSubscription();
       void refreshAll();
+      void offline.refreshQueueSummary();
     }
   );
 
@@ -303,10 +327,21 @@
   async function toggleCollectionSaved(entry: CollectionEntry): Promise<void> {
     const current = client();
     if (!current || busy[entry.id]) return;
+    if (isSaved(entry.id)) {
+      const outstanding = await offline.getUnsubmittedCount(entry.id);
+      if (outstanding > 0) {
+        const result = await confirm.open({
+          message: `${t("offline.confirm.remove_copy_title")}\n\n${t("offline.confirm.remove_copy", { count: outstanding })}`,
+        });
+        if (result.isCanceled) {
+          return;
+        }
+      }
+    }
     busy[entry.id] = true;
     try {
       if (isSaved(entry.id)) {
-        await current.removeCollection(entry.id);
+        await offline.removeCollection(entry.id);
         toast.success(t("offline.settings.toast_removed"));
       } else {
         if (typeof navigator !== "undefined" && navigator.storage?.persist) {
@@ -340,6 +375,7 @@
     try {
       await current.refreshCollection(collectionId);
       await refreshCollection(collectionId);
+      await offline.refreshQueueSummary();
       await refreshStorageEstimate();
     } finally {
       busy[collectionId] = false;
@@ -355,6 +391,133 @@
 
   function cancelFiles(collectionId: string): void {
     client()?.cancelFileSync(collectionId);
+  }
+
+  const queueCategoryKeys: OfflineQueueCategory[] = ["sign_in", "waiting", "compare", "decide"];
+
+  function operationsFor(id: string) {
+    return localViews[id]?.operations ?? [];
+  }
+
+  function queueCountsFor(id: string) {
+    return (
+      localViews[id]?.counts ??
+      states[id]?.queueCounts ?? {
+        pending: 0,
+        paused: 0,
+        conflict: 0,
+        requiresReview: 0,
+        totalOutstanding: 0,
+        accepted: 0,
+      }
+    );
+  }
+
+  function categoryCountsFor(id: string) {
+    const view = localViews[id];
+    if (!view) {
+      return emptyQueueCategoryCounts();
+    }
+    return countQueueCategories(view.operations, states[id]?.writePausedReason ?? null);
+  }
+
+  const globalCategories = computed(() => {
+    const totals = emptyQueueCategoryCounts();
+    for (const entry of entries.value) {
+      if (!isSaved(entry.id)) continue;
+      const counts = categoryCountsFor(entry.id);
+      totals.signIn += counts.signIn;
+      totals.waiting += counts.waiting;
+      totals.compare += counts.compare;
+      totals.decide += counts.decide;
+      totals.total += counts.total;
+    }
+    return totals;
+  });
+
+  const globalCategoryCards = computed(() =>
+    queueCategoryKeys.map(key => ({
+      key,
+      count:
+        key === "sign_in"
+          ? globalCategories.value.signIn
+          : key === "waiting"
+            ? globalCategories.value.waiting
+            : key === "compare"
+              ? globalCategories.value.compare
+              : globalCategories.value.decide,
+    }))
+  );
+
+  function currentBasisFor(id: string) {
+    const snapshot = localViews[id]?.confirmedSnapshot;
+    return snapshot ? readWriteBasis(snapshot as unknown as OfflineSnapshotV1) : null;
+  }
+
+  function oldBasisOperationsFor(id: string) {
+    const basis = currentBasisFor(id);
+    if (!basis) return [];
+    return operationsFor(id).filter(
+      operation => operation.status !== "accepted" && isOperationOnOldBasis(operation, basis)
+    );
+  }
+
+  function needsTransfer(id: string): boolean {
+    const view = localViews[id];
+    return Boolean(view?.writePrepared && view.visible && oldBasisOperationsFor(id).length > 0);
+  }
+
+  function problemCountFor(id: string): number {
+    const counts = queueCountsFor(id);
+    return counts.conflict + counts.requiresReview;
+  }
+
+  function reviewLink(id: string) {
+    return { path: "/offline/review", query: { collection: id } };
+  }
+
+  function copyActivityText(id: string): string {
+    const state = stateFor(id);
+    if (!state) return "";
+    if (state.syncing) return t("offline.queue.copy_syncing");
+    if (state.filesSyncing) return t("offline.queue.copy_downloading");
+    if (state.dataReady && !state.filesReady) {
+      return t("offline.queue.copy_ready_files_partial", {
+        committed: state.committedFileCount,
+        required: state.requiredFileCount,
+      });
+    }
+    if (state.dataReady) return t("offline.queue.copy_idle");
+    return t("offline.queue.copy_ready_data");
+  }
+
+  function inFlightCount(id: string): number {
+    return operationsFor(id).filter(operation => operation.inflight !== null).length;
+  }
+
+  function queueActivityText(id: string): string {
+    const state = stateFor(id);
+    const counts = queueCountsFor(id);
+    if (state?.writesSyncing || inFlightCount(id) > 0) {
+      const count = Math.max(inFlightCount(id), 1);
+      return `${t("offline.queue.send_in_progress")} · ${t("offline.queue.active_send", { count })}`;
+    }
+    if (counts.totalOutstanding === 0) {
+      return counts.accepted > 0 ? t("offline.queue.all_accepted") : t("offline.queue.send_idle");
+    }
+    return t("offline.queue.send_idle");
+  }
+
+  async function retryCollectionWrites(id: string): Promise<void> {
+    if (sending[id]) return;
+    sending[id] = true;
+    try {
+      await offline.retryWrites(id);
+      await refreshCollection(id);
+      await refreshStorageEstimate();
+    } finally {
+      sending[id] = false;
+    }
   }
 </script>
 
@@ -411,6 +574,60 @@
         </p>
       </details>
     </div>
+
+    <section
+      v-if="!loading && entries.some(entry => isSaved(entry.id))"
+      data-testid="offline-queue-overview"
+      class="offline-card overflow-hidden"
+    >
+      <div
+        class="flex flex-col gap-3 border-b border-[color:var(--offline-line)] bg-[color:var(--offline-canvas)] p-4 sm:flex-row sm:items-center sm:justify-between sm:px-5"
+      >
+        <div class="flex min-w-0 items-start gap-3">
+          <span
+            class="grid size-10 shrink-0 place-items-center rounded-xl border border-[color:var(--offline-line)] bg-[color:var(--offline-surface)] text-[color:var(--offline-text)]"
+          >
+            <MdiTrayArrowUp class="size-5" aria-hidden="true" />
+          </span>
+          <div class="min-w-0">
+            <h2 class="offline-display text-lg font-semibold leading-tight">{{ t("offline.queue.title") }}</h2>
+            <p class="mt-1 text-xs leading-relaxed text-[color:var(--offline-muted)] sm:text-sm">
+              {{ t("offline.queue.description") }}
+            </p>
+          </div>
+        </div>
+        <span class="offline-chip w-fit shrink-0" data-testid="offline-queue-total">
+          {{ t("offline.queue.total_remaining", { count: globalCategories.total }) }}
+        </span>
+      </div>
+      <div class="grid grid-cols-2 gap-2 p-3 sm:grid-cols-4 sm:gap-3 sm:p-4">
+        <div
+          v-for="card in globalCategoryCards"
+          :key="card.key"
+          class="offline-queue-stat"
+          :data-tone="card.key"
+          :data-zero="String(card.count === 0)"
+          :data-testid="`offline-queue-category-${card.key}`"
+        >
+          <div class="flex items-center gap-1.5 text-[color:var(--offline-muted)]">
+            <MdiAccountKeyOutline v-if="card.key === 'sign_in'" class="size-4 shrink-0" aria-hidden="true" />
+            <MdiClockOutline v-else-if="card.key === 'waiting'" class="size-4 shrink-0" aria-hidden="true" />
+            <MdiCompareHorizontal v-else-if="card.key === 'compare'" class="size-4 shrink-0" aria-hidden="true" />
+            <MdiHelpCircleOutline v-else class="size-4 shrink-0" aria-hidden="true" />
+            <p class="truncate text-xs font-semibold">{{ t(`offline.queue.categories.${card.key}`) }}</p>
+          </div>
+          <p
+            class="offline-display mt-1.5 text-2xl font-bold leading-none"
+            :data-testid="`offline-queue-category-${card.key}-count`"
+          >
+            {{ card.count }}
+          </p>
+          <p class="mt-1.5 text-xs leading-snug text-[color:var(--offline-muted)]">
+            {{ t(`offline.queue.category_hints.${card.key}`) }}
+          </p>
+        </div>
+      </div>
+    </section>
 
     <div v-if="loading" class="offline-tile flex items-center gap-2 p-4 text-sm text-[color:var(--offline-muted)]">
       <MdiLoading class="size-4 animate-spin" aria-hidden="true" />
@@ -507,6 +724,12 @@
       </div>
 
       <div v-if="isSaved(entry.id) && stateFor(entry.id)" class="space-y-5 p-4 sm:p-5">
+        <div class="flex flex-wrap items-center justify-between gap-2" data-testid="offline-copy-activity">
+          <p class="text-xs font-semibold text-[color:var(--offline-muted)]">
+            {{ t("offline.queue.copy_activity") }}
+          </p>
+          <p class="text-xs text-[color:var(--offline-muted)]">{{ copyActivityText(entry.id) }}</p>
+        </div>
         <div class="grid gap-3 sm:grid-cols-2">
           <div class="offline-tile p-4" data-testid="offline-readiness">
             <div class="flex items-start justify-between gap-3">
@@ -640,6 +863,203 @@
         </div>
 
         <template v-else-if="snapshots[entry.id]">
+          <section class="offline-tile space-y-3 p-4" data-testid="offline-queue-panel">
+            <div class="flex flex-wrap items-start justify-between gap-2">
+              <div class="min-w-0">
+                <h3 class="offline-display text-base font-semibold">{{ t("offline.queue.outgoing_activity") }}</h3>
+                <p class="mt-1 text-xs text-[color:var(--offline-muted)]" data-testid="offline-queue-activity">
+                  {{ queueActivityText(entry.id) }}
+                </p>
+              </div>
+              <span
+                v-if="queueCountsFor(entry.id).totalOutstanding > 0"
+                class="offline-chip shrink-0"
+                :style="
+                  problemCountFor(entry.id) > 0
+                    ? {
+                        color: 'var(--offline-danger)',
+                        backgroundColor: 'var(--offline-danger-bg)',
+                        borderColor: 'var(--offline-danger)',
+                      }
+                    : {
+                        color: 'var(--offline-warn)',
+                        backgroundColor: 'var(--offline-warn-bg)',
+                        borderColor: 'var(--offline-warn)',
+                      }
+                "
+              >
+                {{ queueCountsFor(entry.id).totalOutstanding }}
+              </span>
+              <span v-else class="offline-chip shrink-0" data-testid="offline-queue-empty-chip">
+                {{
+                  queueCountsFor(entry.id).accepted > 0
+                    ? t("offline.queue.all_accepted")
+                    : t("offline.queue.no_changes")
+                }}
+              </span>
+            </div>
+
+            <div
+              v-if="queueCountsFor(entry.id).totalOutstanding > 0 || queueCountsFor(entry.id).accepted > 0"
+              class="flex flex-wrap gap-2 text-xs"
+              data-testid="offline-queue-counts"
+            >
+              <span v-if="queueCountsFor(entry.id).pending > 0" class="offline-chip">
+                {{ t("offline.queue.count_pending", { count: queueCountsFor(entry.id).pending }) }}
+              </span>
+              <span v-if="queueCountsFor(entry.id).paused > 0" class="offline-chip">
+                {{ t("offline.queue.count_paused", { count: queueCountsFor(entry.id).paused }) }}
+              </span>
+              <span v-if="queueCountsFor(entry.id).conflict > 0" class="offline-chip">
+                {{ t("offline.queue.count_conflict", { count: queueCountsFor(entry.id).conflict }) }}
+              </span>
+              <span v-if="queueCountsFor(entry.id).requiresReview > 0" class="offline-chip">
+                {{ t("offline.queue.count_requires_review", { count: queueCountsFor(entry.id).requiresReview }) }}
+              </span>
+              <span v-if="queueCountsFor(entry.id).accepted > 0" class="offline-chip">
+                {{ t("offline.queue.count_accepted", { count: queueCountsFor(entry.id).accepted }) }}
+              </span>
+            </div>
+
+            <div
+              v-if="
+                states[entry.id]?.writePausedReason === 'session_unverified' || categoryCountsFor(entry.id).signIn > 0
+              "
+              class="offline-callout offline-callout-info flex items-start gap-2 p-3 text-sm"
+              role="status"
+              data-testid="offline-collection-signin"
+            >
+              <MdiAccountKeyOutline class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+              <div class="min-w-0">
+                <p class="font-semibold">{{ t("offline.queue.needs_sign_in_title") }}</p>
+                <p class="mt-0.5 text-xs leading-relaxed">{{ t("offline.queue.needs_sign_in_body") }}</p>
+              </div>
+            </div>
+
+            <div
+              v-if="categoryCountsFor(entry.id).waiting > 0"
+              class="offline-callout flex items-start gap-2 p-3 text-sm"
+              role="status"
+              data-testid="offline-collection-waiting"
+            >
+              <MdiClockOutline class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+              <div class="min-w-0">
+                <p class="font-semibold">
+                  {{ t("offline.queue.waiting_title") }}: {{ categoryCountsFor(entry.id).waiting }}
+                </p>
+                <p class="mt-0.5 text-xs leading-relaxed">{{ t("offline.queue.waiting_body") }}</p>
+              </div>
+            </div>
+
+            <div
+              v-if="categoryCountsFor(entry.id).compare > 0"
+              class="offline-callout offline-callout-danger flex flex-col gap-2 p-3 text-sm sm:flex-row sm:items-start"
+              role="status"
+              data-testid="offline-collection-compare"
+            >
+              <div class="flex min-w-0 flex-1 items-start gap-2">
+                <MdiCompareHorizontal class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                <div class="min-w-0">
+                  <p class="font-semibold">
+                    {{ t("offline.queue.compare_title") }}: {{ categoryCountsFor(entry.id).compare }}
+                  </p>
+                  <p class="mt-0.5 text-xs leading-relaxed">{{ t("offline.queue.compare_body") }}</p>
+                </div>
+              </div>
+              <Button as-child size="sm" variant="outline" class="h-9 shrink-0 border-current bg-transparent">
+                <NuxtLink :to="reviewLink(entry.id)" data-testid="offline-collection-compare-link">
+                  {{ t("offline.queue.review_problems") }}
+                </NuxtLink>
+              </Button>
+            </div>
+
+            <div
+              v-if="categoryCountsFor(entry.id).decide > 0"
+              class="offline-callout offline-callout-info flex flex-col gap-2 p-3 text-sm sm:flex-row sm:items-start"
+              role="status"
+              data-testid="offline-collection-decide"
+            >
+              <div class="flex min-w-0 flex-1 items-start gap-2">
+                <MdiHelpCircleOutline class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                <div class="min-w-0">
+                  <p class="font-semibold">
+                    {{ t("offline.queue.decide_title") }}: {{ categoryCountsFor(entry.id).decide }}
+                  </p>
+                  <p class="mt-0.5 text-xs leading-relaxed">{{ t("offline.queue.decide_body") }}</p>
+                </div>
+              </div>
+              <Button as-child size="sm" variant="outline" class="h-9 shrink-0 border-current bg-transparent">
+                <NuxtLink :to="reviewLink(entry.id)" data-testid="offline-collection-decide-link">
+                  {{ t("offline.queue.open_review") }}
+                </NuxtLink>
+              </Button>
+            </div>
+
+            <div
+              v-if="needsTransfer(entry.id)"
+              class="offline-callout offline-callout-info flex flex-col gap-2 p-3 text-sm sm:flex-row sm:items-start"
+              role="status"
+              data-testid="offline-collection-transfer"
+            >
+              <div class="flex min-w-0 flex-1 items-start gap-2">
+                <MdiSwapHorizontal class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                <div class="min-w-0">
+                  <p class="font-semibold">{{ t("offline.queue.membership_title") }}</p>
+                  <p class="mt-0.5 text-xs leading-relaxed">{{ t("offline.queue.membership_body") }}</p>
+                </div>
+              </div>
+              <Button as-child size="sm" variant="outline" class="h-9 shrink-0 border-current bg-transparent">
+                <NuxtLink :to="reviewLink(entry.id)" data-testid="offline-collection-transfer-link">
+                  {{ t("offline.queue.membership_open") }}
+                </NuxtLink>
+              </Button>
+            </div>
+
+            <div
+              v-if="
+                states[entry.id]?.writePausedReason === 'incompatible_server' ||
+                states[entry.id]?.writeCompatibility === 'incompatible_write'
+              "
+              class="offline-callout flex items-start gap-2 p-3 text-sm"
+              role="status"
+              data-testid="offline-collection-incompatible"
+            >
+              <MdiShieldAlertOutline class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+              <span>{{ t("offline.queue.incompatible") }}</span>
+            </div>
+
+            <div
+              v-if="!states[entry.id]?.writePrepared"
+              class="offline-callout offline-callout-info flex items-start gap-2 p-3 text-sm"
+              role="status"
+              data-testid="offline-collection-read-only"
+            >
+              <MdiEyeOffOutline class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+              <span>{{ t("offline.queue.read_only") }}</span>
+            </div>
+
+            <div class="flex flex-wrap gap-2">
+              <Button
+                v-if="queueCountsFor(entry.id).totalOutstanding > 0"
+                size="sm"
+                variant="outline"
+                class="h-9 border-[color:var(--offline-line)]"
+                :disabled="sending[entry.id]"
+                data-testid="offline-retry-writes"
+                @click="retryCollectionWrites(entry.id)"
+              >
+                <MdiLoading v-if="sending[entry.id]" class="mr-1 size-4 animate-spin" aria-hidden="true" />
+                {{ sending[entry.id] ? t("offline.queue.retrying") : t("offline.queue.retry") }}
+              </Button>
+              <Button v-if="problemCountFor(entry.id) > 0 || needsTransfer(entry.id)" as-child size="sm" class="h-9">
+                <NuxtLink :to="reviewLink(entry.id)" data-testid="offline-open-review">
+                  {{ t("offline.queue.open_review") }}
+                  <MdiChevronRight class="size-4" aria-hidden="true" />
+                </NuxtLink>
+              </Button>
+            </div>
+          </section>
+
           <section class="offline-tile flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between">
             <div class="flex min-w-0 items-start gap-3">
               <span

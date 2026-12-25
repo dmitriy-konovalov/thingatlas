@@ -163,7 +163,11 @@
   }
 
   async function logoutAllDevices() {
-    const result = await confirm.open(t("profile.logout_all_confirm", { product: productName.value }));
+    const outstanding = await useOfflineMode().getUnsubmittedCount();
+    const baseMessage = t("profile.logout_all_confirm", { product: productName.value });
+    const message =
+      outstanding > 0 ? `${baseMessage}\n\n${t("offline.confirm.sign_out", { count: outstanding })}` : baseMessage;
+    const result = await confirm.open(message);
     if (result.isCanceled) {
       return;
     }

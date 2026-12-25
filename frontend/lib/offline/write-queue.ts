@@ -370,12 +370,29 @@ export type OfflineWriteFailure =
   | "dependency_blocked"
   | "file_mismatch"
   | "quota_exceeded"
-  | "transaction_failed";
+  | "transaction_failed"
+  | "operation_missing"
+  | "operation_resolved"
+  | "target_missing"
+  | "record_exists"
+  | "uncertain_creation";
 
 export interface SaveOfflineOperationResult {
   saved: boolean;
   operation?: StoredOfflineOperation;
   reason?: OfflineWriteFailure;
+}
+
+export interface AcceptServerStateResult {
+  applied: boolean;
+  snapshotChanged?: boolean;
+  needsRefresh?: boolean;
+  reason?: OfflineWriteFailure | "already_accepted";
+}
+
+export interface TransferOfflineOperationsResult {
+  transferred: string[];
+  failures: Array<{ commandId: string; reason: OfflineWriteFailure }>;
 }
 
 export type OfflineRecordOutcomeFailure =
@@ -458,6 +475,24 @@ export interface RenewOfflineLeaseResult {
   renewed: boolean;
   lease?: OfflineWorkLease;
   reason?: OfflineWriteFailure | "lease_lost";
+}
+
+export type OfflineRecordBucket =
+  "entities" | "tags" | "entityTypes" | "templates" | "maintenanceEntries" | "attachments";
+
+const CONFLICT_RECORD_BUCKETS: Record<string, OfflineRecordBucket> = {
+  entity: "entities",
+  tag: "tags",
+  entityType: "entityTypes",
+  template: "templates",
+  maintenanceEntry: "maintenanceEntries",
+  maintenance: "maintenanceEntries",
+  attachment: "attachments",
+};
+
+/** Map a conflict recordType to the result/snapshot collection bucket. */
+export function conflictRecordBucket(recordType: string): OfflineRecordBucket | null {
+  return CONFLICT_RECORD_BUCKETS[recordType] ?? null;
 }
 
 export const EMPTY_QUEUE_COUNTS: OfflineQueueCounts = {

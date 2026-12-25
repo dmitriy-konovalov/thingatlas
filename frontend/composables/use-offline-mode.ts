@@ -233,11 +233,31 @@ export function useOfflineMode() {
   const retryOperation = (collectionId: string, commandId?: string): Promise<void> =>
     runWriteAction(current => current.retryOperation(collectionId, commandId));
 
+  const removeCollection = async (collectionId: string): Promise<void> => {
+    if (!client) {
+      return;
+    }
+    await client.removeCollection(collectionId);
+    await Promise.all([refreshCollectionState(), refreshQueueSummary()]);
+  };
+
   const waitForIdle = async (): Promise<void> => {
     if (client) {
       await client.waitForIdle();
       await refreshCollectionState();
     }
+  };
+
+  /** Unsubmitted operations that sign-out or copy removal would delete, including hidden copies. */
+  const getUnsubmittedCount = async (collectionId?: string | null): Promise<number> => {
+    if (!client) {
+      return 0;
+    }
+    const count = await client.getUnsubmittedCount(collectionId);
+    if (collectionId) {
+      return count;
+    }
+    return Math.max(count, queueSummary.value?.totalOutstanding ?? 0);
   };
 
   /** Explicit sign-out: clears the principal's copies even with no network. */
@@ -276,6 +296,7 @@ export function useOfflineMode() {
     setUnavailableCollection,
     initializeForUser,
     setActiveCollection,
+    getUnsubmittedCount,
     refresh,
     refreshQueueSummary,
     getCollectionState,
@@ -283,6 +304,7 @@ export function useOfflineMode() {
     flushWrites,
     retryWrites,
     retryOperation,
+    removeCollection,
     waitForIdle,
     signOut,
   };
