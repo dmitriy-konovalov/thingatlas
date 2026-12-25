@@ -46,6 +46,54 @@ function maintenanceHasCompletedDate(entry: OfflineSnapshotMaintenanceEntry): bo
   return typeof entry.completedDate === "string" && entry.completedDate.trim() !== "";
 }
 
+function maintenanceMatchesItemFilter(
+  entry: OfflineSnapshotMaintenanceEntry,
+  filter: MaintenanceFilterStatus,
+  today: string,
+  itemId?: string
+): boolean {
+  if (itemId === undefined) {
+    if (filter === MaintenanceFilterStatus.MaintenanceFilterStatusScheduled) {
+      return !maintenanceHasCompletedDate(entry);
+    }
+    if (filter === MaintenanceFilterStatus.MaintenanceFilterStatusCompleted) {
+      return maintenanceHasCompletedDate(entry);
+    }
+    return true;
+  }
+  const completed = maintenanceHasCompletedDate(entry);
+  const completedValue = typeof entry.completedDate === "string" ? entry.completedDate : "";
+  const upcomingOrOpen = !completed || completedValue > today;
+  if (filter === MaintenanceFilterStatus.MaintenanceFilterStatusScheduled) {
+    return upcomingOrOpen;
+  }
+  if (filter === MaintenanceFilterStatus.MaintenanceFilterStatusCompleted) {
+    return !upcomingOrOpen;
+  }
+  return true;
+}
+
+function compareMaintenanceEntries(
+  left: OfflineSnapshotMaintenanceEntry,
+  right: OfflineSnapshotMaintenanceEntry,
+  filter: MaintenanceFilterStatus,
+  itemId?: string
+): number {
+  if (itemId !== undefined) {
+    if (filter === MaintenanceFilterStatus.MaintenanceFilterStatusCompleted) {
+      return compareStrings(right.completedDate ?? "", left.completedDate ?? "") || compareStrings(left.id, right.id);
+    }
+    if (filter === MaintenanceFilterStatus.MaintenanceFilterStatusBoth) {
+      return (
+        compareStrings(right.scheduledDate ?? "", left.scheduledDate ?? "") ||
+        compareStrings(right.completedDate ?? "", left.completedDate ?? "") ||
+        compareStrings(left.id, right.id)
+      );
+    }
+  }
+  return compareStrings(left.scheduledDate ?? "", right.scheduledDate ?? "") || compareStrings(left.id, right.id);
+}
+
 export interface OfflineStats {
   totalUsers: number;
   totalItems: number;
@@ -428,44 +476,8 @@ export class OfflineCollectionReader {
     const filter = status ?? MaintenanceFilterStatus.MaintenanceFilterStatusBoth;
     return entries
       .filter(entry => itemId === undefined || entry.entityId === itemId)
-      .filter(entry => {
-        const completed = maintenanceHasCompletedDate(entry);
-        if (itemId === undefined) {
-          if (filter === MaintenanceFilterStatus.MaintenanceFilterStatusScheduled) {
-            return !completed;
-          }
-          if (filter === MaintenanceFilterStatus.MaintenanceFilterStatusCompleted) {
-            return completed;
-          }
-          return true;
-        }
-        const completedValue = typeof entry.completedDate === "string" ? entry.completedDate : "";
-        const upcomingOrOpen = !completed || completedValue > today;
-        if (filter === MaintenanceFilterStatus.MaintenanceFilterStatusScheduled) {
-          return upcomingOrOpen;
-        }
-        if (filter === MaintenanceFilterStatus.MaintenanceFilterStatusCompleted) {
-          return !upcomingOrOpen;
-        }
-        return true;
-      })
-      .sort((left, right) => {
-        if (itemId !== undefined) {
-          if (filter === MaintenanceFilterStatus.MaintenanceFilterStatusCompleted) {
-            return (
-              compareStrings(right.completedDate ?? "", left.completedDate ?? "") || compareStrings(left.id, right.id)
-            );
-          }
-          if (filter === MaintenanceFilterStatus.MaintenanceFilterStatusBoth) {
-            return (
-              compareStrings(right.scheduledDate ?? "", left.scheduledDate ?? "") ||
-              compareStrings(right.completedDate ?? "", left.completedDate ?? "") ||
-              compareStrings(left.id, right.id)
-            );
-          }
-        }
-        return compareStrings(left.scheduledDate ?? "", right.scheduledDate ?? "") || compareStrings(left.id, right.id);
-      })
+      .filter(entry => maintenanceMatchesItemFilter(entry, filter, today, itemId))
+      .sort((left, right) => compareMaintenanceEntries(left, right, filter, itemId))
       .map(entry => this.mapMaintenanceEntry(entry));
   }
 

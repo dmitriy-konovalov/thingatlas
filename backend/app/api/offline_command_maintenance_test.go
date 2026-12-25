@@ -9,10 +9,32 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/sysadminsmedia/homebox/backend/internal/core/services"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/maintenanceentry"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/types"
+	"github.com/sysadminsmedia/homebox/backend/pkgs/mailer"
 )
+
+type apiReminderMailer struct {
+	messages []*mailer.Message
+}
+
+func (m *apiReminderMailer) Ready() bool           { return true }
+func (m *apiReminderMailer) SenderAddress() string { return "noreply@thingatlas.ru" }
+func (m *apiReminderMailer) SenderName(string) string {
+	return "ThingAtlas"
+}
+func (m *apiReminderMailer) Send(message *mailer.Message) error {
+	m.messages = append(m.messages, message)
+	return nil
+}
+
+type apiReminderIdentity struct{}
+
+func (apiReminderIdentity) ReadCurrentEmail(context.Context, string, string) (services.IdentityContact, error) {
+	return services.IdentityContact{Email: "owner@example.test", EmailVerified: true}, nil
+}
 
 func apiMaintenanceCreatePayload(
 	entityID, maintenanceID uuid.UUID,
@@ -38,7 +60,7 @@ func TestOfflineCommandMaintenanceSelfHostAPI(t *testing.T) {
 		Name: "Self-host maintenance item", EntityTypeID: itemType.ID,
 	})
 	require.NoError(t, err)
-	today := types.DateFromTime(time.Now())
+	today := types.DateFromString("2026-12-20")
 	todayText := today.String()
 
 	before := decodeOfflineSnapshot(t, offlineRequest(t, router, http.MethodGet, offlineSnapshotPath(group.ID), token, nil))
@@ -200,10 +222,21 @@ func TestOfflineCommandMaintenanceHostedAPI(t *testing.T) {
 
 	snapshot := decodeOfflineSnapshot(t, offlineRequest(t, router, http.MethodGet, offlineSnapshotPath(collection), token, nil))
 	require.NotNil(t, snapshot.Write)
-	today := types.DateFromTime(time.Now())
+	reminderDay := time.Date(2026, 12, 20, 8, 0, 0, 0, time.UTC)
+	today := types.DateFromString(reminderDay.Format("2006-01-02"))
 	countBefore, err := a.repos.MaintEntry.CountScheduled(ctx, collection, today)
 	require.NoError(t, err)
 	assert.Zero(t, countBefore)
+	reminderMailer := &apiReminderMailer{}
+	reminderServices := services.New(a.repos, services.WithMaintenanceReminders(services.MaintenanceReminderSettings{
+		Mailer:   reminderMailer,
+		Identity: apiReminderIdentity{},
+		Location: time.UTC,
+		Now:      func() time.Time { return reminderDay },
+		BaseURL:  "https://pilot.example.test",
+	}))
+	reminderServices.MaintenanceReminders.RunMaintenanceReminders(ctx)
+	assert.Empty(t, reminderMailer.messages, "no reminder before the accepted maintenance command")
 
 	// Foreign users retain the ordinary final refusal for maintenance commands.
 	foreignUser, foreignSubject := newHostedProfile(t, a)
@@ -241,6 +274,9 @@ func TestOfflineCommandMaintenanceHostedAPI(t *testing.T) {
 	settings, err := a.repos.Groups.NotificationSettings(ctx, collection)
 	require.NoError(t, err)
 	assert.True(t, settings.MaintenanceRemindersEnabled, "notification settings remain unchanged by offline maintenance commands")
+	reminderServices.MaintenanceReminders.RunMaintenanceReminders(ctx)
+	require.Len(t, reminderMailer.messages, 1, "hosted reminder run sees the accepted maintenance entry")
+	assert.Contains(t, reminderMailer.messages[0].Subject, today.String())
 
 	// Temporary commercial refusal preserves hosted access rules and applies nothing.
 	grantCommercialRightWithLimits(t, a, subject, 2, 10, 1000, 1<<30, false)

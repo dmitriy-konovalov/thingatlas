@@ -22,7 +22,7 @@
   import Markdown from "~/components/global/Markdown.vue";
   import { toast } from "@/components/ui/sonner";
   import { useDialog } from "@/components/ui/dialog-provider";
-  import type { StoredOfflineOperation } from "~~/lib/offline";
+  import { operationTargetsMaintenance, type StoredOfflineOperation } from "~~/lib/offline";
   import { useCollectionReader } from "~/composables/use-collection-reader";
   import { useViewPreferences } from "~/composables/use-preferences";
   import { maintenanceWriteErrorTranslationKey, useMaintenanceWrites } from "~/composables/use-maintenance-writes";
@@ -122,17 +122,9 @@
     return entry.itemAvailable === false;
   }
 
-  function operationTargetsEntry(operation: StoredOfflineOperation, entryId: string): boolean {
-    const effect = operation.localEffect;
-    const intent = operation.intent as Record<string, unknown>;
-    return (
-      effect.maintenanceEntry?.id === entryId || effect.maintenanceId === entryId || intent.maintenanceId === entryId
-    );
-  }
-
   function entryLocalStatus(entry: MaintenanceListEntry): string | null {
     const pending = localOperations.value.filter(
-      operation => operation.status !== "accepted" && operationTargetsEntry(operation, entry.id)
+      operation => operation.status !== "accepted" && operationTargetsMaintenance(operation, entry.id)
     );
     if (pending.length === 0) {
       return null;
@@ -187,6 +179,24 @@
     ];
   });
 
+  function noteMaintenanceOutcome(
+    outcome: Awaited<ReturnType<typeof writes.deleteEntry>> | Awaited<ReturnType<typeof writes.completeEntry>>,
+    onlineFailureKey: string
+  ): boolean {
+    if (outcome.kind === "failed") {
+      toast.error(t(maintenanceWriteErrorTranslationKey(outcome)));
+      return false;
+    }
+    if (outcome.kind === "online" && outcome.result.error) {
+      toast.error(t(onlineFailureKey));
+      return false;
+    }
+    if (outcome.kind === "queued") {
+      toast.success(t("offline.maintenance.saved_locally"));
+    }
+    return true;
+  }
+
   async function deleteEntry(maintenanceEntry: MaintenanceEntry) {
     const result = await confirm.open(t("maintenance.modal.delete_confirmation"));
     if (result.isCanceled) {
@@ -194,32 +204,16 @@
     }
 
     const outcome = await writes.deleteEntry(maintenanceEntry);
-    if (outcome.kind === "failed") {
-      toast.error(t(maintenanceWriteErrorTranslationKey(outcome)));
+    if (!noteMaintenanceOutcome(outcome, "maintenance.toast.failed_to_delete")) {
       return;
-    }
-    if (outcome.kind === "online" && outcome.result.error) {
-      toast.error(t("maintenance.toast.failed_to_delete"));
-      return;
-    }
-    if (outcome.kind === "queued") {
-      toast.success(t("offline.maintenance.saved_locally"));
     }
     await reloadList();
   }
 
   async function completeEntry(maintenanceEntry: MaintenanceEntry) {
     const outcome = await writes.completeEntry(maintenanceEntry);
-    if (outcome.kind === "failed") {
-      toast.error(t(maintenanceWriteErrorTranslationKey(outcome)));
+    if (!noteMaintenanceOutcome(outcome, "maintenance.toast.failed_to_update")) {
       return;
-    }
-    if (outcome.kind === "online" && outcome.result.error) {
-      toast.error(t("maintenance.toast.failed_to_update"));
-      return;
-    }
-    if (outcome.kind === "queued") {
-      toast.success(t("offline.maintenance.saved_locally"));
     }
     await reloadList();
   }
@@ -405,12 +399,7 @@
             <MdiContentDuplicate />
             {{ $t("maintenance.list.duplicate") }}
           </Button>
-          <Button
-            size="sm"
-            variant="destructive"
-            :disabled="isReadOnly || itemUnavailable(e as MaintenanceListEntry)"
-            @click="deleteEntry(e)"
-          >
+          <Button size="sm" variant="destructive" :disabled="isReadOnly" @click="deleteEntry(e)">
             <MdiDelete />
             {{ $t("maintenance.list.delete") }}
           </Button>

@@ -1,4 +1,4 @@
-import type { OfflineCommandEnvelope, OfflineOperationDraft, StoredOfflineOperation } from "./write-queue";
+import type { OfflineOperationDraft, StoredOfflineOperation } from "./write-queue";
 
 export const MAINTENANCE_NAME_MAX_LENGTH = 255;
 export const MAINTENANCE_DESCRIPTION_MAX_LENGTH = 2500;
@@ -101,7 +101,7 @@ function operationTargetsEntity(operation: StoredOfflineOperation, entityId: str
   );
 }
 
-function operationTargetsMaintenance(operation: StoredOfflineOperation, maintenanceId: string): boolean {
+export function operationTargetsMaintenance(operation: StoredOfflineOperation, maintenanceId: string): boolean {
   const effect = operation.localEffect;
   const intent = operation.intent as Record<string, unknown>;
   return (
@@ -176,29 +176,19 @@ export function buildMaintenanceCreateDraft(
   if (entityDeletePending(operations, input.entityId)) {
     return { ok: false, reason: "target_missing" };
   }
-  if (!nonEmptyString(input.values.name) || [...input.values.name].length > MAINTENANCE_NAME_MAX_LENGTH) {
-    return { ok: false, reason: "invalid_name" };
+  const normalized = normalizeMaintenanceWriteValues(input.values);
+  if (!normalized.ok) {
+    return normalized;
   }
-  if ([...input.values.description].length > MAINTENANCE_DESCRIPTION_MAX_LENGTH) {
-    return { ok: false, reason: "description_too_long" };
-  }
-  const cost = normalizeMaintenanceCostInput(input.values.cost);
-  if (cost === null) {
-    return { ok: false, reason: "invalid_cost" };
-  }
-  const completedDate = normalizeDate(input.values.completedDate);
-  const scheduledDate = normalizeDate(input.values.scheduledDate);
-  if (completedDate === null && scheduledDate === null) {
-    return { ok: false, reason: "maintenance_dates_required" };
-  }
-  const localeEntry = {
+  const values = normalized.values;
+  const localEntry = {
     id: input.maintenanceId,
     entityId: input.entityId,
-    completedDate,
-    scheduledDate,
-    name: input.values.name,
-    description: input.values.description,
-    cost,
+    completedDate: values.completedDate,
+    scheduledDate: values.scheduledDate,
+    name: values.name,
+    description: values.description,
+    cost: values.cost,
   };
   const dependsOn = pendingEntityCreateDependencies(operations, input.entityId).filter(
     commandId => commandId !== input.commandId
@@ -212,17 +202,17 @@ export function buildMaintenanceCreateDraft(
       intent: {
         maintenanceId: input.maintenanceId,
         entityId: input.entityId,
-        completedDate,
-        scheduledDate,
-        name: input.values.name,
-        description: input.values.description,
-        cost,
+        completedDate: values.completedDate,
+        scheduledDate: values.scheduledDate,
+        name: values.name,
+        description: values.description,
+        cost: values.cost,
       },
       localEffect: {
         kind: "maintenance.create",
         maintenanceId: input.maintenanceId,
         entityId: input.entityId,
-        maintenanceEntry: localeEntry,
+        maintenanceEntry: localEntry,
       },
       dependsOn,
     },
@@ -250,9 +240,8 @@ export function buildMaintenanceUpdateDraft(
       description: string;
       cost: string | number | null;
     }>;
-    operations?: readonly StoredOfflineOperation[];
   },
-  operations: readonly StoredOfflineOperation[] = input.operations ?? []
+  operations: readonly StoredOfflineOperation[] = []
 ): MaintenanceDraftBuildResult {
   if (!input.current) {
     return { ok: false, reason: "target_missing" };
@@ -336,9 +325,8 @@ export function buildMaintenanceCompleteDraft(
     commandId: string;
     current: MaintenanceRecordInput | null;
     completedDate: string;
-    operations?: readonly StoredOfflineOperation[];
   },
-  operations: readonly StoredOfflineOperation[] = input.operations ?? []
+  operations: readonly StoredOfflineOperation[] = []
 ): MaintenanceDraftBuildResult {
   if (input.current?.completedDate?.trim()) {
     return { ok: false, reason: "unchanged" };
@@ -353,15 +341,16 @@ export function buildMaintenanceCompleteDraft(
   );
 }
 
-export function buildMaintenanceDeleteDraft(input: {
-  commandId: string;
-  current: MaintenanceRecordInput | null;
-  operations?: readonly StoredOfflineOperation[];
-}): MaintenanceDraftBuildResult {
+export function buildMaintenanceDeleteDraft(
+  input: {
+    commandId: string;
+    current: MaintenanceRecordInput | null;
+  },
+  operations: readonly StoredOfflineOperation[] = []
+): MaintenanceDraftBuildResult {
   if (!input.current) {
     return { ok: false, reason: "target_missing" };
   }
-  const operations = input.operations ?? [];
   const alreadyDeleted = operations.some(
     operation =>
       operation.status !== "accepted" &&
@@ -445,12 +434,4 @@ export function maintenanceRecordFromSnapshotEntry(
     description: entry.description,
     cost: entry.cost,
   };
-}
-
-/** Envelope payload helper shared with tests and optional local diagnostics. */
-export function maintenanceCommandPayload(
-  type: "maintenance.create" | "maintenance.update" | "maintenance.delete",
-  draft: OfflineOperationDraft
-): OfflineCommandEnvelope["payload"] {
-  return { type, ...draft.intent } as OfflineCommandEnvelope["payload"];
 }

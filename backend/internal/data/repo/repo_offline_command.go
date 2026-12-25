@@ -585,6 +585,29 @@ func (r *EntityRepository) executeOfflineCommandOnce(
 		}
 	}
 
+	// Maintenance rows trigger the same collection-row revision update, so a
+	// maintenance update/delete locks its row before the group row to match the
+	// ordinary REST write order and avoid opposite-order deadlocks on PostgreSQL.
+	if (envelope.Type == "maintenance.update" || envelope.Type == "maintenance.delete") &&
+		r.db.Dialect() == "postgres" {
+		var target struct {
+			MaintenanceID uuid.UUID `json:"maintenanceId"`
+		}
+		if json.Unmarshal(envelope.Payload, &target) == nil && target.MaintenanceID != uuid.Nil {
+			if _, err := tx.ExecContext(
+				ctx,
+				`SELECT id FROM maintenance_entries
+				 WHERE id = $1
+				   AND entity_id IN (SELECT id FROM entities WHERE group_entities = $2)
+				 FOR UPDATE`,
+				target.MaintenanceID,
+				gid,
+			); err != nil {
+				return OfflineCommandResponse{}, false, err
+			}
+		}
+	}
+
 	// One collection lock serializes offline commands with each other and with
 	// every other channel whose trigger bumps the same group row.
 	locked, err := tx.ExecContext(ctx, `UPDATE groups SET state_revision = state_revision WHERE id = $1`, gid)

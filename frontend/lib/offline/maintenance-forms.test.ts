@@ -296,11 +296,13 @@ describe("maintenance offline drafts", () => {
       sequence: 2,
       intent: { maintenanceId: MAINTENANCE_ID },
     });
-    const bound = buildMaintenanceDeleteDraft({
-      commandId: "command-delete",
-      current: current({ version: undefined }),
-      operations: [pendingUpdate, pendingCreate],
-    });
+    const bound = buildMaintenanceDeleteDraft(
+      {
+        commandId: "command-delete",
+        current: current({ version: undefined }),
+      },
+      [pendingUpdate, pendingCreate]
+    );
     expect(bound.ok).toBe(true);
     if (bound.ok) {
       expect(bound.draft.dependsOn).toEqual(["maintenance-create", "maintenance-update"]);

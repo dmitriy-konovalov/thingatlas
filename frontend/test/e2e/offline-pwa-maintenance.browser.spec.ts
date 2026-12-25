@@ -324,6 +324,21 @@ test.describe("Offline PWA maintenance UI", () => {
     await expect(page.locator(`a[href="/item/${MISSING_ENTITY_ID}/maintenance"]`)).toHaveCount(0);
     await expect(orphanCard.getByRole("button", { name: "Изменить" })).toBeDisabled();
     await expect(orphanCard.getByRole("button", { name: "Создать копию" })).toBeDisabled();
-    await expect(orphanCard.getByRole("button", { name: "Удалить" })).toBeDisabled();
+    await expect(orphanCard.getByRole("button", { name: "Удалить" })).toBeEnabled();
+  });
+
+  test("refuses notification settings changes offline while the collection copy exists", async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    const snapshot = preparedSnapshot();
+    await mockApi(page, snapshot);
+    await prepareSession(page, context, baseURL);
+    await seedOffline(page, snapshot);
+    await openOfflinePage(page, "/collection/notifiers");
+
+    await expect(page.getByTestId("notifications-online-only")).toBeVisible();
+    await expect(page.getByTestId("create-notifier")).toBeDisabled();
   });
 });

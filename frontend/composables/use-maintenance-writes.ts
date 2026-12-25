@@ -52,7 +52,6 @@ const KNOWN_REASON_CODES = new Set([
   "precondition_conflict",
   "record_missing",
   "dependency_missing",
-  "dependency_blocked",
   "rule_violation",
   "invalid_request",
   "record_id_conflict",
@@ -91,7 +90,12 @@ export function maintenanceWriteErrorTranslationKey(outcome: { reason?: string; 
   if (KNOWN_REASON_CODES.has(code)) {
     return `offline.queue.reasons.${code}`;
   }
-  if (code === "not_write_prepared" || code === "write_basis_mismatch" || code === "transaction_failed") {
+  if (
+    code === "dependency_blocked" ||
+    code === "not_write_prepared" ||
+    code === "write_basis_mismatch" ||
+    code === "transaction_failed"
+  ) {
     return `offline.maintenance.errors.${code}`;
   }
   if (code === "not_saved" || code === "not_visible") {
@@ -142,7 +146,7 @@ type MaintenanceEntryInput = MaintenanceEntry & {
 };
 
 function recordFromEntry(entry: MaintenanceEntryInput): MaintenanceRecordInput {
-  return {
+  return maintenanceRecordFromSnapshotEntry({
     id: entry.id,
     version: entry.version,
     entityId: entry.entityId ?? entry.itemID ?? "",
@@ -151,7 +155,7 @@ function recordFromEntry(entry: MaintenanceEntryInput): MaintenanceRecordInput {
     name: entry.name,
     description: entry.description,
     cost: entry.cost,
-  };
+  })!;
 }
 
 export function useMaintenanceWrites() {
@@ -341,11 +345,13 @@ export function useMaintenanceWrites() {
     return runQueuedOrOnline<void>(
       "maintenance.delete",
       context =>
-        buildMaintenanceDeleteDraft({
-          commandId,
-          current: snapshotRecord(context, entry.id, entry),
-          operations: context.operations,
-        }),
+        buildMaintenanceDeleteDraft(
+          {
+            commandId,
+            current: snapshotRecord(context, entry.id, entry),
+          },
+          context.operations
+        ),
       () => api.maintenance.delete(entry.id)
     );
   }

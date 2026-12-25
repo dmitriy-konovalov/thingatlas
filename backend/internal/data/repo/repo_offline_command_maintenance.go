@@ -8,7 +8,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -22,6 +21,24 @@ import (
 const (
 	offlineMaintenanceRecordType       = "maintenanceEntry"
 	offlineMaintenanceDescriptionLimit = 2500
+	offlineMaintenanceFieldCompleted   = "completedDate"
+	offlineMaintenanceFieldScheduled   = "scheduledDate"
+	offlineMaintenanceFieldName        = "name"
+	offlineMaintenanceFieldDescription = "description"
+	offlineMaintenanceFieldCost        = "cost"
+)
+
+var (
+	errOfflineMaintenanceNameInvalid = errors.New(
+		"name must be non-empty and at most 255 characters",
+	)
+	errOfflineMaintenanceDescriptionTooLong = errors.New(
+		"description must be at most 2500 characters",
+	)
+	errOfflineMaintenanceCostInvalid  = errors.New("cost must be a finite number")
+	errOfflineMaintenanceDatesInvalid = errors.New(
+		"either completedDate or scheduledDate must be set",
+	)
 )
 
 type offlineMaintenanceCreatePayload struct {
@@ -48,12 +65,111 @@ type offlineMaintenanceFields struct {
 	CostText      string
 }
 
-var offlineMaintenanceEditableFields = map[string]bool{
-	"completedDate": true,
-	"scheduledDate": true,
-	"name":          true,
-	"description":   true,
-	"cost":          true,
+type offlineMaintenanceFieldCodec struct {
+	parse func(json.RawMessage) (any, error)
+	get   func(offlineMaintenanceFields) any
+	set   func(*offlineMaintenanceFields, json.RawMessage) error
+}
+
+func offlineMaintenanceDateCodec(
+	get func(offlineMaintenanceFields) *string,
+	set func(*offlineMaintenanceFields, *string),
+) offlineMaintenanceFieldCodec {
+	return offlineMaintenanceFieldCodec{
+		parse: func(raw json.RawMessage) (any, error) {
+			value, err := offlineMaintenanceDateValue(raw)
+			if err != nil || value == nil {
+				return nil, err
+			}
+			return *value, nil
+		},
+		get: func(values offlineMaintenanceFields) any {
+			value := get(values)
+			if value == nil {
+				return nil
+			}
+			return *value
+		},
+		set: func(values *offlineMaintenanceFields, raw json.RawMessage) error {
+			value, err := offlineMaintenanceDateValue(raw)
+			if err != nil {
+				return err
+			}
+			set(values, value)
+			return nil
+		},
+	}
+}
+
+func offlineMaintenanceStringCodec(
+	field string,
+	get func(offlineMaintenanceFields) string,
+	set func(*offlineMaintenanceFields, string),
+) offlineMaintenanceFieldCodec {
+	return offlineMaintenanceFieldCodec{
+		parse: func(raw json.RawMessage) (any, error) {
+			return offlineMaintenanceStringValue(raw, field)
+		},
+		get: func(values offlineMaintenanceFields) any {
+			return get(values)
+		},
+		set: func(values *offlineMaintenanceFields, raw json.RawMessage) error {
+			value, err := offlineMaintenanceStringValue(raw, field)
+			if err != nil {
+				return err
+			}
+			set(values, value)
+			return nil
+		},
+	}
+}
+
+var offlineMaintenanceFieldCodecs = map[string]offlineMaintenanceFieldCodec{
+	offlineMaintenanceFieldCompleted: offlineMaintenanceDateCodec(
+		func(values offlineMaintenanceFields) *string { return values.CompletedDate },
+		func(values *offlineMaintenanceFields, value *string) { values.CompletedDate = value },
+	),
+	offlineMaintenanceFieldScheduled: offlineMaintenanceDateCodec(
+		func(values offlineMaintenanceFields) *string { return values.ScheduledDate },
+		func(values *offlineMaintenanceFields, value *string) { values.ScheduledDate = value },
+	),
+	offlineMaintenanceFieldName: offlineMaintenanceStringCodec(
+		offlineMaintenanceFieldName,
+		func(values offlineMaintenanceFields) string { return values.Name },
+		func(values *offlineMaintenanceFields, value string) { values.Name = value },
+	),
+	offlineMaintenanceFieldDescription: offlineMaintenanceStringCodec(
+		offlineMaintenanceFieldDescription,
+		func(values offlineMaintenanceFields) string { return values.Description },
+		func(values *offlineMaintenanceFields, value string) { values.Description = value },
+	),
+	offlineMaintenanceFieldCost: {
+		parse: func(raw json.RawMessage) (any, error) {
+			value, err := offlineMaintenanceStringValue(raw, offlineMaintenanceFieldCost)
+			if err != nil {
+				return nil, err
+			}
+			_, normalized, err := parseOfflineMaintenanceCost(value)
+			if err != nil {
+				return nil, err
+			}
+			return normalized, nil
+		},
+		get: func(values offlineMaintenanceFields) any { return values.CostText },
+		set: func(values *offlineMaintenanceFields, raw json.RawMessage) error {
+			rawCost, err := offlineMaintenanceStringValue(raw, offlineMaintenanceFieldCost)
+			if err != nil {
+				return err
+			}
+			cost, costText, err := parseOfflineMaintenanceCost(rawCost)
+			if err != nil {
+				return err
+			}
+			values.Cost = cost
+			values.CostText = costText
+			return nil
+		},
+	},
 }
 
 func offlineMaintenanceRecordMissing(id uuid.UUID, selection offlineRecordSelection) offlineCommandApplyResult {
@@ -83,16 +199,16 @@ func offlineMaintenanceVersionMismatch(
 
 func validateOfflineMaintenanceValues(values offlineMaintenanceFields) error {
 	if !validateOfflineName(values.Name) {
-		return errors.New("name must be non-empty and at most 255 characters")
+		return errOfflineMaintenanceNameInvalid
 	}
 	if utf8.RuneCountInString(values.Description) > offlineMaintenanceDescriptionLimit {
-		return errors.New("description must be at most 2500 characters")
+		return errOfflineMaintenanceDescriptionTooLong
 	}
 	if math.IsNaN(values.Cost) || math.IsInf(values.Cost, 0) {
-		return errors.New("cost must be a finite number")
+		return errOfflineMaintenanceCostInvalid
 	}
 	if values.CompletedDate == nil && values.ScheduledDate == nil {
-		return errors.New("either completedDate or scheduledDate must be set")
+		return errOfflineMaintenanceDatesInvalid
 	}
 	return nil
 }
@@ -102,15 +218,22 @@ func normalizeOfflineMaintenanceDate(raw *string) (*string, error) {
 		return nil, nil
 	}
 	trimmed := strings.TrimSpace(*raw)
-	if trimmed == "" {
-		return nil, nil
-	}
-	parsed, err := time.Parse("2006-01-02", trimmed)
+	parsed, err := parseOfflineDate(&trimmed)
 	if err != nil {
 		return nil, errors.New("date must be YYYY-MM-DD or null")
 	}
-	formatted := types.DateFromTime(parsed).String()
+	if parsed.Time().IsZero() {
+		return nil, nil
+	}
+	formatted := parsed.String()
 	return &formatted, nil
+}
+
+func offlineMaintenanceDateForStorage(raw *string) types.Date {
+	if raw == nil {
+		return types.Date{}
+	}
+	return types.DateFromString(*raw)
 }
 
 func parseOfflineMaintenanceCost(raw string) (float64, string, error) {
@@ -150,30 +273,11 @@ func offlineMaintenanceStringValue(raw json.RawMessage, field string) (string, e
 }
 
 func parseOfflineMaintenanceFieldValue(field string, raw json.RawMessage) (any, error) {
-	switch field {
-	case "completedDate", "scheduledDate":
-		value, err := offlineMaintenanceDateValue(raw)
-		if err != nil || value == nil {
-			return nil, err
-		}
-		return *value, nil
-	case "name":
-		return offlineMaintenanceStringValue(raw, "name")
-	case "description":
-		return offlineMaintenanceStringValue(raw, "description")
-	case "cost":
-		value, err := offlineMaintenanceStringValue(raw, "cost")
-		if err != nil {
-			return nil, err
-		}
-		_, normalized, err := parseOfflineMaintenanceCost(value)
-		if err != nil {
-			return nil, err
-		}
-		return normalized, nil
-	default:
+	codec, ok := offlineMaintenanceFieldCodecs[field]
+	if !ok {
 		return nil, errors.New("unsupported maintenance field " + field)
 	}
+	return codec.parse(raw)
 }
 
 func offlineMaintenanceValuesFromSnapshot(entry *OfflineSnapshotMaintenanceEntry) (offlineMaintenanceFields, error) {
@@ -192,26 +296,11 @@ func offlineMaintenanceValuesFromSnapshot(entry *OfflineSnapshotMaintenanceEntry
 }
 
 func offlineMaintenanceValueForField(values offlineMaintenanceFields, field string) any {
-	switch field {
-	case "completedDate":
-		if values.CompletedDate == nil {
-			return nil
-		}
-		return *values.CompletedDate
-	case "scheduledDate":
-		if values.ScheduledDate == nil {
-			return nil
-		}
-		return *values.ScheduledDate
-	case "name":
-		return values.Name
-	case "description":
-		return values.Description
-	case "cost":
-		return values.CostText
-	default:
+	codec, ok := offlineMaintenanceFieldCodecs[field]
+	if !ok {
 		return nil
 	}
+	return codec.get(values)
 }
 
 func offlineMaintenanceValuesEqual(current, desired any) bool {
@@ -222,46 +311,11 @@ func offlineMaintenanceValuesEqual(current, desired any) bool {
 }
 
 func offlineMaintenanceSetField(values *offlineMaintenanceFields, field string, raw json.RawMessage) error {
-	switch field {
-	case "completedDate":
-		value, err := offlineMaintenanceDateValue(raw)
-		if err != nil {
-			return err
-		}
-		values.CompletedDate = value
-	case "scheduledDate":
-		value, err := offlineMaintenanceDateValue(raw)
-		if err != nil {
-			return err
-		}
-		values.ScheduledDate = value
-	case "name":
-		value, err := offlineMaintenanceStringValue(raw, "name")
-		if err != nil {
-			return err
-		}
-		values.Name = value
-	case "description":
-		value, err := offlineMaintenanceStringValue(raw, "description")
-		if err != nil {
-			return err
-		}
-		values.Description = value
-	case "cost":
-		rawCost, err := offlineMaintenanceStringValue(raw, "cost")
-		if err != nil {
-			return err
-		}
-		cost, costText, err := parseOfflineMaintenanceCost(rawCost)
-		if err != nil {
-			return err
-		}
-		values.Cost = cost
-		values.CostText = costText
-	default:
+	codec, ok := offlineMaintenanceFieldCodecs[field]
+	if !ok {
 		return errors.New("unsupported maintenance field " + field)
 	}
-	return nil
+	return codec.set(values, raw)
 }
 
 func findOfflineSnapshotMaintenance(
@@ -372,22 +426,16 @@ func handleOfflineMaintenanceCreate(
 		), nil
 	}
 
-	completed := types.Date{}
-	if completedDate != nil {
-		completed = types.DateFromString(*completedDate)
-	}
-	scheduled := types.Date{}
-	if scheduledDate != nil {
-		scheduled = types.DateFromString(*scheduledDate)
-	}
+	completed := offlineMaintenanceDateForStorage(completedDate)
+	scheduled := offlineMaintenanceDateForStorage(scheduledDate)
 	if _, err := c.tx.MaintenanceEntry.Create().
 		SetID(payload.MaintenanceID).
 		SetEntityID(payload.EntityID).
 		SetDate(completed.Time()).
 		SetScheduledDate(scheduled.Time()).
-		SetName(payload.Name).
-		SetDescription(payload.Description).
-		SetCost(cost).
+		SetName(values.Name).
+		SetDescription(values.Description).
+		SetCost(values.Cost).
 		Save(c.ctx); err != nil {
 		if ent.IsConstraintError(err) {
 			// A concurrent create or entity delete may have committed after the
@@ -420,12 +468,12 @@ func handleOfflineMaintenanceCreate(
 }
 
 func maintenanceValidationReason(err error) string {
-	switch err.Error() {
-	case "either completedDate or scheduledDate must be set":
+	switch {
+	case errors.Is(err, errOfflineMaintenanceDatesInvalid):
 		return "maintenance_dates_required"
-	case "cost must be a finite number":
+	case errors.Is(err, errOfflineMaintenanceCostInvalid):
 		return "invalid_cost"
-	case "description must be at most 2500 characters":
+	case errors.Is(err, errOfflineMaintenanceDescriptionTooLong):
 		return "description_too_long"
 	default:
 		return "invalid_name"
@@ -510,7 +558,7 @@ func parseOfflineMaintenanceUpdatePayload(raw json.RawMessage) (offlineMaintenan
 			return payload, errors.New("expected must match set fields")
 		}
 		for field := range payload.Set {
-			if !offlineMaintenanceEditableFields[field] {
+			if _, ok := offlineMaintenanceFieldCodecs[field]; !ok {
 				return payload, errors.New("unsupported maintenance field " + field)
 			}
 			if _, ok := payload.Expected[field]; !ok {
@@ -526,55 +574,13 @@ func parseOfflineMaintenanceUpdatePayload(raw json.RawMessage) (offlineMaintenan
 }
 
 func offlineMaintenanceReplacementValues(fields map[string]json.RawMessage) (offlineMaintenanceFields, error) {
-	completed := json.RawMessage("null")
-	if raw, ok := fields["completedDate"]; ok {
-		completed = raw
-	}
-	scheduled := json.RawMessage("null")
-	if raw, ok := fields["scheduledDate"]; ok {
-		scheduled = raw
-	}
-	completedDate, err := offlineMaintenanceDateValue(completed)
-	if err != nil {
-		return offlineMaintenanceFields{}, err
-	}
-	scheduledDate, err := offlineMaintenanceDateValue(scheduled)
-	if err != nil {
-		return offlineMaintenanceFields{}, err
-	}
-	name := ""
-	if raw, ok := fields["name"]; ok {
-		name, err = offlineMaintenanceStringValue(raw, "name")
-		if err != nil {
+	values := offlineMaintenanceFields{CostText: "0"}
+	for field, raw := range fields {
+		if err := offlineMaintenanceSetField(&values, field, raw); err != nil {
 			return offlineMaintenanceFields{}, err
 		}
 	}
-	description := ""
-	if raw, ok := fields["description"]; ok {
-		description, err = offlineMaintenanceStringValue(raw, "description")
-		if err != nil {
-			return offlineMaintenanceFields{}, err
-		}
-	}
-	costRaw := "0"
-	if raw, ok := fields["cost"]; ok {
-		costRaw, err = offlineMaintenanceStringValue(raw, "cost")
-		if err != nil {
-			return offlineMaintenanceFields{}, err
-		}
-	}
-	cost, costText, err := parseOfflineMaintenanceCost(costRaw)
-	if err != nil {
-		return offlineMaintenanceFields{}, err
-	}
-	return offlineMaintenanceFields{
-		CompletedDate: completedDate,
-		ScheduledDate: scheduledDate,
-		Name:          name,
-		Description:   description,
-		Cost:          cost,
-		CostText:      costText,
-	}, nil
+	return values, nil
 }
 
 func applyOfflineMaintenanceUpdate(
@@ -582,22 +588,28 @@ func applyOfflineMaintenanceUpdate(
 	maintenanceID uuid.UUID,
 	values offlineMaintenanceFields,
 ) error {
-	completed := types.Date{}
-	if values.CompletedDate != nil {
-		completed = types.DateFromString(*values.CompletedDate)
-	}
-	scheduled := types.Date{}
-	if values.ScheduledDate != nil {
-		scheduled = types.DateFromString(*values.ScheduledDate)
-	}
-	_, err := c.tx.MaintenanceEntry.UpdateOneID(maintenanceID).
+	completed := offlineMaintenanceDateForStorage(values.CompletedDate)
+	scheduled := offlineMaintenanceDateForStorage(values.ScheduledDate)
+	affected, err := c.tx.MaintenanceEntry.Update().
+		Where(
+			maintenanceentry.ID(maintenanceID),
+			maintenanceentry.HasEntityWith(
+				entity.HasGroupWith(group.ID(c.gid)),
+			),
+		).
 		SetDate(completed.Time()).
 		SetScheduledDate(scheduled.Time()).
 		SetName(values.Name).
 		SetDescription(values.Description).
 		SetCost(values.Cost).
 		Save(c.ctx)
-	return err
+	if err != nil {
+		return err
+	}
+	if affected == 0 {
+		return &ent.NotFoundError{}
+	}
+	return nil
 }
 
 //nolint:gocyclo // addressed/whole update forms, validation, conflict reporting and apply stay atomic
@@ -704,7 +716,7 @@ func handleOfflineMaintenanceUpdate(
 		}
 		finalValues = replacement
 		unchanged := true
-		for field := range offlineMaintenanceEditableFields {
+		for field := range offlineMaintenanceFieldCodecs {
 			if !offlineMaintenanceValuesEqual(
 				offlineMaintenanceValueForField(currentValues, field),
 				offlineMaintenanceValueForField(replacement, field),
@@ -769,9 +781,6 @@ func handleOfflineMaintenanceDelete(
 			currentEntry.Version,
 			selection,
 		), nil
-	}
-	if findOfflineSnapshotEntity(snapshot, currentEntry.EntityID) == nil {
-		return offlineMaintenanceEntityMissing(currentEntry.EntityID), nil
 	}
 	affected, err := c.tx.MaintenanceEntry.Delete().
 		Where(
