@@ -100,7 +100,7 @@ async function seedOfflineCopy(
       user,
     }) => {
       const db = await new Promise<IDBDatabase>((resolve, reject) => {
-        const request = indexedDB.open(databaseName, 1);
+        const request = indexedDB.open(databaseName);
         request.onupgradeneeded = () => {
           const database = request.result;
           if (!database.objectStoreNames.contains("principals")) {

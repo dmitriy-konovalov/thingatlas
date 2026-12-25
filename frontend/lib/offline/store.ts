@@ -1,4 +1,5 @@
-import { findSnapshotAttachment, isBlobBackedAttachment, requiredOfflineFileIds } from "./files";
+import { findSnapshotAttachment, isBlobBackedAttachment, isQuotaExceededError, requiredOfflineFileIds } from "./files";
+import { buildLocalSnapshot, queueNeededFileIds } from "./overlay";
 import {
   DEFAULT_FILE_SELECTION,
   OFFLINE_SCHEMA_VERSION,
@@ -8,9 +9,120 @@ import {
   type OfflineVisibility,
   type TemporaryRefusalCode,
 } from "./types";
+import {
+  EMPTY_QUEUE_COUNTS,
+  OFFLINE_OPERATION_VERSION,
+  buildResolvedWireEnvelope,
+  canonicalJsonString,
+  containsBindPlaceholder,
+  countOperationStatuses,
+  defaultPreconditionsForCommand,
+  isAcceptedResult,
+  isJsonRecord,
+  hasCompleteWritePreparedSnapshot,
+  operationErrorFromResult,
+  operationMatchesWriteBasis,
+  queueStatusForResult,
+  readWriteBasis,
+  resolveCommandIntentBindings,
+  resultCoversOperation,
+  validateCommandResult,
+  validateResolvedWire,
+  type AcquireOfflineLeaseResult,
+  type ClaimOfflineOperationResult,
+  type DiscardOfflineOperationResult,
+  type FreezeOfflineWireResult,
+  type OfflineCommandResult,
+  type OfflineLocalView,
+  type OfflineNewOperation,
+  type OfflineOperationError,
+  type OfflineOutgoingFileInput,
+  type OfflineQueueSummary,
+  type OfflineWorkLease,
+  type OfflineWriteGuard,
+  type OfflineWriteSnapshot,
+  type PauseOfflineOperationResult,
+  type RecordOfflineOutcomeResult,
+  type ReleaseOfflineLeaseResult,
+  type SaveOfflineOperationResult,
+  type StoredOfflineConfirmedResult,
+  type StoredOfflineLease,
+  type StoredOfflineOperation,
+  type StoredOfflineOutgoingFile,
+  type StoredOfflineOverlay,
+} from "./write-queue";
 
 export const OFFLINE_DATABASE_NAME = "thingatlas-offline";
-export const OFFLINE_DATABASE_VERSION = 1;
+export const OFFLINE_DATABASE_VERSION = 2;
+
+const LEGACY_STORE_NAMES = ["principals", "versions", "copies", "files", "staging"] as const;
+const WRITE_STORE_NAMES = ["queue", "overlays", "confirmedResults", "outgoingFiles", "leases"] as const;
+
+function scopeKey(scope: OfflineScope, ...extra: Array<string | number>): IDBValidKey {
+  return [scope.instanceId, scope.principalId, scope.collectionId, ...extra];
+}
+
+function recordInScope(
+  record: { instanceId: string; principalId: string; collectionId: string },
+  scope: OfflineScope
+): boolean {
+  return (
+    record.instanceId === scope.instanceId &&
+    record.principalId === scope.principalId &&
+    record.collectionId === scope.collectionId
+  );
+}
+
+function ensureOfflineSchema(db: IDBDatabase): void {
+  if (!db.objectStoreNames.contains("principals")) {
+    db.createObjectStore("principals", { keyPath: "instanceId" });
+  }
+  if (!db.objectStoreNames.contains("versions")) {
+    db.createObjectStore("versions", {
+      keyPath: ["instanceId", "principalId", "collectionId"],
+    });
+  }
+  if (!db.objectStoreNames.contains("copies")) {
+    db.createObjectStore("copies", {
+      keyPath: ["instanceId", "principalId", "collectionId"],
+    });
+  }
+  if (!db.objectStoreNames.contains("files")) {
+    db.createObjectStore("files", {
+      keyPath: ["instanceId", "principalId", "collectionId", "fileId"],
+    });
+  }
+  if (!db.objectStoreNames.contains("staging")) {
+    db.createObjectStore("staging", {
+      keyPath: ["instanceId", "principalId", "collectionId", "stagingId"],
+    });
+  }
+  if (!db.objectStoreNames.contains("queue")) {
+    db.createObjectStore("queue", {
+      keyPath: ["instanceId", "principalId", "collectionId", "commandId"],
+    });
+  }
+  if (!db.objectStoreNames.contains("overlays")) {
+    db.createObjectStore("overlays", {
+      keyPath: ["instanceId", "principalId", "collectionId", "commandId"],
+    });
+  }
+  if (!db.objectStoreNames.contains("confirmedResults")) {
+    db.createObjectStore("confirmedResults", {
+      keyPath: ["instanceId", "principalId", "collectionId", "commandId"],
+    });
+  }
+  if (!db.objectStoreNames.contains("outgoingFiles")) {
+    db.createObjectStore("outgoingFiles", {
+      keyPath: ["instanceId", "principalId", "collectionId", "commandId", "fileId"],
+    });
+  }
+  if (!db.objectStoreNames.contains("leases")) {
+    db.createObjectStore("leases", {
+      keyPath: ["instanceId", "principalId", "collectionId", "key"],
+    });
+  }
+}
 
 export interface OfflineStoreOptions {
   indexedDB?: IDBFactory;
@@ -30,6 +142,8 @@ export interface StoredOfflineCopy {
   selection: OfflineFileSelection;
   lastConfirmedAt: string;
   updatedAt: string;
+  /** Last snapshot from this server was incompatible for offline writes. */
+  writeIncompatible?: boolean;
 }
 
 export interface StoredOfflineFile {
@@ -83,6 +197,8 @@ interface StoredVersion {
   collectionId: string;
   revision: number;
   sequence: number;
+  /** Monotonic save order for local overlays; never derived from a clock. */
+  operationSequence?: number;
 }
 
 interface StoredStaging {
@@ -119,7 +235,17 @@ export interface OfflineCollectionRead {
   committedFiles: StoredOfflineFileSummary[];
 }
 
-type StoreName = "principals" | "versions" | "copies" | "files" | "staging";
+type StoreName =
+  | "principals"
+  | "versions"
+  | "copies"
+  | "files"
+  | "staging"
+  | "queue"
+  | "overlays"
+  | "confirmedResults"
+  | "outgoingFiles"
+  | "leases";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -136,6 +262,61 @@ function transactionDone(transaction: IDBTransaction): Promise<void> {
     transaction.onerror = () => reject(transaction.error ?? new Error("IndexedDB transaction failed"));
     transaction.onabort = () => reject(transaction.error ?? new DOMException("Aborted", "AbortError"));
   });
+}
+
+async function acquireStoredLease(
+  transaction: IDBTransaction,
+  scope: OfflineScope,
+  key: string,
+  ownerId: string,
+  ttlMs: number,
+  nowMs: number
+): Promise<{ acquired: true; lease: OfflineWorkLease } | { acquired: false }> {
+  const leases = transaction.objectStore("leases");
+  const leaseKey = scopeKey(scope, key);
+  const existing = await requestToPromise<StoredOfflineLease | undefined>(leases.get(leaseKey));
+  if (existing && existing.expiresAt > nowMs && existing.ownerId !== ownerId) {
+    return { acquired: false };
+  }
+  const lease: OfflineWorkLease = {
+    key,
+    ownerId,
+    fence: (existing?.fence ?? 0) + 1,
+    expiresAt: nowMs + ttlMs,
+  };
+  await requestToPromise(
+    leases.put({
+      ...lease,
+      instanceId: scope.instanceId,
+      principalId: scope.principalId,
+      collectionId: scope.collectionId,
+      acquiredAt: nowMs,
+    } satisfies StoredOfflineLease)
+  );
+  return { acquired: true, lease };
+}
+
+async function markStoredLeaseExpired(transaction: IDBTransaction, scope: OfflineScope, key: string): Promise<void> {
+  const leases = transaction.objectStore("leases");
+  const leaseKey = scopeKey(scope, key);
+  const existing = await requestToPromise<StoredOfflineLease | undefined>(leases.get(leaseKey));
+  if (existing) {
+    await requestToPromise(leases.put({ ...existing, expiresAt: 0 } satisfies StoredOfflineLease));
+  }
+}
+
+async function deleteOutgoingFilesForCommand(
+  transaction: IDBTransaction,
+  scope: OfflineScope,
+  commandId: string
+): Promise<void> {
+  const outgoingStore = transaction.objectStore("outgoingFiles");
+  const outgoingFiles = await requestToPromise<StoredOfflineOutgoingFile[]>(outgoingStore.getAll());
+  for (const file of outgoingFiles) {
+    if (recordInScope(file, scope) && file.commandId === commandId) {
+      await requestToPromise(outgoingStore.delete(scopeKey(scope, file.commandId, file.fileId)));
+    }
+  }
 }
 
 function keyFor(store: IDBObjectStore, record: JsonRecord): IDBValidKey {
@@ -194,9 +375,11 @@ function normalizeSelection(selection: OfflineFileSelection): OfflineFileSelecti
 
 export class OfflineStore {
   private readonly db: IDBDatabase;
+  private readonly writeStoresAvailable: boolean;
 
   private constructor(db: IDBDatabase) {
     this.db = db;
+    this.writeStoresAvailable = WRITE_STORE_NAMES.every(name => db.objectStoreNames.contains(name));
   }
 
   static open(options: OfflineStoreOptions = {}): Promise<OfflineStore> {
@@ -204,32 +387,55 @@ export class OfflineStore {
     if (!factory) {
       return Promise.reject(new Error("IndexedDB is unavailable"));
     }
+    const databaseName = options.databaseName ?? OFFLINE_DATABASE_NAME;
 
     return new Promise((resolve, reject) => {
-      const request = factory.open(options.databaseName ?? OFFLINE_DATABASE_NAME, OFFLINE_DATABASE_VERSION);
-      request.onupgradeneeded = () => {
-        const db = request.result;
-        if (!db.objectStoreNames.contains("principals")) {
-          db.createObjectStore("principals", { keyPath: "instanceId" });
-        }
-        if (!db.objectStoreNames.contains("versions")) {
-          db.createObjectStore("versions", { keyPath: ["instanceId", "principalId", "collectionId"] });
-        }
-        if (!db.objectStoreNames.contains("copies")) {
-          db.createObjectStore("copies", { keyPath: ["instanceId", "principalId", "collectionId"] });
-        }
-        if (!db.objectStoreNames.contains("files")) {
-          db.createObjectStore("files", { keyPath: ["instanceId", "principalId", "collectionId", "fileId"] });
-        }
-        if (!db.objectStoreNames.contains("staging")) {
-          db.createObjectStore("staging", {
-            keyPath: ["instanceId", "principalId", "collectionId", "stagingId"],
-          });
+      let settled = false;
+      let upgradeStarted = false;
+      let previousVersion = 0;
+
+      const finishResolve = (store: OfflineStore) => {
+        if (!settled) {
+          settled = true;
+          resolve(store);
         }
       };
-      request.onsuccess = () => resolve(new OfflineStore(request.result));
-      request.onerror = () => reject(request.error ?? new Error("Failed to open IndexedDB"));
-      request.onblocked = () => reject(new Error("IndexedDB upgrade is blocked by another tab"));
+      const finishReject = (error: unknown) => {
+        if (!settled) {
+          settled = true;
+          reject(error);
+        }
+      };
+
+      const request = factory.open(databaseName, OFFLINE_DATABASE_VERSION);
+      request.onupgradeneeded = event => {
+        upgradeStarted = true;
+        previousVersion = event.oldVersion;
+        try {
+          ensureOfflineSchema(request.result);
+        } catch {
+          try {
+            request.transaction?.abort();
+          } catch {
+            // The transaction may already be aborting.
+          }
+        }
+      };
+      request.onsuccess = () => finishResolve(new OfflineStore(request.result));
+      request.onerror = () => {
+        const error = request.error ?? new Error("Failed to open IndexedDB");
+        // A failed schema upgrade rolls back to the old schema; keep the old
+        // read-only store usable and leave queue features disabled.
+        if (upgradeStarted && previousVersion >= 1) {
+          const fallback = factory.open(databaseName, previousVersion);
+          fallback.onsuccess = () => finishResolve(new OfflineStore(fallback.result));
+          fallback.onerror = () => finishReject(fallback.error ?? error);
+          fallback.onblocked = () => finishReject(new Error("IndexedDB upgrade is blocked by another tab"));
+          return;
+        }
+        finishReject(error);
+      };
+      request.onblocked = () => finishReject(new Error("IndexedDB upgrade is blocked by another tab"));
     });
   }
 
@@ -265,25 +471,41 @@ export class OfflineStore {
   }
 
   async activatePrincipal(instanceId: string, principalId: string): Promise<number> {
-    return this.run(["principals", "versions", "copies", "files", "staging"], "readwrite", async tx => {
-      const principals = tx.objectStore("principals");
-      const existing = await requestToPromise<StoredPrincipal | undefined>(principals.get(instanceId));
-      let generation = existing?.generation ?? 0;
+    return this.run(
+      [...LEGACY_STORE_NAMES, ...(this.writeStoresAvailable ? WRITE_STORE_NAMES : [])],
+      "readwrite",
+      async tx => {
+        const principals = tx.objectStore("principals");
+        const existing = await requestToPromise<StoredPrincipal | undefined>(principals.get(instanceId));
+        let generation = existing?.generation ?? 0;
 
-      if (!existing || existing.principalId !== principalId) {
-        generation += 1;
-        for (const name of ["versions", "copies", "files", "staging"] as const) {
-          const store = tx.objectStore(name);
-          await deleteMatching(store, record => record.instanceId === instanceId && record.principalId !== principalId);
+        if (!existing || existing.principalId !== principalId) {
+          generation += 1;
+          for (const name of [...LEGACY_STORE_NAMES, ...WRITE_STORE_NAMES] as const) {
+            if (!this.db.objectStoreNames.contains(name)) {
+              continue;
+            }
+            const store = tx.objectStore(name);
+            await deleteMatching(
+              store,
+              record => record.instanceId === instanceId && record.principalId !== principalId
+            );
+          }
+          await requestToPromise(
+            principals.put({
+              instanceId,
+              principalId,
+              generation,
+            } satisfies StoredPrincipal)
+          );
         }
-        await requestToPromise(principals.put({ instanceId, principalId, generation } satisfies StoredPrincipal));
-      }
 
-      // Cold start: anything left in staging belongs to an interrupted update.
-      const staging = tx.objectStore("staging");
-      await deleteMatching(staging, record => record.instanceId === instanceId);
-      return generation;
-    });
+        // Cold start: anything left in staging belongs to an interrupted update.
+        const staging = tx.objectStore("staging");
+        await deleteMatching(staging, record => record.instanceId === instanceId);
+        return generation;
+      }
+    );
   }
 
   async getActivePrincipal(instanceId: string): Promise<string | null> {
@@ -316,24 +538,31 @@ export class OfflineStore {
   }
 
   async clearPrincipal(instanceId: string, principalId: string): Promise<void> {
-    await this.run(["principals", "versions", "copies", "files", "staging"], "readwrite", async tx => {
-      const principals = tx.objectStore("principals");
-      const existing = await requestToPromise<StoredPrincipal | undefined>(principals.get(instanceId));
-      if (existing?.principalId === principalId) {
-        await requestToPromise(
-          principals.put({
-            instanceId,
-            principalId: null,
-            generation: existing.generation + 1,
-          } satisfies StoredPrincipal)
-        );
-      }
+    await this.run(
+      [...LEGACY_STORE_NAMES, ...(this.writeStoresAvailable ? WRITE_STORE_NAMES : [])],
+      "readwrite",
+      async tx => {
+        const principals = tx.objectStore("principals");
+        const existing = await requestToPromise<StoredPrincipal | undefined>(principals.get(instanceId));
+        if (existing?.principalId === principalId) {
+          await requestToPromise(
+            principals.put({
+              instanceId,
+              principalId: null,
+              generation: existing.generation + 1,
+            } satisfies StoredPrincipal)
+          );
+        }
 
-      for (const name of ["versions", "copies", "files", "staging"] as const) {
-        const store = tx.objectStore(name);
-        await deleteMatching(store, record => record.instanceId === instanceId && record.principalId === principalId);
+        for (const name of ["versions", "copies", "files", "staging", ...WRITE_STORE_NAMES] as const) {
+          if (!this.db.objectStoreNames.contains(name)) {
+            continue;
+          }
+          const store = tx.objectStore(name);
+          await deleteMatching(store, record => record.instanceId === instanceId && record.principalId === principalId);
+        }
       }
-    });
+    );
   }
 
   async readCollection(scope: OfflineScope): Promise<OfflineCollectionRead> {
@@ -354,10 +583,10 @@ export class OfflineStore {
       }
 
       const version = await requestToPromise<StoredVersion | undefined>(
-        tx.objectStore("versions").get([scope.instanceId, scope.principalId, scope.collectionId])
+        tx.objectStore("versions").get(scopeKey(scope))
       );
       const storedCopy = await requestToPromise<StoredOfflineCopy | undefined>(
-        tx.objectStore("copies").get([scope.instanceId, scope.principalId, scope.collectionId])
+        tx.objectStore("copies").get(scopeKey(scope))
       );
       const copy = normalizeStoredCopy(
         storedCopy && storedCopy.schemaVersion === OFFLINE_SCHEMA_VERSION ? storedCopy : null
@@ -408,7 +637,7 @@ export class OfflineStore {
       }
 
       const versions = tx.objectStore("versions");
-      const versionKey = [scope.instanceId, scope.principalId, scope.collectionId];
+      const versionKey = scopeKey(scope);
       const version = await requestToPromise<StoredVersion | undefined>(versions.get(versionKey));
       const revision = version?.revision ?? 0;
       const sequence = (version?.sequence ?? 0) + 1;
@@ -419,11 +648,12 @@ export class OfflineStore {
           collectionId: scope.collectionId,
           revision,
           sequence,
+          operationSequence: version?.operationSequence ?? 0,
         } satisfies StoredVersion)
       );
 
       const storedCopy = await requestToPromise<StoredOfflineCopy | undefined>(
-        tx.objectStore("copies").get([scope.instanceId, scope.principalId, scope.collectionId])
+        tx.objectStore("copies").get(scopeKey(scope))
       );
       const copy = normalizeStoredCopy(
         storedCopy && storedCopy.schemaVersion === OFFLINE_SCHEMA_VERSION ? storedCopy : null
@@ -454,7 +684,7 @@ export class OfflineStore {
       }
 
       const version = await requestToPromise<StoredVersion | undefined>(
-        tx.objectStore("versions").get([scope.instanceId, scope.principalId, scope.collectionId])
+        tx.objectStore("versions").get(scopeKey(scope))
       );
       if ((version?.revision ?? 0) !== base.revision || (version?.sequence ?? 0) !== base.sequence) {
         return false;
@@ -483,10 +713,17 @@ export class OfflineStore {
     stagingId: string,
     expected: OfflineUpdateToken,
     confirmedAt: string
-  ): Promise<{ applied: boolean; reason?: "principal_changed" | "stale_revision" | "missing_staging" }> {
-    return this.run(["principals", "versions", "copies", "files", "staging"], "readwrite", async tx => {
+  ): Promise<{
+    applied: boolean;
+    reason?: "principal_changed" | "stale_revision" | "missing_staging" | "incompatible_snapshot";
+  }> {
+    const stores: StoreName[] = ["principals", "versions", "copies", "files", "staging"];
+    if (this.writeStoresAvailable) {
+      stores.push("queue", "overlays", "confirmedResults");
+    }
+    return this.run(stores, "readwrite", async tx => {
       const stagingStore = tx.objectStore("staging");
-      const stagingKey = [scope.instanceId, scope.principalId, scope.collectionId, stagingId];
+      const stagingKey = scopeKey(scope, stagingId);
       const cleanStaging = async () => {
         const remaining = await requestToPromise<StoredStaging | undefined>(stagingStore.get(stagingKey));
         if (remaining) {
@@ -503,7 +740,7 @@ export class OfflineStore {
       }
 
       const versions = tx.objectStore("versions");
-      const versionKey = [scope.instanceId, scope.principalId, scope.collectionId];
+      const versionKey = scopeKey(scope);
       const version = await requestToPromise<StoredVersion | undefined>(versions.get(versionKey));
       const currentRevision = version?.revision ?? 0;
       const currentSequence = version?.sequence ?? 0;
@@ -525,14 +762,52 @@ export class OfflineStore {
         await cleanStaging();
         return { applied: false, reason: "missing_staging" };
       }
-
       const copies = tx.objectStore("copies");
-      const copyKey = [scope.instanceId, scope.principalId, scope.collectionId];
+      const copyKey = scopeKey(scope);
       const existingStored = await requestToPromise<StoredOfflineCopy | undefined>(copies.get(copyKey));
       const existing =
         existingStored && existingStored.schemaVersion === OFFLINE_SCHEMA_VERSION ? existingStored : null;
 
+      if (Object.hasOwn(staging.snapshot as object, "write") && !hasCompleteWritePreparedSnapshot(staging.snapshot)) {
+        // Keep the last visible copy, queue and files; only persist a
+        // compatibility notice blocking new writes until a valid snapshot.
+        if (existing) {
+          await requestToPromise(copies.put({ ...existing, writeIncompatible: true } satisfies StoredOfflineCopy));
+        }
+        if (this.writeStoresAvailable) {
+          const queueStore = tx.objectStore("queue");
+          const operations = await requestToPromise<StoredOfflineOperation[]>(queueStore.getAll());
+          for (const operation of operations) {
+            if (recordInScope(operation, scope) && operation.status === "pending") {
+              await requestToPromise(
+                queueStore.put({
+                  ...operation,
+                  status: "paused",
+                  lastError: { code: "incompatible_server", reason: "snapshot_incompatible" },
+                } satisfies StoredOfflineOperation)
+              );
+            }
+          }
+        }
+        await cleanStaging();
+        return { applied: false, reason: "incompatible_snapshot" };
+      }
+
       const allowed = referencedFileIds(staging.snapshot);
+      if (this.writeStoresAvailable) {
+        const operations = await requestToPromise<StoredOfflineOperation[]>(tx.objectStore("queue").getAll());
+        const overlays = await requestToPromise<StoredOfflineOverlay[]>(tx.objectStore("overlays").getAll());
+        const confirmedResults = await requestToPromise<StoredOfflineConfirmedResult[]>(
+          tx.objectStore("confirmedResults").getAll()
+        );
+        for (const fileId of queueNeededFileIds(
+          operations.filter(record => recordInScope(record, scope)),
+          overlays.filter(record => recordInScope(record, scope)),
+          confirmedResults.filter(record => recordInScope(record, scope))
+        )) {
+          allowed.add(fileId);
+        }
+      }
       const filesStore = tx.objectStore("files");
       await deleteMatching(
         filesStore,
@@ -569,8 +844,82 @@ export class OfflineStore {
           collectionId: scope.collectionId,
           revision: currentRevision + 1,
           sequence: currentSequence,
+          operationSequence: version?.operationSequence ?? 0,
         } satisfies StoredVersion)
       );
+      if (this.writeStoresAvailable) {
+        const newBasis = readWriteBasis(staging.snapshot);
+        if (newBasis) {
+          const resultsStore = tx.objectStore("confirmedResults");
+          const results = await requestToPromise<StoredOfflineConfirmedResult[]>(resultsStore.getAll());
+          for (const record of results) {
+            if (
+              record.instanceId === scope.instanceId &&
+              record.principalId === scope.principalId &&
+              record.collectionId === scope.collectionId &&
+              record.stateRevision <= newBasis.stateRevision
+            ) {
+              await requestToPromise(resultsStore.delete(scopeKey(scope, record.commandId)));
+            }
+          }
+        }
+        const queueStore = tx.objectStore("queue");
+        const operations = await requestToPromise<StoredOfflineOperation[]>(queueStore.getAll());
+        for (const operation of operations) {
+          if (
+            operation.instanceId !== scope.instanceId ||
+            operation.principalId !== scope.principalId ||
+            operation.collectionId !== scope.collectionId ||
+            operation.status === "accepted"
+          ) {
+            continue;
+          }
+          if (!newBasis) {
+            if (
+              operation.status === "pending" ||
+              (operation.status === "paused" && operation.lastError?.code === "incompatible_server")
+            ) {
+              await requestToPromise(
+                queueStore.put({
+                  ...operation,
+                  status: "paused",
+                  lastError: { code: "write_paused", reason: "read_only_snapshot" },
+                } satisfies StoredOfflineOperation)
+              );
+            }
+            continue;
+          }
+          if (
+            (operation.membershipId !== newBasis.membershipId || operation.instanceEpoch !== newBasis.instanceEpoch) &&
+            (operation.status === "pending" || operation.status === "paused")
+          ) {
+            await requestToPromise(
+              queueStore.put({
+                ...operation,
+                status: "requires_review",
+                lastError: { code: "membership_changed", reason: "snapshot_basis_changed" },
+              } satisfies StoredOfflineOperation)
+            );
+            continue;
+          }
+          if (
+            operation.status === "paused" &&
+            operation.membershipId === newBasis.membershipId &&
+            operation.instanceEpoch === newBasis.instanceEpoch &&
+            (operation.lastError?.code === "incompatible_server" ||
+              operation.lastError?.code === "write_paused" ||
+              operation.lastError?.temporaryRefusal !== undefined)
+          ) {
+            await requestToPromise(
+              queueStore.put({
+                ...operation,
+                status: "pending",
+                lastError: null,
+              } satisfies StoredOfflineOperation)
+            );
+          }
+        }
+      }
       await requestToPromise(stagingStore.delete(stagingKey));
       return { applied: true };
     });
@@ -578,9 +927,7 @@ export class OfflineStore {
 
   async deleteStaging(scope: OfflineScope, stagingId: string): Promise<void> {
     await this.run(["staging"], "readwrite", async tx => {
-      await requestToPromise(
-        tx.objectStore("staging").delete([scope.instanceId, scope.principalId, scope.collectionId, stagingId])
-      );
+      await requestToPromise(tx.objectStore("staging").delete(scopeKey(scope, stagingId)));
     });
   }
 
@@ -589,8 +936,15 @@ export class OfflineStore {
     code: TemporaryRefusalCode,
     expected: OfflineUpdateToken,
     hiddenAt: string
-  ): Promise<{ applied: boolean; reason?: "principal_changed" | "superseded" }> {
-    return this.run(["principals", "versions", "copies", "staging"], "readwrite", async tx => {
+  ): Promise<{
+    applied: boolean;
+    reason?: "principal_changed" | "superseded";
+  }> {
+    const stores: StoreName[] = ["principals", "versions", "copies", "staging"];
+    if (this.writeStoresAvailable) {
+      stores.push("queue", "overlays", "confirmedResults", "outgoingFiles", "leases");
+    }
+    return this.run(stores, "readwrite", async tx => {
       const principal = await requestToPromise<StoredPrincipal | undefined>(
         tx.objectStore("principals").get(scope.instanceId)
       );
@@ -599,7 +953,7 @@ export class OfflineStore {
       }
 
       const versions = tx.objectStore("versions");
-      const versionKey = [scope.instanceId, scope.principalId, scope.collectionId];
+      const versionKey = scopeKey(scope);
       const version = await requestToPromise<StoredVersion | undefined>(versions.get(versionKey));
       if ((version?.sequence ?? 0) !== expected.sequence) {
         return { applied: false, reason: "superseded" };
@@ -612,6 +966,7 @@ export class OfflineStore {
           collectionId: scope.collectionId,
           revision: currentRevision + 1,
           sequence: expected.sequence,
+          operationSequence: version?.operationSequence ?? 0,
         } satisfies StoredVersion)
       );
 
@@ -625,7 +980,7 @@ export class OfflineStore {
       );
 
       const copies = tx.objectStore("copies");
-      const copyKey = [scope.instanceId, scope.principalId, scope.collectionId];
+      const copyKey = scopeKey(scope);
       const storedCopy = await requestToPromise<StoredOfflineCopy | undefined>(copies.get(copyKey));
       if (storedCopy && storedCopy.schemaVersion === OFFLINE_SCHEMA_VERSION) {
         await requestToPromise(
@@ -638,6 +993,33 @@ export class OfflineStore {
         );
       }
 
+      // A temporary refusal hides the copy and pauses ready work without
+      // deleting operations, overlays, files or leases.
+      if (this.writeStoresAvailable) {
+        const queueStore = tx.objectStore("queue");
+        const operations = await requestToPromise<StoredOfflineOperation[]>(queueStore.getAll());
+        for (const operation of operations) {
+          if (
+            operation.instanceId === scope.instanceId &&
+            operation.principalId === scope.principalId &&
+            operation.collectionId === scope.collectionId &&
+            operation.status === "pending"
+          ) {
+            await requestToPromise(
+              queueStore.put({
+                ...operation,
+                status: "paused",
+                lastError: {
+                  code,
+                  reason: "temporary_refusal",
+                  temporaryRefusal: code,
+                },
+              } satisfies StoredOfflineOperation)
+            );
+          }
+        }
+      }
+
       return { applied: true };
     });
   }
@@ -645,8 +1027,15 @@ export class OfflineStore {
   async applyFinalRefusal(
     scope: OfflineScope,
     expected: OfflineUpdateToken
-  ): Promise<{ applied: boolean; reason?: "principal_changed" | "superseded" }> {
-    return this.run(["principals", "versions", "copies", "files", "staging"], "readwrite", async tx => {
+  ): Promise<{
+    applied: boolean;
+    reason?: "principal_changed" | "superseded";
+  }> {
+    const stores: StoreName[] = ["principals", "versions", "copies", "files", "staging"];
+    if (this.writeStoresAvailable) {
+      stores.push("queue", "overlays", "confirmedResults", "outgoingFiles", "leases");
+    }
+    return this.run(stores, "readwrite", async tx => {
       const principal = await requestToPromise<StoredPrincipal | undefined>(
         tx.objectStore("principals").get(scope.instanceId)
       );
@@ -655,7 +1044,7 @@ export class OfflineStore {
       }
 
       const versions = tx.objectStore("versions");
-      const versionKey = [scope.instanceId, scope.principalId, scope.collectionId];
+      const versionKey = scopeKey(scope);
       const version = await requestToPromise<StoredVersion | undefined>(versions.get(versionKey));
       if ((version?.sequence ?? 0) !== expected.sequence) {
         return { applied: false, reason: "superseded" };
@@ -667,13 +1056,15 @@ export class OfflineStore {
           collectionId: scope.collectionId,
           revision: (version?.revision ?? 0) + 1,
           sequence: expected.sequence,
+          operationSequence: version?.operationSequence ?? 0,
         } satisfies StoredVersion)
       );
 
-      await requestToPromise(
-        tx.objectStore("copies").delete([scope.instanceId, scope.principalId, scope.collectionId])
-      );
-      for (const name of ["files", "staging"] as const) {
+      await requestToPromise(tx.objectStore("copies").delete(scopeKey(scope)));
+      for (const name of ["files", "staging", ...WRITE_STORE_NAMES] as const) {
+        if (!this.db.objectStoreNames.contains(name)) {
+          continue;
+        }
         await deleteMatching(
           tx.objectStore(name),
           record =>
@@ -688,9 +1079,13 @@ export class OfflineStore {
   }
 
   async removeCollection(scope: OfflineScope): Promise<void> {
-    await this.run(["versions", "copies", "files", "staging"], "readwrite", async tx => {
+    const stores: StoreName[] = ["versions", "copies", "files", "staging"];
+    if (this.writeStoresAvailable) {
+      stores.push("queue", "overlays", "confirmedResults", "outgoingFiles", "leases");
+    }
+    await this.run(stores, "readwrite", async tx => {
       const versions = tx.objectStore("versions");
-      const versionKey = [scope.instanceId, scope.principalId, scope.collectionId];
+      const versionKey = scopeKey(scope);
       const version = await requestToPromise<StoredVersion | undefined>(versions.get(versionKey));
       await requestToPromise(
         versions.put({
@@ -699,13 +1094,15 @@ export class OfflineStore {
           collectionId: scope.collectionId,
           revision: (version?.revision ?? 0) + 1,
           sequence: (version?.sequence ?? 0) + 1,
+          operationSequence: version?.operationSequence ?? 0,
         } satisfies StoredVersion)
       );
 
-      await requestToPromise(
-        tx.objectStore("copies").delete([scope.instanceId, scope.principalId, scope.collectionId])
-      );
-      for (const name of ["files", "staging"] as const) {
+      await requestToPromise(tx.objectStore("copies").delete(scopeKey(scope)));
+      for (const name of ["files", "staging", ...WRITE_STORE_NAMES] as const) {
+        if (!this.db.objectStoreNames.contains(name)) {
+          continue;
+        }
         await deleteMatching(
           tx.objectStore(name),
           record =>
@@ -721,7 +1118,11 @@ export class OfflineStore {
     scope: OfflineScope,
     selection: OfflineFileSelection
   ): Promise<{ applied: boolean; removedFileIds: string[] }> {
-    return this.run(["principals", "copies", "files"], "readwrite", async tx => {
+    const stores: StoreName[] = ["principals", "copies", "files"];
+    if (this.writeStoresAvailable) {
+      stores.push("queue", "overlays", "confirmedResults");
+    }
+    return this.run(stores, "readwrite", async tx => {
       const principal = await requestToPromise<StoredPrincipal | undefined>(
         tx.objectStore("principals").get(scope.instanceId)
       );
@@ -730,16 +1131,35 @@ export class OfflineStore {
       }
 
       const copies = tx.objectStore("copies");
-      const copyKey = [scope.instanceId, scope.principalId, scope.collectionId];
+      const copyKey = scopeKey(scope);
       const copy = await requestToPromise<StoredOfflineCopy | undefined>(copies.get(copyKey));
       if (!copy || copy.schemaVersion !== OFFLINE_SCHEMA_VERSION) {
         return { applied: false, removedFileIds: [] };
       }
 
       const normalized = normalizeSelection(selection);
-      await requestToPromise(copies.put({ ...copy, selection: normalized } satisfies StoredOfflineCopy));
+      await requestToPromise(
+        copies.put({
+          ...copy,
+          selection: normalized,
+        } satisfies StoredOfflineCopy)
+      );
 
       const allowed = new Set(requiredOfflineFileIds(copy.snapshot, normalized));
+      if (this.writeStoresAvailable) {
+        const operations = await requestToPromise<StoredOfflineOperation[]>(tx.objectStore("queue").getAll());
+        const overlays = await requestToPromise<StoredOfflineOverlay[]>(tx.objectStore("overlays").getAll());
+        const confirmedResults = await requestToPromise<StoredOfflineConfirmedResult[]>(
+          tx.objectStore("confirmedResults").getAll()
+        );
+        for (const fileId of queueNeededFileIds(
+          operations.filter(record => recordInScope(record, scope)),
+          overlays.filter(record => recordInScope(record, scope)),
+          confirmedResults.filter(record => recordInScope(record, scope))
+        )) {
+          allowed.add(fileId);
+        }
+      }
       const filesStore = tx.objectStore("files");
       const files = await requestToPromise<StoredOfflineFile[]>(filesStore.getAll());
       const removedFileIds: string[] = [];
@@ -750,9 +1170,7 @@ export class OfflineStore {
           file.collectionId === scope.collectionId &&
           !allowed.has(file.fileId)
         ) {
-          await requestToPromise(
-            filesStore.delete([scope.instanceId, scope.principalId, scope.collectionId, file.fileId])
-          );
+          await requestToPromise(filesStore.delete(scopeKey(scope, file.fileId)));
           removedFileIds.push(file.fileId);
         }
       }
@@ -769,9 +1187,7 @@ export class OfflineStore {
         return false;
       }
 
-      const copy = await requestToPromise<StoredOfflineCopy | undefined>(
-        tx.objectStore("copies").get([scope.instanceId, scope.principalId, scope.collectionId])
-      );
+      const copy = await requestToPromise<StoredOfflineCopy | undefined>(tx.objectStore("copies").get(scopeKey(scope)));
       if (!copy || copy.schemaVersion !== OFFLINE_SCHEMA_VERSION || copy.visibility !== "visible") {
         return false;
       }
@@ -818,7 +1234,10 @@ export class OfflineStore {
     scope: OfflineScope,
     input: OfflineFileCommitInput,
     expected: { generation: number }
-  ): Promise<{ applied: boolean; reason?: "principal_changed" | "not_saved" | "not_referenced" | "not_selected" }> {
+  ): Promise<{
+    applied: boolean;
+    reason?: "principal_changed" | "not_saved" | "not_referenced" | "not_selected";
+  }> {
     return this.run(["principals", "versions", "copies", "files"], "readwrite", async tx => {
       const principal = await requestToPromise<StoredPrincipal | undefined>(
         tx.objectStore("principals").get(scope.instanceId)
@@ -828,9 +1247,7 @@ export class OfflineStore {
       }
 
       const copies = tx.objectStore("copies");
-      const copy = await requestToPromise<StoredOfflineCopy | undefined>(
-        copies.get([scope.instanceId, scope.principalId, scope.collectionId])
-      );
+      const copy = await requestToPromise<StoredOfflineCopy | undefined>(copies.get(scopeKey(scope)));
       if (!copy || copy.schemaVersion !== OFFLINE_SCHEMA_VERSION) {
         return { applied: false, reason: "not_saved" };
       }
@@ -881,10 +1298,15 @@ export class OfflineStore {
       );
 
       const versions = tx.objectStore("versions");
-      const versionKey = [scope.instanceId, scope.principalId, scope.collectionId];
+      const versionKey = scopeKey(scope);
       const version = await requestToPromise<StoredVersion | undefined>(versions.get(versionKey));
       if (version) {
-        await requestToPromise(versions.put({ ...version, revision: version.revision + 1 } satisfies StoredVersion));
+        await requestToPromise(
+          versions.put({
+            ...version,
+            revision: version.revision + 1,
+          } satisfies StoredVersion)
+        );
       }
       return { applied: true };
     });
@@ -899,16 +1321,1215 @@ export class OfflineStore {
         return null;
       }
 
-      const copy = await requestToPromise<StoredOfflineCopy | undefined>(
-        tx.objectStore("copies").get([scope.instanceId, scope.principalId, scope.collectionId])
-      );
+      const copy = await requestToPromise<StoredOfflineCopy | undefined>(tx.objectStore("copies").get(scopeKey(scope)));
       if (!copy || copy.schemaVersion !== OFFLINE_SCHEMA_VERSION || copy.visibility !== "visible") {
         return null;
       }
 
       const file = await requestToPromise<StoredOfflineFile | undefined>(
-        tx.objectStore("files").get([scope.instanceId, scope.principalId, scope.collectionId, fileId])
+        tx.objectStore("files").get(scopeKey(scope, fileId))
       );
+      if (!file || file.schemaVersion !== OFFLINE_SCHEMA_VERSION) {
+        return null;
+      }
+      return file;
+    });
+  }
+
+  private inactiveLocalView(generation: number | null): OfflineLocalView {
+    return {
+      active: false,
+      generation,
+      saved: false,
+      visible: false,
+      writePrepared: false,
+      compatibility: null,
+      snapshotVersion: null,
+      hiddenReason: null,
+      snapshot: null,
+      confirmedSnapshot: null,
+      operations: [],
+      overlays: [],
+      counts: { ...EMPTY_QUEUE_COUNTS },
+    };
+  }
+
+  /**
+   * Read the confirmed snapshot together with accepted results not yet in the
+   * base and local effects overlaid in save order. Hidden copies return no
+   * snapshot, operations or effects while their durable data stays untouched.
+   */
+  async readLocalView(scope: OfflineScope, guard: OfflineWriteGuard): Promise<OfflineLocalView> {
+    if (!this.writeStoresAvailable) {
+      const read = await this.readCollection(scope);
+      if (!read.active || read.generation !== guard.generation) {
+        return this.inactiveLocalView(read.generation);
+      }
+      if (!read.copy) {
+        return {
+          active: true,
+          generation: read.generation,
+          saved: false,
+          visible: false,
+          writePrepared: false,
+          compatibility: null,
+          snapshotVersion: null,
+          hiddenReason: null,
+          snapshot: null,
+          confirmedSnapshot: null,
+          operations: [],
+          overlays: [],
+          counts: { ...EMPTY_QUEUE_COUNTS },
+        };
+      }
+      if (read.copy.visibility !== "visible") {
+        return {
+          active: true,
+          generation: read.generation,
+          saved: true,
+          visible: false,
+          writePrepared: false,
+          compatibility: null,
+          snapshotVersion: read.copy.snapshotVersion,
+          hiddenReason: read.copy.hiddenReason,
+          snapshot: null,
+          confirmedSnapshot: null,
+          operations: [],
+          overlays: [],
+          counts: { ...EMPTY_QUEUE_COUNTS },
+        };
+      }
+      const base = read.copy.snapshot as unknown as OfflineWriteSnapshot;
+      return {
+        active: true,
+        generation: read.generation,
+        saved: true,
+        visible: true,
+        writePrepared: false,
+        compatibility: null,
+        snapshotVersion: read.copy.snapshotVersion,
+        hiddenReason: null,
+        snapshot: buildLocalSnapshot(base, [], []),
+        confirmedSnapshot: base,
+        operations: [],
+        overlays: [],
+        counts: { ...EMPTY_QUEUE_COUNTS },
+      };
+    }
+
+    return this.run(["principals", "copies", "queue", "overlays", "confirmedResults"], "readonly", async tx => {
+      const principal = await requestToPromise<StoredPrincipal | undefined>(
+        tx.objectStore("principals").get(scope.instanceId)
+      );
+      if (principal?.principalId !== scope.principalId || principal.generation !== guard.generation) {
+        return this.inactiveLocalView(principal?.generation ?? null);
+      }
+
+      const storedCopy = await requestToPromise<StoredOfflineCopy | undefined>(
+        tx.objectStore("copies").get(scopeKey(scope))
+      );
+      const copy = storedCopy && storedCopy.schemaVersion === OFFLINE_SCHEMA_VERSION ? storedCopy : null;
+      if (!copy) {
+        return {
+          active: true,
+          generation: principal.generation,
+          saved: false,
+          visible: false,
+          writePrepared: false,
+          compatibility: null,
+          snapshotVersion: null,
+          hiddenReason: null,
+          snapshot: null,
+          confirmedSnapshot: null,
+          operations: [],
+          overlays: [],
+          counts: { ...EMPTY_QUEUE_COUNTS },
+        };
+      }
+      if (copy.visibility !== "visible") {
+        return {
+          active: true,
+          generation: principal.generation,
+          saved: true,
+          visible: false,
+          writePrepared: false,
+          compatibility: null,
+          snapshotVersion: copy.snapshotVersion,
+          hiddenReason: copy.hiddenReason,
+          snapshot: null,
+          confirmedSnapshot: null,
+          operations: [],
+          overlays: [],
+          counts: { ...EMPTY_QUEUE_COUNTS },
+        };
+      }
+
+      const operations = (await requestToPromise<StoredOfflineOperation[]>(tx.objectStore("queue").getAll()))
+        .filter(record => recordInScope(record, scope))
+        .sort((left, right) => left.sequence - right.sequence || left.commandId.localeCompare(right.commandId));
+      const overlays = (await requestToPromise<StoredOfflineOverlay[]>(tx.objectStore("overlays").getAll()))
+        .filter(record => recordInScope(record, scope))
+        .sort((left, right) => left.sequence - right.sequence || left.commandId.localeCompare(right.commandId));
+      const confirmedResults = (
+        await requestToPromise<StoredOfflineConfirmedResult[]>(tx.objectStore("confirmedResults").getAll())
+      ).filter(record => recordInScope(record, scope));
+
+      const base = copy.snapshot as unknown as OfflineWriteSnapshot;
+      return {
+        active: true,
+        generation: principal.generation,
+        saved: true,
+        visible: true,
+        writePrepared: hasCompleteWritePreparedSnapshot(copy.snapshot) && !copy.writeIncompatible,
+        compatibility: copy.writeIncompatible ? "incompatible_write" : null,
+        snapshotVersion: copy.snapshotVersion,
+        hiddenReason: null,
+        snapshot: buildLocalSnapshot(copy.snapshot, confirmedResults, overlays),
+        confirmedSnapshot: base,
+        operations,
+        overlays,
+        counts: countOperationStatuses(operations),
+      };
+    });
+  }
+
+  async listOperations(
+    scope: OfflineScope,
+    guard: OfflineWriteGuard,
+    options: { includeHidden?: boolean } = {}
+  ): Promise<StoredOfflineOperation[] | null> {
+    if (!this.writeStoresAvailable) {
+      const read = await this.readCollection(scope);
+      return read.active && read.generation === guard.generation ? [] : null;
+    }
+    return this.run(["principals", "copies", "queue"], "readonly", async tx => {
+      const principal = await requestToPromise<StoredPrincipal | undefined>(
+        tx.objectStore("principals").get(scope.instanceId)
+      );
+      if (principal?.principalId !== scope.principalId || principal.generation !== guard.generation) {
+        return null;
+      }
+      const copy = await requestToPromise<StoredOfflineCopy | undefined>(tx.objectStore("copies").get(scopeKey(scope)));
+      if (!copy || copy.schemaVersion !== OFFLINE_SCHEMA_VERSION) {
+        return [];
+      }
+      if (copy.visibility !== "visible" && !options.includeHidden) {
+        return [];
+      }
+      const operations = await requestToPromise<StoredOfflineOperation[]>(tx.objectStore("queue").getAll());
+      return operations
+        .filter(
+          operation =>
+            operation.instanceId === scope.instanceId &&
+            operation.principalId === scope.principalId &&
+            operation.collectionId === scope.collectionId
+        )
+        .sort((left, right) => left.sequence - right.sequence || left.commandId.localeCompare(right.commandId));
+    });
+  }
+
+  async getQueueSummary(
+    instanceId: string,
+    principalId: string,
+    guard?: { generation: number }
+  ): Promise<OfflineQueueSummary | null> {
+    if (!this.writeStoresAvailable) {
+      return null;
+    }
+    return this.run(["principals", "copies", "queue"], "readonly", async tx => {
+      const principal = await requestToPromise<StoredPrincipal | undefined>(
+        tx.objectStore("principals").get(instanceId)
+      );
+      if (principal?.principalId !== principalId || (guard && principal.generation !== guard.generation)) {
+        return null;
+      }
+      const copies = await requestToPromise<StoredOfflineCopy[]>(tx.objectStore("copies").getAll());
+      const visibleCollections = new Set(
+        copies
+          .filter(
+            copy =>
+              copy.instanceId === instanceId &&
+              copy.principalId === principalId &&
+              copy.schemaVersion === OFFLINE_SCHEMA_VERSION &&
+              copy.visibility === "visible"
+          )
+          .map(copy => copy.collectionId)
+      );
+      const operations = await requestToPromise<StoredOfflineOperation[]>(tx.objectStore("queue").getAll());
+      const counts = countOperationStatuses(
+        operations.filter(
+          operation =>
+            operation.instanceId === instanceId &&
+            operation.principalId === principalId &&
+            visibleCollections.has(operation.collectionId)
+        )
+      );
+      return { ...counts, collections: visibleCollections.size };
+    });
+  }
+
+  /**
+   * Atomically save a new domain operation, its local overlay and any outgoing
+   * files in one IndexedDB transaction. A quota or transaction failure returns
+   * failure and leaves the previous snapshot, queue and files intact.
+   */
+  async saveOperation(
+    scope: OfflineScope,
+    guard: OfflineWriteGuard,
+    input: OfflineNewOperation,
+    outgoingFiles: OfflineOutgoingFileInput[] = []
+  ): Promise<SaveOfflineOperationResult> {
+    if (!this.writeStoresAvailable) {
+      return { saved: false, reason: "schema_unavailable" };
+    }
+    try {
+      return await this.run(
+        ["principals", "versions", "copies", "queue", "overlays", "outgoingFiles"],
+        "readwrite",
+        async tx => {
+          const principal = await requestToPromise<StoredPrincipal | undefined>(
+            tx.objectStore("principals").get(scope.instanceId)
+          );
+          if (principal?.principalId !== scope.principalId || principal.generation !== guard.generation) {
+            return { saved: false, reason: "principal_changed" };
+          }
+
+          const copy = await requestToPromise<StoredOfflineCopy | undefined>(
+            tx.objectStore("copies").get(scopeKey(scope))
+          );
+          if (!copy || copy.schemaVersion !== OFFLINE_SCHEMA_VERSION) {
+            return { saved: false, reason: "not_saved" };
+          }
+          if (copy.visibility !== "visible") {
+            return { saved: false, reason: "not_visible" };
+          }
+          if (copy.writeIncompatible) {
+            return { saved: false, reason: "incompatible_server" };
+          }
+          if (!hasCompleteWritePreparedSnapshot(copy.snapshot)) {
+            return { saved: false, reason: "not_write_prepared" };
+          }
+          const basis = readWriteBasis(copy.snapshot);
+          if (!basis) {
+            return { saved: false, reason: "not_write_prepared" };
+          }
+
+          if (
+            !isJsonRecord(input) ||
+            (input.operationVersion !== undefined && input.operationVersion !== OFFLINE_OPERATION_VERSION) ||
+            !isJsonRecord(input.scope) ||
+            input.scope.instanceId !== scope.instanceId ||
+            input.scope.principalId !== scope.principalId ||
+            input.scope.collectionId !== scope.collectionId ||
+            typeof input.commandId !== "string" ||
+            input.commandId.length === 0 ||
+            typeof input.type !== "string" ||
+            input.type.length === 0 ||
+            typeof input.membershipId !== "string" ||
+            input.membershipId.length === 0 ||
+            typeof input.instanceEpoch !== "string" ||
+            input.instanceEpoch.length === 0 ||
+            !isJsonRecord(input.intent) ||
+            !isJsonRecord(input.localEffect) ||
+            typeof input.localEffect.kind !== "string" ||
+            input.localEffect.kind.length === 0
+          ) {
+            return { saved: false, reason: "invalid_operation" };
+          }
+          if (input.membershipId !== basis.membershipId || input.instanceEpoch !== basis.instanceEpoch) {
+            return { saved: false, reason: "write_basis_mismatch" };
+          }
+          if (
+            input.batchId !== undefined &&
+            input.batchId !== null &&
+            (typeof input.batchId !== "string" || input.batchId.length === 0)
+          ) {
+            return { saved: false, reason: "invalid_operation" };
+          }
+          const dependsOn = input.dependsOn ?? [];
+          if (
+            !Array.isArray(dependsOn) ||
+            dependsOn.some(
+              commandId => typeof commandId !== "string" || commandId.length === 0 || commandId === input.commandId
+            ) ||
+            new Set(dependsOn).size !== dependsOn.length
+          ) {
+            return { saved: false, reason: "invalid_operation" };
+          }
+          const outgoingFileIds = input.outgoingFileIds ?? [];
+          if (
+            !Array.isArray(outgoingFileIds) ||
+            outgoingFileIds.some(fileId => typeof fileId !== "string" || fileId.length === 0) ||
+            new Set(outgoingFileIds).size !== outgoingFileIds.length
+          ) {
+            return { saved: false, reason: "invalid_operation" };
+          }
+          if (dependsOn.length === 0 && containsBindPlaceholder(input.intent)) {
+            return { saved: false, reason: "invalid_operation" };
+          }
+          if (input.resolvedWire !== undefined && input.resolvedWire !== null) {
+            if (containsBindPlaceholder(input.intent)) {
+              return { saved: false, reason: "invalid_operation" };
+            }
+            const expectedWire = buildResolvedWireEnvelope(
+              {
+                commandId: input.commandId,
+                batchId: input.batchId ?? null,
+                scope,
+                membershipId: input.membershipId,
+                instanceEpoch: input.instanceEpoch,
+                type: input.type,
+              },
+              input.intent,
+              defaultPreconditionsForCommand(input.type)
+            );
+            if (
+              canonicalJsonString(input.resolvedWire) !== canonicalJsonString(expectedWire) ||
+              !validateResolvedWire(
+                input.resolvedWire,
+                scope,
+                input.commandId,
+                input.type,
+                input.batchId ?? null,
+                input.membershipId,
+                input.instanceEpoch
+              )
+            ) {
+              return { saved: false, reason: "invalid_operation" };
+            }
+          }
+          if (!Array.isArray(outgoingFiles)) {
+            return { saved: false, reason: "file_mismatch" };
+          }
+          const requestedFileIds = new Set(outgoingFileIds);
+          const seenFileIds = new Set<string>();
+          for (const file of outgoingFiles) {
+            if (
+              !isJsonRecord(file) ||
+              typeof file.fileId !== "string" ||
+              file.fileId.length === 0 ||
+              seenFileIds.has(file.fileId) ||
+              !requestedFileIds.has(file.fileId) ||
+              typeof file.mimeType !== "string" ||
+              file.mimeType.length === 0 ||
+              typeof file.sizeBytes !== "number" ||
+              !Number.isFinite(file.sizeBytes) ||
+              file.sizeBytes < 0 ||
+              !file.blob ||
+              typeof file.blob !== "object" ||
+              (file.kind !== undefined && file.kind !== "original" && file.kind !== "thumbnail")
+            ) {
+              return { saved: false, reason: "file_mismatch" };
+            }
+            seenFileIds.add(file.fileId);
+          }
+          if (seenFileIds.size !== requestedFileIds.size) {
+            return { saved: false, reason: "file_mismatch" };
+          }
+
+          const queueStore = tx.objectStore("queue");
+          for (const dependency of dependsOn) {
+            const existing = await requestToPromise<StoredOfflineOperation | undefined>(
+              queueStore.get(scopeKey(scope, dependency))
+            );
+            if (!existing) {
+              return { saved: false, reason: "missing_dependency" };
+            }
+          }
+          const existing = await requestToPromise<StoredOfflineOperation | undefined>(
+            queueStore.get(scopeKey(scope, input.commandId))
+          );
+          if (existing) {
+            return { saved: false, reason: "command_exists" };
+          }
+          const outgoingStore = tx.objectStore("outgoingFiles");
+          const existingOutgoingFiles = await requestToPromise<StoredOfflineOutgoingFile[]>(outgoingStore.getAll());
+          if (existingOutgoingFiles.some(file => recordInScope(file, scope) && requestedFileIds.has(file.fileId))) {
+            return { saved: false, reason: "file_exists" };
+          }
+
+          const versionsStore = tx.objectStore("versions");
+          const versionKey = scopeKey(scope);
+          const version = await requestToPromise<StoredVersion | undefined>(versionsStore.get(versionKey));
+          const sequence = (version?.operationSequence ?? 0) + 1;
+
+          const operation: StoredOfflineOperation = {
+            operationVersion: OFFLINE_OPERATION_VERSION,
+            commandId: input.commandId,
+            batchId: input.batchId ?? null,
+            scope: {
+              instanceId: scope.instanceId,
+              principalId: scope.principalId,
+              collectionId: scope.collectionId,
+            },
+            instanceId: scope.instanceId,
+            principalId: scope.principalId,
+            collectionId: scope.collectionId,
+            membershipId: input.membershipId,
+            instanceEpoch: input.instanceEpoch,
+            type: input.type,
+            intent: structuredClone(input.intent),
+            dependsOn: [...dependsOn],
+            resolvedWire: input.resolvedWire ? structuredClone(input.resolvedWire) : null,
+            localEffect: structuredClone(input.localEffect),
+            outgoingFileIds: [...outgoingFileIds],
+            status: "pending",
+            inflight: null,
+            lastError: null,
+            result: null,
+            sequence,
+          };
+          await requestToPromise(queueStore.add(operation));
+
+          const overlay: StoredOfflineOverlay = {
+            instanceId: scope.instanceId,
+            principalId: scope.principalId,
+            collectionId: scope.collectionId,
+            commandId: operation.commandId,
+            operationVersion: OFFLINE_OPERATION_VERSION,
+            scope: operation.scope,
+            sequence,
+            membershipId: operation.membershipId,
+            instanceEpoch: operation.instanceEpoch,
+            effect: structuredClone(operation.localEffect),
+          };
+          await requestToPromise(tx.objectStore("overlays").put(overlay));
+
+          for (const file of outgoingFiles) {
+            const record: StoredOfflineOutgoingFile = {
+              instanceId: scope.instanceId,
+              principalId: scope.principalId,
+              collectionId: scope.collectionId,
+              fileId: file.fileId,
+              schemaVersion: OFFLINE_SCHEMA_VERSION,
+              commandId: operation.commandId,
+              blob: file.blob,
+              mimeType: file.mimeType,
+              sizeBytes: file.sizeBytes,
+              kind: file.kind ?? "original",
+            };
+            if (file.parentAttachmentId !== undefined) {
+              record.parentAttachmentId = file.parentAttachmentId;
+            }
+            if (file.title !== undefined) {
+              record.title = file.title;
+            }
+            await requestToPromise(outgoingStore.add(record));
+          }
+
+          await requestToPromise(
+            versionsStore.put({
+              instanceId: scope.instanceId,
+              principalId: scope.principalId,
+              collectionId: scope.collectionId,
+              revision: version?.revision ?? 0,
+              sequence: version?.sequence ?? 0,
+              operationSequence: sequence,
+            } satisfies StoredVersion)
+          );
+
+          return { saved: true, operation };
+        }
+      );
+    } catch (error) {
+      if (isQuotaExceededError(error)) {
+        return { saved: false, reason: "quota_exceeded" };
+      }
+      if (isJsonRecord(error) && error.name === "ConstraintError") {
+        return { saved: false, reason: "command_exists" };
+      }
+      return { saved: false, reason: "transaction_failed" };
+    }
+  }
+
+  async acquireLease(
+    scope: OfflineScope,
+    guard: OfflineWriteGuard,
+    key: string,
+    ownerId: string,
+    ttlMs: number,
+    nowMs: number = Date.now()
+  ): Promise<AcquireOfflineLeaseResult> {
+    if (!this.writeStoresAvailable) {
+      return { acquired: false, reason: "schema_unavailable" };
+    }
+    if (
+      typeof key !== "string" ||
+      key.length === 0 ||
+      typeof ownerId !== "string" ||
+      ownerId.length === 0 ||
+      !Number.isFinite(ttlMs) ||
+      ttlMs <= 0 ||
+      !Number.isFinite(nowMs)
+    ) {
+      return { acquired: false, reason: "invalid_operation" };
+    }
+    try {
+      return await this.run(["principals", "leases"], "readwrite", async tx => {
+        const principal = await requestToPromise<StoredPrincipal | undefined>(
+          tx.objectStore("principals").get(scope.instanceId)
+        );
+        if (principal?.principalId !== scope.principalId || principal.generation !== guard.generation) {
+          return { acquired: false, reason: "principal_changed" };
+        }
+        const acquired = await acquireStoredLease(tx, scope, key, ownerId, ttlMs, nowMs);
+        if (!acquired.acquired) {
+          return { acquired: false, reason: "lease_held" };
+        }
+        return { acquired: true, lease: acquired.lease };
+      });
+    } catch (error) {
+      if (isQuotaExceededError(error)) {
+        return { acquired: false, reason: "quota_exceeded" };
+      }
+      return { acquired: false, reason: "transaction_failed" };
+    }
+  }
+
+  /**
+   * Claim one queued operation for sending across tabs. Only a visible
+   * write-prepared copy whose write basis matches the operation may be claimed;
+   * the persisted fence increases on each ownership change and the command ID
+   * and content never change.
+   */
+  async claimOperation(
+    scope: OfflineScope,
+    guard: OfflineWriteGuard,
+    commandId: string,
+    ownerId: string,
+    ttlMs: number,
+    nowMs: number = Date.now()
+  ): Promise<ClaimOfflineOperationResult> {
+    if (!this.writeStoresAvailable) {
+      return { claimed: false, reason: "schema_unavailable" };
+    }
+    if (
+      typeof commandId !== "string" ||
+      commandId.length === 0 ||
+      typeof ownerId !== "string" ||
+      ownerId.length === 0 ||
+      !Number.isFinite(ttlMs) ||
+      ttlMs <= 0 ||
+      !Number.isFinite(nowMs)
+    ) {
+      return { claimed: false, reason: "invalid_operation" };
+    }
+    try {
+      return await this.run(["principals", "copies", "queue", "leases"], "readwrite", async tx => {
+        const principal = await requestToPromise<StoredPrincipal | undefined>(
+          tx.objectStore("principals").get(scope.instanceId)
+        );
+        if (principal?.principalId !== scope.principalId || principal.generation !== guard.generation) {
+          return { claimed: false, reason: "principal_changed" };
+        }
+        const copy = await requestToPromise<StoredOfflineCopy | undefined>(
+          tx.objectStore("copies").get(scopeKey(scope))
+        );
+        if (!copy || copy.schemaVersion !== OFFLINE_SCHEMA_VERSION) {
+          return { claimed: false, reason: "not_saved" };
+        }
+        if (copy.visibility !== "visible") {
+          return { claimed: false, reason: "not_visible" };
+        }
+        if (copy.writeIncompatible) {
+          return { claimed: false, reason: "incompatible_server" };
+        }
+        if (!hasCompleteWritePreparedSnapshot(copy.snapshot)) {
+          return { claimed: false, reason: "not_write_prepared" };
+        }
+        const basis = readWriteBasis(copy.snapshot);
+        if (!basis) {
+          return { claimed: false, reason: "not_write_prepared" };
+        }
+        const queueStore = tx.objectStore("queue");
+        const queueKey = scopeKey(scope, commandId);
+        const operation = await requestToPromise<StoredOfflineOperation | undefined>(queueStore.get(queueKey));
+        if (!operation) {
+          return { claimed: false, reason: "operation_missing" };
+        }
+        if (operation.status !== "pending" && operation.status !== "paused") {
+          return { claimed: false, reason: "not_claimable" };
+        }
+        if (!operationMatchesWriteBasis(operation, basis)) {
+          return { claimed: false, reason: "write_basis_mismatch" };
+        }
+        const acceptedResults = new Map<string, OfflineCommandResult>();
+        for (const dependencyId of operation.dependsOn) {
+          const dependency = await requestToPromise<StoredOfflineOperation | undefined>(
+            queueStore.get(scopeKey(scope, dependencyId))
+          );
+          if (!dependency) {
+            const blocked: StoredOfflineOperation = {
+              ...operation,
+              status: "requires_review",
+              lastError: { code: "dependency_missing", reason: dependencyId },
+            };
+            await requestToPromise(queueStore.put(blocked));
+            return { claimed: false, reason: "dependency_missing", operation: blocked };
+          }
+          if (dependency.status !== "accepted" || !dependency.result) {
+            const blocked: StoredOfflineOperation = {
+              ...operation,
+              status: "paused",
+              lastError: { code: "dependency_blocked", reason: dependencyId },
+            };
+            await requestToPromise(queueStore.put(blocked));
+            return { claimed: false, reason: "dependency_blocked", operation: blocked };
+          }
+          acceptedResults.set(dependency.commandId, dependency.result);
+        }
+        let payload = operation.intent;
+        if (containsBindPlaceholder(operation.intent)) {
+          const resolution = resolveCommandIntentBindings(operation.intent, acceptedResults, operation);
+          if (!resolution.resolved) {
+            if (resolution.reason === "dependency_unresolved") {
+              const conflict: StoredOfflineOperation = {
+                ...operation,
+                status: "conflict",
+                lastError: { code: "dependency_unresolved", reason: resolution.commandId ?? null },
+              };
+              await requestToPromise(queueStore.put(conflict));
+              return { claimed: false, reason: "dependency_unresolved", operation: conflict };
+            }
+            return { claimed: false, reason: "wire_unresolved" };
+          }
+          if (!isJsonRecord(resolution.value)) {
+            return { claimed: false, reason: "wire_unresolved" };
+          }
+          payload = resolution.value;
+        }
+        const expectedWire = buildResolvedWireEnvelope(
+          operation,
+          payload,
+          defaultPreconditionsForCommand(operation.type)
+        );
+        if (
+          !validateResolvedWire(
+            expectedWire,
+            scope,
+            operation.commandId,
+            operation.type,
+            operation.batchId,
+            operation.membershipId,
+            operation.instanceEpoch
+          )
+        ) {
+          return { claimed: false, reason: "wire_unresolved" };
+        }
+        if (
+          operation.resolvedWire &&
+          (!validateResolvedWire(
+            operation.resolvedWire,
+            scope,
+            operation.commandId,
+            operation.type,
+            operation.batchId,
+            operation.membershipId,
+            operation.instanceEpoch
+          ) ||
+            canonicalJsonString(operation.resolvedWire) !== canonicalJsonString(expectedWire))
+        ) {
+          return { claimed: false, reason: "wire_unresolved" };
+        }
+        const prepared: StoredOfflineOperation = operation.resolvedWire
+          ? operation
+          : { ...operation, resolvedWire: expectedWire };
+        const acquired = await acquireStoredLease(tx, scope, commandId, ownerId, ttlMs, nowMs);
+        if (!acquired.acquired) {
+          return { claimed: false, reason: "lease_held" };
+        }
+        const lease = acquired.lease;
+        const inflight: OfflineWorkLease = {
+          key: commandId,
+          ownerId,
+          fence: lease.fence,
+          expiresAt: lease.expiresAt,
+        };
+        const updated: StoredOfflineOperation = {
+          ...prepared,
+          status: "pending",
+          lastError: null,
+          inflight,
+        };
+        await requestToPromise(queueStore.put(updated));
+        return { claimed: true, lease, operation: updated };
+      });
+    } catch (error) {
+      if (isQuotaExceededError(error)) {
+        return { claimed: false, reason: "quota_exceeded" };
+      }
+      return { claimed: false, reason: "transaction_failed" };
+    }
+  }
+
+  async releaseLease(
+    scope: OfflineScope,
+    guard: OfflineWriteGuard,
+    lease: OfflineWorkLease
+  ): Promise<ReleaseOfflineLeaseResult> {
+    if (!this.writeStoresAvailable) {
+      return { released: false, reason: "schema_unavailable" };
+    }
+    if (!isJsonRecord(lease) || typeof lease.key !== "string" || typeof lease.ownerId !== "string") {
+      return { released: false, reason: "invalid_operation" };
+    }
+    try {
+      return await this.run(["principals", "queue", "leases"], "readwrite", async tx => {
+        const principal = await requestToPromise<StoredPrincipal | undefined>(
+          tx.objectStore("principals").get(scope.instanceId)
+        );
+        if (principal?.principalId !== scope.principalId || principal.generation !== guard.generation) {
+          return { released: false, reason: "principal_changed" };
+        }
+        const leases = tx.objectStore("leases");
+        const leaseKey = scopeKey(scope, lease.key);
+        const existing = await requestToPromise<StoredOfflineLease | undefined>(leases.get(leaseKey));
+        if (
+          !existing ||
+          existing.ownerId !== lease.ownerId ||
+          existing.fence !== lease.fence ||
+          existing.key !== lease.key
+        ) {
+          return { released: false, reason: "lease_lost" };
+        }
+        await requestToPromise(leases.put({ ...existing, expiresAt: 0 } satisfies StoredOfflineLease));
+        const queueStore = tx.objectStore("queue");
+        const operation = await requestToPromise<StoredOfflineOperation | undefined>(
+          queueStore.get(scopeKey(scope, lease.key))
+        );
+        if (
+          operation?.inflight &&
+          operation.inflight.ownerId === lease.ownerId &&
+          operation.inflight.fence === lease.fence
+        ) {
+          await requestToPromise(queueStore.put({ ...operation, inflight: null } satisfies StoredOfflineOperation));
+        }
+        return { released: true };
+      });
+    } catch (error) {
+      if (isQuotaExceededError(error)) {
+        return { released: false, reason: "quota_exceeded" };
+      }
+      return { released: false, reason: "transaction_failed" };
+    }
+  }
+
+  /**
+   * Persist a retryable sender failure (offline, 401, 429, 5xx, timeout):
+   * the operation becomes paused with its error, its in-flight claim clears,
+   * and the fence stays monotonically persisted for the next take-over.
+   */
+  async pauseOperation(
+    scope: OfflineScope,
+    guard: OfflineWriteGuard,
+    commandId: string,
+    lease: OfflineWorkLease,
+    error: OfflineOperationError
+  ): Promise<PauseOfflineOperationResult> {
+    if (!this.writeStoresAvailable) {
+      return { paused: false, reason: "schema_unavailable" };
+    }
+    if (
+      !isJsonRecord(lease) ||
+      lease.key !== commandId ||
+      typeof lease.ownerId !== "string" ||
+      typeof lease.fence !== "number"
+    ) {
+      return { paused: false, reason: "lease_required" };
+    }
+    if (!isJsonRecord(error) || typeof error.code !== "string" || error.code.length === 0) {
+      return { paused: false, reason: "invalid_operation" };
+    }
+    try {
+      return await this.run(["principals", "queue", "leases"], "readwrite", async tx => {
+        const principal = await requestToPromise<StoredPrincipal | undefined>(
+          tx.objectStore("principals").get(scope.instanceId)
+        );
+        if (principal?.principalId !== scope.principalId || principal.generation !== guard.generation) {
+          return { paused: false, reason: "principal_changed" };
+        }
+        const queueStore = tx.objectStore("queue");
+        const operation = await requestToPromise<StoredOfflineOperation | undefined>(
+          queueStore.get(scopeKey(scope, commandId))
+        );
+        if (!operation) {
+          return { paused: false, reason: "operation_missing" };
+        }
+        if (operation.status === "accepted") {
+          return { paused: false, reason: "operation_resolved", operation };
+        }
+        const leases = tx.objectStore("leases");
+        const storedLease = await requestToPromise<StoredOfflineLease | undefined>(
+          leases.get(scopeKey(scope, commandId))
+        );
+        if (
+          !storedLease ||
+          storedLease.ownerId !== lease.ownerId ||
+          storedLease.fence !== lease.fence ||
+          !operation.inflight ||
+          operation.inflight.ownerId !== lease.ownerId ||
+          operation.inflight.fence !== lease.fence
+        ) {
+          return { paused: false, reason: "lease_lost" };
+        }
+        const lastError: OfflineOperationError = {
+          code: error.code,
+          ...(error.reason !== undefined ? { reason: error.reason } : {}),
+          ...(error.status !== undefined ? { status: error.status } : {}),
+          ...(error.retryAfter !== undefined ? { retryAfter: error.retryAfter } : {}),
+          ...(error.temporaryRefusal !== undefined ? { temporaryRefusal: error.temporaryRefusal } : {}),
+        };
+        const paused: StoredOfflineOperation = {
+          ...operation,
+          status: "paused",
+          inflight: null,
+          lastError,
+        };
+        await requestToPromise(queueStore.put(paused));
+        await requestToPromise(leases.put({ ...storedLease, expiresAt: 0 } satisfies StoredOfflineLease));
+        return { paused: true, operation: paused };
+      });
+    } catch (error) {
+      if (isQuotaExceededError(error)) {
+        return { paused: false, reason: "quota_exceeded" };
+      }
+      return { paused: false, reason: "transaction_failed" };
+    }
+  }
+
+  /**
+   * Resolve `$bind` placeholders in an operation's intent from accepted
+   * dependency results and freeze the complete wire envelope before its first
+   * send. The frozen body never changes afterwards; retries reuse it as is.
+   */
+  async freezeOperationWire(
+    scope: OfflineScope,
+    guard: OfflineWriteGuard,
+    commandId: string
+  ): Promise<FreezeOfflineWireResult> {
+    if (!this.writeStoresAvailable) {
+      return { frozen: false, reason: "schema_unavailable" };
+    }
+    try {
+      return await this.run(["principals", "copies", "queue"], "readwrite", async tx => {
+        const principal = await requestToPromise<StoredPrincipal | undefined>(
+          tx.objectStore("principals").get(scope.instanceId)
+        );
+        if (principal?.principalId !== scope.principalId || principal.generation !== guard.generation) {
+          return { frozen: false, reason: "principal_changed" };
+        }
+        const copy = await requestToPromise<StoredOfflineCopy | undefined>(
+          tx.objectStore("copies").get(scopeKey(scope))
+        );
+        if (!copy || copy.schemaVersion !== OFFLINE_SCHEMA_VERSION) {
+          return { frozen: false, reason: "not_saved" };
+        }
+        if (copy.visibility !== "visible") {
+          return { frozen: false, reason: "not_visible" };
+        }
+        if (copy.writeIncompatible) {
+          return { frozen: false, reason: "incompatible_server" };
+        }
+        if (!hasCompleteWritePreparedSnapshot(copy.snapshot)) {
+          return { frozen: false, reason: "not_write_prepared" };
+        }
+        const basis = readWriteBasis(copy.snapshot);
+        if (!basis) {
+          return { frozen: false, reason: "not_write_prepared" };
+        }
+        const queueStore = tx.objectStore("queue");
+        const operation = await requestToPromise<StoredOfflineOperation | undefined>(
+          queueStore.get(scopeKey(scope, commandId))
+        );
+        if (!operation) {
+          return { frozen: false, reason: "operation_missing" };
+        }
+        if (operation.status === "accepted") {
+          return { frozen: false, reason: "operation_resolved", operation };
+        }
+        if (!operationMatchesWriteBasis(operation, basis)) {
+          return { frozen: false, reason: "write_basis_mismatch" };
+        }
+        if (operation.inflight) {
+          return { frozen: false, reason: "already_inflight", operation };
+        }
+        if (
+          operation.resolvedWire &&
+          validateResolvedWire(
+            operation.resolvedWire,
+            scope,
+            operation.commandId,
+            operation.type,
+            operation.batchId,
+            operation.membershipId,
+            operation.instanceEpoch
+          )
+        ) {
+          return { frozen: true, alreadyFrozen: true, operation };
+        }
+        const acceptedResults = new Map<string, OfflineCommandResult>();
+        for (const dependencyId of operation.dependsOn) {
+          const dependency = await requestToPromise<StoredOfflineOperation | undefined>(
+            queueStore.get(scopeKey(scope, dependencyId))
+          );
+          if (!dependency) {
+            return { frozen: false, reason: "dependency_missing", operation };
+          }
+          if (dependency.status !== "accepted" || !dependency.result) {
+            return { frozen: false, reason: "dependency_blocked", operation };
+          }
+          acceptedResults.set(dependency.commandId, dependency.result);
+        }
+        const resolution = resolveCommandIntentBindings(operation.intent, acceptedResults, operation);
+        if (!resolution.resolved) {
+          if (resolution.reason === "dependency_unresolved") {
+            const conflict: StoredOfflineOperation = {
+              ...operation,
+              status: "conflict",
+              lastError: {
+                code: "dependency_unresolved",
+                reason: resolution.commandId ?? null,
+              },
+            };
+            await requestToPromise(queueStore.put(conflict));
+            return { frozen: false, reason: "dependency_unresolved", operation: conflict };
+          }
+          return { frozen: false, reason: "invalid_operation", operation };
+        }
+        if (!isJsonRecord(resolution.value)) {
+          return { frozen: false, reason: "invalid_operation", operation };
+        }
+        const envelope = buildResolvedWireEnvelope(
+          operation,
+          resolution.value,
+          defaultPreconditionsForCommand(operation.type)
+        );
+        if (
+          !validateResolvedWire(
+            envelope,
+            scope,
+            operation.commandId,
+            operation.type,
+            operation.batchId,
+            operation.membershipId,
+            operation.instanceEpoch
+          )
+        ) {
+          return { frozen: false, reason: "invalid_operation", operation };
+        }
+        const frozen: StoredOfflineOperation = {
+          ...operation,
+          resolvedWire: envelope,
+        };
+        await requestToPromise(queueStore.put(frozen));
+        return { frozen: true, operation: frozen };
+      });
+    } catch (error) {
+      if (isQuotaExceededError(error)) {
+        return { frozen: false, reason: "quota_exceeded" };
+      }
+      return { frozen: false, reason: "transaction_failed" };
+    }
+  }
+
+  /**
+   * Record a server result under the current cross-tab lease. Accepted results
+   * atomically replace the operation's local marker with authoritative records,
+   * remove only that overlay, and delete its accepted outgoing files; newer
+   * local operations on the same record remain applied on top. Conflicts and
+   * unknown outcomes keep the operation, overlay and files until user action.
+   */
+  async recordOutcome(
+    scope: OfflineScope,
+    guard: OfflineWriteGuard,
+    commandId: string,
+    result: OfflineCommandResult,
+    lease: OfflineWorkLease
+  ): Promise<RecordOfflineOutcomeResult> {
+    if (!this.writeStoresAvailable) {
+      return { recorded: false, reason: "schema_unavailable" };
+    }
+    if (!validateCommandResult(result) || result.commandId !== commandId) {
+      return { recorded: false, reason: "invalid_result" };
+    }
+    if (
+      !isJsonRecord(lease) ||
+      lease.key !== commandId ||
+      typeof lease.ownerId !== "string" ||
+      typeof lease.fence !== "number"
+    ) {
+      return { recorded: false, reason: "lease_required" };
+    }
+    try {
+      return await this.run(
+        ["principals", "copies", "queue", "overlays", "confirmedResults", "outgoingFiles", "leases"],
+        "readwrite",
+        async tx => {
+          const principal = await requestToPromise<StoredPrincipal | undefined>(
+            tx.objectStore("principals").get(scope.instanceId)
+          );
+          if (principal?.principalId !== scope.principalId || principal.generation !== guard.generation) {
+            return { recorded: false, reason: "principal_changed" };
+          }
+          const queueStore = tx.objectStore("queue");
+          const queueKey = scopeKey(scope, commandId);
+          const operation = await requestToPromise<StoredOfflineOperation | undefined>(queueStore.get(queueKey));
+          if (!operation) {
+            return { recorded: false, reason: "operation_missing" };
+          }
+          if (operation.status === "accepted") {
+            return { recorded: false, reason: "operation_resolved", operation };
+          }
+          const leases = tx.objectStore("leases");
+          const leaseKey = scopeKey(scope, commandId);
+          const storedLease = await requestToPromise<StoredOfflineLease | undefined>(leases.get(leaseKey));
+          if (
+            !storedLease ||
+            storedLease.ownerId !== lease.ownerId ||
+            storedLease.fence !== lease.fence ||
+            storedLease.key !== commandId ||
+            !operation.inflight ||
+            operation.inflight.ownerId !== lease.ownerId ||
+            operation.inflight.fence !== lease.fence
+          ) {
+            return { recorded: false, reason: "lease_lost" };
+          }
+
+          if (isAcceptedResult(result)) {
+            if (result.membershipId !== operation.membershipId || result.instanceEpoch !== operation.instanceEpoch) {
+              return { recorded: false, reason: "membership_mismatch" };
+            }
+            const copy = await requestToPromise<StoredOfflineCopy | undefined>(
+              tx.objectStore("copies").get(scopeKey(scope))
+            );
+            const currentBasis =
+              copy && copy.schemaVersion === OFFLINE_SCHEMA_VERSION ? readWriteBasis(copy.snapshot) : null;
+            if (
+              currentBasis &&
+              (currentBasis.membershipId !== result.membershipId || currentBasis.instanceEpoch !== result.instanceEpoch)
+            ) {
+              return { recorded: false, reason: "membership_mismatch" };
+            }
+            if (!resultCoversOperation(operation, result) || result.stateRevision === undefined) {
+              return { recorded: false, reason: "incomplete_result" };
+            }
+            const accepted: StoredOfflineOperation = {
+              ...operation,
+              status: "accepted",
+              inflight: null,
+              lastError: null,
+              result: structuredClone(result),
+            };
+            const confirmed: StoredOfflineConfirmedResult = {
+              instanceId: scope.instanceId,
+              principalId: scope.principalId,
+              collectionId: scope.collectionId,
+              commandId,
+              operationVersion: OFFLINE_OPERATION_VERSION,
+              scope: operation.scope,
+              sequence: operation.sequence,
+              membershipId: result.membershipId,
+              instanceEpoch: result.instanceEpoch,
+              stateRevision: result.stateRevision,
+              result: structuredClone(result),
+            };
+            await requestToPromise(queueStore.put(accepted));
+            await requestToPromise(tx.objectStore("confirmedResults").put(confirmed));
+            await requestToPromise(tx.objectStore("overlays").delete(scopeKey(scope, commandId)));
+            await deleteOutgoingFilesForCommand(tx, scope, commandId);
+            await markStoredLeaseExpired(tx, scope, commandId);
+            return { recorded: true, accepted: true, operation: accepted };
+          }
+
+          const resolved: StoredOfflineOperation = {
+            ...operation,
+            status: queueStatusForResult(result),
+            inflight: null,
+            lastError: operationErrorFromResult(result),
+            result: structuredClone(result),
+          };
+          await requestToPromise(queueStore.put(resolved));
+          await markStoredLeaseExpired(tx, scope, commandId);
+          return { recorded: true, accepted: false, operation: resolved };
+        }
+      );
+    } catch (error) {
+      if (isQuotaExceededError(error)) {
+        return { recorded: false, reason: "quota_exceeded" };
+      }
+      return { recorded: false, reason: "transaction_failed" };
+    }
+  }
+
+  /**
+   * Explicit user decision to discard one unresolved local operation together
+   * with its overlay and outgoing files. Accepted operations are immutable.
+   */
+  async discardOperation(
+    scope: OfflineScope,
+    guard: OfflineWriteGuard,
+    commandId: string
+  ): Promise<DiscardOfflineOperationResult> {
+    if (!this.writeStoresAvailable) {
+      return { discarded: false, reason: "schema_unavailable" };
+    }
+    try {
+      return await this.run(
+        ["principals", "queue", "overlays", "confirmedResults", "outgoingFiles", "leases"],
+        "readwrite",
+        async tx => {
+          const principal = await requestToPromise<StoredPrincipal | undefined>(
+            tx.objectStore("principals").get(scope.instanceId)
+          );
+          if (principal?.principalId !== scope.principalId || principal.generation !== guard.generation) {
+            return { discarded: false, reason: "principal_changed" };
+          }
+          const queueStore = tx.objectStore("queue");
+          const queueKey = scopeKey(scope, commandId);
+          const operation = await requestToPromise<StoredOfflineOperation | undefined>(queueStore.get(queueKey));
+          if (!operation) {
+            return { discarded: false, reason: "operation_missing" };
+          }
+          if (operation.status === "accepted") {
+            return { discarded: false, reason: "already_accepted" };
+          }
+          await requestToPromise(queueStore.delete(queueKey));
+          await requestToPromise(tx.objectStore("overlays").delete(scopeKey(scope, commandId)));
+          await requestToPromise(tx.objectStore("confirmedResults").delete(scopeKey(scope, commandId)));
+          await deleteOutgoingFilesForCommand(tx, scope, commandId);
+          await markStoredLeaseExpired(tx, scope, commandId);
+          return { discarded: true };
+        }
+      );
+    } catch (error) {
+      if (isQuotaExceededError(error)) {
+        return { discarded: false, reason: "quota_exceeded" };
+      }
+      return { discarded: false, reason: "transaction_failed" };
+    }
+  }
+
+  async readOutgoingFile(
+    scope: OfflineScope,
+    guard: OfflineWriteGuard,
+    fileId: string
+  ): Promise<StoredOfflineOutgoingFile | null> {
+    if (!this.writeStoresAvailable) {
+      return null;
+    }
+    return this.run(["principals", "copies", "outgoingFiles"], "readonly", async tx => {
+      const principal = await requestToPromise<StoredPrincipal | undefined>(
+        tx.objectStore("principals").get(scope.instanceId)
+      );
+      if (principal?.principalId !== scope.principalId || principal.generation !== guard.generation) {
+        return null;
+      }
+      const copy = await requestToPromise<StoredOfflineCopy | undefined>(tx.objectStore("copies").get(scopeKey(scope)));
+      if (!copy || copy.schemaVersion !== OFFLINE_SCHEMA_VERSION || copy.visibility !== "visible") {
+        return null;
+      }
+      const files = await requestToPromise<StoredOfflineOutgoingFile[]>(tx.objectStore("outgoingFiles").getAll());
+      const file = files.find(entry => recordInScope(entry, scope) && entry.fileId === fileId);
       if (!file || file.schemaVersion !== OFFLINE_SCHEMA_VERSION) {
         return null;
       }

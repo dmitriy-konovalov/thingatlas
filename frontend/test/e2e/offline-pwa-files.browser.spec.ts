@@ -445,7 +445,7 @@ test.describe("Offline PWA collection files and settings", () => {
     await expect(card.getByTestId("offline-save-collection")).toBeVisible();
     const remaining = await page.evaluate(async () => {
       const db = await new Promise<IDBDatabase>((resolve, reject) => {
-        const request = indexedDB.open("thingatlas-offline", 1);
+        const request = indexedDB.open("thingatlas-offline");
         request.onsuccess = () => resolve(request.result);
         request.onerror = () => reject(request.error);
       });
