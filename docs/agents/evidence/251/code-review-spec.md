@@ -67,7 +67,14 @@ exercised only through repository queries. Resolution: the self-host `Background
 notifier delivery test was added, sending before the accepted command (no request), after
 accepted create (one request containing the entry), and after accepted delete (no new request).
 
-Final re-review: pending final commit.
+## Final re-review result at `26bbbb69`
+
+**Spec axis clean.** `TestSelfHostBackgroundNotifierSeesAcceptedOfflineMaintenanceCommands`
+exercises `BackgroundService.SendNotifiersToday` with an active webhook notifier: no
+delivery before accepted `maintenance.create`, one delivery containing the accepted entry
+afterward, and no new delivery after accepted `maintenance.delete`. The previous self-host
+reminder-delivery partial is resolved; the other four findings remain fixed; no remaining
+Spec findings under issue #251, ADR 0024, or `docs/offline-pwa-v1.md`.
 
 ## Verification
 

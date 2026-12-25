@@ -69,6 +69,14 @@ confirmed the scoped update query, localized `dependency_blocked` key, and that 
 address the earlier judgement findings. Non-blocking leftovers: duplicated
 `activeCollectionId` helper and anonymous snapshot-record shape.
 
+## Final re-review at `26bbbb69`
+
+**Standards axis clean at `26bbbb69`.** The final commit adds only the self-host notifier
+delivery test and evidence docs. Non-blocking notes: prefer recording an HTTP handler read
+error and asserting after `SendNotifiersToday` rather than calling `require` from the server
+goroutine; computing the scheduled date right before the test command avoids a theoretical
+local-midnight edge.
+
 ## Verification
 
 - `go test ./internal/data/repo -run TestOfflineCommandMaintenance` — pass (SQLite; PostgreSQL
