@@ -8712,6 +8712,9 @@ const docTemplate = `{
                 "soldTo": {
                     "type": "string"
                 },
+                "syncChildEntityLocations": {
+                    "type": "boolean"
+                },
                 "tagIds": {
                     "type": "array",
                     "items": {

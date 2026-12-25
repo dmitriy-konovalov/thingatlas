@@ -210,6 +210,7 @@ export {
   resultCoversOperation,
   validateCommandResult,
   validateResolvedWire,
+  type AcceptServerStateResult,
   type AcquireOfflineLeaseResult,
   type ClaimOfflineOperationResult,
   type DiscardOfflineOperationResult,
@@ -251,6 +252,7 @@ export {
   type StoredOfflineOperation,
   type StoredOfflineOutgoingFile,
   type StoredOfflineOverlay,
+  type TransferOfflineOperationsResult,
 } from "./write-queue";
 
 export { applyCommandResult, applyLocalEffect, buildLocalSnapshot, queueNeededFileIds } from "./overlay";
@@ -277,3 +279,32 @@ export {
   type OfflineEntityScalarValues,
   type OfflineEntityUpdateValues,
 } from "./entity-forms";
+
+export {
+  buildResubmissionDraft,
+  buildTransferredDraft,
+  classifyTransferCandidate,
+  countQueueCategories,
+  editableOperationFields,
+  emptyQueueCategoryCounts,
+  findAuthoritativeRecord,
+  generateCommandId,
+  isCreationOperationType,
+  isOperationOnOldBasis,
+  isUncertainOldCreation,
+  localCreateSummary,
+  operationCompareRows,
+  operationLocalValues,
+  operationRecordName,
+  operationTarget,
+  queueCategoryFor,
+  resultConflictValues,
+  type OfflineCompareRow,
+  type OfflineDraftBuildResult,
+  type OfflineLocalRecordSummary,
+  type OfflineOperationTarget,
+  type OfflineQueueCategory,
+  type OfflineQueueCategoryCounts,
+  type OfflineTransferCandidate,
+  type OfflineTransferExclusion,
+} from "./queue-review";

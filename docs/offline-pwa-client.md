@@ -665,8 +665,8 @@ can extend the forms without reimplementing them:
 
 - `frontend/lib/offline/entity-forms.ts` builds pure `entity.create`,
   `entity.update` and `entity.move` drafts, normalizes date/custom-field
-  values, rebases server-confirmed scalar values onto untouched form fields,
-  and collects pending dependency command IDs (`tag.create`,
+  values, rebases server-confirmed scalars, tags and custom fields onto
+  untouched form values, and collects pending dependency command IDs (`tag.create`,
   `entityType.create`, local parent/location creates and earlier edits that
   overlap the same scalar, tag or custom-field operation, so independent edits
   stay independent). `entity.update` sends only changed scalars with matching

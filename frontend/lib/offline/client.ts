@@ -57,7 +57,10 @@ import {
   EMPTY_QUEUE_COUNTS,
   isAcceptedResult,
   OFFLINE_OPERATION_VERSION,
+  isJsonRecord,
   readWriteBasis,
+  type AcceptServerStateResult,
+  type DiscardOfflineOperationResult,
   type OfflineCommandEnvelope,
   type OfflineLocalView,
   type OfflineNewOperation,
@@ -68,8 +71,10 @@ import {
   type OfflineWorkLease,
   type OfflineWriteBasis,
   type OfflineWriteFailure,
+  type OfflineWriteSnapshot,
   type SaveOfflineOperationResult,
   type StoredOfflineOperation,
+  type TransferOfflineOperationsResult,
 } from "./write-queue";
 
 export interface OfflineSyncClientOptions {
@@ -160,6 +165,18 @@ function writeBasisKey(basis: Pick<OfflineWriteBasis, "membershipId" | "instance
   return `${basis.instanceEpoch}|${basis.membershipId}`;
 }
 
+const CROSS_TAB_CHANNEL = "thingatlas-offline-sync";
+const CROSS_TAB_STORAGE_KEY = "thingatlas-offline-purge";
+
+interface CrossTabPurgeMessage {
+  kind: "purge_principal" | "purge_collection";
+  instanceId: string;
+  principalId: string;
+  collectionId?: string;
+  sourceId: string;
+  nonce: string;
+}
+
 interface RuntimeState {
   token: number;
   syncing: boolean;
@@ -232,6 +249,9 @@ export class OfflineSyncClient {
   private readonly autoSync: boolean;
   private readonly snapshotTimeoutMs: number;
 
+  private readonly tabId = createUuid();
+  private crossTabChannel: BroadcastChannel | null = null;
+  private storageListener: ((event: StorageEvent) => void) | null = null;
   private store: OfflineStore | null = null;
   private ownsStore = false;
   private opened = false;
@@ -275,6 +295,111 @@ export class OfflineSyncClient {
     this.isOnline = options.isOnline ?? defaultIsOnline;
     this.autoSync = options.autoSync ?? true;
     this.snapshotTimeoutMs = Math.max(1, options.snapshotTimeoutMs ?? DEFAULT_SNAPSHOT_TIMEOUT_MS);
+    this.setupCrossTab();
+  }
+
+  private setupCrossTab(): void {
+    if (typeof window === "undefined") {
+      return;
+    }
+    if (typeof BroadcastChannel !== "undefined") {
+      try {
+        const channel = new BroadcastChannel(CROSS_TAB_CHANNEL);
+        channel.onmessage = event => this.handlePurgeMessage(event.data);
+        this.crossTabChannel = channel;
+      } catch {
+        this.crossTabChannel = null;
+      }
+    }
+    if (typeof window.addEventListener === "function") {
+      const listener = (event: StorageEvent) => {
+        if (event.key !== CROSS_TAB_STORAGE_KEY || !event.newValue) {
+          return;
+        }
+        try {
+          this.handlePurgeMessage(JSON.parse(event.newValue));
+        } catch {
+          // Ignore malformed cross-tab hints.
+        }
+      };
+      window.addEventListener("storage", listener);
+      this.storageListener = listener;
+    }
+  }
+
+  private broadcastPurge(collectionId?: string): void {
+    const message: CrossTabPurgeMessage = {
+      kind: collectionId ? "purge_collection" : "purge_principal",
+      instanceId: this.instanceId,
+      principalId: this.principalId,
+      ...(collectionId ? { collectionId } : {}),
+      sourceId: this.tabId,
+      nonce: createUuid(),
+    };
+    if (this.crossTabChannel) {
+      try {
+        this.crossTabChannel.postMessage(message);
+      } catch {
+        // A closed channel must not block local purge.
+      }
+    }
+    if (typeof localStorage !== "undefined") {
+      try {
+        localStorage.setItem(CROSS_TAB_STORAGE_KEY, JSON.stringify(message));
+      } catch {
+        // Storage may be unavailable in private modes.
+      }
+    }
+  }
+
+  private handlePurgeMessage(value: unknown): void {
+    if (!isJsonRecord(value) || value.sourceId === this.tabId) {
+      return;
+    }
+    if (value.instanceId !== this.instanceId || value.principalId !== this.principalId) {
+      return;
+    }
+    if (value.kind === "purge_collection" && typeof value.collectionId === "string") {
+      this.applyExternalPurge(value.collectionId);
+    } else if (value.kind === "purge_principal") {
+      this.applyExternalPurge();
+    }
+  }
+
+  private applyExternalPurge(collectionId?: string): void {
+    if (this.closed) {
+      return;
+    }
+    const ids = new Set<string>();
+    if (collectionId) {
+      ids.add(collectionId);
+    } else {
+      for (const id of this.runtime.keys()) ids.add(id);
+      for (const id of this.fileRuntime.keys()) ids.add(id);
+      for (const id of this.writeRuntime.keys()) ids.add(id);
+      if (this.activeCollectionId) ids.add(this.activeCollectionId);
+    }
+    for (const id of ids) {
+      this.cancelInFlight(id);
+      this.cancelCollectionWrites(id, collectionId ? "removed" : "close");
+      if (collectionId) {
+        const fileRuntime = this.fileRuntime.get(id);
+        if (fileRuntime) {
+          fileRuntime.failedFileIds = [];
+          fileRuntime.error = null;
+        }
+      }
+    }
+    if (!collectionId) {
+      this.runtime.clear();
+      this.fileRuntime.clear();
+      this.writeRuntime.clear();
+      this.sessionPaused = false;
+      this.offlineEvent = false;
+    }
+    for (const id of ids) {
+      this.emit(id);
+    }
   }
 
   async open(): Promise<void> {
@@ -336,6 +461,18 @@ export class OfflineSyncClient {
     this.store = null;
     this.listeners.clear();
     this.pending.clear();
+    if (this.crossTabChannel) {
+      try {
+        this.crossTabChannel.close();
+      } catch {
+        // Ignore already closed channels.
+      }
+      this.crossTabChannel = null;
+    }
+    if (this.storageListener && typeof window !== "undefined") {
+      window.removeEventListener("storage", this.storageListener);
+      this.storageListener = null;
+    }
   }
 
   subscribe(listener: (collectionId: string) => void): () => void {
@@ -562,6 +699,7 @@ export class OfflineSyncClient {
           this.handleSnapshotConfirmed(collectionId, outcome.snapshot);
         } else if (outcome.kind === "final_refusal" && outcome.applied) {
           runtime.finalRefusal = true;
+          this.broadcastPurge(collectionId);
         }
         this.emit(collectionId);
       }
@@ -788,6 +926,21 @@ export class OfflineSyncClient {
     return view.active ? view : null;
   }
 
+  /** Count unsubmitted operations a sign-out or copy removal would delete, including hidden copies. */
+  async getUnsubmittedCount(collectionId?: string | null): Promise<number> {
+    if (!this.opened || !this.store || this.generation === null) {
+      return 0;
+    }
+    return this.store
+      .countUnsubmittedOperations(
+        this.instanceId,
+        this.principalId,
+        { generation: this.generation },
+        collectionId ?? undefined
+      )
+      .catch(() => 0);
+  }
+
   async getQueueSummary(): Promise<OfflineQueueSummary | null> {
     if (!this.opened || !this.store || this.generation === null) {
       return null;
@@ -927,6 +1080,304 @@ export class OfflineSyncClient {
       }
     }
     return saved;
+  }
+
+  /**
+   * Explicitly discard one unresolved local operation with its overlay and
+   * outgoing files. Accepted results are immutable.
+   */
+  async discardOperation(collectionId: string, commandId: string): Promise<DiscardOfflineOperationResult> {
+    if (this.closed || !this.opened || !this.store || this.generation === null) {
+      return { discarded: false, reason: "schema_unavailable" };
+    }
+    const result = await this.store
+      .discardOperation(this.scope(collectionId), { generation: this.generation }, commandId)
+      .catch(() => ({ discarded: false as const, reason: "transaction_failed" as const }));
+    if (result.discarded) {
+      const runtime = this.writeRuntime.get(collectionId);
+      const timerKey = `retry:${commandId}`;
+      const timer = runtime?.timers.get(timerKey);
+      if (timer !== undefined) {
+        clearTimeout(timer);
+        runtime?.timers.delete(timerKey);
+      }
+      runtime?.nextAttemptAt.delete(commandId);
+      const entry = runtime?.inflight.get(commandId);
+      if (entry) {
+        this.abortInflightEntry(entry, "removed");
+      }
+      this.emit(collectionId);
+    }
+    return result;
+  }
+
+  /**
+   * Explicitly accept the server state for one unresolved operation: remove
+   * the local effect, apply authoritative conflict records, and refresh a
+   * snapshot when the outcome was unknown and no current records were supplied.
+   */
+  async acceptServerState(collectionId: string, commandId: string): Promise<AcceptServerStateResult> {
+    if (this.closed || !this.opened || !this.store || this.generation === null) {
+      return { applied: false, reason: "schema_unavailable" };
+    }
+    const result = await this.store
+      .acceptServerOperation(this.scope(collectionId), { generation: this.generation }, commandId)
+      .catch(() => ({ applied: false as const, reason: "transaction_failed" as const }));
+    if (!result.applied) {
+      return result;
+    }
+    if (result.needsRefresh && this.isOnline() && !this.closed) {
+      await this.refreshCollection(collectionId).catch(() => null);
+    }
+    this.emit(collectionId);
+    return result;
+  }
+
+  /**
+   * Explicitly submit a new version of a conflicted/reviewed operation with a
+   * new command ID and expectations rebuilt from the current authoritative state.
+   */
+  async resubmitOperation(
+    collectionId: string,
+    commandId: string,
+    edits: Record<string, unknown> = {}
+  ): Promise<SaveOfflineOperationResult> {
+    if (this.closed || !this.opened || !this.store || this.generation === null) {
+      return { saved: false, reason: "schema_unavailable" };
+    }
+    const store = this.store;
+    const guard = { generation: this.generation };
+    const scope = this.scope(collectionId);
+    const view = await store.readLocalView(scope, guard).catch(() => null);
+    if (!view || !view.active) {
+      return { saved: false, reason: "principal_changed" };
+    }
+    if (!view.saved) {
+      return { saved: false, reason: "not_saved" };
+    }
+    if (!view.visible) {
+      return { saved: false, reason: "not_visible" };
+    }
+    const operation = view.operations.find(entry => entry.commandId === commandId);
+    if (!operation) {
+      return { saved: false, reason: "operation_missing" };
+    }
+    if (operation.status === "accepted") {
+      return { saved: false, reason: "operation_resolved" };
+    }
+    const { buildResubmissionDraft } = await import("./queue-review");
+    const built = buildResubmissionDraft(operation, view.confirmedSnapshot, edits);
+    if (!built.ok) {
+      return { saved: false, reason: this.draftFailure(built.reason) };
+    }
+    const availability = await this.checkWriteAvailability(collectionId, { type: built.draft.type });
+    if (!availability.available || !availability.writeBasis || !availability.scope) {
+      if (availability.reason === "unsupported_operation") {
+        return { saved: false, reason: "unsupported_operation" };
+      }
+      return { saved: false, reason: this.failureFromAvailability(availability.reason) };
+    }
+    const input = this.newOperationInput(availability.scope, availability.writeBasis, built.draft);
+    const saved = await store
+      .replaceOperation(scope, guard, commandId, input, [])
+      .catch(() => ({ saved: false as const, reason: "transaction_failed" as const }));
+    if (saved.saved) {
+      this.emit(collectionId);
+      if (this.autoSync) {
+        void this.flushWrites(collectionId).catch(() => undefined);
+      }
+    }
+    return saved;
+  }
+
+  /**
+   * Explicitly transfer still-existing old-membership operations onto the
+   * fresh write-prepared snapshot. Only allowed creates/values/files and edits
+   * to currently existing records are transferred, each with a new command ID;
+   * uncertain old creations require an explicit reconciliation acknowledgement.
+   */
+  async transferOperations(
+    collectionId: string,
+    commandIds: string[],
+    reconciledCommandIds: string[] = []
+  ): Promise<TransferOfflineOperationsResult> {
+    const outcome: TransferOfflineOperationsResult = { transferred: [], failures: [] };
+    const uniqueIds = [...new Set(commandIds)].filter(id => typeof id === "string" && id.length > 0);
+    const {
+      buildTransferredDraft,
+      classifyTransferCandidate,
+      generateCommandId,
+      isOperationOnOldBasis,
+      isUncertainOldCreation,
+    } = await import("./queue-review");
+    const failAll = (reason: OfflineWriteFailure): TransferOfflineOperationsResult => {
+      for (const commandId of uniqueIds) {
+        outcome.failures.push({ commandId, reason });
+      }
+      return outcome;
+    };
+    if (this.closed || !this.opened || !this.store || this.generation === null) {
+      return failAll("schema_unavailable");
+    }
+    const store = this.store;
+    const guard = { generation: this.generation };
+    const scope = this.scope(collectionId);
+    const view = await store.readLocalView(scope, guard).catch(() => null);
+    if (!view || !view.active) {
+      return failAll("principal_changed");
+    }
+    if (!view.saved) {
+      return failAll("not_saved");
+    }
+    if (!view.visible) {
+      return failAll("not_visible");
+    }
+    const snapshot = view.confirmedSnapshot;
+    const basis = snapshot ? readWriteBasis(snapshot as unknown as OfflineSnapshotV1) : null;
+    if (
+      !snapshot ||
+      !basis ||
+      !view.writePrepared ||
+      !hasCompleteWritePreparedSnapshot(snapshot as unknown as OfflineSnapshotV1)
+    ) {
+      return failAll("not_write_prepared");
+    }
+
+    const byId = new Map(view.operations.map(operation => [operation.commandId, operation]));
+    const reconciled = new Set(reconciledCommandIds);
+    const selected: StoredOfflineOperation[] = [];
+    for (const commandId of uniqueIds) {
+      const operation = byId.get(commandId);
+      if (!operation) {
+        outcome.failures.push({ commandId, reason: "operation_missing" });
+        continue;
+      }
+      if (operation.status === "accepted") {
+        outcome.failures.push({ commandId, reason: "operation_resolved" });
+        continue;
+      }
+      if (!isOperationOnOldBasis(operation, basis)) {
+        outcome.failures.push({ commandId, reason: "write_basis_mismatch" });
+        continue;
+      }
+      const candidate = classifyTransferCandidate(operation, snapshot as unknown as OfflineWriteSnapshot);
+      if (!candidate.eligible) {
+        outcome.failures.push({
+          commandId,
+          reason: this.draftFailure(candidate.reason ?? "unsupported"),
+        });
+        continue;
+      }
+      if (isUncertainOldCreation(operation) && !reconciled.has(commandId)) {
+        outcome.failures.push({ commandId, reason: "uncertain_creation" });
+        continue;
+      }
+      selected.push(operation);
+    }
+    selected.sort(
+      (left, right) => (left.sequence ?? 0) - (right.sequence ?? 0) || left.commandId.localeCompare(right.commandId)
+    );
+    const commandIdMap = new Map<string, string>();
+    for (const operation of selected) {
+      commandIdMap.set(operation.commandId, generateCommandId());
+    }
+
+    for (const operation of selected) {
+      const newCommandId = commandIdMap.get(operation.commandId);
+      if (!newCommandId) {
+        continue;
+      }
+      const built = buildTransferredDraft(
+        operation,
+        snapshot as unknown as OfflineWriteSnapshot,
+        newCommandId,
+        commandIdMap
+      );
+      if (!built.ok) {
+        outcome.failures.push({ commandId: operation.commandId, reason: this.draftFailure(built.reason) });
+        commandIdMap.delete(operation.commandId);
+        continue;
+      }
+      const outgoingInputs: OfflineOutgoingFileInput[] = [];
+      let fileFailure: OfflineWriteFailure | null = null;
+      for (const fileId of operation.outgoingFileIds ?? []) {
+        const file = await store.readOutgoingFile(scope, guard, fileId).catch(() => null);
+        if (!file) {
+          fileFailure = "file_mismatch";
+          break;
+        }
+        const input: OfflineOutgoingFileInput = {
+          fileId: file.fileId,
+          blob: file.blob,
+          mimeType: file.mimeType,
+          sizeBytes: file.sizeBytes,
+          kind: file.kind,
+        };
+        if (file.parentAttachmentId !== undefined) {
+          input.parentAttachmentId = file.parentAttachmentId;
+        }
+        if (file.title !== undefined) {
+          input.title = file.title;
+        }
+        outgoingInputs.push(input);
+      }
+      if (fileFailure) {
+        outcome.failures.push({ commandId: operation.commandId, reason: fileFailure });
+        commandIdMap.delete(operation.commandId);
+        continue;
+      }
+      const input = this.newOperationInput(scope, basis, built.draft);
+      const saved = await store
+        .replaceOperation(scope, guard, operation.commandId, input, outgoingInputs)
+        .catch(() => ({ saved: false as const, reason: "transaction_failed" as const }));
+      if (!saved.saved) {
+        outcome.failures.push({ commandId: operation.commandId, reason: saved.reason ?? "transaction_failed" });
+        commandIdMap.delete(operation.commandId);
+        continue;
+      }
+      outcome.transferred.push(newCommandId);
+    }
+    if (outcome.transferred.length > 0) {
+      this.emit(collectionId);
+      if (this.autoSync) {
+        void this.flushWrites(collectionId).catch(() => undefined);
+      }
+    }
+    return outcome;
+  }
+
+  private draftFailure(reason: string): OfflineWriteFailure {
+    if (reason === "dependency_missing") {
+      return "missing_dependency";
+    }
+    if (reason === "unsupported") {
+      return "unsupported_operation";
+    }
+    if (reason === "target_missing" || reason === "record_exists" || reason === "uncertain_creation") {
+      return reason;
+    }
+    return "unsupported_operation";
+  }
+
+  private newOperationInput(
+    scope: OfflineScope,
+    basis: OfflineWriteBasis,
+    draft: OfflineOperationDraft
+  ): OfflineNewOperation {
+    return {
+      operationVersion: OFFLINE_OPERATION_VERSION,
+      commandId: draft.commandId,
+      batchId: draft.batchId ?? null,
+      scope,
+      membershipId: basis.membershipId,
+      instanceEpoch: basis.instanceEpoch,
+      type: draft.type,
+      intent: draft.intent,
+      dependsOn: draft.dependsOn ?? [],
+      resolvedWire: draft.resolvedWire ?? null,
+      localEffect: draft.localEffect,
+      outgoingFileIds: draft.outgoingFileIds ?? [],
+    };
   }
 
   private async runFlushWrites(collectionId?: string | null): Promise<void> {
@@ -1327,13 +1778,16 @@ export class OfflineSyncClient {
         });
         const read = await store.readCollection(scope).catch(() => null);
         if (read?.active && read.generation === guard.generation) {
-          await store
+          const applied = await store
             .applyFinalRefusal(scope, {
               generation: guard.generation,
               revision: read.revision,
               sequence: read.sequence,
             })
-            .catch(() => undefined);
+            .catch(() => null);
+          if (applied?.applied) {
+            this.broadcastPurge(collectionId);
+          }
         }
         const collectionRuntime = this.runtimeFor(collectionId);
         collectionRuntime.finalRefusal = true;
@@ -1633,6 +2087,7 @@ export class OfflineSyncClient {
               runtime.finalRefusal = true;
               runtime.lastOutcome = { kind: "final_refusal", code: outcome.code, applied: true };
               fileRuntime.error = "final_refusal";
+              this.broadcastPurge(collectionId);
               this.emit(collectionId);
             }
           } catch {
@@ -1700,6 +2155,7 @@ export class OfflineSyncClient {
     fileRuntime.failedFileIds = [];
     fileRuntime.error = null;
     await store.removeCollection(this.scope(collectionId));
+    this.broadcastPurge(collectionId);
     this.writeRuntime.delete(collectionId);
     const runtime = this.runtimeFor(collectionId);
     runtime.lastOutcome = null;
@@ -1729,6 +2185,7 @@ export class OfflineSyncClient {
     this.sessionPaused = false;
     this.offlineEvent = false;
     await store.clearPrincipal(this.instanceId, this.principalId);
+    this.broadcastPurge();
     for (const collectionId of collectionIds) {
       this.emit(collectionId);
     }
