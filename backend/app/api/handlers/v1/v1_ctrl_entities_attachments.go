@@ -6,7 +6,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -176,10 +175,6 @@ func attachmentWriteAccessError(r *http.Request, err error) error {
 	}
 }
 
-func sanitizeAttachmentName(name string) string {
-	return repo.SanitizeAttachmentName(name)
-}
-
 // HandleEntityAttachmentCreate godoc
 //
 //	@Summary	Create Entity Attachment
@@ -252,18 +247,11 @@ func (ctrl *V1Controller) HandleEntityAttachmentCreate() errchain.HandlerFunc {
 			return server.JSON(w, http.StatusUnprocessableEntity, errs)
 		}
 
-		attachmentName = sanitizeAttachmentName(attachmentName)
+		attachmentName = repo.SanitizeAttachmentName(attachmentName)
 
 		attachmentType := r.FormValue("type")
 		if attachmentType == "" {
-			ext := filepath.Ext(attachmentName)
-
-			switch strings.ToLower(ext) {
-			case ".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".tiff", ".avif", ".ico", ".heic", ".jxl":
-				attachmentType = attachment.TypePhoto.String()
-			default:
-				attachmentType = attachment.TypeAttachment.String()
-			}
+			attachmentType = repo.InferAttachmentTypeFromName(attachmentName).String()
 		}
 		// Previews are derived from originals by the server. A client-supplied
 		// thumbnail row would be an uncounted original, so reserve the type.
@@ -431,7 +419,7 @@ func (ctrl *V1Controller) handleEntityAttachmentsHandler(w http.ResponseWriter, 
 		)
 
 		if doc.MimeType == repo.MimeTypeLinkURL {
-			parsed, ok := parseExternalHTTPURL(doc.Path)
+			parsed, ok := repo.ParseExternalAttachmentURL(doc.Path)
 			if !ok {
 				err = errors.New("invalid external URL attachment")
 				recordCtrlSpanError(getSpan, err)

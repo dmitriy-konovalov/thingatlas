@@ -136,8 +136,7 @@ func (a *app) mwOfflineAttachmentShape(next errchain.Handler) errchain.Handler {
 		if err != nil || !strings.EqualFold(mediaType, "multipart/form-data") {
 			return offlineInvalidRequestError()
 		}
-		if a.conf.Web.MaxUploadSize > 0 {
-			limit := (a.conf.Web.MaxUploadSize + 1) << 20
+		if limit := v1.OfflineAttachmentMaxBodyBytes(a.conf.Web.MaxUploadSize); limit > 0 {
 			r.Body = http.MaxBytesReader(w, r.Body, limit)
 		}
 		return next.ServeHTTP(w, r)

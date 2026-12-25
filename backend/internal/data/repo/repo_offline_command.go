@@ -514,6 +514,16 @@ func (r *EntityRepository) executeOfflineCommandOnce(
 			_ = tx.Rollback()
 		}
 	}()
+	promotedPath := ""
+	defer func() {
+		if promotedPath == "" || committed {
+			return
+		}
+		_ = tx.Rollback()
+		cleanupCtx, cancelCleanup := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancelCleanup()
+		_ = r.attachments.cleanupOfflinePromotedBlob(cleanupCtx, promotedPath)
+	}()
 
 	// Lock create destinations and references before the collection row so a
 	// concurrent ordinary REST delete or type conversion cannot commit between
@@ -679,6 +689,21 @@ func (r *EntityRepository) executeOfflineCommandOnce(
 	}
 	if apply.Status == "applied" || apply.Status == "unchanged" {
 		if envelope.Type == "attachment.createFile" && apply.Status == "applied" {
+			if options.Upload == nil {
+				return OfflineCommandResponse{}, false, errors.New("offline attachment upload is missing")
+			}
+			rechecked, handled, recheckErr := r.recheckOfflineUploadCommitState(
+				ctx, tx, gid, principalID, currentEpoch, currentMembership, envelope,
+			)
+			if recheckErr != nil {
+				return OfflineCommandResponse{}, false, recheckErr
+			}
+			if handled {
+				return rechecked, false, nil
+			}
+			if !r.attachments.offlineUploadObjectExists(ctx, options.Upload.path) {
+				promotedPath = options.Upload.path
+			}
 			if promoteErr := r.attachments.promoteOfflineUpload(ctx, options.Upload); promoteErr != nil {
 				return OfflineCommandResponse{}, false, promoteErr
 			}
@@ -747,10 +772,16 @@ func (r *EntityRepository) executeOfflineCommandOnce(
 			r.publishMutationEvent(gid)
 		}
 		if apply.Changed && envelope.Type == "attachment.createFile" && options.Upload != nil {
-			r.attachments.notifyOfflineAttachmentCreated(
-				context.WithoutCancel(ctx), gid,
-				options.Upload.AttachmentID, options.Upload.Title, options.Upload.Path,
-			)
+			var notification struct {
+				AttachmentID uuid.UUID `json:"attachmentId"`
+				Title        string    `json:"title"`
+			}
+			if json.Unmarshal(envelope.Payload, &notification) == nil && notification.AttachmentID != uuid.Nil {
+				r.attachments.notifyOfflineAttachmentCreated(
+					context.WithoutCancel(ctx), gid,
+					notification.AttachmentID, SanitizeAttachmentName(notification.Title), options.Upload.path,
+				)
+			}
 		}
 		return OfflineCommandResponse{Status: apply.Status, Body: body}, false, nil
 	}
@@ -821,6 +852,67 @@ func offlineRejectedResponse(
 		return OfflineCommandResponse{}, err
 	}
 	return OfflineCommandResponse{Status: "rejected", Body: body}, nil
+}
+
+func (r *EntityRepository) recheckOfflineUploadCommitState(
+	ctx context.Context,
+	tx *ent.Tx,
+	gid, principalID uuid.UUID,
+	currentEpoch, currentMembership string,
+	envelope OfflineCommandEnvelope,
+) (OfflineCommandResponse, bool, error) {
+	groupExists, err := tx.Group.Query().
+		Where(group.ID(gid), group.DeletionConfirmedAtIsNil()).
+		Exist(ctx)
+	if err != nil {
+		return OfflineCommandResponse{}, false, err
+	}
+	if !groupExists {
+		return OfflineCommandResponse{}, false, ErrOfflineCollectionAccessLost
+	}
+	state, err := tx.OfflineWriteState.Query().
+		Where(offlinewritestate.SingletonEQ(true)).
+		Only(ctx)
+	if ent.IsNotFound(err) {
+		response, responseErr := offlineEpochClosedResponse(envelope)
+		return response, true, responseErr
+	}
+	if err != nil {
+		return OfflineCommandResponse{}, false, err
+	}
+	if !state.ReplayOpen || state.InstanceEpoch != currentEpoch {
+		response, responseErr := offlineEpochClosedResponse(envelope)
+		return response, true, responseErr
+	}
+	membership, err := tx.UserGroup.Query().
+		Where(usergroup.GroupID(gid), usergroup.UserID(principalID)).
+		Only(ctx)
+	if ent.IsNotFound(err) {
+		return OfflineCommandResponse{}, false, ErrOfflineCollectionAccessLost
+	}
+	if err != nil {
+		return OfflineCommandResponse{}, false, err
+	}
+	membershipID := OfflineLegacyMembershipID
+	if membership.MembershipID != nil && *membership.MembershipID != uuid.Nil {
+		membershipID = membership.MembershipID.String()
+	}
+	if membershipID != currentMembership {
+		body, marshalErr := MarshalOfflineCommandResult(OfflineCommandResult{
+			ContractVersion: OfflineCommandContractVersion,
+			CommandID:       envelope.CommandID,
+			BatchID:         envelope.BatchID,
+			Status:          "membership_changed",
+			Code:            "membership_changed",
+			InstanceEpoch:   envelope.InstanceEpoch,
+			MembershipID:    envelope.MembershipID,
+		})
+		if marshalErr != nil {
+			return OfflineCommandResponse{}, false, marshalErr
+		}
+		return OfflineCommandResponse{Status: "membership_changed", Body: body}, true, nil
+	}
+	return OfflineCommandResponse{}, false, nil
 }
 
 func (r *EntityRepository) replayOfflineCommandReceipt(

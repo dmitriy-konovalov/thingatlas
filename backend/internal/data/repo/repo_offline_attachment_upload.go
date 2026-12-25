@@ -11,13 +11,12 @@ import (
 	"io"
 	"mime"
 	"net/http"
-	"net/url"
-	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/rs/zerolog/log"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/attachment"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/oplog"
 	"github.com/sysadminsmedia/homebox/backend/pkgs/utils"
 	"github.com/zeebo/blake3"
@@ -43,15 +42,14 @@ const offlineAttachmentPrefixMaxBytes = 512
 // until the command transaction commits; the canonical content-addressed blob
 // is published only from this copy.
 type OfflineUploadStaging struct {
-	StagingKey       string
-	SizeBytes        int64
-	SHA256           string
-	MD5              []byte
-	DetectedMimeType string
-	StoredMimeType   string
-	Path             string
-	AttachmentID     uuid.UUID
-	Title            string
+	collectionID     uuid.UUID
+	stagingKey       string
+	sizeBytes        int64
+	sha256           string
+	md5              []byte
+	detectedMimeType string
+	storedMimeType   string
+	path             string
 }
 
 type offlinePrefixWriter struct {
@@ -165,22 +163,54 @@ func (r *AttachmentRepo) StageOfflineUpload(
 	detected := http.DetectContentType(prefix.Bytes())
 
 	return OfflineUploadStaging{
-		StagingKey:       stagingKey,
-		SizeBytes:        written,
-		SHA256:           hex.EncodeToString(sha.Sum(nil)),
-		MD5:              md5Hash.Sum(nil),
-		DetectedMimeType: detected,
-		Path:             r.path(gid, fmt.Sprintf("%x", derivedKey)),
+		collectionID:     gid,
+		stagingKey:       stagingKey,
+		sizeBytes:        written,
+		sha256:           hex.EncodeToString(sha.Sum(nil)),
+		md5:              md5Hash.Sum(nil),
+		detectedMimeType: detected,
+		path:             r.path(gid, fmt.Sprintf("%x", derivedKey)),
 	}, nil
 }
 
 // DiscardOfflineUpload removes one staged upload object. Missing objects are
 // ignored so cleanup is safe after a promote or a previous cleanup attempt.
-func (r *AttachmentRepo) DiscardOfflineUpload(ctx context.Context, upload OfflineUploadStaging) error {
-	if upload.StagingKey == "" {
+func (r *AttachmentRepo) DiscardOfflineUpload(ctx context.Context, gid uuid.UUID, upload OfflineUploadStaging) error {
+	if upload.stagingKey == "" {
 		return nil
 	}
-	return r.DeleteBlob(ctx, upload.StagingKey)
+	if gid == uuid.Nil || upload.collectionID != gid ||
+		!strings.HasPrefix(upload.stagingKey, gid.String()+"/"+offlineAttachmentStagingPrefix+"/") {
+		return errors.New("offline upload staging does not belong to the collection")
+	}
+	return r.DeleteBlob(ctx, upload.stagingKey)
+}
+
+func (r *AttachmentRepo) offlineUploadObjectExists(ctx context.Context, path string) bool {
+	if path == "" {
+		return false
+	}
+	bucket, err := blob.OpenBucket(ctx, r.GetConnString())
+	if err != nil {
+		return false
+	}
+	defer func() { _ = bucket.Close() }()
+	_, err = bucket.Attributes(ctx, r.fullPath(path))
+	return err == nil
+}
+
+func (r *AttachmentRepo) cleanupOfflinePromotedBlob(ctx context.Context, path string) error {
+	if path == "" {
+		return nil
+	}
+	referenced, err := r.db.Attachment.Query().Where(attachment.PathEQ(path)).Exist(ctx)
+	if err != nil {
+		return err
+	}
+	if referenced {
+		return nil
+	}
+	return r.DeleteBlob(ctx, path)
 }
 
 // notifyOfflineAttachmentCreated enqueues the ordinary derived-thumbnail job
@@ -230,12 +260,12 @@ func (r *AttachmentRepo) promoteOfflineUpload(ctx context.Context, upload *Offli
 	if upload == nil {
 		return errors.New("offline attachment upload is missing")
 	}
-	if upload.StagingKey == "" || upload.Path == "" {
+	if upload.stagingKey == "" || upload.path == "" {
 		return errors.New("offline attachment staging is incomplete")
 	}
-	contentType := upload.StoredMimeType
+	contentType := upload.storedMimeType
 	if contentType == "" {
-		contentType = upload.DetectedMimeType
+		contentType = upload.detectedMimeType
 	}
 	if contentType == "" {
 		contentType = "application/octet-stream"
@@ -247,7 +277,7 @@ func (r *AttachmentRepo) promoteOfflineUpload(ctx context.Context, upload *Offli
 	}
 	defer func() { _ = bucket.Close() }()
 
-	source, err := bucket.NewReader(ctx, r.fullPath(upload.StagingKey), nil)
+	source, err := bucket.NewReader(ctx, r.fullPath(upload.stagingKey), nil)
 	if err != nil {
 		return err
 	}
@@ -255,9 +285,9 @@ func (r *AttachmentRepo) promoteOfflineUpload(ctx context.Context, upload *Offli
 
 	writeCtx, cancelWrite := context.WithCancel(ctx)
 	defer cancelWrite()
-	writer, err := bucket.NewWriter(writeCtx, r.fullPath(upload.Path), &blob.WriterOptions{
+	writer, err := bucket.NewWriter(writeCtx, r.fullPath(upload.path), &blob.WriterOptions{
 		ContentType: contentType,
-		ContentMD5:  upload.MD5,
+		ContentMD5:  upload.md5,
 	})
 	if err != nil {
 		return err
@@ -268,56 +298,15 @@ func (r *AttachmentRepo) promoteOfflineUpload(ctx context.Context, upload *Offli
 		_ = writer.Close()
 		return copyErr
 	}
-	if written != upload.SizeBytes {
+	if written != upload.sizeBytes {
 		cancelWrite()
 		_ = writer.Close()
-		return fmt.Errorf("offline attachment staging size changed: got %d want %d", written, upload.SizeBytes)
+		return fmt.Errorf("offline attachment staging size changed: got %d want %d", written, upload.sizeBytes)
 	}
 	if err := writer.Close(); err != nil {
 		return err
 	}
 	return nil
-}
-
-// SanitizeAttachmentName applies the existing upload filename rules to a
-// client-supplied title. Offline attachment commands use the same sanitizer as
-// the ordinary multipart upload handler.
-func SanitizeAttachmentName(name string) string {
-	name = filepath.Base(name)
-	name = strings.ReplaceAll(name, "..", "")
-	name = strings.ReplaceAll(name, "/", "")
-	name = strings.ReplaceAll(name, "\\", "")
-	return name
-}
-
-// ParseExternalAttachmentURL validates the safe HTTP(S) link form accepted by
-// external-link attachments. User-info URLs are refused so credentials cannot
-// be stored in snapshot metadata.
-func ParseExternalAttachmentURL(raw string) (*url.URL, bool) {
-	u, err := url.ParseRequestURI(strings.TrimSpace(raw))
-	if err != nil {
-		return nil, false
-	}
-	if !strings.EqualFold(u.Scheme, "http") && !strings.EqualFold(u.Scheme, "https") {
-		return nil, false
-	}
-	if u.Host == "" || u.User != nil {
-		return nil, false
-	}
-	return u, true
-}
-
-// SanitizeExternalAttachmentTitle derives the default link title without query
-// parameters, fragments or user information.
-func SanitizeExternalAttachmentTitle(raw string) string {
-	u, ok := ParseExternalAttachmentURL(raw)
-	if !ok {
-		return ""
-	}
-	u.User = nil
-	u.RawQuery = ""
-	u.Fragment = ""
-	return u.String()
 }
 
 // normalizeOfflineUploadMimeType checks the declared MIME type against the

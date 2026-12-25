@@ -103,7 +103,7 @@ func offlineAttachmentBytes(t *testing.T, client *ent.Client, gid uuid.UUID) int
 
 func offlineAttachmentBlobExists(t *testing.T, repos *AllRepos, upload OfflineUploadStaging) bool {
 	t.Helper()
-	return offlineAttachmentKeyExists(t, repos, upload.Path)
+	return offlineAttachmentKeyExists(t, repos, upload.path)
 }
 
 func offlineAttachmentKeyExists(t *testing.T, repos *AllRepos, key string) bool {
@@ -162,8 +162,8 @@ func runOfflineCommandAttachmentLifecycle(t *testing.T, client *ent.Client, repo
 	assert.Equal(t, int64(5), offlineAttachmentBytes(t, client, fixture.group.ID))
 	assert.Equal(t, 1, offlineAttachmentRowCount(t, client, fixture.group.ID))
 	assert.True(t, offlineAttachmentBlobExists(t, repos, upload))
-	require.NoError(t, repos.Attachments.DiscardOfflineUpload(ctx, upload))
-	assert.False(t, offlineAttachmentKeyExists(t, repos, upload.StagingKey))
+	require.NoError(t, repos.Attachments.DiscardOfflineUpload(ctx, fixture.group.ID, upload))
+	assert.False(t, offlineAttachmentKeyExists(t, repos, upload.stagingKey))
 
 	// Exact retry with the same command ID and bytes returns the recorded body
 	// and creates no second row, charge or receipt.
@@ -182,7 +182,7 @@ func runOfflineCommandAttachmentLifecycle(t *testing.T, client *ent.Client, repo
 	receipts, err := client.OfflineCommandReceipt.Query().Count(ctx)
 	require.NoError(t, err)
 	assert.Equal(t, 1, receipts)
-	require.NoError(t, repos.Attachments.DiscardOfflineUpload(ctx, retryUpload))
+	require.NoError(t, repos.Attachments.DiscardOfflineUpload(ctx, fixture.group.ID, retryUpload))
 
 	// Same command ID with different canonical content is a command_id_conflict.
 	changedUpload := stageOfflineAttachmentForTest(t, repos, fixture.group.ID, commandID, []byte("other"))
@@ -714,7 +714,7 @@ func runOfflineCommandAttachmentCommercialLimit(t *testing.T, repos *AllRepos) {
 	require.Equal(t, 409, offlineResponseHTTPStatus(response), string(response.Body))
 	result := decodeOfflineCommandResult(t, response)
 	assert.Equal(t, "rejected", result.Status)
-	assert.Equal(t, "attachmentLimitReached", result.Code)
+	assert.Equal(t, "limit_exceeded", result.Code)
 	assert.Equal(t, 0, offlineAttachmentRowCount(t, repos.Entities.db, group.ID))
 	assert.False(t, offlineAttachmentBlobExists(t, repos, upload))
 }

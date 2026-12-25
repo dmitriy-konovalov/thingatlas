@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -31,6 +32,9 @@ const (
 	OfflineCodeSnapshotUnavailable  = "snapshot_unavailable"
 	OfflineCodeFileUnavailable      = "file_unavailable"
 	OfflineCodeWritePaused          = "write_paused"
+
+	offlineCodePersonalDataConsentRequired    = "personal_data_consent_required"
+	offlineCodePersonalDataConsentUnavailable = "personal_data_consent_unavailable"
 )
 
 // OfflineBackupKitSelection is the request body of the ZIP backup kit. The IDs
@@ -164,10 +168,9 @@ func (ctrl *V1Controller) HandleOfflineCollectionAttachmentCommand() errchain.Ha
 		if auth.GID == uuid.Nil {
 			return validate.NewRequestErrorCode(errors.New("invalid collection ID"), http.StatusBadRequest, OfflineCodeInvalidRequest)
 		}
-		var maxFileBytes int64
-		if ctrl.maxUploadSize > 0 {
-			maxFileBytes = ctrl.maxUploadSize << 20
-			r.Body = http.MaxBytesReader(w, r.Body, maxFileBytes+(1<<20))
+		maxFileBytes := offlineAttachmentMaxFileBytes(ctrl.maxUploadSize)
+		if maxUploadBytes := OfflineAttachmentMaxBodyBytes(ctrl.maxUploadSize); maxUploadBytes > 0 {
+			r.Body = http.MaxBytesReader(w, r.Body, maxUploadBytes)
 		}
 
 		invalidRequest := func() error {
@@ -182,119 +185,119 @@ func (ctrl *V1Controller) HandleOfflineCollectionAttachmentCommand() errchain.Ha
 			return invalidRequest()
 		}
 
-		var envelope *repo.OfflineCommandEnvelope
-		var staged *repo.OfflineUploadStaging
-		cleanupStaging := func() {
-			if staged == nil {
-				return
+		commandPart, err := multipartReader.NextPart()
+		if err != nil {
+			var maxBytesErr *http.MaxBytesError
+			if errors.As(err, &maxBytesErr) {
+				return offlineAttachmentTooLargeError()
 			}
-			cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
-			defer cancel()
-			if discardErr := ctrl.repo.Attachments.DiscardOfflineUpload(cleanupCtx, *staged); discardErr != nil {
-				log.Warn().Str("event", oplog.EventHTTPError).Str("error_type", oplog.ErrorType(discardErr)).
-					Msg("failed to remove offline attachment staging")
-			}
-			staged = nil
+			return invalidRequest()
 		}
-		defer cleanupStaging()
-
-		for {
-			part, nextErr := multipartReader.NextPart()
-			if errors.Is(nextErr, io.EOF) {
-				break
-			}
-			if nextErr != nil {
-				var maxBytesErr *http.MaxBytesError
-				if errors.As(nextErr, &maxBytesErr) {
-					return validate.NewRequestErrorCode(
-						errors.New("uploaded file exceeds the size limit"),
-						http.StatusRequestEntityTooLarge,
-						OfflineCodeInvalidRequest,
-					)
-				}
-				return invalidRequest()
-			}
-			switch part.FormName() {
-			case "command":
-				if envelope != nil {
-					_ = part.Close()
-					return invalidRequest()
-				}
-				raw, readErr := io.ReadAll(io.LimitReader(part, repo.OfflineCommandMaxBodyBytes+1))
-				_ = part.Close()
-				if readErr != nil {
-					var maxBytesErr *http.MaxBytesError
-					if errors.As(readErr, &maxBytesErr) {
-						return validate.NewRequestErrorCode(
-							errors.New("uploaded file exceeds the size limit"),
-							http.StatusRequestEntityTooLarge,
-							OfflineCodeInvalidRequest,
-						)
-					}
-					return invalidRequest()
-				}
-				if len(raw) == 0 || len(raw) > repo.OfflineCommandMaxBodyBytes {
-					return invalidRequest()
-				}
-				parsed, parseErr := repo.ParseOfflineCommandEnvelope(raw)
-				if parseErr != nil || parsed.CollectionID != auth.GID || parsed.Type != "attachment.createFile" {
-					return invalidRequest()
-				}
-				envelope = &parsed
-			case "file":
-				if staged != nil {
-					_ = part.Close()
-					return invalidRequest()
-				}
-				stagingID := uuid.New()
-				if envelope != nil {
-					stagingID = envelope.CommandID
-				}
-				upload, stageErr := ctrl.repo.Attachments.StageOfflineUpload(
-					r.Context(), auth.GID, stagingID, part, maxFileBytes,
-				)
-				_ = part.Close()
-				if stageErr != nil {
-					if errors.Is(stageErr, repo.ErrOfflineUploadTooLarge) {
-						return validate.NewRequestErrorCode(
-							errors.New("uploaded file exceeds the size limit"),
-							http.StatusRequestEntityTooLarge,
-							OfflineCodeInvalidRequest,
-						)
-					}
-					var maxBytesErr *http.MaxBytesError
-					if errors.As(stageErr, &maxBytesErr) {
-						return validate.NewRequestErrorCode(
-							errors.New("uploaded file exceeds the size limit"),
-							http.StatusRequestEntityTooLarge,
-							OfflineCodeInvalidRequest,
-						)
-					}
-					if errors.Is(stageErr, repo.ErrOfflineUploadIncomplete) {
-						return invalidRequest()
-					}
-					oplog.Error(r.Context(), oplog.EventHTTPError).
-						Str("error_type", oplog.ErrorType(stageErr)).
-						Msg("failed to stage offline attachment upload")
-					return validate.NewRequestErrorCode(
-						errors.New("collection snapshot is unavailable"),
-						http.StatusServiceUnavailable,
-						OfflineCodeSnapshotUnavailable,
-					)
-				}
-				staged = &upload
-			default:
-				_ = part.Close()
-				return invalidRequest()
-			}
+		if commandPart.FormName() != "command" {
+			_ = commandPart.Close()
+			return invalidRequest()
 		}
-		if envelope == nil || staged == nil {
+		raw, readErr := io.ReadAll(io.LimitReader(commandPart, repo.OfflineCommandMaxBodyBytes+1))
+		_ = commandPart.Close()
+		if readErr != nil {
+			var maxBytesErr *http.MaxBytesError
+			if errors.As(readErr, &maxBytesErr) {
+				return offlineAttachmentTooLargeError()
+			}
+			return invalidRequest()
+		}
+		if len(raw) == 0 || len(raw) > repo.OfflineCommandMaxBodyBytes {
+			return invalidRequest()
+		}
+		envelope, parseErr := repo.ParseOfflineCommandEnvelope(raw)
+		if parseErr != nil || envelope.CollectionID != auth.GID || envelope.Type != "attachment.createFile" {
 			return invalidRequest()
 		}
 
-		response, err := ctrl.svc.Group.OfflineAttachmentCommand(auth, ctrl.config.Cloud.Enabled, *envelope, *staged)
-		return ctrl.respondOfflineCommand(w, r, *envelope, response, err)
+		filePart, err := multipartReader.NextPart()
+		if err != nil {
+			var maxBytesErr *http.MaxBytesError
+			if errors.As(err, &maxBytesErr) {
+				return offlineAttachmentTooLargeError()
+			}
+			return invalidRequest()
+		}
+		if filePart.FormName() != "file" {
+			_ = filePart.Close()
+			return invalidRequest()
+		}
+		defer func() { _ = filePart.Close() }()
+
+		content := &offlineMultipartFileReader{part: filePart, reader: multipartReader}
+		response, err := ctrl.svc.Group.OfflineAttachmentUpload(
+			auth, ctrl.config.Cloud.Enabled, envelope, content, maxFileBytes,
+		)
+		if err != nil {
+			var maxBytesErr *http.MaxBytesError
+			if errors.Is(err, repo.ErrOfflineUploadTooLarge) || errors.As(err, &maxBytesErr) {
+				return offlineAttachmentTooLargeError()
+			}
+			if errors.Is(err, repo.ErrOfflineUploadIncomplete) {
+				return invalidRequest()
+			}
+		}
+		return ctrl.respondOfflineCommand(w, r, envelope, response, err)
 	}
+}
+
+// offlineMultipartFileReader streams the file part and verifies that no extra
+// multipart parts follow it before the command transaction can begin.
+type offlineMultipartFileReader struct {
+	part    *multipart.Part
+	reader  *multipart.Reader
+	checked bool
+}
+
+func (r *offlineMultipartFileReader) Read(p []byte) (int, error) {
+	n, err := r.part.Read(p)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return n, err
+	}
+	if n > 0 {
+		return n, nil
+	}
+	if r.checked {
+		return 0, io.EOF
+	}
+	r.checked = true
+	next, nextErr := r.reader.NextPart()
+	if errors.Is(nextErr, io.EOF) {
+		return 0, io.EOF
+	}
+	if nextErr != nil {
+		return 0, nextErr
+	}
+	_ = next.Close()
+	return 0, errors.New("unexpected multipart part")
+}
+
+// OfflineAttachmentMaxBodyBytes is the multipart body cap for the offline
+// attachment route, including its overhead allowance.
+func OfflineAttachmentMaxBodyBytes(maxUploadSizeMB int64) int64 {
+	if maxUploadSizeMB <= 0 {
+		return 0
+	}
+	return (maxUploadSizeMB + 1) << 20
+}
+
+func offlineAttachmentMaxFileBytes(maxUploadSizeMB int64) int64 {
+	if maxUploadSizeMB <= 0 {
+		return 0
+	}
+	return maxUploadSizeMB << 20
+}
+
+func offlineAttachmentTooLargeError() error {
+	return validate.NewRequestErrorCode(
+		errors.New("uploaded file exceeds the size limit"),
+		http.StatusRequestEntityTooLarge,
+		OfflineCodeInvalidRequest,
+	)
 }
 
 func (ctrl *V1Controller) respondOfflineCommand(
@@ -343,6 +346,20 @@ func (ctrl *V1Controller) respondOfflineCommand(
 			errors.New("session is not verified"),
 			http.StatusUnauthorized,
 			OfflineCodeSessionUnverified,
+		)
+	case errors.Is(err, services.ErrOfflinePersonalDataConsentRequired):
+		w.Header().Set("X-ThingAtlas-Consent-URL", ctrl.config.Cloud.PersonalDataConsentURL)
+		return validate.NewRequestErrorCode(
+			errors.New("repeat personal-data consent is required"),
+			http.StatusForbidden,
+			offlineCodePersonalDataConsentRequired,
+		)
+	case errors.Is(err, services.ErrOfflinePersonalDataConsentUnavailable):
+		w.Header().Set("X-ThingAtlas-Consent-URL", ctrl.config.Cloud.PersonalDataConsentURL)
+		return validate.NewRequestErrorCode(
+			errors.New("personal-data consent status is unavailable"),
+			http.StatusForbidden,
+			offlineCodePersonalDataConsentUnavailable,
 		)
 	default:
 		oplog.Error(r.Context(), oplog.EventHTTPError).

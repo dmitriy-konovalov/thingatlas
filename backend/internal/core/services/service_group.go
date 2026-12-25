@@ -33,6 +33,7 @@ type GroupService struct {
 	revocations           *membershipRevocations
 	hostedSessions        *HostedSessionService
 	restore               *RestoreService
+	personalDataConsent   func() *PersonalDataConsentService
 	offlineEpochFile      string
 	offlineRequireJournal bool
 	autoIncrementAssetID  bool

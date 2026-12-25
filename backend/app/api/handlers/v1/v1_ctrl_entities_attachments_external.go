@@ -3,7 +3,6 @@ package v1
 import (
 	"fmt"
 	"net/http"
-	"net/url"
 	"strings"
 
 	"github.com/google/uuid"
@@ -25,12 +24,8 @@ type externalAttachmentRequest struct {
 	AttachmentType string `json:"attachment_type"`
 }
 
-func parseExternalHTTPURL(raw string) (*url.URL, bool) {
-	return repo.ParseExternalAttachmentURL(raw)
-}
-
 func redactExternalURLForTrace(raw string) string {
-	u, ok := parseExternalHTTPURL(raw)
+	u, ok := repo.ParseExternalAttachmentURL(raw)
 	if !ok {
 		return ""
 	}
@@ -38,10 +33,6 @@ func redactExternalURLForTrace(raw string) string {
 	u.RawQuery = ""
 	u.Fragment = ""
 	return u.String()
-}
-
-func sanitizeExternalURLTitle(raw string) string {
-	return repo.SanitizeExternalAttachmentTitle(raw)
 }
 
 // HandleEntityAttachmentExternalCreate godoc
@@ -85,7 +76,7 @@ func (ctrl *V1Controller) HandleEntityAttachmentExternalCreate() errchain.Handle
 			)
 		}
 		if body.SourceType == "link" {
-			if _, ok := parseExternalHTTPURL(body.ExternalID); !ok {
+			if _, ok := repo.ParseExternalAttachmentURL(body.ExternalID); !ok {
 				return repo.EntityOut{}, validate.NewRequestError(
 					validate.NewFieldErrors().Append("external_id", "external_id must be a valid http/https URL"),
 					http.StatusBadRequest,
@@ -95,7 +86,7 @@ func (ctrl *V1Controller) HandleEntityAttachmentExternalCreate() errchain.Handle
 
 		title := strings.TrimSpace(body.Title)
 		if title == "" {
-			title = sanitizeExternalURLTitle(body.ExternalID)
+			title = repo.SanitizeExternalAttachmentTitle(body.ExternalID)
 		}
 
 		span.SetAttributes(

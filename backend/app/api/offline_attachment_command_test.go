@@ -11,6 +11,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -341,6 +342,10 @@ func TestOfflineAttachmentCommandSelfHostAPI(t *testing.T) {
 	assert.Equal(t, "https://example.com/manual", linkEntry.Title)
 	assert.Equal(t, int64(5), offlineAttachmentQuotaBytes(t, a, group.ID))
 	assert.Empty(t, offlineAttachmentKeysInCollection(t, a, group.ID, "offline-staging/"))
+	linkFile := offlineRequest(t, router, http.MethodGet, offlineFilePath(group.ID, linkID), token, nil)
+	require.Equal(t, http.StatusNotFound, linkFile.Code, linkFile.Body.String())
+	assert.Equal(t, "file_unavailable", offlineErrorCode(t, linkFile))
+	assertOfflineNoStore(t, linkFile)
 
 	// Update then delete through the JSON command route returns authoritative records.
 	updateBody := offlineCommandBody(t, uuid.New(), group.ID, epoch, membership, "attachment.update", map[string]any{
@@ -500,7 +505,7 @@ func TestOfflineAttachmentCommandHostedCommercialAndRestore(t *testing.T) {
 	require.Equal(t, http.StatusConflict, limited.Code, limited.Body.String())
 	limitedResult := decodeOfflineCommandAPIResult(t, limited)
 	assert.Equal(t, "rejected", limitedResult.Status)
-	assert.Equal(t, "attachmentLimitReached", limitedResult.Code)
+	assert.Equal(t, "limit_exceeded", limitedResult.Code)
 	assert.Equal(t, 0, offlineAttachmentCount(t, f.app, f.first))
 	assert.Equal(t, int64(0), offlineAttachmentQuotaBytes(t, f.app, f.first))
 	assert.False(t, offlineAttachmentKeyExists(t, f.app, f.first, f.first.String()+"/offline-staging/"+commandID.String()))
@@ -595,6 +600,150 @@ func TestOfflineAttachmentUploadTooLargeCleansStaging(t *testing.T) {
 	assert.Equal(t, int64(0), offlineAttachmentQuotaBytes(t, a, group.ID))
 	assert.False(t, offlineAttachmentKeyExists(t, a, group.ID, group.ID.String()+"/offline-staging/"+commandID.String()))
 	assert.Empty(t, offlineAttachmentKeysInCollection(t, a, group.ID, "offline-staging/"))
+}
+
+func TestOfflineAttachmentUploadHostedSessionRevokedDuringUpload(t *testing.T) {
+	a, router, _ := newCloudTestApp(t)
+	ctx := context.Background()
+	owner, subject := newHostedProfile(t, a)
+	now := time.Now().UTC().Truncate(time.Second)
+	commercialBody := snapshotBody(testCloudInstanceID, subject, 1, 100, now.Add(-time.Minute), now.Add(30*time.Minute))
+	deliverCommercial(t, router, testCloudCommercialToken, commercialBody, http.StatusOK)
+	collection := createHostedCollectionHTTP(t, router, loginHosted(t, a, owner), "Attachment session revoke", http.StatusCreated)
+	itemType, err := a.repos.EntityTypes.GetDefault(ctx, collection, false)
+	require.NoError(t, err)
+	item, err := a.repos.Entities.Create(ctx, collection, repo.EntityCreate{Name: "Session upload item", EntityTypeID: itemType.ID})
+	require.NoError(t, err)
+	tokens, err := a.services.User.LoginHostedIdentityWithSession(
+		ctx, *owner.OidcIssuer, *owner.OidcSubject, owner.Email, owner.Name,
+		"sid-attachment-upload", "provider-access", "provider-refresh", "provider-id", now.Add(time.Hour),
+	)
+	require.NoError(t, err)
+	require.NotEqual(t, uuid.Nil, tokens.HostedSessionID)
+	_, err = a.db.HostedSession.UpdateOneID(tokens.HostedSessionID).
+		SetLeaseUntil(now.Add(time.Hour)).
+		SetLeaseCheckedAt(now).
+		Save(ctx)
+	require.NoError(t, err)
+	token := tokens.Raw
+	snapshot := decodeOfflineSnapshot(t, offlineRequest(t, router, http.MethodGet, offlineSnapshotPath(collection), token, nil))
+	require.NotNil(t, snapshot.Write)
+
+	content := []byte("hello")
+	commandID := uuid.New()
+	commandBody := offlineAttachmentCreateFileBody(
+		t, commandID, collection, snapshot.Write.InstanceEpoch, snapshot.Write.MembershipID,
+		item.ID, uuid.New(), "revoked-session.txt", "attachment", "text/plain", content,
+	)
+	fullBody, contentType := offlineAttachmentMultipartBody(t, commandBody, "revoked-session.txt", content)
+	reader := &offlineRevokingBodyReader{
+		data:     fullBody,
+		readStep: 64,
+		onRead: func() {
+			require.NoError(t, a.services.HostedSessions.Revoke(ctx, tokens.HostedSessionID, "test_upload_revoke"))
+		},
+	}
+	request := httptest.NewRequest(http.MethodPost, "https://pilot.example.test"+offlineAttachmentCommandPath(collection), reader)
+	request.Header.Set("Content-Type", contentType)
+	request.Header.Set("Authorization", "Bearer "+token)
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, request)
+	require.Equal(t, http.StatusUnauthorized, recorder.Code, recorder.Body.String())
+	assert.Equal(t, "session_unverified", offlineErrorCode(t, recorder))
+	assertOfflineNoStore(t, recorder)
+	assert.Equal(t, 0, offlineAttachmentCount(t, a, collection))
+	assert.Equal(t, int64(0), offlineAttachmentQuotaBytes(t, a, collection))
+	assert.Empty(t, offlineAttachmentKeysInCollection(t, a, collection, "offline-staging/"))
+	assert.Empty(t, offlineAttachmentKeysInCollection(t, a, collection, "documents/"))
+}
+
+func TestOfflineAttachmentUploadHostedConsentWithdrawnDuringUpload(t *testing.T) {
+	f := newCloudIsolationFixture(t)
+	ctx := context.Background()
+	itemType, err := f.app.repos.EntityTypes.GetDefault(ctx, f.first, false)
+	require.NoError(t, err)
+	item, err := f.app.repos.Entities.Create(ctx, f.first, repo.EntityCreate{Name: "Consent upload item", EntityTypeID: itemType.ID})
+	require.NoError(t, err)
+	snapshot := decodeOfflineSnapshot(t, offlineRequest(t, f.router, http.MethodGet, offlineSnapshotPath(f.first), f.shared, nil))
+	require.NotNil(t, snapshot.Write)
+
+	var restricted atomic.Bool
+	consentServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if restricted.Load() {
+			_, _ = w.Write([]byte(`{"restricted":true,"revision":7}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"restricted":false,"revision":7}`))
+	}))
+	t.Cleanup(consentServer.Close)
+	consentGateFor(t, f.app, consentServer.URL)
+
+	content := []byte("hello")
+	commandID := uuid.New()
+	commandBody := offlineAttachmentCreateFileBody(
+		t, commandID, f.first, snapshot.Write.InstanceEpoch, snapshot.Write.MembershipID,
+		item.ID, uuid.New(), "consent-withdrawn.txt", "attachment", "text/plain", content,
+	)
+	fullBody, contentType := offlineAttachmentMultipartBody(t, commandBody, "consent-withdrawn.txt", content)
+	reader := &offlineRevokingBodyReader{
+		data:     fullBody,
+		readStep: 64,
+		onRead: func() {
+			restricted.Store(true)
+		},
+	}
+	request := httptest.NewRequest(http.MethodPost, "https://pilot.example.test"+offlineAttachmentCommandPath(f.first), reader)
+	request.Header.Set("Content-Type", contentType)
+	request.Header.Set("Authorization", "Bearer "+f.shared)
+	recorder := httptest.NewRecorder()
+	f.router.ServeHTTP(recorder, request)
+	require.Equal(t, http.StatusForbidden, recorder.Code, recorder.Body.String())
+	assert.Equal(t, personalDataConsentRequiredCode, offlineErrorCode(t, recorder))
+	assert.Equal(t, testConsentURL, recorder.Header().Get(personalDataConsentURLHeader))
+	assertOfflineNoStore(t, recorder)
+	assert.Equal(t, 0, offlineAttachmentCount(t, f.app, f.first))
+	assert.Equal(t, int64(0), offlineAttachmentQuotaBytes(t, f.app, f.first))
+	assert.Empty(t, offlineAttachmentKeysInCollection(t, f.app, f.first, "offline-staging/"))
+	assert.Empty(t, offlineAttachmentKeysInCollection(t, f.app, f.first, "documents/"))
+}
+
+func TestOfflineAttachmentUploadRestoreFileGateClosed(t *testing.T) {
+	a, router, _ := newCloudTestApp(t)
+	ctx := context.Background()
+	owner, subject := newHostedProfile(t, a)
+	now := time.Now().UTC().Truncate(time.Second)
+	commercialBody := snapshotBody(testCloudInstanceID, subject, 1, 100, now.Add(-time.Minute), now.Add(30*time.Minute))
+	deliverCommercial(t, router, testCloudCommercialToken, commercialBody, http.StatusOK)
+	token := loginHosted(t, a, owner)
+	collection := createHostedCollectionHTTP(t, router, token, "Attachment restore file gate", http.StatusCreated)
+	itemType, err := a.repos.EntityTypes.GetDefault(ctx, collection, false)
+	require.NoError(t, err)
+	item, err := a.repos.Entities.Create(ctx, collection, repo.EntityCreate{Name: "Restore gate item", EntityTypeID: itemType.ID})
+	require.NoError(t, err)
+	broken := createOfflineTestAttachment(t, a, item.ID, "broken.txt", []byte("restore me"))
+	require.NoError(t, a.repos.Attachments.DeleteBlob(ctx, broken.Path))
+	require.NoError(t, a.services.Restore.Start(ctx, "upload-file-gate", now.Add(-time.Hour)))
+	_, err = a.services.Restore.Reconcile(ctx, "upload-file-gate")
+	require.NoError(t, err)
+	token = loginHosted(t, a, owner)
+	deliverCommercial(t, router, testCloudCommercialToken, commercialBody, http.StatusOK)
+	snapshot := decodeOfflineSnapshot(t, offlineRequest(t, router, http.MethodGet, offlineSnapshotPath(collection), token, nil))
+	require.NotNil(t, snapshot.Write)
+
+	content := []byte("hello")
+	commandID := uuid.New()
+	commandBody := offlineAttachmentCreateFileBody(
+		t, commandID, collection, snapshot.Write.InstanceEpoch, snapshot.Write.MembershipID,
+		item.ID, uuid.New(), "unverified.txt", "attachment", "text/plain", content,
+	)
+	response := offlineAttachmentPOST(t, router, token, collection, commandBody, "unverified.txt", content)
+	require.Equal(t, http.StatusServiceUnavailable, response.Code, response.Body.String())
+	assert.Equal(t, "write_paused", offlineErrorCode(t, response))
+	assertOfflineNoStore(t, response)
+	assert.Equal(t, 1, offlineAttachmentCount(t, a, collection), "only the pre-existing broken attachment remains")
+	assert.Empty(t, offlineAttachmentKeysInCollection(t, a, collection, "offline-staging/"))
+	assert.False(t, offlineAttachmentKeyExists(t, a, collection, collection.String()+"/offline-staging/"+commandID.String()))
 }
 
 func TestOfflineAttachmentCommandRejectsMalformedShape(t *testing.T) {

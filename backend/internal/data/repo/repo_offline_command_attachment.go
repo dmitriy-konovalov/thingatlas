@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"path/filepath"
 	"strings"
 
 	"github.com/google/uuid"
@@ -83,17 +82,17 @@ func precheckOfflineAttachmentUpload(
 	if err := json.Unmarshal(envelope.Payload, &payload); err != nil {
 		return ""
 	}
-	if payload.SizeBytes != upload.SizeBytes {
+	if payload.SizeBytes != upload.sizeBytes {
 		return "size_mismatch"
 	}
-	if payload.SHA256 != upload.SHA256 {
+	if payload.SHA256 != upload.sha256 {
 		return "sha256_mismatch"
 	}
-	stored, ok := normalizeOfflineUploadMimeType(payload.MimeType, upload.DetectedMimeType)
+	stored, ok := normalizeOfflineUploadMimeType(payload.MimeType, upload.detectedMimeType)
 	if !ok {
 		return "mime_type_mismatch"
 	}
-	upload.StoredMimeType = stored
+	upload.storedMimeType = stored
 	return ""
 }
 
@@ -111,15 +110,6 @@ func parseOfflineAttachmentType(raw string) (attachment.Type, bool) {
 		return attachment.TypeReceipt, true
 	default:
 		return "", false
-	}
-}
-
-func inferOfflineAttachmentType(title string) attachment.Type {
-	switch strings.ToLower(filepath.Ext(title)) {
-	case ".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".tiff", ".avif", ".ico", ".heic", ".jxl":
-		return attachment.TypePhoto
-	default:
-		return attachment.TypeAttachment
 	}
 }
 
@@ -308,7 +298,7 @@ func handleOfflineAttachmentCreateFile(
 	}
 	attachmentType, typeOK := parseOfflineAttachmentType(payload.AttachmentType)
 	if strings.TrimSpace(payload.AttachmentType) == "" {
-		attachmentType = inferOfflineAttachmentType(title)
+		attachmentType = InferAttachmentTypeFromName(title)
 		typeOK = true
 	}
 	if !typeOK {
@@ -321,15 +311,13 @@ func handleOfflineAttachmentCreateFile(
 	if upload == nil {
 		return offlineRejected("invalid_request", "file_part_required"), nil
 	}
-	if upload.StoredMimeType == "" {
-		stored, ok := normalizeOfflineUploadMimeType(payload.MimeType, upload.DetectedMimeType)
+	if upload.storedMimeType == "" {
+		stored, ok := normalizeOfflineUploadMimeType(payload.MimeType, upload.detectedMimeType)
 		if !ok {
 			return offlineRejected("invalid_request", "mime_type_mismatch"), nil
 		}
-		upload.StoredMimeType = stored
+		upload.storedMimeType = stored
 	}
-	upload.AttachmentID = payload.AttachmentID
-	upload.Title = title
 
 	snapshot, err := c.snapshot()
 	if err != nil {
@@ -401,7 +389,7 @@ func handleOfflineAttachmentCreateFile(
 		}
 	}
 
-	if growthErr := ensureCommercialAttachmentGrowth(c.ctx, c.tx, c.gid, upload.Path, upload.SizeBytes); growthErr != nil {
+	if growthErr := ensureCommercialAttachmentGrowth(c.ctx, c.tx, c.gid, upload.path, upload.sizeBytes); growthErr != nil {
 		if result, ok := offlineLimitFailure(growthErr); ok {
 			if rbErr := rollback(); rbErr != nil {
 				return offlineCommandApplyResult{}, rbErr
@@ -410,7 +398,7 @@ func handleOfflineAttachmentCreateFile(
 		}
 		return offlineCommandApplyResult{}, growthErr
 	}
-	rowBytes, _, reserveErr := c.repo.attachments.reserveBytes(c.ctx, c.tx, c.gid, upload.Path, upload.SizeBytes)
+	rowBytes, _, reserveErr := c.repo.attachments.reserveBytes(c.ctx, c.tx, c.gid, upload.path, upload.sizeBytes)
 	if reserveErr != nil {
 		if errors.Is(reserveErr, ErrAttachmentQuotaExceeded) {
 			if rbErr := rollback(); rbErr != nil {
@@ -426,8 +414,8 @@ func handleOfflineAttachmentCreateFile(
 		SetType(attachmentType).
 		SetTitle(title).
 		SetEntityID(payload.EntityID).
-		SetPath(upload.Path).
-		SetMimeType(upload.StoredMimeType).
+		SetPath(upload.path).
+		SetMimeType(upload.storedMimeType).
 		SetSizeBytes(rowBytes).
 		SetPrimary(primary).
 		Save(c.ctx)
