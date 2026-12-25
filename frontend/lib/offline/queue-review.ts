@@ -188,6 +188,7 @@ export function operationRecordName(operation: StoredOfflineOperation, snapshot:
   const intent = isJsonRecord(operation.intent) ? operation.intent : {};
   const candidate =
     effect.entity?.name ??
+    (typeof effect.name === "string" && effect.name.length > 0 ? effect.name : undefined) ??
     effect.tag?.name ??
     effect.entityType?.name ??
     effect.template?.name ??

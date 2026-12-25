@@ -12,6 +12,7 @@
   import type { Pagination } from "./pagination";
   import MaintenanceEditModal from "@/components/Maintenance/EditModal.vue";
   import ItemChangeDetails from "./ItemChangeDetails.vue";
+  import EntityBatchResultPanel from "~/components/Entity/BatchResultPanel.vue";
 
   const props = defineProps<{
     view?: ViewType;
@@ -58,6 +59,7 @@
   <section>
     <MaintenanceEditModal />
     <ItemChangeDetails />
+    <EntityBatchResultPanel />
 
     <BaseSectionHeader
       class="flex min-w-0 flex-wrap items-center justify-between gap-2"

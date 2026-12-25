@@ -1,8 +1,13 @@
 <script setup lang="ts">
   import { useI18n } from "vue-i18n";
   import DOMPurify from "dompurify";
-  import { route } from "../../lib/api/base";
   import { Toaster, toast } from "@/components/ui/sonner";
+  import { useCollectionReader } from "~/composables/use-collection-reader";
+  import { useOfflineMode } from "~/composables/use-offline-mode";
+  import { useOfflineRefresh } from "~/composables/use-offline-view-version";
+  import { useViewPreferences } from "~/composables/use-preferences";
+  import { createOfflineCollectionReader } from "~~/lib/offline/collection-reader";
+  import { buildPrintableLabelItems, renderQrSvgDataUrl } from "~~/lib/offline/offline-labels";
   import { Separator } from "@/components/ui/separator";
   import { Button } from "@/components/ui/button";
   import { Label } from "@/components/ui/label";
@@ -21,7 +26,9 @@
     title: () => t("reports.label_generator.title"),
   });
 
-  const api = useUserApi();
+  const reader = useCollectionReader();
+  const offline = useOfflineMode();
+  const preferences = useViewPreferences();
 
   const bordered = ref(false);
   const printLocationRow = ref(true);
@@ -213,29 +220,29 @@
     return aidStr;
   }
 
-  function getQRCodeUrl(assetID: string): string {
+  function labelAddress(assetID: string): string {
     let origin = displayProperties.baseURL.trim();
-
-    // remove trailing slash
     if (origin.endsWith("/")) {
       origin = origin.slice(0, -1);
     }
+    return `${origin}/a/${assetID}`;
+  }
 
-    const data = `${origin}/a/${assetID}`;
-
-    return route(`/qrcode`, { data: encodeURIComponent(data) });
+  function getQRCodeUrl(assetID: string): string {
+    return renderQrSvgDataUrl(labelAddress(assetID), { pixelSize: 4, border: 0 });
   }
 
   function getItem(
     n: number,
     item: { assetId: string; name: string; parent?: { name: string } | null } | null
   ): LabelData {
-    // format n into - seperated string with leading zeros
-    const assetID = fmtAssetID(item?.assetId ?? n + 1);
+    // Prefer the confirmed server asset ID as-is; only blank pre-printable
+    // label slots derive a numeric placeholder from the slot index.
+    const assetID = item?.assetId && item.assetId.trim().length > 0 ? item.assetId : fmtAssetID(n + 1);
 
     return {
       url: getQRCodeUrl(assetID),
-      assetID: item?.assetId ?? assetID,
+      assetID: item?.assetId || assetID,
       name: item?.name ?? labelBlankLine,
       // Since the entities refactor an item's whereabouts is its parent
       // entity (a location or a container item) — the old `location` edge no
@@ -244,17 +251,33 @@
     };
   }
 
-  const { data: allFields } = await useAsyncData(async () => {
-    const { data, error } = await api.items.getAll({ orderBy: "assetId" });
+  const localLabelMode = computed(
+    () => reader.getMode() !== "online" || Boolean(offline.state.value?.writePrepared && offline.state.value?.saved)
+  );
 
-    if (error) {
-      return {
-        items: [],
-      };
+  const { data: allFields, refresh: refreshAllFields } = await useAsyncData("label-generator-items", async () => {
+    const collectionId = offline.activeCollectionId.value ?? preferences.value.collectionId ?? null;
+    const client = offline.getClient();
+    if (localLabelMode.value && client && collectionId) {
+      const view = await client.getLocalView(collectionId).catch(() => null);
+      const snapshot = buildPrintableLabelItems(view);
+      if (!snapshot) {
+        return { items: [] };
+      }
+      const printableReader = createOfflineCollectionReader(snapshot as never);
+      return printableReader.listEntities({ orderBy: "assetId", page: -1, pageSize: -1 });
     }
-
+    const { data, error } = await reader.items.getAll({ orderBy: "assetId" });
+    if (error) {
+      return { items: [] };
+    }
     return data;
   });
+
+  useOfflineRefresh(
+    () => refreshAllFields(),
+    () => localLabelMode.value
+  );
 
   const items = computed(() => {
     if (displayProperties.assetRange > displayProperties.assetRangeMax) {
@@ -549,6 +572,7 @@
             <div class="flex items-center">
               <img
                 :src="item.url"
+                :data-label-value="labelAddress(item.assetID)"
                 :style="{
                   minWidth: `${out.card.height * 0.9}${out.measure}`,
                   width: `${out.card.height * 0.9}${out.measure}`,

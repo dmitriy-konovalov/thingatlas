@@ -59,6 +59,44 @@ export function isBrowserOffline(): boolean {
   return typeof navigator !== "undefined" && !navigator.onLine;
 }
 
+const ONLINE_ONLY_DIALOG_IDS = new Set([
+  "create-collection",
+  "join-collection",
+  "confirm-preparation",
+  "create-group-invite",
+  "create-notifier",
+  "import",
+  "product-import",
+  "wipe-inventory",
+  "changePassword",
+  "create-api-key",
+  "create-app-key",
+]);
+
+/** Online-only administrative dialogs stay unavailable while a prepared copy is offline. */
+export function isOnlineOnlyDialogId(dialogId: string): boolean {
+  return ONLINE_ONLY_DIALOG_IDS.has(dialogId);
+}
+
+/**
+ * Prepared copies accept local domain commands offline, but online-only
+ * actions (wipe inventory, tools, import/export, access and credential
+ * settings) must reach the server and are refused when the connection or
+ * confirmed server state is unavailable.
+ */
+export function isPreparedOfflineOnlineOnlyBlocked(
+  state: OfflineCollectionState | null | undefined,
+  browserOffline: boolean = isBrowserOffline()
+): boolean {
+  if (!state || !state.saved || !state.writePrepared) {
+    return false;
+  }
+  if (!state.principalActive || !state.readAvailable || state.visibility !== "visible") {
+    return true;
+  }
+  return browserOffline || state.status === "offline";
+}
+
 export function isWriteDialogId(dialogId: string): boolean {
   return WRITE_DIALOG_IDS.has(dialogId);
 }

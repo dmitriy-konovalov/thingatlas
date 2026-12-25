@@ -1,8 +1,8 @@
 <script setup lang="ts">
   import { DialogID } from "@/components/ui/dialog-provider/utils";
   import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-  import { route } from "~/lib/api/base";
   import MdiQrcode from "~icons/mdi/qrcode";
+  import { renderQrSvgDataUrl } from "~~/lib/offline/offline-labels";
   import { Button } from "@/components/ui/button";
   import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
   import { useDialog } from "@/components/ui/dialog-provider";
@@ -10,9 +10,7 @@
   const { openDialog } = useDialog();
 
   function getQRCodeUrl(): string {
-    const currentURL = window.location.href;
-    // Adjust route import as needed
-    return route(`/qrcode`, { data: encodeURIComponent(currentURL) });
+    return renderQrSvgDataUrl(window.location.href, { pixelSize: 6, border: 2 });
   }
 </script>
 

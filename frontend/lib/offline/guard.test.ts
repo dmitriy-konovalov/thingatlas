@@ -2,6 +2,8 @@ import { describe, expect, test } from "vitest";
 import {
   isBlockedApiWrite,
   isOfflineWriteBlocked,
+  isOnlineOnlyDialogId,
+  isPreparedOfflineOnlineOnlyBlocked,
   isWriteDialogId,
   isWriteOrAdminRoute,
   readOnlyRedirectPath,
@@ -175,6 +177,21 @@ describe("offline read-only guard", () => {
     expect(readOnlyRedirectPath("/collection/tools")).toBe("/home");
     expect(readOnlyRedirectPath("/collection")).toBe("/home");
     expect(readOnlyRedirectPath("/item/entity-1")).toBeNull();
+  });
+
+  test("refuses online-only dialogs and API writes for an offline prepared copy", () => {
+    const preparedOffline = makeState({ writePrepared: true, status: "offline" });
+    expect(isPreparedOfflineOnlineOnlyBlocked(preparedOffline)).toBe(true);
+    expect(isPreparedOfflineOnlineOnlyBlocked(preparedOffline, true)).toBe(true);
+    expect(isPreparedOfflineOnlineOnlyBlocked(makeState({ writePrepared: true, status: "online" }), false)).toBe(false);
+    expect(isPreparedOfflineOnlineOnlyBlocked(makeState({ writePrepared: false, status: "offline" }), true)).toBe(
+      false
+    );
+    expect(isPreparedOfflineOnlineOnlyBlocked({ ...preparedOffline, visibility: "hidden" }, false)).toBe(true);
+    expect(isOnlineOnlyDialogId("wipe-inventory")).toBe(true);
+    expect(isOnlineOnlyDialogId("import")).toBe(true);
+    expect(isOnlineOnlyDialogId("create-entity")).toBe(false);
+    expect(isOnlineOnlyDialogId("item-table-updater")).toBe(false);
   });
 
   test("blocks collection writes but keeps logout and local settings sync", () => {

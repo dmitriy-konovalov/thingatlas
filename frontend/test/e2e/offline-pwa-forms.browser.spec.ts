@@ -381,9 +381,9 @@ test.describe("Offline PWA item and location forms", () => {
     });
     await expect(page).toHaveURL(new RegExp(`/location/${locationId}/edit$`));
     await expect(page.getByTestId("location-save")).toBeVisible();
-    await expect(page.getByTestId("offline-placement-notice")).toBeVisible();
-    await expect(page.getByTestId("location-parent-field").getByRole("combobox")).toBeDisabled();
-    await expect(page.getByTestId("location-entity-type-field").getByRole("combobox")).toBeDisabled();
+    await expect(page.getByTestId("offline-placement-notice")).toHaveCount(0);
+    await expect(page.getByTestId("location-parent-field").getByRole("combobox")).toBeEnabled();
+    await expect(page.getByTestId("location-entity-type-field").getByRole("combobox")).toBeEnabled();
     await page.locator("textarea").nth(1).fill(editedLocationNotes);
     await page.getByTestId("location-save").click();
     await expect(page).toHaveURL(new RegExp(`/location/${locationId}$`));
@@ -409,11 +409,11 @@ test.describe("Offline PWA item and location forms", () => {
     await page.goto(`/item/${itemId}/edit`, { waitUntil: "domcontentloaded" });
     await expect(page).toHaveURL(new RegExp(`/item/${itemId}/edit$`));
     await expect(page.getByTestId("item-save-details")).toBeVisible();
-    await expect(page.getByTestId("offline-placement-notice")).toBeVisible();
-    await expect(page.getByTestId("item-location-field").getByRole("combobox")).toBeDisabled();
-    await expect(page.getByTestId("item-parent-field").getByRole("combobox")).toBeDisabled();
-    await expect(page.getByTestId("item-entity-type-field").getByRole("combobox")).toBeDisabled();
-    await expect(page.getByTestId("item-sync-field").getByRole("switch")).toBeDisabled();
+    await expect(page.getByTestId("offline-placement-notice")).toHaveCount(0);
+    await expect(page.getByTestId("item-location-field").getByRole("combobox")).toBeEnabled();
+    await expect(page.getByTestId("item-parent-field").getByRole("combobox")).toBeEnabled();
+    await expect(page.getByTestId("item-entity-type-field").getByRole("combobox")).toBeEnabled();
+    await expect(page.getByTestId("item-sync-field").getByRole("switch")).toBeEnabled();
     await page
       .getByRole("textbox", { name: /Название/ })
       .first()

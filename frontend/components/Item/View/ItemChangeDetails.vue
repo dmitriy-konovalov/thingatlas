@@ -9,10 +9,12 @@
   import { toast } from "~/components/ui/sonner";
   import { useI18n } from "vue-i18n";
   import TagSelector from "~/components/Tag/Selector.vue";
+  import { useEntityActions } from "~/composables/use-entity-actions";
 
   const { closeDialog, registerOpenDialogCallback } = useDialog();
 
   const api = useUserApi();
+  const entityActions = useEntityActions();
   const { t } = useI18n();
   const tagStore = useTagStore();
 
@@ -81,49 +83,7 @@
     onUnmounted(cleanup);
   });
 
-  const save = async () => {
-    const location = newLocation.value;
-    const tagsToAdd = addTags.value;
-    const tagsToRemove = removeTags.value;
-    if (!items.value.length || (enabled.changeLocation && !location)) {
-      return;
-    }
-
-    saving.value = true;
-
-    // Process items sequentially to avoid database locking issues with concurrent write transactions
-    for (const item of items.value) {
-      const patch: EntityPatch = {
-        id: item.id,
-      };
-
-      if (enabled.changeLocation) {
-        patch.parentId = location!.id;
-      }
-
-      let currentTags = item.tags.map(l => l.id);
-
-      if (enabled.addTags) {
-        currentTags = currentTags.concat(tagsToAdd);
-      }
-
-      if (enabled.removeTags) {
-        currentTags = currentTags.filter(l => !tagsToRemove.includes(l));
-      }
-
-      if (enabled.addTags || enabled.removeTags) {
-        patch.tagIds = Array.from(new Set(currentTags));
-      }
-
-      const { error, data } = await api.items.patch(item.id, patch);
-
-      if (error) {
-        console.error("failed to update item", item.id, data);
-        toast.error(t("components.item.view.change_details.failed_to_update_item"));
-        continue;
-      }
-    }
-
+  const resetDialogState = () => {
     closeDialog(DialogID.ItemChangeDetails, true);
     enabled.changeLocation = false;
     enabled.addTags = false;
@@ -134,6 +94,140 @@
     availableToAddTags.value = [];
     availableToRemoveTags.value = [];
     saving.value = false;
+  };
+
+  const saveOnlinePatch = async (
+    frozenItems: EntitySummary[],
+    locationId: string | null,
+    tagsAdd: string[],
+    tagsRemove: string[]
+  ) => {
+    for (const item of frozenItems) {
+      const patch: EntityPatch = { id: item.id };
+      if (locationId) {
+        patch.parentId = locationId;
+      }
+      if (enabled.addTags || enabled.removeTags) {
+        let currentTags = item.tags.map(l => l.id);
+        if (enabled.addTags) {
+          currentTags = currentTags.concat(tagsAdd);
+        }
+        if (enabled.removeTags) {
+          currentTags = currentTags.filter(l => !tagsRemove.includes(l));
+        }
+        patch.tagIds = Array.from(new Set(currentTags));
+      }
+      const { error, data } = await api.items.patch(item.id, patch);
+      if (error) {
+        console.error("failed to update item", item.id, data);
+        toast.error(t("components.item.view.change_details.failed_to_update_item"));
+      }
+    }
+  };
+
+  const save = async () => {
+    const location = newLocation.value;
+    const tagsToAdd = [...addTags.value];
+    const tagsToRemove = [...removeTags.value];
+    if (!items.value.length || (enabled.changeLocation && !location)) {
+      return;
+    }
+
+    // Freeze the selected UUIDs and their base records at action time.
+    const frozenItems = items.value.map(item => JSON.parse(JSON.stringify(item)) as EntitySummary);
+    const single = frozenItems.length === 1 ? frozenItems[0]! : null;
+    saving.value = true;
+
+    const updateTags = enabled.addTags || enabled.removeTags;
+    const updateLocation = enabled.changeLocation;
+    let failed = false;
+
+    if (updateTags) {
+      if (single) {
+        let currentTags = single.tags.map(l => l.id);
+        if (enabled.addTags) currentTags = currentTags.concat(tagsToAdd);
+        if (enabled.removeTags) currentTags = currentTags.filter(l => !tagsToRemove.includes(l));
+        const nextTags = Array.from(new Set(currentTags));
+        const outcome = await entityActions.updateEntity(
+          single.id,
+          { tagIds: nextTags },
+          {
+            onlineFallback: () => api.items.patch(single.id, { id: single.id, tagIds: nextTags }),
+          }
+        );
+        if (outcome.kind === "failed") {
+          failed = true;
+          toast.error(t("components.item.view.change_details.failed_to_update_item"));
+        } else if (outcome.kind === "online") {
+          const response = outcome.result as Awaited<ReturnType<typeof api.items.patch>>;
+          if (response.error) {
+            failed = true;
+            toast.error(t("components.item.view.change_details.failed_to_update_item"));
+          }
+        }
+      } else {
+        const outcome = await entityActions.runBatch(
+          frozenItems.map(item => item.id),
+          { kind: "tags", add: enabled.addTags ? tagsToAdd : [], remove: enabled.removeTags ? tagsToRemove : [] },
+          {
+            onlineFallback: () =>
+              saveOnlinePatch(
+                frozenItems,
+                null,
+                enabled.addTags ? tagsToAdd : [],
+                enabled.removeTags ? tagsToRemove : []
+              ),
+          }
+        );
+        if (outcome.kind === "failed") {
+          failed = true;
+          toast.error(t("components.item.view.change_details.failed_to_update_item"));
+        } else if (outcome.kind === "queued") {
+          toast.success(t("offline.batch.saved_count", { count: outcome.saved }));
+        }
+      }
+    }
+
+    if (updateLocation && location) {
+      if (single) {
+        const outcome = await entityActions.moveEntity(
+          single.id,
+          { parentId: location.id },
+          {
+            onlineFallback: () => api.items.patch(single.id, { id: single.id, parentId: location.id }),
+          }
+        );
+        if (outcome.kind === "failed") {
+          failed = true;
+          toast.error(t("components.item.view.change_details.failed_to_update_item"));
+        } else if (outcome.kind === "online") {
+          const response = outcome.result as Awaited<ReturnType<typeof api.items.patch>>;
+          if (response.error) {
+            failed = true;
+            toast.error(t("components.item.view.change_details.failed_to_update_item"));
+          }
+        }
+      } else {
+        const outcome = await entityActions.runBatch(
+          frozenItems.map(item => item.id),
+          { kind: "move", values: { parentId: location.id } },
+          {
+            onlineFallback: () => saveOnlinePatch(frozenItems, location.id, [], []),
+          }
+        );
+        if (outcome.kind === "failed") {
+          failed = true;
+          toast.error(t("components.item.view.change_details.failed_to_update_item"));
+        } else if (outcome.kind === "queued") {
+          toast.success(t("offline.batch.saved_count", { count: outcome.saved }));
+        }
+      }
+    }
+
+    saving.value = false;
+    if (!failed) {
+      resetDialogState();
+    }
   };
 </script>
 

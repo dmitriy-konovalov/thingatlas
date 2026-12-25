@@ -7,6 +7,7 @@
         variant="outline"
         size="icon"
         role="combobox"
+        data-testid="template-selector-trigger"
         :aria-expanded="open"
         :class="value ? 'border-primary text-primary' : ''"
       >

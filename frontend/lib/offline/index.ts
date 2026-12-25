@@ -258,6 +258,37 @@ export {
 export { applyCommandResult, applyLocalEffect, buildLocalSnapshot, queueNeededFileIds } from "./overlay";
 
 export {
+  buildEntityBatchDrafts,
+  buildEntityDeleteDraft,
+  buildEntityDuplicateDraft,
+  buildEntityMoveActionDraft,
+  buildEntityUpdateActionDraft,
+  pendingEntityDependencies,
+  type EntityActionContext,
+  type EntityBatchAction,
+  type EntityBatchBuildOptions,
+  type EntityBatchBuildResult,
+  type EntityDeleteActionOptions,
+  type EntityDuplicateActionOptions,
+  type EntityDuplicateValues,
+  type EntityMoveActionValues,
+  type EntityVersionBind,
+  type PendingEntityDependencies,
+} from "./entity-actions";
+
+export {
+  buildPrintableLabelItems,
+  buildPrintableSnapshot,
+  renderOfflineLabelPng,
+  renderQrSvgDataUrl,
+  resolveOfflineLabelFromView,
+  type OfflineLabelData,
+  type OfflineLabelRequest,
+  type OfflineLabelResolution,
+  type OfflineLabelType,
+} from "./offline-labels";
+
+export {
   OFFLINE_ENTITY_SCALAR_KEYS,
   buildEntityCreateDraft,
   buildEntityMoveDraft,

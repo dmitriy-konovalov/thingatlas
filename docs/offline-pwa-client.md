@@ -693,14 +693,38 @@ command queue, not REST). The attachment blocks are extracted into
 `entity-create-attachments-slot` / `entity-edit-attachments-slot` markers; in
 prepared copies they render read-only metadata and hide online attachment
 mutations, so #254 connects local attachments in those two components without
-rewriting the field editors. `data-testid="offline-placement-notice"` and
-`buildEntityMoveDraft` mark the placement/type hook for #253 so moves, deletes,
-duplicates and bulk actions can reuse the same write controller and status
-component. Placement/type/type-conversion controls are actually disabled in
-the editors, not only visually dimmed. In a prepared copy the general create
-modal hides template selection (offline template-based creation uses the
-dedicated #250 template flow) and inline tag creation that still belongs to
-#248 instead of sending direct REST writes; the ordinary online form without a
-prepared copy keeps its existing REST path. The old read-only and hidden copy guards still
-redirect direct edit URLs and refuse local writes. Search, the locations tree
-and detail screens refresh from the local view through `useOfflineRefresh`.
+rewriting the field editors. Placement/type/type-conversion controls are
+connected through `buildEntityMoveActionDraft` and save `entity.move` commands
+from the editors (#253). In a prepared copy the general create modal connects
+template selection and last-used template restore to
+`entity.createFromTemplate`; inline tag creation still belongs to #248, and
+the ordinary online form without a prepared copy keeps its existing REST path.
+The old read-only and hidden copy guards still redirect direct edit URLs and
+refuse local writes. Search, the locations tree and detail screens refresh
+from the local view through `useOfflineRefresh`.
+
+## Offline card, list and label actions (#253)
+
+- `frontend/lib/offline/entity-actions.ts` builds pure `entity.move`,
+  `entity.delete`, `entity.duplicate` and addressed entity update drafts from
+  the local view, binds versions of earlier pending edits/creations with
+  `$bind`, freezes explicit child lists when syncing locations, and plans bulk
+  actions as one command per frozen selected UUID sharing a `batchId`.
+- `frontend/composables/use-entity-actions.ts` is the shared queue-or-REST
+  action layer for the item/location detail pages, bulk dropdown and
+  `ItemChangeDetails` move/tags dialog. A visible write-prepared copy always
+  queues the command (online too); only an un-prepared online collection uses
+  ordinary REST. Online-only actions such as wiping inventory stay REST-only
+  and are refused while the prepared copy is offline.
+- `frontend/composables/use-entity-batch-results.ts` and
+  `components/Entity/BatchResultPanel.vue` show the per-record partial result
+  for a bulk `batchId` (applied / waiting / needs attention) and restore the
+  latest batch with unresolved operations after a restart.
+- `frontend/lib/offline/offline-labels.ts` resolves printable item, location
+  and asset labels from confirmed local records only (accepted results overlay
+  the confirmed base; pending local creations/duplicates are excluded until
+  accepted), keeps the current `/a/{assetId}`, `/item/{uuid}` and
+  `/location/{uuid}` address rules, renders QR/label images locally without
+  `/qrcode` or `/labelmaker`, and keeps legacy label origins read-only for old
+  labels. `LabelMaker.vue`, `PageQRCode.vue` and the bulk label generator use
+  this module offline.
