@@ -15,7 +15,7 @@ create table if not exists offline_file_tasks
     command_id   uuid        not null,
     kind         varchar     not null
         constraint offlinefiletask_kind_check
-            check (kind in ('verify_duplicate', 'cleanup_delete')),
+            check (kind in ('verify_duplicate', 'cleanup_duplicate', 'cleanup_delete')),
     paths        json
 );
 

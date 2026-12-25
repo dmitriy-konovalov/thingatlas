@@ -41,7 +41,6 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/mcpbatchcommand"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/notifier"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/offlinecommandreceipt"
-	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/offlinefiletask"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/offlinewritestate"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/passwordresettokens"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/restorerun"
@@ -106,8 +105,6 @@ type Client struct {
 	Notifier *NotifierClient
 	// OfflineCommandReceipt is the client for interacting with the OfflineCommandReceipt builders.
 	OfflineCommandReceipt *OfflineCommandReceiptClient
-	// OfflineFileTask is the client for interacting with the OfflineFileTask builders.
-	OfflineFileTask *OfflineFileTaskClient
 	// OfflineWriteState is the client for interacting with the OfflineWriteState builders.
 	OfflineWriteState *OfflineWriteStateClient
 	// PasswordResetTokens is the client for interacting with the PasswordResetTokens builders.
@@ -158,7 +155,6 @@ func (c *Client) init() {
 	c.MaintenanceEntry = NewMaintenanceEntryClient(c.config)
 	c.Notifier = NewNotifierClient(c.config)
 	c.OfflineCommandReceipt = NewOfflineCommandReceiptClient(c.config)
-	c.OfflineFileTask = NewOfflineFileTaskClient(c.config)
 	c.OfflineWriteState = NewOfflineWriteStateClient(c.config)
 	c.PasswordResetTokens = NewPasswordResetTokensClient(c.config)
 	c.RestoreRun = NewRestoreRunClient(c.config)
@@ -283,7 +279,6 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		MaintenanceEntry:             NewMaintenanceEntryClient(cfg),
 		Notifier:                     NewNotifierClient(cfg),
 		OfflineCommandReceipt:        NewOfflineCommandReceiptClient(cfg),
-		OfflineFileTask:              NewOfflineFileTaskClient(cfg),
 		OfflineWriteState:            NewOfflineWriteStateClient(cfg),
 		PasswordResetTokens:          NewPasswordResetTokensClient(cfg),
 		RestoreRun:                   NewRestoreRunClient(cfg),
@@ -335,7 +330,6 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		MaintenanceEntry:             NewMaintenanceEntryClient(cfg),
 		Notifier:                     NewNotifierClient(cfg),
 		OfflineCommandReceipt:        NewOfflineCommandReceiptClient(cfg),
-		OfflineFileTask:              NewOfflineFileTaskClient(cfg),
 		OfflineWriteState:            NewOfflineWriteStateClient(cfg),
 		PasswordResetTokens:          NewPasswordResetTokensClient(cfg),
 		RestoreRun:                   NewRestoreRunClient(cfg),
@@ -378,9 +372,9 @@ func (c *Client) Use(hooks ...Hook) {
 		c.GroupInvitationToken, c.HostedInvitationBinding,
 		c.HostedInvitationContinuation, c.HostedLogoutReceipt,
 		c.HostedMaintenanceReminder, c.HostedSession, c.MCPBatchCommand,
-		c.MaintenanceEntry, c.Notifier, c.OfflineCommandReceipt, c.OfflineFileTask,
-		c.OfflineWriteState, c.PasswordResetTokens, c.RestoreRun, c.Tag,
-		c.TemplateField, c.User, c.UserGroup,
+		c.MaintenanceEntry, c.Notifier, c.OfflineCommandReceipt, c.OfflineWriteState,
+		c.PasswordResetTokens, c.RestoreRun, c.Tag, c.TemplateField, c.User,
+		c.UserGroup,
 	} {
 		n.Use(hooks...)
 	}
@@ -396,9 +390,9 @@ func (c *Client) Intercept(interceptors ...Interceptor) {
 		c.GroupInvitationToken, c.HostedInvitationBinding,
 		c.HostedInvitationContinuation, c.HostedLogoutReceipt,
 		c.HostedMaintenanceReminder, c.HostedSession, c.MCPBatchCommand,
-		c.MaintenanceEntry, c.Notifier, c.OfflineCommandReceipt, c.OfflineFileTask,
-		c.OfflineWriteState, c.PasswordResetTokens, c.RestoreRun, c.Tag,
-		c.TemplateField, c.User, c.UserGroup,
+		c.MaintenanceEntry, c.Notifier, c.OfflineCommandReceipt, c.OfflineWriteState,
+		c.PasswordResetTokens, c.RestoreRun, c.Tag, c.TemplateField, c.User,
+		c.UserGroup,
 	} {
 		n.Intercept(interceptors...)
 	}
@@ -457,8 +451,6 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.Notifier.mutate(ctx, m)
 	case *OfflineCommandReceiptMutation:
 		return c.OfflineCommandReceipt.mutate(ctx, m)
-	case *OfflineFileTaskMutation:
-		return c.OfflineFileTask.mutate(ctx, m)
 	case *OfflineWriteStateMutation:
 		return c.OfflineWriteState.mutate(ctx, m)
 	case *PasswordResetTokensMutation:
@@ -3104,22 +3096,6 @@ func (c *GroupClient) QueryOfflineCommandReceipts(_m *Group) *OfflineCommandRece
 	return query
 }
 
-// QueryOfflineFileTasks queries the offline_file_tasks edge of a Group.
-func (c *GroupClient) QueryOfflineFileTasks(_m *Group) *OfflineFileTaskQuery {
-	query := (&OfflineFileTaskClient{config: c.config}).Query()
-	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
-		id := _m.ID
-		step := sqlgraph.NewStep(
-			sqlgraph.From(group.Table, group.FieldID, id),
-			sqlgraph.To(offlinefiletask.Table, offlinefiletask.FieldID),
-			sqlgraph.Edge(sqlgraph.O2M, false, group.OfflineFileTasksTable, group.OfflineFileTasksColumn),
-		)
-		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
-		return fromV, nil
-	}
-	return query
-}
-
 // QueryUserGroups queries the user_groups edge of a Group.
 func (c *GroupClient) QueryUserGroups(_m *Group) *UserGroupQuery {
 	query := (&UserGroupClient{config: c.config}).Query()
@@ -4683,155 +4659,6 @@ func (c *OfflineCommandReceiptClient) mutate(ctx context.Context, m *OfflineComm
 	}
 }
 
-// OfflineFileTaskClient is a client for the OfflineFileTask schema.
-type OfflineFileTaskClient struct {
-	config
-}
-
-// NewOfflineFileTaskClient returns a client for the OfflineFileTask from the given config.
-func NewOfflineFileTaskClient(c config) *OfflineFileTaskClient {
-	return &OfflineFileTaskClient{config: c}
-}
-
-// Use adds a list of mutation hooks to the hooks stack.
-// A call to `Use(f, g, h)` equals to `offlinefiletask.Hooks(f(g(h())))`.
-func (c *OfflineFileTaskClient) Use(hooks ...Hook) {
-	c.hooks.OfflineFileTask = append(c.hooks.OfflineFileTask, hooks...)
-}
-
-// Intercept adds a list of query interceptors to the interceptors stack.
-// A call to `Intercept(f, g, h)` equals to `offlinefiletask.Intercept(f(g(h())))`.
-func (c *OfflineFileTaskClient) Intercept(interceptors ...Interceptor) {
-	c.inters.OfflineFileTask = append(c.inters.OfflineFileTask, interceptors...)
-}
-
-// Create returns a builder for creating a OfflineFileTask entity.
-func (c *OfflineFileTaskClient) Create() *OfflineFileTaskCreate {
-	mutation := newOfflineFileTaskMutation(c.config, OpCreate)
-	return &OfflineFileTaskCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// CreateBulk returns a builder for creating a bulk of OfflineFileTask entities.
-func (c *OfflineFileTaskClient) CreateBulk(builders ...*OfflineFileTaskCreate) *OfflineFileTaskCreateBulk {
-	return &OfflineFileTaskCreateBulk{config: c.config, builders: builders}
-}
-
-// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
-// a builder and applies setFunc on it.
-func (c *OfflineFileTaskClient) MapCreateBulk(slice any, setFunc func(*OfflineFileTaskCreate, int)) *OfflineFileTaskCreateBulk {
-	rv := reflect.ValueOf(slice)
-	if rv.Kind() != reflect.Slice {
-		return &OfflineFileTaskCreateBulk{err: fmt.Errorf("calling to OfflineFileTaskClient.MapCreateBulk with wrong type %T, need slice", slice)}
-	}
-	builders := make([]*OfflineFileTaskCreate, rv.Len())
-	for i := 0; i < rv.Len(); i++ {
-		builders[i] = c.Create()
-		setFunc(builders[i], i)
-	}
-	return &OfflineFileTaskCreateBulk{config: c.config, builders: builders}
-}
-
-// Update returns an update builder for OfflineFileTask.
-func (c *OfflineFileTaskClient) Update() *OfflineFileTaskUpdate {
-	mutation := newOfflineFileTaskMutation(c.config, OpUpdate)
-	return &OfflineFileTaskUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// UpdateOne returns an update builder for the given entity.
-func (c *OfflineFileTaskClient) UpdateOne(_m *OfflineFileTask) *OfflineFileTaskUpdateOne {
-	mutation := newOfflineFileTaskMutation(c.config, OpUpdateOne, withOfflineFileTask(_m))
-	return &OfflineFileTaskUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// UpdateOneID returns an update builder for the given id.
-func (c *OfflineFileTaskClient) UpdateOneID(id uuid.UUID) *OfflineFileTaskUpdateOne {
-	mutation := newOfflineFileTaskMutation(c.config, OpUpdateOne, withOfflineFileTaskID(id))
-	return &OfflineFileTaskUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// Delete returns a delete builder for OfflineFileTask.
-func (c *OfflineFileTaskClient) Delete() *OfflineFileTaskDelete {
-	mutation := newOfflineFileTaskMutation(c.config, OpDelete)
-	return &OfflineFileTaskDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
-}
-
-// DeleteOne returns a builder for deleting the given entity.
-func (c *OfflineFileTaskClient) DeleteOne(_m *OfflineFileTask) *OfflineFileTaskDeleteOne {
-	return c.DeleteOneID(_m.ID)
-}
-
-// DeleteOneID returns a builder for deleting the given entity by its id.
-func (c *OfflineFileTaskClient) DeleteOneID(id uuid.UUID) *OfflineFileTaskDeleteOne {
-	builder := c.Delete().Where(offlinefiletask.ID(id))
-	builder.mutation.id = &id
-	builder.mutation.op = OpDeleteOne
-	return &OfflineFileTaskDeleteOne{builder}
-}
-
-// Query returns a query builder for OfflineFileTask.
-func (c *OfflineFileTaskClient) Query() *OfflineFileTaskQuery {
-	return &OfflineFileTaskQuery{
-		config: c.config,
-		ctx:    &QueryContext{Type: TypeOfflineFileTask},
-		inters: c.Interceptors(),
-	}
-}
-
-// Get returns a OfflineFileTask entity by its id.
-func (c *OfflineFileTaskClient) Get(ctx context.Context, id uuid.UUID) (*OfflineFileTask, error) {
-	return c.Query().Where(offlinefiletask.ID(id)).Only(ctx)
-}
-
-// GetX is like Get, but panics if an error occurs.
-func (c *OfflineFileTaskClient) GetX(ctx context.Context, id uuid.UUID) *OfflineFileTask {
-	obj, err := c.Get(ctx, id)
-	if err != nil {
-		panic(err)
-	}
-	return obj
-}
-
-// QueryGroup queries the group edge of a OfflineFileTask.
-func (c *OfflineFileTaskClient) QueryGroup(_m *OfflineFileTask) *GroupQuery {
-	query := (&GroupClient{config: c.config}).Query()
-	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
-		id := _m.ID
-		step := sqlgraph.NewStep(
-			sqlgraph.From(offlinefiletask.Table, offlinefiletask.FieldID, id),
-			sqlgraph.To(group.Table, group.FieldID),
-			sqlgraph.Edge(sqlgraph.M2O, true, offlinefiletask.GroupTable, offlinefiletask.GroupColumn),
-		)
-		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
-		return fromV, nil
-	}
-	return query
-}
-
-// Hooks returns the client hooks.
-func (c *OfflineFileTaskClient) Hooks() []Hook {
-	return c.hooks.OfflineFileTask
-}
-
-// Interceptors returns the client interceptors.
-func (c *OfflineFileTaskClient) Interceptors() []Interceptor {
-	return c.inters.OfflineFileTask
-}
-
-func (c *OfflineFileTaskClient) mutate(ctx context.Context, m *OfflineFileTaskMutation) (Value, error) {
-	switch m.Op() {
-	case OpCreate:
-		return (&OfflineFileTaskCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
-	case OpUpdate:
-		return (&OfflineFileTaskUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
-	case OpUpdateOne:
-		return (&OfflineFileTaskUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
-	case OpDelete, OpDeleteOne:
-		return (&OfflineFileTaskDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
-	default:
-		return nil, fmt.Errorf("ent: unknown OfflineFileTask mutation op: %q", m.Op())
-	}
-}
-
 // OfflineWriteStateClient is a client for the OfflineWriteState schema.
 type OfflineWriteStateClient struct {
 	config
@@ -5978,8 +5805,8 @@ type (
 		EntityTemplate, EntityType, Export, Group, GroupInvitationToken,
 		HostedInvitationBinding, HostedInvitationContinuation, HostedLogoutReceipt,
 		HostedMaintenanceReminder, HostedSession, MCPBatchCommand, MaintenanceEntry,
-		Notifier, OfflineCommandReceipt, OfflineFileTask, OfflineWriteState,
-		PasswordResetTokens, RestoreRun, Tag, TemplateField, User, UserGroup []ent.Hook
+		Notifier, OfflineCommandReceipt, OfflineWriteState, PasswordResetTokens,
+		RestoreRun, Tag, TemplateField, User, UserGroup []ent.Hook
 	}
 	inters struct {
 		APIKey, AccountDeletion, AppKey, AppKeyCollection, Attachment, AuthRoles,
@@ -5987,8 +5814,7 @@ type (
 		EntityTemplate, EntityType, Export, Group, GroupInvitationToken,
 		HostedInvitationBinding, HostedInvitationContinuation, HostedLogoutReceipt,
 		HostedMaintenanceReminder, HostedSession, MCPBatchCommand, MaintenanceEntry,
-		Notifier, OfflineCommandReceipt, OfflineFileTask, OfflineWriteState,
-		PasswordResetTokens, RestoreRun, Tag, TemplateField, User,
-		UserGroup []ent.Interceptor
+		Notifier, OfflineCommandReceipt, OfflineWriteState, PasswordResetTokens,
+		RestoreRun, Tag, TemplateField, User, UserGroup []ent.Interceptor
 	}
 )

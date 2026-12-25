@@ -434,21 +434,26 @@ func (r *EntityRepository) ExecuteOfflineCommand(
 		response, retry, err := r.executeOfflineCommandOnce(ctx, gid, principalID, envelope, expectedEpoch, options)
 		if err == nil {
 			taskErr := r.processOfflineFileTasksForCommand(ctx, gid, principalID, envelope.CommandID)
-			if taskErr != nil && (response.Status == offlineCommandStatusApplied || response.Status == offlineCommandStatusUnchanged) {
-				return OfflineCommandResponse{}, taskErr
+			if taskErr != nil {
+				if response.Status == offlineCommandStatusApplied || response.Status == offlineCommandStatusUnchanged {
+					return OfflineCommandResponse{}, taskErr
+				}
+				if envelope.Type == "entity.duplicate" {
+					_ = r.abandonOfflineVerifyFileTask(ctx, gid, principalID, envelope.CommandID)
+				}
 			}
 			return response, nil
 		}
 		if !retry && !isRetryableOfflineCommandError(err) {
-			_ = r.processOfflineFileTasksForCommand(ctx, gid, principalID, envelope.CommandID)
+			r.finishOfflineFileTasksAfterError(ctx, gid, principalID, envelope)
 			return OfflineCommandResponse{}, err
 		}
 		if errors.Is(err, ErrOfflineCollectionAccessLost) {
-			_ = r.processOfflineFileTasksForCommand(ctx, gid, principalID, envelope.CommandID)
+			r.finishOfflineFileTasksAfterError(ctx, gid, principalID, envelope)
 			return OfflineCommandResponse{}, err
 		}
 		if ctx.Err() != nil {
-			_ = r.processOfflineFileTasksForCommand(ctx, gid, principalID, envelope.CommandID)
+			r.finishOfflineFileTasksAfterError(ctx, gid, principalID, envelope)
 			return OfflineCommandResponse{}, ctx.Err()
 		}
 		lastErr = err
@@ -457,8 +462,19 @@ func (r *EntityRepository) ExecuteOfflineCommand(
 	if lastErr == nil {
 		lastErr = errors.New("offline command could not be recorded")
 	}
-	_ = r.processOfflineFileTasksForCommand(ctx, gid, principalID, envelope.CommandID)
+	r.finishOfflineFileTasksAfterError(ctx, gid, principalID, envelope)
 	return OfflineCommandResponse{}, lastErr
+}
+
+func (r *EntityRepository) finishOfflineFileTasksAfterError(
+	ctx context.Context,
+	gid, principalID uuid.UUID,
+	envelope OfflineCommandEnvelope,
+) {
+	taskErr := r.processOfflineFileTasksForCommand(ctx, gid, principalID, envelope.CommandID)
+	if taskErr != nil && envelope.Type == "entity.duplicate" {
+		_ = r.abandonOfflineVerifyFileTask(ctx, gid, principalID, envelope.CommandID)
+	}
 }
 
 func lockOfflineCreateReferences(ctx context.Context, tx *ent.Tx, gid uuid.UUID, payload json.RawMessage) error {

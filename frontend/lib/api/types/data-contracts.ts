@@ -52,11 +52,6 @@ export enum AppKeyAccess {
   AppKeyAccessWrite = "write",
 }
 
-export enum OfflinefiletaskKind {
-  KindVerifyDuplicate = "verify_duplicate",
-  KindCleanupDelete = "cleanup_delete",
-}
-
 export enum OfflinecommandreceiptStatus {
   DefaultStatus = "applied",
   StatusApplied = "applied",
@@ -585,8 +580,6 @@ export interface EntGroupEdges {
   notifiers: EntNotifier[];
   /** OfflineCommandReceipts holds the value of the offline_command_receipts edge. */
   offline_command_receipts: EntOfflineCommandReceipt[];
-  /** OfflineFileTasks holds the value of the offline_file_tasks edge. */
-  offline_file_tasks: EntOfflineFileTask[];
   /** Tags holds the value of the tags edge. */
   tags: EntTag[];
   /** UserGroups holds the value of the user_groups edge. */
@@ -838,35 +831,6 @@ export interface EntOfflineCommandReceipt {
 }
 
 export interface EntOfflineCommandReceiptEdges {
-  /** Group holds the value of the group edge. */
-  group: EntGroup;
-}
-
-export interface EntOfflineFileTask {
-  /** CommandID holds the value of the "command_id" field. */
-  command_id: string;
-  /** CreatedAt holds the value of the "created_at" field. */
-  created_at: string;
-  /**
-   * Edges holds the relations/edges for other nodes in the graph.
-   * The values are being populated by the OfflineFileTaskQuery when eager-loading is set.
-   */
-  edges: EntOfflineFileTaskEdges;
-  /** GroupID holds the value of the "group_id" field. */
-  group_id: string;
-  /** ID of the ent. */
-  id: string;
-  /** Kind holds the value of the "kind" field. */
-  kind: OfflinefiletaskKind;
-  /** Paths holds the value of the "paths" field. */
-  paths: string[];
-  /** PrincipalID holds the value of the "principal_id" field. */
-  principal_id: string;
-  /** UpdatedAt holds the value of the "updated_at" field. */
-  updated_at: string;
-}
-
-export interface EntOfflineFileTaskEdges {
   /** Group holds the value of the group edge. */
   group: EntGroup;
 }

@@ -81,9 +81,6 @@ type Notifier func(*sql.Selector)
 // OfflineCommandReceipt is the predicate function for offlinecommandreceipt builders.
 type OfflineCommandReceipt func(*sql.Selector)
 
-// OfflineFileTask is the predicate function for offlinefiletask builders.
-type OfflineFileTask func(*sql.Selector)
-
 // OfflineWriteState is the predicate function for offlinewritestate builders.
 type OfflineWriteState func(*sql.Selector)
 

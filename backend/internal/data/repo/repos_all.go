@@ -53,14 +53,15 @@ func New(db *ent.Client, bus *eventbus.EventBus, storage config.Storage, pubSubC
 		pubSubConn: pubSubConn,
 		thumbnail:  thumbnail,
 	}
-	return &AllRepos{
+	entities := &EntityRepository{db, bus, attachments, searchEngine}
+	repos := &AllRepos{
 		Users:               &UserRepository{db},
 		AuthTokens:          &TokenRepository{db},
 		PasswordResetTokens: &PasswordResetTokenRepository{db},
 		APIKeys:             NewAPIKeyRepository(db),
 		Groups:              NewGroupRepository(db, attachments),
 		Commercial:          &CommercialRepository{db: db},
-		Entities:            &EntityRepository{db, bus, attachments, searchEngine},
+		Entities:            entities,
 		EntityTypes:         &EntityTypeRepository{db, bus},
 		EntityTemplates:     &EntityTemplatesRepository{db, bus},
 		Tags:                &TagRepository{db, bus},
@@ -73,4 +74,11 @@ func New(db *ent.Client, bus *eventbus.EventBus, storage config.Storage, pubSubC
 		Restore:             &RestoreRepository{db: db},
 		Offline:             NewOfflineStateRepository(db),
 	}
+	if err := entities.ReconcileOfflineFileTasks(context.Background()); err != nil {
+		log.Warn().Str("event", oplog.EventServiceLifecycle).
+			Str("error_type", oplog.ErrorType(err)).
+			Str("code", "offline_file_tasks").
+			Msg("offline file task reconciliation is still pending")
+	}
+	return repos
 }

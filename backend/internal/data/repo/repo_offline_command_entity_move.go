@@ -87,16 +87,13 @@ func offlineUUIDPointersEqual(left, right *uuid.UUID) bool {
 }
 
 func offlineMoveSelection(ids ...*uuid.UUID) offlineRecordSelection {
-	out := make([]uuid.UUID, 0, len(ids))
-	seen := map[uuid.UUID]bool{}
+	values := make([]uuid.UUID, 0, len(ids))
 	for _, id := range ids {
-		if id == nil || *id == uuid.Nil || seen[*id] {
-			continue
+		if id != nil {
+			values = append(values, *id)
 		}
-		seen[*id] = true
-		out = append(out, *id)
 	}
-	return offlineRecordSelection{EntityIDs: out}
+	return offlineRecordSelection{EntityIDs: uniqueUUIDs(values)}
 }
 
 func findOfflineSnapshotEntityType(snapshot OfflineCollectionSnapshot, id *uuid.UUID) *OfflineSnapshotEntityType {
@@ -190,19 +187,7 @@ func handleOfflineEntityMove(
 	}
 	current := findOfflineSnapshotEntity(snapshot, payload.EntityID)
 	if current == nil {
-		return offlineConflict(
-			"record_missing",
-			"record_missing",
-			[]OfflineCommandConflict{{
-				RecordType:     offlineEntityRecordType,
-				RecordID:       payload.EntityID,
-				Field:          offlineConflictFieldExists,
-				Expected:       true,
-				Current:        false,
-				CurrentVersion: nil,
-			}},
-			offlineRecordSelection{},
-		), nil
+		return offlineRecordMissingConflict(offlineEntityRecordType, payload.EntityID, offlineRecordSelection{}), nil
 	}
 	targetSelection := offlineMoveSelection(&payload.EntityID, current.ParentID)
 
@@ -363,11 +348,22 @@ func handleOfflineEntityMove(
 	}
 
 	syncChanged := desired.syncPresent && desired.sync != current.SyncChildEntityLocations
+	effectiveSync := current.SyncChildEntityLocations
+	if desired.syncPresent {
+		effectiveSync = desired.sync
+	}
 	childrenToClear := make([]uuid.UUID, 0)
-	if desired.syncPresent && desired.sync {
-		if len(payload.Children) == 0 {
-			return offlineRejected("invalid_request", "children_required"), nil
+	if effectiveSync && len(payload.Children) == 0 {
+		for _, item := range snapshot.Entities {
+			if item.ID == payload.EntityID || item.ParentID == nil || *item.ParentID != payload.EntityID {
+				continue
+			}
+			if item.LocationID != nil {
+				return offlineRejected("invalid_request", "children_required"), nil
+			}
 		}
+	}
+	if effectiveSync && len(payload.Children) > 0 {
 		var children []offlineMoveChildInput
 		if err := decodeOfflineStrictJSON(payload.Children, &children); err != nil || children == nil {
 			return offlineRejected("invalid_request", "invalid_children"), nil

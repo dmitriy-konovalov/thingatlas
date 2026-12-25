@@ -63,36 +63,11 @@ func handleOfflineEntityDuplicate(
 	}
 	source := findOfflineSnapshotEntity(snapshot, payload.SourceID)
 	if source == nil {
-		return offlineConflict(
-			"record_missing",
-			"record_missing",
-			[]OfflineCommandConflict{{
-				RecordType:     offlineEntityRecordType,
-				RecordID:       payload.SourceID,
-				Field:          offlineConflictFieldExists,
-				Expected:       true,
-				Current:        false,
-				CurrentVersion: nil,
-			}},
-			offlineRecordSelection{},
-		), nil
+		return offlineRecordMissingConflict(offlineEntityRecordType, payload.SourceID, offlineRecordSelection{}), nil
 	}
 	sourceSelection := offlineRecordSelection{EntityIDs: []uuid.UUID{payload.SourceID}}
 	if source.Version != payload.ExpectedVersion {
-		version := source.Version
-		return offlineConflict(
-			"precondition_conflict",
-			"version_mismatch",
-			[]OfflineCommandConflict{{
-				RecordType:     offlineEntityRecordType,
-				RecordID:       payload.SourceID,
-				Field:          "version",
-				Expected:       payload.ExpectedVersion,
-				Current:        source.Version,
-				CurrentVersion: &version,
-			}},
-			sourceSelection,
-		), nil
+		return offlineVersionMismatchConflict(payload.SourceID, payload.ExpectedVersion, source.Version, sourceSelection), nil
 	}
 	if existing := findOfflineSnapshotEntity(snapshot, payload.NewEntityID); existing != nil {
 		version := existing.Version

@@ -5527,13 +5527,6 @@ const docTemplate = `{
                         "$ref": "#/definitions/ent.OfflineCommandReceipt"
                     }
                 },
-                "offline_file_tasks": {
-                    "description": "OfflineFileTasks holds the value of the offline_file_tasks edge.",
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/ent.OfflineFileTask"
-                    }
-                },
                 "tags": {
                     "description": "Tags holds the value of the tags edge.",
                     "type": "array",
@@ -6077,71 +6070,6 @@ const docTemplate = `{
                 }
             }
         },
-        "ent.OfflineFileTask": {
-            "type": "object",
-            "properties": {
-                "command_id": {
-                    "description": "CommandID holds the value of the \"command_id\" field.",
-                    "type": "string"
-                },
-                "created_at": {
-                    "description": "CreatedAt holds the value of the \"created_at\" field.",
-                    "type": "string"
-                },
-                "edges": {
-                    "description": "Edges holds the relations/edges for other nodes in the graph.\nThe values are being populated by the OfflineFileTaskQuery when eager-loading is set.",
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/ent.OfflineFileTaskEdges"
-                        }
-                    ]
-                },
-                "group_id": {
-                    "description": "GroupID holds the value of the \"group_id\" field.",
-                    "type": "string"
-                },
-                "id": {
-                    "description": "ID of the ent.",
-                    "type": "string"
-                },
-                "kind": {
-                    "description": "Kind holds the value of the \"kind\" field.",
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/offlinefiletask.Kind"
-                        }
-                    ]
-                },
-                "paths": {
-                    "description": "Paths holds the value of the \"paths\" field.",
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    }
-                },
-                "principal_id": {
-                    "description": "PrincipalID holds the value of the \"principal_id\" field.",
-                    "type": "string"
-                },
-                "updated_at": {
-                    "description": "UpdatedAt holds the value of the \"updated_at\" field.",
-                    "type": "string"
-                }
-            }
-        },
-        "ent.OfflineFileTaskEdges": {
-            "type": "object",
-            "properties": {
-                "group": {
-                    "description": "Group holds the value of the group edge.",
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/ent.Group"
-                        }
-                    ]
-                }
-            }
-        },
         "ent.PasswordResetTokens": {
             "type": "object",
             "properties": {
@@ -6623,17 +6551,6 @@ const docTemplate = `{
                 "StatusApplied",
                 "StatusUnchanged",
                 "StatusClosed"
-            ]
-        },
-        "offlinefiletask.Kind": {
-            "type": "string",
-            "enum": [
-                "verify_duplicate",
-                "cleanup_delete"
-            ],
-            "x-enum-varnames": [
-                "KindVerifyDuplicate",
-                "KindCleanupDelete"
             ]
         },
         "repo.APIKeyCreate": {

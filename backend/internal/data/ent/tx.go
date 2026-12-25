@@ -62,8 +62,6 @@ type Tx struct {
 	Notifier *NotifierClient
 	// OfflineCommandReceipt is the client for interacting with the OfflineCommandReceipt builders.
 	OfflineCommandReceipt *OfflineCommandReceiptClient
-	// OfflineFileTask is the client for interacting with the OfflineFileTask builders.
-	OfflineFileTask *OfflineFileTaskClient
 	// OfflineWriteState is the client for interacting with the OfflineWriteState builders.
 	OfflineWriteState *OfflineWriteStateClient
 	// PasswordResetTokens is the client for interacting with the PasswordResetTokens builders.
@@ -234,7 +232,6 @@ func (tx *Tx) init() {
 	tx.MaintenanceEntry = NewMaintenanceEntryClient(tx.config)
 	tx.Notifier = NewNotifierClient(tx.config)
 	tx.OfflineCommandReceipt = NewOfflineCommandReceiptClient(tx.config)
-	tx.OfflineFileTask = NewOfflineFileTaskClient(tx.config)
 	tx.OfflineWriteState = NewOfflineWriteStateClient(tx.config)
 	tx.PasswordResetTokens = NewPasswordResetTokensClient(tx.config)
 	tx.RestoreRun = NewRestoreRunClient(tx.config)

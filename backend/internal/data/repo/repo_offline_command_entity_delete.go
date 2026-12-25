@@ -6,14 +6,12 @@ import (
 	"sort"
 	"strings"
 
-	entgo "entgo.io/ent/dialect/sql"
 	"github.com/google/uuid"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/attachment"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entity"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/group"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/maintenanceentry"
-	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/offlinefiletask"
 )
 
 type offlineEntityDeletePayload struct {
@@ -22,10 +20,9 @@ type offlineEntityDeletePayload struct {
 }
 
 type offlineDeleteFilePlan struct {
-	RemovedAttachmentIDs []uuid.UUID
-	DeleteRowIDs         []uuid.UUID
-	BlobPaths            []string
-	ReleaseBytes         int64
+	DeleteRowIDs []uuid.UUID
+	BlobPaths    []string
+	ReleaseBytes int64
 }
 
 //nolint:gocyclo // delete validation, attachment cascade, receipt and durable file task stay in one transaction
@@ -50,36 +47,11 @@ func handleOfflineEntityDelete(
 	}
 	target := findOfflineSnapshotEntity(snapshot, payload.EntityID)
 	if target == nil {
-		return offlineConflict(
-			"record_missing",
-			"record_missing",
-			[]OfflineCommandConflict{{
-				RecordType:     offlineEntityRecordType,
-				RecordID:       payload.EntityID,
-				Field:          offlineConflictFieldExists,
-				Expected:       true,
-				Current:        false,
-				CurrentVersion: nil,
-			}},
-			offlineRecordSelection{},
-		), nil
+		return offlineRecordMissingConflict(offlineEntityRecordType, payload.EntityID, offlineRecordSelection{}), nil
 	}
 	targetSelection := offlineRecordSelection{EntityIDs: []uuid.UUID{payload.EntityID}}
 	if target.Version != payload.ExpectedVersion {
-		version := target.Version
-		return offlineConflict(
-			"precondition_conflict",
-			"version_mismatch",
-			[]OfflineCommandConflict{{
-				RecordType:     offlineEntityRecordType,
-				RecordID:       payload.EntityID,
-				Field:          "version",
-				Expected:       payload.ExpectedVersion,
-				Current:        target.Version,
-				CurrentVersion: &version,
-			}},
-			targetSelection,
-		), nil
+		return offlineVersionMismatchConflict(payload.EntityID, payload.ExpectedVersion, target.Version, targetSelection), nil
 	}
 
 	filePlan, err := planOfflineEntityDeleteFiles(c.ctx, c.tx, c.gid, payload.EntityID)
@@ -115,12 +87,8 @@ func handleOfflineEntityDelete(
 		}
 	}
 
-	if len(filePlan.DeleteRowIDs) > 0 {
-		if _, err := c.tx.Attachment.Delete().
-			Where(attachment.IDIn(filePlan.DeleteRowIDs...)).
-			Exec(c.ctx); err != nil {
-			return offlineCommandApplyResult{}, err
-		}
+	if err := deleteOfflineEntityAttachmentsScoped(c.ctx, c.tx, c.gid, payload.EntityID, filePlan); err != nil {
+		return offlineCommandApplyResult{}, err
 	}
 	if filePlan.ReleaseBytes > 0 {
 		groupRow, groupErr := c.tx.Group.Query().Where(group.ID(c.gid)).Only(c.ctx)
@@ -136,28 +104,11 @@ func handleOfflineEntityDelete(
 		}
 	}
 	if len(filePlan.BlobPaths) > 0 {
-		_, createErr := c.tx.OfflineFileTask.Create().
-			SetGroupID(c.gid).
-			SetPrincipalID(c.principalID).
-			SetCommandID(envelope.CommandID).
-			SetKind(offlinefiletask.KindCleanupDelete).
-			SetPaths(filePlan.BlobPaths).
-			Save(c.ctx)
-		if createErr != nil && !ent.IsConstraintError(createErr) {
-			return offlineCommandApplyResult{}, createErr
-		}
-		if ent.IsConstraintError(createErr) {
-			if _, updateErr := c.tx.OfflineFileTask.Update().
-				Where(
-					offlinefiletask.GroupIDEQ(c.gid),
-					offlinefiletask.PrincipalIDEQ(c.principalID),
-					offlinefiletask.CommandIDEQ(envelope.CommandID),
-					offlinefiletask.KindEQ(offlinefiletask.KindCleanupDelete),
-				).
-				SetPaths(filePlan.BlobPaths).
-				Save(c.ctx); updateErr != nil {
-				return offlineCommandApplyResult{}, updateErr
-			}
+		if err := insertOfflineFileTask(
+			c.ctx, c.tx, c.gid, c.principalID, envelope.CommandID,
+			offlineFileTaskKindCleanupDelete, filePlan.BlobPaths,
+		); err != nil {
+			return offlineCommandApplyResult{}, err
 		}
 	}
 
@@ -174,13 +125,68 @@ func handleOfflineEntityDelete(
 	removed := emptyOfflineRemovedRecords()
 	removed.Entities = []uuid.UUID{payload.EntityID}
 	removed.MaintenanceEntries = maintenanceIDs
-	removed.Attachments = filePlan.RemovedAttachmentIDs
+	removed.Attachments = filePlan.DeleteRowIDs
 	return offlineCommandApplyResult{
 		Status:          offlineCommandStatusApplied,
 		Changed:         true,
 		RecordSelection: offlineRecordSelection{EntityIDs: uniqueUUIDs(affectedIDs)},
 		Removed:         &removed,
 	}, nil
+}
+
+// deleteOfflineEntityAttachmentsScoped deletes the planned attachment rows
+// with collection predicates. Thumbnail rows have no entity edge, so their
+// scoped predicate follows the parent attachment to a collection entity; they
+// are deleted before the target entity's direct rows that reference them.
+func deleteOfflineEntityAttachmentsScoped(
+	ctx context.Context,
+	tx *ent.Tx,
+	gid, entityID uuid.UUID,
+	plan offlineDeleteFilePlan,
+) error {
+	directIDs := make([]uuid.UUID, 0, len(plan.DeleteRowIDs))
+	thumbnailIDs := make([]uuid.UUID, 0, len(plan.DeleteRowIDs))
+	rows, err := tx.Attachment.Query().
+		Where(attachment.IDIn(plan.DeleteRowIDs...)).
+		Select(attachment.FieldID, attachment.FieldType).
+		All(ctx)
+	if err != nil {
+		return err
+	}
+	for _, row := range rows {
+		if row.Type == attachment.TypeThumbnail {
+			thumbnailIDs = append(thumbnailIDs, row.ID)
+		} else {
+			directIDs = append(directIDs, row.ID)
+		}
+	}
+	for _, thumbnailID := range thumbnailIDs {
+		if _, err := tx.ExecContext(ctx,
+			`DELETE FROM attachments
+			 WHERE id = $1
+			   AND id IN (
+			       SELECT parent.attachment_thumbnail
+			       FROM attachments parent
+			       JOIN entities entity ON entity.id = parent.entity_attachments
+			       WHERE entity.group_entities = $2
+			         AND parent.attachment_thumbnail IS NOT NULL
+			   )`,
+			thumbnailID, gid,
+		); err != nil {
+			return err
+		}
+	}
+	if len(directIDs) > 0 {
+		if _, err := tx.Attachment.Delete().
+			Where(
+				attachment.IDIn(directIDs...),
+				attachment.HasEntityWith(entity.ID(entityID), entity.HasGroupWith(group.ID(gid))),
+			).
+			Exec(ctx); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 //nolint:gocyclo // shared-blob accounting and thumbnail ownership stay explicit
@@ -198,10 +204,16 @@ func planOfflineEntityDeleteFiles(
 	}
 	if len(directRows) == 0 {
 		return offlineDeleteFilePlan{
-			RemovedAttachmentIDs: []uuid.UUID{},
-			DeleteRowIDs:         []uuid.UUID{},
-			BlobPaths:            []string{},
+			DeleteRowIDs: []uuid.UUID{},
+			BlobPaths:    []string{},
 		}, nil
+	}
+	collectionRows, err := tx.Attachment.Query().
+		Where(attachment.HasEntityWith(entity.HasGroupWith(group.ID(gid)))).
+		WithThumbnail().
+		All(ctx)
+	if err != nil {
+		return offlineDeleteFilePlan{}, err
 	}
 
 	directSet := map[uuid.UUID]bool{}
@@ -209,6 +221,13 @@ func planOfflineEntityDeleteFiles(
 	for _, row := range directRows {
 		directSet[row.ID] = true
 		removedRows[row.ID] = row
+	}
+	collectionByID := map[uuid.UUID]*ent.Attachment{}
+	for _, row := range collectionRows {
+		collectionByID[row.ID] = row
+		if thumb := row.Edges.Thumbnail; thumb != nil && thumbnailBelongsToCollection(gid, thumb) {
+			collectionByID[thumb.ID] = thumb
+		}
 	}
 
 	for _, row := range directRows {
@@ -223,29 +242,23 @@ func planOfflineEntityDeleteFiles(
 		if _, alreadyRemoved := removedRows[thumb.ID]; alreadyRemoved {
 			continue
 		}
-		refs, refErr := tx.Attachment.Query().
-			Where(func(selector *entgo.Selector) {
-				selector.Where(entgo.EQ(selector.C(attachment.ThumbnailColumn), thumb.ID))
-			}).
-			IDs(ctx)
-		if refErr != nil {
-			return offlineDeleteFilePlan{}, refErr
-		}
-		allReferencersRemoved := true
-		for _, refID := range refs {
-			if !directSet[refID] {
-				allReferencersRemoved = false
+		referencedByRemaining := false
+		for _, other := range collectionRows {
+			if directSet[other.ID] {
+				continue
+			}
+			if other.Edges.Thumbnail != nil && other.Edges.Thumbnail.ID == thumb.ID {
+				referencedByRemaining = true
 				break
 			}
 		}
-		if allReferencersRemoved {
+		if !referencedByRemaining {
 			removedRows[thumb.ID] = thumb
 		}
 	}
 
 	type blobGroup struct {
-		maxSize  int64
-		variants map[string]bool
+		maxSize int64
 	}
 	groupsByPath := map[string]*blobGroup{}
 	for _, row := range removedRows {
@@ -258,43 +271,32 @@ func planOfflineEntityDeleteFiles(
 		}
 		groupInfo := groupsByPath[canonical]
 		if groupInfo == nil {
-			groupInfo = &blobGroup{variants: map[string]bool{}}
+			groupInfo = &blobGroup{}
 			groupsByPath[canonical] = groupInfo
 		}
 		if row.SizeBytes > groupInfo.maxSize {
 			groupInfo.maxSize = row.SizeBytes
 		}
-		groupInfo.variants[row.Path] = true
-		groupInfo.variants[canonical] = true
-		for _, variant := range blobPathVariants(canonical) {
-			groupInfo.variants[variant] = true
+	}
+
+	remainingPaths := map[string]bool{}
+	for id, row := range collectionByID {
+		if _, removed := removedRows[id]; removed || isExternalLink(row.MimeType) {
+			continue
+		}
+		if canonical, ok := canonicalCollectionPath(gid, row.Path); ok {
+			remainingPaths[canonical] = true
 		}
 	}
 
 	blobPaths := make([]string, 0, len(groupsByPath))
 	var releaseBytes int64
 	for canonical, groupInfo := range groupsByPath {
-		variants := make([]string, 0, len(groupInfo.variants))
-		for variant := range groupInfo.variants {
-			variants = append(variants, variant)
+		if remainingPaths[canonical] {
+			continue
 		}
-		candidateIDs, queryErr := tx.Attachment.Query().
-			Where(attachment.PathIn(variants...)).
-			IDs(ctx)
-		if queryErr != nil {
-			return offlineDeleteFilePlan{}, queryErr
-		}
-		remaining := false
-		for _, candidateID := range candidateIDs {
-			if _, removed := removedRows[candidateID]; !removed {
-				remaining = true
-				break
-			}
-		}
-		if !remaining {
-			blobPaths = append(blobPaths, canonical)
-			releaseBytes += groupInfo.maxSize
-		}
+		blobPaths = append(blobPaths, canonical)
+		releaseBytes += groupInfo.maxSize
 	}
 	sort.Strings(blobPaths)
 
@@ -304,9 +306,8 @@ func planOfflineEntityDeleteFiles(
 	}
 	sort.Slice(removedIDs, func(i, j int) bool { return removedIDs[i].String() < removedIDs[j].String() })
 	return offlineDeleteFilePlan{
-		RemovedAttachmentIDs: removedIDs,
-		DeleteRowIDs:         removedIDs,
-		BlobPaths:            blobPaths,
-		ReleaseBytes:         releaseBytes,
+		DeleteRowIDs: removedIDs,
+		BlobPaths:    blobPaths,
+		ReleaseBytes: releaseBytes,
 	}, nil
 }

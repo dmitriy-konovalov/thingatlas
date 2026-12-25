@@ -18,7 +18,6 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entity"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entityfield"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/group"
-	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/offlinefiletask"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/types"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/config"
 	"gocloud.dev/blob"
@@ -40,6 +39,7 @@ const (
 	testDefaultCopyPrefix     = "Copy of "
 	testPhotoFileName         = "photo.png"
 	testVoltageFieldName      = "Voltage"
+	testBadStorageURL         = "unknown://bucket"
 )
 
 func TestOfflineCommandEntityMutationsSQLite(t *testing.T) {
@@ -198,6 +198,40 @@ func runOfflineCommandEntityMutations(t *testing.T, client *ent.Client, repos *A
 	require.NoError(t, err)
 	assert.Nil(t, listedAfter.LocationID)
 
+	// With syncChildEntityLocations already true, a placement move still
+	// requires and clears the explicitly frozen child list.
+	thirdChild, err := repos.Entities.Create(ctx, fixture.group.ID, EntityCreate{
+		Name: "Sync child after move", EntityTypeID: fixture.itemType.ID,
+		ParentID: itemID, LocationID: fixture.location.ID,
+	})
+	require.NoError(t, err)
+	thirdVersion := findSnapshotEntity(t, mustSnapshot(t, repos, fixture), thirdChild.ID).Version
+	syncTrueParent := parseOfflineCommandForTest(t, uuid.New(), "entity.move", fixture.epoch, fixture.membership, movePayload(
+		map[string]any{testParentIDField: secondLocation.ID.String()},
+		map[string]any{
+			testParentIDField:     secondLocation.ID.String(),
+			testLocationIDField:   nil,
+			testEntityTypeIDField: fixture.itemType.ID.String(),
+			testSyncChildrenField: true,
+		}, nil), movePreconditions)
+	missingList := decodeOfflineCommandResult(t, runOfflineCommand(t, repos, fixture, syncTrueParent, OfflineCommandOptions{}))
+	assert.Equal(t, "rejected", missingList.Status)
+	assert.Equal(t, "invalid_request", missingList.Code)
+	assert.Equal(t, "children_required", missingList.Reason)
+	syncTrueMove := parseOfflineCommandForTest(t, uuid.New(), "entity.move", fixture.epoch, fixture.membership, movePayload(
+		map[string]any{testParentIDField: secondLocation.ID.String()},
+		map[string]any{
+			testParentIDField:     secondLocation.ID.String(),
+			testLocationIDField:   nil,
+			testEntityTypeIDField: fixture.itemType.ID.String(),
+			testSyncChildrenField: true,
+		}, []map[string]any{{"id": thirdChild.ID.String(), "version": thirdVersion}}), movePreconditions)
+	syncTrueResult := decodeOfflineCommandResult(t, runOfflineCommand(t, repos, fixture, syncTrueMove, OfflineCommandOptions{}))
+	assert.Equal(t, "applied", syncTrueResult.Status)
+	require.NotNil(t, syncTrueResult.Records)
+	thirdAfter := findSnapshotEntity(t, repoSnapshotFromResult(syncTrueResult), thirdChild.ID)
+	assert.Nil(t, thirdAfter.LocationID)
+
 	// Delete: stale version conflict then cascade with shared blob preservation.
 	attachA, err := repos.Attachments.Create(ctx, itemID, ItemCreateAttachment{
 		Title: "shared.txt", Content: strings.NewReader("same bytes"),
@@ -285,10 +319,7 @@ func runOfflineCommandEntityMutations(t *testing.T, client *ent.Client, repos *A
 	groupAfterDelete, err := client.Group.Query().Where(group.ID(fixture.group.ID)).Only(ctx)
 	require.NoError(t, err)
 	assert.Equal(t, groupBeforeDelete.AttachmentBytes-photo.SizeBytes-thumbnailRow.SizeBytes, groupAfterDelete.AttachmentBytes)
-	tasksAfterDelete, err := client.OfflineFileTask.Query().
-		Where(offlinefiletask.GroupIDEQ(fixture.group.ID)).Count(ctx)
-	require.NoError(t, err)
-	assert.Zero(t, tasksAfterDelete)
+	assert.Zero(t, countOfflineFileTasksForTest(t, client, fixture.group.ID, ""))
 
 	// Exact replay returns the recorded body and does not touch the surviving
 	// shared blob.
@@ -448,14 +479,12 @@ func runOfflineCommandEntityDuplicate(t *testing.T, client *ent.Client, repos *A
 	require.NoError(t, err)
 	assert.Equal(t, groupBefore.AttachmentBytes, groupAfterQuota.AttachmentBytes)
 	repos.Attachments.SetSizeLimit(0)
-	taskCount, err := client.OfflineFileTask.Query().Where(offlinefiletask.GroupIDEQ(fixture.group.ID)).Count(ctx)
-	require.NoError(t, err)
-	assert.Zero(t, taskCount)
+	assert.Zero(t, countOfflineFileTasksForTest(t, client, fixture.group.ID, ""))
 
 	// A storage failure during the copy leaves no rows and a durable cleanup
 	// task; retrying the same command after storage recovers completes once.
 	goodStorage := repos.Attachments.storage
-	repos.Attachments.storage = config.Storage{PrefixPath: "/", ConnString: "unknown://bucket"}
+	repos.Attachments.storage = config.Storage{PrefixPath: "/", ConnString: testBadStorageURL}
 	newID := uuid.New()
 	duplicateEnvelope := parseOfflineCommandForTest(t, uuid.New(), "entity.duplicate", fixture.epoch, fixture.membership,
 		duplicatePayload(newID, true, true, true, testDefaultCopyPrefix), duplicatePreconditions)
@@ -470,11 +499,7 @@ func runOfflineCommandEntityDuplicate(t *testing.T, client *ent.Client, repos *A
 	groupAfterCopyFailure, err := client.Group.Query().Where(group.ID(fixture.group.ID)).Only(ctx)
 	require.NoError(t, err)
 	assert.Equal(t, groupBefore.AttachmentBytes, groupAfterCopyFailure.AttachmentBytes)
-	taskCount, err = client.OfflineFileTask.Query().
-		Where(offlinefiletask.GroupIDEQ(fixture.group.ID), offlinefiletask.KindEQ(offlinefiletask.KindVerifyDuplicate)).
-		Count(ctx)
-	require.NoError(t, err)
-	assert.Equal(t, 1, taskCount)
+	assert.Equal(t, 1, countOfflineFileTasksForTest(t, client, fixture.group.ID, offlineFileTaskKindCleanupDuplicate))
 
 	repos.Attachments.storage = goodStorage
 	recovered := runOfflineCommand(t, repos, fixture, duplicateEnvelope, OfflineCommandOptions{})
@@ -549,9 +574,7 @@ func runOfflineCommandEntityDuplicate(t *testing.T, client *ent.Client, repos *A
 	groupAfterCopy, err := client.Group.Query().Where(group.ID(fixture.group.ID)).Only(ctx)
 	require.NoError(t, err)
 	assert.Equal(t, groupBefore.AttachmentBytes+photo.SizeBytes+thumbnail.SizeBytes, groupAfterCopy.AttachmentBytes)
-	taskCount, err = client.OfflineFileTask.Query().Where(offlinefiletask.GroupIDEQ(fixture.group.ID)).Count(ctx)
-	require.NoError(t, err)
-	assert.Zero(t, taskCount)
+	assert.Zero(t, countOfflineFileTasksForTest(t, client, fixture.group.ID, ""))
 
 	replay := runOfflineCommand(t, repos, fixture, duplicateEnvelope, OfflineCommandOptions{})
 	require.Equal(t, 200, offlineResponseHTTPStatus(replay))
@@ -581,6 +604,31 @@ func runOfflineCommandEntityDuplicate(t *testing.T, client *ent.Client, repos *A
 	assert.Empty(t, plain.Fields)
 	assert.Empty(t, plain.Attachments)
 	assert.Empty(t, duplicateMaintenanceIDsForTest(t, mustSnapshot(t, repos, fixture), plainID))
+
+	// A new command with a different ID sweeps an abandoned duplicate copy
+	// task instead of relying on the rejected command ID being retried.
+	badNewID := uuid.New()
+	repos.Attachments.storage = config.Storage{PrefixPath: "/", ConnString: testBadStorageURL}
+	badFailure := runOfflineCommand(t, repos, fixture,
+		parseOfflineCommandForTest(t, uuid.New(), "entity.duplicate", fixture.epoch, fixture.membership,
+			duplicatePayload(badNewID, true, true, false, "Copy of "), duplicatePreconditions), OfflineCommandOptions{})
+	require.Equal(t, 409, offlineResponseHTTPStatus(badFailure), string(badFailure.Body))
+	assert.Equal(t, 1, countOfflineFileTasksForTest(t, client, fixture.group.ID, offlineFileTaskKindCleanupDuplicate))
+	repos.Attachments.storage = goodStorage
+	updateName := parseOfflineCommandForTest(t, uuid.New(), "entity.update", fixture.epoch, fixture.membership, map[string]any{
+		testCollectionField: fixture.group.ID.String(),
+		testEntityIDField:   source.ID.String(),
+		testScalarsField: map[string]any{
+			"set":             map[string]any{"name": "Source drill renamed"},
+			testExpectedField: map[string]any{"name": "Source drill"},
+		},
+	}, map[string]any{testEntityExistsField: true})
+	updateResponse := runOfflineCommand(t, repos, fixture, updateName, OfflineCommandOptions{})
+	require.Equal(t, 200, offlineResponseHTTPStatus(updateResponse), string(updateResponse.Body))
+	assert.Zero(t, countOfflineFileTasksForTest(t, client, fixture.group.ID, ""))
+	badExists, err := client.Entity.Query().Where(entity.ID(badNewID)).Exist(ctx)
+	require.NoError(t, err)
+	assert.False(t, badExists)
 }
 
 func findSnapshotAttachment(t *testing.T, entity OfflineSnapshotEntity, id uuid.UUID) *OfflineSnapshotAttachment {
@@ -659,7 +707,7 @@ func runOfflineCommandDeleteFileCleanupRetry(t *testing.T, client *ent.Client, r
 	}, map[string]any{testEntityExistsField: true})
 
 	goodStorage := repos.Attachments.storage
-	repos.Attachments.storage = config.Storage{PrefixPath: "/", ConnString: "unknown://bucket"}
+	repos.Attachments.storage = config.Storage{PrefixPath: "/", ConnString: testBadStorageURL}
 	_, err = repos.Entities.ExecuteOfflineCommand(
 		ctx, fixture.group.ID, fixture.user.ID, deleteEnvelope, fixture.epoch, OfflineCommandOptions{AutoIncrementAssetID: true},
 	)
@@ -667,13 +715,7 @@ func runOfflineCommandDeleteFileCleanupRetry(t *testing.T, client *ent.Client, r
 	entityExists, lookupErr := client.Entity.Query().Where(entity.ID(item.ID)).Exist(ctx)
 	require.NoError(t, lookupErr)
 	assert.False(t, entityExists)
-	tasks, err := client.OfflineFileTask.Query().
-		Where(
-			offlinefiletask.GroupIDEQ(fixture.group.ID),
-			offlinefiletask.KindEQ(offlinefiletask.KindCleanupDelete),
-		).Count(ctx)
-	require.NoError(t, err)
-	assert.Equal(t, 1, tasks)
+	assert.Equal(t, 1, countOfflineFileTasksForTest(t, client, fixture.group.ID, offlineFileTaskKindCleanupDelete))
 
 	repos.Attachments.storage = goodStorage
 	replayed := runOfflineCommand(t, repos, fixture, deleteEnvelope, OfflineCommandOptions{})
@@ -681,12 +723,44 @@ func runOfflineCommandDeleteFileCleanupRetry(t *testing.T, client *ent.Client, r
 	result := decodeOfflineCommandResult(t, replayed)
 	assert.Equal(t, "applied", result.Status)
 	assert.False(t, fileExistsInTestStorage(t, repos, fixture.group.ID, file.Path))
-	tasks, err = client.OfflineFileTask.Query().Where(offlinefiletask.GroupIDEQ(fixture.group.ID)).Count(ctx)
-	require.NoError(t, err)
-	assert.Zero(t, tasks)
+	assert.Zero(t, countOfflineFileTasksForTest(t, client, fixture.group.ID, ""))
 	groupAfter, err := client.Group.Query().Where(group.ID(fixture.group.ID)).Only(ctx)
 	require.NoError(t, err)
 	assert.Equal(t, groupBefore.AttachmentBytes-file.SizeBytes, groupAfter.AttachmentBytes)
+
+	// A different command also finishes a pending delete cleanup task.
+	second, err := repos.Entities.Create(ctx, fixture.group.ID, EntityCreate{
+		Name: "Delete cleanup sweep item", EntityTypeID: fixture.itemType.ID, ParentID: fixture.location.ID,
+	})
+	require.NoError(t, err)
+	secondFile, err := repos.Attachments.Create(ctx, second.ID, ItemCreateAttachment{
+		Title: "second.txt", Content: strings.NewReader("second cleanup"),
+	}, attachment.TypeAttachment, false)
+	require.NoError(t, err)
+	secondSnapshot := findSnapshotEntity(t, mustSnapshot(t, repos, fixture), second.ID)
+	secondDelete := parseOfflineCommandForTest(t, uuid.New(), "entity.delete", fixture.epoch, fixture.membership, map[string]any{
+		testCollectionField:      fixture.group.ID.String(),
+		testEntityIDField:        second.ID.String(),
+		testExpectedVersionField: secondSnapshot.Version,
+	}, map[string]any{testEntityExistsField: true})
+	repos.Attachments.storage = config.Storage{PrefixPath: "/", ConnString: testBadStorageURL}
+	_, err = repos.Entities.ExecuteOfflineCommand(
+		ctx, fixture.group.ID, fixture.user.ID, secondDelete, fixture.epoch, OfflineCommandOptions{AutoIncrementAssetID: true},
+	)
+	require.Error(t, err)
+	repos.Attachments.storage = goodStorage
+	renameLocation := parseOfflineCommandForTest(t, uuid.New(), "entity.update", fixture.epoch, fixture.membership, map[string]any{
+		testCollectionField: fixture.group.ID.String(),
+		testEntityIDField:   fixture.location.ID.String(),
+		testScalarsField: map[string]any{
+			"set":             map[string]any{"name": "Workshop renamed"},
+			testExpectedField: map[string]any{"name": fixture.location.Name},
+		},
+	}, map[string]any{testEntityExistsField: true})
+	renameResponse := runOfflineCommand(t, repos, fixture, renameLocation, OfflineCommandOptions{})
+	require.Equal(t, 200, offlineResponseHTTPStatus(renameResponse), string(renameResponse.Body))
+	assert.Zero(t, countOfflineFileTasksForTest(t, client, fixture.group.ID, ""))
+	assert.False(t, fileExistsInTestStorage(t, repos, fixture.group.ID, secondFile.Path))
 }
 
 func TestOfflineCommandEntityMutationsCommercialLimitSQLite(t *testing.T) {
@@ -827,4 +901,65 @@ func runOfflineCommandEntityMutationsCommercialLimit(t *testing.T, client *ent.C
 			},
 		}, map[string]any{testEntityExistsField: true}), OfflineCommandOptions{})
 	require.Equal(t, 200, offlineResponseHTTPStatus(moveAccepted), string(moveAccepted.Body))
+}
+
+func countOfflineFileTasksForTest(t *testing.T, client *ent.Client, gid uuid.UUID, kind string) int {
+	t.Helper()
+	query := `SELECT count(*) FROM offline_file_tasks WHERE group_id = $1`
+	args := []any{gid}
+	if kind != "" {
+		query += ` AND kind = $2`
+		args = append(args, kind)
+	}
+	var count int
+	require.NoError(t, client.Sql().QueryRowContext(context.Background(), query, args...).Scan(&count))
+	return count
+}
+
+func repoSnapshotFromResult(result OfflineCommandResult) OfflineCollectionSnapshot {
+	if result.Records == nil {
+		return OfflineCollectionSnapshot{}
+	}
+	return OfflineCollectionSnapshot{Entities: result.Records.Entities}
+}
+
+func TestOfflineCommandFileTaskStartupReconciliationSQLite(t *testing.T) {
+	client, repos := newOfflineSnapshotSQLiteRepos(t)
+	runOfflineCommandFileTaskStartupReconciliation(t, client, repos)
+}
+
+func TestOfflineCommandFileTaskStartupReconciliationPostgres(t *testing.T) {
+	client, repos := newOfflineSnapshotPostgresRepos(t)
+	runOfflineCommandFileTaskStartupReconciliation(t, client, repos)
+}
+
+func runOfflineCommandFileTaskStartupReconciliation(t *testing.T, client *ent.Client, repos *AllRepos) {
+	ctx := context.Background()
+	fixture := seedOfflineCommandFixture(t, repos, "startup-sweep")
+	item, err := repos.Entities.Create(ctx, fixture.group.ID, EntityCreate{
+		Name: "Startup cleanup item", EntityTypeID: fixture.itemType.ID, ParentID: fixture.location.ID,
+	})
+	require.NoError(t, err)
+	file, err := repos.Attachments.Create(ctx, item.ID, ItemCreateAttachment{
+		Title: "startup.txt", Content: strings.NewReader("startup cleanup"),
+	}, attachment.TypeAttachment, false)
+	require.NoError(t, err)
+	itemSnapshot := findSnapshotEntity(t, mustSnapshot(t, repos, fixture), item.ID)
+	deleteEnvelope := parseOfflineCommandForTest(t, uuid.New(), "entity.delete", fixture.epoch, fixture.membership, map[string]any{
+		testCollectionField:      fixture.group.ID.String(),
+		testEntityIDField:        item.ID.String(),
+		testExpectedVersionField: itemSnapshot.Version,
+	}, map[string]any{testEntityExistsField: true})
+	goodStorage := repos.Attachments.storage
+	repos.Attachments.storage = config.Storage{PrefixPath: "/", ConnString: testBadStorageURL}
+	_, err = repos.Entities.ExecuteOfflineCommand(
+		ctx, fixture.group.ID, fixture.user.ID, deleteEnvelope, fixture.epoch, OfflineCommandOptions{AutoIncrementAssetID: true},
+	)
+	require.Error(t, err)
+	assert.Equal(t, 1, countOfflineFileTasksForTest(t, client, fixture.group.ID, offlineFileTaskKindCleanupDelete))
+
+	New(client, tbus, goodStorage, "mem://{{ .Topic }}", config.Thumbnail{}, nil)
+	repos.Attachments.storage = goodStorage
+	assert.Zero(t, countOfflineFileTasksForTest(t, client, fixture.group.ID, ""))
+	assert.False(t, fileExistsInTestStorage(t, repos, fixture.group.ID, file.Path))
 }

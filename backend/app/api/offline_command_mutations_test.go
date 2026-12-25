@@ -9,7 +9,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/attachment"
-	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/offlinefiletask"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
 	"gocloud.dev/blob"
 )
@@ -174,8 +173,12 @@ func runOfflineCommandMutationsAPI(
 	assert.Contains(t, deleteResult.Removed.Attachments, copiedAttachmentID)
 	assert.False(t, fileExists(copiedRow.Path))
 	assert.True(t, fileExists(attachmentRow.Path))
-	tasks, err := a.db.OfflineFileTask.Query().Where(offlinefiletask.GroupIDEQ(group.ID)).Count(ctx)
+	rows, err := a.db.QueryContext(ctx, `SELECT count(*) FROM offline_file_tasks WHERE group_id = $1`, group.ID)
 	require.NoError(t, err)
+	defer func() { _ = rows.Close() }()
+	require.True(t, rows.Next())
+	var tasks int
+	require.NoError(t, rows.Scan(&tasks))
 	assert.Zero(t, tasks)
 }
 
