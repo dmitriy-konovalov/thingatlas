@@ -187,16 +187,17 @@
         :max-length="1000"
       />
       <TagSelector v-model="form.tags" :tags="tags ?? []" />
-      <PhotoUploader
+      <EntityCreateAttachments
+        v-model="form.photos"
+        :prepared="localWriteMode"
         :label="
           $t('components.entity.create_modal.entity_photo', {
             type: selectedTypeName,
           })
         "
         :button-label="$t('components.entity.create_modal.upload_photos')"
-        :existing-count="form.photos.length"
-        @selected="appendPhotos"
       />
+      <EntityWriteStatus :status="writeStatus" test-id="entity-create-write-status" />
       <div class="mt-4 flex flex-row-reverse">
         <ButtonGroup>
           <Button :disabled="loading" type="submit" class="group">
@@ -215,13 +216,6 @@
           </Button>
         </ButtonGroup>
       </div>
-
-      <PhotoUploaderPreview
-        :photos="form.photos"
-        @delete="deletePhotoAt"
-        @rotate="rotatePhotoAt"
-        @set-primary="setPrimaryPhotoAt"
-      />
     </form>
   </BaseModal>
 </template>
@@ -258,24 +252,30 @@
   import LocationSelector from "~/components/Location/Selector.vue";
   import FormTextField from "~/components/Form/TextField.vue";
   import FormTextArea from "~/components/Form/TextArea.vue";
-  import PhotoUploader from "~/components/Form/PhotoUploader.vue";
-  import PhotoUploaderPreview from "~/components/Form/PhotoUploaderPreview.vue";
-  import {
-    deletePhoto,
-    dataURLtoFile,
-    rotatePhotoPreview,
-    setPrimaryPhoto,
-    type PhotoPreview,
-  } from "~/components/Form/photo-uploader";
+  import { dataURLtoFile, type PhotoPreview } from "~/components/Form/photo-uploader";
   import { useEntityTypeStore } from "~~/stores/entityTypes";
   import { entityTypeName } from "~/lib/entity-type-name";
   import EntitySelector from "~/components/Entity/Selector.vue";
+  import EntityWriteStatus from "~/components/Entity/WriteStatus.vue";
+  import EntityCreateAttachments from "~/components/Entity/CreateAttachments.vue";
   import { uploadPhotosUntilCommercialLimit } from "~/lib/api/growth-errors";
   import { useCommercialErrorToast } from "~/composables/use-commercial-error";
+  import { useEntityWrite } from "~/composables/use-entity-write";
+  import { useCollectionReader } from "~/composables/use-collection-reader";
+  import {
+    buildEntityCreateDraft,
+    collectEntityDependencyCommandIds,
+    normalizeOfflineEntityFields,
+    snapshotTemplateForCreateModal,
+  } from "~~/lib/offline/entity-forms";
+  import type { OfflineSnapshotV1 } from "~~/lib/offline";
 
   const { t } = useI18n();
   const showCommercialError = useCommercialErrorToast();
   const { openDialog, closeDialog, registerOpenDialogCallback } = useDialog();
+  const entityWrite = useEntityWrite();
+  const { localWriteMode, status: writeStatus } = entityWrite;
+  const reader = useCollectionReader();
 
   useDialogHotkey(DialogID.CreateEntity, { code: "Digit1", shift: true }, () => ({
     baseType: "item",
@@ -332,6 +332,38 @@
       : t("global.entity")
   );
 
+  async function loadTemplate(id: string): Promise<EntityTemplateOut | null> {
+    if (localWriteMode.value) {
+      const client = entityWrite.offline.getClient();
+      const collectionId = entityWrite.collectionId.value;
+      if (!client || !collectionId) {
+        return null;
+      }
+      const view = await client.getLocalView(collectionId).catch(() => null);
+      const snapshot = view?.snapshot as unknown as OfflineSnapshotV1 | null | undefined;
+      if (!snapshot) {
+        return null;
+      }
+      const template = snapshot.templates?.find(entry => entry.id === id);
+      return snapshotTemplateForCreateModal(template, snapshot) as unknown as EntityTemplateOut | null;
+    }
+    const { data, error } = await api.templates.get(id);
+    return error ? null : (data ?? null);
+  }
+
+  async function refreshLocalStoresForPreparedCollection(): Promise<void> {
+    if (!localWriteMode.value) {
+      return;
+    }
+    await Promise.allSettled([
+      tagStore.refresh(),
+      entityTypeStore.refresh(),
+      locationsStore.refreshChildren(),
+      locationsStore.refreshParents(),
+      locationsStore.refreshTree(),
+    ]);
+  }
+
   async function onEntityTypeChanged(typeId: string) {
     const et = entityTypes.value.find(t => t.id === typeId);
     selectedEntityType.value = et || null;
@@ -347,8 +379,8 @@
     if (et?.isLocation || !et?.defaultTemplateId || !et.defaultTemplate) {
       clearTemplate();
     } else {
-      const { data, error } = await api.templates.get(et.defaultTemplateId);
-      if (!error && data) {
+      const data = await loadTemplate(et.defaultTemplateId);
+      if (data) {
         selectedTemplate.value = {
           id: data.id,
           name: data.name,
@@ -412,8 +444,8 @@
     templateUserSelected.value = true;
 
     // Load full template details
-    const { data, error } = await api.templates.get(template.id);
-    if (error || !data) {
+    const data = await loadTemplate(template.id);
+    if (!data) {
       toast.error(t("components.template.toast.load_failed"));
       return;
     }
@@ -452,10 +484,13 @@
     if (!lastTemplateId) return;
 
     // Load the template details
-    const { data, error } = await api.templates.get(lastTemplateId);
-    if (error || !data) {
-      // Template might have been deleted, clear the stored ID
-      localStorage.removeItem(LAST_TEMPLATE_KEY);
+    const data = await loadTemplate(lastTemplateId);
+    if (!data) {
+      // Template might have been deleted, clear the stored ID. While offline
+      // in a prepared collection the snapshot may simply not include it yet.
+      if (!localWriteMode.value) {
+        localStorage.removeItem(LAST_TEMPLATE_KEY);
+      }
       return;
     }
 
@@ -527,7 +562,7 @@
         return;
       }
 
-      const { data, error } = await api.items.get(newParent.id);
+      const { data, error } = await reader.items.get(newParent.id);
       if (lookup !== parentLookup) return;
 
       if (error || !data) {
@@ -544,31 +579,13 @@
 
   const { shift } = useMagicKeys();
   function appendPhotos(photos: PhotoPreview[]) {
-    form.photos.push(...photos);
-  }
-
-  function deletePhotoAt(index: number) {
-    form.photos = deletePhoto(form.photos, index);
-  }
-
-  function setPrimaryPhotoAt(index: number) {
-    form.photos = setPrimaryPhoto(form.photos, index);
-  }
-
-  async function rotatePhotoAt(index: number) {
-    const photo = form.photos[index];
-    if (!photo) return;
-
-    try {
-      form.photos[index] = await rotatePhotoPreview(photo);
-    } catch (error) {
-      toast.error(t("components.entity.create_modal.toast.rotate_process_failed"));
-      console.error(error);
-    }
+    form.photos = [...form.photos, ...photos];
   }
 
   onMounted(() => {
     const cleanup = registerOpenDialogCallback(DialogID.CreateEntity, async params => {
+      await refreshLocalStoresForPreparedCollection();
+      entityWrite.clearStatus();
       subItemCreate.value = false;
       pendingPhotoItemId.value = null;
       let parentItemLocationId = null;
@@ -583,7 +600,7 @@
 
         if (subItemCreate.value && itemId.value) {
           const itemIdRead = typeof itemId.value === "string" ? (itemId.value as string) : itemId.value[0]!;
-          const { data, error } = await api.items.get(itemIdRead);
+          const { data, error } = await reader.items.get(itemIdRead);
           if (error || !data) {
             toast.error(t("components.entity.create_modal.toast.failed_load_parent"));
             console.error("Parent item fetch error:", error);
@@ -644,47 +661,82 @@
     onUnmounted(cleanup);
   });
 
-  async function create(close = true) {
-    // An empty entityTypeId serializes to "" and fails UUID unmarshalling on the
-    // backend, so block creation up front rather than firing a doomed request.
-    if (!selectedEntityType.value?.id) {
-      toast.error(t("components.entity.create_modal.toast.please_select_entity_type"));
-      return;
+  function createEntityId(): string {
+    const cryptoApi = globalThis.crypto;
+    if (cryptoApi && typeof cryptoApi.randomUUID === "function") {
+      return cryptoApi.randomUUID();
     }
+    return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+  }
 
-    // Items must live somewhere, but a top-level location has no parent, so the
-    // parent location selector is optional when creating a location.
-    if (!selectedEntityType.value?.isLocation && !form.location?.id) {
-      toast.error(t("components.entity.create_modal.toast.please_select_location"));
-      return;
+  function resolveCreatePlacement(): {
+    parentId: string | null;
+    locationId: string | null;
+  } {
+    const isLocation = Boolean(selectedEntityType.value?.isLocation);
+    const chosenLocationId = (form.location?.id as string) || null;
+    if (isLocation) {
+      return { parentId: chosenLocationId, locationId: null };
     }
-
-    if (loading.value) {
-      toast.error(
-        t("components.entity.create_modal.toast.already_creating", {
-          type: selectedTypeName.value,
-        })
-      );
-      return;
+    if (form.parentId) {
+      return {
+        parentId: form.parentId,
+        locationId: chosenLocationId && chosenLocationId !== inheritedLocationId.value ? chosenLocationId : null,
+      };
     }
+    return { parentId: chosenLocationId, locationId: null };
+  }
 
-    loading.value = true;
-
-    if (shift?.value) close = false;
-
-    // A previous attempt created the item but stopped at the owner's photo
-    // limit. Retry only the photos that were not uploaded.
-    if (pendingPhotoItemId.value) {
-      const createdId = pendingPhotoItemId.value;
-      const messageKey = await uploadPendingPhotos(createdId);
-      if (messageKey) {
-        loading.value = false;
-        return;
-      }
-      await finishCreate(createdId, !!selectedEntityType.value?.isLocation, close);
-      return;
+  async function createDependencies(entityTypeId: string): Promise<string[]> {
+    if (!localWriteMode.value) {
+      return [];
     }
+    const client = entityWrite.offline.getClient();
+    const collectionId = entityWrite.collectionId.value;
+    if (!client || !collectionId) {
+      return [];
+    }
+    const view = await client.getLocalView(collectionId).catch(() => null);
+    const placement = resolveCreatePlacement();
+    return collectEntityDependencyCommandIds(view?.operations, {
+      parentId: placement.parentId,
+      locationId: placement.locationId,
+      tagIds: form.tags,
+      entityTypeId,
+    });
+  }
 
+  function buildCreateDraft(entityId: string, dependsOn: string[]) {
+    const isLocation = Boolean(selectedEntityType.value?.isLocation);
+    const { parentId, locationId } = resolveCreatePlacement();
+    const template = templateData.value;
+    const templateFields = template?.fields
+      ? normalizeOfflineEntityFields(template.fields.map(field => ({ ...field, id: null })))
+      : [];
+    return buildEntityCreateDraft(
+      {
+        entityId,
+        entityTypeId: selectedEntityType.value?.id || "",
+        parentId,
+        locationId,
+        name: form.name,
+        description: form.description,
+        notes: template?.notes ?? "",
+        quantity: isLocation ? 1 : form.quantity,
+        insured: template?.defaultInsured ?? false,
+        archived: false,
+        manufacturer: form.manufacturer || template?.defaultManufacturer || "",
+        modelNumber: form.modelNumber || template?.defaultModelNumber || "",
+        lifetimeWarranty: template?.defaultLifetimeWarranty ?? false,
+        warrantyDetails: template?.defaultWarrantyDetails ?? "",
+        tagIds: form.tags,
+        fields: templateFields,
+      },
+      { dependsOn }
+    );
+  }
+
+  async function submitOnlineCreate(close: boolean): Promise<boolean> {
     let error, data, status;
 
     // If the selected entity type is a location, use the location creation endpoint
@@ -744,7 +796,7 @@
       showCommercialError(status, data, "components.entity.create_modal.toast.create_failed", {
         type: selectedTypeName.value,
       });
-      return;
+      return false;
     }
 
     toast.success(
@@ -758,11 +810,93 @@
       if (messageKey) {
         // Keep the dialog and the unsent photos; the next submit retries them.
         loading.value = false;
-        return;
+        return false;
       }
     }
 
     await finishCreate(data.id, !!selectedEntityType.value?.isLocation, close);
+    return true;
+  }
+
+  async function create(close = true) {
+    // An empty entityTypeId serializes to "" and fails UUID unmarshalling on the
+    // backend, so block creation up front rather than firing a doomed request.
+    if (!selectedEntityType.value?.id) {
+      toast.error(t("components.entity.create_modal.toast.please_select_entity_type"));
+      return;
+    }
+
+    // Items must live somewhere, but a top-level location has no parent, so the
+    // parent location selector is optional when creating a location.
+    if (!selectedEntityType.value?.isLocation && !form.location?.id) {
+      toast.error(t("components.entity.create_modal.toast.please_select_location"));
+      return;
+    }
+
+    if (loading.value) {
+      toast.error(
+        t("components.entity.create_modal.toast.already_creating", {
+          type: selectedTypeName.value,
+        })
+      );
+      return;
+    }
+
+    if (entityWrite.offline.isReadOnly.value) {
+      toast.error(t("offline.read_only_action"));
+      return;
+    }
+
+    loading.value = true;
+
+    if (shift?.value) close = false;
+
+    // A previous attempt created the item but stopped at the owner's photo
+    // limit. Retry only the photos that were not uploaded.
+    if (pendingPhotoItemId.value) {
+      const createdId = pendingPhotoItemId.value;
+      const messageKey = await uploadPendingPhotos(createdId);
+      if (messageKey) {
+        loading.value = false;
+        return;
+      }
+      await finishCreate(createdId, !!selectedEntityType.value?.isLocation, close);
+      return;
+    }
+
+    const entityId = createEntityId();
+    const entityTypeId = selectedEntityType.value.id;
+    const dependsOn = await createDependencies(entityTypeId);
+    const draft = buildCreateDraft(entityId, dependsOn);
+    let onlineResult: boolean | null = null;
+
+    const result = await entityWrite.saveDraft(draft, {
+      collectionId: entityWrite.collectionId.value,
+      onlineFallback: async () => {
+        onlineResult = await submitOnlineCreate(close);
+        return onlineResult;
+      },
+    });
+
+    if (result.kind === "online") {
+      if (onlineResult === null) {
+        loading.value = false;
+      }
+      return;
+    }
+
+    if (result.kind === "failed") {
+      loading.value = false;
+      toast.error(
+        t("components.entity.create_modal.toast.create_failed", {
+          type: selectedTypeName.value,
+        })
+      );
+      return;
+    }
+
+    toast.success(t("offline.entity_form.status_local"));
+    await finishCreate(entityId, !!selectedEntityType.value?.isLocation, close);
   }
 
   // Uploads the photos still in the form to an already created item. Returns
