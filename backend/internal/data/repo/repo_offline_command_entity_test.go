@@ -17,18 +17,26 @@ import (
 )
 
 const (
-	testCollectionField  = "_collectionId"
-	testEntityIDField    = "entityId"
-	testNotesField       = "notes"
-	testScalarsField     = "scalars"
-	testExpectedField    = "expected"
-	testVoltageName      = "Voltage"
-	testTextValueField   = "textValue"
-	testFieldsField      = "fields"
-	testTimeValueField   = "timeValue"
-	testCheckedField     = "Checked"
-	testNumberValueField = "numberValue"
-	testCyclesField      = "Cycles"
+	testCollectionField    = "_collectionId"
+	testEntityIDField      = "entityId"
+	testNotesField         = "notes"
+	testScalarsField       = "scalars"
+	testExpectedField      = "expected"
+	testVoltageName        = "Voltage"
+	testTextValueField     = "textValue"
+	testFieldsField        = "fields"
+	testTimeValueField     = "timeValue"
+	testCheckedField       = "Checked"
+	testNumberValueField   = "numberValue"
+	testCyclesField        = "Cycles"
+	testDescriptionField   = "description"
+	testQuantityField      = "quantity"
+	testTagIDsField        = "tagIds"
+	testTemplateIDField    = "templateId"
+	testTemplateVerField   = "templateVersion"
+	testTemplateBasisField = "templateBasis"
+	testValuesField        = "values"
+	testBooleanValueField  = "booleanValue"
 )
 
 type offlineCommandFixture struct {
@@ -98,6 +106,12 @@ func parseOfflineCommandForTest(
 			preconditions = map[string]any{"entityIdAbsent": true}
 		case "entity.update":
 			preconditions = map[string]any{offlinePreconditionEntityExists: true}
+		case "template.create":
+			preconditions = map[string]any{"templateIdAbsent": true}
+		case "template.update", "template.delete":
+			preconditions = map[string]any{"templateExists": true}
+		case "entity.createFromTemplate":
+			preconditions = map[string]any{"entityIdAbsent": true, "templateVersionMatches": true}
 		}
 	}
 	collectionID := payload[testCollectionField]
@@ -149,38 +163,38 @@ func createOfflineEntityCommandBody(
 ) map[string]any {
 	t.Helper()
 	payload := map[string]any{
-		testEntityIDField:        entityID.String(),
-		offlineFieldEntityTypeID: entityTypeID.String(),
-		offlineTagFieldParentID:  nil,
-		"locationId":             nil,
-		"name":                   name,
-		offlineFieldDescription:  "",
-		"quantity":               1,
-		"insured":                false,
-		"archived":               false,
-		testNotesField:           "",
-		"serialNumber":           "",
-		"modelNumber":            "",
-		"manufacturer":           "",
-		"purchaseDate":           nil,
-		"purchaseFrom":           "",
-		"purchasePrice":          0,
-		"soldDate":               nil,
-		"soldTo":                 "",
-		"soldPrice":              0,
-		"soldNotes":              "",
-		"lifetimeWarranty":       false,
-		"warrantyExpires":        nil,
-		"warrantyDetails":        "",
-		"tagIds":                 []uuid.UUID{},
-		testFieldsField:          []any{},
-		testCollectionField:      fixture.group.ID.String(),
+		testEntityIDField:     entityID.String(),
+		testEntityTypeIDField: entityTypeID.String(),
+		testParentIDField:     nil,
+		locationField:         nil,
+		"name":                name,
+		testDescriptionField:  "",
+		testQuantityField:     1,
+		"insured":             false,
+		"archived":            false,
+		testNotesField:        "",
+		"serialNumber":        "",
+		"modelNumber":         "",
+		"manufacturer":        "",
+		"purchaseDate":        nil,
+		"purchaseFrom":        "",
+		"purchasePrice":       0,
+		"soldDate":            nil,
+		"soldTo":              "",
+		"soldPrice":           0,
+		"soldNotes":           "",
+		"lifetimeWarranty":    false,
+		"warrantyExpires":     nil,
+		"warrantyDetails":     "",
+		testTagIDsField:       []uuid.UUID{},
+		testFieldsField:       []any{},
+		testCollectionField:   fixture.group.ID.String(),
 	}
 	if parentID != nil {
-		payload[offlineTagFieldParentID] = parentID.String()
+		payload[testParentIDField] = parentID.String()
 	}
 	if locationID != nil {
-		payload["locationId"] = locationID.String()
+		payload[locationField] = locationID.String()
 	}
 	return payload
 }
@@ -532,7 +546,7 @@ func runOfflineCommandMembershipAndDependencies(t *testing.T, client *ent.Client
 		createOfflineEntityCommandBody(t, fixture, uuid.New(), locationID, fixture.locationType.ID, nil, nil, "New shelf"), nil)
 	locationCreated := runOfflineCommand(t, repos, fixture, locationEnvelope, OfflineCommandOptions{})
 	require.Equal(t, 200, offlineResponseHTTPStatus(locationCreated), string(locationCreated.Body))
-	itemPayload[offlineTagFieldParentID] = locationID.String()
+	itemPayload[testParentIDField] = locationID.String()
 	itemPayload[testCollectionField] = fixture.group.ID.String()
 	itemRetry := parseOfflineCommandForTest(t, uuid.New(), "entity.create", fixture.epoch, fixture.membership, itemPayload, nil)
 	placed := runOfflineCommand(t, repos, fixture, itemRetry, OfflineCommandOptions{})
@@ -811,7 +825,7 @@ func runOfflineCommandFieldsAndTags(t *testing.T, repos *AllRepos) {
 		"id": fieldID.String(), "type": "text", "name": testVoltageName,
 		testTextValueField: "18 V",
 	}}
-	createPayload["tagIds"] = []string{fixture.tag.ID.String()}
+	createPayload[testTagIDsField] = []string{fixture.tag.ID.String()}
 	created := runOfflineCommand(t, repos, fixture,
 		parseOfflineCommandForTest(t, uuid.New(), "entity.create", fixture.epoch, fixture.membership, createPayload, nil),
 		OfflineCommandOptions{})

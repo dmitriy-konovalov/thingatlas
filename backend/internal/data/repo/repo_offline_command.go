@@ -25,6 +25,9 @@ import (
 const (
 	// OfflineCommandContractVersion is the write command contract version.
 	OfflineCommandContractVersion = 1
+	offlineFieldParentID          = "parentId"
+	offlineFieldQuantity          = "quantity"
+	offlineFieldBooleanValue      = "booleanValue"
 	// OfflineCommandMaxBodyBytes bounds one offline command request.
 	OfflineCommandMaxBodyBytes = 1 << 20
 	// DefaultOfflineReplayWindow is the default 30-day replay window.
@@ -407,6 +410,10 @@ var offlineCommandHandlers = map[string]offlineCommandHandler{
 	"attachment.createLink":                handleOfflineAttachmentCreateLink,
 	"attachment.update":                    handleOfflineAttachmentUpdate,
 	"attachment.delete":                    handleOfflineAttachmentDelete,
+	"template.create":                      handleOfflineTemplateCreate,
+	"template.update":                      handleOfflineTemplateUpdate,
+	"template.delete":                      handleOfflineTemplateDelete,
+	"entity.createFromTemplate":            handleOfflineEntityCreateFromTemplate,
 	"tag.create":                           handleOfflineTagCreate,
 	"tag.update":                           handleOfflineTagUpdate,
 	"tag.delete":                           handleOfflineTagDelete,
@@ -690,9 +697,24 @@ func (r *EntityRepository) executeOfflineCommandOnce(
 	// concurrent ordinary REST delete or type conversion cannot commit between
 	// validation and insert. SQLite serializes writers with its database write
 	// lock instead.
-	if envelope.Type == "entity.create" && r.db.Dialect() == "postgres" {
-		if err := lockOfflineCreateReferences(ctx, tx, gid, envelope.Payload); err != nil {
-			return OfflineCommandResponse{}, false, err
+	if r.db.Dialect() == "postgres" {
+		switch envelope.Type {
+		case "entity.create":
+			if err := lockOfflineCreateReferences(ctx, tx, gid, envelope.Payload); err != nil {
+				return OfflineCommandResponse{}, false, err
+			}
+		case "template.create":
+			if err := lockOfflineTemplateCreateReferences(ctx, tx, gid, envelope.Payload); err != nil {
+				return OfflineCommandResponse{}, false, err
+			}
+		case "template.update", "template.delete":
+			if err := lockOfflineTemplateRow(ctx, tx, gid, envelope.Payload); err != nil {
+				return OfflineCommandResponse{}, false, err
+			}
+		case "entity.createFromTemplate":
+			if err := lockOfflineCreateFromTemplateReferences(ctx, tx, gid, envelope.Payload); err != nil {
+				return OfflineCommandResponse{}, false, err
+			}
 		}
 	}
 

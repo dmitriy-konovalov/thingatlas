@@ -85,14 +85,14 @@ func offlineAttachmentPayloadForAPI(
 	content []byte,
 ) map[string]any {
 	return map[string]any{
-		"attachmentId":   attachmentID.String(),
-		"entityId":       entityID.String(),
-		"attachmentType": attachmentType,
-		"title":          title,
-		"primary":        false,
-		"mimeType":       mimeType,
-		"sizeBytes":      len(content),
-		"sha256":         offlineAttachmentSHA256(content),
+		"attachmentId":           attachmentID.String(),
+		testCommandEntityIDField: entityID.String(),
+		"attachmentType":         attachmentType,
+		"title":                  title,
+		"primary":                false,
+		"mimeType":               mimeType,
+		"sizeBytes":              len(content),
+		"sha256":                 offlineAttachmentSHA256(content),
 	}
 }
 
@@ -341,12 +341,12 @@ func TestOfflineAttachmentCommandSelfHostAPI(t *testing.T) {
 	// External link command stores metadata only and never writes file bytes.
 	linkID := uuid.New()
 	linkBody := offlineCommandBody(t, uuid.New(), group.ID, epoch, membership, "attachment.createLink", map[string]any{
-		"attachmentId":   linkID.String(),
-		"entityId":       itemID.String(),
-		"sourceType":     "link",
-		"externalId":     "https://example.com/manual?token=secret",
-		"title":          "",
-		"attachmentType": "manual",
+		"attachmentId":           linkID.String(),
+		testCommandEntityIDField: itemID.String(),
+		"sourceType":             "link",
+		"externalId":             "https://example.com/manual?token=secret",
+		"title":                  "",
+		"attachmentType":         "manual",
 	}, map[string]any{
 		testOfflineEntityExistsField: true,
 		"attachmentIdAbsent":         true,
@@ -368,7 +368,7 @@ func TestOfflineAttachmentCommandSelfHostAPI(t *testing.T) {
 
 	// Update then delete through the JSON command route returns authoritative records.
 	updateBody := offlineCommandBody(t, uuid.New(), group.ID, epoch, membership, "attachment.update", map[string]any{
-		"entityId":               itemID.String(),
+		testCommandEntityIDField: itemID.String(),
 		"attachmentId":           attachmentID.String(),
 		"set":                    map[string]any{"title": "renamed.txt"},
 		testOfflineExpectedField: map[string]any{"title": "offline-note.txt"},
@@ -382,9 +382,9 @@ func TestOfflineAttachmentCommandSelfHostAPI(t *testing.T) {
 	freshSnapshot := decodeOfflineSnapshot(t, offlineRequest(t, router, http.MethodGet, offlineSnapshotPath(group.ID), token, nil))
 	freshAttachment := attachmentEntryFromResult(t, repo.OfflineCommandResult{Records: &repo.OfflineCommandResultRecords{Entities: freshSnapshot.Entities}}, itemID, attachmentID)
 	deleteBody := offlineCommandBody(t, uuid.New(), group.ID, epoch, membership, "attachment.delete", map[string]any{
-		"entityId":        itemID.String(),
-		"attachmentId":    attachmentID.String(),
-		"expectedVersion": freshAttachment.Version,
+		testCommandEntityIDField: itemID.String(),
+		"attachmentId":           attachmentID.String(),
+		"expectedVersion":        freshAttachment.Version,
 	}, map[string]any{
 		testOfflineEntityExistsField: true,
 		"attachmentExists":           true,

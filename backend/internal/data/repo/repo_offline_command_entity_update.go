@@ -406,7 +406,7 @@ func readOfflineEntityScalar(entity OfflineSnapshotEntity, field string) any {
 		return entity.PurchasePrice
 	case "soldPrice":
 		return entity.SoldPrice
-	case "quantity":
+	case offlineFieldQuantity:
 		return entity.Quantity
 	case offlineScalarKindAssetID:
 		return entity.AssetID
@@ -484,7 +484,7 @@ func setOfflineScalarPatchField(patch *EntityPatch, field string, value any) {
 	case "soldPrice":
 		v := value.(float64)
 		patch.SoldPrice = &v
-	case "quantity":
+	case offlineFieldQuantity:
 		v := value.(float64)
 		patch.Quantity = &v
 	case offlineScalarKindAssetID:
@@ -871,13 +871,13 @@ func planOfflineEntityFieldPatch(
 
 func offlinePlanConflictValue(plan offlineFieldPlan) map[string]any {
 	return map[string]any{
-		"id":           plan.ID,
-		"type":         plan.Type,
-		"name":         plan.Name,
-		"textValue":    plan.Values.TextValue,
-		"numberValue":  plan.Values.NumberValue,
-		"booleanValue": plan.Values.BooleanValue,
-		"timeValue":    plan.Values.TimeValue,
+		"id":                     plan.ID,
+		"type":                   plan.Type,
+		"name":                   plan.Name,
+		"textValue":              plan.Values.TextValue,
+		"numberValue":            plan.Values.NumberValue,
+		offlineFieldBooleanValue: plan.Values.BooleanValue,
+		"timeValue":              plan.Values.TimeValue,
 	}
 }
 
@@ -908,13 +908,13 @@ func inferOfflineFieldType(op offlineFieldSetInput) (string, error) {
 
 func offlineFieldConflictValue(field OfflineSnapshotField) map[string]any {
 	return map[string]any{
-		"id":           field.ID,
-		"type":         field.Type,
-		"name":         field.Name,
-		"textValue":    field.TextValue,
-		"numberValue":  field.NumberValue,
-		"booleanValue": field.BooleanValue,
-		"timeValue":    field.TimeValue,
+		"id":                     field.ID,
+		"type":                   field.Type,
+		"name":                   field.Name,
+		"textValue":              field.TextValue,
+		"numberValue":            field.NumberValue,
+		offlineFieldBooleanValue: field.BooleanValue,
+		"timeValue":              field.TimeValue,
 	}
 }
 
@@ -1001,7 +1001,7 @@ func compareOfflineFieldExpected(
 		conflicts = append(conflicts, add("numberValue", *expected.NumberValue, existing.NumberValue))
 	}
 	if expected.BooleanValue != nil && *expected.BooleanValue != existing.BooleanValue {
-		conflicts = append(conflicts, add("booleanValue", *expected.BooleanValue, existing.BooleanValue))
+		conflicts = append(conflicts, add(offlineFieldBooleanValue, *expected.BooleanValue, existing.BooleanValue))
 	}
 	if expected.TimeValue != nil {
 		current := any(nil)

@@ -5,6 +5,7 @@ import {
   buildTransferredDraft,
   classifyTransferCandidate,
   countQueueCategories,
+  editableOperationFields,
   generateCommandId,
   isUncertainOldCreation,
   operationCompareRows,
@@ -88,6 +89,12 @@ function entityUpdate(commandId = "cmd-update"): StoredOfflineOperation {
   });
 }
 
+function examplesLocationID(snapshot: OfflineWriteSnapshot): string {
+  return snapshot.entities.find(
+    entity => entity.entityTypeId === snapshot.entityTypes.find(type => type.isLocation)?.id
+  )!.id;
+}
+
 describe("offline queue categories", () => {
   test("separates sign-in, waiting, comparison and decision counts", () => {
     const snapshot = writePreparedSnapshotFixture();
@@ -153,6 +160,109 @@ describe("offline operation comparison and resubmission", () => {
     expect(operationLocalValues({ localEffect: result.draft.localEffect } as StoredOfflineOperation)).toEqual({
       name: "Fixed drill",
     });
+  });
+
+  test("resubmits a conflicting template-created item against the current template basis", () => {
+    const snapshot = writePreparedSnapshotFixture() as OfflineWriteSnapshot;
+    const template = snapshot.templates![0]!;
+    const parent = snapshot.entities.find(entity => entity.id === examplesLocationID(snapshot))!;
+    const changedTemplate = {
+      ...structuredClone(template),
+      version: "ver_template_changed",
+      name: "Changed template",
+      defaultDescription: "new default description",
+      fields: [{ ...template.fields[0]!, textValue: "24 V" }],
+    };
+    const sourceEntity = snapshot.entities.find(entity => entity.entityTypeId === snapshot.entityTypes[0]!.id)!;
+    const localEntity = {
+      ...structuredClone(sourceEntity),
+      id: NEW_ENTITY_ID,
+      name: "Local item",
+      description: "old description",
+      parentId: parent.id,
+      locationId: null,
+      entityTypeId: snapshot.entityTypes[0]!.id,
+      tagIds: [],
+      fields: [],
+      attachments: [],
+    };
+    const createFromTemplate = operation({
+      commandId: "cmd-from-template",
+      type: "entity.createFromTemplate",
+      intent: {
+        entityId: NEW_ENTITY_ID,
+        templateId: template.id,
+        templateVersion: template.version,
+        templateBasis: template,
+        values: {
+          name: "Local item",
+          description: "old description",
+          quantity: 1,
+          parentId: parent.id,
+          locationId: null,
+          entityTypeId: snapshot.entityTypes[0]!.id,
+          tagIds: [],
+        },
+      },
+      localEffect: { kind: "entity.createFromTemplate", entity: localEntity },
+      status: "conflict",
+      result: {
+        contractVersion: 1,
+        commandId: "cmd-from-template",
+        status: "conflict",
+        code: "precondition_conflict",
+        reason: "template_changed",
+        conflicts: [
+          {
+            recordType: "template",
+            recordId: template.id,
+            field: "version",
+            expected: template.version,
+            current: "ver_template_changed",
+            currentVersion: "ver_template_changed",
+          },
+        ],
+        current: {
+          templates: [changedTemplate],
+          entities: [],
+          tags: [],
+          entityTypes: [],
+          maintenanceEntries: [],
+        },
+      },
+    });
+    expect(editableOperationFields(createFromTemplate)).toEqual([
+      "name",
+      "description",
+      "notes",
+      "quantity",
+      "parentId",
+      "entityTypeId",
+    ]);
+    const result = buildResubmissionDraft(createFromTemplate, snapshot, { name: "Renamed item" }, "cmd-new");
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.draft.commandId).toBe("cmd-new");
+    expect(result.draft.type).toBe("entity.createFromTemplate");
+    expect(result.draft.intent).toMatchObject({
+      entityId: NEW_ENTITY_ID,
+      templateId: template.id,
+      templateVersion: "ver_template_changed",
+      templateBasis: { id: template.id, version: "ver_template_changed", name: "Changed template" },
+      values: {
+        name: "Renamed item",
+        description: "old description",
+        quantity: 1,
+        parentId: parent.id,
+        entityTypeId: snapshot.entityTypes[0]!.id,
+        tagIds: [],
+      },
+    });
+    const nextEntity = result.draft.localEffect.entity!;
+    expect(nextEntity.id).toBe(NEW_ENTITY_ID);
+    expect(nextEntity.name).toBe("Renamed item");
+    expect(nextEntity.fields[0]!.textValue).toBe("24 V");
+    expect(nextEntity.fields[0]!.id).not.toBe(template.fields[0]!.id);
   });
 
   test("rejects resubmission for unsuitable delete operations", () => {

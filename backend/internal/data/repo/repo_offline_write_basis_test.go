@@ -66,7 +66,7 @@ func seedOfflineBasis(t *testing.T, client *ent.Client, repos *AllRepos, prefix 
 		DefaultLocationID: location.ID,
 		DefaultTagIDs:     &defaultTags,
 		Fields: []TemplateField{
-			{Type: "text", Name: "Voltage", TextValue: "18 V"},
+			{Type: "text", Name: testVoltageName, TextValue: "18 V"},
 		},
 	})
 	require.NoError(t, err)
@@ -95,7 +95,7 @@ func seedOfflineBasis(t *testing.T, client *ent.Client, repos *AllRepos, prefix 
 		Quantity:     2,
 		TagIDs:       []uuid.UUID{tag.ID},
 		Fields: []EntityFieldData{
-			{Name: "Voltage", Type: "text", TextValue: "18 V"},
+			{Name: testVoltageName, Type: "text", TextValue: "18 V"},
 		},
 	})
 	require.NoError(t, err)
@@ -171,7 +171,7 @@ func runOfflineWriteBasisSnapshot(t *testing.T, client *ent.Client, repos *AllRe
 	assert.Equal(t, f.location.ID, *snapshot.Templates[0].DefaultLocationID)
 	assert.Equal(t, []uuid.UUID{f.tag.ID}, snapshot.Templates[0].DefaultTagIDs)
 	require.Len(t, snapshot.Templates[0].Fields, 1)
-	assert.Equal(t, "Voltage", snapshot.Templates[0].Fields[0].Name)
+	assert.Equal(t, testVoltageName, snapshot.Templates[0].Fields[0].Name)
 
 	require.NotNil(t, snapshot.MaintenanceEntries)
 	require.Len(t, snapshot.MaintenanceEntries, 1)

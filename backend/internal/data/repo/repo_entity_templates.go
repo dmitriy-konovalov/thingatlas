@@ -11,6 +11,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entity"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entitytemplate"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entitytype"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/group"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/tag"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/templatefield"
@@ -307,6 +308,9 @@ func (r *EntityTemplatesRepository) Create(ctx context.Context, gid uuid.UUID, d
 			SetType(templatefield.Type(field.Type)).
 			SetName(field.Name).
 			SetTextValue(field.TextValue).
+			SetNumberValue(field.NumberValue).
+			SetBooleanValue(field.BooleanValue).
+			SetTimeValue(field.TimeValue).
 			Save(ctx)
 
 		if err != nil {
@@ -399,6 +403,9 @@ func (r *EntityTemplatesRepository) Update(ctx context.Context, gid uuid.UUID, d
 				SetType(templatefield.Type(field.Type)).
 				SetName(field.Name).
 				SetTextValue(field.TextValue).
+				SetNumberValue(field.NumberValue).
+				SetBooleanValue(field.BooleanValue).
+				SetTimeValue(field.TimeValue).
 				Save(ctx)
 
 			if err != nil {
@@ -416,6 +423,9 @@ func (r *EntityTemplatesRepository) Update(ctx context.Context, gid uuid.UUID, d
 				SetType(templatefield.Type(field.Type)).
 				SetName(field.Name).
 				SetTextValue(field.TextValue).
+				SetNumberValue(field.NumberValue).
+				SetBooleanValue(field.BooleanValue).
+				SetTimeValue(field.TimeValue).
 				Save(ctx)
 
 			if err != nil {
@@ -453,7 +463,24 @@ func (r *EntityTemplatesRepository) Delete(ctx context.Context, gid uuid.UUID, i
 		return err
 	}
 
-	// Delete template (fields will be cascade deleted)
+	// Clear default-template references and delete template fields before the
+	// template row so schemas without ON DELETE SET NULL/CASCADE behave the same.
+	_, err = r.db.EntityType.Update().
+		Where(
+			entitytype.HasGroupWith(group.ID(gid)),
+			entitytype.HasDefaultTemplateWith(entitytemplate.ID(id)),
+		).
+		ClearDefaultTemplate().
+		Save(ctx)
+	if err != nil {
+		return err
+	}
+	_, err = r.db.TemplateField.Delete().
+		Where(templatefield.HasEntityTemplateWith(entitytemplate.ID(id))).
+		Exec(ctx)
+	if err != nil {
+		return err
+	}
 	err = r.db.EntityTemplate.DeleteOneID(id).Exec(ctx)
 	if err != nil {
 		return err

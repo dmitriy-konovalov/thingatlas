@@ -4,6 +4,7 @@
   import MdiPencil from "~icons/mdi/pencil";
   import MdiDelete from "~icons/mdi/delete";
   import MdiPlus from "~icons/mdi/plus";
+  import MdiPackageVariantPlus from "~icons/mdi/package-variant-plus";
   import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
   import { useDialog } from "@/components/ui/dialog-provider";
   import { Card } from "@/components/ui/card";
@@ -22,6 +23,10 @@
   import { useTagStore } from "~/stores/tags";
   import type { EntityOut, TemplateField } from "~~/lib/api/types/data-contracts";
   import { newTemplateField } from "~/lib/template-fields";
+  import { useCollectionReader } from "~/composables/use-collection-reader";
+  import TemplateCreateItemModal from "~/components/Template/CreateItemModal.vue";
+  import { templateWriteErrorTranslationKey, useTemplateWrites } from "~/composables/use-template-writes";
+  import type { TemplateWriteInput } from "~/lib/offline/template-writes";
 
   definePageMeta({
     middleware: ["auth"],
@@ -29,7 +34,8 @@
 
   const { openDialog, closeDialog } = useDialog();
   const route = useRoute();
-  const api = useUserApi();
+  const reader = useCollectionReader();
+  const writes = useTemplateWrites();
   const confirm = useConfirm();
 
   const tagStore = useTagStore();
@@ -42,7 +48,7 @@
   const isReadOnly = computed(() => offline.isReadOnly.value);
 
   const { data: template, refresh } = useAsyncData(templateId.value, async () => {
-    const { data, error } = await api.templates.get(templateId.value);
+    const { data, error } = await reader.templates.get(templateId.value);
     if (error) {
       toast.error(t("components.template.toast.load_failed"));
       navigateTo("/templates");
@@ -55,12 +61,18 @@
     const { isCanceled } = await confirm.open(t("components.template.confirm_delete"));
     if (isCanceled) return;
 
-    const { error } = await api.templates.delete(templateId.value);
-    if (error) {
+    const outcome = await writes.deleteTemplate(templateId.value);
+    if (outcome.kind === "failed") {
+      toast.error(t(templateWriteErrorTranslationKey(outcome)));
+      return;
+    }
+    if (outcome.kind === "online" && outcome.result.error) {
       toast.error(t("components.template.toast.delete_failed"));
       return;
     }
-    toast.success(t("components.template.toast.deleted"));
+    toast.success(
+      outcome.kind === "queued" ? t("offline.templates.deleted_locally") : t("components.template.toast.deleted")
+    );
     navigateTo("/templates");
   }
 
@@ -88,6 +100,7 @@
 
   function openUpdate() {
     if (!template.value) return;
+    void tagStore.refresh();
     Object.assign(updateData, {
       id: template.value.id,
       name: template.value.name,
@@ -124,34 +137,67 @@
   async function update() {
     updating.value = true;
 
-    // Prepare the data with proper format for API
-    const payload = {
-      ...updateData,
+    const input: TemplateWriteInput = {
+      name: updateData.name,
+      description: updateData.description,
+      notes: updateData.notes,
+      defaultQuantity: updateData.defaultQuantity,
+      defaultInsured: updateData.defaultInsured,
+      defaultName: updateData.defaultName,
+      defaultDescription: updateData.defaultDescription,
+      defaultManufacturer: updateData.defaultManufacturer,
+      defaultModelNumber: updateData.defaultModelNumber,
+      defaultLifetimeWarranty: updateData.defaultLifetimeWarranty,
+      defaultWarrantyDetails: updateData.defaultWarrantyDetails,
       defaultLocationId: updateData.defaultLocation?.id ?? null,
+      defaultTagIds: [...updateData.defaultTagIds],
+      includeWarrantyFields: updateData.includeWarrantyFields,
+      includePurchaseFields: updateData.includePurchaseFields,
+      includeSoldFields: updateData.includeSoldFields,
+      fields: updateData.fields.map(field => ({
+        id: field.id,
+        type: field.type,
+        name: field.name,
+        textValue: field.textValue,
+        numberValue: field.numberValue,
+        booleanValue: field.booleanValue,
+        timeValue: field.timeValue,
+      })),
     };
 
-    const { error, data } = await api.templates.update(templateId.value, payload);
-    if (error) {
+    const outcome = await writes.updateTemplate(templateId.value, input);
+    if (outcome.kind === "failed") {
+      updating.value = false;
+      toast.error(t(templateWriteErrorTranslationKey(outcome)));
+      return;
+    }
+    if (outcome.kind === "online" && outcome.result.error) {
       updating.value = false;
       toast.error(t("components.template.toast.update_failed"));
       return;
     }
-    toast.success(t("components.template.toast.updated"));
-    template.value = data;
+    toast.success(
+      outcome.kind === "queued" ? t("offline.templates.saved_locally") : t("components.template.toast.updated")
+    );
+    if (outcome.kind === "online" && outcome.result.data) {
+      template.value = outcome.result.data;
+    }
     closeDialog(DialogID.UpdateTemplate);
     updating.value = false;
-    refresh();
+    await refresh();
   }
 </script>
 
 <template>
+  <TemplateCreateItemModal :template="template ?? null" />
+
   <Dialog :dialog-id="DialogID.UpdateTemplate">
     <DialogContent class="max-h-[90vh] overflow-y-auto">
       <DialogHeader>
         <DialogTitle>{{ $t("components.template.edit_modal.title") }}</DialogTitle>
       </DialogHeader>
 
-      <form v-if="template" class="flex flex-col gap-2" @submit.prevent="update">
+      <form v-if="template" class="flex flex-col gap-2" data-testid="template-update-form" @submit.prevent="update">
         <FormTextField
           v-model="updateData.name"
           :autofocus="true"
@@ -234,14 +280,22 @@
               :label="$t('components.template.form.default_value')"
               class="flex-1"
             />
-            <Button type="button" size="icon" variant="ghost" @click="updateData.fields.splice(idx, 1)">
+            <Button
+              type="button"
+              size="icon"
+              variant="ghost"
+              data-testid="template-update-remove-field"
+              @click="updateData.fields.splice(idx, 1)"
+            >
               <MdiDelete class="size-4" />
             </Button>
           </div>
         </div>
 
         <DialogFooter>
-          <Button type="submit" :loading="updating">{{ $t("global.update") }}</Button>
+          <Button type="submit" data-testid="template-update-submit" :loading="updating">{{
+            $t("global.update")
+          }}</Button>
         </DialogFooter>
       </form>
     </DialogContent>
@@ -262,6 +316,14 @@
             </div>
           </div>
           <div class="ml-auto flex gap-2">
+            <Button
+              data-testid="template-create-item"
+              :disabled="isReadOnly"
+              @click="openDialog(DialogID.CreateFromTemplate)"
+            >
+              <MdiPackageVariantPlus class="mr-1" />
+              {{ $t("offline.templates.create_item") }}
+            </Button>
             <Button :disabled="isReadOnly" @click="openUpdate">
               <MdiPencil class="mr-1" />
               {{ $t("global.edit") }}

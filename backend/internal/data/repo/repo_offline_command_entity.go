@@ -162,7 +162,7 @@ var offlineEditableScalarKinds = map[string]string{
 	"soldPrice":             offlineScalarKindNumber,
 	"soldNotes":             offlineScalarKindString,
 	"assetId":               offlineScalarKindAssetID,
-	"quantity":              offlineScalarKindNumber,
+	offlineFieldQuantity:    offlineScalarKindNumber,
 }
 
 func offlineRejected(code, reason string) offlineCommandApplyResult {
