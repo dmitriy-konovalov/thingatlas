@@ -101,7 +101,7 @@ func (svc *GroupService) OfflineCommand(
 	if svc.restore != nil && !svc.restore.WritesOpen() {
 		return repo.OfflineCommandResponse{}, ErrOfflineWritePaused
 	}
-	epoch, writable, err := svc.currentOfflineCommandEpoch(auth, hosted)
+	epoch, writable, err := svc.OfflineWriteEpoch(auth, hosted)
 	if err != nil {
 		return repo.OfflineCommandResponse{}, err
 	}
@@ -119,41 +119,6 @@ func (svc *GroupService) OfflineCommand(
 			ReplayWindow:         svc.offlineReplayWindow,
 		},
 	)
-}
-
-func (svc *GroupService) currentOfflineCommandEpoch(auth Context, hosted bool) (string, bool, error) {
-	state, err := svc.repos.Offline.Current(auth.Context)
-	if err != nil {
-		return "", false, err
-	}
-	if state == nil || strings.TrimSpace(state.InstanceEpoch) == "" || !state.ReplayOpen {
-		return "", false, nil
-	}
-	if hosted {
-		if svc.revocations == nil || svc.revocations.journal == nil {
-			if svc.offlineRequireJournal {
-				return "", false, nil
-			}
-			return state.InstanceEpoch, true, nil
-		}
-		journalEpoch, err := svc.revocations.journal.Epoch(auth.Context)
-		if err != nil {
-			return "", false, err
-		}
-		if journalEpoch == "" || journalEpoch != state.InstanceEpoch {
-			return "", false, nil
-		}
-		return state.InstanceEpoch, true, nil
-	}
-	markerPath := svc.offlineEpochMarkerPath()
-	if markerPath == "" {
-		return "", false, nil
-	}
-	marker, err := config.ReadOfflineEpochMarker(markerPath)
-	if err != nil || !marker.Open || marker.Epoch != state.InstanceEpoch {
-		return "", false, nil
-	}
-	return state.InstanceEpoch, true, nil
 }
 
 // RotateOfflineReplayEpoch durably records a fresh hosted replay epoch in the

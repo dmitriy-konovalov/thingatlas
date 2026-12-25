@@ -101,7 +101,7 @@ func offlineOutcomeError(err error) error {
 }
 
 // mwOfflineCommandShape validates the fixed request shape and size before
-// session or collection checks, then restores the exact body for the handler.
+// session or collection checks, then passes the parsed envelope to the handler.
 func (a *app) mwOfflineCommandShape(next errchain.Handler) errchain.Handler {
 	return errchain.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
 		pathID, err := uuid.Parse(chi.URLParam(r, "collectionId"))

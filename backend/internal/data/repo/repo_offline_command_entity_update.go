@@ -173,9 +173,6 @@ func handleOfflineEntityUpdate(
 			patch.TagIDs = finalTagIDs
 		}
 		if err := patch.ValidatePatch(); err != nil {
-			if validate.IsFieldError(err) {
-				return offlineRejected("invalid_request", "validation_failed"), nil
-			}
 			return offlineRejected("invalid_request", "validation_failed"), nil
 		}
 		plan, planErr := buildSinglePatchPlan(c.ctx, c.tx, c.gid, payload.EntityID, patch)
@@ -579,8 +576,13 @@ func planOfflineEntityFieldPatch(
 		byName[field.Name] = append(byName[field.Name], field)
 	}
 	touched := map[uuid.UUID]bool{}
-	touchedNames := map[string]bool{}
-	newNames := map[string]bool{}
+	nameOwners := map[string]map[uuid.UUID]bool{}
+	for _, field := range current.Fields {
+		if nameOwners[field.Name] == nil {
+			nameOwners[field.Name] = map[uuid.UUID]bool{}
+		}
+		nameOwners[field.Name][field.ID] = true
+	}
 	plans := make([]offlineFieldPlan, 0)
 	version := current.Version
 
@@ -591,6 +593,25 @@ func planOfflineEntityFieldPatch(
 	rejected := func(reason string) *offlineCommandApplyResult {
 		result := offlineRejected("invalid_request", reason)
 		return &result
+	}
+	nameOwnerOther := func(name string, self uuid.UUID) (uuid.UUID, bool) {
+		for owner := range nameOwners[name] {
+			if owner != self {
+				return owner, true
+			}
+		}
+		return uuid.Nil, false
+	}
+	fieldValueForConflict := func(id uuid.UUID) any {
+		if field, ok := byID[id]; ok {
+			return offlineFieldConflictValue(field)
+		}
+		for _, plan := range plans {
+			if plan.ID == id {
+				return offlinePlanConflictValue(plan)
+			}
+		}
+		return nil
 	}
 
 	resolveExisting := func(id *uuid.UUID, name *string) (*OfflineSnapshotField, *offlineCommandApplyResult) {
@@ -637,7 +658,7 @@ func planOfflineEntityFieldPatch(
 				result := offlineRejected("invalid_request", "invalid_field_name")
 				return nil, &result, nil
 			}
-			if touched[*op.ID] || newNames[*op.Name] {
+			if touched[*op.ID] {
 				result := offlineRejected("invalid_request", "duplicate_field_operation")
 				return nil, &result, nil
 			}
@@ -658,13 +679,13 @@ func planOfflineEntityFieldPatch(
 				result := offlineRejected("invalid_request", valueErr.Error())
 				return nil, &result, nil
 			}
-			if existingName, exists := byName[*op.Name]; exists && len(existingName) > 0 {
+			if ownerID, taken := nameOwnerOther(*op.Name, *op.ID); taken {
 				conflicts := []OfflineCommandConflict{{
 					RecordType:     offlineEntityRecordType,
 					RecordID:       entityID,
 					Field:          "fields." + *op.Name,
 					Expected:       nil,
-					Current:        offlineFieldConflictValue(existingName[0]),
+					Current:        fieldValueForConflict(ownerID),
 					CurrentVersion: &version,
 				}}
 				return nil, conflict(conflicts), nil
@@ -686,8 +707,10 @@ func planOfflineEntityFieldPatch(
 				return nil, &result, nil
 			}
 			touched[*op.ID] = true
-			newNames[*op.Name] = true
-			touchedNames[*op.Name] = true
+			if nameOwners[*op.Name] == nil {
+				nameOwners[*op.Name] = map[uuid.UUID]bool{}
+			}
+			nameOwners[*op.Name][*op.ID] = true
 			plans = append(plans, offlineFieldPlan{
 				Create: true,
 				ID:     *op.ID,
@@ -727,13 +750,13 @@ func planOfflineEntityFieldPatch(
 			return nil, &result, nil
 		}
 		if desiredName != existing.Name {
-			if other, ok := byName[desiredName]; ok && len(other) > 0 && other[0].ID != existing.ID {
+			if ownerID, taken := nameOwnerOther(desiredName, existing.ID); taken {
 				conflicts := []OfflineCommandConflict{{
 					RecordType:     offlineEntityRecordType,
 					RecordID:       entityID,
 					Field:          "fields." + desiredName,
 					Expected:       nil,
-					Current:        offlineFieldConflictValue(other[0]),
+					Current:        fieldValueForConflict(ownerID),
 					CurrentVersion: &version,
 				}}
 				return nil, conflict(conflicts), nil
@@ -741,14 +764,13 @@ func planOfflineEntityFieldPatch(
 		}
 		if offlineFieldValueSetsEqual(offlineFieldValueSetFromSnapshot(*existing), values) {
 			touched[existing.ID] = true
-			touchedNames[existing.Name] = true
 			continue
 		}
 		if op.Expected == nil {
 			result := offlineRejected("invalid_request", "field_expected_required")
 			return nil, &result, nil
 		}
-		if err := validateOfflineFieldExpected(*existing, *op.Expected); err != nil {
+		if err := validateOfflineFieldExpected(*op.Expected); err != nil {
 			result := offlineRejected("invalid_request", err.Error())
 			return nil, &result, nil
 		}
@@ -756,9 +778,14 @@ func planOfflineEntityFieldPatch(
 		if len(conflicts) > 0 {
 			return nil, conflict(conflicts), nil
 		}
+		if desiredName != existing.Name {
+			delete(nameOwners[existing.Name], existing.ID)
+			if nameOwners[desiredName] == nil {
+				nameOwners[desiredName] = map[uuid.UUID]bool{}
+			}
+			nameOwners[desiredName][existing.ID] = true
+		}
 		touched[existing.ID] = true
-		touchedNames[existing.Name] = true
-		touchedNames[desiredName] = true
 		plans = append(plans, offlineFieldPlan{
 			ID:     existing.ID,
 			Name:   desiredName,
@@ -791,7 +818,7 @@ func planOfflineEntityFieldPatch(
 			result := offlineRejected("invalid_request", "field_expected_required")
 			return nil, &result, nil
 		}
-		if err := validateOfflineFieldExpected(*existing, *op.Expected); err != nil {
+		if err := validateOfflineFieldExpected(*op.Expected); err != nil {
 			result := offlineRejected("invalid_request", err.Error())
 			return nil, &result, nil
 		}
@@ -799,8 +826,8 @@ func planOfflineEntityFieldPatch(
 		if len(conflicts) > 0 {
 			return nil, conflict(conflicts), nil
 		}
+		delete(nameOwners[existing.Name], existing.ID)
 		touched[existing.ID] = true
-		touchedNames[existing.Name] = true
 		plans = append(plans, offlineFieldPlan{
 			Delete: true,
 			ID:     existing.ID,
@@ -809,6 +836,18 @@ func planOfflineEntityFieldPatch(
 		})
 	}
 	return plans, nil, nil
+}
+
+func offlinePlanConflictValue(plan offlineFieldPlan) map[string]any {
+	return map[string]any{
+		"id":           plan.ID,
+		"type":         plan.Type,
+		"name":         plan.Name,
+		"textValue":    plan.Values.TextValue,
+		"numberValue":  plan.Values.NumberValue,
+		"booleanValue": plan.Values.BooleanValue,
+		"timeValue":    plan.Values.TimeValue,
+	}
 }
 
 func inferOfflineFieldType(op offlineFieldSetInput) (string, error) {
@@ -848,13 +887,27 @@ func offlineFieldConflictValue(field OfflineSnapshotField) map[string]any {
 	}
 }
 
-func validateOfflineFieldExpected(existing OfflineSnapshotField, expected offlineFieldExpected) error {
-	if expected.ID == nil || expected.ID.String() != existing.ID.String() ||
-		expected.Type == "" || expected.Type != existing.Type ||
-		expected.Name == nil || *expected.Name != existing.Name {
+func validateOfflineFieldExpected(expected offlineFieldExpected) error {
+	if expected.ID == nil || expected.Name == nil || expected.Type == "" {
 		return errors.New("field_expected_incomplete")
 	}
-	switch existing.Type {
+	valueCount := 0
+	if expected.TextValue != nil {
+		valueCount++
+	}
+	if expected.NumberValue != nil {
+		valueCount++
+	}
+	if expected.BooleanValue != nil {
+		valueCount++
+	}
+	if expected.TimeValue != nil {
+		valueCount++
+	}
+	if valueCount != 1 {
+		return errors.New("field_expected_incomplete")
+	}
+	switch expected.Type {
 	case fieldTypeText:
 		if expected.TextValue == nil {
 			return errors.New("field_expected_incomplete")
@@ -868,9 +921,11 @@ func validateOfflineFieldExpected(existing OfflineSnapshotField, expected offlin
 			return errors.New("field_expected_incomplete")
 		}
 	case fieldTypeTime:
-		if existing.TimeValue != nil && expected.TimeValue == nil {
+		if expected.TimeValue == nil {
 			return errors.New("field_expected_incomplete")
 		}
+	default:
+		return errors.New("field_expected_incomplete")
 	}
 	return nil
 }

@@ -396,11 +396,7 @@ func (c *offlineCommandTxContext) snapshot() (OfflineCollectionSnapshot, error) 
 }
 
 func (c *offlineCommandTxContext) stateRevision() (int64, error) {
-	row, err := c.tx.Group.Query().Where(group.ID(c.gid)).Only(c.ctx)
-	if err != nil {
-		return 0, err
-	}
-	return row.StateRevision, nil
+	return currentOfflineStateRevision(c.ctx, c.tx, c.gid)
 }
 
 // ExecuteOfflineCommand runs the complete command path in one database
@@ -769,11 +765,10 @@ func offlineRejectedResponse(
 	envelope OfflineCommandEnvelope,
 	epoch, membership, code, reason string,
 ) (OfflineCommandResponse, error) {
-	groupRow, err := tx.Group.Query().Where(group.ID(gid)).Only(ctx)
+	revision, err := currentOfflineStateRevision(ctx, tx, gid)
 	if err != nil {
 		return OfflineCommandResponse{}, err
 	}
-	revision := groupRow.StateRevision
 	body, err := MarshalOfflineCommandResult(OfflineCommandResult{
 		ContractVersion: OfflineCommandContractVersion,
 		CommandID:       envelope.CommandID,

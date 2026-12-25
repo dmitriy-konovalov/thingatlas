@@ -279,32 +279,44 @@ func parseOfflineFieldValueSet(
 		return offlineFieldValueSet{}, errors.New("field name must be non-empty and at most 255 characters")
 	}
 	out := offlineFieldValueSet{Type: typeName, Name: name}
-	nonEmptyText := textValue != nil && *textValue != ""
-	nonZeroNumber := numberValue != nil && *numberValue != 0
-	trueBoolean := booleanValue != nil && *booleanValue
-	nonEmptyTime := timeValue != nil && strings.TrimSpace(*timeValue) != ""
+	valueCount := 0
+	if textValue != nil {
+		valueCount++
+	}
+	if numberValue != nil {
+		valueCount++
+	}
+	if booleanValue != nil {
+		valueCount++
+	}
+	if timeValue != nil {
+		valueCount++
+	}
+	if valueCount != 1 {
+		return offlineFieldValueSet{}, errors.New("field requires exactly one value matching its type")
+	}
 	switch typeName {
 	case fieldTypeText:
-		if textValue == nil || nonZeroNumber || trueBoolean || nonEmptyTime {
-			return offlineFieldValueSet{}, errors.New("text field requires exactly textValue")
+		if textValue == nil {
+			return offlineFieldValueSet{}, errors.New("text field requires textValue")
 		}
 		out.TextValue = *textValue
 		if utf8.RuneCountInString(out.TextValue) > entityFieldTextMaxLen {
 			return offlineFieldValueSet{}, errors.New("field textValue must be at most 500 characters")
 		}
 	case fieldTypeNumber:
-		if numberValue == nil || nonEmptyText || trueBoolean || nonEmptyTime {
-			return offlineFieldValueSet{}, errors.New("number field requires exactly numberValue")
+		if numberValue == nil {
+			return offlineFieldValueSet{}, errors.New("number field requires numberValue")
 		}
 		out.NumberValue = *numberValue
 	case fieldTypeBoolean:
-		if booleanValue == nil || nonEmptyText || nonZeroNumber || nonEmptyTime {
-			return offlineFieldValueSet{}, errors.New("boolean field requires exactly booleanValue")
+		if booleanValue == nil {
+			return offlineFieldValueSet{}, errors.New("boolean field requires booleanValue")
 		}
 		out.BooleanValue = *booleanValue
 	case fieldTypeTime:
-		if !nonEmptyTime || nonEmptyText || nonZeroNumber || trueBoolean {
-			return offlineFieldValueSet{}, errors.New("time field requires exactly timeValue")
+		if timeValue == nil || strings.TrimSpace(*timeValue) == "" {
+			return offlineFieldValueSet{}, errors.New("time field requires timeValue")
 		}
 		parsed, err := time.Parse(time.RFC3339Nano, *timeValue)
 		if err != nil {
