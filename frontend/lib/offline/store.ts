@@ -2701,6 +2701,14 @@ export class OfflineStore {
           if (operation.status === "accepted") {
             return { applied: false, reason: "already_accepted" };
           }
+          const copy = await requestToPromise<StoredOfflineCopy | undefined>(
+            tx.objectStore("copies").get(scopeKey(scope))
+          );
+          const currentBasis =
+            copy && copy.schemaVersion === OFFLINE_SCHEMA_VERSION ? readWriteBasis(copy.snapshot) : null;
+          if (!currentBasis || !operationMatchesWriteBasis(operation, currentBasis)) {
+            return { applied: false, reason: "write_basis_mismatch" };
+          }
 
           await requestToPromise(queueStore.delete(queueKey));
           await requestToPromise(tx.objectStore("overlays").delete(queueKey));
@@ -2727,7 +2735,6 @@ export class OfflineStore {
           let snapshotChanged = false;
           if (hasCurrent || hasRemoved) {
             const copies = tx.objectStore("copies");
-            const copy = await requestToPromise<StoredOfflineCopy | undefined>(copies.get(scopeKey(scope)));
             if (copy && copy.schemaVersion === OFFLINE_SCHEMA_VERSION) {
               const snapshot = structuredClone(copy.snapshot) as unknown as OfflineWriteSnapshot;
               const previousRevision = snapshot.write?.stateRevision ?? 0;

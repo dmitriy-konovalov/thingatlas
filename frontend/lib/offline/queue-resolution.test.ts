@@ -374,6 +374,16 @@ describe("offline membership transfer", () => {
     expect(view?.operations.every(operation => operation.status === "requires_review")).toBe(true);
     expect(view?.snapshot?.entities.find(entity => entity.id === ENTITY_ID)?.name).toBe("Local drill");
 
+    // Accepting the server state of an old-membership operation is refused so its
+    // conflict records cannot contaminate the fresh snapshot before transfer.
+    expect(await harness.client.acceptServerState(COLLECTION_A, COMMAND_UPDATE)).toEqual({
+      applied: false,
+      reason: "write_basis_mismatch",
+    });
+    view = await harness.client.getLocalView(COLLECTION_A);
+    expect(view?.operations.some(operation => operation.commandId === COMMAND_UPDATE)).toBe(true);
+    expect(view?.confirmedSnapshot?.entities.find(entity => entity.id === ENTITY_ID)?.name).toBe("Server drill");
+
     // An uncertain old creation cannot be transferred without explicit reconciliation.
     const blocked = await harness.client.transferOperations(COLLECTION_A, [COMMAND_CREATE]);
     expect(blocked.transferred).toEqual([]);

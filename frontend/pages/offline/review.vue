@@ -672,16 +672,6 @@
                 <Button
                   size="sm"
                   variant="outline"
-                  class="h-9 border-[color:var(--offline-line)]"
-                  :disabled="busyCommand === candidate.operation.commandId"
-                  :data-testid="`transfer-accept-server-${candidate.operation.commandId}`"
-                  @click="acceptServer(candidate.operation)"
-                >
-                  {{ t("offline.queue.review.accept_server") }}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
                   class="h-9 border-[color:var(--offline-line)] text-[color:var(--offline-danger)]"
                   :disabled="busyCommand === candidate.operation.commandId"
                   :data-testid="`transfer-discard-${candidate.operation.commandId}`"

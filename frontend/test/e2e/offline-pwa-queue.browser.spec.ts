@@ -1106,7 +1106,10 @@ test.describe("Offline PWA outgoing queue UI", () => {
       content: "hello",
     });
 
-    // Excluded old operations remain resolvable by discard or accepting the server state.
+    // Old-membership cards only offer discard (accepting stale conflict state is refused);
+    // excluded old operations remain resolvable by discarding them.
+    await expect(page.getByTestId(`transfer-accept-server-${oldUpdate}`)).toHaveCount(0);
+    await expect(page.getByTestId(`transfer-accept-server-${oldDelete}`)).toHaveCount(0);
     await expect(page.getByTestId(`transfer-discard-${oldDelete}`)).toBeVisible();
     await page.getByTestId(`transfer-discard-${oldDelete}`).click();
     await expect(page.getByTestId(`offline-transfer-${oldDelete}`)).toHaveCount(0);
