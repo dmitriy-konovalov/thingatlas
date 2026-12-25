@@ -18,7 +18,7 @@ type UnknownRecord = Record<string, unknown>;
 
 const ENTITY_PATCH_EXCLUDED_KEYS = new Set(["id", "version", "fields", "attachments", "tagIds"]);
 
-function hash32(input: string, seed: number): number {
+function fnv1a32(input: string, seed: number): number {
   let hash = seed >>> 0;
   for (let index = 0; index < input.length; index += 1) {
     hash ^= input.charCodeAt(index);
@@ -35,7 +35,7 @@ function hash32(input: string, seed: number): number {
 function provisionalDuplicateId(seed: string): string {
   const hex = [1, 2, 3, 4]
     .map(salt =>
-      hash32(seed, 0x811c9dc5 ^ salt)
+      fnv1a32(seed, 0x811c9dc5 ^ salt)
         .toString(16)
         .padStart(8, "0")
     )
@@ -212,7 +212,11 @@ function applyAttachmentEffect(snapshot: OfflineWriteSnapshot, effect: OfflineLo
  * Apply one local effect overlay onto a snapshot. This only computes the local
  * view; it never changes the confirmed server snapshot or issues a request.
  */
-export function applyLocalEffect(snapshot: OfflineWriteSnapshot, effect: OfflineLocalEffect): OfflineWriteSnapshot {
+export function applyLocalEffect(
+  snapshot: OfflineWriteSnapshot,
+  effect: OfflineLocalEffect,
+  confirmedSnapshot: OfflineWriteSnapshot = snapshot
+): OfflineWriteSnapshot {
   const kind = effect.kind;
 
   if (kind === "entity.create" || kind === "entity.createFromTemplate" || kind === "entity.duplicate") {
@@ -221,7 +225,8 @@ export function applyLocalEffect(snapshot: OfflineWriteSnapshot, effect: Offline
       return snapshot;
     }
     if (kind === "entity.duplicate" && effect.sourceId) {
-      const source = findEntity(snapshot, effect.sourceId);
+      const confirmedSource = findEntity(confirmedSnapshot, effect.sourceId);
+      const source = confirmedSource ?? findEntity(snapshot, effect.sourceId);
       const newId = effect.newEntityId ?? effect.entityId;
       if (!source || !newId) {
         return snapshot;
@@ -241,8 +246,6 @@ export function applyLocalEffect(snapshot: OfflineWriteSnapshot, effect: Offline
       }
       if (effect.copyAttachments === false) {
         duplicate.attachments = [];
-      } else if (effect.attachments) {
-        duplicate.attachments = structuredClone(effect.attachments);
       } else {
         // Copy only server-confirmed attachment metadata into fresh local
         // placeholders. Pending local attachments have no version and are not
@@ -277,8 +280,8 @@ export function applyLocalEffect(snapshot: OfflineWriteSnapshot, effect: Offline
         duplicate.attachments = copied;
       }
       if (effect.copyMaintenance !== false) {
-        const entries = snapshot.maintenanceEntries ?? [];
-        for (const entry of entries) {
+        const entries = [...(confirmedSnapshot.maintenanceEntries ?? [])];
+        for (const entry of confirmedSnapshot.maintenanceEntries ?? []) {
           if (entry.entityId === source.id && typeof entry.version === "string" && entry.version.length > 0) {
             const copiedEntry = structuredClone(entry);
             copiedEntry.id = provisionalDuplicateId(`${newId}|maintenance|${entry.id}`);
@@ -544,19 +547,20 @@ export function buildLocalSnapshot(
   confirmedResults: readonly StoredOfflineConfirmedResult[],
   overlays: readonly StoredOfflineOverlay[]
 ): OfflineWriteSnapshot {
-  const snapshot = structuredClone(base) as unknown as OfflineWriteSnapshot;
+  const confirmed = structuredClone(base) as unknown as OfflineWriteSnapshot;
   const results = [...confirmedResults]
-    .filter(record => resultShouldOverlayBase(snapshot, record))
+    .filter(record => resultShouldOverlayBase(confirmed, record))
     .sort((left, right) => left.stateRevision - right.stateRevision || left.sequence - right.sequence);
   for (const record of results) {
-    applyCommandResult(snapshot, record.result);
+    applyCommandResult(confirmed, record.result);
   }
+  const snapshot = structuredClone(confirmed);
 
   const orderedOverlays = [...overlays].sort(
     (left, right) => left.sequence - right.sequence || left.commandId.localeCompare(right.commandId)
   );
   for (const overlay of orderedOverlays) {
-    applyLocalEffect(snapshot, overlay.effect);
+    applyLocalEffect(snapshot, overlay.effect, confirmed);
   }
   return snapshot;
 }

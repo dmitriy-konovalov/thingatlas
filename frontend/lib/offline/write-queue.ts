@@ -326,6 +326,8 @@ export interface OfflineLocalView {
   saved: boolean;
   visible: boolean;
   writePrepared: boolean;
+  /** Non-null when the last server snapshot was incompatible for writes. */
+  compatibility: "incompatible_write" | null;
   snapshotVersion: string | null;
   hiddenReason: TemporaryRefusalCode | null;
   /** Confirmed snapshot with accepted results and local effects overlaid. */
@@ -341,6 +343,7 @@ export type OfflineWriteFailure =
   | "principal_changed"
   | "not_saved"
   | "not_visible"
+  | "incompatible_server"
   | "not_write_prepared"
   | "write_basis_mismatch"
   | "invalid_operation"
@@ -408,11 +411,6 @@ export type OfflineFreezeWireFailure =
   | "dependency_missing"
   | "dependency_blocked"
   | "dependency_unresolved";
-
-export interface FreezeOfflineWireOptions {
-  payload?: Record<string, unknown>;
-  preconditions?: Record<string, unknown>;
-}
 
 export interface FreezeOfflineWireResult {
   frozen: boolean;
@@ -488,7 +486,7 @@ function hasVersion(record: unknown): boolean {
  * True only when the snapshot carries a complete write basis: required
  * versions, templates, maintenance entries and normalized entity type fields.
  */
-export function isWritePreparedSnapshot(snapshot: OfflineSnapshotV1): snapshot is OfflineSnapshotV1 & {
+export function hasCompleteWritePreparedSnapshot(snapshot: OfflineSnapshotV1): snapshot is OfflineSnapshotV1 & {
   write: OfflineWriteBasis;
 } {
   const basis = readWriteBasis(snapshot);

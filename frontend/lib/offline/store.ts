@@ -13,12 +13,13 @@ import {
   EMPTY_QUEUE_COUNTS,
   OFFLINE_OPERATION_VERSION,
   buildResolvedWireEnvelope,
+  canonicalJsonString,
   containsBindPlaceholder,
   countOperationStatuses,
   defaultPreconditionsForCommand,
   isAcceptedResult,
   isJsonRecord,
-  isWritePreparedSnapshot,
+  hasCompleteWritePreparedSnapshot,
   operationErrorFromResult,
   operationMatchesWriteBasis,
   queueStatusForResult,
@@ -30,7 +31,6 @@ import {
   type AcquireOfflineLeaseResult,
   type ClaimOfflineOperationResult,
   type DiscardOfflineOperationResult,
-  type FreezeOfflineWireOptions,
   type FreezeOfflineWireResult,
   type OfflineCommandResult,
   type OfflineLocalView,
@@ -142,6 +142,8 @@ export interface StoredOfflineCopy {
   selection: OfflineFileSelection;
   lastConfirmedAt: string;
   updatedAt: string;
+  /** Last snapshot from this server was incompatible for offline writes. */
+  writeIncompatible?: boolean;
 }
 
 export interface StoredOfflineFile {
@@ -760,16 +762,21 @@ export class OfflineStore {
         await cleanStaging();
         return { applied: false, reason: "missing_staging" };
       }
-      if (Object.hasOwn(staging.snapshot as object, "write") && !isWritePreparedSnapshot(staging.snapshot)) {
-        await cleanStaging();
-        return { applied: false, reason: "incompatible_snapshot" };
-      }
-
       const copies = tx.objectStore("copies");
       const copyKey = scopeKey(scope);
       const existingStored = await requestToPromise<StoredOfflineCopy | undefined>(copies.get(copyKey));
       const existing =
         existingStored && existingStored.schemaVersion === OFFLINE_SCHEMA_VERSION ? existingStored : null;
+
+      if (Object.hasOwn(staging.snapshot as object, "write") && !hasCompleteWritePreparedSnapshot(staging.snapshot)) {
+        // Keep the last visible copy, queue and files; only persist a
+        // compatibility notice blocking new writes until a valid snapshot.
+        if (existing) {
+          await requestToPromise(copies.put({ ...existing, writeIncompatible: true } satisfies StoredOfflineCopy));
+        }
+        await cleanStaging();
+        return { applied: false, reason: "incompatible_snapshot" };
+      }
 
       const allowed = referencedFileIds(staging.snapshot);
       if (this.writeStoresAvailable) {
@@ -1301,6 +1308,7 @@ export class OfflineStore {
       saved: false,
       visible: false,
       writePrepared: false,
+      compatibility: null,
       snapshotVersion: null,
       hiddenReason: null,
       snapshot: null,
@@ -1329,6 +1337,7 @@ export class OfflineStore {
           saved: false,
           visible: false,
           writePrepared: false,
+          compatibility: null,
           snapshotVersion: null,
           hiddenReason: null,
           snapshot: null,
@@ -1345,6 +1354,7 @@ export class OfflineStore {
           saved: true,
           visible: false,
           writePrepared: false,
+          compatibility: null,
           snapshotVersion: read.copy.snapshotVersion,
           hiddenReason: read.copy.hiddenReason,
           snapshot: null,
@@ -1361,6 +1371,7 @@ export class OfflineStore {
         saved: true,
         visible: true,
         writePrepared: false,
+        compatibility: null,
         snapshotVersion: read.copy.snapshotVersion,
         hiddenReason: null,
         snapshot: buildLocalSnapshot(base, [], []),
@@ -1390,6 +1401,7 @@ export class OfflineStore {
           saved: false,
           visible: false,
           writePrepared: false,
+          compatibility: null,
           snapshotVersion: null,
           hiddenReason: null,
           snapshot: null,
@@ -1406,6 +1418,7 @@ export class OfflineStore {
           saved: true,
           visible: false,
           writePrepared: false,
+          compatibility: null,
           snapshotVersion: copy.snapshotVersion,
           hiddenReason: copy.hiddenReason,
           snapshot: null,
@@ -1432,7 +1445,8 @@ export class OfflineStore {
         generation: principal.generation,
         saved: true,
         visible: true,
-        writePrepared: isWritePreparedSnapshot(copy.snapshot),
+        writePrepared: hasCompleteWritePreparedSnapshot(copy.snapshot) && !copy.writeIncompatible,
+        compatibility: copy.writeIncompatible ? "incompatible_write" : null,
         snapshotVersion: copy.snapshotVersion,
         hiddenReason: null,
         snapshot: buildLocalSnapshot(copy.snapshot, confirmedResults, overlays),
@@ -1554,7 +1568,10 @@ export class OfflineStore {
           if (copy.visibility !== "visible") {
             return { saved: false, reason: "not_visible" };
           }
-          if (!isWritePreparedSnapshot(copy.snapshot)) {
+          if (copy.writeIncompatible) {
+            return { saved: false, reason: "incompatible_server" };
+          }
+          if (!hasCompleteWritePreparedSnapshot(copy.snapshot)) {
             return { saved: false, reason: "not_write_prepared" };
           }
           const basis = readWriteBasis(copy.snapshot);
@@ -1615,18 +1632,36 @@ export class OfflineStore {
           if (dependsOn.length === 0 && containsBindPlaceholder(input.intent)) {
             return { saved: false, reason: "invalid_operation" };
           }
-          if (
-            !validateResolvedWire(
-              input.resolvedWire ?? null,
-              scope,
-              input.commandId,
-              input.type,
-              input.batchId ?? null,
-              input.membershipId,
-              input.instanceEpoch
-            )
-          ) {
-            return { saved: false, reason: "invalid_operation" };
+          if (input.resolvedWire !== undefined && input.resolvedWire !== null) {
+            if (containsBindPlaceholder(input.intent)) {
+              return { saved: false, reason: "invalid_operation" };
+            }
+            const expectedWire = buildResolvedWireEnvelope(
+              {
+                commandId: input.commandId,
+                batchId: input.batchId ?? null,
+                scope,
+                membershipId: input.membershipId,
+                instanceEpoch: input.instanceEpoch,
+                type: input.type,
+              },
+              input.intent,
+              defaultPreconditionsForCommand(input.type)
+            );
+            if (
+              canonicalJsonString(input.resolvedWire) !== canonicalJsonString(expectedWire) ||
+              !validateResolvedWire(
+                input.resolvedWire,
+                scope,
+                input.commandId,
+                input.type,
+                input.batchId ?? null,
+                input.membershipId,
+                input.instanceEpoch
+              )
+            ) {
+              return { saved: false, reason: "invalid_operation" };
+            }
           }
           if (!Array.isArray(outgoingFiles)) {
             return { saved: false, reason: "file_mismatch" };
@@ -1861,7 +1896,10 @@ export class OfflineStore {
         if (copy.visibility !== "visible") {
           return { claimed: false, reason: "not_visible" };
         }
-        if (!isWritePreparedSnapshot(copy.snapshot)) {
+        if (copy.writeIncompatible) {
+          return { claimed: false, reason: "incompatible_server" };
+        }
+        if (!hasCompleteWritePreparedSnapshot(copy.snapshot)) {
           return { claimed: false, reason: "not_write_prepared" };
         }
         const basis = readWriteBasis(copy.snapshot);
@@ -1903,18 +1941,40 @@ export class OfflineStore {
             return { claimed: false, reason: "dependency_blocked", operation: blocked };
           }
         }
-        if (
-          (operation.resolvedWire !== null || containsBindPlaceholder(operation.intent)) &&
-          (!operation.resolvedWire ||
+        let prepared = operation;
+        if (!operation.resolvedWire) {
+          if (containsBindPlaceholder(operation.intent)) {
+            return { claimed: false, reason: "wire_unresolved" };
+          }
+          const envelope = buildResolvedWireEnvelope(
+            operation,
+            operation.intent,
+            defaultPreconditionsForCommand(operation.type)
+          );
+          if (
             !validateResolvedWire(
-              operation.resolvedWire,
+              envelope,
               scope,
               operation.commandId,
               operation.type,
               operation.batchId,
               operation.membershipId,
               operation.instanceEpoch
-            ))
+            )
+          ) {
+            return { claimed: false, reason: "wire_unresolved" };
+          }
+          prepared = { ...operation, resolvedWire: envelope };
+        } else if (
+          !validateResolvedWire(
+            operation.resolvedWire,
+            scope,
+            operation.commandId,
+            operation.type,
+            operation.batchId,
+            operation.membershipId,
+            operation.instanceEpoch
+          )
         ) {
           return { claimed: false, reason: "wire_unresolved" };
         }
@@ -1929,7 +1989,7 @@ export class OfflineStore {
           fence: lease.fence,
           expiresAt: lease.expiresAt,
         };
-        const updated: StoredOfflineOperation = { ...operation, inflight };
+        const updated: StoredOfflineOperation = { ...prepared, inflight };
         await requestToPromise(queueStore.put(updated));
         return { claimed: true, lease, operation: updated };
       });
@@ -2084,8 +2144,7 @@ export class OfflineStore {
   async freezeOperationWire(
     scope: OfflineScope,
     guard: OfflineWriteGuard,
-    commandId: string,
-    options: FreezeOfflineWireOptions = {}
+    commandId: string
   ): Promise<FreezeOfflineWireResult> {
     if (!this.writeStoresAvailable) {
       return { frozen: false, reason: "schema_unavailable" };
@@ -2107,7 +2166,10 @@ export class OfflineStore {
         if (copy.visibility !== "visible") {
           return { frozen: false, reason: "not_visible" };
         }
-        if (!isWritePreparedSnapshot(copy.snapshot)) {
+        if (copy.writeIncompatible) {
+          return { frozen: false, reason: "incompatible_server" };
+        }
+        if (!hasCompleteWritePreparedSnapshot(copy.snapshot)) {
           return { frozen: false, reason: "not_write_prepared" };
         }
         const basis = readWriteBasis(copy.snapshot);
@@ -2157,26 +2219,30 @@ export class OfflineStore {
           }
           acceptedResults.set(dependency.commandId, dependency.result);
         }
-        if (options.payload !== undefined && !isJsonRecord(options.payload)) {
-          return { frozen: false, reason: "invalid_operation", operation };
-        }
-        const payloadInput = options.payload ?? operation.intent;
-        const resolution = resolveCommandIntentBindings(payloadInput, acceptedResults, operation);
+        const resolution = resolveCommandIntentBindings(operation.intent, acceptedResults, operation);
         if (!resolution.resolved) {
-          return {
-            frozen: false,
-            reason: resolution.reason === "invalid_bind" ? "invalid_operation" : "dependency_unresolved",
-            operation,
-          };
+          if (resolution.reason === "dependency_unresolved") {
+            const conflict: StoredOfflineOperation = {
+              ...operation,
+              status: "conflict",
+              lastError: {
+                code: "dependency_unresolved",
+                reason: resolution.commandId ?? null,
+              },
+            };
+            await requestToPromise(queueStore.put(conflict));
+            return { frozen: false, reason: "dependency_unresolved", operation: conflict };
+          }
+          return { frozen: false, reason: "invalid_operation", operation };
         }
         if (!isJsonRecord(resolution.value)) {
           return { frozen: false, reason: "invalid_operation", operation };
         }
-        const preconditions = options.preconditions ?? defaultPreconditionsForCommand(operation.type);
-        if (!isJsonRecord(preconditions)) {
-          return { frozen: false, reason: "invalid_operation", operation };
-        }
-        const envelope = buildResolvedWireEnvelope(operation, resolution.value, preconditions);
+        const envelope = buildResolvedWireEnvelope(
+          operation,
+          resolution.value,
+          defaultPreconditionsForCommand(operation.type)
+        );
         if (
           !validateResolvedWire(
             envelope,

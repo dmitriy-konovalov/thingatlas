@@ -10,7 +10,7 @@ import { OfflineStore, OFFLINE_DATABASE_NAME, OFFLINE_DATABASE_VERSION } from ".
 import { OFFLINE_SCHEMA_VERSION, type OfflineScope, type OfflineSnapshotV1 } from "./types";
 import {
   OFFLINE_OPERATION_VERSION,
-  isWritePreparedSnapshot,
+  hasCompleteWritePreparedSnapshot,
   readWriteBasis,
   resultCoversOperation,
   validateCommandResult,
@@ -1473,9 +1473,13 @@ describe("offline write work claims and problem operations", () => {
       intent: before?.intent,
       membershipId: before?.membershipId,
       instanceEpoch: before?.instanceEpoch,
-      resolvedWire: before?.resolvedWire,
       outgoingFileIds: before?.outgoingFileIds,
       operationVersion: OFFLINE_OPERATION_VERSION,
+    });
+    expect(claimB.operation?.resolvedWire).toMatchObject({
+      commandId: before?.commandId,
+      type: before?.type,
+      payload: before?.intent,
     });
 
     // A stale tab holding the old lease cannot overwrite the newer owner's result.
@@ -1689,7 +1693,7 @@ describe("offline write work claims and problem operations", () => {
 describe("shared offline write contract fixtures", () => {
   test("the shared write-prepared snapshot fixture enables writes and all result fixtures parse", () => {
     const snapshot = writePreparedSnapshotFixture();
-    expect(isWritePreparedSnapshot(snapshot as unknown as OfflineSnapshotV1)).toBe(true);
+    expect(hasCompleteWritePreparedSnapshot(snapshot as unknown as OfflineSnapshotV1)).toBe(true);
     expect(readWriteBasis(snapshot)).toEqual(snapshot.write);
 
     for (const [name, result] of Object.entries(examples.results)) {
@@ -1709,22 +1713,22 @@ describe("shared offline write contract fixtures", () => {
 
   test("incomplete results and write-prepared variants missing required fields never enable writes", () => {
     const snapshot = writePreparedSnapshotFixture();
-    expect(isWritePreparedSnapshot(snapshot as unknown as OfflineSnapshotV1)).toBe(true);
+    expect(hasCompleteWritePreparedSnapshot(snapshot as unknown as OfflineSnapshotV1)).toBe(true);
 
     const withoutWrite = structuredClone(snapshot);
     delete withoutWrite.write;
-    expect(isWritePreparedSnapshot(withoutWrite as unknown as OfflineSnapshotV1)).toBe(false);
+    expect(hasCompleteWritePreparedSnapshot(withoutWrite as unknown as OfflineSnapshotV1)).toBe(false);
 
     const missingVersion = structuredClone(snapshot);
     delete missingVersion.entities[0]!.version;
-    expect(isWritePreparedSnapshot(missingVersion as unknown as OfflineSnapshotV1)).toBe(false);
+    expect(hasCompleteWritePreparedSnapshot(missingVersion as unknown as OfflineSnapshotV1)).toBe(false);
 
     const unsupportedWrite = structuredClone(snapshot) as unknown as {
       write?: { contractVersion: number };
     };
     unsupportedWrite.write!.contractVersion = 2;
     expect(readWriteBasis(unsupportedWrite)).toBeNull();
-    expect(isWritePreparedSnapshot(unsupportedWrite as unknown as OfflineSnapshotV1)).toBe(false);
+    expect(hasCompleteWritePreparedSnapshot(unsupportedWrite as unknown as OfflineSnapshotV1)).toBe(false);
 
     const operation = newOperation();
     const incomplete = resultFor("entityUpdateNameApplied", {
@@ -1871,6 +1875,61 @@ describe("offline write dependency, pause and follow-up safety", () => {
     );
     expect(claim.claimed).toBe(true);
     expect(claim.operation?.resolvedWire).toEqual(resolution.resolvedWire);
+
+    const unresolvedCommandId = "0193f4c2-8a7b-7c3d-9e1f-2a3b4c5d6e95";
+    const unresolvedSave = await seeded.store.saveOperation(
+      seeded.scope,
+      { generation: seeded.generation },
+      {
+        operationVersion: OFFLINE_OPERATION_VERSION,
+        commandId: unresolvedCommandId,
+        batchId: null,
+        scope: seeded.scope,
+        membershipId: local.membershipId,
+        instanceEpoch: local.instanceEpoch,
+        type: "entity.delete",
+        intent: {
+          entityId: local.intent.entityId,
+          expectedVersion: {
+            $bind: {
+              commandId: resolution.dependencyCommandId,
+              records: "entities",
+              recordId: local.intent.entityId,
+              field: "missingVersion",
+            },
+          },
+        },
+        dependsOn: [resolution.dependencyCommandId],
+        resolvedWire: null,
+        localEffect: local.localEffect,
+        outgoingFileIds: [],
+      }
+    );
+    expect(unresolvedSave.saved).toBe(true);
+    const unresolved = await seeded.store.freezeOperationWire(
+      seeded.scope,
+      { generation: seeded.generation },
+      unresolvedCommandId
+    );
+    expect(unresolved).toMatchObject({
+      frozen: false,
+      reason: "dependency_unresolved",
+      operation: {
+        commandId: unresolvedCommandId,
+        status: "conflict",
+        lastError: { code: "dependency_unresolved" },
+      },
+    });
+    expect(
+      await seeded.store.claimOperation(
+        seeded.scope,
+        { generation: seeded.generation },
+        unresolvedCommandId,
+        "tab-a",
+        1000,
+        1000
+      )
+    ).toEqual({ claimed: false, reason: "not_claimable" });
   });
 
   test("a retryable failure pauses the operation and keeps the persistent fence monotonic", async () => {
@@ -1885,6 +1944,7 @@ describe("offline write dependency, pause and follow-up safety", () => {
       1000
     );
     expect(claim.claimed).toBe(true);
+    expect(claim.operation?.resolvedWire).not.toBeNull();
     const paused = await seeded.store.pauseOperation(
       seeded.scope,
       { generation: seeded.generation },
@@ -1962,13 +2022,65 @@ describe("offline write dependency, pause and follow-up safety", () => {
     const view = await seeded.store.readLocalView(seeded.scope, { generation: seeded.generation });
     expect(view).toMatchObject({
       visible: true,
-      writePrepared: true,
+      writePrepared: false,
+      compatibility: "incompatible_write",
       snapshotVersion: examples.snapshot.snapshotVersion,
     });
     expect(view.operations).toHaveLength(1);
     expect(view.operations[0]).toMatchObject({ commandId: COMMAND_UPDATE_NAME, status: "pending" });
+    expect(
+      await seeded.store.saveOperation(
+        seeded.scope,
+        { generation: seeded.generation },
+        newOperation({ commandId: COMMAND_UPDATE_NOTES })
+      )
+    ).toEqual({
+      saved: false,
+      reason: "incompatible_server",
+    });
+    expect(
+      await seeded.store.claimOperation(
+        seeded.scope,
+        { generation: seeded.generation },
+        COMMAND_UPDATE_NAME,
+        "tab-a",
+        1000,
+        1000
+      )
+    ).toEqual({ claimed: false, reason: "incompatible_server" });
     expect(await seeded.store.readFile(seeded.scope, ORIGINAL_ID)).not.toBeNull();
     expect(await rawGetAll(seeded.factory, "staging")).toHaveLength(0);
+
+    const compatible = preparedSnapshot({ snapshotVersion: "snap_compatible" });
+    await seeded.store.stageSnapshot(
+      seeded.scope,
+      "stage-compatible",
+      compatible as unknown as OfflineSnapshotV1,
+      tokenAfter,
+      "2026-12-22T10:02:00Z"
+    );
+    expect(
+      await seeded.store.publishStagedSnapshot(seeded.scope, "stage-compatible", tokenAfter, "2026-12-22T10:02:00Z")
+    ).toEqual({ applied: true });
+    const resumed = await seeded.store.readLocalView(seeded.scope, { generation: seeded.generation });
+    expect(resumed).toMatchObject({
+      visible: true,
+      writePrepared: true,
+      compatibility: null,
+      snapshotVersion: "snap_compatible",
+    });
+    expect(resumed.operations).toHaveLength(1);
+    expect(resumed.operations[0]?.status).toBe("pending");
+    expect(
+      await seeded.store.claimOperation(
+        seeded.scope,
+        { generation: seeded.generation },
+        COMMAND_UPDATE_NAME,
+        "tab-a",
+        1000,
+        1000
+      )
+    ).toMatchObject({ claimed: true });
   });
 
   test("local duplication fallback copies only confirmed metadata into fresh placeholder IDs", () => {
@@ -2000,10 +2112,38 @@ describe("offline write dependency, pause and follow-up safety", () => {
         instanceId: INSTANCE_ID,
         principalId: USER_A,
         collectionId: COLLECTION_A,
-        commandId: "0193f4c2-8a7b-7c3d-9e1f-2a3b4c5d6e91",
+        commandId: "0193f4c2-8a7b-7c3d-9e1f-2a3b4c5d6e92",
         operationVersion: OFFLINE_OPERATION_VERSION,
         scope: scope(),
         sequence: 2,
+        membershipId: FIXTURE_WRITE.membershipId,
+        instanceEpoch: FIXTURE_WRITE.instanceEpoch,
+        effect: {
+          kind: "entity.update",
+          entityId: ENTITY_ID,
+          fields: {
+            set: [
+              {
+                id: examples.ids.fieldVoltage!,
+                type: "text",
+                name: "Voltage",
+                textValue: "99 V",
+                numberValue: 0,
+                booleanValue: false,
+                timeValue: null,
+              },
+            ],
+          },
+        },
+      },
+      {
+        instanceId: INSTANCE_ID,
+        principalId: USER_A,
+        collectionId: COLLECTION_A,
+        commandId: "0193f4c2-8a7b-7c3d-9e1f-2a3b4c5d6e91",
+        operationVersion: OFFLINE_OPERATION_VERSION,
+        scope: scope(),
+        sequence: 3,
         membershipId: FIXTURE_WRITE.membershipId,
         instanceEpoch: FIXTURE_WRITE.instanceEpoch,
         effect: {
@@ -2019,6 +2159,7 @@ describe("offline write dependency, pause and follow-up safety", () => {
     const view = buildLocalSnapshot(snapshot as unknown as OfflineSnapshotV1, [], overlays);
     const source = view.entities.find(entity => entity.id === ENTITY_ID)!;
     const duplicate = view.entities.find(entity => entity.id === newEntityId)!;
+    expect(source.fields[0]?.textValue).toBe("99 V");
     expect(duplicate.name).toBe("Copy of Cordless drill");
     expect(duplicate.assetId).toBe("");
     expect(duplicate.version).toBeUndefined();
@@ -2033,6 +2174,7 @@ describe("offline write dependency, pause and follow-up safety", () => {
     expect(original.thumbnailId).toBe(thumbnail.id);
     expect(thumbnail.parentAttachmentId).toBe(original.id);
     expect(duplicate.fields[0]!.id).not.toBe(source.fields[0]!.id);
+    expect(duplicate.fields[0]?.textValue).toBe("18 V");
 
     const copiedMaintenance = (view.maintenanceEntries ?? []).filter(entry => entry.entityId === newEntityId);
     expect(copiedMaintenance).toHaveLength(1);
