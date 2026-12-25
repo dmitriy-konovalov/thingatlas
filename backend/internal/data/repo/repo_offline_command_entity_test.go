@@ -105,7 +105,7 @@ func parseOfflineCommandForTest(
 		case "entity.create":
 			preconditions = map[string]any{"entityIdAbsent": true}
 		case "entity.update":
-			preconditions = map[string]any{"entityExists": true}
+			preconditions = map[string]any{offlinePreconditionEntityExists: true}
 		case "template.create":
 			preconditions = map[string]any{"templateIdAbsent": true}
 		case "template.update", "template.delete":
@@ -621,8 +621,8 @@ func runOfflineCommandMembershipAndDependencies(t *testing.T, client *ent.Client
 	changed := runOfflineCommand(t, repos, fixture, oldMembershipCommand, OfflineCommandOptions{})
 	require.Equal(t, 409, offlineResponseHTTPStatus(changed))
 	changedResult := decodeOfflineCommandResult(t, changed)
-	assert.Equal(t, "membership_changed", changedResult.Status)
-	assert.Equal(t, "membership_changed", changedResult.Code)
+	assert.Equal(t, offlineCommandStatusMembershipChanged, changedResult.Status)
+	assert.Equal(t, offlineCommandStatusMembershipChanged, changedResult.Code)
 	assert.Equal(t, oldMembership, changedResult.MembershipID)
 	notCreated, err := client.Entity.Query().Where(entity.NameEQ("Old membership item")).Exist(ctx)
 	require.NoError(t, err)

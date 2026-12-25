@@ -193,7 +193,7 @@ func offlineLimitFailure(err error) (offlineCommandApplyResult, bool) {
 	case CommercialLimitItems:
 		return offlineRejected("itemLimitReached", "item_limit_reached"), true
 	case CommercialLimitAttachments:
-		return offlineRejected("attachmentLimitReached", "attachment_limit_reached"), true
+		return offlineRejected("limit_exceeded", "attachment_limit_reached"), true
 	case CommercialLimitGuests:
 		return offlineRejected("guestLimitReached", "guest_limit_reached"), true
 	default:

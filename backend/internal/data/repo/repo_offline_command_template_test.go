@@ -214,7 +214,7 @@ func runOfflineCommandTemplateFlow(t *testing.T, repos *AllRepos) {
 	require.NotNil(t, onlineCurrent)
 	assert.Equal(t, onlineName, onlineCurrent.Name)
 	staleUpdatePayload := templateCreatePayload(t, fixture, templateID, "Stale local template", fixture.tag.ID, &fixture.location.ID, fields)
-	staleUpdatePayload["expectedVersion"] = createdTemplate.Version
+	staleUpdatePayload[testExpectedVersionField] = createdTemplate.Version
 	staleUpdate := decodeOfflineCommandResult(t, runOfflineCommand(t, repos, fixture,
 		parseOfflineCommandForTest(t, uuid.New(), "template.update", fixture.epoch, fixture.membership, staleUpdatePayload, nil),
 		OfflineCommandOptions{}))
@@ -237,7 +237,7 @@ func runOfflineCommandTemplateFlow(t *testing.T, repos *AllRepos) {
 	updatePayload := map[string]any{
 		testCollectionField:       fixture.group.ID.String(),
 		testTemplateIDField:       templateID.String(),
-		"expectedVersion":         onlineCurrent.Version,
+		testExpectedVersionField:  onlineCurrent.Version,
 		"name":                    "Merged template",
 		testDescriptionField:      "",
 		"notes":                   "",
@@ -281,7 +281,7 @@ func runOfflineCommandTemplateFlow(t *testing.T, repos *AllRepos) {
 	for key, value := range updatePayload {
 		unchangedPayload[key] = value
 	}
-	unchangedPayload["expectedVersion"] = updatedSnapshotTemplate.Version
+	unchangedPayload[testExpectedVersionField] = updatedSnapshotTemplate.Version
 	unchanged := decodeOfflineCommandResult(t, runOfflineCommand(t, repos, fixture,
 		parseOfflineCommandForTest(t, uuid.New(), "template.update", fixture.epoch, fixture.membership, unchangedPayload, nil),
 		OfflineCommandOptions{}))
@@ -469,9 +469,9 @@ func runOfflineCommandTemplateFlow(t *testing.T, repos *AllRepos) {
 	require.NotNil(t, beforeDeleteType)
 	deleteResponse := runOfflineCommand(t, repos, fixture,
 		parseOfflineCommandForTest(t, uuid.New(), "template.delete", fixture.epoch, fixture.membership, map[string]any{
-			testCollectionField: fixture.group.ID.String(),
-			testTemplateIDField: deleteTemplateID.String(),
-			"expectedVersion":   deleteTemplate.Version,
+			testCollectionField:      fixture.group.ID.String(),
+			testTemplateIDField:      deleteTemplateID.String(),
+			testExpectedVersionField: deleteTemplate.Version,
 		}, nil), OfflineCommandOptions{})
 	require.Equal(t, 200, offlineResponseHTTPStatus(deleteResponse), string(deleteResponse.Body))
 	deleteResult := decodeOfflineCommandResult(t, deleteResponse)
@@ -496,9 +496,9 @@ func runOfflineCommandTemplateFlow(t *testing.T, repos *AllRepos) {
 	assert.Nil(t, reload.Edges.DefaultTemplate)
 	deleteAgain := decodeOfflineCommandResult(t, runOfflineCommand(t, repos, fixture,
 		parseOfflineCommandForTest(t, uuid.New(), "template.delete", fixture.epoch, fixture.membership, map[string]any{
-			testCollectionField: fixture.group.ID.String(),
-			testTemplateIDField: deleteTemplateID.String(),
-			"expectedVersion":   deleteTemplate.Version,
+			testCollectionField:      fixture.group.ID.String(),
+			testTemplateIDField:      deleteTemplateID.String(),
+			testExpectedVersionField: deleteTemplate.Version,
 		}, nil), OfflineCommandOptions{}))
 	assert.Equal(t, "conflict", deleteAgain.Status)
 	assert.Equal(t, "record_missing", deleteAgain.Code)

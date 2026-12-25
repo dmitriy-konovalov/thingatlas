@@ -143,10 +143,10 @@ func TestOfflineTemplateCommandsAPI(t *testing.T) {
 
 	entityID := uuid.New()
 	itemPayload := map[string]any{
-		"entityId":        entityID.String(),
-		"templateId":      templateID.String(),
-		"templateVersion": createdTemplate.Version,
-		"templateBasis":   createdTemplate,
+		testCommandEntityIDField: entityID.String(),
+		"templateId":             templateID.String(),
+		"templateVersion":        createdTemplate.Version,
+		"templateBasis":          createdTemplate,
 		"values": map[string]any{
 			"name": "API item spare", "description": "", "quantity": 2,
 			"parentId": location.ID.String(), "locationId": nil,

@@ -208,6 +208,17 @@ func (a *app) mountRoutes(r *chi.Mux, chain *errchain.ErrChain, repos *repo.AllR
 			a.mwOfflineCollection,
 		}
 		r.Post("/offline/collections/{collectionId}/commands", chain.ToHandlerFunc(v1Ctrl.HandleOfflineCollectionCommand(), offlineCommandMW...))
+		offlineAttachmentMW := []errchain.Middleware{
+			a.mwOfflinePolicy,
+			a.mwOfflineOutcomes,
+			a.mwOfflineAttachmentShape,
+			a.mwOfflineRequestShape,
+			a.mwAuthToken,
+			a.mwOfflineSessionAuth,
+			a.mwRoles(RoleModeOr, authroles.RoleUser.String()),
+			a.mwOfflineCollection,
+		}
+		r.Post("/offline/collections/{collectionId}/attachments", chain.ToHandlerFunc(v1Ctrl.HandleOfflineCollectionAttachmentCommand(), offlineAttachmentMW...))
 
 		// User management endpoints
 		verifiedAccountMW := slices.Concat(accountMW, []errchain.Middleware{a.mwVerifiedAccountCollections})
