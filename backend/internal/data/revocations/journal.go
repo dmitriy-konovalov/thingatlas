@@ -196,7 +196,9 @@ func (j *Journal) RotateEpoch(ctx context.Context, operationID uuid.UUID) (strin
 			return err
 		}
 		epoch = NewEpoch()
-		rotatedAt = time.Now().UTC()
+		// PostgreSQL timestamptz stores microseconds; truncate so an exact
+		// replay returns the same server timestamp value.
+		rotatedAt = time.Now().UTC().Truncate(time.Microsecond)
 		if _, err := tx.ExecContext(ctx,
 			`INSERT INTO offline_replay_epoch_rotations (operation_id, epoch, rotated_at) VALUES ($1, $2, $3)`,
 			operationID, epoch, rotatedAt); err != nil {
