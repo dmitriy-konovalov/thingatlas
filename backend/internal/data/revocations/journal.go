@@ -156,13 +156,18 @@ func Claim(ctx context.Context, db *sql.DB, generation int64) (*Journal, error) 
 		}
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO offline_replay_epoch (singleton, epoch, rotated_at) VALUES (true, $1, $2) ON CONFLICT DO NOTHING`,
-		"epoch_"+strings.ToUpper(strings.ReplaceAll(uuid.NewString(), "-", "")), time.Now().UTC()); err != nil {
+		NewEpoch(), time.Now().UTC()); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
 	return &Journal{db: db, generation: generation}, nil
+}
+
+// NewEpoch returns a fresh opaque replay epoch token.
+func NewEpoch() string {
+	return "epoch_" + strings.ToUpper(strings.ReplaceAll(uuid.NewString(), "-", ""))
 }
 
 // Epoch returns the current replay epoch recorded in the independent journal.
@@ -190,7 +195,7 @@ func (j *Journal) RotateEpoch(ctx context.Context, operationID uuid.UUID) (strin
 		if !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		epoch = "epoch_" + strings.ToUpper(strings.ReplaceAll(uuid.NewString(), "-", ""))
+		epoch = NewEpoch()
 		rotatedAt = time.Now().UTC()
 		if _, err := tx.ExecContext(ctx,
 			`INSERT INTO offline_replay_epoch_rotations (operation_id, epoch, rotated_at) VALUES ($1, $2, $3)`,

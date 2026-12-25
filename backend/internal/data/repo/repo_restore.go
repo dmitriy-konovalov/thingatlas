@@ -141,7 +141,7 @@ func (r *RestoreRepository) StartWithEpoch(
 	if err != nil {
 		return nil, err
 	}
-	if _, err := rotateOfflineWriteStateTx(ctx, tx.Client(), epoch, false, nil); err != nil {
+	if _, _, err := rotateOfflineWriteStateTx(ctx, tx.Client(), epoch, false); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(); err != nil {

@@ -15,8 +15,10 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/sysadminsmedia/homebox/backend/internal/core/services/reporting/eventbus"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/usergroup"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
+	"github.com/sysadminsmedia/homebox/backend/internal/sys/config"
 )
 
 func writeOfflineMarker(t *testing.T, path, epoch string, open bool) {
@@ -243,4 +245,81 @@ func TestOfflineSnapshotHostedRestoreRotatesJournalEpoch(t *testing.T) {
 	require.NotNil(t, stateAfter)
 	assert.Equal(t, epochAfter, stateAfter.InstanceEpoch)
 	assert.False(t, stateAfter.ReplayOpen)
+}
+
+func TestOfflineEpochServiceAction(t *testing.T) {
+	db := revocationTestJournal(t)
+	f := newCloudIsolationFixture(t).revocationServer(db, 1)
+	ctx := context.Background()
+
+	operationID := uuid.New()
+	call := func(id uuid.UUID) (int, []byte) {
+		response := restoreRequest(t, f.router, http.MethodPost, "/api/service/v1/offline/epoch/rotate",
+			testCloudServiceToken, "", fmt.Sprintf(`{"operationId":%q}`, id))
+		return response.Code, response.Body.Bytes()
+	}
+	status, body := call(operationID)
+	require.Equal(t, http.StatusOK, status, string(body))
+	var first offlineEpochRotateResponse
+	require.NoError(t, json.Unmarshal(body, &first))
+	require.NotEmpty(t, first.InstanceEpoch)
+	require.NotEmpty(t, first.RotatedAt)
+
+	status, body = call(operationID)
+	require.Equal(t, http.StatusOK, status, string(body))
+	var repeated offlineEpochRotateResponse
+	require.NoError(t, json.Unmarshal(body, &repeated))
+	assert.Equal(t, first, repeated)
+
+	status, body = call(uuid.New())
+	require.Equal(t, http.StatusOK, status, string(body))
+	var second offlineEpochRotateResponse
+	require.NoError(t, json.Unmarshal(body, &second))
+	assert.NotEqual(t, first.InstanceEpoch, second.InstanceEpoch)
+
+	var journalEpoch string
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT epoch FROM offline_replay_epoch WHERE singleton`).Scan(&journalEpoch))
+	assert.Equal(t, second.InstanceEpoch, journalEpoch)
+	state, err := f.app.repos.Offline.Current(ctx)
+	require.NoError(t, err)
+	require.NotNil(t, state)
+	assert.Equal(t, second.InstanceEpoch, state.InstanceEpoch)
+
+	// The fresh epoch is immediately visible in a write-prepared snapshot.
+	snapshot := decodeOfflineSnapshot(t, offlineRequest(t, f.router, http.MethodGet, offlineSnapshotPath(f.first), f.shared, nil))
+	require.NotNil(t, snapshot.Write)
+	assert.Equal(t, second.InstanceEpoch, snapshot.Write.InstanceEpoch)
+}
+
+func TestSelfHostOfflineEpochRotateCLI(t *testing.T) {
+	ctx := context.Background()
+	tmp := t.TempDir()
+	cfg := &config.Config{
+		Database: config.Database{
+			Driver:           "sqlite3",
+			SqlitePath:       "file:" + filepath.Join(tmp, "epoch.db") + "?_pragma=busy_timeout=5000&_pragma=journal_mode(WAL)&_fk=1&_time_format=sqlite",
+			PubSubConnString: "mem://{{ .Topic }}",
+		},
+		Storage: config.Storage{PrefixPath: "/", ConnString: "file://" + filepath.Join(tmp, "files")},
+	}
+	markerPath := filepath.Join(tmp, "offline-epoch")
+	response, err := rotateSelfHostOfflineEpoch(ctx, cfg, markerPath)
+	require.NoError(t, err)
+	require.NotEmpty(t, response.InstanceEpoch)
+	require.NotEmpty(t, response.RotatedAt)
+
+	marker, err := config.ReadOfflineEpochMarker(markerPath)
+	require.NoError(t, err)
+	assert.True(t, marker.Open)
+	assert.Equal(t, response.InstanceEpoch, marker.Epoch)
+
+	client, _, err := openConfiguredDatabase(cfg)
+	require.NoError(t, err)
+	defer func() { _ = client.Close() }()
+	repos := repo.New(client, eventbus.New(), cfg.Storage, cfg.Database.PubSubConnString, config.Thumbnail{}, nil)
+	state, err := repos.Offline.Current(ctx)
+	require.NoError(t, err)
+	require.NotNil(t, state)
+	assert.Equal(t, response.InstanceEpoch, state.InstanceEpoch)
+	assert.True(t, state.ReplayOpen)
 }

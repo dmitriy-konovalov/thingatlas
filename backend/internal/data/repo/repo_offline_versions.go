@@ -121,6 +121,7 @@ type offlineMaintenanceVersionPayload struct {
 
 type offlineAttachmentVersion struct {
 	ID                 uuid.UUID  `json:"id"`
+	ParentEntityID     uuid.UUID  `json:"parentEntityId"`
 	ParentAttachmentID *uuid.UUID `json:"parentAttachmentId"`
 	Kind               string     `json:"kind"`
 	Type               string     `json:"type"`
@@ -132,7 +133,6 @@ type offlineAttachmentVersion struct {
 	URL                *string    `json:"url"`
 	ThumbnailID        *uuid.UUID `json:"thumbnailId"`
 	BlobBacked         bool       `json:"blobBacked"`
-	StoredPath         string     `json:"storedPath"`
 }
 
 func normalizedUUIDs(ids []uuid.UUID) []uuid.UUID {
@@ -223,17 +223,10 @@ func offlineMaintenanceVersionFor(entry OfflineSnapshotMaintenanceEntry) string 
 	return offlineRecordVersion("maintenanceEntry", offlineMaintenanceVersionPayloadFor(entry))
 }
 
-func offlineAttachmentVersionFor(entry OfflineSnapshotAttachment, raw *ent.Attachment) offlineAttachmentVersion {
-	storedPath := ""
-	blobBacked := false
-	if raw != nil {
-		storedPath = raw.Path
-		blobBacked = !isExternalLink(raw.MimeType)
-	} else {
-		blobBacked = !entry.ExternalLink
-	}
+func offlineAttachmentVersionFor(entityID uuid.UUID, entry OfflineSnapshotAttachment) offlineAttachmentVersion {
 	return offlineAttachmentVersion{
 		ID:                 entry.ID,
+		ParentEntityID:     entityID,
 		ParentAttachmentID: entry.ParentAttachmentID,
 		Kind:               entry.Kind,
 		Type:               entry.Type,
@@ -244,13 +237,12 @@ func offlineAttachmentVersionFor(entry OfflineSnapshotAttachment, raw *ent.Attac
 		ExternalLink:       entry.ExternalLink,
 		URL:                entry.URL,
 		ThumbnailID:        entry.ThumbnailID,
-		BlobBacked:         blobBacked,
-		StoredPath:         storedPath,
+		BlobBacked:         !entry.ExternalLink,
 	}
 }
 
-func offlineAttachmentVersionID(entry OfflineSnapshotAttachment, raw *ent.Attachment) string {
-	return offlineRecordVersion("attachment", offlineAttachmentVersionFor(entry, raw))
+func offlineAttachmentVersionID(entityID uuid.UUID, entry OfflineSnapshotAttachment) string {
+	return offlineRecordVersion("attachment", offlineAttachmentVersionFor(entityID, entry))
 }
 
 func offlineEntityVersion(
@@ -271,6 +263,28 @@ func offlineEntityVersion(
 	sort.Slice(fields, func(i, j int) bool {
 		return fields[i].ID.String() < fields[j].ID.String()
 	})
+	// Version coverage includes raw placement/type/tag relations even when the
+	// snapshot output omits a foreign reference. The hash is opaque and never
+	// exposes those identifiers to the client.
+	parentID := entity.ParentID
+	if row.Edges.Parent != nil {
+		id := row.Edges.Parent.ID
+		parentID = &id
+	}
+	locationID := entity.LocationID
+	if row.Edges.Location != nil {
+		id := row.Edges.Location.ID
+		locationID = &id
+	}
+	entityTypeID := entity.EntityTypeID
+	if row.Edges.EntityType != nil {
+		id := row.Edges.EntityType.ID
+		entityTypeID = &id
+	}
+	rawTagIDs := make([]uuid.UUID, 0, len(row.Edges.Tag))
+	for _, tagRow := range row.Edges.Tag {
+		rawTagIDs = append(rawTagIDs, tagRow.ID)
+	}
 	return offlineRecordVersion("entity", offlineEntityVersionPayload{
 		AssetID:                  entity.AssetID,
 		Name:                     entity.Name,
@@ -280,10 +294,10 @@ func offlineEntityVersion(
 		Insured:                  entity.Insured,
 		Archived:                 entity.Archived,
 		SyncChildEntityLocations: row.SyncChildEntityLocations,
-		ParentID:                 entity.ParentID,
-		LocationID:               entity.LocationID,
-		EntityTypeID:             entity.EntityTypeID,
-		TagIDs:                   normalizedUUIDs(entity.TagIDs),
+		ParentID:                 parentID,
+		LocationID:               locationID,
+		EntityTypeID:             entityTypeID,
+		TagIDs:                   normalizedUUIDs(rawTagIDs),
 		SerialNumber:             entity.SerialNumber,
 		ModelNumber:              entity.ModelNumber,
 		Manufacturer:             entity.Manufacturer,

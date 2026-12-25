@@ -161,10 +161,48 @@ export interface OfflineWritePreparedSnapshotV1 extends OfflineSnapshotV1 {
   maintenanceEntries: OfflineSnapshotMaintenanceEntry[];
 }
 
+function hasOpaqueVersion(value: string | undefined): value is string {
+  return typeof value === "string" && value.length > 0;
+}
+
 export function isWritePreparedSnapshot(
   snapshot: OfflineSnapshotV1 | null | undefined
 ): snapshot is OfflineWritePreparedSnapshotV1 {
-  return Boolean(snapshot?.write && snapshot.write.contractVersion === OFFLINE_CONTRACT_VERSION);
+  if (!snapshot || !snapshot.write || snapshot.write.contractVersion !== OFFLINE_CONTRACT_VERSION) {
+    return false;
+  }
+  const write = snapshot.write;
+  if (!Number.isInteger(write.stateRevision) || write.stateRevision < 0) {
+    return false;
+  }
+  if (!write.instanceEpoch || !write.membershipId) {
+    return false;
+  }
+  if (!Array.isArray(snapshot.templates) || !Array.isArray(snapshot.maintenanceEntries)) {
+    return false;
+  }
+  if (!snapshot.tags.every(tag => hasOpaqueVersion(tag.version))) {
+    return false;
+  }
+  if (
+    !snapshot.entityTypes.every(
+      entityType => hasOpaqueVersion(entityType.version) && entityType.defaultTemplateId !== undefined
+    )
+  ) {
+    return false;
+  }
+  if (
+    !snapshot.entities.every(
+      entity =>
+        hasOpaqueVersion(entity.version) && entity.attachments.every(attachment => hasOpaqueVersion(attachment.version))
+    )
+  ) {
+    return false;
+  }
+  if (!snapshot.templates.every(template => hasOpaqueVersion(template.version))) {
+    return false;
+  }
+  return snapshot.maintenanceEntries.every(entry => hasOpaqueVersion(entry.version));
 }
 
 export interface OfflineFileSelection {

@@ -528,7 +528,7 @@ func offlineSnapshotWithClient(
 			})
 		}
 
-		attachments, attachmentVersions := snapshotAttachments(gid, row.Edges.Attachments)
+		attachments, attachmentVersions := snapshotAttachments(gid, row.ID, row.Edges.Attachments)
 		item := OfflineSnapshotEntity{
 			ID:               row.ID,
 			AssetID:          AssetID(row.AssetID).String(),
@@ -614,13 +614,13 @@ func snapshotDate(value time.Time) *string {
 	return &formatted
 }
 
-func snapshotAttachments(gid uuid.UUID, attachments []*ent.Attachment) ([]OfflineSnapshotAttachment, []offlineAttachmentVersion) {
+func snapshotAttachments(gid, entityID uuid.UUID, attachments []*ent.Attachment) ([]OfflineSnapshotAttachment, []offlineAttachmentVersion) {
 	out := make([]OfflineSnapshotAttachment, 0, len(attachments))
 	versions := make([]offlineAttachmentVersion, 0, len(attachments))
-	appendEntry := func(entry OfflineSnapshotAttachment, raw *ent.Attachment) {
-		entry.Version = offlineAttachmentVersionID(entry, raw)
+	appendEntry := func(entry OfflineSnapshotAttachment) {
+		entry.Version = offlineAttachmentVersionID(entityID, entry)
 		out = append(out, entry)
-		versions = append(versions, offlineAttachmentVersionFor(entry, raw))
+		versions = append(versions, offlineAttachmentVersionFor(entityID, entry))
 	}
 	for _, item := range attachments {
 		if isExternalLink(item.MimeType) {
@@ -642,7 +642,7 @@ func snapshotAttachments(gid uuid.UUID, attachments []*ent.Attachment) ([]Offlin
 				SizeBytes:    item.SizeBytes,
 				ExternalLink: true,
 				URL:          safeURL,
-			}, item)
+			})
 			continue
 		}
 
@@ -667,7 +667,7 @@ func snapshotAttachments(gid uuid.UUID, attachments []*ent.Attachment) ([]Offlin
 			ExternalLink: false,
 			URL:          nil,
 			ThumbnailID:  thumbnailID,
-		}, item)
+		})
 
 		if thumbnailID != nil {
 			parentID := item.ID
@@ -682,7 +682,7 @@ func snapshotAttachments(gid uuid.UUID, attachments []*ent.Attachment) ([]Offlin
 				SizeBytes:          thumbnail.SizeBytes,
 				ExternalLink:       false,
 				URL:                nil,
-			}, thumbnail)
+			})
 		}
 	}
 	return out, versions

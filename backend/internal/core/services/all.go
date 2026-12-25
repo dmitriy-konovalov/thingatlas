@@ -31,19 +31,20 @@ type AllServices struct {
 type OptionsFunc func(*options)
 
 type options struct {
-	autoIncrementAssetID bool
-	currencies           []currencies.Currency
-	notifierConfig       *config.NotifierConf
-	bus                  *eventbus.EventBus
-	db                   *ent.Client
-	storage              config.Storage
-	pubSubConn           string
-	dialect              string
-	exportQueue          config.ExportQueueConfig
-	mailer               *mailer.Mailer
-	personalDataConsent  *PersonalDataConsentSettings
-	maintenanceReminders MaintenanceReminderSettings
-	offlineEpochFile     string
+	autoIncrementAssetID  bool
+	currencies            []currencies.Currency
+	notifierConfig        *config.NotifierConf
+	bus                   *eventbus.EventBus
+	db                    *ent.Client
+	storage               config.Storage
+	pubSubConn            string
+	dialect               string
+	exportQueue           config.ExportQueueConfig
+	mailer                *mailer.Mailer
+	personalDataConsent   *PersonalDataConsentSettings
+	maintenanceReminders  MaintenanceReminderSettings
+	offlineEpochFile      string
+	offlineRequireJournal bool
 }
 
 func WithAutoIncrementAssetID(v bool) func(*options) {
@@ -116,6 +117,15 @@ func WithOfflineEpochFile(path string) func(*options) {
 	}
 }
 
+// WithOfflineJournalRequired makes hosted offline writes fail closed unless
+// the independent replay journal is attached. Production cloud startup enables
+// it; reduced test harnesses without a journal keep the working mirror.
+func WithOfflineJournalRequired(required bool) func(*options) {
+	return func(o *options) {
+		o.offlineRequireJournal = required
+	}
+}
+
 // WithMailer hands the SMTP mailer to services that send mail (currently only
 // password reset). A nil or unconfigured mailer disables those code paths
 // rather than panicking.
@@ -166,7 +176,13 @@ func New(repos *repo.AllRepos, opts ...OptionsFunc) *AllServices {
 		personalDataConsent = NewPersonalDataConsentService(*options.personalDataConsent)
 	}
 
-	group := &GroupService{repos: repos, hostedSessions: hostedSessions, restore: restore, offlineEpochFile: options.offlineEpochFile}
+	group := &GroupService{
+		repos:                 repos,
+		hostedSessions:        hostedSessions,
+		restore:               restore,
+		offlineEpochFile:      options.offlineEpochFile,
+		offlineRequireJournal: options.offlineRequireJournal,
+	}
 	appKeys := newAppKeyService(repos, group)
 	maintenanceReminders := newMaintenanceReminderService(repos, group, restore, options.maintenanceReminders)
 

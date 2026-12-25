@@ -1,71 +1,22 @@
 package services
 
 import (
+	"context"
 	"errors"
-	"fmt"
-	"os"
 	"strings"
+	"time"
 
+	"github.com/google/uuid"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
+	"github.com/sysadminsmedia/homebox/backend/internal/sys/config"
 )
 
-type offlineEpochMarker struct {
-	Epoch string
-	Open  bool
-}
-
-func readOfflineEpochMarker(path string) (offlineEpochMarker, error) {
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return offlineEpochMarker{}, err
-	}
-	var marker offlineEpochMarker
-	var replaySeen bool
-	for _, line := range strings.Split(string(raw), "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		key, value, ok := strings.Cut(line, "=")
-		if !ok {
-			return offlineEpochMarker{}, errors.New("malformed offline epoch marker line")
-		}
-		key = strings.TrimSpace(key)
-		value = strings.TrimSpace(value)
-		switch key {
-		case "epoch":
-			if marker.Epoch != "" || value == "" {
-				return offlineEpochMarker{}, errors.New("invalid offline epoch marker epoch")
-			}
-			marker.Epoch = value
-		case "replay":
-			if replaySeen {
-				return offlineEpochMarker{}, errors.New("duplicate offline epoch marker replay field")
-			}
-			replaySeen = true
-			switch value {
-			case "open":
-				marker.Open = true
-			case "closed":
-				marker.Open = false
-			default:
-				return offlineEpochMarker{}, fmt.Errorf("unknown offline replay marker value %q", value)
-			}
-		default:
-			return offlineEpochMarker{}, fmt.Errorf("unknown offline epoch marker field %q", key)
-		}
-	}
-	if marker.Epoch == "" || !replaySeen {
-		return offlineEpochMarker{}, errors.New("offline epoch marker is incomplete")
-	}
-	return marker, nil
-}
+// ErrOfflineEpochUnavailable reports a hosted deployment without an attached
+// independent replay journal.
+var ErrOfflineEpochUnavailable = errors.New("offline replay epoch is unavailable")
 
 func (svc *GroupService) offlineEpochMarkerPath() string {
-	if strings.TrimSpace(svc.offlineEpochFile) != "" {
-		return strings.TrimSpace(svc.offlineEpochFile)
-	}
-	return strings.TrimSpace(os.Getenv("HBOX_OFFLINE_EPOCH_FILE"))
+	return config.ResolveOfflineEpochFile(svc.offlineEpochFile)
 }
 
 // OfflineWriteEpoch reports the current replay epoch when this deployment,
@@ -84,14 +35,23 @@ func (svc *GroupService) OfflineWriteEpoch(auth Context, hosted bool) (string, b
 		return "", false, nil
 	}
 	if hosted {
-		if svc.revocations != nil && svc.revocations.journal != nil {
-			journalEpoch, err := svc.revocations.journal.Epoch(auth.Context)
-			if err != nil {
-				return "", false, err
-			}
-			if journalEpoch == "" || journalEpoch != state.InstanceEpoch {
+		// Production hosted startup always attaches the independent journal
+		// (Cloud.Validate requires its URL and setupMembershipRevocations fails
+		// startup on error). The working-database epoch is kept in sync with
+		// that journal; reduced in-process harnesses without a journal may use
+		// it directly only when production enforcement was not requested.
+		if svc.revocations == nil || svc.revocations.journal == nil {
+			if svc.offlineRequireJournal {
 				return "", false, nil
 			}
+			return state.InstanceEpoch, true, nil
+		}
+		journalEpoch, err := svc.revocations.journal.Epoch(auth.Context)
+		if err != nil {
+			return "", false, err
+		}
+		if journalEpoch == "" || journalEpoch != state.InstanceEpoch {
+			return "", false, nil
 		}
 		return state.InstanceEpoch, true, nil
 	}
@@ -100,7 +60,7 @@ func (svc *GroupService) OfflineWriteEpoch(auth Context, hosted bool) (string, b
 	if markerPath == "" {
 		return "", false, nil
 	}
-	marker, err := readOfflineEpochMarker(markerPath)
+	marker, err := config.ReadOfflineEpochMarker(markerPath)
 	if err != nil {
 		return "", false, nil
 	}
@@ -123,4 +83,21 @@ func (svc *GroupService) OfflineSnapshot(auth Context, hosted bool) (repo.Offlin
 		return svc.repos.Entities.OfflineSnapshotWithWrite(auth.Context, auth.GID, auth.UID, epoch)
 	}
 	return svc.repos.Entities.OfflineSnapshot(auth.Context, auth.GID)
+}
+
+// RotateOfflineReplayEpoch durably records a fresh hosted replay epoch in the
+// independent journal and synchronizes the working-database mirror. Repeating
+// the same operation ID returns the original epoch.
+func (svc *GroupService) RotateOfflineReplayEpoch(ctx context.Context, operationID uuid.UUID) (string, time.Time, error) {
+	if svc.revocations == nil || svc.revocations.journal == nil {
+		return "", time.Time{}, ErrOfflineEpochUnavailable
+	}
+	epoch, rotatedAt, err := svc.revocations.journal.RotateEpoch(ctx, operationID)
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	if err := svc.repos.Offline.SyncEpoch(ctx, epoch); err != nil {
+		return "", time.Time{}, err
+	}
+	return epoch, rotatedAt, nil
 }

@@ -64,6 +64,13 @@ func (svc *RestoreService) SetOfflineJournal(journal *revocations.Journal) {
 	svc.journal = journal
 }
 
+// offlineRestoreEpochOperationID makes the journal rotation idempotent across
+// retries of the same restore start. The same backup identity represents the
+// same recovery run and therefore reuses its recorded epoch rotation.
+func offlineRestoreEpochOperationID(backupID string) uuid.UUID {
+	return uuid.NewSHA1(uuid.NameSpaceOID, []byte("offline-restore-epoch:"+backupID))
+}
+
 // Start loads the current restore marker or prepares a new one. backupID and
 // consistentPoint come from the operator's explicit restore configuration. An
 // empty backupID means ordinary restart: an unfinished restore resumes closed,
@@ -112,7 +119,8 @@ func (svc *RestoreService) Start(ctx context.Context, backupID string, consisten
 
 	epoch := ""
 	if svc.journal != nil {
-		rotatedEpoch, _, err := svc.journal.RotateEpoch(ctx, uuid.New())
+		operationID := offlineRestoreEpochOperationID(backupID)
+		rotatedEpoch, _, err := svc.journal.RotateEpoch(ctx, operationID)
 		if err != nil {
 			return fmt.Errorf("rotate offline replay epoch: %w", err)
 		}

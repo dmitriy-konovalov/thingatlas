@@ -274,6 +274,10 @@ describe("offline write snapshot basis validation", () => {
     higher.write.contractVersion = 2;
     expect(() => validateSnapshot(higher, COLLECTION_A)).toThrowError(/write.contractVersion/);
 
+    const writeOnly = structuredClone(valid);
+    writeOnly.write = write;
+    expect(isWritePreparedSnapshot(writeOnly as never)).toBe(false);
+
     const emptyEpoch = structuredClone(complete);
     emptyEpoch.write.instanceEpoch = "";
     expect(() => validateSnapshot(emptyEpoch, COLLECTION_A)).toThrowError(/instanceEpoch/);

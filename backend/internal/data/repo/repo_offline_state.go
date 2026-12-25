@@ -11,6 +11,7 @@ import (
 	"github.com/rs/zerolog/log"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/offlinewritestate"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/revocations"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/oplog"
 )
 
@@ -35,10 +36,6 @@ func NewOfflineStateRepository(db *ent.Client) *OfflineStateRepository {
 	return &OfflineStateRepository{db: db}
 }
 
-func newOfflineInstanceEpoch() string {
-	return "epoch_" + strings.ToUpper(strings.ReplaceAll(uuid.NewString(), "-", ""))
-}
-
 func (r *OfflineStateRepository) Current(ctx context.Context) (*OfflineWriteStateOut, error) {
 	row, err := r.db.OfflineWriteState.Query().
 		Where(offlinewritestate.SingletonEQ(true)).
@@ -61,12 +58,6 @@ func mapOfflineWriteState(row *ent.OfflineWriteState) *OfflineWriteStateOut {
 	}
 }
 
-// Ensure creates the singleton epoch row when it is missing. It is called at
-// startup, never by a snapshot read.
-func (r *OfflineStateRepository) Ensure(ctx context.Context) (*OfflineWriteStateOut, error) {
-	return ensureOfflineWriteState(ctx, r.db)
-}
-
 func ensureOfflineWriteState(ctx context.Context, client *ent.Client) (*OfflineWriteStateOut, error) {
 	existing, err := client.OfflineWriteState.Query().
 		Where(offlinewritestate.SingletonEQ(true)).
@@ -79,7 +70,7 @@ func ensureOfflineWriteState(ctx context.Context, client *ent.Client) (*OfflineW
 	}
 	created, err := client.OfflineWriteState.Create().
 		SetSingleton(true).
-		SetInstanceEpoch(newOfflineInstanceEpoch()).
+		SetInstanceEpoch(revocations.NewEpoch()).
 		SetReplayOpen(true).
 		SetRotatedAt(time.Now().UTC()).
 		Save(ctx)
@@ -94,42 +85,6 @@ func ensureOfflineWriteState(ctx context.Context, client *ent.Client) (*OfflineW
 		return nil, err
 	}
 	return mapOfflineWriteState(created), nil
-}
-
-// SetEpoch stores an explicit epoch, for example the epoch synchronized from
-// the hosted independent journal or self-host operator rotation.
-func (r *OfflineStateRepository) SetEpoch(ctx context.Context, epoch string, replayOpen bool) (*OfflineWriteStateOut, error) {
-	if strings.TrimSpace(epoch) == "" {
-		return nil, errors.New("offline instance epoch must not be empty")
-	}
-	row, err := r.db.OfflineWriteState.Query().
-		Where(offlinewritestate.SingletonEQ(true)).
-		Only(ctx)
-	if ent.IsNotFound(err) {
-		created, createErr := r.db.OfflineWriteState.Create().
-			SetSingleton(true).
-			SetInstanceEpoch(epoch).
-			SetReplayOpen(replayOpen).
-			SetRotatedAt(time.Now().UTC()).
-			Save(ctx)
-		if createErr != nil {
-			return nil, createErr
-		}
-		return mapOfflineWriteState(created), nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	updated, err := row.Update().
-		SetInstanceEpoch(epoch).
-		SetReplayOpen(replayOpen).
-		SetRotatedAt(time.Now().UTC()).
-		ClearRotationOperationID().
-		Save(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return mapOfflineWriteState(updated), nil
 }
 
 // SyncEpoch mirrors an externally authoritative epoch (the hosted journal)
@@ -163,52 +118,59 @@ func (r *OfflineStateRepository) SyncEpoch(ctx context.Context, epoch string) er
 	return err
 }
 
-// SetReplayOpen toggles whether a fresh snapshot may include write metadata.
-func (r *OfflineStateRepository) SetReplayOpen(ctx context.Context, open bool) error {
-	_, err := r.db.OfflineWriteState.Update().
-		Where(offlinewritestate.SingletonEQ(true)).
-		SetReplayOpen(open).
-		Save(ctx)
-	return err
+// RotateEpoch records a fresh self-host epoch and opens replay. The operator
+// CLI writes the matching marker after this transaction commits.
+func (r *OfflineStateRepository) RotateEpoch(ctx context.Context) (*OfflineWriteStateOut, error) {
+	tx, err := r.db.Tx(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	epoch, rotatedAt, err := rotateOfflineWriteStateTx(ctx, tx.Client(), "", true)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return &OfflineWriteStateOut{
+		InstanceEpoch: epoch,
+		ReplayOpen:    true,
+		RotatedAt:     rotatedAt,
+	}, nil
 }
 
-func rotateOfflineWriteStateTx(ctx context.Context, client *ent.Client, epoch string, replayOpen bool, operationID *uuid.UUID) (string, error) {
+func rotateOfflineWriteStateTx(ctx context.Context, client *ent.Client, epoch string, replayOpen bool) (string, time.Time, error) {
 	if strings.TrimSpace(epoch) == "" {
-		epoch = newOfflineInstanceEpoch()
+		epoch = revocations.NewEpoch()
 	}
+	rotatedAt := time.Now().UTC()
 	row, err := client.OfflineWriteState.Query().
 		Where(offlinewritestate.SingletonEQ(true)).
 		Only(ctx)
 	if ent.IsNotFound(err) {
-		create := client.OfflineWriteState.Create().
+		if _, createErr := client.OfflineWriteState.Create().
 			SetSingleton(true).
 			SetInstanceEpoch(epoch).
 			SetReplayOpen(replayOpen).
-			SetRotatedAt(time.Now().UTC())
-		if operationID != nil {
-			create.SetRotationOperationID(*operationID)
+			SetRotatedAt(rotatedAt).
+			Save(ctx); createErr != nil {
+			return "", time.Time{}, createErr
 		}
-		if _, createErr := create.Save(ctx); createErr != nil {
-			return "", createErr
-		}
-		return epoch, nil
+		return epoch, rotatedAt, nil
 	}
 	if err != nil {
-		return "", err
+		return "", time.Time{}, err
 	}
-	update := row.Update().
+	if _, err := row.Update().
 		SetInstanceEpoch(epoch).
 		SetReplayOpen(replayOpen).
-		SetRotatedAt(time.Now().UTC())
-	if operationID != nil {
-		update.SetRotationOperationID(*operationID)
-	} else {
-		update.ClearRotationOperationID()
+		SetRotatedAt(rotatedAt).
+		ClearRotationOperationID().
+		Save(ctx); err != nil {
+		return "", time.Time{}, err
 	}
-	if _, err := update.Save(ctx); err != nil {
-		return "", err
-	}
-	return epoch, nil
+	return epoch, rotatedAt, nil
 }
 
 // InstallOfflineStateSchema creates the idempotent triggers that keep

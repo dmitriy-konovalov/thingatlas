@@ -44,6 +44,7 @@ func (a *app) mountCloudRoutes(r chi.Router, chain *errchain.ErrChain) {
 		r.Put("/accounts/deletion", chain.ToHandlerFunc(a.deleteHostedAccount, a.mwCloudServiceAuth))
 		r.Get("/restore", chain.ToHandlerFunc(a.getRestoreState, a.mwCloudServiceAuth))
 		r.Post("/restore/reconcile", chain.ToHandlerFunc(a.reconcileRestore, a.mwCloudServiceAuth))
+		r.Post("/offline/epoch/rotate", chain.ToHandlerFunc(a.rotateOfflineReplayEpoch, a.mwCloudServiceAuth))
 	})
 }
 

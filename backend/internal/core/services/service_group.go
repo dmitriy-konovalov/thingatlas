@@ -29,11 +29,12 @@ type MCPCollection struct {
 }
 
 type GroupService struct {
-	repos            *repo.AllRepos
-	revocations      *membershipRevocations
-	hostedSessions   *HostedSessionService
-	restore          *RestoreService
-	offlineEpochFile string
+	repos                 *repo.AllRepos
+	revocations           *membershipRevocations
+	hostedSessions        *HostedSessionService
+	restore               *RestoreService
+	offlineEpochFile      string
+	offlineRequireJournal bool
 }
 
 // requireOwner asserts the acting user owns the collection identified by

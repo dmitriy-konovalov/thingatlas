@@ -294,6 +294,15 @@ func runOfflineWriteBasisSnapshot(t *testing.T, client *ent.Client, repos *AllRe
 	assert.Greater(t, afterAttachment.Write.StateRevision, beforeAttachment.Write.StateRevision)
 	assertVersionChanged(t, beforeAttachment, afterAttachment, f.item.ID)
 
+	// Repacking a blob path changes storage only, not attachment metadata
+	// versions or the parent entity aggregate version.
+	beforePath := afterAttachment
+	_, err = client.Attachment.UpdateOneID(f.attachment.ID).SetPath(f.attachment.Path + ".repacked").Save(ctx)
+	require.NoError(t, err)
+	afterPath, err := repos.Entities.OfflineSnapshotWithWrite(ctx, f.group.ID, f.user.ID, "epoch_basis_test")
+	require.NoError(t, err)
+	assertVersionUnchanged(t, beforePath, afterPath, f.item.ID)
+
 	// Tag changes bump the tag version.
 	beforeTag := afterAttachment
 	_, err = client.Tag.UpdateOneID(f.tag.ID).SetName("Hand tools").Save(ctx)
@@ -317,15 +326,25 @@ func runOfflineWriteBasisSnapshot(t *testing.T, client *ent.Client, repos *AllRe
 	assert.Greater(t, afterChild.Write.StateRevision, beforeChild.Write.StateRevision)
 	assertVersionChanged(t, beforeChild, afterChild, f.item.ID)
 
+	// A raw foreign parent reference is omitted from the snapshot output but
+	// still changes the raw parentId covered by the record version.
+	beforeForeignParent := afterChild
+	execOfflineTestSQL(t, client,
+		`UPDATE entities SET entity_children = ? WHERE id = ?`,
+		`UPDATE entities SET entity_children = $1 WHERE id = $2`,
+		foreign.item.ID, f.item.ID)
+	afterForeignParent, err := repos.Entities.OfflineSnapshotWithWrite(ctx, f.group.ID, f.user.ID, "epoch_basis_test")
+	require.NoError(t, err)
+	assertVersionChanged(t, beforeForeignParent, afterForeignParent, f.item.ID)
+	assert.Nil(t, findSnapshotEntity(t, afterForeignParent, f.item.ID).ParentID)
+
 	// A raw SQL update (the import channel writes rows directly) also bumps the
 	// state revision and changes the covered version.
-	beforeRaw := afterChild
-	if _, err := client.Sql().ExecContext(ctx, `UPDATE entities SET notes = ? WHERE id = ?`, "raw import", f.item.ID); err != nil {
-		// The SQL placeholder differs between SQLite (?) and PostgreSQL ($1).
-		query := `UPDATE entities SET notes = $1 WHERE id = $2`
-		_, err = client.Sql().ExecContext(ctx, query, "raw import", f.item.ID)
-		require.NoError(t, err)
-	}
+	beforeRaw := afterForeignParent
+	execOfflineTestSQL(t, client,
+		`UPDATE entities SET notes = ? WHERE id = ?`,
+		`UPDATE entities SET notes = $1 WHERE id = $2`,
+		"raw import", f.item.ID)
 	afterRaw, err := repos.Entities.OfflineSnapshotWithWrite(ctx, f.group.ID, f.user.ID, "epoch_basis_test")
 	require.NoError(t, err)
 	assert.Greater(t, afterRaw.Write.StateRevision, beforeRaw.Write.StateRevision)
@@ -365,6 +384,15 @@ func runOfflineWriteBasisSnapshot(t *testing.T, client *ent.Client, repos *AllRe
 	insideAfter, err := repos.Entities.OfflineSnapshotTx(ctx, tx, f.group.ID, f.user.ID, "epoch_basis_test")
 	require.NoError(t, err)
 	assertVersionChanged(t, insideBefore, insideAfter, f.item.ID)
+}
+
+func execOfflineTestSQL(t *testing.T, client *ent.Client, sqliteQuery, postgresQuery string, args ...any) {
+	t.Helper()
+	ctx := context.Background()
+	if _, err := client.Sql().ExecContext(ctx, sqliteQuery, args...); err != nil {
+		_, err = client.Sql().ExecContext(ctx, postgresQuery, args...)
+		require.NoError(t, err)
+	}
 }
 
 func ptrString(v string) *string { return &v }
