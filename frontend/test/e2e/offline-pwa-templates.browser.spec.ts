@@ -437,7 +437,9 @@ test.describe("Offline PWA template flow", () => {
     await page.getByTestId("template-create-tags").locator("input").click();
     await page.getByTestId("template-create-tags").locator("input").fill("Tools");
     await expect(page.getByRole("option", { name: "Tools", exact: true })).toBeVisible();
+    await page.getByRole("option", { name: "Tools", exact: true }).hover();
     await page.getByTestId("template-create-tags").locator("input").press("Enter");
+    await expect(page.getByTestId("template-create-tags").getByText("Tools", { exact: true })).toBeVisible();
     await page.getByTestId("template-create-add-field").click();
     await page.getByTestId("template-create-field-name").locator("input").fill("Voltage");
     await page.getByTestId("template-create-field-value").locator("input").fill("18 V");

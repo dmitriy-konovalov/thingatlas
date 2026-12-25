@@ -126,9 +126,17 @@
     form.entityTypeId = id;
   }
 
+  function refreshReferenceStores() {
+    void tagStore.refresh();
+    void entityTypeStore.refresh();
+    void locationStore.refreshChildren();
+    void locationStore.refreshTree();
+  }
+
   function resetForm() {
     const template = props.template;
     loading.value = false;
+    refreshReferenceStores();
     if (!template) {
       return;
     }

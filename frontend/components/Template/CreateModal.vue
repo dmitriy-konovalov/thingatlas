@@ -125,16 +125,24 @@
   import LocationSelector from "~/components/Location/Selector.vue";
   import TagSelector from "~/components/Tag/Selector.vue";
   import { useTagStore } from "~/stores/tags";
+  import { useLocationStore } from "~~/stores/locations";
   import type { EntitySummary, TemplateField } from "~~/lib/api/types/data-contracts";
   import { newTemplateField } from "~/lib/template-fields";
   import { templateWriteErrorTranslationKey, useTemplateWrites } from "~/composables/use-template-writes";
   import type { TemplateWriteInput } from "~/lib/offline/template-writes";
 
   const emit = defineEmits<{ created: [] }>();
-  const { closeDialog } = useDialog();
+  const { activeDialog, closeDialog } = useDialog();
 
   const tagStore = useTagStore();
+  const locationStore = useLocationStore();
   const tags = computed(() => tagStore.tags);
+
+  watch(activeDialog, dialogId => {
+    if (dialogId !== DialogID.CreateTemplate) return;
+    void tagStore.refresh();
+    void locationStore.refreshChildren();
+  });
 
   const loading = ref(false);
   const form = reactive({

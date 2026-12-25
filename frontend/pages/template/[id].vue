@@ -100,6 +100,7 @@
 
   function openUpdate() {
     if (!template.value) return;
+    void tagStore.refresh();
     Object.assign(updateData, {
       id: template.value.id,
       name: template.value.name,
