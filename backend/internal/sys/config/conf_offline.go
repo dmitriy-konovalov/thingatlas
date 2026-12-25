@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -72,4 +73,39 @@ func ReadOfflineEpochMarker(path string) (OfflineEpochMarker, error) {
 		return OfflineEpochMarker{}, errors.New("offline epoch marker is incomplete")
 	}
 	return marker, nil
+}
+
+// WriteOfflineEpochMarker atomically writes an open self-host marker for one
+// epoch. The temporary file is created beside the target so the rename stays
+// on the same filesystem.
+func WriteOfflineEpochMarker(path, epoch string) error {
+	if strings.TrimSpace(epoch) == "" {
+		return errors.New("offline epoch marker epoch must not be empty")
+	}
+	dir := filepath.Dir(path)
+	tmp, err := os.CreateTemp(dir, ".offline-epoch-*")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	cleanup := func() { _ = os.Remove(tmpPath) }
+	if _, err := tmp.WriteString("epoch=" + epoch + "\nreplay=open\n"); err != nil {
+		_ = tmp.Close()
+		cleanup()
+		return err
+	}
+	if err := tmp.Chmod(0o600); err != nil {
+		_ = tmp.Close()
+		cleanup()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		cleanup()
+		return err
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		cleanup()
+		return err
+	}
+	return nil
 }

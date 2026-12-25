@@ -90,6 +90,16 @@ func ensureOfflineWriteState(ctx context.Context, client *ent.Client) (*OfflineW
 // SyncEpoch mirrors an externally authoritative epoch (the hosted journal)
 // without changing whether writes were already open.
 func (r *OfflineStateRepository) SyncEpoch(ctx context.Context, epoch string) error {
+	return r.syncEpoch(ctx, epoch, nil)
+}
+
+// SyncEpochWithOperationID mirrors a hosted operator rotation and records the
+// idempotency operation ID that produced it.
+func (r *OfflineStateRepository) SyncEpochWithOperationID(ctx context.Context, epoch string, operationID uuid.UUID) error {
+	return r.syncEpoch(ctx, epoch, &operationID)
+}
+
+func (r *OfflineStateRepository) syncEpoch(ctx context.Context, epoch string, operationID *uuid.UUID) error {
 	if strings.TrimSpace(epoch) == "" {
 		return errors.New("offline instance epoch must not be empty")
 	}
@@ -97,24 +107,32 @@ func (r *OfflineStateRepository) SyncEpoch(ctx context.Context, epoch string) er
 		Where(offlinewritestate.SingletonEQ(true)).
 		Only(ctx)
 	if ent.IsNotFound(err) {
-		_, createErr := r.db.OfflineWriteState.Create().
+		create := r.db.OfflineWriteState.Create().
 			SetSingleton(true).
 			SetInstanceEpoch(epoch).
 			SetReplayOpen(true).
-			SetRotatedAt(time.Now().UTC()).
-			Save(ctx)
+			SetRotatedAt(time.Now().UTC())
+		if operationID != nil {
+			create.SetRotationOperationID(*operationID)
+		}
+		_, createErr := create.Save(ctx)
 		return createErr
 	}
 	if err != nil {
 		return err
 	}
-	if row.InstanceEpoch == epoch {
+	if row.InstanceEpoch == epoch && operationID == nil {
 		return nil
 	}
-	_, err = row.Update().
+	update := row.Update().
 		SetInstanceEpoch(epoch).
-		SetRotatedAt(time.Now().UTC()).
-		Save(ctx)
+		SetRotatedAt(time.Now().UTC())
+	if operationID != nil {
+		update.SetRotationOperationID(*operationID)
+	} else {
+		update.ClearRotationOperationID()
+	}
+	_, err = update.Save(ctx)
 	return err
 }
 

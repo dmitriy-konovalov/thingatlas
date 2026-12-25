@@ -6,7 +6,6 @@ import (
 	"flag"
 	"fmt"
 	"os"
-	"path/filepath"
 	"time"
 
 	"github.com/sysadminsmedia/homebox/backend/internal/core/services/reporting/eventbus"
@@ -87,40 +86,11 @@ func rotateSelfHostOfflineEpoch(
 	if err != nil {
 		return offlineEpochRotateResponse{}, err
 	}
-	if err := writeOfflineEpochMarker(markerPath, rotated.InstanceEpoch); err != nil {
+	if err := config.WriteOfflineEpochMarker(markerPath, rotated.InstanceEpoch); err != nil {
 		return offlineEpochRotateResponse{}, err
 	}
 	return offlineEpochRotateResponse{
 		InstanceEpoch: rotated.InstanceEpoch,
 		RotatedAt:     rotated.RotatedAt.UTC().Format(time.RFC3339),
 	}, nil
-}
-
-func writeOfflineEpochMarker(path string, epoch string) error {
-	dir := filepath.Dir(path)
-	tmp, err := os.CreateTemp(dir, ".offline-epoch-*")
-	if err != nil {
-		return err
-	}
-	tmpPath := tmp.Name()
-	cleanup := func() { _ = os.Remove(tmpPath) }
-	if _, err := tmp.WriteString("epoch=" + epoch + "\nreplay=open\n"); err != nil {
-		_ = tmp.Close()
-		cleanup()
-		return err
-	}
-	if err := tmp.Chmod(0o600); err != nil {
-		_ = tmp.Close()
-		cleanup()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		cleanup()
-		return err
-	}
-	if err := os.Rename(tmpPath, path); err != nil {
-		cleanup()
-		return err
-	}
-	return nil
 }

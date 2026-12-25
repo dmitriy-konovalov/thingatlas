@@ -96,7 +96,7 @@ func (svc *GroupService) RotateOfflineReplayEpoch(ctx context.Context, operation
 	if err != nil {
 		return "", time.Time{}, err
 	}
-	if err := svc.repos.Offline.SyncEpoch(ctx, epoch); err != nil {
+	if err := svc.repos.Offline.SyncEpochWithOperationID(ctx, epoch, operationID); err != nil {
 		return "", time.Time{}, err
 	}
 	return epoch, rotatedAt, nil
