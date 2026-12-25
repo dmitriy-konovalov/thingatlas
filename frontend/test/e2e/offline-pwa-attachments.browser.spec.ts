@@ -569,10 +569,16 @@ test.describe("Offline PWA local attachments", () => {
     await expect(page).toHaveURL(new RegExp(`/item/${itemId}/edit$`));
     const attachmentsBlock = page.getByTestId("entity-edit-attachments-slot");
     const fileInput = attachmentsBlock.locator('input[type="file"]');
-    // Wait for the lazy route chunk and local form to hydrate before cutting the network;
-    // WebKit aborts a still-loading module import and shows the SPA 500 screen otherwise.
+    // Wait for the lazy route chunk, offline mode state and prepared form to hydrate
+    // before selecting a file or cutting the network. Under parallel CI load the
+    // attachments block can mount before localWriteMode is ready; WebKit can also
+    // abort a still-loading module import and show the SPA 500 screen.
     await expect(page.getByTestId("item-save-details")).toBeVisible();
     await expect(attachmentsBlock).toBeVisible();
+    await expect(attachmentsBlock.getByTestId("entity-add-external-link")).toBeVisible();
+    await expect(attachmentsBlock).toContainText(
+      "Изменения вложений сохраняются на устройстве и отправляются автоматически."
+    );
     await expect(fileInput).toBeAttached();
     if (testInfo.project.name !== "webkit") {
       // WebKit under Playwright cannot read a selected file after the context
