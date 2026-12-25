@@ -28,7 +28,7 @@ func handleOfflineEntityUpdate(
 	if err := decodeOfflineStrictJSON(envelope.Payload, &payload); err != nil {
 		return offlineRejected("invalid_request", "invalid_payload"), nil
 	}
-	if err := validateOfflinePreconditions(envelope.Preconditions, map[string]bool{"entityExists": true}); err != nil {
+	if err := validateOfflinePreconditions(envelope.Preconditions, map[string]bool{offlinePreconditionEntityExists: true}); err != nil {
 		return offlineRejected("invalid_request", "invalid_preconditions"), nil
 	}
 	if payload.EntityID == uuid.Nil {

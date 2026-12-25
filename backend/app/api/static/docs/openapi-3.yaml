@@ -1930,6 +1930,86 @@ paths:
       responses:
         "204":
           description: No Content
+  "/v1/offline/collections/{collectionId}/attachments":
+    post:
+      security:
+        - Bearer: []
+      description: Accepts one attachment.createFile command as multipart/form-data
+        with a command envelope part and exact file bytes. The file is staged
+        and verified before the attachment row and replay receipt commit
+        atomically.
+      tags:
+        - Offline
+      summary: Submit one offline attachment upload command
+      parameters:
+        - description: Collection ID
+          name: collectionId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                command:
+                  description: Command envelope JSON part
+                  type: string
+                  format: binary
+                file:
+                  description: Exact attachment file bytes
+                  type: string
+                  format: binary
+              required:
+                - command
+                - file
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/repo.OfflineCommandResult"
+        "400":
+          description: Malformed request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/validate.ErrorResponse"
+        "401":
+          description: Session is not verified
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/validate.ErrorResponse"
+        "403":
+          description: Collection access is temporarily suspended or finally lost
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/validate.ErrorResponse"
+        "409":
+          description: Conflict, rejection, unknown outcome or changed membership
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/repo.OfflineCommandResult"
+        "413":
+          description: Upload exceeds the configured size limit
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/validate.ErrorResponse"
+        "503":
+          description: Collection writes are closed during restore, or snapshot is
+            unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/validate.ErrorResponse"
   "/v1/offline/collections/{collectionId}/backup-kit.csv":
     get:
       security:

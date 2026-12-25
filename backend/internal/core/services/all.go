@@ -200,7 +200,7 @@ func New(repos *repo.AllRepos, opts ...OptionsFunc) *AllServices {
 	appKeys := newAppKeyService(repos, group)
 	maintenanceReminders := newMaintenanceReminderService(repos, group, restore, options.maintenanceReminders)
 
-	return &AllServices{
+	allServices := &AllServices{
 		User:       &UserService{repos: repos, mailer: options.mailer, hostedSessions: hostedSessions},
 		Group:      group,
 		Commercial: &CommercialService{repos: repos},
@@ -233,4 +233,8 @@ func New(repos *repo.AllRepos, opts ...OptionsFunc) *AllServices {
 		},
 		Currencies: currencies.NewCurrencyService(options.currencies),
 	}
+	group.personalDataConsent = func() *PersonalDataConsentService {
+		return allServices.PersonalDataConsent
+	}
+	return allServices
 }

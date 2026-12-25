@@ -12,7 +12,6 @@ import (
 )
 
 const (
-	testCommandExpectedField          = "expected"
 	testCommandEntityTypeIDField      = "entityTypeId"
 	testCommandParentIDField          = "parentId"
 	testCommandTagIDField             = "tagId"
@@ -77,7 +76,7 @@ func TestOfflineCommandTagsAndEntityTypesAPI(t *testing.T) {
 	updateBody := offlineCommandBody(t, uuid.New(), group.ID, epoch, membership, "tag.update", map[string]any{
 		testCommandTagIDField:    tagID.String(),
 		"set":                    map[string]any{testCommandDescriptionField: "Hand tools"},
-		testCommandExpectedField: map[string]any{testCommandDescriptionField: ""},
+		testOfflineExpectedField: map[string]any{testCommandDescriptionField: ""},
 	}, map[string]any{testCommandTagExists: true})
 	updatedResponse := offlineCommandPOST(t, router, token, group.ID, updateBody)
 	require.Equal(t, http.StatusOK, updatedResponse.Code, updatedResponse.Body.String())
@@ -89,7 +88,7 @@ func TestOfflineCommandTagsAndEntityTypesAPI(t *testing.T) {
 	staleBody := offlineCommandBody(t, uuid.New(), group.ID, epoch, membership, "tag.update", map[string]any{
 		testCommandTagIDField:    tagID.String(),
 		"set":                    map[string]any{testCommandDescriptionField: "Stale"},
-		testCommandExpectedField: map[string]any{testCommandDescriptionField: ""},
+		testOfflineExpectedField: map[string]any{testCommandDescriptionField: ""},
 	}, map[string]any{testCommandTagExists: true})
 	staleResponse := offlineCommandPOST(t, router, token, group.ID, staleBody)
 	require.Equal(t, http.StatusConflict, staleResponse.Code, staleResponse.Body.String())

@@ -48,7 +48,7 @@ func offlineCommandBody(
 		case "entity.create":
 			preconditions = map[string]any{"entityIdAbsent": true}
 		case "entity.update":
-			preconditions = map[string]any{"entityExists": true}
+			preconditions = map[string]any{testOfflineEntityExistsField: true}
 		}
 	}
 	raw, err := json.Marshal(map[string]any{
@@ -175,7 +175,7 @@ func TestOfflineCommandSelfHostAPI(t *testing.T) {
 		testCommandEntityIDField: newItemID.String(),
 		"scalars": map[string]any{
 			"set":                    map[string]any{"name": "Renamed offline"},
-			testCommandExpectedField: map[string]any{"name": "Offline item"},
+			testOfflineExpectedField: map[string]any{"name": "Offline item"},
 		},
 	}, nil)
 	nameResponse := offlineCommandPOST(t, router, token, group.ID, nameBody)
@@ -184,7 +184,7 @@ func TestOfflineCommandSelfHostAPI(t *testing.T) {
 		testCommandEntityIDField: newItemID.String(),
 		"scalars": map[string]any{
 			"set":                    map[string]any{"notes": "Kept note"},
-			testCommandExpectedField: map[string]any{"notes": ""},
+			testOfflineExpectedField: map[string]any{"notes": ""},
 		},
 	}, nil)
 	notesResponse := offlineCommandPOST(t, router, token, group.ID, notesBody)
@@ -199,7 +199,7 @@ func TestOfflineCommandSelfHostAPI(t *testing.T) {
 		testCommandEntityIDField: newItemID.String(),
 		"scalars": map[string]any{
 			"set":                    map[string]any{"name": "Stale"},
-			testCommandExpectedField: map[string]any{"name": "Offline item"},
+			testOfflineExpectedField: map[string]any{"name": "Offline item"},
 		},
 	}, nil)
 	staleResponse := offlineCommandPOST(t, router, token, group.ID, staleBody)
@@ -465,7 +465,7 @@ func TestOfflineCommandPostgresAPI(t *testing.T) {
 		testCommandEntityIDField: item.ID.String(),
 		"scalars": map[string]any{
 			"set":                    map[string]any{"name": "Postgres updated"},
-			testCommandExpectedField: map[string]any{"name": item.Name},
+			testOfflineExpectedField: map[string]any{"name": item.Name},
 		},
 	}, nil)
 	updated := offlineCommandPOST(t, router, token, group.ID, updateBody)
