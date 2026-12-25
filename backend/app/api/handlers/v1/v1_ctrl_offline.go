@@ -30,12 +30,28 @@ const (
 	OfflineCodeCollectionSuspended  = "collection_suspended"
 	OfflineCodeSnapshotUnavailable  = "snapshot_unavailable"
 	OfflineCodeFileUnavailable      = "file_unavailable"
+	OfflineCodeWritePaused          = "write_paused"
 )
 
 // OfflineBackupKitSelection is the request body of the ZIP backup kit. The IDs
 // must be original blob-backed attachments of the path collection.
 type OfflineBackupKitSelection struct {
 	AttachmentIDs []string `json:"attachmentIds"`
+}
+
+type offlineCommandEnvelopeContextKey struct{}
+
+// WithOfflineCommandEnvelope stores the shape-validated command envelope for
+// the command handler. The API middleware validates the raw request once so a
+// malformed body is refused before session or collection checks.
+func WithOfflineCommandEnvelope(ctx context.Context, envelope repo.OfflineCommandEnvelope) context.Context {
+	return context.WithValue(ctx, offlineCommandEnvelopeContextKey{}, envelope)
+}
+
+// OfflineCommandEnvelopeFromContext returns the validated command envelope.
+func OfflineCommandEnvelopeFromContext(ctx context.Context) (repo.OfflineCommandEnvelope, bool) {
+	envelope, ok := ctx.Value(offlineCommandEnvelopeContextKey{}).(repo.OfflineCommandEnvelope)
+	return envelope, ok
 }
 
 // HandleOfflineCollectionSnapshot godoc
@@ -84,6 +100,92 @@ func (ctrl *V1Controller) HandleOfflineCollectionSnapshot() errchain.HandlerFunc
 		if _, err := w.Write(body); err != nil {
 			log.Warn().Str("event", oplog.EventHTTPError).Str("error_type", oplog.ErrorType(err)).
 				Msg("failed to write collection snapshot response")
+		}
+		return nil
+	}
+}
+
+// HandleOfflineCollectionCommand godoc
+//
+//	@Summary		Submit one offline collection command
+//	@Description	Applies one durable v1 domain command atomically with its replay receipt. The same command ID and canonical content returns the recorded result; different content is refused.
+//	@Tags			Offline
+//	@Accept			json
+//	@Produce		json
+//	@Param			collectionId	path		string						true	"Collection ID"
+//	@Param			payload			body		repo.OfflineCommandEnvelope	true	"Command envelope"
+//	@Success		200				{object}	repo.OfflineCommandResult
+//	@Failure		400				{object}	validate.ErrorResponse		"Malformed command"
+//	@Failure		401				{object}	validate.ErrorResponse		"Session is not verified"
+//	@Failure		403				{object}	validate.ErrorResponse		"Collection access is temporarily suspended or finally lost"
+//	@Failure		409				{object}	repo.OfflineCommandResult	"Conflict, rejection, unknown outcome or changed membership"
+//	@Failure		503				{object}	validate.ErrorResponse		"Collection writes are closed during restore, or snapshot is unavailable"
+//	@Router			/v1/offline/collections/{collectionId}/commands [POST]
+//	@Security		Bearer
+func (ctrl *V1Controller) HandleOfflineCollectionCommand() errchain.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) error {
+		auth := services.NewContext(r.Context())
+		if auth.GID == uuid.Nil {
+			return validate.NewRequestErrorCode(errors.New("invalid collection ID"), http.StatusBadRequest, OfflineCodeInvalidRequest)
+		}
+		envelope, ok := OfflineCommandEnvelopeFromContext(r.Context())
+		if !ok || envelope.CollectionID != auth.GID {
+			return validate.NewRequestErrorCode(errors.New("invalid offline request"), http.StatusBadRequest, OfflineCodeInvalidRequest)
+		}
+
+		status := "outcome_unknown"
+		var body []byte
+		response, err := ctrl.svc.Group.OfflineCommand(auth, ctrl.config.Cloud.Enabled, envelope)
+		switch {
+		case err == nil:
+			status = response.Status
+			body = response.Body
+		case errors.Is(err, services.ErrOfflineEpochClosed):
+			var marshalErr error
+			body, marshalErr = json.Marshal(repo.OfflineCommandEpochClosedResult(envelope))
+			if marshalErr != nil {
+				return validate.NewRequestErrorCode(
+					errors.New("collection snapshot is unavailable"),
+					http.StatusServiceUnavailable,
+					OfflineCodeSnapshotUnavailable,
+				)
+			}
+		case errors.Is(err, services.ErrOfflineWritePaused):
+			return validate.NewRequestErrorCode(
+				errors.New("collection writes are closed until restore reconciliation"),
+				http.StatusServiceUnavailable,
+				OfflineCodeWritePaused,
+			)
+		case errors.Is(err, repo.ErrOfflineCollectionAccessLost):
+			return validate.NewRequestErrorCode(
+				errors.New("collection access is unavailable"),
+				http.StatusForbidden,
+				OfflineCodeCollectionAccessLost,
+			)
+		default:
+			oplog.Error(r.Context(), oplog.EventHTTPError).
+				Str("error_type", oplog.ErrorType(err)).
+				Msg("failed to apply offline collection command")
+			return validate.NewRequestErrorCode(
+				errors.New("collection snapshot is unavailable"),
+				http.StatusServiceUnavailable,
+				OfflineCodeSnapshotUnavailable,
+			)
+		}
+
+		httpStatus := http.StatusConflict
+		if status == "applied" || status == "unchanged" {
+			httpStatus = http.StatusOK
+		}
+		allowSlowResponse(w, r)
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.Header().Set("Content-Length", strconv.Itoa(len(body)))
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Del("X-ThingAtlas-Offline-Cache")
+		w.WriteHeader(httpStatus)
+		if _, writeErr := w.Write(body); writeErr != nil {
+			log.Warn().Str("event", oplog.EventHTTPError).Str("error_type", oplog.ErrorType(writeErr)).
+				Msg("failed to write offline command response")
 		}
 		return nil
 	}

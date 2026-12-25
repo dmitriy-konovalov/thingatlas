@@ -747,6 +747,12 @@ definitions:
         items:
           $ref: '#/definitions/ent.Notifier'
         type: array
+      offline_command_receipts:
+        description: OfflineCommandReceipts holds the value of the offline_command_receipts
+          edge.
+        items:
+          $ref: '#/definitions/ent.OfflineCommandReceipt'
+        type: array
       tags:
         description: Tags holds the value of the tags edge.
         items:
@@ -1056,6 +1062,69 @@ definitions:
         allOf:
         - $ref: '#/definitions/ent.User'
         description: User holds the value of the user edge.
+    type: object
+  ent.OfflineCommandReceipt:
+    properties:
+      accepted_at:
+        description: AcceptedAt holds the value of the "accepted_at" field.
+        type: string
+      command_id:
+        description: CommandID holds the value of the "command_id" field.
+        type: string
+      command_type:
+        description: CommandType holds the value of the "command_type" field.
+        type: string
+      content_hash:
+        description: ContentHash holds the value of the "content_hash" field.
+        type: string
+      created_at:
+        description: CreatedAt holds the value of the "created_at" field.
+        type: string
+      edges:
+        allOf:
+        - $ref: '#/definitions/ent.OfflineCommandReceiptEdges'
+        description: |-
+          Edges holds the relations/edges for other nodes in the graph.
+          The values are being populated by the OfflineCommandReceiptQuery when eager-loading is set.
+      group_id:
+        description: GroupID holds the value of the "group_id" field.
+        type: string
+      id:
+        description: ID of the ent.
+        type: string
+      instance_epoch:
+        description: InstanceEpoch holds the value of the "instance_epoch" field.
+        type: string
+      membership_id:
+        description: MembershipID holds the value of the "membership_id" field.
+        type: string
+      principal_id:
+        description: PrincipalID holds the value of the "principal_id" field.
+        type: string
+      replay_window_ends_at:
+        description: ReplayWindowEndsAt holds the value of the "replay_window_ends_at"
+          field.
+        type: string
+      result_body:
+        description: ResultBody holds the value of the "result_body" field.
+        type: string
+      state_revision:
+        description: StateRevision holds the value of the "state_revision" field.
+        type: integer
+      status:
+        allOf:
+        - $ref: '#/definitions/offlinecommandreceipt.Status'
+        description: Status holds the value of the "status" field.
+      updated_at:
+        description: UpdatedAt holds the value of the "updated_at" field.
+        type: string
+    type: object
+  ent.OfflineCommandReceiptEdges:
+    properties:
+      group:
+        allOf:
+        - $ref: '#/definitions/ent.Group'
+        description: Group holds the value of the group edge.
     type: object
   ent.PasswordResetTokens:
     properties:
@@ -1388,6 +1457,18 @@ definitions:
     - StatusPreviewed
     - StatusApplying
     - StatusApplied
+  offlinecommandreceipt.Status:
+    enum:
+    - applied
+    - applied
+    - unchanged
+    - closed
+    type: string
+    x-enum-varnames:
+    - DefaultStatus
+    - StatusApplied
+    - StatusUnchanged
+    - StatusClosed
   repo.APIKeyCreate:
     properties:
       expiresAt:
@@ -2675,6 +2756,125 @@ definitions:
         type: array
       write:
         $ref: '#/definitions/repo.OfflineSnapshotWrite'
+    type: object
+  repo.OfflineCommandConflict:
+    properties:
+      current: {}
+      currentVersion:
+        type: string
+      expected: {}
+      field:
+        type: string
+      recordId:
+        type: string
+      recordType:
+        type: string
+    type: object
+  repo.OfflineCommandEnvelope:
+    properties:
+      batchId:
+        type: string
+      collectionId:
+        type: string
+      commandId:
+        type: string
+      contractVersion:
+        type: integer
+      instanceEpoch:
+        type: string
+      membershipId:
+        type: string
+      payload:
+        type: object
+      preconditions:
+        type: object
+      type:
+        type: string
+    type: object
+  repo.OfflineCommandRemovedRecords:
+    properties:
+      attachments:
+        items:
+          type: string
+        type: array
+      entities:
+        items:
+          type: string
+        type: array
+      entityTypes:
+        items:
+          type: string
+        type: array
+      maintenanceEntries:
+        items:
+          type: string
+        type: array
+      tags:
+        items:
+          type: string
+        type: array
+      templates:
+        items:
+          type: string
+        type: array
+    type: object
+  repo.OfflineCommandResult:
+    properties:
+      acceptedAt:
+        type: string
+      batchId:
+        type: string
+      code:
+        type: string
+      commandId:
+        type: string
+      conflicts:
+        items:
+          $ref: '#/definitions/repo.OfflineCommandConflict'
+        type: array
+      contractVersion:
+        type: integer
+      current:
+        $ref: '#/definitions/repo.OfflineCommandResultRecords'
+      instanceEpoch:
+        type: string
+      membershipId:
+        type: string
+      reason:
+        type: string
+      records:
+        $ref: '#/definitions/repo.OfflineCommandResultRecords'
+      removed:
+        $ref: '#/definitions/repo.OfflineCommandRemovedRecords'
+      replayWindowEndsAt:
+        type: string
+      stateRevision:
+        type: integer
+      status:
+        type: string
+    type: object
+  repo.OfflineCommandResultRecords:
+    properties:
+      entities:
+        items:
+          $ref: '#/definitions/repo.OfflineSnapshotEntity'
+        type: array
+      entityTypes:
+        items:
+          $ref: '#/definitions/repo.OfflineSnapshotEntityType'
+        type: array
+      maintenanceEntries:
+        items:
+          $ref: '#/definitions/repo.OfflineSnapshotMaintenanceEntry'
+        type: array
+      tags:
+        items:
+          $ref: '#/definitions/repo.OfflineSnapshotTag'
+        type: array
+      templates:
+        items:
+          $ref: '#/definitions/repo.OfflineSnapshotTemplate'
+        type: array
     type: object
   repo.OfflineSnapshotAttachment:
     properties:
@@ -5398,6 +5598,58 @@ paths:
       security:
       - Bearer: []
       summary: Download an independent backup kit ZIP
+      tags:
+      - Offline
+  /v1/offline/collections/{collectionId}/commands:
+    post:
+      consumes:
+      - application/json
+      description: Applies one durable v1 domain command atomically with its replay
+        receipt. The same command ID and canonical content returns the recorded result;
+        different content is refused.
+      parameters:
+      - description: Collection ID
+        in: path
+        name: collectionId
+        required: true
+        type: string
+      - description: Command envelope
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/repo.OfflineCommandEnvelope'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/repo.OfflineCommandResult'
+        "400":
+          description: Malformed command
+          schema:
+            $ref: '#/definitions/validate.ErrorResponse'
+        "401":
+          description: Session is not verified
+          schema:
+            $ref: '#/definitions/validate.ErrorResponse'
+        "403":
+          description: Collection access is temporarily suspended or finally lost
+          schema:
+            $ref: '#/definitions/validate.ErrorResponse'
+        "409":
+          description: Conflict, rejection, unknown outcome or changed membership
+          schema:
+            $ref: '#/definitions/repo.OfflineCommandResult'
+        "503":
+          description: Collection writes are closed during restore, or snapshot is
+            unavailable
+          schema:
+            $ref: '#/definitions/validate.ErrorResponse'
+      security:
+      - Bearer: []
+      summary: Submit one offline collection command
       tags:
       - Offline
   /v1/offline/collections/{collectionId}/files/{fileId}:

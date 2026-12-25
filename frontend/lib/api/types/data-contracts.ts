@@ -52,6 +52,13 @@ export enum AppKeyAccess {
   AppKeyAccessWrite = "write",
 }
 
+export enum OfflinecommandreceiptStatus {
+  DefaultStatus = "applied",
+  StatusApplied = "applied",
+  StatusUnchanged = "unchanged",
+  StatusClosed = "closed",
+}
+
 export enum McpbatchcommandStatus {
   DefaultStatus = "previewed",
   StatusPreviewed = "previewed",
@@ -571,6 +578,8 @@ export interface EntGroupEdges {
   mcp_batch_commands: EntMCPBatchCommand[];
   /** Notifiers holds the value of the notifiers edge. */
   notifiers: EntNotifier[];
+  /** OfflineCommandReceipts holds the value of the offline_command_receipts edge. */
+  offline_command_receipts: EntOfflineCommandReceipt[];
   /** Tags holds the value of the tags edge. */
   tags: EntTag[];
   /** UserGroups holds the value of the user_groups edge. */
@@ -781,6 +790,49 @@ export interface EntNotifierEdges {
   group: EntGroup;
   /** User holds the value of the user edge. */
   user: EntUser;
+}
+
+export interface EntOfflineCommandReceipt {
+  /** AcceptedAt holds the value of the "accepted_at" field. */
+  accepted_at: string;
+  /** CommandID holds the value of the "command_id" field. */
+  command_id: string;
+  /** CommandType holds the value of the "command_type" field. */
+  command_type: string;
+  /** ContentHash holds the value of the "content_hash" field. */
+  content_hash: string;
+  /** CreatedAt holds the value of the "created_at" field. */
+  created_at: string;
+  /**
+   * Edges holds the relations/edges for other nodes in the graph.
+   * The values are being populated by the OfflineCommandReceiptQuery when eager-loading is set.
+   */
+  edges: EntOfflineCommandReceiptEdges;
+  /** GroupID holds the value of the "group_id" field. */
+  group_id: string;
+  /** ID of the ent. */
+  id: string;
+  /** InstanceEpoch holds the value of the "instance_epoch" field. */
+  instance_epoch: string;
+  /** MembershipID holds the value of the "membership_id" field. */
+  membership_id: string;
+  /** PrincipalID holds the value of the "principal_id" field. */
+  principal_id: string;
+  /** ReplayWindowEndsAt holds the value of the "replay_window_ends_at" field. */
+  replay_window_ends_at: string;
+  /** ResultBody holds the value of the "result_body" field. */
+  result_body: string;
+  /** StateRevision holds the value of the "state_revision" field. */
+  state_revision: number;
+  /** Status holds the value of the "status" field. */
+  status: OfflinecommandreceiptStatus;
+  /** UpdatedAt holds the value of the "updated_at" field. */
+  updated_at: string;
+}
+
+export interface EntOfflineCommandReceiptEdges {
+  /** Group holds the value of the group edge. */
+  group: EntGroup;
 }
 
 export interface EntPasswordResetTokens {
@@ -1600,6 +1652,62 @@ export interface OfflineCollectionSnapshot {
   tags: OfflineSnapshotTag[];
   templates: OfflineSnapshotTemplate[];
   write: OfflineSnapshotWrite;
+}
+
+export interface OfflineCommandConflict {
+  current: any;
+  currentVersion: string;
+  expected: any;
+  field: string;
+  recordId: string;
+  recordType: string;
+}
+
+export interface OfflineCommandEnvelope {
+  batchId: string;
+  collectionId: string;
+  commandId: string;
+  contractVersion: number;
+  instanceEpoch: string;
+  membershipId: string;
+  payload: object;
+  preconditions: object;
+  type: string;
+}
+
+export interface OfflineCommandRemovedRecords {
+  attachments: string[];
+  entities: string[];
+  entityTypes: string[];
+  maintenanceEntries: string[];
+  tags: string[];
+  templates: string[];
+}
+
+export interface OfflineCommandResult {
+  acceptedAt: string;
+  batchId: string;
+  code: string;
+  commandId: string;
+  conflicts: OfflineCommandConflict[];
+  contractVersion: number;
+  current: OfflineCommandResultRecords;
+  instanceEpoch: string;
+  membershipId: string;
+  reason: string;
+  records: OfflineCommandResultRecords;
+  removed: OfflineCommandRemovedRecords;
+  replayWindowEndsAt: string;
+  stateRevision: number;
+  status: string;
+}
+
+export interface OfflineCommandResultRecords {
+  entities: OfflineSnapshotEntity[];
+  entityTypes: OfflineSnapshotEntityType[];
+  maintenanceEntries: OfflineSnapshotMaintenanceEntry[];
+  tags: OfflineSnapshotTag[];
+  templates: OfflineSnapshotTemplate[];
 }
 
 export interface OfflineSnapshotAttachment {

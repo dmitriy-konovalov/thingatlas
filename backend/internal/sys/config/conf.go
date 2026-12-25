@@ -72,6 +72,9 @@ type Config struct {
 	// OfflineEpochFile is the self-host operator-managed replay epoch marker
 	// outside the database backup scope (HBOX_OFFLINE_EPOCH_FILE).
 	OfflineEpochFile string `yaml:"offline_epoch_file"`
+	// OfflineReplayWindow is the bounded server-side window in which an
+	// exact command retry returns its recorded result. Defaults to 30 days.
+	OfflineReplayWindow time.Duration `yaml:"offline_replay_window" conf:"default:720h"`
 }
 
 // SearchConf selects and configures the free-text search engine. The default

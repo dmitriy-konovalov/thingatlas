@@ -36,6 +36,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/maintenanceentry"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/mcpbatchcommand"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/notifier"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/offlinecommandreceipt"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/offlinewritestate"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/passwordresettokens"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/predicate"
@@ -79,6 +80,7 @@ const (
 	TypeMCPBatchCommand              = "MCPBatchCommand"
 	TypeMaintenanceEntry             = "MaintenanceEntry"
 	TypeNotifier                     = "Notifier"
+	TypeOfflineCommandReceipt        = "OfflineCommandReceipt"
 	TypeOfflineWriteState            = "OfflineWriteState"
 	TypePasswordResetTokens          = "PasswordResetTokens"
 	TypeRestoreRun                   = "RestoreRun"
@@ -15314,70 +15316,73 @@ func (m *ExportMutation) ResetEdge(name string) error {
 // GroupMutation represents an operation that mutates the Group nodes in the graph.
 type GroupMutation struct {
 	config
-	op                            Op
-	typ                           string
-	id                            *uuid.UUID
-	created_at                    *time.Time
-	updated_at                    *time.Time
-	name                          *string
-	currency                      *string
-	hosted                        *bool
-	attachment_bytes              *int64
-	addattachment_bytes           *int64
-	closure_requested_at          *time.Time
-	closure_notified_at           *time.Time
-	closure_deadline_at           *time.Time
-	closure_cancelled_at          *time.Time
-	closure_revision              *int64
-	addclosure_revision           *int64
-	provisioning_operation_id     *uuid.UUID
-	provisioning_issuer           *string
-	provisioning_subject          *string
-	provisioning_prepared_at      *time.Time
-	preparation_confirmed_at      *time.Time
-	deletion_confirmed_at         *time.Time
-	maintenance_reminders_enabled *bool
-	state_revision                *int64
-	addstate_revision             *int64
-	legacy_label_origins          *[]string
-	appendlegacy_label_origins    []string
-	clearedFields                 map[string]struct{}
-	users                         map[uuid.UUID]struct{}
-	removedusers                  map[uuid.UUID]struct{}
-	clearedusers                  bool
-	entity_types                  map[uuid.UUID]struct{}
-	removedentity_types           map[uuid.UUID]struct{}
-	clearedentity_types           bool
-	entities                      map[uuid.UUID]struct{}
-	removedentities               map[uuid.UUID]struct{}
-	clearedentities               bool
-	tags                          map[uuid.UUID]struct{}
-	removedtags                   map[uuid.UUID]struct{}
-	clearedtags                   bool
-	invitation_tokens             map[uuid.UUID]struct{}
-	removedinvitation_tokens      map[uuid.UUID]struct{}
-	clearedinvitation_tokens      bool
-	notifiers                     map[uuid.UUID]struct{}
-	removednotifiers              map[uuid.UUID]struct{}
-	clearednotifiers              bool
-	entity_templates              map[uuid.UUID]struct{}
-	removedentity_templates       map[uuid.UUID]struct{}
-	clearedentity_templates       bool
-	exports                       map[uuid.UUID]struct{}
-	removedexports                map[uuid.UUID]struct{}
-	clearedexports                bool
-	app_key_collections           map[uuid.UUID]struct{}
-	removedapp_key_collections    map[uuid.UUID]struct{}
-	clearedapp_key_collections    bool
-	mcp_batch_commands            map[uuid.UUID]struct{}
-	removedmcp_batch_commands     map[uuid.UUID]struct{}
-	clearedmcp_batch_commands     bool
-	maintenance_reminders         map[uuid.UUID]struct{}
-	removedmaintenance_reminders  map[uuid.UUID]struct{}
-	clearedmaintenance_reminders  bool
-	done                          bool
-	oldValue                      func(context.Context) (*Group, error)
-	predicates                    []predicate.Group
+	op                              Op
+	typ                             string
+	id                              *uuid.UUID
+	created_at                      *time.Time
+	updated_at                      *time.Time
+	name                            *string
+	currency                        *string
+	hosted                          *bool
+	attachment_bytes                *int64
+	addattachment_bytes             *int64
+	closure_requested_at            *time.Time
+	closure_notified_at             *time.Time
+	closure_deadline_at             *time.Time
+	closure_cancelled_at            *time.Time
+	closure_revision                *int64
+	addclosure_revision             *int64
+	provisioning_operation_id       *uuid.UUID
+	provisioning_issuer             *string
+	provisioning_subject            *string
+	provisioning_prepared_at        *time.Time
+	preparation_confirmed_at        *time.Time
+	deletion_confirmed_at           *time.Time
+	maintenance_reminders_enabled   *bool
+	state_revision                  *int64
+	addstate_revision               *int64
+	legacy_label_origins            *[]string
+	appendlegacy_label_origins      []string
+	clearedFields                   map[string]struct{}
+	users                           map[uuid.UUID]struct{}
+	removedusers                    map[uuid.UUID]struct{}
+	clearedusers                    bool
+	entity_types                    map[uuid.UUID]struct{}
+	removedentity_types             map[uuid.UUID]struct{}
+	clearedentity_types             bool
+	entities                        map[uuid.UUID]struct{}
+	removedentities                 map[uuid.UUID]struct{}
+	clearedentities                 bool
+	tags                            map[uuid.UUID]struct{}
+	removedtags                     map[uuid.UUID]struct{}
+	clearedtags                     bool
+	invitation_tokens               map[uuid.UUID]struct{}
+	removedinvitation_tokens        map[uuid.UUID]struct{}
+	clearedinvitation_tokens        bool
+	notifiers                       map[uuid.UUID]struct{}
+	removednotifiers                map[uuid.UUID]struct{}
+	clearednotifiers                bool
+	entity_templates                map[uuid.UUID]struct{}
+	removedentity_templates         map[uuid.UUID]struct{}
+	clearedentity_templates         bool
+	exports                         map[uuid.UUID]struct{}
+	removedexports                  map[uuid.UUID]struct{}
+	clearedexports                  bool
+	app_key_collections             map[uuid.UUID]struct{}
+	removedapp_key_collections      map[uuid.UUID]struct{}
+	clearedapp_key_collections      bool
+	mcp_batch_commands              map[uuid.UUID]struct{}
+	removedmcp_batch_commands       map[uuid.UUID]struct{}
+	clearedmcp_batch_commands       bool
+	maintenance_reminders           map[uuid.UUID]struct{}
+	removedmaintenance_reminders    map[uuid.UUID]struct{}
+	clearedmaintenance_reminders    bool
+	offline_command_receipts        map[uuid.UUID]struct{}
+	removedoffline_command_receipts map[uuid.UUID]struct{}
+	clearedoffline_command_receipts bool
+	done                            bool
+	oldValue                        func(context.Context) (*Group, error)
+	predicates                      []predicate.Group
 }
 
 var _ ent.Mutation = (*GroupMutation)(nil)
@@ -17003,6 +17008,60 @@ func (m *GroupMutation) ResetMaintenanceReminders() {
 	m.removedmaintenance_reminders = nil
 }
 
+// AddOfflineCommandReceiptIDs adds the "offline_command_receipts" edge to the OfflineCommandReceipt entity by ids.
+func (m *GroupMutation) AddOfflineCommandReceiptIDs(ids ...uuid.UUID) {
+	if m.offline_command_receipts == nil {
+		m.offline_command_receipts = make(map[uuid.UUID]struct{})
+	}
+	for i := range ids {
+		m.offline_command_receipts[ids[i]] = struct{}{}
+	}
+}
+
+// ClearOfflineCommandReceipts clears the "offline_command_receipts" edge to the OfflineCommandReceipt entity.
+func (m *GroupMutation) ClearOfflineCommandReceipts() {
+	m.clearedoffline_command_receipts = true
+}
+
+// OfflineCommandReceiptsCleared reports if the "offline_command_receipts" edge to the OfflineCommandReceipt entity was cleared.
+func (m *GroupMutation) OfflineCommandReceiptsCleared() bool {
+	return m.clearedoffline_command_receipts
+}
+
+// RemoveOfflineCommandReceiptIDs removes the "offline_command_receipts" edge to the OfflineCommandReceipt entity by IDs.
+func (m *GroupMutation) RemoveOfflineCommandReceiptIDs(ids ...uuid.UUID) {
+	if m.removedoffline_command_receipts == nil {
+		m.removedoffline_command_receipts = make(map[uuid.UUID]struct{})
+	}
+	for i := range ids {
+		delete(m.offline_command_receipts, ids[i])
+		m.removedoffline_command_receipts[ids[i]] = struct{}{}
+	}
+}
+
+// RemovedOfflineCommandReceipts returns the removed IDs of the "offline_command_receipts" edge to the OfflineCommandReceipt entity.
+func (m *GroupMutation) RemovedOfflineCommandReceiptsIDs() (ids []uuid.UUID) {
+	for id := range m.removedoffline_command_receipts {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// OfflineCommandReceiptsIDs returns the "offline_command_receipts" edge IDs in the mutation.
+func (m *GroupMutation) OfflineCommandReceiptsIDs() (ids []uuid.UUID) {
+	for id := range m.offline_command_receipts {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// ResetOfflineCommandReceipts resets all changes to the "offline_command_receipts" edge.
+func (m *GroupMutation) ResetOfflineCommandReceipts() {
+	m.offline_command_receipts = nil
+	m.clearedoffline_command_receipts = false
+	m.removedoffline_command_receipts = nil
+}
+
 // Where appends a list predicates to the GroupMutation builder.
 func (m *GroupMutation) Where(ps ...predicate.Group) {
 	m.predicates = append(m.predicates, ps...)
@@ -17561,7 +17620,7 @@ func (m *GroupMutation) ResetField(name string) error {
 
 // AddedEdges returns all edge names that were set/added in this mutation.
 func (m *GroupMutation) AddedEdges() []string {
-	edges := make([]string, 0, 11)
+	edges := make([]string, 0, 12)
 	if m.users != nil {
 		edges = append(edges, group.EdgeUsers)
 	}
@@ -17594,6 +17653,9 @@ func (m *GroupMutation) AddedEdges() []string {
 	}
 	if m.maintenance_reminders != nil {
 		edges = append(edges, group.EdgeMaintenanceReminders)
+	}
+	if m.offline_command_receipts != nil {
+		edges = append(edges, group.EdgeOfflineCommandReceipts)
 	}
 	return edges
 }
@@ -17668,13 +17730,19 @@ func (m *GroupMutation) AddedIDs(name string) []ent.Value {
 			ids = append(ids, id)
 		}
 		return ids
+	case group.EdgeOfflineCommandReceipts:
+		ids := make([]ent.Value, 0, len(m.offline_command_receipts))
+		for id := range m.offline_command_receipts {
+			ids = append(ids, id)
+		}
+		return ids
 	}
 	return nil
 }
 
 // RemovedEdges returns all edge names that were removed in this mutation.
 func (m *GroupMutation) RemovedEdges() []string {
-	edges := make([]string, 0, 11)
+	edges := make([]string, 0, 12)
 	if m.removedusers != nil {
 		edges = append(edges, group.EdgeUsers)
 	}
@@ -17707,6 +17775,9 @@ func (m *GroupMutation) RemovedEdges() []string {
 	}
 	if m.removedmaintenance_reminders != nil {
 		edges = append(edges, group.EdgeMaintenanceReminders)
+	}
+	if m.removedoffline_command_receipts != nil {
+		edges = append(edges, group.EdgeOfflineCommandReceipts)
 	}
 	return edges
 }
@@ -17781,13 +17852,19 @@ func (m *GroupMutation) RemovedIDs(name string) []ent.Value {
 			ids = append(ids, id)
 		}
 		return ids
+	case group.EdgeOfflineCommandReceipts:
+		ids := make([]ent.Value, 0, len(m.removedoffline_command_receipts))
+		for id := range m.removedoffline_command_receipts {
+			ids = append(ids, id)
+		}
+		return ids
 	}
 	return nil
 }
 
 // ClearedEdges returns all edge names that were cleared in this mutation.
 func (m *GroupMutation) ClearedEdges() []string {
-	edges := make([]string, 0, 11)
+	edges := make([]string, 0, 12)
 	if m.clearedusers {
 		edges = append(edges, group.EdgeUsers)
 	}
@@ -17821,6 +17898,9 @@ func (m *GroupMutation) ClearedEdges() []string {
 	if m.clearedmaintenance_reminders {
 		edges = append(edges, group.EdgeMaintenanceReminders)
 	}
+	if m.clearedoffline_command_receipts {
+		edges = append(edges, group.EdgeOfflineCommandReceipts)
+	}
 	return edges
 }
 
@@ -17850,6 +17930,8 @@ func (m *GroupMutation) EdgeCleared(name string) bool {
 		return m.clearedmcp_batch_commands
 	case group.EdgeMaintenanceReminders:
 		return m.clearedmaintenance_reminders
+	case group.EdgeOfflineCommandReceipts:
+		return m.clearedoffline_command_receipts
 	}
 	return false
 }
@@ -17898,6 +17980,9 @@ func (m *GroupMutation) ResetEdge(name string) error {
 		return nil
 	case group.EdgeMaintenanceReminders:
 		m.ResetMaintenanceReminders()
+		return nil
+	case group.EdgeOfflineCommandReceipts:
+		m.ResetOfflineCommandReceipts()
 		return nil
 	}
 	return fmt.Errorf("unknown Group edge %s", name)
@@ -25639,6 +25724,1130 @@ func (m *NotifierMutation) ResetEdge(name string) error {
 		return nil
 	}
 	return fmt.Errorf("unknown Notifier edge %s", name)
+}
+
+// OfflineCommandReceiptMutation represents an operation that mutates the OfflineCommandReceipt nodes in the graph.
+type OfflineCommandReceiptMutation struct {
+	config
+	op                    Op
+	typ                   string
+	id                    *uuid.UUID
+	created_at            *time.Time
+	updated_at            *time.Time
+	principal_id          *uuid.UUID
+	command_id            *uuid.UUID
+	content_hash          *string
+	command_type          *string
+	instance_epoch        *string
+	membership_id         *string
+	status                *offlinecommandreceipt.Status
+	accepted_at           *time.Time
+	replay_window_ends_at *time.Time
+	state_revision        *int64
+	addstate_revision     *int64
+	result_body           *string
+	clearedFields         map[string]struct{}
+	group                 *uuid.UUID
+	clearedgroup          bool
+	done                  bool
+	oldValue              func(context.Context) (*OfflineCommandReceipt, error)
+	predicates            []predicate.OfflineCommandReceipt
+}
+
+var _ ent.Mutation = (*OfflineCommandReceiptMutation)(nil)
+
+// offlinecommandreceiptOption allows management of the mutation configuration using functional options.
+type offlinecommandreceiptOption func(*OfflineCommandReceiptMutation)
+
+// newOfflineCommandReceiptMutation creates new mutation for the OfflineCommandReceipt entity.
+func newOfflineCommandReceiptMutation(c config, op Op, opts ...offlinecommandreceiptOption) *OfflineCommandReceiptMutation {
+	m := &OfflineCommandReceiptMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeOfflineCommandReceipt,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withOfflineCommandReceiptID sets the ID field of the mutation.
+func withOfflineCommandReceiptID(id uuid.UUID) offlinecommandreceiptOption {
+	return func(m *OfflineCommandReceiptMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *OfflineCommandReceipt
+		)
+		m.oldValue = func(ctx context.Context) (*OfflineCommandReceipt, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().OfflineCommandReceipt.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withOfflineCommandReceipt sets the old OfflineCommandReceipt of the mutation.
+func withOfflineCommandReceipt(node *OfflineCommandReceipt) offlinecommandreceiptOption {
+	return func(m *OfflineCommandReceiptMutation) {
+		m.oldValue = func(context.Context) (*OfflineCommandReceipt, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m OfflineCommandReceiptMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m OfflineCommandReceiptMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of OfflineCommandReceipt entities.
+func (m *OfflineCommandReceiptMutation) SetID(id uuid.UUID) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *OfflineCommandReceiptMutation) ID() (id uuid.UUID, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *OfflineCommandReceiptMutation) IDs(ctx context.Context) ([]uuid.UUID, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []uuid.UUID{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().OfflineCommandReceipt.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *OfflineCommandReceiptMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *OfflineCommandReceiptMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the OfflineCommandReceipt entity.
+// If the OfflineCommandReceipt object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OfflineCommandReceiptMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *OfflineCommandReceiptMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (m *OfflineCommandReceiptMutation) SetUpdatedAt(t time.Time) {
+	m.updated_at = &t
+}
+
+// UpdatedAt returns the value of the "updated_at" field in the mutation.
+func (m *OfflineCommandReceiptMutation) UpdatedAt() (r time.Time, exists bool) {
+	v := m.updated_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedAt returns the old "updated_at" field's value of the OfflineCommandReceipt entity.
+// If the OfflineCommandReceipt object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OfflineCommandReceiptMutation) OldUpdatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedAt: %w", err)
+	}
+	return oldValue.UpdatedAt, nil
+}
+
+// ResetUpdatedAt resets all changes to the "updated_at" field.
+func (m *OfflineCommandReceiptMutation) ResetUpdatedAt() {
+	m.updated_at = nil
+}
+
+// SetGroupID sets the "group_id" field.
+func (m *OfflineCommandReceiptMutation) SetGroupID(u uuid.UUID) {
+	m.group = &u
+}
+
+// GroupID returns the value of the "group_id" field in the mutation.
+func (m *OfflineCommandReceiptMutation) GroupID() (r uuid.UUID, exists bool) {
+	v := m.group
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldGroupID returns the old "group_id" field's value of the OfflineCommandReceipt entity.
+// If the OfflineCommandReceipt object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OfflineCommandReceiptMutation) OldGroupID(ctx context.Context) (v uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldGroupID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldGroupID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldGroupID: %w", err)
+	}
+	return oldValue.GroupID, nil
+}
+
+// ResetGroupID resets all changes to the "group_id" field.
+func (m *OfflineCommandReceiptMutation) ResetGroupID() {
+	m.group = nil
+}
+
+// SetPrincipalID sets the "principal_id" field.
+func (m *OfflineCommandReceiptMutation) SetPrincipalID(u uuid.UUID) {
+	m.principal_id = &u
+}
+
+// PrincipalID returns the value of the "principal_id" field in the mutation.
+func (m *OfflineCommandReceiptMutation) PrincipalID() (r uuid.UUID, exists bool) {
+	v := m.principal_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPrincipalID returns the old "principal_id" field's value of the OfflineCommandReceipt entity.
+// If the OfflineCommandReceipt object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OfflineCommandReceiptMutation) OldPrincipalID(ctx context.Context) (v uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPrincipalID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPrincipalID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPrincipalID: %w", err)
+	}
+	return oldValue.PrincipalID, nil
+}
+
+// ResetPrincipalID resets all changes to the "principal_id" field.
+func (m *OfflineCommandReceiptMutation) ResetPrincipalID() {
+	m.principal_id = nil
+}
+
+// SetCommandID sets the "command_id" field.
+func (m *OfflineCommandReceiptMutation) SetCommandID(u uuid.UUID) {
+	m.command_id = &u
+}
+
+// CommandID returns the value of the "command_id" field in the mutation.
+func (m *OfflineCommandReceiptMutation) CommandID() (r uuid.UUID, exists bool) {
+	v := m.command_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCommandID returns the old "command_id" field's value of the OfflineCommandReceipt entity.
+// If the OfflineCommandReceipt object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OfflineCommandReceiptMutation) OldCommandID(ctx context.Context) (v uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCommandID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCommandID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCommandID: %w", err)
+	}
+	return oldValue.CommandID, nil
+}
+
+// ResetCommandID resets all changes to the "command_id" field.
+func (m *OfflineCommandReceiptMutation) ResetCommandID() {
+	m.command_id = nil
+}
+
+// SetContentHash sets the "content_hash" field.
+func (m *OfflineCommandReceiptMutation) SetContentHash(s string) {
+	m.content_hash = &s
+}
+
+// ContentHash returns the value of the "content_hash" field in the mutation.
+func (m *OfflineCommandReceiptMutation) ContentHash() (r string, exists bool) {
+	v := m.content_hash
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldContentHash returns the old "content_hash" field's value of the OfflineCommandReceipt entity.
+// If the OfflineCommandReceipt object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OfflineCommandReceiptMutation) OldContentHash(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldContentHash is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldContentHash requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldContentHash: %w", err)
+	}
+	return oldValue.ContentHash, nil
+}
+
+// ResetContentHash resets all changes to the "content_hash" field.
+func (m *OfflineCommandReceiptMutation) ResetContentHash() {
+	m.content_hash = nil
+}
+
+// SetCommandType sets the "command_type" field.
+func (m *OfflineCommandReceiptMutation) SetCommandType(s string) {
+	m.command_type = &s
+}
+
+// CommandType returns the value of the "command_type" field in the mutation.
+func (m *OfflineCommandReceiptMutation) CommandType() (r string, exists bool) {
+	v := m.command_type
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCommandType returns the old "command_type" field's value of the OfflineCommandReceipt entity.
+// If the OfflineCommandReceipt object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OfflineCommandReceiptMutation) OldCommandType(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCommandType is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCommandType requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCommandType: %w", err)
+	}
+	return oldValue.CommandType, nil
+}
+
+// ResetCommandType resets all changes to the "command_type" field.
+func (m *OfflineCommandReceiptMutation) ResetCommandType() {
+	m.command_type = nil
+}
+
+// SetInstanceEpoch sets the "instance_epoch" field.
+func (m *OfflineCommandReceiptMutation) SetInstanceEpoch(s string) {
+	m.instance_epoch = &s
+}
+
+// InstanceEpoch returns the value of the "instance_epoch" field in the mutation.
+func (m *OfflineCommandReceiptMutation) InstanceEpoch() (r string, exists bool) {
+	v := m.instance_epoch
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldInstanceEpoch returns the old "instance_epoch" field's value of the OfflineCommandReceipt entity.
+// If the OfflineCommandReceipt object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OfflineCommandReceiptMutation) OldInstanceEpoch(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldInstanceEpoch is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldInstanceEpoch requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldInstanceEpoch: %w", err)
+	}
+	return oldValue.InstanceEpoch, nil
+}
+
+// ResetInstanceEpoch resets all changes to the "instance_epoch" field.
+func (m *OfflineCommandReceiptMutation) ResetInstanceEpoch() {
+	m.instance_epoch = nil
+}
+
+// SetMembershipID sets the "membership_id" field.
+func (m *OfflineCommandReceiptMutation) SetMembershipID(s string) {
+	m.membership_id = &s
+}
+
+// MembershipID returns the value of the "membership_id" field in the mutation.
+func (m *OfflineCommandReceiptMutation) MembershipID() (r string, exists bool) {
+	v := m.membership_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldMembershipID returns the old "membership_id" field's value of the OfflineCommandReceipt entity.
+// If the OfflineCommandReceipt object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OfflineCommandReceiptMutation) OldMembershipID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldMembershipID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldMembershipID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldMembershipID: %w", err)
+	}
+	return oldValue.MembershipID, nil
+}
+
+// ResetMembershipID resets all changes to the "membership_id" field.
+func (m *OfflineCommandReceiptMutation) ResetMembershipID() {
+	m.membership_id = nil
+}
+
+// SetStatus sets the "status" field.
+func (m *OfflineCommandReceiptMutation) SetStatus(o offlinecommandreceipt.Status) {
+	m.status = &o
+}
+
+// Status returns the value of the "status" field in the mutation.
+func (m *OfflineCommandReceiptMutation) Status() (r offlinecommandreceipt.Status, exists bool) {
+	v := m.status
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldStatus returns the old "status" field's value of the OfflineCommandReceipt entity.
+// If the OfflineCommandReceipt object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OfflineCommandReceiptMutation) OldStatus(ctx context.Context) (v offlinecommandreceipt.Status, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldStatus is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldStatus requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldStatus: %w", err)
+	}
+	return oldValue.Status, nil
+}
+
+// ResetStatus resets all changes to the "status" field.
+func (m *OfflineCommandReceiptMutation) ResetStatus() {
+	m.status = nil
+}
+
+// SetAcceptedAt sets the "accepted_at" field.
+func (m *OfflineCommandReceiptMutation) SetAcceptedAt(t time.Time) {
+	m.accepted_at = &t
+}
+
+// AcceptedAt returns the value of the "accepted_at" field in the mutation.
+func (m *OfflineCommandReceiptMutation) AcceptedAt() (r time.Time, exists bool) {
+	v := m.accepted_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAcceptedAt returns the old "accepted_at" field's value of the OfflineCommandReceipt entity.
+// If the OfflineCommandReceipt object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OfflineCommandReceiptMutation) OldAcceptedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAcceptedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAcceptedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAcceptedAt: %w", err)
+	}
+	return oldValue.AcceptedAt, nil
+}
+
+// ResetAcceptedAt resets all changes to the "accepted_at" field.
+func (m *OfflineCommandReceiptMutation) ResetAcceptedAt() {
+	m.accepted_at = nil
+}
+
+// SetReplayWindowEndsAt sets the "replay_window_ends_at" field.
+func (m *OfflineCommandReceiptMutation) SetReplayWindowEndsAt(t time.Time) {
+	m.replay_window_ends_at = &t
+}
+
+// ReplayWindowEndsAt returns the value of the "replay_window_ends_at" field in the mutation.
+func (m *OfflineCommandReceiptMutation) ReplayWindowEndsAt() (r time.Time, exists bool) {
+	v := m.replay_window_ends_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldReplayWindowEndsAt returns the old "replay_window_ends_at" field's value of the OfflineCommandReceipt entity.
+// If the OfflineCommandReceipt object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OfflineCommandReceiptMutation) OldReplayWindowEndsAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldReplayWindowEndsAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldReplayWindowEndsAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldReplayWindowEndsAt: %w", err)
+	}
+	return oldValue.ReplayWindowEndsAt, nil
+}
+
+// ResetReplayWindowEndsAt resets all changes to the "replay_window_ends_at" field.
+func (m *OfflineCommandReceiptMutation) ResetReplayWindowEndsAt() {
+	m.replay_window_ends_at = nil
+}
+
+// SetStateRevision sets the "state_revision" field.
+func (m *OfflineCommandReceiptMutation) SetStateRevision(i int64) {
+	m.state_revision = &i
+	m.addstate_revision = nil
+}
+
+// StateRevision returns the value of the "state_revision" field in the mutation.
+func (m *OfflineCommandReceiptMutation) StateRevision() (r int64, exists bool) {
+	v := m.state_revision
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldStateRevision returns the old "state_revision" field's value of the OfflineCommandReceipt entity.
+// If the OfflineCommandReceipt object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OfflineCommandReceiptMutation) OldStateRevision(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldStateRevision is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldStateRevision requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldStateRevision: %w", err)
+	}
+	return oldValue.StateRevision, nil
+}
+
+// AddStateRevision adds i to the "state_revision" field.
+func (m *OfflineCommandReceiptMutation) AddStateRevision(i int64) {
+	if m.addstate_revision != nil {
+		*m.addstate_revision += i
+	} else {
+		m.addstate_revision = &i
+	}
+}
+
+// AddedStateRevision returns the value that was added to the "state_revision" field in this mutation.
+func (m *OfflineCommandReceiptMutation) AddedStateRevision() (r int64, exists bool) {
+	v := m.addstate_revision
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetStateRevision resets all changes to the "state_revision" field.
+func (m *OfflineCommandReceiptMutation) ResetStateRevision() {
+	m.state_revision = nil
+	m.addstate_revision = nil
+}
+
+// SetResultBody sets the "result_body" field.
+func (m *OfflineCommandReceiptMutation) SetResultBody(s string) {
+	m.result_body = &s
+}
+
+// ResultBody returns the value of the "result_body" field in the mutation.
+func (m *OfflineCommandReceiptMutation) ResultBody() (r string, exists bool) {
+	v := m.result_body
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldResultBody returns the old "result_body" field's value of the OfflineCommandReceipt entity.
+// If the OfflineCommandReceipt object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OfflineCommandReceiptMutation) OldResultBody(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldResultBody is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldResultBody requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldResultBody: %w", err)
+	}
+	return oldValue.ResultBody, nil
+}
+
+// ResetResultBody resets all changes to the "result_body" field.
+func (m *OfflineCommandReceiptMutation) ResetResultBody() {
+	m.result_body = nil
+}
+
+// ClearGroup clears the "group" edge to the Group entity.
+func (m *OfflineCommandReceiptMutation) ClearGroup() {
+	m.clearedgroup = true
+	m.clearedFields[offlinecommandreceipt.FieldGroupID] = struct{}{}
+}
+
+// GroupCleared reports if the "group" edge to the Group entity was cleared.
+func (m *OfflineCommandReceiptMutation) GroupCleared() bool {
+	return m.clearedgroup
+}
+
+// GroupIDs returns the "group" edge IDs in the mutation.
+// Note that IDs always returns len(IDs) <= 1 for unique edges, and you should use
+// GroupID instead. It exists only for internal usage by the builders.
+func (m *OfflineCommandReceiptMutation) GroupIDs() (ids []uuid.UUID) {
+	if id := m.group; id != nil {
+		ids = append(ids, *id)
+	}
+	return
+}
+
+// ResetGroup resets all changes to the "group" edge.
+func (m *OfflineCommandReceiptMutation) ResetGroup() {
+	m.group = nil
+	m.clearedgroup = false
+}
+
+// Where appends a list predicates to the OfflineCommandReceiptMutation builder.
+func (m *OfflineCommandReceiptMutation) Where(ps ...predicate.OfflineCommandReceipt) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the OfflineCommandReceiptMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *OfflineCommandReceiptMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.OfflineCommandReceipt, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *OfflineCommandReceiptMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *OfflineCommandReceiptMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (OfflineCommandReceipt).
+func (m *OfflineCommandReceiptMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *OfflineCommandReceiptMutation) Fields() []string {
+	fields := make([]string, 0, 14)
+	if m.created_at != nil {
+		fields = append(fields, offlinecommandreceipt.FieldCreatedAt)
+	}
+	if m.updated_at != nil {
+		fields = append(fields, offlinecommandreceipt.FieldUpdatedAt)
+	}
+	if m.group != nil {
+		fields = append(fields, offlinecommandreceipt.FieldGroupID)
+	}
+	if m.principal_id != nil {
+		fields = append(fields, offlinecommandreceipt.FieldPrincipalID)
+	}
+	if m.command_id != nil {
+		fields = append(fields, offlinecommandreceipt.FieldCommandID)
+	}
+	if m.content_hash != nil {
+		fields = append(fields, offlinecommandreceipt.FieldContentHash)
+	}
+	if m.command_type != nil {
+		fields = append(fields, offlinecommandreceipt.FieldCommandType)
+	}
+	if m.instance_epoch != nil {
+		fields = append(fields, offlinecommandreceipt.FieldInstanceEpoch)
+	}
+	if m.membership_id != nil {
+		fields = append(fields, offlinecommandreceipt.FieldMembershipID)
+	}
+	if m.status != nil {
+		fields = append(fields, offlinecommandreceipt.FieldStatus)
+	}
+	if m.accepted_at != nil {
+		fields = append(fields, offlinecommandreceipt.FieldAcceptedAt)
+	}
+	if m.replay_window_ends_at != nil {
+		fields = append(fields, offlinecommandreceipt.FieldReplayWindowEndsAt)
+	}
+	if m.state_revision != nil {
+		fields = append(fields, offlinecommandreceipt.FieldStateRevision)
+	}
+	if m.result_body != nil {
+		fields = append(fields, offlinecommandreceipt.FieldResultBody)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *OfflineCommandReceiptMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case offlinecommandreceipt.FieldCreatedAt:
+		return m.CreatedAt()
+	case offlinecommandreceipt.FieldUpdatedAt:
+		return m.UpdatedAt()
+	case offlinecommandreceipt.FieldGroupID:
+		return m.GroupID()
+	case offlinecommandreceipt.FieldPrincipalID:
+		return m.PrincipalID()
+	case offlinecommandreceipt.FieldCommandID:
+		return m.CommandID()
+	case offlinecommandreceipt.FieldContentHash:
+		return m.ContentHash()
+	case offlinecommandreceipt.FieldCommandType:
+		return m.CommandType()
+	case offlinecommandreceipt.FieldInstanceEpoch:
+		return m.InstanceEpoch()
+	case offlinecommandreceipt.FieldMembershipID:
+		return m.MembershipID()
+	case offlinecommandreceipt.FieldStatus:
+		return m.Status()
+	case offlinecommandreceipt.FieldAcceptedAt:
+		return m.AcceptedAt()
+	case offlinecommandreceipt.FieldReplayWindowEndsAt:
+		return m.ReplayWindowEndsAt()
+	case offlinecommandreceipt.FieldStateRevision:
+		return m.StateRevision()
+	case offlinecommandreceipt.FieldResultBody:
+		return m.ResultBody()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *OfflineCommandReceiptMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case offlinecommandreceipt.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	case offlinecommandreceipt.FieldUpdatedAt:
+		return m.OldUpdatedAt(ctx)
+	case offlinecommandreceipt.FieldGroupID:
+		return m.OldGroupID(ctx)
+	case offlinecommandreceipt.FieldPrincipalID:
+		return m.OldPrincipalID(ctx)
+	case offlinecommandreceipt.FieldCommandID:
+		return m.OldCommandID(ctx)
+	case offlinecommandreceipt.FieldContentHash:
+		return m.OldContentHash(ctx)
+	case offlinecommandreceipt.FieldCommandType:
+		return m.OldCommandType(ctx)
+	case offlinecommandreceipt.FieldInstanceEpoch:
+		return m.OldInstanceEpoch(ctx)
+	case offlinecommandreceipt.FieldMembershipID:
+		return m.OldMembershipID(ctx)
+	case offlinecommandreceipt.FieldStatus:
+		return m.OldStatus(ctx)
+	case offlinecommandreceipt.FieldAcceptedAt:
+		return m.OldAcceptedAt(ctx)
+	case offlinecommandreceipt.FieldReplayWindowEndsAt:
+		return m.OldReplayWindowEndsAt(ctx)
+	case offlinecommandreceipt.FieldStateRevision:
+		return m.OldStateRevision(ctx)
+	case offlinecommandreceipt.FieldResultBody:
+		return m.OldResultBody(ctx)
+	}
+	return nil, fmt.Errorf("unknown OfflineCommandReceipt field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *OfflineCommandReceiptMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case offlinecommandreceipt.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	case offlinecommandreceipt.FieldUpdatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedAt(v)
+		return nil
+	case offlinecommandreceipt.FieldGroupID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetGroupID(v)
+		return nil
+	case offlinecommandreceipt.FieldPrincipalID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPrincipalID(v)
+		return nil
+	case offlinecommandreceipt.FieldCommandID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCommandID(v)
+		return nil
+	case offlinecommandreceipt.FieldContentHash:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetContentHash(v)
+		return nil
+	case offlinecommandreceipt.FieldCommandType:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCommandType(v)
+		return nil
+	case offlinecommandreceipt.FieldInstanceEpoch:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetInstanceEpoch(v)
+		return nil
+	case offlinecommandreceipt.FieldMembershipID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetMembershipID(v)
+		return nil
+	case offlinecommandreceipt.FieldStatus:
+		v, ok := value.(offlinecommandreceipt.Status)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetStatus(v)
+		return nil
+	case offlinecommandreceipt.FieldAcceptedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAcceptedAt(v)
+		return nil
+	case offlinecommandreceipt.FieldReplayWindowEndsAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetReplayWindowEndsAt(v)
+		return nil
+	case offlinecommandreceipt.FieldStateRevision:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetStateRevision(v)
+		return nil
+	case offlinecommandreceipt.FieldResultBody:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetResultBody(v)
+		return nil
+	}
+	return fmt.Errorf("unknown OfflineCommandReceipt field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *OfflineCommandReceiptMutation) AddedFields() []string {
+	var fields []string
+	if m.addstate_revision != nil {
+		fields = append(fields, offlinecommandreceipt.FieldStateRevision)
+	}
+	return fields
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *OfflineCommandReceiptMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case offlinecommandreceipt.FieldStateRevision:
+		return m.AddedStateRevision()
+	}
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *OfflineCommandReceiptMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	case offlinecommandreceipt.FieldStateRevision:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddStateRevision(v)
+		return nil
+	}
+	return fmt.Errorf("unknown OfflineCommandReceipt numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *OfflineCommandReceiptMutation) ClearedFields() []string {
+	return nil
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *OfflineCommandReceiptMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *OfflineCommandReceiptMutation) ClearField(name string) error {
+	return fmt.Errorf("unknown OfflineCommandReceipt nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *OfflineCommandReceiptMutation) ResetField(name string) error {
+	switch name {
+	case offlinecommandreceipt.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	case offlinecommandreceipt.FieldUpdatedAt:
+		m.ResetUpdatedAt()
+		return nil
+	case offlinecommandreceipt.FieldGroupID:
+		m.ResetGroupID()
+		return nil
+	case offlinecommandreceipt.FieldPrincipalID:
+		m.ResetPrincipalID()
+		return nil
+	case offlinecommandreceipt.FieldCommandID:
+		m.ResetCommandID()
+		return nil
+	case offlinecommandreceipt.FieldContentHash:
+		m.ResetContentHash()
+		return nil
+	case offlinecommandreceipt.FieldCommandType:
+		m.ResetCommandType()
+		return nil
+	case offlinecommandreceipt.FieldInstanceEpoch:
+		m.ResetInstanceEpoch()
+		return nil
+	case offlinecommandreceipt.FieldMembershipID:
+		m.ResetMembershipID()
+		return nil
+	case offlinecommandreceipt.FieldStatus:
+		m.ResetStatus()
+		return nil
+	case offlinecommandreceipt.FieldAcceptedAt:
+		m.ResetAcceptedAt()
+		return nil
+	case offlinecommandreceipt.FieldReplayWindowEndsAt:
+		m.ResetReplayWindowEndsAt()
+		return nil
+	case offlinecommandreceipt.FieldStateRevision:
+		m.ResetStateRevision()
+		return nil
+	case offlinecommandreceipt.FieldResultBody:
+		m.ResetResultBody()
+		return nil
+	}
+	return fmt.Errorf("unknown OfflineCommandReceipt field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *OfflineCommandReceiptMutation) AddedEdges() []string {
+	edges := make([]string, 0, 1)
+	if m.group != nil {
+		edges = append(edges, offlinecommandreceipt.EdgeGroup)
+	}
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *OfflineCommandReceiptMutation) AddedIDs(name string) []ent.Value {
+	switch name {
+	case offlinecommandreceipt.EdgeGroup:
+		if id := m.group; id != nil {
+			return []ent.Value{*id}
+		}
+	}
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *OfflineCommandReceiptMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 1)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *OfflineCommandReceiptMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *OfflineCommandReceiptMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 1)
+	if m.clearedgroup {
+		edges = append(edges, offlinecommandreceipt.EdgeGroup)
+	}
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *OfflineCommandReceiptMutation) EdgeCleared(name string) bool {
+	switch name {
+	case offlinecommandreceipt.EdgeGroup:
+		return m.clearedgroup
+	}
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *OfflineCommandReceiptMutation) ClearEdge(name string) error {
+	switch name {
+	case offlinecommandreceipt.EdgeGroup:
+		m.ClearGroup()
+		return nil
+	}
+	return fmt.Errorf("unknown OfflineCommandReceipt unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *OfflineCommandReceiptMutation) ResetEdge(name string) error {
+	switch name {
+	case offlinecommandreceipt.EdgeGroup:
+		m.ResetGroup()
+		return nil
+	}
+	return fmt.Errorf("unknown OfflineCommandReceipt edge %s", name)
 }
 
 // OfflineWriteStateMutation represents an operation that mutates the OfflineWriteState nodes in the graph.

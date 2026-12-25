@@ -197,6 +197,17 @@ func (a *app) mountRoutes(r *chi.Mux, chain *errchain.ErrChain, repos *repo.AllR
 		r.Get("/offline/collections/{collectionId}/files/{fileId}", chain.ToHandlerFunc(v1Ctrl.HandleOfflineCollectionFile(), offlineMW...))
 		r.Get("/offline/collections/{collectionId}/backup-kit.csv", chain.ToHandlerFunc(v1Ctrl.HandleOfflineBackupKitCSV(), offlineMW...))
 		r.Post("/offline/collections/{collectionId}/backup-kit.zip", chain.ToHandlerFunc(v1Ctrl.HandleOfflineBackupKitZIP(), offlineMW...))
+		offlineCommandMW := []errchain.Middleware{
+			a.mwOfflinePolicy,
+			a.mwOfflineOutcomes,
+			a.mwOfflineCommandShape,
+			a.mwOfflineRequestShape,
+			a.mwAuthToken,
+			a.mwOfflineSessionAuth,
+			a.mwRoles(RoleModeOr, authroles.RoleUser.String()),
+			a.mwOfflineCollection,
+		}
+		r.Post("/offline/collections/{collectionId}/commands", chain.ToHandlerFunc(v1Ctrl.HandleOfflineCollectionCommand(), offlineCommandMW...))
 
 		// User management endpoints
 		verifiedAccountMW := slices.Concat(accountMW, []errchain.Middleware{a.mwVerifiedAccountCollections})

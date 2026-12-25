@@ -29,6 +29,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/maintenanceentry"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/mcpbatchcommand"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/notifier"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/offlinecommandreceipt"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/offlinewritestate"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/passwordresettokens"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/restorerun"
@@ -1298,6 +1299,73 @@ func init() {
 	notifierDescID := notifierMixinFields0[0].Descriptor()
 	// notifier.DefaultID holds the default value on creation for the id field.
 	notifier.DefaultID = notifierDescID.Default.(func() uuid.UUID)
+	offlinecommandreceiptMixin := schema.OfflineCommandReceipt{}.Mixin()
+	offlinecommandreceiptMixinFields0 := offlinecommandreceiptMixin[0].Fields()
+	_ = offlinecommandreceiptMixinFields0
+	offlinecommandreceiptFields := schema.OfflineCommandReceipt{}.Fields()
+	_ = offlinecommandreceiptFields
+	// offlinecommandreceiptDescCreatedAt is the schema descriptor for created_at field.
+	offlinecommandreceiptDescCreatedAt := offlinecommandreceiptMixinFields0[1].Descriptor()
+	// offlinecommandreceipt.DefaultCreatedAt holds the default value on creation for the created_at field.
+	offlinecommandreceipt.DefaultCreatedAt = offlinecommandreceiptDescCreatedAt.Default.(func() time.Time)
+	// offlinecommandreceiptDescUpdatedAt is the schema descriptor for updated_at field.
+	offlinecommandreceiptDescUpdatedAt := offlinecommandreceiptMixinFields0[2].Descriptor()
+	// offlinecommandreceipt.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	offlinecommandreceipt.DefaultUpdatedAt = offlinecommandreceiptDescUpdatedAt.Default.(func() time.Time)
+	// offlinecommandreceipt.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	offlinecommandreceipt.UpdateDefaultUpdatedAt = offlinecommandreceiptDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// offlinecommandreceiptDescContentHash is the schema descriptor for content_hash field.
+	offlinecommandreceiptDescContentHash := offlinecommandreceiptFields[2].Descriptor()
+	// offlinecommandreceipt.ContentHashValidator is a validator for the "content_hash" field. It is called by the builders before save.
+	offlinecommandreceipt.ContentHashValidator = func() func(string) error {
+		validators := offlinecommandreceiptDescContentHash.Validators
+		fns := [...]func(string) error{
+			validators[0].(func(string) error),
+			validators[1].(func(string) error),
+		}
+		return func(content_hash string) error {
+			for _, fn := range fns {
+				if err := fn(content_hash); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+	}()
+	// offlinecommandreceiptDescCommandType is the schema descriptor for command_type field.
+	offlinecommandreceiptDescCommandType := offlinecommandreceiptFields[3].Descriptor()
+	// offlinecommandreceipt.CommandTypeValidator is a validator for the "command_type" field. It is called by the builders before save.
+	offlinecommandreceipt.CommandTypeValidator = func() func(string) error {
+		validators := offlinecommandreceiptDescCommandType.Validators
+		fns := [...]func(string) error{
+			validators[0].(func(string) error),
+			validators[1].(func(string) error),
+		}
+		return func(command_type string) error {
+			for _, fn := range fns {
+				if err := fn(command_type); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+	}()
+	// offlinecommandreceiptDescInstanceEpoch is the schema descriptor for instance_epoch field.
+	offlinecommandreceiptDescInstanceEpoch := offlinecommandreceiptFields[4].Descriptor()
+	// offlinecommandreceipt.InstanceEpochValidator is a validator for the "instance_epoch" field. It is called by the builders before save.
+	offlinecommandreceipt.InstanceEpochValidator = offlinecommandreceiptDescInstanceEpoch.Validators[0].(func(string) error)
+	// offlinecommandreceiptDescMembershipID is the schema descriptor for membership_id field.
+	offlinecommandreceiptDescMembershipID := offlinecommandreceiptFields[5].Descriptor()
+	// offlinecommandreceipt.MembershipIDValidator is a validator for the "membership_id" field. It is called by the builders before save.
+	offlinecommandreceipt.MembershipIDValidator = offlinecommandreceiptDescMembershipID.Validators[0].(func(string) error)
+	// offlinecommandreceiptDescStateRevision is the schema descriptor for state_revision field.
+	offlinecommandreceiptDescStateRevision := offlinecommandreceiptFields[9].Descriptor()
+	// offlinecommandreceipt.DefaultStateRevision holds the default value on creation for the state_revision field.
+	offlinecommandreceipt.DefaultStateRevision = offlinecommandreceiptDescStateRevision.Default.(int64)
+	// offlinecommandreceiptDescID is the schema descriptor for id field.
+	offlinecommandreceiptDescID := offlinecommandreceiptMixinFields0[0].Descriptor()
+	// offlinecommandreceipt.DefaultID holds the default value on creation for the id field.
+	offlinecommandreceipt.DefaultID = offlinecommandreceiptDescID.Default.(func() uuid.UUID)
 	offlinewritestateMixin := schema.OfflineWriteState{}.Mixin()
 	offlinewritestateMixinFields0 := offlinewritestateMixin[0].Fields()
 	_ = offlinewritestateMixinFields0

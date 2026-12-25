@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"io"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -9,6 +10,7 @@ import (
 	"github.com/hay-kot/httpkit/errchain"
 	v1 "github.com/sysadminsmedia/homebox/backend/app/api/handlers/v1"
 	"github.com/sysadminsmedia/homebox/backend/internal/core/services"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/oplog"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/validate"
 	"github.com/sysadminsmedia/homebox/backend/internal/web/mid"
@@ -75,6 +77,7 @@ func offlineOutcomeError(err error) error {
 			v1.OfflineCodeCollectionSuspended,
 			v1.OfflineCodeSnapshotUnavailable,
 			v1.OfflineCodeFileUnavailable,
+			v1.OfflineCodeWritePaused,
 			personalDataConsentRequiredCode,
 			personalDataConsentUnavailableCode:
 			return err
@@ -95,6 +98,27 @@ func offlineOutcomeError(err error) error {
 		return offlineInvalidRequestError()
 	}
 	return offlineUnavailableError()
+}
+
+// mwOfflineCommandShape validates the fixed request shape and size before
+// session or collection checks, then passes the parsed envelope to the handler.
+func (a *app) mwOfflineCommandShape(next errchain.Handler) errchain.Handler {
+	return errchain.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
+		pathID, err := uuid.Parse(chi.URLParam(r, "collectionId"))
+		if err != nil || pathID == uuid.Nil {
+			return offlineInvalidRequestError()
+		}
+		raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, repo.OfflineCommandMaxBodyBytes))
+		if err != nil || len(raw) == 0 {
+			return offlineInvalidRequestError()
+		}
+		envelope, err := repo.ParseOfflineCommandEnvelope(raw)
+		if err != nil || envelope.CollectionID != pathID {
+			return offlineInvalidRequestError()
+		}
+		r = r.WithContext(v1.WithOfflineCommandEnvelope(r.Context(), envelope))
+		return next.ServeHTTP(w, r)
+	})
 }
 
 // mwOfflineRequestShape accepts only an explicit collection path and

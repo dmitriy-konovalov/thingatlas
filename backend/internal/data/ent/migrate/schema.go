@@ -965,6 +965,50 @@ var (
 			},
 		},
 	}
+	// OfflineCommandReceiptsColumns holds the columns for the "offline_command_receipts" table.
+	OfflineCommandReceiptsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeUUID},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "principal_id", Type: field.TypeUUID},
+		{Name: "command_id", Type: field.TypeUUID},
+		{Name: "content_hash", Type: field.TypeString, Size: 64},
+		{Name: "command_type", Type: field.TypeString, Size: 128},
+		{Name: "instance_epoch", Type: field.TypeString},
+		{Name: "membership_id", Type: field.TypeString},
+		{Name: "status", Type: field.TypeEnum, Enums: []string{"applied", "unchanged", "closed"}, Default: "applied"},
+		{Name: "accepted_at", Type: field.TypeTime},
+		{Name: "replay_window_ends_at", Type: field.TypeTime},
+		{Name: "state_revision", Type: field.TypeInt64, Default: 0},
+		{Name: "result_body", Type: field.TypeString, Size: 2147483647},
+		{Name: "group_id", Type: field.TypeUUID},
+	}
+	// OfflineCommandReceiptsTable holds the schema information for the "offline_command_receipts" table.
+	OfflineCommandReceiptsTable = &schema.Table{
+		Name:       "offline_command_receipts",
+		Columns:    OfflineCommandReceiptsColumns,
+		PrimaryKey: []*schema.Column{OfflineCommandReceiptsColumns[0]},
+		ForeignKeys: []*schema.ForeignKey{
+			{
+				Symbol:     "offline_command_receipts_groups_offline_command_receipts",
+				Columns:    []*schema.Column{OfflineCommandReceiptsColumns[14]},
+				RefColumns: []*schema.Column{GroupsColumns[0]},
+				OnDelete:   schema.Cascade,
+			},
+		},
+		Indexes: []*schema.Index{
+			{
+				Name:    "offlinecommandreceipt_group_id_principal_id_command_id",
+				Unique:  true,
+				Columns: []*schema.Column{OfflineCommandReceiptsColumns[14], OfflineCommandReceiptsColumns[3], OfflineCommandReceiptsColumns[4]},
+			},
+			{
+				Name:    "offlinecommandreceipt_group_id",
+				Unique:  false,
+				Columns: []*schema.Column{OfflineCommandReceiptsColumns[14]},
+			},
+		},
+	}
 	// OfflineWriteStatesColumns holds the columns for the "offline_write_states" table.
 	OfflineWriteStatesColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeUUID},
@@ -1215,6 +1259,7 @@ var (
 		McpBatchCommandsTable,
 		MaintenanceEntriesTable,
 		NotifiersTable,
+		OfflineCommandReceiptsTable,
 		OfflineWriteStatesTable,
 		PasswordResetTokensTable,
 		RestoreRunsTable,
@@ -1256,6 +1301,7 @@ func init() {
 	MaintenanceEntriesTable.ForeignKeys[0].RefTable = EntitiesTable
 	NotifiersTable.ForeignKeys[0].RefTable = GroupsTable
 	NotifiersTable.ForeignKeys[1].RefTable = UsersTable
+	OfflineCommandReceiptsTable.ForeignKeys[0].RefTable = GroupsTable
 	PasswordResetTokensTable.ForeignKeys[0].RefTable = UsersTable
 	TagsTable.ForeignKeys[0].RefTable = GroupsTable
 	TagsTable.ForeignKeys[1].RefTable = TagsTable
