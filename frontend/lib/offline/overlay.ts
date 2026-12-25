@@ -280,17 +280,19 @@ export function applyLocalEffect(
         duplicate.attachments = copied;
       }
       if (effect.copyMaintenance !== false) {
-        const entries = [...(confirmedSnapshot.maintenanceEntries ?? [])];
+        const copiedEntries: OfflineWriteMaintenanceEntry[] = [];
         for (const entry of confirmedSnapshot.maintenanceEntries ?? []) {
           if (entry.entityId === source.id && typeof entry.version === "string" && entry.version.length > 0) {
             const copiedEntry = structuredClone(entry);
             copiedEntry.id = provisionalDuplicateId(`${newId}|maintenance|${entry.id}`);
             copiedEntry.entityId = newId;
             delete copiedEntry.version;
-            entries.push(copiedEntry);
+            copiedEntries.push(copiedEntry);
           }
         }
-        snapshot.maintenanceEntries = entries;
+        if (copiedEntries.length > 0) {
+          snapshot.maintenanceEntries = [...(snapshot.maintenanceEntries ?? []), ...copiedEntries];
+        }
       }
       upsertById(snapshot.entities, duplicate);
     }

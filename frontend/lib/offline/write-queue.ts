@@ -384,6 +384,7 @@ export type OfflineClaimFailure =
   | "lease_held"
   | "dependency_blocked"
   | "dependency_missing"
+  | "dependency_unresolved"
   | "wire_unresolved";
 
 export interface ClaimOfflineOperationResult {

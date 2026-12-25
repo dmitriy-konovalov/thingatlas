@@ -1918,6 +1918,7 @@ export class OfflineStore {
         if (!operationMatchesWriteBasis(operation, basis)) {
           return { claimed: false, reason: "write_basis_mismatch" };
         }
+        const acceptedResults = new Map<string, OfflineCommandResult>();
         for (const dependencyId of operation.dependsOn) {
           const dependency = await requestToPromise<StoredOfflineOperation | undefined>(
             queueStore.get(scopeKey(scope, dependencyId))
@@ -1931,7 +1932,7 @@ export class OfflineStore {
             await requestToPromise(queueStore.put(blocked));
             return { claimed: false, reason: "dependency_missing", operation: blocked };
           }
-          if (dependency.status !== "accepted") {
+          if (dependency.status !== "accepted" || !dependency.result) {
             const blocked: StoredOfflineOperation = {
               ...operation,
               status: "paused",
@@ -1940,34 +1941,36 @@ export class OfflineStore {
             await requestToPromise(queueStore.put(blocked));
             return { claimed: false, reason: "dependency_blocked", operation: blocked };
           }
+          acceptedResults.set(dependency.commandId, dependency.result);
         }
-        let prepared = operation;
-        if (!operation.resolvedWire) {
-          if (containsBindPlaceholder(operation.intent)) {
+        let payload = operation.intent;
+        if (containsBindPlaceholder(operation.intent)) {
+          const resolution = resolveCommandIntentBindings(operation.intent, acceptedResults, operation);
+          if (!resolution.resolved) {
+            if (resolution.reason === "dependency_unresolved") {
+              const conflict: StoredOfflineOperation = {
+                ...operation,
+                status: "conflict",
+                lastError: { code: "dependency_unresolved", reason: resolution.commandId ?? null },
+              };
+              await requestToPromise(queueStore.put(conflict));
+              return { claimed: false, reason: "dependency_unresolved", operation: conflict };
+            }
             return { claimed: false, reason: "wire_unresolved" };
           }
-          const envelope = buildResolvedWireEnvelope(
-            operation,
-            operation.intent,
-            defaultPreconditionsForCommand(operation.type)
-          );
-          if (
-            !validateResolvedWire(
-              envelope,
-              scope,
-              operation.commandId,
-              operation.type,
-              operation.batchId,
-              operation.membershipId,
-              operation.instanceEpoch
-            )
-          ) {
+          if (!isJsonRecord(resolution.value)) {
             return { claimed: false, reason: "wire_unresolved" };
           }
-          prepared = { ...operation, resolvedWire: envelope };
-        } else if (
+          payload = resolution.value;
+        }
+        const expectedWire = buildResolvedWireEnvelope(
+          operation,
+          payload,
+          defaultPreconditionsForCommand(operation.type)
+        );
+        if (
           !validateResolvedWire(
-            operation.resolvedWire,
+            expectedWire,
             scope,
             operation.commandId,
             operation.type,
@@ -1978,6 +1981,24 @@ export class OfflineStore {
         ) {
           return { claimed: false, reason: "wire_unresolved" };
         }
+        if (
+          operation.resolvedWire &&
+          (!validateResolvedWire(
+            operation.resolvedWire,
+            scope,
+            operation.commandId,
+            operation.type,
+            operation.batchId,
+            operation.membershipId,
+            operation.instanceEpoch
+          ) ||
+            canonicalJsonString(operation.resolvedWire) !== canonicalJsonString(expectedWire))
+        ) {
+          return { claimed: false, reason: "wire_unresolved" };
+        }
+        const prepared: StoredOfflineOperation = operation.resolvedWire
+          ? operation
+          : { ...operation, resolvedWire: expectedWire };
         const acquired = await acquireStoredLease(tx, scope, commandId, ownerId, ttlMs, nowMs);
         if (!acquired.acquired) {
           return { claimed: false, reason: "lease_held" };

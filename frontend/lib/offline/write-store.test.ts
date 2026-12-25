@@ -1843,17 +1843,6 @@ describe("offline write dependency, pause and follow-up safety", () => {
       }
     );
     expect(dependentSave.saved).toBe(true);
-    expect(
-      await seeded.store.claimOperation(
-        seeded.scope,
-        { generation: seeded.generation },
-        local.commandId,
-        "tab-a",
-        1000,
-        1000
-      )
-    ).toEqual({ claimed: false, reason: "wire_unresolved" });
-
     const frozen = await seeded.store.freezeOperationWire(
       seeded.scope,
       { generation: seeded.generation },
@@ -1875,6 +1864,43 @@ describe("offline write dependency, pause and follow-up safety", () => {
     );
     expect(claim.claimed).toBe(true);
     expect(claim.operation?.resolvedWire).toEqual(resolution.resolvedWire);
+
+    const autoCommandId = "0193f4c2-8a7b-7c3d-9e1f-2a3b4c5d6e96";
+    expect(
+      (
+        await seeded.store.saveOperation(
+          seeded.scope,
+          { generation: seeded.generation },
+          {
+            operationVersion: OFFLINE_OPERATION_VERSION,
+            commandId: autoCommandId,
+            batchId: local.batchId,
+            scope: local.scope,
+            membershipId: local.membershipId,
+            instanceEpoch: local.instanceEpoch,
+            type: local.type,
+            intent: local.intent,
+            dependsOn: local.dependsOn,
+            resolvedWire: null,
+            localEffect: local.localEffect,
+            outgoingFileIds: local.outgoingFileIds,
+          }
+        )
+      ).saved
+    ).toBe(true);
+    const autoClaim = await seeded.store.claimOperation(
+      seeded.scope,
+      { generation: seeded.generation },
+      autoCommandId,
+      "tab-a",
+      1000,
+      1000
+    );
+    expect(autoClaim.claimed).toBe(true);
+    expect(autoClaim.operation?.resolvedWire).toEqual({
+      ...resolution.resolvedWire,
+      commandId: autoCommandId,
+    });
 
     const unresolvedCommandId = "0193f4c2-8a7b-7c3d-9e1f-2a3b4c5d6e95";
     const unresolvedSave = await seeded.store.saveOperation(
@@ -1906,13 +1932,17 @@ describe("offline write dependency, pause and follow-up safety", () => {
       }
     );
     expect(unresolvedSave.saved).toBe(true);
-    const unresolved = await seeded.store.freezeOperationWire(
-      seeded.scope,
-      { generation: seeded.generation },
-      unresolvedCommandId
-    );
-    expect(unresolved).toMatchObject({
-      frozen: false,
+    expect(
+      await seeded.store.claimOperation(
+        seeded.scope,
+        { generation: seeded.generation },
+        unresolvedCommandId,
+        "tab-a",
+        1000,
+        1000
+      )
+    ).toMatchObject({
+      claimed: false,
       reason: "dependency_unresolved",
       operation: {
         commandId: unresolvedCommandId,
@@ -2112,10 +2142,33 @@ describe("offline write dependency, pause and follow-up safety", () => {
         instanceId: INSTANCE_ID,
         principalId: USER_A,
         collectionId: COLLECTION_A,
-        commandId: "0193f4c2-8a7b-7c3d-9e1f-2a3b4c5d6e92",
+        commandId: "0193f4c2-8a7b-7c3d-9e1f-2a3b4c5d6e93",
         operationVersion: OFFLINE_OPERATION_VERSION,
         scope: scope(),
         sequence: 2,
+        membershipId: FIXTURE_WRITE.membershipId,
+        instanceEpoch: FIXTURE_WRITE.instanceEpoch,
+        effect: {
+          kind: "maintenance.create",
+          maintenanceEntry: {
+            id: "efefefef-efef-4efe-8efe-efefefefefef",
+            entityId: ENTITY_ID,
+            completedDate: null,
+            scheduledDate: "2027-03-01",
+            name: "Local pending check",
+            description: "",
+            cost: "0",
+          },
+        },
+      },
+      {
+        instanceId: INSTANCE_ID,
+        principalId: USER_A,
+        collectionId: COLLECTION_A,
+        commandId: "0193f4c2-8a7b-7c3d-9e1f-2a3b4c5d6e92",
+        operationVersion: OFFLINE_OPERATION_VERSION,
+        scope: scope(),
+        sequence: 3,
         membershipId: FIXTURE_WRITE.membershipId,
         instanceEpoch: FIXTURE_WRITE.instanceEpoch,
         effect: {
@@ -2143,7 +2196,7 @@ describe("offline write dependency, pause and follow-up safety", () => {
         commandId: "0193f4c2-8a7b-7c3d-9e1f-2a3b4c5d6e91",
         operationVersion: OFFLINE_OPERATION_VERSION,
         scope: scope(),
-        sequence: 3,
+        sequence: 4,
         membershipId: FIXTURE_WRITE.membershipId,
         instanceEpoch: FIXTURE_WRITE.instanceEpoch,
         effect: {
@@ -2176,11 +2229,14 @@ describe("offline write dependency, pause and follow-up safety", () => {
     expect(duplicate.fields[0]!.id).not.toBe(source.fields[0]!.id);
     expect(duplicate.fields[0]?.textValue).toBe("18 V");
 
+    const localMaintenance = (view.maintenanceEntries ?? []).filter(entry => entry.entityId === ENTITY_ID);
+    expect(localMaintenance.some(entry => entry.name === "Local pending check")).toBe(true);
     const copiedMaintenance = (view.maintenanceEntries ?? []).filter(entry => entry.entityId === newEntityId);
     expect(copiedMaintenance).toHaveLength(1);
     expect(copiedMaintenance[0]?.name).toBe("Check battery");
     expect(copiedMaintenance[0]?.version).toBeUndefined();
     expect(copiedMaintenance[0]!.id).not.toBe(examples.ids.maintenanceEntry);
+    expect(copiedMaintenance.some(entry => entry.name === "Local pending check")).toBe(false);
 
     const secondView = buildLocalSnapshot(snapshot as unknown as OfflineSnapshotV1, [], overlays);
     expect(secondView.entities.find(entity => entity.id === newEntityId)?.attachments.map(entry => entry.id)).toEqual(
