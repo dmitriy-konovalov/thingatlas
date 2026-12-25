@@ -8,6 +8,7 @@ import type {
 import {
   generateCommandId,
   submitCollectionWrite,
+  supportsOnlineFallback,
   type OfflineSyncClient,
   type OfflineWriteSnapshot,
   type StoredOfflineOperation,
@@ -289,11 +290,16 @@ export function useReferenceWrite() {
       operations: context.operations,
     });
     if (!draft) {
-      const availability = context.client
-        ? await context.client.checkWriteAvailability(context.collectionId, { type: "tag.delete" })
-        : null;
-      if (availability?.available) {
-        return { saved: false, queued: false, reason: "target_missing" };
+      if (context.client) {
+        const availability = await context.client.checkWriteAvailability(context.collectionId, {
+          type: "tag.delete",
+        });
+        if (availability.available) {
+          return { saved: false, queued: false, reason: "target_missing" };
+        }
+        if (!supportsOnlineFallback(availability)) {
+          return { saved: false, queued: false, reason: availability.reason ?? "not_write_prepared" };
+        }
       }
       return submitFallbackDelete(() => api.tags.delete(tagId));
     }
@@ -428,11 +434,16 @@ export function useReferenceWrite() {
       operations: context.operations,
     });
     if (!draft) {
-      const availability = context.client
-        ? await context.client.checkWriteAvailability(context.collectionId, { type: "entityType.delete" })
-        : null;
-      if (availability?.available) {
-        return { saved: false, queued: false, reason: "target_missing" };
+      if (context.client) {
+        const availability = await context.client.checkWriteAvailability(context.collectionId, {
+          type: "entityType.delete",
+        });
+        if (availability.available) {
+          return { saved: false, queued: false, reason: "target_missing" };
+        }
+        if (!supportsOnlineFallback(availability)) {
+          return { saved: false, queued: false, reason: availability.reason ?? "not_write_prepared" };
+        }
       }
       return submitFallbackDelete(() => api.entityTypes.delete(entityTypeId));
     }

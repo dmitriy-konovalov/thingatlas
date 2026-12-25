@@ -67,6 +67,7 @@ export {
   OFFLINE_COMMAND_TYPES,
   isOfflineCommandType,
   submitCollectionWrite,
+  supportsOnlineFallback,
   type OfflineCommandType,
   type OfflineWriteAvailability,
   type OfflineWriteAvailabilityOptions,

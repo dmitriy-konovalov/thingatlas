@@ -329,6 +329,20 @@ describe("reference offline write drafts", () => {
       },
       sequence: 2,
     });
+    const childMove = operation({
+      commandId: "cmd-move-child",
+      type: "tag.update",
+      intent: { tagId: "child-1", set: { parentId: "parent-1" } },
+      localEffect: { kind: "tag.update", tagId: "child-1", set: { parentId: "parent-1" } },
+      sequence: 3,
+    });
+    const entityTagAdd = operation({
+      commandId: "cmd-entity-add",
+      type: "entity.update",
+      intent: { entityId: "entity-1", tags: { add: ["parent-1"], remove: [] } },
+      localEffect: { kind: "entity.update", entityId: "entity-1", tags: { add: ["parent-1"], remove: [] } },
+      sequence: 4,
+    });
     const deleteParent = buildTagDeleteDraft({
       tagId: "parent-1",
       commandId: "cmd-delete-parent",
@@ -340,10 +354,10 @@ describe("reference offline write drafts", () => {
         icon: "",
         version: "ver_parent",
       },
-      operations: [parentCreate, childCreate],
+      operations: [parentCreate, childCreate, childMove, entityTagAdd],
     });
     expect(deleteParent).not.toBeNull();
-    expect(deleteParent!.dependsOn).toEqual(["cmd-parent", "cmd-child"]);
+    expect(deleteParent!.dependsOn).toEqual(["cmd-parent", "cmd-child", "cmd-move-child", "cmd-entity-add"]);
   });
 
   test("returns no delete command when a local record has no usable version", () => {

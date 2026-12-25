@@ -7,6 +7,8 @@ const examples = loadOfflineWriteExamples();
 const USER_A = examples.ids.principalId!;
 const COLLECTION_A = examples.ids.collectionId!;
 const TAG_TOOLS = examples.ids.tagTools!;
+const ENTITY_ID = examples.ids.itemDrill!;
+const INDEPENDENT_TAG_ID = "29000000-0000-4000-8000-000000000099";
 const NIL_UUID = "00000000-0000-0000-0000-000000000000";
 
 const preferencesKey = "homebox/preferences/location";
@@ -275,6 +277,18 @@ function applyCommand(api: MockApi, envelope: Record<string, unknown>) {
       entityTypes: [typeId],
     });
   }
+  if (type === "entity.update") {
+    const entity = api.snapshot.entities.find(entry => entry.id === payload.entityId)!;
+    const tags = payload.tags as { add?: string[]; remove?: string[] } | undefined;
+    if (tags) {
+      const next = new Set(entity.tagIds);
+      for (const tagId of tags.add ?? []) next.add(tagId);
+      for (const tagId of tags.remove ?? []) next.delete(tagId);
+      entity.tagIds = [...next];
+    }
+    entity.version = `ver_entity_${api.versionCounter}`;
+    return accepted({ ...emptyRecords(), entities: [entity] }, emptyRemoved());
+  }
   return {
     status: 409,
     body: {
@@ -437,6 +451,39 @@ test.describe("Offline PWA tags and entity types", () => {
     await expect(page.getByRole("heading", { name: "Cordless drill" })).toBeVisible();
     await expect(page.getByText("Gear tools").first()).toBeVisible();
 
+    // Add the locally created tag to the existing item through the quick
+    // change-tags dialog; the queued command must be an addressed tags.add,
+    // not a whole tagIds replacement, and wait for the tag create.
+    await page.evaluate(() => {
+      const raw = localStorage.getItem("homebox/preferences/location");
+      const prefs = raw ? JSON.parse(raw) : {};
+      prefs.itemDisplayView = "table";
+      localStorage.setItem("homebox/preferences/location", JSON.stringify(prefs));
+    });
+    await page.goto("/search?q=Gear");
+    const itemRow = page.getByRole("row", { name: /Cordless drill/u });
+    await expect(itemRow).toBeVisible();
+    await itemRow.getByRole("button", { name: "Открыть меню", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Изменить метки", exact: true }).click();
+    dialog = page.getByRole("dialog");
+    await expect(dialog).toBeVisible();
+    const addTagsInput = dialog.getByPlaceholder("Выбрать метки").first();
+    await addTagsInput.click();
+    await addTagsInput.fill("Roof");
+    await page.keyboard.press("Enter");
+    await expect(dialog.getByText("Roof offline").first()).toBeVisible();
+    await dialog.getByRole("button", { name: "Сохранить", exact: true }).click();
+    await expect(dialog).toBeHidden();
+    const queuedAfterTags = await readQueue(page);
+    const tagCreateOperation = queuedAfterTags.find(operation => operation.type === "tag.create")!;
+    const itemTagOperation = queuedAfterTags.find(operation => operation.type === "entity.update")!;
+    expect(itemTagOperation.intent).toMatchObject({
+      entityId: ENTITY_ID,
+      tags: { add: [createdTagId], remove: [] },
+    });
+    expect((itemTagOperation.intent as Record<string, unknown>).tagIds).toBeUndefined();
+    expect(itemTagOperation.dependsOn).toContain(tagCreateOperation.commandId);
+
     // Delete the new tag while offline; it stays deleted after restart.
     await page.goto(`/tag/${createdTagId}`);
     await expect(page.getByRole("heading", { name: "Roof offline" })).toBeVisible();
@@ -485,8 +532,21 @@ test.describe("Offline PWA tags and entity types", () => {
     // No commands were sent while offline.
     expect(api.commands).toHaveLength(0);
     const queued = await readQueue(page);
-    expect(queued).toHaveLength(6);
+    expect(queued).toHaveLength(7);
     expect(queued.every(operation => operation.status === "pending")).toBe(true);
+
+    // Another online channel adds an independent tag to the item while this
+    // device is offline; the addressed add must preserve it on the server.
+    api.snapshot.tags.push({
+      id: INDEPENDENT_TAG_ID,
+      version: "ver_independent_tag",
+      parentId: NIL_UUID,
+      name: "Independent tag",
+      description: "",
+      color: "",
+      icon: "",
+    });
+    api.snapshot.entities.find(entity => entity.id === ENTITY_ID)!.tagIds.push(INDEPENDENT_TAG_ID);
 
     // Reconnect: reference creates resolve before their dependent updates/deletes.
     await page.evaluate(() => {
@@ -494,12 +554,19 @@ test.describe("Offline PWA tags and entity types", () => {
       Object.defineProperty(Navigator.prototype, "onLine", { configurable: true, get: () => true });
       window.dispatchEvent(new Event("online"));
     });
-    await expect.poll(() => api.commands.length, { timeout: 30_000 }).toBe(6);
+    await expect.poll(() => api.commands.length, { timeout: 30_000 }).toBe(7);
     const types = api.commands.map(entry => entry.envelope.type as string);
     const firstIndexOf = (type: string) => types.indexOf(type);
     const lastIndexOf = (type: string) => types.lastIndexOf(type);
     expect(firstIndexOf("tag.create")).toBeGreaterThanOrEqual(0);
-    expect(lastIndexOf("tag.delete")).toBeGreaterThan(firstIndexOf("tag.create"));
+    expect(firstIndexOf("entity.update")).toBeGreaterThan(firstIndexOf("tag.create"));
+    expect(firstIndexOf("tag.delete")).toBeGreaterThan(firstIndexOf("entity.update"));
+    const itemCommand = api.commands.find(entry => entry.envelope.type === "entity.update")!;
+    expect(itemCommand.envelope.payload).toMatchObject({
+      entityId: ENTITY_ID,
+      tags: { add: [createdTagId], remove: [] },
+    });
+    expect((itemCommand.envelope.payload as Record<string, unknown>).tagIds).toBeUndefined();
     expect(firstIndexOf("entityType.create")).toBeGreaterThanOrEqual(0);
     expect(firstIndexOf("entityType.update")).toBeGreaterThan(firstIndexOf("entityType.create"));
     expect(lastIndexOf("entityType.delete")).toBeGreaterThan(firstIndexOf("entityType.update"));
@@ -510,11 +577,21 @@ test.describe("Offline PWA tags and entity types", () => {
         timeout: 30_000,
       })
       .toBe(true);
+    const serverItem = api.snapshot.entities.find(entity => entity.id === ENTITY_ID)!;
+    expect(serverItem.tagIds).toContain(INDEPENDENT_TAG_ID);
+    expect(serverItem.tagIds).toContain(TAG_TOOLS);
+    expect(serverItem.tagIds).not.toContain(createdTagId);
 
     // Local changes remain visible after the accepted results arrive.
     await page.goto("/tags");
     await expect(page.getByRole("link", { name: "Gear tools", exact: true })).toBeVisible();
     await expect(page.getByRole("link", { name: "Roof offline", exact: true })).toHaveCount(0);
+    await page.evaluate(() => {
+      const raw = localStorage.getItem("homebox/preferences/location");
+      const prefs = raw ? JSON.parse(raw) : {};
+      prefs.itemDisplayView = "card";
+      localStorage.setItem("homebox/preferences/location", JSON.stringify(prefs));
+    });
     await page.goto(`/search?q=Gear&tag=${TAG_TOOLS}`);
     await expect(page.getByRole("heading", { name: "Cordless drill" })).toBeVisible();
     await expect(page.getByText("Gear tools").first()).toBeVisible();

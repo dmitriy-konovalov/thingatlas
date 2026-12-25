@@ -299,6 +299,29 @@ export function buildTagDeleteDraft(input: {
       appendDependencies(dependsOn, [operation.commandId]);
     }
   }
+  for (const operation of operations) {
+    if (operation.status === "accepted") {
+      continue;
+    }
+    if (operation.type === "tag.update") {
+      const effectParent = operation.localEffect.set?.parentId;
+      const intent = operation.intent as Record<string, unknown>;
+      const intentSet = intent.set as Record<string, unknown> | undefined;
+      const nextParent = effectParent ?? intentSet?.parentId;
+      if (typeof nextParent === "string" && normalizeReferenceParentId(nextParent) === input.tagId) {
+        appendDependencies(dependsOn, [operation.commandId]);
+      }
+    }
+    if (operation.type.startsWith("entity.")) {
+      const effectAdd = operation.localEffect.tags?.add ?? [];
+      const intent = operation.intent as Record<string, unknown>;
+      const intentTags = intent.tags as { add?: unknown } | undefined;
+      const intentAdd = Array.isArray(intentTags?.add) ? (intentTags!.add as string[]) : [];
+      if (effectAdd.includes(input.tagId) || intentAdd.includes(input.tagId)) {
+        appendDependencies(dependsOn, [operation.commandId]);
+      }
+    }
+  }
   return {
     commandId: input.commandId,
     type: "tag.delete",
