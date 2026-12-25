@@ -312,7 +312,7 @@ func runOfflineCommandTags(t *testing.T, repos *AllRepos) {
 	// removes entity associations and returns every affected record.
 	deleteStale := runOfflineCommand(t, repos, fixture, parseOfflineCommandForTest(t, uuid.New(), "tag.delete", fixture.epoch, fixture.membership, map[string]any{
 		offlineFieldTagID:           rootID.String(),
-		offlineFieldExpectedVersion: "ver_stale",
+		offlineFieldExpectedVersion: testStaleVersion,
 		collectionField:             fixture.group.ID.String(),
 	}, map[string]any{offlinePreconditionTagExists: true}), OfflineCommandOptions{})
 	require.Equal(t, 409, offlineResponseHTTPStatus(deleteStale))
@@ -598,7 +598,7 @@ func runOfflineCommandEntityTypes(t *testing.T, repos *AllRepos) {
 	// Stale version and missing type conflicts.
 	staleDelete := runOfflineCommand(t, repos, fixture, parseOfflineCommandForTest(t, uuid.New(), "entityType.delete", fixture.epoch, fixture.membership, map[string]any{
 		offlineFieldEntityTypeID:    typeID.String(),
-		offlineFieldExpectedVersion: "ver_stale",
+		offlineFieldExpectedVersion: testStaleVersion,
 		collectionField:             fixture.group.ID.String(),
 	}, map[string]any{offlinePreconditionEntityTypeExists: true}), OfflineCommandOptions{})
 	require.Equal(t, 409, offlineResponseHTTPStatus(staleDelete))

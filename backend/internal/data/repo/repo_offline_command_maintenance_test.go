@@ -386,7 +386,7 @@ func runOfflineCommandMaintenanceFlow(t *testing.T, client *ent.Client, repos *A
 		map[string]any{
 			testMaintenanceIDField:   secondID.String(),
 			testCollectionField:      fixture.group.ID.String(),
-			testExpectedVersionField: "ver_stale",
+			testExpectedVersionField: testStaleVersion,
 		},
 		map[string]any{testMaintenanceExistsField: true},
 	)
