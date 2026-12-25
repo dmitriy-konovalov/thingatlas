@@ -101,6 +101,7 @@ describe("offline read-only guard", () => {
       "create-collection",
       "join-collection",
       "create-template",
+      "create-from-template",
       "update-tag",
       "update-template",
       "update-location",

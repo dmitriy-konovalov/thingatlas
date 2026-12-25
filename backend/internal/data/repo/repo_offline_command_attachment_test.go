@@ -519,7 +519,7 @@ func runOfflineCommandAttachmentUpdateDelete(t *testing.T, client *ent.Client, r
 	staleDeletePayload := map[string]any{
 		testEntityIDField:                  item.ID.String(),
 		offlineAttachmentFieldAttachmentID: firstID.String(),
-		"expectedVersion":                  "ver_stale",
+		testExpectedVersionField:           "ver_stale",
 		testCollectionField:                fixture.group.ID.String(),
 	}
 	staleDelete := runOfflineCommand(t, repos, fixture, parseOfflineCommandForTest(t, uuid.New(), "attachment.delete", fixture.epoch, fixture.membership, staleDeletePayload, map[string]any{
@@ -555,7 +555,7 @@ func runOfflineCommandAttachmentUpdateDelete(t *testing.T, client *ent.Client, r
 	deleteSecondPayload := map[string]any{
 		testEntityIDField:                  item.ID.String(),
 		offlineAttachmentFieldAttachmentID: sharedSecondID.String(),
-		"expectedVersion":                  sharedSecondEntry.Version,
+		testExpectedVersionField:           sharedSecondEntry.Version,
 		testCollectionField:                fixture.group.ID.String(),
 	}
 	deletedSecond := runOfflineCommand(t, repos, fixture, parseOfflineCommandForTest(t, uuid.New(), "attachment.delete", fixture.epoch, fixture.membership, deleteSecondPayload, map[string]any{
@@ -578,7 +578,7 @@ func runOfflineCommandAttachmentUpdateDelete(t *testing.T, client *ent.Client, r
 	deleteFirstPayload := map[string]any{
 		testEntityIDField:                  item.ID.String(),
 		offlineAttachmentFieldAttachmentID: sharedFirstID.String(),
-		"expectedVersion":                  sharedFirstEntry.Version,
+		testExpectedVersionField:           sharedFirstEntry.Version,
 		testCollectionField:                fixture.group.ID.String(),
 	}
 	deletedFirst := runOfflineCommand(t, repos, fixture, parseOfflineCommandForTest(t, uuid.New(), "attachment.delete", fixture.epoch, fixture.membership, deleteFirstPayload, map[string]any{
@@ -612,7 +612,7 @@ func runOfflineCommandAttachmentUpdateDelete(t *testing.T, client *ent.Client, r
 	deletePhotoPayload := map[string]any{
 		testEntityIDField:                  item.ID.String(),
 		offlineAttachmentFieldAttachmentID: photoID.String(),
-		"expectedVersion":                  photoEntry.Version,
+		testExpectedVersionField:           photoEntry.Version,
 		testCollectionField:                fixture.group.ID.String(),
 	}
 	deletedPhoto := runOfflineCommand(t, repos, fixture, parseOfflineCommandForTest(t, uuid.New(), "attachment.delete", fixture.epoch, fixture.membership, deletePhotoPayload, map[string]any{
