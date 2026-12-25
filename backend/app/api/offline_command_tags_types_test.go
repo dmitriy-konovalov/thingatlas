@@ -11,6 +11,23 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
 )
 
+const (
+	testCommandExpectedField          = "expected"
+	testCommandEntityTypeIDField      = "entityTypeId"
+	testCommandParentIDField          = "parentId"
+	testCommandTagIDField             = "tagId"
+	testCommandDescriptionField       = "description"
+	testCommandColorField             = "color"
+	testCommandIsLocationField        = "isLocation"
+	testCommandDefaultTemplateIDField = "defaultTemplateId"
+	testCommandExpectedVersionField   = "expectedVersion"
+	testCommandTagIDAbsent            = "tagIdAbsent"
+	testCommandTagExists              = "tagExists"
+	testCommandEntityTypeIDAbsent     = "entityTypeIdAbsent"
+	testCommandEntityTypeExists       = "entityTypeExists"
+	testCommandAppliedStatus          = "applied"
+)
+
 func TestOfflineCommandTagsAndEntityTypesAPI(t *testing.T) {
 	a, token, router, group, _, snapshot, _ := selfHostOfflineFixture(t)
 	ctx := context.Background()
@@ -22,18 +39,18 @@ func TestOfflineCommandTagsAndEntityTypesAPI(t *testing.T) {
 	tagID := uuid.New()
 	createID := uuid.New()
 	createBody := offlineCommandBody(t, createID, group.ID, epoch, membership, "tag.create", map[string]any{
-		"tagId":       tagID.String(),
-		"name":        "Roof",
-		"description": "",
-		"color":       "#123456",
-		"icon":        "home",
-		"parentId":    nil,
-	}, map[string]any{"tagIdAbsent": true})
+		testCommandTagIDField:       tagID.String(),
+		"name":                      "Roof",
+		testCommandDescriptionField: "",
+		testCommandColorField:       "#123456",
+		"icon":                      "home",
+		testCommandParentIDField:    nil,
+	}, map[string]any{testCommandTagIDAbsent: true})
 	createdResponse := offlineCommandPOST(t, router, token, group.ID, createBody)
 	require.Equal(t, http.StatusOK, createdResponse.Code, createdResponse.Body.String())
 	assertOfflineNoStore(t, createdResponse)
 	created := decodeOfflineCommandAPIResult(t, createdResponse)
-	assert.Equal(t, "applied", created.Status)
+	assert.Equal(t, testCommandAppliedStatus, created.Status)
 	require.NotNil(t, created.Records)
 	require.Len(t, created.Records.Tags, 1)
 	assert.Equal(t, tagID, created.Records.Tags[0].ID)
@@ -45,41 +62,41 @@ func TestOfflineCommandTagsAndEntityTypesAPI(t *testing.T) {
 	assert.Equal(t, createdResponse.Body.Bytes(), replayResponse.Body.Bytes())
 
 	changedBody := offlineCommandBody(t, createID, group.ID, epoch, membership, "tag.create", map[string]any{
-		"tagId":       tagID.String(),
-		"name":        "Changed",
-		"description": "",
-		"color":       "",
-		"icon":        "",
-		"parentId":    nil,
-	}, map[string]any{"tagIdAbsent": true})
+		testCommandTagIDField:       tagID.String(),
+		"name":                      "Changed",
+		testCommandDescriptionField: "",
+		testCommandColorField:       "",
+		"icon":                      "",
+		testCommandParentIDField:    nil,
+	}, map[string]any{testCommandTagIDAbsent: true})
 	changedResponse := offlineCommandPOST(t, router, token, group.ID, changedBody)
 	require.Equal(t, http.StatusConflict, changedResponse.Code, changedResponse.Body.String())
 	assert.Equal(t, "command_id_conflict", decodeOfflineCommandAPIResult(t, changedResponse).Code)
 
 	// tag.update merges an addressed field and resolves conflicts explicitly.
 	updateBody := offlineCommandBody(t, uuid.New(), group.ID, epoch, membership, "tag.update", map[string]any{
-		"tagId":    tagID.String(),
-		"set":      map[string]any{"description": "Hand tools"},
-		"expected": map[string]any{"description": ""},
-	}, map[string]any{"tagExists": true})
+		testCommandTagIDField:    tagID.String(),
+		"set":                    map[string]any{testCommandDescriptionField: "Hand tools"},
+		testCommandExpectedField: map[string]any{testCommandDescriptionField: ""},
+	}, map[string]any{testCommandTagExists: true})
 	updatedResponse := offlineCommandPOST(t, router, token, group.ID, updateBody)
 	require.Equal(t, http.StatusOK, updatedResponse.Code, updatedResponse.Body.String())
 	updated := decodeOfflineCommandAPIResult(t, updatedResponse)
-	assert.Equal(t, "applied", updated.Status)
+	assert.Equal(t, testCommandAppliedStatus, updated.Status)
 	require.Len(t, updated.Records.Tags, 1)
 	assert.Equal(t, "Hand tools", updated.Records.Tags[0].Description)
 
 	staleBody := offlineCommandBody(t, uuid.New(), group.ID, epoch, membership, "tag.update", map[string]any{
-		"tagId":    tagID.String(),
-		"set":      map[string]any{"description": "Stale"},
-		"expected": map[string]any{"description": ""},
-	}, map[string]any{"tagExists": true})
+		testCommandTagIDField:    tagID.String(),
+		"set":                    map[string]any{testCommandDescriptionField: "Stale"},
+		testCommandExpectedField: map[string]any{testCommandDescriptionField: ""},
+	}, map[string]any{testCommandTagExists: true})
 	staleResponse := offlineCommandPOST(t, router, token, group.ID, staleBody)
 	require.Equal(t, http.StatusConflict, staleResponse.Code, staleResponse.Body.String())
 	stale := decodeOfflineCommandAPIResult(t, staleResponse)
 	assert.Equal(t, "precondition_conflict", stale.Code)
 	require.NotNil(t, stale.Conflicts)
-	assert.Equal(t, "description", (*stale.Conflicts)[0].Field)
+	assert.Equal(t, testCommandDescriptionField, (*stale.Conflicts)[0].Field)
 
 	// entityType.delete of a type in use is refused with current records.
 	itemType, err := a.repos.EntityTypes.GetDefault(ctx, group.ID, false)
@@ -99,9 +116,9 @@ func TestOfflineCommandTagsAndEntityTypesAPI(t *testing.T) {
 	}
 	require.NotEmpty(t, itemTypeVersion)
 	inUseBody := offlineCommandBody(t, uuid.New(), group.ID, epoch, membership, "entityType.delete", map[string]any{
-		"entityTypeId":    itemType.ID.String(),
-		"expectedVersion": itemTypeVersion,
-	}, map[string]any{"entityTypeExists": true})
+		testCommandEntityTypeIDField:    itemType.ID.String(),
+		testCommandExpectedVersionField: itemTypeVersion,
+	}, map[string]any{testCommandEntityTypeExists: true})
 	inUseResponse := offlineCommandPOST(t, router, token, group.ID, inUseBody)
 	require.Equal(t, http.StatusConflict, inUseResponse.Code, inUseResponse.Body.String())
 	inUse := decodeOfflineCommandAPIResult(t, inUseResponse)
@@ -114,12 +131,12 @@ func TestOfflineCommandTagsAndEntityTypesAPI(t *testing.T) {
 	// Unused type creation and deletion through the same route.
 	typeID := uuid.New()
 	typeBody := offlineCommandBody(t, uuid.New(), group.ID, epoch, membership, "entityType.create", map[string]any{
-		"entityTypeId":      typeID.String(),
-		"name":              "Gadget",
-		"isLocation":        false,
-		"icon":              "wrench",
-		"defaultTemplateId": nil,
-	}, map[string]any{"entityTypeIdAbsent": true})
+		testCommandEntityTypeIDField:      typeID.String(),
+		"name":                            "Gadget",
+		testCommandIsLocationField:        false,
+		"icon":                            "wrench",
+		testCommandDefaultTemplateIDField: nil,
+	}, map[string]any{testCommandEntityTypeIDAbsent: true})
 	typeResponse := offlineCommandPOST(t, router, token, group.ID, typeBody)
 	require.Equal(t, http.StatusOK, typeResponse.Code, typeResponse.Body.String())
 	typeResult := decodeOfflineCommandAPIResult(t, typeResponse)
@@ -127,13 +144,13 @@ func TestOfflineCommandTagsAndEntityTypesAPI(t *testing.T) {
 	require.Len(t, typeResult.Records.EntityTypes, 1)
 	typeVersion := typeResult.Records.EntityTypes[0].Version
 	deleteBody := offlineCommandBody(t, uuid.New(), group.ID, epoch, membership, "entityType.delete", map[string]any{
-		"entityTypeId":    typeID.String(),
-		"expectedVersion": typeVersion,
-	}, map[string]any{"entityTypeExists": true})
+		testCommandEntityTypeIDField:    typeID.String(),
+		testCommandExpectedVersionField: typeVersion,
+	}, map[string]any{testCommandEntityTypeExists: true})
 	deleteResponse := offlineCommandPOST(t, router, token, group.ID, deleteBody)
 	require.Equal(t, http.StatusOK, deleteResponse.Code, deleteResponse.Body.String())
 	deleted := decodeOfflineCommandAPIResult(t, deleteResponse)
-	assert.Equal(t, "applied", deleted.Status)
+	assert.Equal(t, testCommandAppliedStatus, deleted.Status)
 	require.NotNil(t, deleted.Removed)
 	assert.Equal(t, []uuid.UUID{typeID}, deleted.Removed.EntityTypes)
 }

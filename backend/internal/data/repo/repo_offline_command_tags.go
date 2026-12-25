@@ -121,7 +121,7 @@ func handleOfflineTagCreate(
 	if err := decodeOfflineStrictJSON(envelope.Payload, &payload); err != nil {
 		return offlineRejected("invalid_request", "invalid_payload"), nil
 	}
-	if err := validateOfflinePreconditions(envelope.Preconditions, map[string]bool{"tagIdAbsent": true}); err != nil {
+	if err := validateOfflinePreconditions(envelope.Preconditions, map[string]bool{offlinePreconditionTagIDAbsent: true}); err != nil {
 		return offlineRejected("invalid_request", "invalid_preconditions"), nil
 	}
 	if payload.TagID == uuid.Nil {
@@ -231,7 +231,7 @@ func handleOfflineTagCreate(
 		selection.TagIDs = append(selection.TagIDs, parentID)
 	}
 	return offlineCommandApplyResult{
-		Status:          "applied",
+		Status:          offlineCommandStatusApplied,
 		Changed:         true,
 		TagChanged:      true,
 		RecordSelection: selection,
@@ -247,7 +247,7 @@ func handleOfflineTagUpdate(
 	if err := decodeOfflineStrictJSON(envelope.Payload, &payload); err != nil {
 		return offlineRejected("invalid_request", "invalid_payload"), nil
 	}
-	if err := validateOfflinePreconditions(envelope.Preconditions, map[string]bool{"tagExists": true}); err != nil {
+	if err := validateOfflinePreconditions(envelope.Preconditions, map[string]bool{offlinePreconditionTagExists: true}); err != nil {
 		return offlineRejected("invalid_request", "invalid_preconditions"), nil
 	}
 	if payload.TagID == uuid.Nil {
@@ -285,14 +285,14 @@ func handleOfflineTagUpdate(
 			}
 			desiredStrings[field] = value
 			desired.name = &value
-		case "description":
+		case offlineFieldDescription:
 			value, parseErr := parseOfflineTagString(raw, field)
 			if parseErr != nil || utf8.RuneCountInString(value) > offlineTagDescriptionMax {
 				return offlineRejected("invalid_request", "invalid_value"), nil
 			}
 			desiredStrings[field] = value
 			desired.description = &value
-		case "color":
+		case offlineFieldColor:
 			value, parseErr := parseOfflineTagString(raw, field)
 			if parseErr != nil || utf8.RuneCountInString(value) > offlineTagColorMax {
 				return offlineRejected("invalid_request", "invalid_value"), nil
@@ -348,10 +348,10 @@ func handleOfflineTagUpdate(
 	}
 
 	currentStrings := map[string]string{
-		"name":        current.Name,
-		"description": current.Description,
-		"color":       current.Color,
-		"icon":        current.Icon,
+		"name":                  current.Name,
+		offlineFieldDescription: current.Description,
+		offlineFieldColor:       current.Color,
+		"icon":                  current.Icon,
 	}
 	currentParent := current.ParentID
 	if currentParent == uuid.Nil {
@@ -415,9 +415,9 @@ func handleOfflineTagUpdate(
 		switch field {
 		case "name":
 			apply.name = &valueCopy
-		case "description":
+		case offlineFieldDescription:
 			apply.description = &valueCopy
-		case "color":
+		case offlineFieldColor:
 			apply.color = &valueCopy
 		case "icon":
 			apply.icon = &valueCopy
@@ -429,7 +429,7 @@ func handleOfflineTagUpdate(
 	}
 	if !changed {
 		return offlineCommandApplyResult{
-			Status:          "unchanged",
+			Status:          offlineCommandStatusUnchanged,
 			RecordSelection: targetSelection,
 		}, nil
 	}
@@ -462,7 +462,7 @@ func handleOfflineTagUpdate(
 		selection.TagIDs = append(selection.TagIDs, *apply.parentID)
 	}
 	return offlineCommandApplyResult{
-		Status:          "applied",
+		Status:          offlineCommandStatusApplied,
 		Changed:         true,
 		TagChanged:      true,
 		RecordSelection: selection,
@@ -478,7 +478,7 @@ func handleOfflineTagDelete(
 	if err := decodeOfflineStrictJSON(envelope.Payload, &payload); err != nil {
 		return offlineRejected("invalid_request", "invalid_payload"), nil
 	}
-	if err := validateOfflinePreconditions(envelope.Preconditions, map[string]bool{"tagExists": true}); err != nil {
+	if err := validateOfflinePreconditions(envelope.Preconditions, map[string]bool{offlinePreconditionTagExists: true}); err != nil {
 		return offlineRejected("invalid_request", "invalid_preconditions"), nil
 	}
 	if payload.TagID == uuid.Nil {
@@ -557,7 +557,7 @@ func handleOfflineTagDelete(
 	}
 
 	return offlineCommandApplyResult{
-		Status:          "applied",
+		Status:          offlineCommandStatusApplied,
 		Changed:         true,
 		TagChanged:      true,
 		RecordSelection: selection,

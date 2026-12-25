@@ -140,7 +140,7 @@ func handleOfflineEntityTypeCreate(
 	if err := decodeOfflineStrictJSON(envelope.Payload, &payload); err != nil {
 		return offlineRejected("invalid_request", "invalid_payload"), nil
 	}
-	if err := validateOfflinePreconditions(envelope.Preconditions, map[string]bool{"entityTypeIdAbsent": true}); err != nil {
+	if err := validateOfflinePreconditions(envelope.Preconditions, map[string]bool{offlinePreconditionEntityTypeIDAbsent: true}); err != nil {
 		return offlineRejected("invalid_request", "invalid_preconditions"), nil
 	}
 	if payload.EntityTypeID == uuid.Nil {
@@ -254,7 +254,7 @@ func handleOfflineEntityTypeCreate(
 	}
 
 	return offlineCommandApplyResult{
-		Status:          "applied",
+		Status:          offlineCommandStatusApplied,
 		Changed:         true,
 		RecordSelection: offlineRecordSelection{EntityTypeIDs: []uuid.UUID{payload.EntityTypeID}},
 	}, nil
@@ -269,7 +269,7 @@ func handleOfflineEntityTypeUpdate(
 	if err := decodeOfflineStrictJSON(envelope.Payload, &payload); err != nil {
 		return offlineRejected("invalid_request", "invalid_payload"), nil
 	}
-	if err := validateOfflinePreconditions(envelope.Preconditions, map[string]bool{"entityTypeExists": true}); err != nil {
+	if err := validateOfflinePreconditions(envelope.Preconditions, map[string]bool{offlinePreconditionEntityTypeExists: true}); err != nil {
 		return offlineRejected("invalid_request", "invalid_preconditions"), nil
 	}
 	if payload.EntityTypeID == uuid.Nil {
@@ -309,13 +309,13 @@ func handleOfflineEntityTypeUpdate(
 				return offlineRejected("invalid_request", "invalid_value"), nil
 			}
 			desiredStrings[field] = value
-		case "isLocation":
+		case offlineFieldIsLocation:
 			value, parseErr := parseOfflineEntityTypeBool(raw, field)
 			if parseErr != nil {
 				return offlineRejected("invalid_request", "invalid_value"), nil
 			}
 			desiredBools[field] = value
-		case "defaultTemplateId":
+		case offlineFieldDefaultTemplateID:
 			value, parseErr := parseOfflineEntityTypeTemplate(raw)
 			if parseErr != nil {
 				return offlineRejected("invalid_request", "invalid_value"), nil
@@ -361,7 +361,7 @@ func handleOfflineEntityTypeUpdate(
 		"icon": current.Icon,
 	}
 	currentBools := map[string]bool{
-		"isLocation": current.IsLocation,
+		offlineFieldIsLocation: current.IsLocation,
 	}
 	currentTemplate := current.DefaultTemplateID
 	if currentTemplate != nil && *currentTemplate == uuid.Nil {
@@ -402,7 +402,7 @@ func handleOfflineEntityTypeUpdate(
 				apply.icon = &valueCopy
 			}
 			changed = true
-		case "isLocation":
+		case offlineFieldIsLocation:
 			desiredValue := desiredBools[field]
 			if desiredValue == currentBools[field] {
 				continue
@@ -428,7 +428,7 @@ func handleOfflineEntityTypeUpdate(
 			valueCopy := desiredValue
 			apply.isLocation = &valueCopy
 			changed = true
-		case "defaultTemplateId":
+		case offlineFieldDefaultTemplateID:
 			if !desiredTemplateSet {
 				continue
 			}
@@ -463,7 +463,7 @@ func handleOfflineEntityTypeUpdate(
 	}
 	if !changed {
 		return offlineCommandApplyResult{
-			Status:          "unchanged",
+			Status:          offlineCommandStatusUnchanged,
 			RecordSelection: targetSelection,
 		}, nil
 	}
@@ -502,7 +502,7 @@ func handleOfflineEntityTypeUpdate(
 	}
 
 	return offlineCommandApplyResult{
-		Status:          "applied",
+		Status:          offlineCommandStatusApplied,
 		Changed:         true,
 		RecordSelection: targetSelection,
 	}, nil
@@ -531,7 +531,7 @@ func handleOfflineEntityTypeDelete(
 	if err := decodeOfflineStrictJSON(envelope.Payload, &payload); err != nil {
 		return offlineRejected("invalid_request", "invalid_payload"), nil
 	}
-	if err := validateOfflinePreconditions(envelope.Preconditions, map[string]bool{"entityTypeExists": true}); err != nil {
+	if err := validateOfflinePreconditions(envelope.Preconditions, map[string]bool{offlinePreconditionEntityTypeExists: true}); err != nil {
 		return offlineRejected("invalid_request", "invalid_preconditions"), nil
 	}
 	if payload.EntityTypeID == uuid.Nil {
@@ -632,7 +632,7 @@ func handleOfflineEntityTypeDelete(
 	}
 
 	return offlineCommandApplyResult{
-		Status:  "applied",
+		Status:  offlineCommandStatusApplied,
 		Changed: true,
 		Removed: &OfflineCommandRemovedRecords{
 			Entities:           []uuid.UUID{},

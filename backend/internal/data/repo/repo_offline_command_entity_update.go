@@ -163,7 +163,7 @@ func handleOfflineEntityUpdate(
 
 	if !scalarChanged && !tagChanged && len(fieldPlans) == 0 {
 		return offlineCommandApplyResult{
-			Status:          "unchanged",
+			Status:          offlineCommandStatusUnchanged,
 			RecordSelection: targetSelection,
 		}, nil
 	}
@@ -227,7 +227,7 @@ func handleOfflineEntityUpdate(
 	}
 
 	return offlineCommandApplyResult{
-		Status:          "applied",
+		Status:          offlineCommandStatusApplied,
 		Changed:         true,
 		RecordSelection: targetSelection,
 	}, nil
@@ -260,7 +260,7 @@ func planOfflineEntityScalars(
 	var validationPatch EntityPatch
 	currentVersion := current.Version
 	for _, field := range setKeys {
-		if field == "parentId" || field == "locationId" || field == "entityTypeId" ||
+		if field == offlineTagFieldParentID || field == "locationId" || field == offlineFieldEntityTypeID ||
 			field == "syncChildEntityLocations" || field == "clearParent" || field == "clearLocation" {
 			return false, nil, errors.New("placement_requires_move")
 		}
@@ -378,7 +378,7 @@ func readOfflineEntityScalar(entity OfflineSnapshotEntity, field string) any {
 	switch field {
 	case "name":
 		return entity.Name
-	case "description":
+	case offlineFieldDescription:
 		return entity.Description
 	case "notes":
 		return entity.Notes
@@ -442,7 +442,7 @@ func setOfflineScalarPatchField(patch *EntityPatch, field string, value any) {
 	case "name":
 		v := value.(string)
 		patch.Name = &v
-	case "description":
+	case offlineFieldDescription:
 		v := value.(string)
 		patch.Description = &v
 	case "notes":
