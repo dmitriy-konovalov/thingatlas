@@ -393,13 +393,11 @@ func TestOfflineAttachmentCommandSelfHostAPI(t *testing.T) {
 	assert.Equal(t, int64(0), offlineAttachmentQuotaBytes(t, a, group.ID))
 	assert.False(t, offlineAttachmentKeyExists(t, a, group.ID, row.Path))
 
-	// A new command with a file part before the command part is accepted in
-	// either multipart part order.
-	fileFirstID := uuid.New()
-	fileFirstCommandID := uuid.New()
+	// The command part must arrive before the file part so access and write
+	// gates are checked before any file bytes are accepted.
 	fileFirstBody := offlineAttachmentCreateFileBody(
-		t, fileFirstCommandID, group.ID, epoch, membership, itemID,
-		fileFirstID, "file-first.txt", "attachment", "text/plain", []byte("order"),
+		t, uuid.New(), group.ID, epoch, membership, itemID,
+		uuid.New(), "file-first.txt", "attachment", "text/plain", []byte("order"),
 	)
 	var fileFirstBuffer bytes.Buffer
 	fileFirstWriter := multipart.NewWriter(&fileFirstBuffer)
@@ -417,9 +415,9 @@ func TestOfflineAttachmentCommandSelfHostAPI(t *testing.T) {
 	fileFirstRequest.Header.Set("Authorization", "Bearer "+token)
 	fileFirstRecorder := httptest.NewRecorder()
 	router.ServeHTTP(fileFirstRecorder, fileFirstRequest)
-	require.Equal(t, http.StatusOK, fileFirstRecorder.Code, fileFirstRecorder.Body.String())
-	assert.Equal(t, "applied", decodeOfflineCommandAPIResult(t, fileFirstRecorder).Status)
-	assert.Equal(t, 2, offlineAttachmentCount(t, a, group.ID))
+	require.Equal(t, http.StatusBadRequest, fileFirstRecorder.Code, fileFirstRecorder.Body.String())
+	assert.Equal(t, "invalid_request", offlineErrorCode(t, fileFirstRecorder))
+	assert.Equal(t, 1, offlineAttachmentCount(t, a, group.ID))
 
 	// Closed self-host marker fails closed with epoch_closed and no row/staging.
 	writeOfflineMarker(t, markerPath, epoch, false)
@@ -434,7 +432,7 @@ func TestOfflineAttachmentCommandSelfHostAPI(t *testing.T) {
 	closedResult := decodeOfflineCommandAPIResult(t, closed)
 	assert.Equal(t, "outcome_unknown", closedResult.Status)
 	assert.Equal(t, "epoch_closed", closedResult.Code)
-	assert.Equal(t, 2, offlineAttachmentCount(t, a, group.ID))
+	assert.Equal(t, 1, offlineAttachmentCount(t, a, group.ID))
 	assert.Empty(t, offlineAttachmentKeysInCollection(t, a, group.ID, "offline-staging/"))
 }
 

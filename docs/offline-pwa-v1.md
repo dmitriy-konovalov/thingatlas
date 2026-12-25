@@ -1314,7 +1314,10 @@ operation conflict/quota failure does not silently delete the blob.
 above with client `attachmentId` and declared `sizeBytes`/`sha256`. A body or
 file part exceeding the deployment's configured upload size limit is refused
 with HTTP `413` and code `invalid_request` before any attachment row or
-canonical blob exists; staging is cleaned. The server must:
+canonical blob exists; staging is cleaned. The multipart `command` part must
+precede the `file` part so access and write gates are checked before any file
+bytes are accepted; a different part order returns `400` `invalid_request`.
+The server must:
 
 1. authenticate the interactive session and check explicit collection access,
    restore write gate, file gate, epoch/membership and body limit before

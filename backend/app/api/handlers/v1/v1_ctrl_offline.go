@@ -9,7 +9,6 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/url"
-	"os"
 	"strconv"
 	"time"
 
@@ -236,70 +235,20 @@ func (ctrl *V1Controller) HandleOfflineCollectionAttachmentCommand() errchain.Ha
 			return invalidRequest()
 		}
 
-		if firstPart.FormName() == "command" {
-			envelope, parseErr := parseCommand(firstPart)
-			if parseErr != nil {
-				return parseErr
-			}
-			filePart, nextErr := multipartReader.NextPart()
-			if errors.Is(nextErr, io.EOF) {
-				// Receipt replay can return the recorded result without the
-				// file part; a new command without a file is rejected by the
-				// service after the receipt lookup, without staging anything.
-				return runUpload(envelope, nil)
-			}
-			if nextErr != nil {
-				var maxBytesErr *http.MaxBytesError
-				if errors.As(nextErr, &maxBytesErr) {
-					return tooLarge()
-				}
-				return invalidRequest()
-			}
-			if filePart.FormName() != "file" {
-				_ = filePart.Close()
-				return invalidRequest()
-			}
-			defer func() { _ = filePart.Close() }()
-			content := &offlineMultipartFileReader{part: filePart, reader: multipartReader}
-			return runUpload(envelope, content)
-		}
-		if firstPart.FormName() != "file" {
+		if firstPart.FormName() != "command" {
 			_ = firstPart.Close()
 			return invalidRequest()
 		}
-
-		// A file part before the command part is buffered to a private request
-		// temporary file while the command part is found; gate and receipt
-		// checks still happen in the service before staging.
-		tempFile, tempErr := os.CreateTemp("", "thingatlas-offline-upload-*")
-		if tempErr != nil {
-			_ = firstPart.Close()
-			return validate.NewRequestError(errors.New("upload temporary storage is unavailable"), http.StatusInternalServerError)
+		envelope, parseErr := parseCommand(firstPart)
+		if parseErr != nil {
+			return parseErr
 		}
-		tempPath := tempFile.Name()
-		defer func() {
-			_ = tempFile.Close()
-			_ = os.Remove(tempPath)
-		}()
-		var copySource io.Reader = firstPart
-		if maxFileBytes > 0 {
-			copySource = io.LimitReader(firstPart, maxFileBytes+1)
-		}
-		written, copyErr := io.Copy(tempFile, copySource)
-		_ = firstPart.Close()
-		if copyErr != nil {
-			var maxBytesErr *http.MaxBytesError
-			if errors.As(copyErr, &maxBytesErr) {
-				return tooLarge()
-			}
-			return invalidRequest()
-		}
-		if maxFileBytes > 0 && written > maxFileBytes {
-			return tooLarge()
-		}
-		commandPart, nextErr := multipartReader.NextPart()
+		filePart, nextErr := multipartReader.NextPart()
 		if errors.Is(nextErr, io.EOF) {
-			return invalidRequest()
+			// Receipt replay can return the recorded result without the
+			// file part; a new command without a file is rejected by the
+			// service after the receipt lookup, without staging anything.
+			return runUpload(envelope, nil)
 		}
 		if nextErr != nil {
 			var maxBytesErr *http.MaxBytesError
@@ -308,30 +257,13 @@ func (ctrl *V1Controller) HandleOfflineCollectionAttachmentCommand() errchain.Ha
 			}
 			return invalidRequest()
 		}
-		if commandPart.FormName() != "command" {
-			_ = commandPart.Close()
+		if filePart.FormName() != "file" {
+			_ = filePart.Close()
 			return invalidRequest()
 		}
-		envelope, parseErr := parseCommand(commandPart)
-		if parseErr != nil {
-			return parseErr
-		}
-		if extraPart, extraErr := multipartReader.NextPart(); !errors.Is(extraErr, io.EOF) {
-			if extraPart != nil {
-				_ = extraPart.Close()
-			}
-			if extraErr != nil {
-				var maxBytesErr *http.MaxBytesError
-				if errors.As(extraErr, &maxBytesErr) {
-					return tooLarge()
-				}
-			}
-			return invalidRequest()
-		}
-		if _, seekErr := tempFile.Seek(0, io.SeekStart); seekErr != nil {
-			return validate.NewRequestError(errors.New("upload temporary storage is unavailable"), http.StatusInternalServerError)
-		}
-		return runUpload(envelope, tempFile)
+		defer func() { _ = filePart.Close() }()
+		content := &offlineMultipartFileReader{part: filePart, reader: multipartReader}
+		return runUpload(envelope, content)
 	}
 }
 
