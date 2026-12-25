@@ -17,6 +17,8 @@ import {
   isBrowserOffline,
   type OfflineCollectionReader,
   type OfflineItemQuery,
+  type OfflineLocalView,
+  type OfflineSnapshotV1,
 } from "~~/lib/offline";
 import { useOfflineMode } from "~/composables/use-offline-mode";
 import { useUserApi } from "~/composables/use-api";
@@ -34,6 +36,15 @@ export type CollectionReadMode = "online" | "local" | "unavailable";
 interface CachedLocalReader {
   reader: OfflineCollectionReader | null;
   pending: Promise<OfflineCollectionReader | null> | null;
+  key: string | null;
+}
+
+function localViewCacheKey(view: OfflineLocalView, snapshotVersion: string): string {
+  const operations = view.operations
+    .map(operation => `${operation.sequence}:${operation.commandId}:${operation.status}`)
+    .join(",");
+  const overlays = view.overlays.map(overlay => `${overlay.sequence}:${overlay.commandId}`).join(",");
+  return `${snapshotVersion}|${operations}|${overlays}`;
 }
 
 const readerCacheByClient = new WeakMap<object, Map<string, CachedLocalReader>>();
@@ -97,7 +108,8 @@ export function useCollectionReader() {
       return isBrowserOffline() ? { kind: "unavailable" } : { kind: "online" };
     }
 
-    const localOnly = offline.isReadOnly.value || !state!.readAvailable || state!.status !== "online";
+    const localOnly =
+      Boolean(state!.writePrepared) || offline.isReadOnly.value || !state!.readAvailable || state!.status !== "online";
     if (!localOnly) {
       return { kind: "online" };
     }
@@ -109,34 +121,37 @@ export function useCollectionReader() {
     }
 
     const cache = cacheForClient(client);
-    const snapshotVersion = state!.snapshotVersion ?? "";
+    const readLocalView = async (): Promise<{ snapshot: OfflineSnapshotV1; key: string } | null> => {
+      if (typeof client.getLocalView === "function") {
+        const view = await client.getLocalView(collectionId);
+        if (view) {
+          if (!view.visible || !view.snapshot) {
+            return null;
+          }
+          return {
+            snapshot: view.snapshot as unknown as OfflineSnapshotV1,
+            key: localViewCacheKey(view, view.snapshotVersion ?? state!.snapshotVersion ?? ""),
+          };
+        }
+      }
+      const snapshot = await client.getVisibleSnapshot(collectionId);
+      if (!snapshot) {
+        return null;
+      }
+      return { snapshot, key: snapshot.snapshotVersion };
+    };
+
+    const local = await readLocalView().catch(() => null);
+    if (!local) {
+      return { kind: "unavailable" };
+    }
     const cached = cache.get(collectionId);
-    if (cached && cached.reader && cached.reader.snapshot.snapshotVersion === snapshotVersion) {
+    if (cached?.reader && cached.key === local.key) {
       return { kind: "local", reader: cached.reader };
     }
-    if (cached?.pending) {
-      const pendingReader = await cached.pending;
-      return pendingReader ? { kind: "local", reader: pendingReader } : { kind: "unavailable" };
-    }
-
-    const entry: CachedLocalReader = { reader: null, pending: null };
-    entry.pending = client
-      .getVisibleSnapshot(collectionId)
-      .then(snapshot => {
-        if (!snapshot) {
-          return null;
-        }
-        const reader = createOfflineCollectionReader(snapshot);
-        entry.reader = reader;
-        return reader;
-      })
-      .catch(() => null)
-      .finally(() => {
-        entry.pending = null;
-      });
-    cache.set(collectionId, entry);
-    const reader = await entry.pending;
-    return reader ? { kind: "local", reader } : { kind: "unavailable" };
+    const reader = createOfflineCollectionReader(local.snapshot);
+    cache.set(collectionId, { reader, pending: null, key: local.key });
+    return { kind: "local", reader };
   }
 
   function getMode(): CollectionReadMode {
@@ -144,8 +159,14 @@ export function useCollectionReader() {
     if (!state || !state.principalActive || !state.saved) {
       return "online";
     }
+    if (!state.readAvailable) {
+      return "unavailable";
+    }
+    if (state.writePrepared) {
+      return "local";
+    }
     if (offline.isReadOnly.value || state.status !== "online") {
-      return state.readAvailable ? "local" : "unavailable";
+      return "local";
     }
     return "online";
   }

@@ -6,6 +6,8 @@
  * (including any credential or session token) never reach IndexedDB.
  */
 
+import type { OfflineQueueCounts } from "./write-queue";
+
 export const OFFLINE_CONTRACT_VERSION = 1 as const;
 export const OFFLINE_SCHEMA_VERSION = 1 as const;
 
@@ -236,6 +238,9 @@ export type OfflineAccessStatus = "confirmed" | "temporary_refusal" | "final_ref
 
 export type OfflineDisplayStatus = "online" | "offline" | "syncing";
 
+export type OfflineWritePauseReason =
+  "session_unverified" | "membership_changed" | "incompatible_server" | "temporary_refusal" | "final_refusal" | null;
+
 export type OfflineFileSyncError =
   | "quota_exceeded"
   | "interrupted"
@@ -409,4 +414,14 @@ export interface OfflineCollectionState {
   /** Last file-transfer problem; cleared when a new attempt starts. */
   fileSyncError: OfflineFileSyncError | null;
   lastOutcome: SnapshotCheckOutcome["kind"] | null;
+  /** A visible copy whose validated snapshot carries the complete write basis. */
+  writePrepared: boolean;
+  /** Non-null when the last snapshot was incompatible for offline writes. */
+  writeCompatibility: "incompatible_write" | null;
+  /** Why new local work and/or sending is stopped right now, if at all. */
+  writePausedReason: OfflineWritePauseReason;
+  /** Outstanding and accepted operation counts for this visible copy. */
+  queueCounts: OfflineQueueCounts;
+  /** A command request is currently in flight for this collection. */
+  writesSyncing: boolean;
 }

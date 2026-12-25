@@ -23,6 +23,7 @@ export {
   type OfflineSnapshotWrite,
   type OfflineWritePreparedSnapshotV1,
   type OfflineVisibility,
+  type OfflineWritePauseReason,
   isWritePreparedSnapshot,
   type SnapshotCheckOutcome,
   type SnapshotOutcome,
@@ -34,17 +35,46 @@ export { OfflineSnapshotValidationError, validateSnapshot } from "./snapshot-val
 export { classifySnapshotResponse } from "./outcome";
 
 export {
+  HttpOfflineCommandSource,
   HttpOfflineFileSource,
   HttpOfflineSnapshotSource,
   type HttpOfflineSnapshotSourceOptions,
+  type OfflineCommandSendOptions,
+  type OfflineCommandSource,
   type OfflineFileSource,
   type OfflineSnapshotSource,
   type OfflineTransportOptions,
   type SnapshotFetchOptions,
+  offlineAttachmentCommandRoute,
+  offlineCommandRoute,
   offlineFetch,
   offlineFileRoute,
   offlineRoute,
 } from "./source";
+
+export {
+  DEFAULT_RETRY_BASE_DELAY_MS,
+  DEFAULT_RETRY_MAX_DELAY_MS,
+  classifyCommandResponse,
+  computeRetryDelayMs,
+  isAcceptedSendOutcome,
+  parseRetryAfterMs,
+  type OfflineCommandSendOutcome,
+  type OfflineRetryBackoffOptions,
+} from "./command-outcome";
+
+export {
+  OFFLINE_COMMAND_TYPES,
+  isOfflineCommandType,
+  submitCollectionWrite,
+  type OfflineCommandType,
+  type OfflineWriteAvailability,
+  type OfflineWriteAvailabilityOptions,
+  type OfflineWriteBlockedReason,
+  type OfflineWriteClient,
+  type OfflineWriteGatewayRequest,
+  type OfflineWriteGatewayResult,
+} from "./write-interface";
 
 export {
   OFFLINE_DATABASE_NAME,
@@ -194,6 +224,7 @@ export {
   type OfflineLocalEffect,
   type OfflineLocalView,
   type OfflineNewOperation,
+  type OfflineOperationDraft,
   type OfflineOperationError,
   type OfflineOutgoingFileInput,
   type OfflineQueueCounts,
@@ -212,6 +243,7 @@ export {
   type PauseOfflineOperationResult,
   type RecordOfflineOutcomeResult,
   type ReleaseOfflineLeaseResult,
+  type RenewOfflineLeaseResult,
   type SaveOfflineOperationResult,
   type StoredOfflineConfirmedResult,
   type StoredOfflineLease,

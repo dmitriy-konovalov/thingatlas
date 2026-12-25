@@ -1,17 +1,20 @@
 import { computed, ref, shallowRef } from "vue";
 import type { UserOut } from "~~/lib/api/types/data-contracts";
 import {
+  HttpOfflineCommandSource,
   HttpOfflineFileSource,
   HttpOfflineSnapshotSource,
   createOfflineSyncClient,
   isOfflineWriteBlocked,
   type OfflineCollectionState,
   type OfflineDisplayStatus,
+  type OfflineQueueSummary,
   type OfflineSyncClient,
 } from "~~/lib/offline";
 import { clearCachedUser, offlineInstanceId, storeCachedUser } from "~~/lib/offline/session-cache";
 
 const collectionState = shallowRef<OfflineCollectionState | null>(null);
+const queueSummary = shallowRef<OfflineQueueSummary | null>(null);
 const activeCollectionId = ref<string | null>(null);
 const unavailableCollectionId = ref<string | null>(null);
 const ready = ref(false);
@@ -41,6 +44,7 @@ function teardownClient(clearIdentity: boolean): void {
   clientPrincipalId = null;
   ready.value = false;
   collectionState.value = null;
+  queueSummary.value = null;
   activeCollectionId.value = null;
   unavailableCollectionId.value = null;
   stateToken += 1;
@@ -67,6 +71,18 @@ async function refreshCollectionState(collectionId: string | null = activeCollec
   }
 }
 
+async function refreshQueueSummary(): Promise<void> {
+  if (!client) {
+    queueSummary.value = null;
+    return;
+  }
+  try {
+    queueSummary.value = await client.getQueueSummary();
+  } catch {
+    queueSummary.value = null;
+  }
+}
+
 export function useOfflineMode() {
   const selectPreferredCollection = async (collectionId: string | null): Promise<void> => {
     if (collectionId && collectionId !== activeCollectionId.value) {
@@ -87,6 +103,9 @@ export function useOfflineMode() {
     storeCachedUser(instanceId, user);
 
     if (client && clientPrincipalId === user.id) {
+      if (typeof navigator === "undefined" || navigator.onLine !== false) {
+        void client.notifyAuthenticated().catch(() => undefined);
+      }
       await selectPreferredCollection(preferredCollectionId);
       return;
     }
@@ -105,6 +124,7 @@ export function useOfflineMode() {
       principalId: user.id,
       source: new HttpOfflineSnapshotSource(),
       fileSource: new HttpOfflineFileSource(),
+      commandSource: new HttpOfflineCommandSource(),
     });
 
     const pending = (async () => {
@@ -126,6 +146,7 @@ export function useOfflineMode() {
         if (collectionId === activeCollectionId.value) {
           void refreshCollectionState(collectionId);
         }
+        void refreshQueueSummary();
       });
 
       let targetCollectionId = preferredCollectionId;
@@ -138,6 +159,7 @@ export function useOfflineMode() {
       client.setActiveCollection(targetCollectionId);
       stopLifecycle = client.startLifecycle();
       await refreshCollectionState(targetCollectionId);
+      await refreshQueueSummary();
     })();
 
     openingPromise = pending;
@@ -184,6 +206,27 @@ export function useOfflineMode() {
 
   const getClient = (): OfflineSyncClient | null => client;
 
+  const flushWrites = async (collectionId?: string | null): Promise<void> => {
+    if (client) {
+      await client.flushWrites(collectionId);
+      await Promise.all([refreshCollectionState(), refreshQueueSummary()]);
+    }
+  };
+
+  const retryWrites = async (collectionId?: string | null): Promise<void> => {
+    if (client) {
+      await client.retryWrites(collectionId);
+      await Promise.all([refreshCollectionState(), refreshQueueSummary()]);
+    }
+  };
+
+  const retryOperation = async (collectionId: string, commandId?: string): Promise<void> => {
+    if (client) {
+      await client.retryOperation(collectionId, commandId);
+      await Promise.all([refreshCollectionState(), refreshQueueSummary()]);
+    }
+  };
+
   const waitForIdle = async (): Promise<void> => {
     if (client) {
       await client.waitForIdle();
@@ -217,6 +260,7 @@ export function useOfflineMode() {
 
   return {
     state,
+    queueSummary,
     saved,
     status,
     isReadOnly,
@@ -227,8 +271,12 @@ export function useOfflineMode() {
     initializeForUser,
     setActiveCollection,
     refresh,
+    refreshQueueSummary,
     getCollectionState,
     getClient,
+    flushWrites,
+    retryWrites,
+    retryOperation,
     waitForIdle,
     signOut,
   };

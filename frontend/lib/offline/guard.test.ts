@@ -33,6 +33,18 @@ function makeState(overrides: Partial<OfflineCollectionState> = {}): OfflineColl
     failedFileIds: [],
     fileSyncError: null,
     lastOutcome: "confirmed",
+    writePrepared: false,
+    writeCompatibility: null,
+    writePausedReason: null,
+    queueCounts: {
+      pending: 0,
+      paused: 0,
+      conflict: 0,
+      requiresReview: 0,
+      totalOutstanding: 0,
+      accepted: 0,
+    },
+    writesSyncing: false,
     ...overrides,
   };
 }
@@ -59,6 +71,27 @@ describe("offline read-only guard", () => {
       )
     ).toBe(true);
     expect(isOfflineWriteBlocked(makeState({ principalActive: false }))).toBe(true);
+  });
+
+  test("allows local edits for a visible write-prepared copy until a barrier pauses it", () => {
+    const prepared = makeState({
+      writePrepared: true,
+      status: "offline",
+      lastOutcome: "unknown",
+    });
+    expect(isOfflineWriteBlocked(prepared)).toBe(false);
+    expect(isOfflineWriteBlocked({ ...prepared, status: "syncing", syncing: true })).toBe(false);
+    expect(isOfflineWriteBlocked({ ...prepared, writePausedReason: "session_unverified" })).toBe(true);
+    expect(isOfflineWriteBlocked({ ...prepared, writePausedReason: "membership_changed" })).toBe(true);
+    expect(isOfflineWriteBlocked({ ...prepared, writePausedReason: "incompatible_server" })).toBe(true);
+    expect(
+      isOfflineWriteBlocked({
+        ...prepared,
+        visibility: "hidden",
+        readAvailable: false,
+        writePausedReason: "temporary_refusal",
+      })
+    ).toBe(true);
   });
 
   test("distinguishes write dialogs from read and local settings dialogs", () => {

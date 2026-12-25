@@ -3,8 +3,29 @@
  * docs/offline-pwa-v1.md; tests and task 02 integration use a test adapter
  * without changing the storage/sync module.
  */
+import { canonicalJsonString, type OfflineCommandEnvelope } from "./write-queue";
+
 export interface SnapshotFetchOptions {
   signal?: AbortSignal;
+}
+
+export interface OfflineCommandSendOptions {
+  signal?: AbortSignal;
+}
+
+/** Command submission transport for the offline write contract routes. */
+export interface OfflineCommandSource {
+  sendCommand(
+    collectionId: string,
+    envelope: OfflineCommandEnvelope,
+    options?: OfflineCommandSendOptions
+  ): Promise<Response>;
+  sendAttachmentCommand(
+    collectionId: string,
+    envelope: OfflineCommandEnvelope,
+    file: Blob,
+    options?: OfflineCommandSendOptions
+  ): Promise<Response>;
 }
 
 export interface OfflineSnapshotSource {
@@ -43,6 +64,68 @@ export function offlineRoute(
 
 export function offlineFileRoute(options: OfflineTransportOptions, collectionId: string, fileId: string): string {
   return offlineCollectionRoute(options, collectionId, `files/${encodeURIComponent(fileId)}`);
+}
+
+export function offlineCommandRoute(options: OfflineTransportOptions, collectionId: string): string {
+  return offlineCollectionRoute(options, collectionId, "commands");
+}
+
+export function offlineAttachmentCommandRoute(options: OfflineTransportOptions, collectionId: string): string {
+  return offlineCollectionRoute(options, collectionId, "attachments");
+}
+
+/**
+ * Same-origin session transport for offline commands. It deliberately avoids
+ * useUserApi() so global 401/403 interceptors cannot redirect or invalidate the
+ * session while the sync controller classifies the typed outcome itself.
+ */
+export class HttpOfflineCommandSource implements OfflineCommandSource {
+  private readonly options: OfflineTransportOptions;
+
+  constructor(options: OfflineTransportOptions = {}) {
+    this.options = options;
+  }
+
+  sendCommand(
+    collectionId: string,
+    envelope: OfflineCommandEnvelope,
+    options?: OfflineCommandSendOptions
+  ): Promise<Response> {
+    return offlineFetch(this.options)(offlineCommandRoute(this.options, collectionId), {
+      method: "POST",
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+      },
+      body: canonicalJsonString(envelope),
+      signal: options?.signal,
+    });
+  }
+
+  sendAttachmentCommand(
+    collectionId: string,
+    envelope: OfflineCommandEnvelope,
+    file: Blob,
+    options?: OfflineCommandSendOptions
+  ): Promise<Response> {
+    const formData = new FormData();
+    formData.append("command", new Blob([canonicalJsonString(envelope)], { type: "application/json" }), "command.json");
+    const title =
+      typeof envelope.payload.title === "string" && envelope.payload.title.length > 0 ? envelope.payload.title : "file";
+    formData.append("file", file, title);
+    return offlineFetch(this.options)(offlineAttachmentCommandRoute(this.options, collectionId), {
+      method: "POST",
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: {
+        Accept: "application/json",
+      },
+      body: formData,
+      signal: options?.signal,
+    });
+  }
 }
 
 export class HttpOfflineFileSource implements OfflineFileSource {
