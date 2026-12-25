@@ -214,8 +214,12 @@ export {
   isBlockedApiWrite,
   isBrowserOffline,
   isOfflineWriteBlocked,
+  isOnlineOnlyDialogId,
+  isPreparedOfflineOnlineOnlyBlocked,
+  isPreparedOfflineOnlineOnlyRoute,
   isWriteDialogId,
   isWriteOrAdminRoute,
+  preparedOfflineOnlineOnlyRedirectPath,
   readOnlyRedirectPath,
 } from "./guard";
 
@@ -283,6 +287,38 @@ export {
 } from "./write-queue";
 
 export { applyCommandResult, applyLocalEffect, buildLocalSnapshot, queueNeededFileIds } from "./overlay";
+
+export {
+  buildEntityBatchDrafts,
+  buildEntityDeleteDraft,
+  buildEntityDuplicateDraft,
+  buildEntityMoveActionDraft,
+  buildEntityUpdateActionDraft,
+  entityBatchCommandType,
+  pendingEntityDependencies,
+  type EntityActionContext,
+  type EntityBatchAction,
+  type EntityBatchBuildOptions,
+  type EntityBatchBuildResult,
+  type EntityDeleteActionOptions,
+  type EntityDuplicateActionOptions,
+  type EntityDuplicateValues,
+  type EntityMoveActionValues,
+  type EntityVersionBind,
+  type PendingEntityDependencies,
+} from "./entity-actions";
+
+export {
+  buildPrintableLabelItems,
+  buildPrintableSnapshot,
+  renderOfflineLabelPng,
+  renderQrSvgDataUrl,
+  resolveOfflineLabelFromView,
+  type OfflineLabelData,
+  type OfflineLabelRequest,
+  type OfflineLabelResolution,
+  type OfflineLabelType,
+} from "./offline-labels";
 
 export {
   MAINTENANCE_DESCRIPTION_MAX_LENGTH,

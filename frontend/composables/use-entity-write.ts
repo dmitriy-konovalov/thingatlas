@@ -20,6 +20,7 @@ import {
   rebaseOfflineEntityTags,
   type OfflineEntityUpdateValues,
 } from "~~/lib/offline/entity-forms";
+import { buildEntityMoveActionDraft, type EntityMoveActionValues } from "~~/lib/offline/entity-actions";
 import { useOfflineMode } from "./use-offline-mode";
 import { useOfflineRefresh } from "./use-offline-view-version";
 import { useViewPreferences } from "./use-preferences";
@@ -398,6 +399,8 @@ export interface EntityEditWriteOptions {
   failureMessageKey: MaybeRefOrGetter<string>;
   /** Current form values, or null before the form data is loaded. */
   values: () => OfflineEntityUpdateValues | null;
+  /** Current placement/type values for an entity.move command, if the form exposes them. */
+  moveValues?: () => EntityMoveActionValues | null;
   /** Apply server-confirmed scalar values for fields the user has not touched. */
   onScalarsRebased?: (values: Partial<Record<string, unknown>>) => void;
   /** Apply server-confirmed tag changes merged with the user's tag edits. */
@@ -506,24 +509,62 @@ export function useEntityEditWrite(entityWrite: EntityWriteController, options: 
       },
       { dependsOn: [] }
     );
-    if (!draftBase) {
+    const draft = draftBase
+      ? {
+          ...draftBase,
+          dependsOn: collectEntityDependencyCommandIds(view?.operations, {
+            entityId: id,
+            tagIds: [...(draftBase.localEffect.tags?.add ?? []), ...(draftBase.localEffect.tags?.remove ?? [])],
+            effect: draftBase.localEffect,
+          }),
+        }
+      : null;
+    const moveValues = options.moveValues?.();
+    const moveDraft =
+      moveValues && view?.snapshot
+        ? buildEntityMoveActionDraft(id, { snapshot: view.snapshot, operations: view.operations }, moveValues)
+        : null;
+    const drafts = [draft, moveDraft].filter((entry): entry is NonNullable<typeof entry> => entry !== null);
+    if (drafts.length === 0) {
       entityWrite.markNoChanges();
       return false;
     }
-    const dependsOn = collectEntityDependencyCommandIds(view?.operations, {
-      entityId: id,
-      tagIds: draftBase.localEffect.tags?.add ?? [],
-      effect: draftBase.localEffect,
-    });
-    const draft = { ...draftBase, dependsOn };
 
     saving.value = true;
-    const result = await entityWrite.saveDraft(draft, { collectionId });
+    const savedCommandIds: string[] = [];
+    let failed = false;
+    for (const candidate of drafts) {
+      const result = await entityWrite.saveDraft(candidate, { collectionId });
+      if (result.kind === "queued") {
+        savedCommandIds.push(result.operation.commandId);
+      } else {
+        failed = true;
+        break;
+      }
+    }
     saving.value = false;
 
-    if (result.kind !== "queued") {
+    if (failed) {
+      const retainedCommandIds: string[] = [];
+      for (const commandId of savedCommandIds) {
+        const discarded =
+          client && collectionId
+            ? await client.discardOperation(collectionId, commandId).catch(() => ({ discarded: false }))
+            : { discarded: false };
+        if (!discarded.discarded) {
+          retainedCommandIds.push(commandId);
+        }
+      }
+      if (retainedCommandIds.length > 0 && collectionId) {
+        entityWrite.trackOperations(collectionId, retainedCommandIds);
+      }
       toast.error(t(toValue(options.failureMessageKey)));
+      await captureBaseline();
       return false;
+    }
+
+    if (savedCommandIds.length > 0 && collectionId) {
+      entityWrite.trackOperations(collectionId, savedCommandIds);
     }
 
     toast.success(t("offline.entity_form.status_local"));

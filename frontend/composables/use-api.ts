@@ -1,7 +1,7 @@
 import { PublicApi } from "~~/lib/api/public";
 import { UserClient } from "~~/lib/api/user";
 import { personalDataConsentRedirect } from "~~/lib/api/consent";
-import { isBlockedApiWrite } from "~~/lib/offline/guard";
+import { isBlockedApiWrite, isPreparedOfflineOnlineOnlyBlocked } from "~~/lib/offline/guard";
 import { Requests } from "~~/lib/requests";
 import { useOfflineMode } from "~/composables/use-offline-mode";
 
@@ -42,7 +42,11 @@ export function useUserApi(): UserClient {
 
   const requests = new Requests("", "", headers);
   requests.setRequestGuard(request => {
-    if (!useOfflineMode().isReadOnly.value || !isBlockedApiWrite(request.method, request.url)) {
+    if (!isBlockedApiWrite(request.method, request.url)) {
+      return null;
+    }
+    const offline = useOfflineMode();
+    if (!offline.isReadOnly.value && !isPreparedOfflineOnlineOnlyBlocked(offline.state.value)) {
       return null;
     }
     return new Response(JSON.stringify({ error: "Read-only offline mode", code: "offline_read_only" }), {

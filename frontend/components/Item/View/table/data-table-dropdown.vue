@@ -19,10 +19,12 @@
   import { HOMEBOX_TIPS_MULTI_TAB } from "~/lib/docs-links";
   import { useDocsLinks } from "~/composables/use-docs-links";
   import { commercialErrorMessageKey } from "~/lib/api/growth-errors";
+  import { useEntityActions } from "~/composables/use-entity-actions";
 
   const { t } = useI18n();
   const api = useUserApi();
   const offline = useOfflineMode();
+  const entityActions = useEntityActions();
   const isReadOnly = computed(() => offline.isReadOnly.value);
   const confirm = useConfirm();
   const preferences = useViewPreferences();
@@ -118,33 +120,69 @@
     URL.revokeObjectURL(url);
   };
 
+  const deleteItemsOnline = async (ids: string[]) => {
+    // Process deletions sequentially to avoid database locking issues with concurrent write transactions
+    for (const id of ids) {
+      try {
+        const { error } = await api.items.delete(id);
+        if (error) {
+          toast.error(t("components.item.view.table.dropdown.error_deleting"));
+        }
+      } catch (err) {
+        toast.error(t("components.item.view.table.dropdown.error_deleting"));
+        console.error(err);
+      }
+    }
+  };
+
   const deleteItems = async (ids: string[]) => {
     if (isReadOnly.value) {
       return;
     }
+    const frozenIds = [...ids];
     const { isCanceled } = await confirm.open(t("components.item.view.table.dropdown.delete_confirmation"));
 
     if (isCanceled) {
       return;
     }
 
-    // Process deletions sequentially to avoid database locking issues with concurrent write transactions
-    for (const id of ids) {
-      try {
-        await api.items.delete(id);
-      } catch (err) {
+    if (!props.multi && frozenIds.length === 1) {
+      const outcome = await entityActions.deleteEntity(frozenIds[0]!, {
+        onlineFallback: () => api.items.delete(frozenIds[0]!),
+      });
+      if (outcome.kind === "failed") {
         toast.error(t("components.item.view.table.dropdown.error_deleting"));
-        console.error(err);
+        return;
       }
+      if (outcome.kind === "online") {
+        const response = outcome.result as Awaited<ReturnType<typeof api.items.delete>>;
+        if (response.error) {
+          toast.error(t("components.item.view.table.dropdown.error_deleting"));
+          return;
+        }
+      } else if (outcome.kind === "queued") {
+        toast.success(t("offline.batch.saved"));
+      }
+      resetSelection();
+      return;
     }
 
+    const outcome = await entityActions.runBatch(
+      frozenIds,
+      { kind: "delete" },
+      { onlineFallback: () => deleteItemsOnline(frozenIds) }
+    );
+    if (outcome.kind === "failed") {
+      toast.error(t("offline.batch.failed"));
+      return;
+    }
+    if (outcome.kind === "queued") {
+      toast.success(t("offline.batch.saved_count", { count: outcome.saved }));
+    }
     resetSelection();
   };
 
-  const duplicateItems = async (ids: string[]) => {
-    if (isReadOnly.value) {
-      return;
-    }
+  const duplicateItemsOnline = async (ids: string[]) => {
     // Process items sequentially to avoid database locking issues
     // SQLite (and other single-writer databases) can experience lock contention
     // when multiple transactions try to write simultaneously
@@ -169,7 +207,59 @@
         console.error(err);
       }
     }
+  };
 
+  const duplicateItems = async (ids: string[]) => {
+    if (isReadOnly.value) {
+      return;
+    }
+    const frozenIds = [...ids];
+    const duplicateOptions = {
+      copyMaintenance: preferences.value.duplicateSettings.copyMaintenance,
+      copyAttachments: preferences.value.duplicateSettings.copyAttachments,
+      copyCustomFields: preferences.value.duplicateSettings.copyCustomFields,
+      copyPrefix: preferences.value.duplicateSettings.copyPrefixOverride ?? t("items.duplicate.prefix"),
+    };
+    if (!props.multi && frozenIds.length === 1) {
+      const outcome = await entityActions.duplicateEntity(frozenIds[0]!, duplicateOptions, {
+        onlineFallback: () => api.items.duplicate(frozenIds[0]!, duplicateOptions),
+      });
+      if (outcome.kind === "failed") {
+        toast.error(t("components.item.view.table.dropdown.error_duplicating"));
+        return;
+      }
+      if (outcome.kind === "queued") {
+        toast.success(t("offline.batch.saved"));
+      } else if (outcome.kind === "online") {
+        const response = outcome.result as Awaited<ReturnType<typeof api.items.duplicate>>;
+        if (response.error) {
+          const messageKey = commercialErrorMessageKey(response.status, response.data);
+          toast.error(t(messageKey ?? "components.item.view.table.dropdown.error_duplicating"));
+          return;
+        }
+      }
+      resetSelection();
+      return;
+    }
+
+    const outcome = await entityActions.runBatch(
+      frozenIds,
+      { kind: "duplicate", values: {} },
+      {
+        copyPrefix: duplicateOptions.copyPrefix,
+        copyAttachments: duplicateOptions.copyAttachments,
+        copyMaintenance: duplicateOptions.copyMaintenance,
+        copyCustomFields: duplicateOptions.copyCustomFields,
+        onlineFallback: () => duplicateItemsOnline(frozenIds),
+      }
+    );
+    if (outcome.kind === "failed") {
+      toast.error(t("offline.batch.failed"));
+      return;
+    }
+    if (outcome.kind === "queued") {
+      toast.success(t("offline.batch.saved_count", { count: outcome.saved }));
+    }
     resetSelection();
   };
 </script>

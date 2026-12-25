@@ -76,6 +76,7 @@
         "collection_unavailable": "This collection is not saved on this device for offline use.",
         "label_not_found_in_copy": "This record is not in the offline copy. Check it on the server when you are back online.",
         "read_only_action": "Changes are unavailable while the collection is read-only. Wait until the server confirms access.",
+        "online_only_action": "This action requires a connection to the server. It was not queued offline.",
         "maintenance": {
             "notifications_online_only": "Notification settings are available only while online.",
             "saved_locally": "Maintenance entry saved on this device",
@@ -144,6 +145,22 @@
                 "receipt_closed": "The command receipt is closed. The outcome is unknown.",
                 "unknown": "The change was not saved."
             }
+        },
+        "batch": {
+            "title": "Bulk action result",
+            "total": "Selected: {count}",
+            "applied": "Applied: {count}",
+            "attention": "Needs attention: {count}",
+            "waiting": "Waiting to send: {count}",
+            "dismiss": "Hide",
+            "open_review": "Review problems",
+            "saved": "Saved on device",
+            "saved_count": "Saved on device: {count}",
+            "failed": "Could not save the bulk action.",
+            "nothing_selected": "No selected records are available in the local copy."
+        },
+        "labels": {
+            "not_confirmed": "Printing is available after the server accepts this record. It is saved on the device and will become printable once accepted."
         },
         "templates": {
             "create_item": "Create item",

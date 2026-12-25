@@ -26,7 +26,6 @@
   import { useCollectionReader } from "~/composables/use-collection-reader";
   import { useEntityEditWrite, useEntityWrite } from "~/composables/use-entity-write";
   import { createUuid, type OfflineEntityFieldInput, type OfflineEntityScalarKey } from "~~/lib/offline/entity-forms";
-  import type { OfflineWriteEntity } from "~~/lib/offline";
 
   const { t } = useI18n();
   const showCommercialError = useCommercialErrorToast();
@@ -50,13 +49,6 @@
   const tags = computed(() => tagStore.tags);
 
   const item = ref<EntityOut & { tagIds: string[] }>(null as never);
-
-  function placementChangedFromBaseline(baseline: OfflineWriteEntity): boolean {
-    return (
-      (baseline.parentId ?? null) !== (parent.value?.id || null) ||
-      (baseline.entityTypeId ?? null) !== (item.value.entityType?.id ?? null)
-    );
-  }
 
   const { saving, captureBaseline, saveLocalEdit } = useEntityEditWrite(entityWrite, {
     entityId: locationId,
@@ -84,18 +76,23 @@
         item.value.fields = fields as unknown as EntityFieldData[];
       }
     },
-    beforeSave: currentBaseline => {
+    moveValues: () =>
+      item.value
+        ? {
+            parentId: parent.value?.id || null,
+            locationId: null,
+            entityTypeId: item.value.entityType?.id ?? null,
+            syncChildEntityLocations: Boolean(item.value.syncChildEntityLocations),
+          }
+        : null,
+    beforeSave: () => {
       if (!item.value.entityType) {
         toast.error(t("locations.toast.failed_update_location"));
         return false;
       }
-      if (!item.value.entityType.isLocation || placementChangedFromBaseline(currentBaseline)) {
-        toast.warning(t("offline.entity_form.placement_unavailable"));
-        return false;
-      }
       return true;
     },
-    detailPath: id => `/location/${id}`,
+    detailPath: id => (item.value?.entityType?.isLocation ? `/location/${id}` : `/item/${id}`),
   });
 
   const {
@@ -296,41 +293,22 @@
         <BaseCard class="overflow-visible">
           <template #title> {{ $t("locations.update_location") }} </template>
           <div class="mb-6 grid gap-4 border-t px-5 pt-2 md:grid-cols-2">
-            <!-- #253 placement/type hook: connect moves and type changes through buildEntityMoveDraft/useEntityWrite. -->
-            <div
-              :class="{ 'opacity-60': localWriteMode }"
-              :aria-disabled="localWriteMode"
-              data-testid="location-parent-field"
-            >
+            <div data-testid="location-parent-field">
               <LocationSelector
                 v-model="parent"
                 :label="$t('components.location.selector.parent_location')"
                 :current-location="item"
-                :disabled="localWriteMode"
               />
             </div>
             <TagSelector v-model="item.tagIds" :tags="tags" :allow-create="!localWriteMode" />
-            <div
-              class="flex flex-col gap-1"
-              :class="{ 'opacity-60': localWriteMode }"
-              :aria-disabled="localWriteMode"
-              data-testid="location-entity-type-field"
-            >
+            <div class="flex flex-col gap-1" data-testid="location-entity-type-field">
               <Label class="px-1">{{ $t("global.entity_type") }}</Label>
               <EntitySelector
                 :entity-types="entityTypeStore.allTypes"
                 :selected-entity-type="item.entityType?.id"
-                :disabled="localWriteMode"
                 @entity-type-changed="id => (item.entityType = entityTypeStore.findById(id))"
               />
             </div>
-            <p
-              v-if="localWriteMode"
-              class="text-xs text-muted-foreground md:col-span-2"
-              data-testid="offline-placement-notice"
-            >
-              {{ $t("offline.entity_form.placement_unavailable") }}
-            </p>
           </div>
 
           <div class="border-t sm:p-0">

@@ -6,7 +6,7 @@
     type DialogID,
     type DialogParamsMap,
   } from './utils';
-  import { isWriteDialogId } from '~~/lib/offline/guard';
+  import { isOnlineOnlyDialogId, isPreparedOfflineOnlineOnlyBlocked, isWriteDialogId } from '~~/lib/offline/guard';
   import { useOfflineMode } from '~/composables/use-offline-mode';
   import { toast } from '@/components/ui/sonner';
 
@@ -34,6 +34,10 @@
     if (activeAlerts.length > 0) return;
     if (isWriteDialogId(dialogId) && offline.isReadOnly.value) {
       toast.error(t("offline.read_only_action"));
+      return;
+    }
+    if (isOnlineOnlyDialogId(dialogId) && isPreparedOfflineOnlineOnlyBlocked(offline.state.value)) {
+      toast.error(t("offline.online_only_action"));
       return;
     }
 

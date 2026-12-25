@@ -477,6 +477,7 @@
   import { ServerEvent, onServerEvent } from "@/composables/use-server-events";
   import type { CollectionExport } from "@/lib/api/classes/backups";
   import { isCollectionBlocked, isCollectionExportAvailable } from "~/lib/collection-status";
+  import { isPreparedOfflineOnlineOnlyBlocked } from "~/lib/offline/guard";
   import { useDialog } from "~/components/ui/dialog-provider";
   import { DialogID } from "~/components/ui/dialog-provider/utils";
   import { useAppStatus } from "~/composables/use-app-status";
@@ -500,6 +501,15 @@
 
   const api = useUserApi();
   const confirm = useConfirm();
+  const offline = useOfflineMode();
+  const onlineOnlyBlocked = computed(() => isPreparedOfflineOnlineOnlyBlocked(offline.state.value));
+  const refuseOnlineOnlyOffline = (): boolean => {
+    if (!onlineOnlyBlocked.value) {
+      return false;
+    }
+    toast.error(t("offline.online_only_action"));
+    return true;
+  };
   const { status, isCloud } = useAppStatus();
   const { selectedCollection } = useCollections();
   const inventoryAvailable = computed(() => !isCloud.value || !isCollectionBlocked(selectedCollection.value));
@@ -630,6 +640,7 @@
   }
 
   const ensureAssetIDs = async () => {
+    if (refuseOnlineOnlyOffline()) return;
     const { isCanceled } = await confirm.open(t("tools.actions_set.ensure_ids_confirm"));
 
     if (isCanceled) {
@@ -647,6 +658,7 @@
   };
 
   const createMissingThumbnails = async () => {
+    if (refuseOnlineOnlyOffline()) return;
     const { isCanceled } = await confirm.open(t("tools.actions_set.create_missing_thumbnails_confirm"));
 
     if (isCanceled) {
@@ -664,6 +676,7 @@
   };
 
   const ensureImportRefs = async () => {
+    if (refuseOnlineOnlyOffline()) return;
     const { isCanceled } = await confirm.open(t("tools.import_export_set.import_ref_confirm"));
 
     if (isCanceled) {
@@ -681,6 +694,7 @@
   };
 
   const resetItemDateTimes = async () => {
+    if (refuseOnlineOnlyOffline()) return;
     const { isCanceled } = await confirm.open(t("tools.actions_set.zero_datetimes_confirm"));
 
     if (isCanceled) {
@@ -698,6 +712,7 @@
   };
 
   const setPrimaryPhotos = async () => {
+    if (refuseOnlineOnlyOffline()) return;
     const { isCanceled } = await confirm.open(t("tools.actions_set.set_primary_photo_confirm"));
 
     if (isCanceled) {
@@ -983,6 +998,7 @@
   }
 
   const wipeInventory = async () => {
+    if (refuseOnlineOnlyOffline()) return;
     if (status.value?.demo) {
       await confirm.open(t("tools.demo_mode_error.wipe_inventory"));
       return;
