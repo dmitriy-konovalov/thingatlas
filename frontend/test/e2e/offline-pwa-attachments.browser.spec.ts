@@ -551,7 +551,11 @@ test.describe("Offline PWA local attachments", () => {
     await expect(rejectedRow).toHaveCount(0);
   });
 
-  test("shows a local storage failure explicitly and keeps no local attachment", async ({ page, context, baseURL }) => {
+  test("shows a local storage failure explicitly and keeps no local attachment", async ({
+    page,
+    context,
+    baseURL,
+  }, testInfo) => {
     test.setTimeout(90_000);
     await loginByApi(context, baseURL!);
     await page.goto("/home");
@@ -561,9 +565,22 @@ test.describe("Offline PWA local attachments", () => {
     const { itemId } = await createItem(baseURL!, context);
     await saveCollectionOffline(page, collectionId);
 
-    await page.goto(`/item/${itemId}/edit`);
+    await page.goto(`/item/${itemId}/edit`, { waitUntil: "domcontentloaded" });
     await expect(page).toHaveURL(new RegExp(`/item/${itemId}/edit$`));
-    await context.setOffline(true);
+    const attachmentsBlock = page.getByTestId("entity-edit-attachments-slot");
+    const fileInput = attachmentsBlock.locator('input[type="file"]');
+    // Wait for the lazy route chunk and local form to hydrate before cutting the network;
+    // WebKit aborts a still-loading module import and shows the SPA 500 screen otherwise.
+    await expect(page.getByTestId("item-save-details")).toBeVisible();
+    await expect(attachmentsBlock).toBeVisible();
+    await expect(fileInput).toBeAttached();
+    if (testInfo.project.name !== "webkit") {
+      // WebKit under Playwright cannot read a selected file after the context
+      // goes offline (NotReadableError); the prepared online path queues the
+      // same local save and exercises the quota failure identically.
+      await context.setOffline(true);
+      await expect(page.getByTestId("offline-status")).toContainText("Офлайн");
+    }
     await page.evaluate(() => {
       const originalAdd = IDBObjectStore.prototype.add;
       IDBObjectStore.prototype.add = function (this: IDBObjectStore, ...args: Parameters<typeof originalAdd>) {
@@ -574,8 +591,7 @@ test.describe("Offline PWA local attachments", () => {
       } as typeof originalAdd;
     });
 
-    const attachmentsBlock = page.getByTestId("entity-edit-attachments-slot");
-    await attachmentsBlock.locator('input[type="file"]').setInputFiles({
+    await fileInput.setInputFiles({
       name: "quota.txt",
       mimeType: "text/plain",
       buffer: Buffer.from("cannot save"),
