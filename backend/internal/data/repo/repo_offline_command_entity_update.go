@@ -744,11 +744,17 @@ func planOfflineEntityFieldPatch(
 			touchedNames[existing.Name] = true
 			continue
 		}
-		if op.Expected != nil {
-			conflicts := compareOfflineFieldExpected(*existing, *op.Expected, entityID, version)
-			if len(conflicts) > 0 {
-				return nil, conflict(conflicts), nil
-			}
+		if op.Expected == nil {
+			result := offlineRejected("invalid_request", "field_expected_required")
+			return nil, &result, nil
+		}
+		if err := validateOfflineFieldExpected(*existing, *op.Expected); err != nil {
+			result := offlineRejected("invalid_request", err.Error())
+			return nil, &result, nil
+		}
+		conflicts := compareOfflineFieldExpected(*existing, *op.Expected, entityID, version)
+		if len(conflicts) > 0 {
+			return nil, conflict(conflicts), nil
 		}
 		touched[existing.ID] = true
 		touchedNames[existing.Name] = true
@@ -781,11 +787,17 @@ func planOfflineEntityFieldPatch(
 			result := offlineRejected("invalid_request", "duplicate_field_operation")
 			return nil, &result, nil
 		}
-		if op.Expected != nil {
-			conflicts := compareOfflineFieldExpected(*existing, *op.Expected, entityID, version)
-			if len(conflicts) > 0 {
-				return nil, conflict(conflicts), nil
-			}
+		if op.Expected == nil {
+			result := offlineRejected("invalid_request", "field_expected_required")
+			return nil, &result, nil
+		}
+		if err := validateOfflineFieldExpected(*existing, *op.Expected); err != nil {
+			result := offlineRejected("invalid_request", err.Error())
+			return nil, &result, nil
+		}
+		conflicts := compareOfflineFieldExpected(*existing, *op.Expected, entityID, version)
+		if len(conflicts) > 0 {
+			return nil, conflict(conflicts), nil
 		}
 		touched[existing.ID] = true
 		touchedNames[existing.Name] = true
@@ -834,6 +846,33 @@ func offlineFieldConflictValue(field OfflineSnapshotField) map[string]any {
 		"booleanValue": field.BooleanValue,
 		"timeValue":    field.TimeValue,
 	}
+}
+
+func validateOfflineFieldExpected(existing OfflineSnapshotField, expected offlineFieldExpected) error {
+	if expected.ID == nil || expected.ID.String() != existing.ID.String() ||
+		expected.Type == "" || expected.Type != existing.Type ||
+		expected.Name == nil || *expected.Name != existing.Name {
+		return errors.New("field_expected_incomplete")
+	}
+	switch existing.Type {
+	case fieldTypeText:
+		if expected.TextValue == nil {
+			return errors.New("field_expected_incomplete")
+		}
+	case fieldTypeNumber:
+		if expected.NumberValue == nil {
+			return errors.New("field_expected_incomplete")
+		}
+	case fieldTypeBoolean:
+		if expected.BooleanValue == nil {
+			return errors.New("field_expected_incomplete")
+		}
+	case fieldTypeTime:
+		if existing.TimeValue != nil && expected.TimeValue == nil {
+			return errors.New("field_expected_incomplete")
+		}
+	}
+	return nil
 }
 
 func compareOfflineFieldExpected(

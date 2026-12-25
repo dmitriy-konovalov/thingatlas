@@ -233,6 +233,7 @@ func run(cfg *config.Config) error {
 		services.WithMailer(&app.mailer),
 		services.WithOfflineEpochFile(cfg.OfflineEpochFile),
 		services.WithOfflineJournalRequired(cfg.Cloud.Enabled),
+		services.WithOfflineReplayWindow(cfg.OfflineReplayWindow),
 	}
 	serviceOptions = append(serviceOptions, personalDataConsentOptions(cfg)...)
 	serviceOptions = append(serviceOptions, maintenanceReminderOptions(cfg, &app.mailer)...)

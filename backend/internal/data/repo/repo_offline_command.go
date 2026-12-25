@@ -442,6 +442,48 @@ func (r *EntityRepository) ExecuteOfflineCommand(
 	return OfflineCommandResponse{}, lastErr
 }
 
+func lockOfflineCreateReferences(ctx context.Context, tx *ent.Tx, gid uuid.UUID, payload json.RawMessage) error {
+	var refs struct {
+		ParentID     *uuid.UUID  `json:"parentId"`
+		LocationID   *uuid.UUID  `json:"locationId"`
+		EntityTypeID *uuid.UUID  `json:"entityTypeId"`
+		TagIDs       []uuid.UUID `json:"tagIds"`
+	}
+	if err := json.Unmarshal(payload, &refs); err != nil {
+		return nil
+	}
+	lock := func(query string, id uuid.UUID) error {
+		if id == uuid.Nil {
+			return nil
+		}
+		_, err := tx.ExecContext(ctx, query, id, gid)
+		return err
+	}
+	for _, id := range []*uuid.UUID{refs.ParentID, refs.LocationID} {
+		if id != nil {
+			if err := lock(`SELECT id FROM entities WHERE id = $1 AND group_entities = $2 FOR UPDATE`, *id); err != nil {
+				return err
+			}
+		}
+	}
+	if refs.EntityTypeID != nil {
+		if err := lock(`SELECT id FROM entity_types WHERE id = $1 AND group_entity_types = $2 FOR UPDATE`, *refs.EntityTypeID); err != nil {
+			return err
+		}
+	}
+	seen := map[uuid.UUID]bool{}
+	for _, id := range refs.TagIDs {
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		if err := lock(`SELECT id FROM tags WHERE id = $1 AND group_tags = $2 FOR UPDATE`, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func isRetryableOfflineCommandError(err error) bool {
 	if isRetryableSQLiteWriteError(err) {
 		return true
@@ -474,6 +516,16 @@ func (r *EntityRepository) executeOfflineCommandOnce(
 			_ = tx.Rollback()
 		}
 	}()
+
+	// Lock create destinations and references before the collection row so a
+	// concurrent ordinary REST delete or type conversion cannot commit between
+	// validation and insert. SQLite serializes writers with its database write
+	// lock instead.
+	if envelope.Type == "entity.create" && r.db.Dialect() == "postgres" {
+		if err := lockOfflineCreateReferences(ctx, tx, gid, envelope.Payload); err != nil {
+			return OfflineCommandResponse{}, false, err
+		}
+	}
 
 	// Lock the addressed entity row before the collection row so a concurrent
 	// ordinary REST scalar edit (entity row -> trigger collection row) and this

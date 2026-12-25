@@ -21,33 +21,32 @@ import (
 )
 
 type offlineEntityCreatePayload struct {
-	EntityID                 uuid.UUID                 `json:"entityId"`
-	EntityTypeID             *uuid.UUID                `json:"entityTypeId,omitempty"`
-	ParentID                 *uuid.UUID                `json:"parentId,omitempty"`
-	LocationID               *uuid.UUID                `json:"locationId,omitempty"`
-	Name                     string                    `json:"name"`
-	Description              string                    `json:"description"`
-	Quantity                 *float64                  `json:"quantity,omitempty"`
-	Insured                  *bool                     `json:"insured,omitempty"`
-	Archived                 *bool                     `json:"archived,omitempty"`
-	Notes                    string                    `json:"notes"`
-	SerialNumber             string                    `json:"serialNumber"`
-	ModelNumber              string                    `json:"modelNumber"`
-	Manufacturer             string                    `json:"manufacturer"`
-	PurchaseDate             *string                   `json:"purchaseDate,omitempty"`
-	PurchaseFrom             string                    `json:"purchaseFrom"`
-	PurchasePrice            *float64                  `json:"purchasePrice,omitempty"`
-	SoldDate                 *string                   `json:"soldDate,omitempty"`
-	SoldTo                   string                    `json:"soldTo"`
-	SoldPrice                *float64                  `json:"soldPrice,omitempty"`
-	SoldNotes                string                    `json:"soldNotes"`
-	LifetimeWarranty         *bool                     `json:"lifetimeWarranty,omitempty"`
-	WarrantyExpires          *string                   `json:"warrantyExpires,omitempty"`
-	WarrantyDetails          string                    `json:"warrantyDetails"`
-	TagIDs                   []uuid.UUID               `json:"tagIds,omitempty"`
-	Fields                   []offlineEntityFieldInput `json:"fields,omitempty"`
-	AssetID                  *string                   `json:"assetId,omitempty"`
-	SyncChildEntityLocations *bool                     `json:"syncChildEntityLocations,omitempty"`
+	EntityID         uuid.UUID                 `json:"entityId"`
+	EntityTypeID     *uuid.UUID                `json:"entityTypeId,omitempty"`
+	ParentID         *uuid.UUID                `json:"parentId,omitempty"`
+	LocationID       *uuid.UUID                `json:"locationId,omitempty"`
+	Name             string                    `json:"name"`
+	Description      string                    `json:"description"`
+	Quantity         *float64                  `json:"quantity,omitempty"`
+	Insured          *bool                     `json:"insured,omitempty"`
+	Archived         *bool                     `json:"archived,omitempty"`
+	Notes            string                    `json:"notes"`
+	SerialNumber     string                    `json:"serialNumber"`
+	ModelNumber      string                    `json:"modelNumber"`
+	Manufacturer     string                    `json:"manufacturer"`
+	PurchaseDate     *string                   `json:"purchaseDate,omitempty"`
+	PurchaseFrom     string                    `json:"purchaseFrom"`
+	PurchasePrice    *float64                  `json:"purchasePrice,omitempty"`
+	SoldDate         *string                   `json:"soldDate,omitempty"`
+	SoldTo           string                    `json:"soldTo"`
+	SoldPrice        *float64                  `json:"soldPrice,omitempty"`
+	SoldNotes        string                    `json:"soldNotes"`
+	LifetimeWarranty *bool                     `json:"lifetimeWarranty,omitempty"`
+	WarrantyExpires  *string                   `json:"warrantyExpires,omitempty"`
+	WarrantyDetails  string                    `json:"warrantyDetails"`
+	TagIDs           []uuid.UUID               `json:"tagIds,omitempty"`
+	Fields           []offlineEntityFieldInput `json:"fields,omitempty"`
+	AssetID          *string                   `json:"assetId,omitempty"`
 }
 
 type offlineEntityFieldInput struct {
@@ -263,6 +262,7 @@ func parseOfflineDate(raw *string) (types.Date, error) {
 	return types.DateFromTime(parsed), nil
 }
 
+//nolint:gocyclo // flat strict type/value checks for the four snapshot field types
 func parseOfflineFieldValueSet(
 	typeName string,
 	name string,
@@ -279,25 +279,32 @@ func parseOfflineFieldValueSet(
 		return offlineFieldValueSet{}, errors.New("field name must be non-empty and at most 255 characters")
 	}
 	out := offlineFieldValueSet{Type: typeName, Name: name}
+	nonEmptyText := textValue != nil && *textValue != ""
+	nonZeroNumber := numberValue != nil && *numberValue != 0
+	trueBoolean := booleanValue != nil && *booleanValue
+	nonEmptyTime := timeValue != nil && strings.TrimSpace(*timeValue) != ""
 	switch typeName {
 	case fieldTypeText:
-		if textValue != nil {
-			out.TextValue = *textValue
+		if textValue == nil || nonZeroNumber || trueBoolean || nonEmptyTime {
+			return offlineFieldValueSet{}, errors.New("text field requires exactly textValue")
 		}
+		out.TextValue = *textValue
 		if utf8.RuneCountInString(out.TextValue) > entityFieldTextMaxLen {
 			return offlineFieldValueSet{}, errors.New("field textValue must be at most 500 characters")
 		}
 	case fieldTypeNumber:
-		if numberValue != nil {
-			out.NumberValue = *numberValue
+		if numberValue == nil || nonEmptyText || trueBoolean || nonEmptyTime {
+			return offlineFieldValueSet{}, errors.New("number field requires exactly numberValue")
 		}
+		out.NumberValue = *numberValue
 	case fieldTypeBoolean:
-		if booleanValue != nil {
-			out.BooleanValue = *booleanValue
+		if booleanValue == nil || nonEmptyText || nonZeroNumber || nonEmptyTime {
+			return offlineFieldValueSet{}, errors.New("boolean field requires exactly booleanValue")
 		}
+		out.BooleanValue = *booleanValue
 	case fieldTypeTime:
-		if timeValue == nil || strings.TrimSpace(*timeValue) == "" {
-			return offlineFieldValueSet{}, errors.New("time field requires timeValue")
+		if !nonEmptyTime || nonEmptyText || nonZeroNumber || trueBoolean {
+			return offlineFieldValueSet{}, errors.New("time field requires exactly timeValue")
 		}
 		parsed, err := time.Parse(time.RFC3339Nano, *timeValue)
 		if err != nil {
@@ -648,9 +655,6 @@ func handleOfflineEntityCreate(
 	}
 	if !warrantyExpires.Time().IsZero() {
 		create.SetWarrantyExpires(warrantyExpires.Time())
-	}
-	if payload.SyncChildEntityLocations != nil && *payload.SyncChildEntityLocations {
-		create.SetSyncChildEntityLocations(true)
 	}
 	if finalParent != uuid.Nil {
 		create.SetParentID(finalParent)
