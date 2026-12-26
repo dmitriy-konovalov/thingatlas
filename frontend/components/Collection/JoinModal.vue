@@ -41,8 +41,11 @@
   import { Badge } from "~/components/ui/badge";
   import { useUserApi } from "~/composables/use-api";
   import { useCollections } from "~/composables/use-collections";
+  import { useAppStatus } from "~/composables/use-app-status";
+  import { resolveInvitationJoin } from "~/lib/invitation-link";
 
   const { t } = useI18n();
+  const { isCloud } = useAppStatus();
 
   const { activeDialog, closeDialog, openDialog, registerOpenDialogCallback } = useDialog();
 
@@ -91,19 +94,21 @@
       return;
     }
 
-    const rawCode = form.inviteCode.trim();
+    const action = resolveInvitationJoin(form.inviteCode, isCloud.value);
 
-    // remove everything before the first '?' character
-    const code = rawCode.includes("?") ? rawCode.split("?")[1]?.replace("token=", "").trim() : rawCode;
-
-    if (!code || code.length !== 26) {
+    if (!action) {
       toast.error(t("components.collection.join_modal.toast.please_enter_valid_join_code"));
       return;
     }
 
     loading.value = true;
 
-    const { data, error } = await api.group.acceptInvitation(code);
+    if (action.kind === "hosted-continue") {
+      window.location.assign(action.path);
+      return;
+    }
+
+    const { data, error } = await api.group.acceptInvitation(action.token);
 
     if (error) {
       loading.value = false;

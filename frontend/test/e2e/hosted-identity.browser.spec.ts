@@ -570,10 +570,12 @@ test("addressed invitations return the intended recipient after cabinet registra
   const joined = await createCollection(owner, "Addressed invitation household");
   const other = await createCollection(owner, "Other household");
   const existing = await createCollection(owner, "Existing member household");
+  const manual = await createCollection(owner, "Manual invitation household");
   const revoked = await createCollection(owner, "Revoked session household");
 
   const joinedInvite = await createInvitation(owner, joined, invitee);
   const existingInvite = await createInvitation(owner, existing, invitee);
+  const manualInvite = await createInvitation(owner, manual, invitee);
   const wrongInvite = await createInvitation(owner, other, "someone-else@example.test");
   const revokedInvite = await createInvitation(owner, revoked, invitee);
 
@@ -592,6 +594,21 @@ test("addressed invitations return the intended recipient after cabinet registra
   expect((await groupIDs(recipient)).sort(), "the existing profile gains only this membership").toEqual(
     [joined, existing].sort()
   );
+
+  // Entering the same invitation token manually in the hosted join dialog
+  // must start the same continuation flow instead of the legacy accept call.
+  const manualPage = await recipient.newPage();
+  await manualPage.goto(`${base}/home`);
+  await manualPage.getByRole("combobox", { name: "Select Collection" }).click();
+  await manualPage.getByRole("option", { name: "Join Existing Collection" }).click();
+  const manualDialog = manualPage.getByRole("dialog", { name: "Join Collection" });
+  await manualDialog.getByRole("textbox", { name: "Collection Invite Code" }).fill(manualInvite.token);
+  await manualDialog.getByRole("button", { name: "Join Collection" }).click();
+  await waitForMembership(recipient, manual, true);
+  expect((await groupIDs(recipient)).sort(), "manual token entry joins the intended collection").toEqual(
+    [joined, existing, manual].sort()
+  );
+  await manualPage.close();
 
   // An invitation for another verified address is not substituted.
   const rejected = await openInvitation(browser, wrongInvite.token, invitee);
