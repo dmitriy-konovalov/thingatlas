@@ -105,21 +105,21 @@ async function waitForPreparedCopy(page: Page, collectionId: string): Promise<vo
     .toBe(true);
 }
 
-async function saveCollectionOffline(page: Page, collectionId: string): Promise<void> {
-  await page.goto("/offline");
-  const card = page.getByTestId(`offline-collection-${collectionId}`);
-  await expect(card).toBeVisible();
-  const saveButton = card.getByTestId("offline-save-collection");
-  if ((await saveButton.count()) > 0) {
-    await saveButton.click();
-  }
-  await waitForPreparedCopy(page, collectionId);
+async function saveCollectionOffline(page: Page, session: Session): Promise<void> {
+  await page.goto("/offline", { waitUntil: "domcontentloaded" });
+  await expect(page.getByRole("combobox", { name: "Выбрать коллекцию" })).toContainText(session.collectionName, {
+    timeout: 15_000,
+  });
+  const card = page.getByTestId(`offline-collection-${session.collectionId}`);
+  await card.getByTestId("offline-save-collection").click({ timeout: 15_000 });
+  await waitForPreparedCopy(page, session.collectionId);
   await expect(card.getByTestId("offline-collection-status")).toContainText("Онлайн", { timeout: 30_000 });
 }
 
 async function installOfflineSwitch(
   context: BrowserContext,
-  page: Page
+  page: Page,
+  collectionId: string
 ): Promise<{ setOffline(value: boolean): Promise<void>; setRouteOffline(value: boolean): void }> {
   let offline = false;
   await context.route("**/api/v1/**", async route => {
@@ -138,8 +138,14 @@ async function installOfflineSwitch(
       },
     });
   }, OFFLINE_KEY);
-  await page.goto("/home");
-  await expect(page.getByTestId("logout-button")).toBeVisible();
+  // Collection selection is setup for these scenarios. Starting in the target
+  // collection avoids a full reload through the online collection switcher.
+  await page.addInitScript(id => {
+    const key = "homebox/preferences/location";
+    const raw = localStorage.getItem(key);
+    const prefs = raw ? JSON.parse(raw) : {};
+    localStorage.setItem(key, JSON.stringify({ ...prefs, collectionId: id, language: "ru" }));
+  }, collectionId);
   return {
     async setOffline(value: boolean) {
       offline = value;
@@ -276,11 +282,8 @@ test.describe("Offline PWA write acceptance", () => {
       legacyLabelOrigins: [legacyOrigin],
     });
 
-    const switcher = await installOfflineSwitch(context, page);
-    await page.getByRole("combobox", { name: "Выбрать коллекцию" }).click();
-    await page.getByRole("option", { name: session.collectionName }).click();
-    await expect(page.getByRole("combobox", { name: "Выбрать коллекцию" })).toContainText(session.collectionName);
-    await saveCollectionOffline(page, session.collectionId);
+    const switcher = await installOfflineSwitch(context, page, session.collectionId);
+    await saveCollectionOffline(page, session);
 
     const mutations: string[] = [];
     page.on("request", request => {
@@ -441,9 +444,10 @@ test.describe("Offline PWA write acceptance", () => {
     await page.goto(`/search?q=${encodeURIComponent(bulkPrefix)}`, {
       waitUntil: "domcontentloaded",
     });
-    await expect(page.getByText(`${bulkPrefix} 1`).first()).toBeVisible();
-    await expect(page.getByText(`${bulkPrefix} 2`).first()).toBeVisible();
-    await page.locator('thead [role="checkbox"]').first().click();
+    const table = page.getByRole("table");
+    await expect(table.getByText(`${bulkPrefix} 1`, { exact: true })).toBeVisible({ timeout: 15_000 });
+    await expect(table.getByText(`${bulkPrefix} 2`, { exact: true })).toBeVisible();
+    await table.getByRole("checkbox", { name: "Выбрать всё" }).click({ timeout: 15_000 });
     await expect(page.locator('tbody tr[data-state="selected"]')).toHaveCount(2);
     await page.locator("thead").getByRole("button", { name: "Открыть меню" }).click();
     await page.getByRole("menuitem", { name: "Переместить" }).click();
@@ -610,11 +614,8 @@ test.describe("Offline PWA write acceptance", () => {
       tagIds: [],
     });
 
-    const switcher = await installOfflineSwitch(context, page);
-    await page.getByRole("combobox", { name: "Выбрать коллекцию" }).click();
-    await page.getByRole("option", { name: sessionA.collectionName }).click();
-    await expect(page.getByRole("combobox", { name: "Выбрать коллекцию" })).toContainText(sessionA.collectionName);
-    await saveCollectionOffline(page, sessionA.collectionId);
+    const switcher = await installOfflineSwitch(context, page, sessionA.collectionId);
+    await saveCollectionOffline(page, sessionA);
 
     await switcher.setOffline(true);
     await page.goto(`/item/${item.id}/edit`, { waitUntil: "domcontentloaded" });
