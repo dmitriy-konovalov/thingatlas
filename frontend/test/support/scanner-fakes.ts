@@ -9,7 +9,12 @@ export async function installFakeAr(page: Page, qrValue: string): Promise<void> 
     } catch {
       stored = null;
     }
-    (window as unknown as { __fakeQrValue: string }).__fakeQrValue = stored ?? value;
+    const state = window as unknown as {
+      __fakeQrValue: string;
+      __fakeArScan?: { rawValue: string | null; deliveries: number };
+    };
+    state.__fakeQrValue = stored ?? value;
+    state.__fakeArScan = { rawValue: null, deliveries: 0 };
     class FakeWorker {
       onmessage: ((event: { data: unknown }) => void) | null = null;
       onerror: ((event: unknown) => void) | null = null;
@@ -38,6 +43,12 @@ export async function installFakeAr(page: Page, qrValue: string): Promise<void> 
           : [];
         message.frame?.close?.();
         setTimeout(() => {
+          const scan = state.__fakeArScan;
+          if (scan) {
+            const scannedValue = rawValue ?? null;
+            scan.deliveries = scan.rawValue === scannedValue ? scan.deliveries + 1 : 1;
+            scan.rawValue = scannedValue;
+          }
           this.onmessage?.({ data: { type: "result", id: message.id, barcodes } });
         }, 0);
       }
@@ -60,7 +71,25 @@ export async function installFakeAr(page: Page, qrValue: string): Promise<void> 
 }
 
 export async function setFakeArValue(page: Page, qrValue: string): Promise<void> {
-  await page.evaluate(value => window.sessionStorage.setItem("__fakeQrValue", value), qrValue);
+  await page.evaluate(value => {
+    window.sessionStorage.setItem("__fakeQrValue", value);
+    (window as unknown as { __fakeQrValue: string }).__fakeQrValue = value;
+  }, qrValue);
+}
+
+export async function waitForFakeArScan(page: Page, rawValue: string, deliveries = 3): Promise<void> {
+  await page.waitForFunction(
+    ({ rawValue, deliveries }) => {
+      const scan = (
+        window as unknown as {
+          __fakeArScan?: { rawValue: string | null; deliveries: number };
+        }
+      ).__fakeArScan;
+      return scan?.rawValue === rawValue && scan.deliveries >= deliveries;
+    },
+    { rawValue, deliveries },
+    { timeout: 15_000 }
+  );
 }
 
 export async function installFakeQrCamera(page: Page, matrix: boolean[][]): Promise<void> {

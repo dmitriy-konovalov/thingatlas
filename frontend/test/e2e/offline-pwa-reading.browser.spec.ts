@@ -342,13 +342,14 @@ test.describe("Offline PWA cards, tree, list and local search", () => {
     await expect(page.getByTestId("offline-status")).toContainText("Офлайн");
 
     // The home summary reads recent items, locations and tags from the snapshot.
-    await page.goto("/home");
+    await page.getByRole("link", { name: "Главная", exact: true }).click();
+    await expect(page).toHaveURL(/\/home$/);
     await expect(page.getByText("Cordless drill").first()).toBeVisible();
     await expect(page.getByText("Чердак").first()).toBeVisible();
     await expect(page.getByText("Инструменты").first()).toBeVisible();
 
     // The location card lists child locations and items from the snapshot.
-    await page.goto(`/location/${ATTIC_A}`);
+    await page.locator(`a[href="/location/${ATTIC_A}"]`).first().click();
     await expect(page.getByRole("heading", { name: "Чердак" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Полка" })).toBeVisible();
     await expect(page.getByText("Cordless drill").first()).toBeVisible();
@@ -363,7 +364,9 @@ test.describe("Offline PWA cards, tree, list and local search", () => {
     await expect(page.getByRole("link", { name: "Полка" })).toBeVisible();
 
     // Search list and full local search work without the server.
-    await page.goto("/search");
+    const searchLink = page.getByRole("link", { name: "Поиск", exact: true });
+    await searchLink.click();
+    await expect(page).toHaveURL(/\/search$/);
     await expect(page.getByRole("heading", { name: "Cordless drill" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Spare part" })).toBeVisible();
     const searchInput = page.getByRole("textbox", { name: "Поиск" }).first();
@@ -382,7 +385,6 @@ test.describe("Offline PWA cards, tree, list and local search", () => {
     await expect(page.getByText("Предметы не найдены").first()).toBeVisible();
 
     // Applying a saved query works without reloading and without network.
-    await page.goto("/search");
     await page.getByRole("button", { name: "Сохранённые поиски" }).click();
     await page.getByRole("button", { name: "Запчасть" }).click();
     await expect(page.getByRole("heading", { name: "Spare part" })).toBeVisible();
@@ -395,7 +397,8 @@ test.describe("Offline PWA cards, tree, list and local search", () => {
     await expect(page.getByRole("heading", { name: "Cordless drill" })).toBeVisible();
 
     // Switching between saved collections reads only the other snapshot.
-    await page.goto("/search");
+    await searchLink.click();
+    await expect(page).toHaveURL(/\/search$/);
     await expect(page.getByRole("heading", { name: "Cordless drill" })).toBeVisible();
     await page.getByRole("combobox", { name: "Выбрать коллекцию" }).click();
     await page.getByRole("option", { name: "Дача" }).click();
@@ -405,7 +408,7 @@ test.describe("Offline PWA cards, tree, list and local search", () => {
     await expect(page.getByRole("heading", { name: "Spare part" })).toHaveCount(0);
 
     // The location tree follows the selected saved collection as well.
-    await page.goto(`/locations?showItems=true`);
+    await page.goto("/locations?showItems=true");
     await expect(page.getByRole("link", { name: "Причал" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Чердак" })).toHaveCount(0);
 

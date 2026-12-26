@@ -223,12 +223,17 @@ test.describe("Atlas theme", () => {
     }, preferencesKey);
     await mockApp(page);
 
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/search?q=фотоаппарат", { waitUntil: "domcontentloaded" });
+    await expect(
+      page.locator(".item-card").filter({ hasText: "Фотоаппарат с длинным адресом" }).locator(".item-location-badge")
+    ).toBeVisible({ timeout: 15000 });
+
     for (const viewport of [
       { width: 390, height: 844 },
       { width: 1280, height: 800 },
     ]) {
       await page.setViewportSize(viewport);
-      await page.goto("/search?q=фотоаппарат");
       await expect(page.getByText("Фотоаппарат с длинным адресом")).toBeVisible({ timeout: 15000 });
       await expect(page.getByText("Дом › Шкаф › Верхняя полка › Контейнер с фототехникой")).toBeVisible({
         timeout: 15000,

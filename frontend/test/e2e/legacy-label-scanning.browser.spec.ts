@@ -1,7 +1,13 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { encode } from "uqr";
-import { installFakeAr, installFakeQrCamera, setFakeArValue, setQrMatrix } from "../support/scanner-fakes";
+import {
+  installFakeAr,
+  installFakeQrCamera,
+  setFakeArValue,
+  setQrMatrix,
+  waitForFakeArScan,
+} from "../support/scanner-fakes";
 
 const COLLECTION_ID = "9dfb0f74-932e-4ff7-b575-bf078b096131";
 const ITEM_ID = "11111111-1111-4111-8111-111111111111";
@@ -237,13 +243,14 @@ test.describe("Online legacy label scanning with configured collection origins",
     await signIn(page, baseURL);
     await mockApp(page);
     await installFakeAr(page, `${LEGACY_HTTPS}/item/${ITEM_ID}`);
+    // The scanner uses the active collection selected by the app shell.
+    await page.addInitScript(collectionId => {
+      window.localStorage.setItem("homebox/preferences/location", JSON.stringify({ collectionId, language: "ru" }));
+    }, COLLECTION_ID);
 
-    // The app shell selects the active collection before AR opens in normal navigation.
-    await page.goto(`/item/${ITEM_ID}`);
-    await expect(page.getByRole("heading", { name: "Фотоаппарат" })).toBeVisible({ timeout: 15_000 });
     await page.goto("/scanner-ar");
     let card = page.getByTestId("ar-overlay-card");
-    await expect(card).toContainText("Фотоаппарат");
+    await expect(card).toContainText("Фотоаппарат", { timeout: 15_000 });
     await card.click();
     await expect(page).toHaveURL(new RegExp(`/item/${ITEM_ID}$`));
     await expect(page.getByRole("heading", { name: "Фотоаппарат" })).toBeVisible();
@@ -251,7 +258,7 @@ test.describe("Online legacy label scanning with configured collection origins",
     await setFakeArValue(page, `${LEGACY_HTTPS}/location/${LOCATION_ID}`);
     await page.goto("/scanner-ar");
     card = page.getByTestId("ar-overlay-card");
-    await expect(card).toContainText("Шкаф");
+    await expect(card).toContainText("Шкаф", { timeout: 15_000 });
     await card.click();
     await expect(page).toHaveURL(new RegExp(`/location/${LOCATION_ID}$`));
     await expect(page.getByRole("heading", { name: "Шкаф" })).toBeVisible();
@@ -259,18 +266,19 @@ test.describe("Online legacy label scanning with configured collection origins",
     await setFakeArValue(page, `${LEGACY_HTTP}/assets/000-042`);
     await page.goto("/scanner-ar");
     card = page.getByTestId("ar-overlay-card");
-    await expect(card).toContainText("Фотоаппарат");
+    await expect(card).toContainText("Фотоаппарат", { timeout: 15_000 });
     await card.click();
     await expect(page).toHaveURL(new RegExp(`/item/${ITEM_ID}$`));
 
-    await setFakeArValue(page, `https://evil.example/item/${ITEM_ID}`);
+    const foreignOrigin = `https://evil.example/item/${ITEM_ID}`;
+    await setFakeArValue(page, foreignOrigin);
     await page.goto("/scanner-ar");
-    await page.waitForTimeout(1_000);
+    await waitForFakeArScan(page, foreignOrigin);
     await expect(page.getByTestId("ar-overlay-card")).toHaveCount(0);
 
-    await setFakeArValue(page, `${LEGACY_HTTPS}/search?q=drill`);
-    await page.goto("/scanner-ar");
-    await page.waitForTimeout(1_000);
+    const unsupportedPath = `${LEGACY_HTTPS}/search?q=drill`;
+    await setFakeArValue(page, unsupportedPath);
+    await waitForFakeArScan(page, unsupportedPath);
     await expect(page.getByTestId("ar-overlay-card")).toHaveCount(0);
   });
 });

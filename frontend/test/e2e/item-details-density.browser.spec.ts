@@ -242,12 +242,14 @@ test.describe("Item view details density", () => {
     await signIn(page, baseURL);
     await mockItemApp(page);
 
+    await page.setViewportSize({ width: 320, height: 800 });
+    await page.goto(`/item/${itemId}`, { waitUntil: "domcontentloaded" });
+
     for (const viewport of [
       { width: 320, height: 800 },
       { width: 390, height: 844 },
     ]) {
       await page.setViewportSize(viewport);
-      await page.goto(`/item/${itemId}`);
 
       const quantityRow = rowByLabel(page, labels.quantity);
       await expect(quantityRow).toBeVisible({ timeout: 15000 });
@@ -263,7 +265,7 @@ test.describe("Item view details density", () => {
       ]) {
         const row = rowByLabel(page, label);
         await expect(row, label).toHaveCount(1);
-        expect(await verticalPadding(row), label).toEqual({ top: "8px", bottom: "8px" });
+        await expect.poll(() => verticalPadding(row), { message: label }).toEqual({ top: "8px", bottom: "8px" });
       }
 
       const firstField = await rowByLabel(page, labels.serialNumber).boundingBox();
@@ -293,10 +295,12 @@ test.describe("Item view details density", () => {
 
       const attachmentRow = rowByLabel(page, labels.attachment);
       await expect(attachmentRow).toBeVisible();
-      expect(await verticalPadding(attachmentRow), "attachments keep the previous density").toEqual({
-        top: "16px",
-        bottom: "16px",
-      });
+      await expect
+        .poll(() => verticalPadding(attachmentRow), { message: "attachments keep the previous density" })
+        .toEqual({
+          top: "16px",
+          bottom: "16px",
+        });
 
       const quantityButtons = quantityRow.getByRole("button");
       await expect(quantityButtons).toHaveCount(2);
@@ -331,13 +335,15 @@ test.describe("Item view details density", () => {
     await signIn(page, baseURL);
     await mockItemApp(page);
 
+    await page.setViewportSize({ width: 320, height: 800 });
+    await page.goto(`/item/${itemId}`, { waitUntil: "domcontentloaded" });
+
     for (const viewport of [
       { width: 320, height: 800 },
       { width: 390, height: 844 },
       { width: 416, height: 930 },
     ]) {
       await page.setViewportSize(viewport);
-      await page.goto(`/item/${itemId}`);
 
       const controls = page.getByTestId("details-controls");
       await expect(controls).toBeVisible({ timeout: 15000 });
@@ -386,7 +392,7 @@ test.describe("Item view details density", () => {
     ]) {
       const row = rowByLabel(page, label);
       await expect(row, label).toHaveCount(1);
-      expect(await verticalPadding(row), label).toEqual({ top: "16px", bottom: "16px" });
+      await expect.poll(() => verticalPadding(row), { message: label }).toEqual({ top: "16px", bottom: "16px" });
     }
 
     const display = await quantityRow.evaluate(element => getComputedStyle(element).display);
