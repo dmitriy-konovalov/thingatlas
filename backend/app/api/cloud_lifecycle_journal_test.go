@@ -272,11 +272,15 @@ func TestPreparationCancellationIsJournaled(t *testing.T) {
 
 	// Simulate an older copy that still has the prepared collection. The
 	// journal replay removes it again instead of resurrecting the place.
-	_, err := f.app.db.Sql().Exec(`INSERT INTO groups
-		(id, name, created_at, updated_at, hosted, provisioning_operation_id,
-		 provisioning_issuer, provisioning_subject, provisioning_prepared_at)
-		VALUES (?, 'resurrected preparation', datetime('now'), datetime('now'), 1, ?, ?, ?, datetime('now'))`,
-		prepared.CollectionID.String(), uuid.NewString(), testCloudIssuer, f.sharedSubject)
+	_, err := f.app.db.Group.Create().
+		SetID(prepared.CollectionID).
+		SetName("resurrected preparation").
+		SetHosted(true).
+		SetProvisioningOperationID(uuid.New()).
+		SetProvisioningIssuer(testCloudIssuer).
+		SetProvisioningSubject(f.sharedSubject).
+		SetProvisioningPreparedAt(time.Now()).
+		Save(context.Background())
 	require.NoError(t, err)
 	restarted := f.revocationServer(db, 2)
 	_, err = restarted.app.db.Group.Get(context.Background(), prepared.CollectionID)
