@@ -117,10 +117,18 @@ function sortedOperations(operations: readonly StoredOfflineOperation[]): Stored
   );
 }
 
+function createsEntity(operation: StoredOfflineOperation): boolean {
+  return (
+    operation.type === "entity.create" ||
+    operation.type === "entity.createFromTemplate" ||
+    operation.type === "entity.duplicate"
+  );
+}
+
 function pendingEntityCreateDependencies(operations: readonly StoredOfflineOperation[], entityId: string): string[] {
   const dependsOn: string[] = [];
   for (const operation of sortedOperations(operations)) {
-    if (operation.status === "accepted" || operation.type !== "entity.create") {
+    if (operation.status === "accepted" || !createsEntity(operation)) {
       continue;
     }
     if (operationTargetsEntity(operation, entityId) && !dependsOn.includes(operation.commandId)) {

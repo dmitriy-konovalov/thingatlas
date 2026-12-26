@@ -19,6 +19,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entity"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/group"
 	"gocloud.dev/blob"
+	"gocloud.dev/pubsub"
 )
 
 func attachmentTestSHA256(content []byte) string {
@@ -780,4 +781,55 @@ func TestOfflineCommandAttachmentConcurrentReplaySQLite(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, bucket.Close())
 	assert.Equal(t, content, stored)
+}
+
+// TestOfflineAttachmentUploadKeepsThumbnailTopicOpen guards the shared mem://
+// pubsub singleton: an accepted offline attachment must not shut down the
+// thumbnails topic for later REST or offline uploads in the same process.
+func TestOfflineAttachmentUploadKeepsThumbnailTopicOpen(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_, repos := newOfflineSnapshotSQLiteRepos(t)
+	topicURL := "mem://offline-thumbnails-" + uuid.NewString()
+	repos.Attachments.pubSubConn = topicURL
+	repos.Attachments.thumbnail.Enabled = true
+	topic, err := pubsub.OpenTopic(ctx, topicURL)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = topic.Shutdown(context.Background()) })
+	sub, err := pubsub.OpenSubscription(ctx, topicURL)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = sub.Shutdown(context.Background()) })
+
+	fixture := seedOfflineCommandFixture(t, repos, "thumbnail-topic")
+	item, err := repos.Entities.Create(ctx, fixture.group.ID, EntityCreate{
+		Name: "Topic item", EntityTypeID: fixture.itemType.ID,
+	})
+	require.NoError(t, err)
+	content := []byte("photo bytes")
+	created, upload := runOfflineAttachmentCreateFile(
+		t, repos, fixture, uuid.New(), uuid.New(), item.ID,
+		"attachment", "first.txt", "text/plain", content, OfflineCommandOptions{},
+	)
+	require.Equal(t, 200, offlineResponseHTTPStatus(created), string(created.Body))
+	require.NoError(t, repos.Attachments.DiscardOfflineUpload(ctx, fixture.group.ID, upload))
+
+	secondID := uuid.New()
+	repos.Attachments.notifyOfflineAttachmentCreated(ctx, fixture.group.ID, secondID, "second.txt", "/second")
+	received := make([]string, 0, 2)
+	for range 2 {
+		message, receiveErr := sub.Receive(ctx)
+		require.NoError(t, receiveErr, "thumbnail topic must remain open for later uploads")
+		received = append(received, message.Metadata["attachment_id"])
+		message.Ack()
+	}
+	assert.ElementsMatch(t, []string{createdResultAttachmentID(t, created), secondID.String()}, received)
+}
+
+func createdResultAttachmentID(t *testing.T, response OfflineCommandResponse) string {
+	t.Helper()
+	result := decodeOfflineCommandResult(t, response)
+	require.NotNil(t, result.Records)
+	require.Len(t, result.Records.Entities, 1)
+	require.NotEmpty(t, result.Records.Entities[0].Attachments)
+	return result.Records.Entities[0].Attachments[0].ID.String()
 }
