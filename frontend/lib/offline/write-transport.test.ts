@@ -80,6 +80,31 @@ describe("offline command HTTP transport", () => {
     const uploaded = new Uint8Array(await (filePart as Blob).arrayBuffer());
     expect(uploaded).toEqual(bytes);
   });
+
+  test("copies a restored File into an in-memory Blob before multipart upload", async () => {
+    const calls: Array<{ url: string; init: RequestInit | undefined }> = [];
+    const fetchStub = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push({ url: String(input), init });
+      return jsonResponse(examples.results.attachmentCreateFileApplied);
+    });
+    const source = new HttpOfflineCommandSource({
+      fetch: fetchStub as unknown as typeof fetch,
+      baseUrl: "https://atlas.example",
+    });
+    const envelope = envelopeFrom("attachmentCreateFile");
+    const fileFixture = examples.fileFixtures["offline-note.txt"]!;
+    const bytes = Uint8Array.from(Buffer.from(fileFixture.contentBase64, "base64"));
+    const file = new File([bytes], "offline-note.txt", { type: fileFixture.mimeType });
+    const arrayBuffer = vi.spyOn(file, "arrayBuffer");
+    await source.sendAttachmentCommand(COLLECTION_ID, envelope, file);
+    expect(arrayBuffer).toHaveBeenCalledTimes(1);
+    const form = calls[0]!.init!.body as FormData;
+    const filePart = form.get("file") as Blob;
+    expect(filePart).toBeInstanceOf(Blob);
+    expect(filePart).not.toBe(file);
+    expect(filePart.type).toBe(fileFixture.mimeType);
+    expect(new Uint8Array(await filePart.arrayBuffer())).toEqual(bytes);
+  });
 });
 
 describe("offline command response classification", () => {

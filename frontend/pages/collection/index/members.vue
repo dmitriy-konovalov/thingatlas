@@ -5,6 +5,7 @@
   import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
   import MdiDelete from "~icons/mdi/delete";
   import { toast } from "@/components/ui/sonner";
+  import { apiFailureMessage } from "~/lib/api/failure-message";
   import { isCollectionBlocked } from "~/lib/collection-status";
   import type { UserSummary } from "~~/lib/api/types/data-contracts";
 
@@ -48,7 +49,7 @@
     try {
       const res = await api.group.getMembers();
       if (res.error) {
-        const msg = t("errors.api_failure") + String(res.error);
+        const msg = apiFailureMessage(t, res);
         error.value = msg;
         members.value = [];
         toast.error(msg);
@@ -83,7 +84,7 @@
     try {
       const res = await api.group.removeMember(user.id, collectionId.value);
       if (res.error) {
-        const msg = t("errors.api_failure") + String(res.error);
+        const msg = apiFailureMessage(t, res);
         toast.error(msg);
       } else {
         members.value = members.value.filter(m => m.id !== user.id);

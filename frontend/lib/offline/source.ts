@@ -104,7 +104,7 @@ export class HttpOfflineCommandSource implements OfflineCommandSource {
     });
   }
 
-  sendAttachmentCommand(
+  async sendAttachmentCommand(
     collectionId: string,
     envelope: OfflineCommandEnvelope,
     file: Blob,
@@ -114,7 +114,13 @@ export class HttpOfflineCommandSource implements OfflineCommandSource {
     formData.append("command", new Blob([canonicalJsonString(envelope)], { type: "application/json" }), "command.json");
     const title =
       typeof envelope.payload.title === "string" && envelope.payload.title.length > 0 ? envelope.payload.title : "file";
-    formData.append("file", file, title);
+    // Safari/iOS 26.5.x can send an empty multipart body when FormData holds
+    // a disk-backed File restored from IndexedDB (WebKit bug 319985). Copy the
+    // bytes into a fresh in-memory Blob so the upload never depends on that path.
+    const upload = new Blob([await file.arrayBuffer()], {
+      type: file.type || "application/octet-stream",
+    });
+    formData.append("file", upload, title);
     return offlineFetch(this.options)(offlineAttachmentCommandRoute(this.options, collectionId), {
       method: "POST",
       credentials: "same-origin",

@@ -37,6 +37,7 @@
     CommercialUsageCounter,
   } from "~~/lib/api/types/data-contracts";
   import { useAppStatus } from "~/composables/use-app-status";
+  import { apiFailureMessage } from "~/lib/api/failure-message";
   import { analyticsReturnToFromUrl, analyticsSettingsUrl, parseAnalyticsShellState } from "~/lib/analytics";
 
   const route = useRoute();
@@ -275,7 +276,7 @@
     const { data, error } = await api.user.listApiKeys();
     apiKeysLoading.value = false;
     if (error) {
-      toast.error(t("errors.api_failure") + String(error));
+      toast.error(apiFailureMessage(t, { error, data }));
       return;
     }
     apiKeys.value = data ?? [];
@@ -383,7 +384,7 @@
     const { data, error } = await api.user.listAppKeys();
     appKeysLoading.value = false;
     if (error) {
-      toast.error(t("errors.api_failure") + String(error));
+      toast.error(apiFailureMessage(t, { error, data }));
       return;
     }
     appKeys.value = data ?? [];

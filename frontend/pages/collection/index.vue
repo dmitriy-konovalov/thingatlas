@@ -15,6 +15,7 @@
   import MdiDelete from "~icons/mdi/delete";
   import type { UserSummary } from "~/lib/api/types/data-contracts";
   import { useAppStatus } from "~/composables/use-app-status";
+  import { apiFailureMessage } from "~/lib/api/failure-message";
   import { isCollectionBlocked } from "~/lib/collection-status";
 
   definePageMeta({
@@ -104,7 +105,7 @@
     try {
       const res = await api.group.getMembers();
       if (res.error) {
-        const msg = t("errors.api_failure") + String(res.error);
+        const msg = apiFailureMessage(t, res);
         toast.error(msg);
         members.value = [];
       } else {
@@ -153,7 +154,7 @@
 
       const res = await api.group.removeMember(userId, collectionId);
       if (res.error) {
-        const msg = t("errors.api_failure") + String(res.error);
+        const msg = apiFailureMessage(t, res);
         toast.error(msg);
         return;
       }
@@ -182,7 +183,7 @@
     try {
       const res = await api.group.delete(selectedCollection.value.id);
       if (res.error) {
-        const msg = t("errors.api_failure") + String(res.error);
+        const msg = apiFailureMessage(t, res);
         toast.error(msg);
         return;
       }
