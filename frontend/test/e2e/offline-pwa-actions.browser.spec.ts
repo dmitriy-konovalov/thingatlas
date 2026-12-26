@@ -593,7 +593,8 @@ test.describe("Offline PWA card and list actions", () => {
     await gardenRow.click({ position: { x: 10, y: 10 } });
     await expect(restarted.getByText("Batch item 03", { exact: true }).first()).toBeVisible();
 
-    await restarted.goto(`/location/${GARDEN_ID}`);
+    await gardenRow.getByRole("link", { name: "Garden", exact: true }).click();
+    await expect(restarted).toHaveURL(new RegExp(`/location/${GARDEN_ID}$`));
     await expect(restarted.getByRole("heading", { name: "Garden", level: 1 })).toBeVisible();
     await expect(restarted.getByText("Batch item 03", { exact: true }).first()).toBeVisible();
     const panelAfterRestart = restarted.getByTestId("batch-result-summary");

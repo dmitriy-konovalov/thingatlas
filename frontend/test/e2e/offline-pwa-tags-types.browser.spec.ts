@@ -377,6 +377,10 @@ async function prepareSession(page: Page, context: BrowserContext, baseURL: stri
   await context.addCookies([{ url: baseURL!, name: "hb.auth.session", value: "true" }]);
 }
 
+function sidebarLink(page: Page, name: string) {
+  return page.locator("[data-sidebar='sidebar']").getByRole("link", { name, exact: true });
+}
+
 async function readQueue(page: Page): Promise<Array<Record<string, unknown>>> {
   return page.evaluate(async () => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
@@ -422,14 +426,16 @@ test.describe("Offline PWA tags and entity types", () => {
     await expect(page).toHaveURL(/\/tag\/[0-9a-f-]+$/u);
     const createdTagId = /\/([0-9a-f-]+)$/u.exec(new URL(page.url()).pathname)![1]!;
     await expect(page.getByRole("heading", { name: "Roof offline" })).toBeVisible();
-    await page.goto("/tags");
+    await sidebarLink(page, "Метки").click();
+    await expect(page).toHaveURL(/\/tags$/);
     await expect(page.getByRole("link", { name: "Roof offline", exact: true })).toBeVisible();
     await page.reload();
     await expect(page.getByRole("link", { name: "Roof offline", exact: true })).toBeVisible();
     await expect(page.getByTestId("offline-status")).toContainText("Офлайн");
 
     // Edit an existing tag; local search and tag filter see the renamed tag.
-    await page.goto(`/tag/${TAG_TOOLS}`);
+    await page.getByRole("link", { name: "Tools", exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`/tag/${TAG_TOOLS}$`));
     await expect(page.getByRole("heading", { name: "Tools", exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Редактировать", exact: true }).click();
     dialog = page.getByRole("dialog");
@@ -440,7 +446,8 @@ test.describe("Offline PWA tags and entity types", () => {
     await page.reload();
     await expect(page.getByRole("heading", { name: "Gear tools", exact: true })).toBeVisible();
 
-    await page.goto("/search");
+    await sidebarLink(page, "Поиск").click();
+    await expect(page).toHaveURL(/\/search$/);
     await expect(page.getByRole("heading", { name: "Cordless drill" })).toBeVisible();
     const searchInput = page.getByRole("textbox", { name: "Поиск" }).first();
     await searchInput.fill("Gear");
@@ -485,7 +492,10 @@ test.describe("Offline PWA tags and entity types", () => {
     expect(itemTagOperation.dependsOn).toContain(tagCreateOperation.commandId);
 
     // Delete the new tag while offline; it stays deleted after restart.
-    await page.goto(`/tag/${createdTagId}`);
+    await sidebarLink(page, "Метки").click();
+    await expect(page).toHaveURL(/\/tags$/);
+    await page.getByRole("link", { name: "Roof offline", exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`/tag/${createdTagId}$`));
     await expect(page.getByRole("heading", { name: "Roof offline" })).toBeVisible();
     await page.getByRole("button", { name: "Удалить", exact: true }).click();
     const confirmation = page.getByRole("alertdialog");
@@ -499,7 +509,8 @@ test.describe("Offline PWA tags and entity types", () => {
     await expect(page.getByRole("link", { name: "Roof offline", exact: true })).toHaveCount(0);
 
     // Create, rename and delete an entity type offline.
-    await page.goto("/collection/entity-types");
+    await sidebarLink(page, "Типы объектов").click();
+    await expect(page).toHaveURL(/\/collection\/entity-types$/);
     await expect(page.getByRole("heading", { name: "Типы объектов", exact: true })).toBeVisible();
     await page.getByRole("main").getByRole("button", { name: "Создать", exact: true }).click();
     dialog = page.getByRole("dialog");
@@ -586,7 +597,8 @@ test.describe("Offline PWA tags and entity types", () => {
     expect(serverItem.tagIds).not.toContain(createdTagId);
 
     // Local changes remain visible after the accepted results arrive.
-    await page.goto("/tags");
+    await sidebarLink(page, "Метки").click();
+    await expect(page).toHaveURL(/\/tags$/);
     await expect(page.getByRole("link", { name: "Gear tools", exact: true })).toBeVisible();
     await expect(page.getByRole("link", { name: "Roof offline", exact: true })).toHaveCount(0);
     await page.evaluate(() => {
@@ -598,8 +610,7 @@ test.describe("Offline PWA tags and entity types", () => {
     await page.goto(`/search?q=Gear&tag=${TAG_TOOLS}`);
     await expect(page.getByRole("heading", { name: "Cordless drill" })).toBeVisible();
     await expect(page.getByText("Gear tools").first()).toBeVisible();
-    await page.getByRole("link", { name: "Типы объектов", exact: true }).click();
-    await expect(page).toHaveURL(/\/collection\/entity-types$/);
+    await page.goto("/collection/entity-types");
     await expect(page.getByRole("heading", { name: "Типы объектов", exact: true })).toBeVisible({
       timeout: 15_000,
     });

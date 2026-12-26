@@ -300,7 +300,7 @@ test.describe("Offline PWA write acceptance", () => {
     // 1. Create a tag offline.
     const tagName = `AcceptTag ${suffix}`;
     const typeName = `AcceptType ${suffix}`;
-    await page.goto("/tags", { waitUntil: "domcontentloaded" });
+    await page.getByRole("link", { name: "Метки", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Метки", exact: true })).toBeVisible({ timeout: 15_000 });
     await page.keyboard.press("Shift+3");
     let dialog = page.getByRole("dialog");
@@ -312,9 +312,7 @@ test.describe("Offline PWA write acceptance", () => {
     await expect(page.getByRole("heading", { name: tagName })).toBeVisible();
 
     // 2. Create an entity type offline.
-    await page.goto("/collection/entity-types", {
-      waitUntil: "domcontentloaded",
-    });
+    await page.getByRole("link", { name: "Типы объектов", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Типы объектов", exact: true })).toBeVisible();
     await page.getByRole("main").getByRole("button", { name: "Создать", exact: true }).click();
     dialog = page.getByRole("dialog");
@@ -328,7 +326,7 @@ test.describe("Offline PWA write acceptance", () => {
     // 3. Create a template that uses the new tag and creates a dependent item.
     const templateName = `AcceptTemplate ${suffix}`;
     const templateDefaultName = `AcceptItem ${suffix}`;
-    await page.goto("/templates", { waitUntil: "domcontentloaded" });
+    await page.getByRole("link", { name: "Шаблоны", exact: true }).click();
     await page.getByTestId("templates-create-button").first().click();
     const templateForm = page.getByTestId("template-create-form");
     await expect(templateForm).toBeVisible();
@@ -357,9 +355,8 @@ test.describe("Offline PWA write acceptance", () => {
     const newTemplateId = (templateOperation.localEffect as { template: { id: string } }).template.id;
 
     // 4. Create an item from the locally created template and local type.
-    await page.goto(`/template/${newTemplateId}`, {
-      waitUntil: "domcontentloaded",
-    });
+    await page.locator(`a[href="/template/${newTemplateId}"]`).click();
+    await expect(page).toHaveURL(new RegExp(`/template/${newTemplateId}$`));
     await page.getByTestId("template-create-item").click();
     const itemForm = page.getByTestId("template-create-item-form");
     await expect(itemForm).toBeVisible();
