@@ -239,13 +239,14 @@ test.describe("Offline PWA maintenance UI", () => {
     context,
     baseURL,
   }) => {
+    test.setTimeout(90_000);
     const snapshot = preparedSnapshot();
     await mockApi(page, snapshot);
     await prepareSession(page, context, baseURL);
     await seedOffline(page, snapshot);
     await openOfflinePage(page, `/item/${ENTITY_ID}/maintenance`);
 
-    await expect(page.getByText("Check battery")).toBeVisible();
+    await expect(maintenanceCard(page, "Check battery")).toBeVisible({ timeout: 15_000 });
     await page.getByRole("button", { name: "Новая запись" }).click();
     let dialog = page.getByRole("dialog");
     await expect(dialog.getByText("Новая запись")).toBeVisible();
@@ -265,8 +266,8 @@ test.describe("Offline PWA maintenance UI", () => {
     await expect(createdCard).toBeVisible();
     await expect(createdCard.getByTestId("maintenance-local-status")).toHaveText("Сохранено на устройстве");
 
-    await page.reload();
-    await expect(maintenanceCard(page, "Offline lubrication")).toBeVisible();
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await expect(maintenanceCard(page, "Offline lubrication")).toBeVisible({ timeout: 15_000 });
 
     let card = maintenanceCard(page, "Offline lubrication");
     await card.getByRole("button", { name: "Изменить" }).click();
@@ -284,7 +285,8 @@ test.describe("Offline PWA maintenance UI", () => {
     await expect(card).toBeVisible();
     await expect(card.getByTestId("maintenance-local-status")).toBeVisible();
 
-    await page.reload();
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await expect(maintenanceCard(page, "Check battery")).toBeVisible({ timeout: 15_000 });
     await page.getByRole("button", { name: "Завершено" }).click();
     card = maintenanceCard(page, "Offline lubrication updated");
     await expect(card).toBeVisible();
@@ -292,7 +294,8 @@ test.describe("Offline PWA maintenance UI", () => {
     await card.getByRole("button", { name: "Удалить" }).click();
     await page.getByRole("alertdialog").getByRole("button", { name: "Подтвердить" }).click();
     await expect(maintenanceCard(page, "Offline lubrication updated")).toHaveCount(0);
-    await page.reload();
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await expect(maintenanceCard(page, "Check battery")).toBeVisible({ timeout: 15_000 });
     await page.getByRole("button", { name: "Завершено" }).click();
     await expect(maintenanceCard(page, "Offline lubrication updated")).toHaveCount(0);
   });

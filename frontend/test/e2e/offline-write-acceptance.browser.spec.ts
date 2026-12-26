@@ -298,7 +298,7 @@ test.describe("Offline PWA write acceptance", () => {
     const tagName = `AcceptTag ${suffix}`;
     const typeName = `AcceptType ${suffix}`;
     await page.goto("/tags", { waitUntil: "domcontentloaded" });
-    await expect(page.getByRole("heading", { name: "Метки", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Метки", exact: true })).toBeVisible({ timeout: 15_000 });
     await page.keyboard.press("Shift+3");
     let dialog = page.getByRole("dialog");
     await expect(dialog).toBeVisible();
@@ -643,6 +643,13 @@ test.describe("Offline PWA write acceptance", () => {
 
     switcher.setRouteOffline(false);
     const switched = await context.newPage();
+    const previousCollectionCommands: string[] = [];
+    switched.on("request", request => {
+      const path = new URL(request.url()).pathname;
+      if (request.method() === "POST" && path === `/api/v1/offline/collections/${sessionA.collectionId}/commands`) {
+        previousCollectionCommands.push(path);
+      }
+    });
     await switched.addInitScript(key => {
       window.localStorage.setItem(key, "true");
       window.sessionStorage.setItem("hb.auth.silent_login_suppressed", "true");
@@ -650,40 +657,46 @@ test.describe("Offline PWA write acceptance", () => {
     await switched.goto("/home", { waitUntil: "domcontentloaded" });
     await expect(switched.getByTestId("logout-button")).toBeVisible();
 
-    const counts = await switched.evaluate(async () => {
-      const db = await new Promise<IDBDatabase>((resolve, reject) => {
-        const request = indexedDB.open("thingatlas-offline");
-        request.onsuccess = () => resolve(request.result);
-        request.onerror = () => reject(request.error);
-      });
-      try {
-        const stores = ["copies", "queue", "overlays", "confirmedResults", "outgoingFiles"];
-        const result: Record<string, number> = {};
-        for (const store of stores) {
-          result[store] = await new Promise<number>((resolve, reject) => {
-            const tx = db.transaction(store, "readonly");
-            const request = tx.objectStore(store).count();
-            request.onsuccess = () => resolve(request.result);
-            request.onerror = () => reject(request.error);
-          });
-        }
-        return result;
-      } finally {
-        db.close();
-      }
-    });
-    expect(counts).toEqual({
-      copies: 0,
-      queue: 0,
-      overlays: 0,
-      confirmedResults: 0,
-      outgoingFiles: 0,
-    });
-    const cached = await switched.evaluate(() => {
-      const raw = localStorage.getItem("homebox/offline/session");
-      return raw ? (JSON.parse(raw) as { user?: { email?: string } }) : null;
-    });
-    expect(cached?.user?.email).toBe(emailB);
+    await expect
+      .poll(
+        () =>
+          switched.evaluate(() => {
+            const raw = localStorage.getItem("homebox/offline/session");
+            return raw ? (JSON.parse(raw) as { user?: { email?: string } }).user?.email : null;
+          }),
+        { timeout: 15_000, message: "The browser adopts the new authenticated identity" }
+      )
+      .toBe(emailB);
+    await expect
+      .poll(
+        () =>
+          switched.evaluate(async () => {
+            const db = await new Promise<IDBDatabase>((resolve, reject) => {
+              const request = indexedDB.open("thingatlas-offline");
+              request.onsuccess = () => resolve(request.result);
+              request.onerror = () => reject(request.error);
+            });
+            try {
+              const stores = ["copies", "queue", "overlays", "confirmedResults", "outgoingFiles"];
+              const transaction = db.transaction(stores, "readonly");
+              const counts = await Promise.all(
+                stores.map(
+                  store =>
+                    new Promise<number>((resolve, reject) => {
+                      const request = transaction.objectStore(store).count();
+                      request.onsuccess = () => resolve(request.result);
+                      request.onerror = () => reject(request.error);
+                    })
+                )
+              );
+              return Object.fromEntries(stores.map((store, index) => [store, counts[index]]));
+            } finally {
+              db.close();
+            }
+          }),
+        { timeout: 15_000, message: "The previous user's offline state has been purged" }
+      )
+      .toEqual({ copies: 0, queue: 0, overlays: 0, confirmedResults: 0, outgoingFiles: 0 });
 
     await switched.goto("/offline", { waitUntil: "domcontentloaded" });
     await expect(switched.getByTestId(`offline-collection-${sessionA.collectionId}`)).toHaveCount(0);
@@ -694,5 +707,6 @@ test.describe("Offline PWA write acceptance", () => {
     expect(verifyResponse.ok, verifyBody).toBe(true);
     const serverItem = JSON.parse(verifyBody) as { name: string };
     expect(serverItem.name).toBe(originalName);
+    expect(previousCollectionCommands).toEqual([]);
   });
 });

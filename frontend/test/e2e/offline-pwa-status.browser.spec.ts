@@ -83,7 +83,7 @@ async function seedOfflineCopy(
   collectionId: string,
   principalId: string,
   snapshot: OfflineSnapshotV1,
-  options: { cachedUser?: boolean } = {}
+  options: { cachedUser?: boolean; cachedUserName?: string } = {}
 ) {
   const instanceId = new URL(page.url()).origin;
   const cachedUser = options.cachedUser ?? true;
@@ -162,7 +162,7 @@ async function seedOfflineCopy(
       cachedUser,
       preferencesKey,
       sessionCacheKey,
-      user: { ...user, id: principalId },
+      user: { ...user, id: principalId, name: options.cachedUserName ?? user.name },
     }
   );
 }
@@ -451,16 +451,23 @@ test.describe("Offline PWA cold start identity", () => {
     context,
     baseURL,
   }) => {
+    const cachedUserName = "Cached offline user";
     const snapshot = makeSnapshot(COLLECTION_A, "snap_offline_identity_timeout", { name: "Home" });
     const api = await mockOfflineApi(page, { snapshot, holdUserSelf: true, holdStatus: true });
 
     await page.goto("/");
     await expect(page.locator("#login-form")).toBeVisible();
     await context.addCookies([{ url: baseURL!, name: "hb.auth.session", value: "true" }]);
-    await seedOfflineCopy(page, COLLECTION_A, USER_A, snapshot);
+    await seedOfflineCopy(page, COLLECTION_A, USER_A, snapshot, { cachedUserName });
 
     await page.goto("/home", { waitUntil: "domcontentloaded" });
-    await expect(page.getByText("Cordless drill").first()).toBeVisible({ timeout: 6_000 });
+    // The blocked routes stay pending, so the rendered name must come from the cached identity.
+    await expect(page.getByText(`Добро пожаловать, ${cachedUserName}`, { exact: true })).toBeVisible({
+      timeout: 12_000,
+    });
+    await expect(page.getByRole("link", { name: "Cordless drill", exact: true }).first()).toBeVisible({
+      timeout: 12_000,
+    });
     await expect(page.getByRole("combobox", { name: "Выбрать коллекцию" })).toContainText("Home", {
       timeout: 2_500,
     });

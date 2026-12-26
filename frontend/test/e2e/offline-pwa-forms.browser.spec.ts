@@ -616,8 +616,12 @@ test.describe("Offline PWA item and location forms", () => {
     await saveCollectionOffline(page, collectionId);
     expect(user.id).toBeTruthy();
 
-    await page.goto(`/item/${item.id}/edit`);
+    await page.goto(`/item/${item.id}/edit`, { waitUntil: "domcontentloaded" });
     await expect(page).toHaveURL(new RegExp(`/item/${item.id}/edit$`));
+    const nameInput = page.getByRole("textbox", { name: /Название/ }).first();
+    await expect(nameInput).toHaveValue(originalName, { timeout: 15_000 });
+    const saveDetails = page.getByTestId("item-save-details");
+    await expect(saveDetails).toBeEnabled();
     await page.evaluate(() => {
       const originalAdd = IDBObjectStore.prototype.add;
       IDBObjectStore.prototype.add = function (this: IDBObjectStore, ...args: Parameters<typeof originalAdd>) {
@@ -628,11 +632,10 @@ test.describe("Offline PWA item and location forms", () => {
       } as typeof originalAdd;
     });
 
-    await page
-      .getByRole("textbox", { name: /Название/ })
-      .first()
-      .fill(`${originalName} не сохранено`);
-    await page.getByTestId("item-save-details").click();
+    const changedName = `${originalName} не сохранено`;
+    await nameInput.fill(changedName);
+    await expect(nameInput).toHaveValue(changedName);
+    await saveDetails.click();
 
     const status = page.getByTestId("item-edit-write-status");
     await expect(status).toHaveAttribute("data-phase", "error");
@@ -644,6 +647,8 @@ test.describe("Offline PWA item and location forms", () => {
       name: string;
     };
     expect(saved.name).toBe(originalName);
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await expect(nameInput).toHaveValue(originalName, { timeout: 15_000 });
   });
 
   test("old and hidden copies stay read-only while the ordinary online form works", async ({

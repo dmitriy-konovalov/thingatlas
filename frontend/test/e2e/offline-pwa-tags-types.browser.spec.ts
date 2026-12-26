@@ -598,7 +598,11 @@ test.describe("Offline PWA tags and entity types", () => {
     await page.goto(`/search?q=Gear&tag=${TAG_TOOLS}`);
     await expect(page.getByRole("heading", { name: "Cordless drill" })).toBeVisible();
     await expect(page.getByText("Gear tools").first()).toBeVisible();
-    await page.goto("/collection/entity-types");
+    await page.getByRole("link", { name: "Типы объектов", exact: true }).click();
+    await expect(page).toHaveURL(/\/collection\/entity-types$/);
+    await expect(page.getByRole("heading", { name: "Типы объектов", exact: true })).toBeVisible({
+      timeout: 15_000,
+    });
     await expect(page.getByText("Gadget offline", { exact: true })).toHaveCount(0);
   });
 });
