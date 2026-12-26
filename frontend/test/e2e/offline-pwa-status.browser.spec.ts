@@ -171,6 +171,7 @@ type MockOptions = {
   snapshot: OfflineSnapshotV1;
   holdFirstSnapshot?: boolean;
   holdUserSelf?: boolean;
+  holdStatus?: boolean;
 };
 
 async function mockOfflineApi(page: Page, options: MockOptions) {
@@ -219,6 +220,10 @@ async function mockOfflineApi(page: Page, options: MockOptions) {
     }
 
     if (path === "/api/v1/status") {
+      if (options.holdStatus) {
+        await new Promise<void>(() => {});
+        return;
+      }
       await route.fulfill({ json: status });
       return;
     }
@@ -433,9 +438,13 @@ test.describe("Offline PWA cold start identity", () => {
     expect(api.userSelfCalls).toEqual([]);
   });
 
-  test("falls back to the cached identity when the auth request hangs", async ({ page, context, baseURL }) => {
+  test("opens immediately from the cached identity when iOS reports online but requests hang", async ({
+    page,
+    context,
+    baseURL,
+  }) => {
     const snapshot = makeSnapshot(COLLECTION_A, "snap_offline_identity_timeout", { name: "Home" });
-    const api = await mockOfflineApi(page, { snapshot, holdUserSelf: true });
+    const api = await mockOfflineApi(page, { snapshot, holdUserSelf: true, holdStatus: true });
 
     await page.goto("/");
     await expect(page.locator("#login-form")).toBeVisible();
@@ -443,7 +452,10 @@ test.describe("Offline PWA cold start identity", () => {
     await seedOfflineCopy(page, COLLECTION_A, USER_A, snapshot);
 
     await page.goto("/home", { waitUntil: "domcontentloaded" });
-    await expect(page.getByText("Cordless drill").first()).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText("Cordless drill").first()).toBeVisible({ timeout: 4_000 });
+    await expect(page.getByRole("combobox", { name: "Выбрать коллекцию" })).toContainText("Home", {
+      timeout: 2_500,
+    });
     expect(api.userSelfCalls.length).toBeGreaterThan(0);
   });
 });

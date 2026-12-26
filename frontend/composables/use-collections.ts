@@ -46,6 +46,144 @@ const statusRefreshing = ref(false);
 const collectionIndependentPaths = ["/no-collections", "/profile", "/offline"];
 
 export const useCollections = () => {
+  const applyOfflineCollections = async (prefs: ReturnType<typeof useViewPreferences>): Promise<boolean> => {
+    try {
+      const offline = useOfflineMode();
+      const client = offline.getClient();
+      const savedIds = client ? await client.listSavedCollectionIds().catch(() => []) : [];
+      const saved: CollectionSummary[] = [];
+      if (client) {
+        for (const id of savedIds) {
+          const snapshot = await client.getVisibleSnapshot(id).catch(() => null);
+          if (snapshot) {
+            saved.push({ id, name: snapshot.collection.name });
+          }
+        }
+      }
+      if (saved.length === 0) {
+        return false;
+      }
+      collections.value = saved;
+      const preferred = prefs.value.collectionId ?? null;
+      if (preferred && saved.some(collection => collection.id === preferred)) {
+        selectedId.value = preferred;
+      } else {
+        selectedId.value = saved[0]!.id;
+        prefs.value.collectionId = selectedId.value;
+      }
+      if (selectedId.value) {
+        await offline.setActiveCollection(selectedId.value);
+      }
+      return true;
+    } catch (offlineError) {
+      console.error("[useCollections] Offline collections fallback failed:", offlineError);
+      return false;
+    }
+  };
+
+  const loadFromNetwork = async (prefs: ReturnType<typeof useViewPreferences>): Promise<void> => {
+    const api = useUserApi();
+
+    console.debug("[useCollections] Fetching current user");
+    const userResult = await withTimeout(api.user.self());
+    if (userResult === "timeout") {
+      throw new Error("current user request timed out");
+    }
+    const { data: userResp, error: userError } = userResult;
+    const user = userResp?.item;
+    if (userError || !user) {
+      throw new Error("current user is unavailable");
+    }
+    console.debug("[useCollections] User loaded", { userId: user?.id, defaultGroupId: user?.defaultGroupId });
+
+    console.debug("[useCollections] Fetching all groups");
+    const groupsResult = await withTimeout(api.group.getAll());
+    if (groupsResult === "timeout") {
+      throw new Error("collections request timed out");
+    }
+    const { data: allGroups, error: groupsError } = groupsResult;
+    if (groupsError || !Array.isArray(allGroups)) {
+      throw new Error("collections are unavailable");
+    }
+    const available = Array.isArray(allGroups)
+      ? allGroups.map(g => ({
+          id: g.id,
+          name: g.name,
+          role: g.role,
+          commercialStatus: g.commercialStatus,
+          closure: g.closure,
+        }))
+      : [];
+
+    collections.value = available;
+    console.debug("[useCollections] Collections loaded", {
+      count: collections.value.length,
+      collections: collections.value,
+    });
+
+    try {
+      const route = useRoute();
+      if (collections.value.length === 0) {
+        console.warn("[useCollections] No collections available for user");
+        if (import.meta.client && route.path !== "/" && !matchesRoutePrefix(route.path, collectionIndependentPaths)) {
+          console.log("[useCollections] Navigating to /no-collections (no available collections)");
+          void navigateTo("/no-collections");
+        }
+      }
+    } catch (e) {
+      console.error("[useCollections] Navigation error:", e);
+    }
+
+    const prefId = prefs.value.collectionId ?? null;
+    console.debug("[useCollections] Selection preference:", { prefId });
+
+    // An email or shared link may name the collection it should open. It
+    // wins over the previously selected collection and is consumed so a
+    // later manual switch is not pulled back on reload.
+    let selectedFromLink = false;
+    try {
+      const route = useRoute();
+      let isHosted = useAppStatus().isCloud.value;
+      if (!isHosted && linkedCollectionId(route.query)) {
+        const { data: status } = await usePublicApi().status();
+        isHosted = status?.cloud === true;
+      }
+      const requestedCollectionId = isHosted ? linkedCollectionId(route.query) : null;
+      if (requestedCollectionId && collections.value.find(c => c.id === requestedCollectionId)) {
+        selectedId.value = requestedCollectionId;
+        prefs.value.collectionId = requestedCollectionId;
+        selectedFromLink = true;
+        const { collection: _requestedCollection, ...rest } = route.query;
+        void useRouter().replace({ path: route.path, query: rest, hash: route.hash });
+        console.debug("[useCollections] Using linked collection", { selectedId: requestedCollectionId });
+      }
+    } catch (e) {
+      console.error("[useCollections] Requested collection handling error:", e);
+    }
+
+    if (!selectedFromLink) {
+      if (prefId && collections.value.find(c => c.id === prefId)) {
+        selectedId.value = prefId;
+        console.debug("[useCollections] Using preferred collection", { selectedId: prefId });
+      } else if (user?.defaultGroupId && collections.value.find(c => c.id === user.defaultGroupId)) {
+        selectedId.value = user.defaultGroupId;
+        prefs.value.collectionId = selectedId.value;
+        console.debug("[useCollections] Using user default collection", { selectedId: user.defaultGroupId });
+      } else if (collections.value.length > 0) {
+        const first = collections.value[0];
+        if (first) {
+          selectedId.value = first.id;
+          prefs.value.collectionId = selectedId.value;
+          console.debug("[useCollections] Using first available collection", { selectedId: first.id });
+        }
+      } else {
+        selectedId.value = null;
+        prefs.value.collectionId = null;
+        console.warn("[useCollections] No collection selected - empty list");
+      }
+    }
+  };
+
   const load = async () => {
     if (window.location.pathname === "/") {
       console.debug("[useCollections] On root path '/', skipping load");
@@ -60,143 +198,27 @@ export const useCollections = () => {
     console.debug("[useCollections] Starting load");
 
     try {
-      const api = useUserApi();
       const prefs = useViewPreferences();
-
       if (import.meta.client && isBrowserOffline()) {
-        throw new Error("browser is offline");
+        await applyOfflineCollections(prefs);
+        return;
       }
 
-      console.debug("[useCollections] Fetching current user");
-      const userResult = await withTimeout(api.user.self());
-      if (userResult === "timeout") {
-        throw new Error("current user request timed out");
-      }
-      const { data: userResp, error: userError } = userResult;
-      const user = userResp?.item;
-      if (userError || !user) {
-        throw new Error("current user is unavailable");
-      }
-      console.debug("[useCollections] User loaded", { userId: user?.id, defaultGroupId: user?.defaultGroupId });
-
-      console.debug("[useCollections] Fetching all groups");
-      const groupsResult = await withTimeout(api.group.getAll());
-      if (groupsResult === "timeout") {
-        throw new Error("collections request timed out");
-      }
-      const { data: allGroups, error: groupsError } = groupsResult;
-      if (groupsError || !Array.isArray(allGroups)) {
-        throw new Error("collections are unavailable");
-      }
-      const available = Array.isArray(allGroups)
-        ? allGroups.map(g => ({
-            id: g.id,
-            name: g.name,
-            role: g.role,
-            commercialStatus: g.commercialStatus,
-            closure: g.closure,
-          }))
-        : [];
-
-      collections.value = available;
-      console.debug("[useCollections] Collections loaded", {
-        count: collections.value.length,
-        collections: collections.value,
-      });
-
-      try {
-        const route = useRoute();
-        if (collections.value.length === 0) {
-          console.warn("[useCollections] No collections available for user");
-          if (import.meta.client && route.path !== "/" && !matchesRoutePrefix(route.path, collectionIndependentPaths)) {
-            console.log("[useCollections] Navigating to /no-collections (no available collections)");
-            void navigateTo("/no-collections");
-          }
-        }
-      } catch (e) {
-        console.error("[useCollections] Navigation error:", e);
+      // Open saved collections immediately; iOS can report navigator.onLine
+      // true even with no network, so waiting for the REST requests would
+      // delay the collection selector and home data by several seconds.
+      if (import.meta.client && (await applyOfflineCollections(prefs))) {
+        void loadFromNetwork(prefs).catch(async e => {
+          console.error("[useCollections] Error loading collections:", e);
+          await applyOfflineCollections(prefs);
+        });
+        return;
       }
 
-      const prefId = prefs.value.collectionId ?? null;
-      console.debug("[useCollections] Selection preference:", { prefId });
-
-      // An email or shared link may name the collection it should open. It
-      // wins over the previously selected collection and is consumed so a
-      // later manual switch is not pulled back on reload.
-      let selectedFromLink = false;
-      try {
-        const route = useRoute();
-        let isHosted = useAppStatus().isCloud.value;
-        if (!isHosted && linkedCollectionId(route.query)) {
-          const { data: status } = await usePublicApi().status();
-          isHosted = status?.cloud === true;
-        }
-        const requestedCollectionId = isHosted ? linkedCollectionId(route.query) : null;
-        if (requestedCollectionId && collections.value.find(c => c.id === requestedCollectionId)) {
-          selectedId.value = requestedCollectionId;
-          prefs.value.collectionId = requestedCollectionId;
-          selectedFromLink = true;
-          const { collection: _requestedCollection, ...rest } = route.query;
-          void useRouter().replace({ path: route.path, query: rest, hash: route.hash });
-          console.debug("[useCollections] Using linked collection", { selectedId: requestedCollectionId });
-        }
-      } catch (e) {
-        console.error("[useCollections] Requested collection handling error:", e);
-      }
-
-      if (!selectedFromLink) {
-        if (prefId && collections.value.find(c => c.id === prefId)) {
-          selectedId.value = prefId;
-          console.debug("[useCollections] Using preferred collection", { selectedId: prefId });
-        } else if (user?.defaultGroupId && collections.value.find(c => c.id === user.defaultGroupId)) {
-          selectedId.value = user.defaultGroupId;
-          prefs.value.collectionId = selectedId.value;
-          console.debug("[useCollections] Using user default collection", { selectedId: user.defaultGroupId });
-        } else if (collections.value.length > 0) {
-          const first = collections.value[0];
-          if (first) {
-            selectedId.value = first.id;
-            prefs.value.collectionId = selectedId.value;
-            console.debug("[useCollections] Using first available collection", { selectedId: first.id });
-          }
-        } else {
-          selectedId.value = null;
-          prefs.value.collectionId = null;
-          console.warn("[useCollections] No collection selected - empty list");
-        }
-      }
+      await loadFromNetwork(prefs);
     } catch (e) {
       console.error("[useCollections] Error loading collections:", e);
-      try {
-        const prefs = useViewPreferences();
-        const offline = useOfflineMode();
-        const client = offline.getClient();
-        const savedIds = client ? await client.listSavedCollectionIds().catch(() => []) : [];
-        const saved: CollectionSummary[] = [];
-        if (client) {
-          for (const id of savedIds) {
-            const snapshot = await client.getVisibleSnapshot(id).catch(() => null);
-            if (snapshot) {
-              saved.push({ id, name: snapshot.collection.name });
-            }
-          }
-        }
-        if (saved.length > 0) {
-          collections.value = saved;
-          const preferred = prefs.value.collectionId ?? null;
-          if (preferred && saved.some(collection => collection.id === preferred)) {
-            selectedId.value = preferred;
-          } else {
-            selectedId.value = saved[0]!.id;
-            prefs.value.collectionId = selectedId.value;
-          }
-          if (selectedId.value) {
-            await offline.setActiveCollection(selectedId.value);
-          }
-        }
-      } catch (offlineError) {
-        console.error("[useCollections] Offline collections fallback failed:", offlineError);
-      }
+      await applyOfflineCollections(useViewPreferences());
     } finally {
       refreshing.value = false;
       console.debug("[useCollections] Load complete", { selectedId: selectedId.value });

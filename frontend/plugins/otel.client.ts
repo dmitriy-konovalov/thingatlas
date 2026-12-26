@@ -40,40 +40,44 @@ async function fetchBackendTelemetryStatus(debug: boolean): Promise<boolean> {
   }
 }
 
-export default defineNuxtPlugin(async () => {
+export default defineNuxtPlugin(() => {
   const runtimeConfig = useRuntimeConfig();
   const otelDebug = String(runtimeConfig.public?.otelDebug || "false") === "true";
-
-  // Check if backend has telemetry enabled via the status endpoint
-  const backendTelemetryEnabled = await fetchBackendTelemetryStatus(otelDebug);
-
-  // Only enable if backend telemetry is enabled
-  if (!backendTelemetryEnabled) {
-    if (otelDebug) {
-      console.log("[OTel] Telemetry disabled (backend telemetry not enabled)");
-    }
-    return {
-      provide: {
-        otelEnabled: false,
-      },
-    };
-  }
-
-  const otelConfig = {
-    enabled: true,
-    serviceName: String(runtimeConfig.public?.otelServiceName || "homebox-frontend"),
-    serviceVersion: String(runtimeConfig.public?.otelServiceVersion || "1.0.0"),
-    useBackendProxy: true, // Always use backend proxy for security
-    sampleRate: parseFloat(String(runtimeConfig.public?.otelSampleRate || "1.0")),
-    debug: otelDebug,
-  };
-
-  // Initialize OpenTelemetry
-  initializeOTel(otelConfig);
-
-  return {
+  const otelEnabled = useState<boolean>("otelEnabled", () => false);
+  const disabled = {
     provide: {
-      otelEnabled: true,
+      otelEnabled: false,
     },
   };
+
+  // Never block the app shell waiting for telemetry configuration. The status
+  // probe runs in the background after mount, and is skipped outright when the
+  // browser already reports offline.
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    return disabled;
+  }
+
+  void (async () => {
+    const backendTelemetryEnabled = await fetchBackendTelemetryStatus(otelDebug);
+    if (!backendTelemetryEnabled) {
+      if (otelDebug) {
+        console.log("[OTel] Telemetry disabled (backend telemetry not enabled)");
+      }
+      return;
+    }
+
+    const otelConfig = {
+      enabled: true,
+      serviceName: String(runtimeConfig.public?.otelServiceName || "homebox-frontend"),
+      serviceVersion: String(runtimeConfig.public?.otelServiceVersion || "1.0.0"),
+      useBackendProxy: true, // Always use backend proxy for security
+      sampleRate: parseFloat(String(runtimeConfig.public?.otelSampleRate || "1.0")),
+      debug: otelDebug,
+    };
+
+    initializeOTel(otelConfig);
+    otelEnabled.value = true;
+  })();
+
+  return disabled;
 });

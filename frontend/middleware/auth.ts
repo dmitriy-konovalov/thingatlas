@@ -107,7 +107,26 @@ export default defineNuxtRouteMiddleware(async to => {
   if (!ctx.user) {
     const instanceId = offlineInstanceId();
     const browserOffline = import.meta.client && isBrowserOffline();
-    if (browserOffline && ctx.isAuthorized()) {
+    const cachedIdentity =
+      !browserOffline && ctx.isAuthorized() && import.meta.client ? readCachedUser(instanceId) : null;
+    if (cachedIdentity) {
+      // iOS can report navigator.onLine=true while the device is in Airplane
+      // Mode. Open the cached identity and saved copy immediately, then check
+      // the session in the background instead of blocking first paint.
+      ctx.user = cachedIdentity;
+      void api.user
+        .self()
+        .then(({ data, error }) => {
+          if (error || !data?.item) {
+            return;
+          }
+          resetSilentLoginSuppression();
+          silentLoginBlocked.value = false;
+          ctx.user = data.item;
+          storeCachedUser(instanceId, data.item);
+        })
+        .catch(() => undefined);
+    } else if (browserOffline && ctx.isAuthorized()) {
       // A cold offline start must not wait for a network request that iOS can
       // leave pending in Airplane Mode. Reuse the locally cached identity and
       // let IndexedDB serve the saved collection copy.
