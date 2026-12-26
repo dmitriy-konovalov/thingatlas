@@ -115,32 +115,43 @@ export default defineNuxtRouteMiddleware(async to => {
       // Mode. Wait briefly for the real identity so account switches update
       // before rendering; if the request hangs, open from cache and let the
       // in-flight request refresh the session later.
-      const request = api.user.self();
-      const update = request
-        .then(({ data, error }) => {
-          if (error || !data?.item) {
-            return null;
+      const update = api.user
+        .self()
+        .then(({ data, error, status }) => {
+          if (!error && data?.item) {
+            resetSilentLoginSuppression();
+            silentLoginBlocked.value = false;
+            ctx.user = data.item;
+            storeCachedUser(instanceId, data.item);
+            return { kind: "user", user: data.item } as const;
           }
-          resetSilentLoginSuppression();
-          silentLoginBlocked.value = false;
-          ctx.user = data.item;
-          storeCachedUser(instanceId, data.item);
-          return data.item;
+          return { kind: "error", status } as const;
         })
-        .catch(() => null);
+        .catch(() => ({ kind: "network" }) as const);
       let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
-      const timeout = new Promise<UserOut>(resolve => {
-        timeoutHandle = setTimeout(() => resolve(cachedIdentity), CACHED_USER_SELF_TIMEOUT_MS);
+      const timeout = new Promise<"timeout">(resolve => {
+        timeoutHandle = setTimeout(() => resolve("timeout"), CACHED_USER_SELF_TIMEOUT_MS);
       });
       try {
-        ctx.user = await Promise.race([update.then(user => user ?? cachedIdentity), timeout]);
+        const result = await Promise.race([update, timeout]);
+        if (result === "timeout" || result.kind === "network") {
+          ctx.user = cachedIdentity;
+        } else if (result.kind === "error") {
+          // The server answered but rejected the session or the collection
+          // retained from the previous user. Do not keep showing the stale
+          // cached identity; let the normal redirect flow recover.
+          if (result.status === 403) {
+            const prefs = useViewPreferences();
+            if (prefs.value.collectionId) {
+              prefs.value.collectionId = null;
+            }
+          }
+          ctx.user = undefined;
+        }
       } finally {
         if (timeoutHandle) {
           clearTimeout(timeoutHandle);
         }
-      }
-      if (!ctx.user) {
-        ctx.user = cachedIdentity;
       }
     } else if (browserOffline && ctx.isAuthorized()) {
       // A cold offline start must not wait for a network request that iOS can
