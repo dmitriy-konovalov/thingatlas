@@ -1,4 +1,5 @@
 import type { CollectionReader } from "~/composables/use-collection-reader";
+import { bindOfflineStoreRefresh } from "~/composables/use-offline-store-sync";
 import { defineStore } from "pinia";
 import type { EntitySummary, TreeItem } from "~~/lib/api/types/data-contracts";
 
@@ -35,6 +36,7 @@ export const useLocationStore = defineStore("locations", {
   },
   actions: {
     async ensureLocationsFetched() {
+      bindOfflineStoreRefresh("locations", () => this.refreshAll());
       if (this.Locations !== null) {
         return;
       }
@@ -43,6 +45,9 @@ export const useLocationStore = defineStore("locations", {
         this.refreshLocationsPromise = this.refreshChildren().then(() => {});
       }
       await this.refreshLocationsPromise;
+    },
+    async refreshAll() {
+      await Promise.allSettled([this.refreshChildren(), this.refreshParents(), this.refreshTree()]);
     },
     async refreshParents(): ReturnType<CollectionReader["items"]["getLocations"]> {
       const result = await this.client.items.getLocations({ filterChildren: true });

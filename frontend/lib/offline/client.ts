@@ -184,6 +184,7 @@ interface RuntimeState {
   lastOutcome: SnapshotCheckOutcome | null;
   forcedOffline: boolean;
   finalRefusal: boolean;
+  confirmAfterWrites: boolean;
 }
 
 interface FileSyncRuntime {
@@ -204,6 +205,7 @@ function newRuntimeState(): RuntimeState {
     lastOutcome: null,
     forcedOffline: false,
     finalRefusal: false,
+    confirmAfterWrites: false,
   };
 }
 
@@ -693,6 +695,7 @@ export class OfflineSyncClient {
         if (outcome.kind === "confirmed" && outcome.applied) {
           runtime.forcedOffline = false;
           runtime.finalRefusal = false;
+          runtime.confirmAfterWrites = false;
           if (this.fileSource) {
             void this.startFileSync(collectionId);
           }
@@ -709,6 +712,9 @@ export class OfflineSyncClient {
         runtime.syncing = false;
         runtime.controller = null;
         this.emit(collectionId);
+        if (runtime.confirmAfterWrites && runtime.lastOutcome?.kind !== "confirmed") {
+          this.confirmCollectionAfterWrites(collectionId);
+        }
       }
     }
   }
@@ -1413,9 +1419,35 @@ export class OfflineSyncClient {
       } finally {
         runtime.running = null;
       }
+      this.confirmCollectionAfterWrites(collectionId);
     })();
     runtime.running = run;
     return run;
+  }
+
+  /**
+   * A successful command response proves the server accepted the write even
+   * when the concurrent foreground snapshot check was missed or failed. Once
+   * the queue pass settles, request one real snapshot confirmation so the
+   * collection leaves the stale offline state; a failed check does not loop.
+   */
+  private confirmCollectionAfterWrites(collectionId: string): void {
+    if (this.closed || this.sessionPaused || this.offlineEvent || !this.isOnline()) {
+      return;
+    }
+    const runtime = this.runtimeFor(collectionId);
+    if (!runtime.confirmAfterWrites) {
+      return;
+    }
+    if (runtime.lastOutcome?.kind === "confirmed" && !runtime.forcedOffline) {
+      runtime.confirmAfterWrites = false;
+      return;
+    }
+    if (runtime.syncing) {
+      return;
+    }
+    runtime.confirmAfterWrites = false;
+    void this.refreshCollection(collectionId).catch(() => undefined);
   }
 
   private async executeCollectionWritePass(collectionId: string, runtime: WriteRuntime): Promise<void> {
@@ -1719,6 +1751,7 @@ export class OfflineSyncClient {
         if (isAcceptedResult(result)) {
           runtime.attempts.delete(operation.commandId);
           runtime.nextAttemptAt.delete(operation.commandId);
+          this.runtimeFor(collectionId).confirmAfterWrites = true;
           this.emit(collectionId);
           return "progress";
         }

@@ -237,8 +237,12 @@ export function buildEntityMoveActionDraft(
       children.push({ id: child.id, version });
     }
   }
+  const placementSet = draft.localEffect.set ?? {};
   const dependsOn = collectEntityDependencyCommandIds(context.operations, {
     entityId,
+    parentId: typeof placementSet.parentId === "string" ? placementSet.parentId : null,
+    locationId: typeof placementSet.locationId === "string" ? placementSet.locationId : null,
+    entityTypeId: typeof placementSet.entityTypeId === "string" ? placementSet.entityTypeId : null,
     effect: draft.localEffect,
   });
   const intent: Record<string, unknown> = { ...draft.intent };

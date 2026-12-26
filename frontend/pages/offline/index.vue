@@ -216,15 +216,24 @@
     return offline.getClient();
   }
 
+  const refreshTokens = new Map<string, number>();
+
   async function refreshCollection(id: string): Promise<void> {
     const current = client();
     if (!current) return;
+    const token = (refreshTokens.get(id) ?? 0) + 1;
+    refreshTokens.set(id, token);
     try {
       const [state, snapshot, localView] = await Promise.all([
         current.getState(id),
         current.getVisibleSnapshot(id),
         current.getLocalView(id).catch(() => null),
       ]);
+      // A slower refresh started before a snapshot confirmation must not
+      // overwrite the newer online state back to the previous offline copy.
+      if (refreshTokens.get(id) !== token) {
+        return;
+      }
       states[id] = state;
       snapshots[id] = snapshot;
       localViews[id] = localView;
