@@ -29,23 +29,6 @@
       >
         {{ collectionName }}
       </span>
-      <span
-        v-if="outstanding > 0"
-        data-testid="offline-status-queue"
-        class="offline-status-queue-chip"
-        :data-tone="queueTone"
-      >
-        <MdiTrayArrowUp class="size-3.5 shrink-0" aria-hidden="true" />
-        <span data-testid="offline-status-queue-remaining" class="whitespace-nowrap">
-          {{ t("offline.status.queue_remaining", { count: outstanding }) }}
-        </span>
-        <template v-if="problemCount > 0">
-          <span aria-hidden="true">·</span>
-          <span data-testid="offline-status-queue-problems" class="whitespace-nowrap">
-            {{ t("offline.status.queue_problems", { count: problemCount }) }}
-          </span>
-        </template>
-      </span>
       <span class="ml-auto flex min-w-0 items-center gap-2 pl-2 text-xs font-medium text-[color:var(--offline-muted)]">
         <span
           data-testid="offline-status-detail"
@@ -53,6 +36,23 @@
           :class="{ 'hidden sm:inline': outstanding > 0 && status !== null }"
         >
           {{ detail }}
+        </span>
+        <span
+          v-if="outstanding > 0"
+          data-testid="offline-status-queue"
+          class="offline-status-queue-chip shrink-0"
+          :data-tone="queueTone"
+        >
+          <MdiTrayArrowUp class="size-3.5 shrink-0" aria-hidden="true" />
+          <span data-testid="offline-status-queue-remaining" class="whitespace-nowrap">
+            {{ t("offline.status.queue_remaining", { count: outstanding }) }}
+          </span>
+          <template v-if="problemCount > 0">
+            <span aria-hidden="true">·</span>
+            <span data-testid="offline-status-queue-problems" class="whitespace-nowrap">
+              {{ t("offline.status.queue_problems", { count: problemCount }) }}
+            </span>
+          </template>
         </span>
         <span
           class="size-1.5 shrink-0 -rotate-45 border-b-[1.5px] border-r-[1.5px] border-current opacity-70"

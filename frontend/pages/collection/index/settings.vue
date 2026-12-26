@@ -8,6 +8,7 @@
   import FormTextField from "~/components/Form/TextField.vue";
   import FormTextArea from "~/components/Form/TextArea.vue";
   import { isCollectionBlocked } from "~/lib/collection-status";
+  import { apiFailureMessage } from "~/lib/api/failure-message";
   import type { CurrenciesCurrency, Group } from "~~/lib/api/types/data-contracts";
   import { fmtCurrencyAsync } from "~/composables/utils";
 
@@ -76,7 +77,7 @@
 
       const res = await api.group.get(selectedCollection.value.id);
       if (res.error || !res.data) {
-        const msg = t("errors.api_failure") + String(res.error ?? "");
+        const msg = apiFailureMessage(t, res);
         error.value = msg;
         toast.error(msg);
         return;
@@ -164,12 +165,12 @@
     await loadSettings();
   };
 
-  const runLifecycleAction = async (action: () => Promise<{ error?: unknown }>, successKey: string) => {
+  const runLifecycleAction = async (action: () => Promise<{ error?: unknown; data?: unknown }>, successKey: string) => {
     lifecycleLoading.value = true;
     try {
       const response = await action();
       if (response.error) {
-        toast.error(t("errors.api_failure") + String(response.error));
+        toast.error(apiFailureMessage(t, response));
         return;
       }
       toast.success(t(successKey));

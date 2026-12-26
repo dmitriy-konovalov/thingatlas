@@ -45,6 +45,7 @@
   import { Label } from "~/components/ui/label";
   import { toast } from "@/components/ui/sonner";
   import { useUserApi } from "~/composables/use-api";
+  import { apiFailureMessage } from "~/lib/api/failure-message";
   import { darkThemes } from "~/lib/data/themes";
   import { useAppStatus } from "~/composables/use-app-status";
 
@@ -124,7 +125,7 @@
       });
 
       if (res.error) {
-        const msg = t("errors.api_failure") + String(res.error);
+        const msg = apiFailureMessage(t, res);
         toast.error(msg);
         loading.value = false;
         return;

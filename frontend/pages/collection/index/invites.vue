@@ -6,6 +6,7 @@
   import MdiPlus from "~icons/mdi/plus";
   import MdiDelete from "~icons/mdi/delete";
   import { toast } from "@/components/ui/sonner";
+  import { apiFailureMessage } from "~/lib/api/failure-message";
   import { isCollectionBlocked } from "~/lib/collection-status";
   import { useUserApi } from "~/composables/use-api";
   import { useDialog } from "~/components/ui/dialog-provider";
@@ -63,7 +64,7 @@
       const res = await api.group.getInvitations();
 
       if (res.error) {
-        const msg = t("errors.api_failure") + String(res.error);
+        const msg = apiFailureMessage(t, res);
         error.value = msg;
         invites.value = [];
         toast.error(msg);
@@ -111,7 +112,7 @@
       const res = await api.group.deleteInvitation(inv.id);
 
       if (res.error) {
-        const msg = t("errors.api_failure") + String(res.error);
+        const msg = apiFailureMessage(t, res);
         toast.error(msg);
       } else {
         invites.value = invites.value.filter(i => i.id !== inv.id);

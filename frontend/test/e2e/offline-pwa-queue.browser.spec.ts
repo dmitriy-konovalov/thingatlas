@@ -644,6 +644,14 @@ test.describe("Offline PWA outgoing queue UI", () => {
     await expect(statusBar).toBeVisible();
     await expect(statusBar).toContainText("Очередь: 4");
     await expect(statusBar).toContainText("Проблемы: 2");
+    const stateBox = await statusBar.locator(".offline-status-state").boundingBox();
+    const queueBox = await statusBar.getByTestId("offline-status-queue").boundingBox();
+    const linkBox = await statusBar.locator("a").boundingBox();
+    expect(stateBox).not.toBeNull();
+    expect(queueBox).not.toBeNull();
+    expect(linkBox).not.toBeNull();
+    expect(queueBox!.x).toBeGreaterThan(stateBox!.x + stateBox!.width + 24);
+    expect(linkBox!.x + linkBox!.width - (queueBox!.x + queueBox!.width)).toBeLessThan(48);
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth
     );

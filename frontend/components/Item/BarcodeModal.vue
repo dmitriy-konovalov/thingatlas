@@ -122,6 +122,7 @@
   import { Separator } from "@/components/ui/separator";
   import BaseCard from "@/components/Base/Card.vue";
   import FormTextField from "@/components/Form/TextField.vue";
+  import { apiFailureMessage } from "~/lib/api/failure-message";
 
   const { openDialog, registerOpenDialogCallback } = useDialog();
   const { t } = useI18n();
@@ -212,7 +213,7 @@
     try {
       const result = await api.products.searchFromBarcode(barcode.trim());
       if (result.error) {
-        errorMessage.value = t("errors.api_failure") + result.error;
+        errorMessage.value = apiFailureMessage(t, result);
         console.error(errorMessage.value);
       } else {
         if (result.data === undefined || result.data.length === undefined || result.data.length === 0) {
