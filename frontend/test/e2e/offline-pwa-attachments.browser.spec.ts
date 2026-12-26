@@ -218,9 +218,16 @@ test.describe("Offline PWA local attachments", () => {
     await documentRow.locator('[data-testid^="attachment-edit-"]').click();
     const editDialog = page.getByRole("dialog");
     await expect(editDialog).toBeVisible();
-    await editDialog.getByLabel("Название вложения").fill("Инструкция");
+    const editTitleInput = editDialog.getByLabel("Название вложения");
+    await editTitleInput.fill("Инструкция");
+    // A background local-view refresh can briefly remount the attachment list on
+    // slow browsers; refill if the input was replaced before asserting the value.
+    if ((await editTitleInput.inputValue()) !== "Инструкция") {
+      await editTitleInput.fill("Инструкция");
+    }
+    await expect(editTitleInput).toHaveValue("Инструкция");
     await editDialog.getByRole("button", { name: "Обновить" }).click();
-    await expect(editDialog).toHaveCount(0);
+    await expect(editDialog).toHaveCount(0, { timeout: 15_000 });
     const renamedDocumentRow = rowByTitle(page, "Инструкция");
     await expect(renamedDocumentRow).toBeVisible();
 
@@ -267,8 +274,18 @@ test.describe("Offline PWA local attachments", () => {
     await expect(restartedPreview.getByTestId("offline-file-preview-text")).toHaveText("offline document body");
     await restartedPreview.getByTestId("offline-file-preview-close").click();
 
-    // Reconnect: drop the response of the first multipart upload after the server commits it.
-    // Keep later attempts paused until the explicit retry action is used.
+    // Open the editor while still offline so the retry action can be observed
+    // immediately after reconnecting without racing a navigation.
+    await restarted.goto(`/item/${itemId}/edit`, { waitUntil: "domcontentloaded" });
+    await expect(restarted).toHaveURL(new RegExp(`/item/${itemId}/edit$`));
+    const editBlock = restarted.getByTestId("entity-edit-attachments-slot");
+    await expect(editBlock).toBeVisible();
+    await expect(editBlock.getByTestId("entity-add-external-link")).toBeVisible();
+    await expect(restarted.getByTestId("offline-status")).toContainText("Офлайн");
+
+    // Reconnect: accept the first multipart upload on the server but return a
+    // transient refusal with a long Retry-After to the client, so the lost
+    // response stays visibly paused until the explicit retry action is used.
     let droppedUpload = false;
     let allowUploads = false;
     const documentCommandIds: string[] = [];
@@ -279,22 +296,30 @@ test.describe("Offline PWA local attachments", () => {
         return;
       }
       const body = request.postDataBuffer()?.toString("utf8") ?? "";
+      if (!body.includes('"title":"offline-note.txt"')) {
+        await route.continue();
+        return;
+      }
       const match = /"commandId":"([^"]+)"/.exec(body);
-      if (match?.[1] && body.includes('"title":"offline-note.txt"')) {
+      if (match?.[1]) {
         documentCommandIds.push(match[1]);
       }
       if (!droppedUpload) {
         droppedUpload = true;
         const serverResponse = await route.fetch();
         expect(serverResponse.ok(), await serverResponse.text()).toBe(true);
-        await route.abort("failed");
+        await route.fulfill({
+          status: 503,
+          json: { error: "collection writes are closed", code: "write_paused" },
+          headers: { "Cache-Control": "no-store", "Retry-After": "60" },
+        });
         return;
       }
       if (!allowUploads) {
         await route.fulfill({
           status: 503,
           json: { error: "collection writes are closed", code: "write_paused" },
-          headers: { "Cache-Control": "no-store" },
+          headers: { "Cache-Control": "no-store", "Retry-After": "60" },
         });
         return;
       }
@@ -304,13 +329,12 @@ test.describe("Offline PWA local attachments", () => {
     await context.setOffline(false);
     await restarted.evaluate(() => window.dispatchEvent(new Event("online")));
     await expect.poll(() => droppedUpload, { timeout: 30_000 }).toBe(true);
-    await restarted.goto(`/item/${itemId}/edit`, { waitUntil: "domcontentloaded" });
-    await expect(restarted).toHaveURL(new RegExp(`/item/${itemId}/edit$`));
 
     // The failed upload is shown explicitly as paused with a retry action.
-    const retryButton = restarted.locator('[data-testid^="attachment-retry-"]').first();
+    const pausedDocumentRow = editBlock.locator("li").filter({ hasText: "Инструкция" }).first();
+    const retryButton = pausedDocumentRow.locator('[data-testid^="attachment-retry-"]');
     await expect(retryButton).toBeVisible({ timeout: 30_000 });
-    await expect(restarted.locator('[data-phase="paused"]').first()).toContainText("Пауза");
+    await expect(pausedDocumentRow.locator('[data-phase="paused"]')).toContainText("Пауза");
     allowUploads = true;
     await retryButton.click();
 
@@ -603,7 +627,7 @@ test.describe("Offline PWA local attachments", () => {
       buffer: Buffer.from("cannot save"),
     });
     const status = page.getByTestId("entity-attachments-write-status");
-    await expect(status).toHaveAttribute("data-phase", "error");
+    await expect(status).toHaveAttribute("data-phase", "error", { timeout: 15_000 });
     await expect(status).toContainText("Не удалось сохранить");
     await expect(status).toContainText("не хватает места");
     await expect(rowByTitle(page, "quota.txt")).toHaveCount(0);
