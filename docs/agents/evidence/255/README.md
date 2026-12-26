@@ -1,10 +1,13 @@
 # Приёмка офлайн-записи #255: сквозные сценарии, совместимость и замеры
 
 Карта: #240. Дата проверки: 2026-12-26. Проверяемая база: `main`
-`1cbce021` (последний влитый PR #269). Проверенный срез до правок по ревью:
-`2e6e273c` в ветке `feat/255-offline-write-acceptance`; правки по ревью и
-финальный SHA — в истории ветки и PR. Сырой вывод замеров сохранён рядом:
-[`measurements-255.json`](measurements-255.json).
+`1cbce021` (последний влитый PR #269). Проверенный срез до правок по ревью: `2e6e273c`; финальный проверенный срез
+после правок по ревью: `a763106e` в ветке `feat/255-offline-write-acceptance`.
+Сырой вывод замеров сохранён рядом: [`measurements-255.json`](measurements-255.json)
+(снят на `2e6e273c`, `MEASURE_BUILD` не задавался; правки ревью не меняют
+поведение замера). Отчёты двух осей ревью:
+[`code-review-standards.md`](code-review-standards.md) и
+[`code-review-spec.md`](code-review-spec.md) — обе PASS.
 
 Статус: **автоматическая приёмка пройдена для self-host на SQLite и
 PostgreSQL** (Go, Vitest, Playwright) и для **hosted-контрактов in-process на
@@ -106,7 +109,8 @@ MEASURE_BASE_URL=http://127.0.0.1:7747 MEASURE_WRITE=true MEASURE_RUNS=3 \
 | Go race (изменённые offline-пакеты) | `go test -race ./internal/data/repo ./internal/core/services -run 'TestOffline\|TestPublishJobsTopicReuse'` | `repo` и `services` `ok` под `-race`. | Пройдено |
 | Backend, сборка и vet | `go build -o api ./app/api`, `go vet ./...` | Успешно, без замечаний. | Пройдено |
 | Frontend: сборка PWA | `cd frontend && pnpm run build` | `PWA build check passed: manifest icons are present with matching sizes and types.`; precache 206 entries, 6005.93 KiB; `sw.js` и `workbox-*.js` сгенерированы. | Пройдено |
-| Frontend: типы и линт | `pnpm run lint:ci && pnpm run typecheck` | ESLint: 0 ошибок, одно существующее предупреждение `locales/zh-TW.test.ts` (prettier); `nuxi typecheck --noEmit` без ошибок. | Пройдено |
+| Frontend: типы и линт | `pnpm run lint:ci && pnpm run typecheck` | ESLint: 0 ошибок, одно существующее предупреждение `locales/zh-TW.test.ts` (prettier); `nuxi typecheck --noEmit` без ошибок. После правок ревью `a763106e` повторены. | Пройдено |
+| Frontend: offline unit-набор после правок ревью | `pnpm exec vitest run lib/offline composables/use-maintenance-writes.test.ts --config ./test/vitest.config.ts` | 30 файлов, 281 тест прошли после вынесения общего предиката создания сущности. | Пройдено |
 | Frontend: Vitest SQLite | API на SQLite без demo, `vitest --run --config ./test/vitest.config.ts --no-file-parallelism` | 72 файла, 487 тестов прошли; включая `maintenance-forms.test.ts`, все `lib/offline/*` (shared fixtures, write-store, write-sync, queue-resolution, attachment-writes-sync, template/reference sync), `parity.test.ts`, локализацию и API-интеграцию. | Пройдено |
 | Frontend: Vitest PostgreSQL | API на PostgreSQL 17 без demo, тот же запуск | 72 файла, 487 тестов прошли; `parity.test.ts` сравнил локальный поиск со снимком и сервером на PostgreSQL, persistence/очередь/снимок работают с PostgreSQL. | Пройдено |
 | Playwright, self-host SQLite | Полный набор против свежего backend (`--reporter=line`) | `538 passed, 1 flaky (прошёл на retry), 37 skipped, 0 failed` за 1.8 мин в Chromium, Firefox, WebKit и iphone-webkit; включая новые `offline-write-acceptance.browser.spec.ts` (сценарий цепочки — Chromium/Firefox, WebKit skipped из-за ограничения Playwright WebKit; сценарий смены пользователя — Chromium/Firefox/WebKit). Flaky-тест: существующий `mobile-header` — прошёл на retry. Пропуски — платформенные/стендовые тесты, явно помеченные в спеках. | Пройдено |
