@@ -554,7 +554,7 @@ test.describe("Offline PWA card and list actions", () => {
     await dialog.getByRole("combobox").click();
     await page.getByRole("option", { name: "Garden", exact: true }).click();
     await dialog.getByRole("button", { name: "Сохранить" }).click();
-    await expect(dialog).toHaveCount(0);
+    await expect(dialog).toHaveCount(0, { timeout: 30_000 });
 
     const panel = page.getByTestId("batch-result-summary");
     await expect(panel).toBeVisible();

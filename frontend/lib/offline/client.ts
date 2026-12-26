@@ -2325,7 +2325,12 @@ export class OfflineSyncClient {
 
   async getFile(collectionId: string, fileId: string): Promise<StoredOfflineFile | null> {
     const store = this.requireStore();
-    return store.readFile(this.scope(collectionId), fileId);
+    return store.readAvailableFile(this.scope(collectionId), fileId);
+  }
+
+  async listAvailableFileIds(collectionId: string): Promise<string[]> {
+    const store = this.requireStore();
+    return store.listAvailableFileIds(this.scope(collectionId));
   }
 
   private async refreshActiveSavedCollection(): Promise<SnapshotCheckOutcome | null> {

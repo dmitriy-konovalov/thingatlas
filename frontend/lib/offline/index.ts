@@ -360,6 +360,36 @@ export {
 } from "./entity-forms";
 
 export {
+  OFFLINE_ATTACHMENT_TYPES,
+  attachmentOperationTargetId,
+  attachmentOutgoingFileInput,
+  buildAttachmentCreateFileDraft,
+  buildAttachmentCreateLinkDraft,
+  buildAttachmentDeleteDraft,
+  buildAttachmentUpdateDraft,
+  canDiscardUnsentAttachmentOperation,
+  collectAttachmentDependencyCommandIds,
+  inferOfflineAttachmentTypeFromName,
+  isOfflineAttachmentType,
+  normalizeOfflineAttachmentMimeType,
+  normalizeOfflineAttachmentType,
+  safeOfflineExternalLinkUrl,
+  sanitizeOfflineAttachmentName,
+  sanitizeOfflineExternalAttachmentTitle,
+  sha256Hex,
+  type AttachmentDependencyRequest,
+  type OfflineAttachmentCreateFileValues,
+  type OfflineAttachmentCreateLinkValues,
+  type OfflineAttachmentDeleteContext,
+  type OfflineAttachmentDraftOptions,
+  type OfflineAttachmentType,
+  type OfflineAttachmentUpdateContext,
+  type OfflineAttachmentUpdateValues,
+  type PendingOfflineAttachmentFile,
+  type PendingOfflineAttachmentLink,
+} from "./attachment-writes";
+
+export {
   buildResubmissionDraft,
   buildTransferredDraft,
   classifyTransferCandidate,

@@ -401,11 +401,14 @@ test.describe("Item view details density", () => {
     await page.goto("/profile");
     const userNameRow = rowByLabel(page, labels.userName);
     await expect(userNameRow).toBeVisible({ timeout: 15000 });
-    expect(await verticalPadding(userNameRow)).toEqual({ top: "16px", bottom: "16px" });
+    // Hydration can replace the prerendered row once after it becomes visible.
+    await expect
+      .poll(() => verticalPadding(rowByLabel(page, labels.userName)))
+      .toEqual({ top: "16px", bottom: "16px" });
 
     await page.goto(`/location/${locationId}`);
     const locationNotesRow = rowByLabel(page, labels.notes);
     await expect(locationNotesRow).toBeVisible({ timeout: 15000 });
-    expect(await verticalPadding(locationNotesRow)).toEqual({ top: "16px", bottom: "16px" });
+    await expect.poll(() => verticalPadding(rowByLabel(page, labels.notes))).toEqual({ top: "16px", bottom: "16px" });
   });
 });

@@ -89,6 +89,21 @@
     );
   });
 
+  // Attachment previews for a write-prepared copy also read local files while
+  // online, because queued local attachments are not on the server yet.
+  const offlineLocalAttachments = computed(() => {
+    const state = offline.state.value;
+    return Boolean(
+      offlineLocalRead.value ||
+      (state &&
+        state.principalActive &&
+        state.saved &&
+        state.readAvailable &&
+        state.writePrepared &&
+        state.collectionId === offlineCollectionId.value)
+    );
+  });
+
   const temporaryDuplicateSettings = ref<DuplicateSettings>({
     copyMaintenance: preferences.value.duplicateSettings.copyMaintenance,
     copyAttachments: preferences.value.duplicateSettings.copyAttachments,
@@ -120,7 +135,7 @@
   });
 
   watch(
-    () => [offlineLocalRead.value, offlineCollectionId.value],
+    () => [offlineLocalAttachments.value, offlineCollectionId.value],
     () => {
       void refresh();
     }
@@ -213,7 +228,7 @@
     return (
       item.value.attachments.reduce((acc, cur) => {
         if (cur.type === "photo") {
-          if (offlineLocalRead.value) {
+          if (offlineLocalAttachments.value) {
             acc.push({
               originalSrc: "",
               originalType: cur.mimeType,
@@ -534,7 +549,7 @@
         thumbnailSrc: img.thumbnailSrc,
         attachmentId: img.attachmentId,
         itemId,
-        ...(offlineLocalRead.value && offlineCollectionId.value
+        ...(offlineLocalAttachments.value && offlineCollectionId.value
           ? {
               collectionId: offlineCollectionId.value,
               thumbnailId: img.thumbnailId,
@@ -1020,9 +1035,10 @@
             <div class="scroll-bg container mx-auto flex max-h-[500px] flex-wrap gap-2 overflow-y-scroll border-t p-4">
               <button v-for="(img, i) in photos" :key="i" @click="openImageDialog(img, item.id)">
                 <ItemAttachmentThumbnail
-                  :offline-local="offlineLocalRead"
+                  :offline-local="offlineLocalAttachments"
                   :collection-id="offlineCollectionId"
                   :thumbnail-id="img.thumbnailId"
+                  :original-id="img.attachmentId"
                   :fallback-src="img.thumbnailSrc"
                   :alt="$t('items.photo')"
                 />
@@ -1038,7 +1054,7 @@
                   v-if="attachments.manuals.length > 0"
                   :attachments="attachments.manuals"
                   :item-id="item.id"
-                  :offline-local="offlineLocalRead"
+                  :offline-local="offlineLocalAttachments"
                   :collection-id="offlineCollectionId"
                 />
               </template>
@@ -1047,7 +1063,7 @@
                   v-if="attachments.attachments.length > 0"
                   :attachments="attachments.attachments"
                   :item-id="item.id"
-                  :offline-local="offlineLocalRead"
+                  :offline-local="offlineLocalAttachments"
                   :collection-id="offlineCollectionId"
                 />
               </template>
@@ -1056,7 +1072,7 @@
                   v-if="attachments.warranty.length > 0"
                   :attachments="attachments.warranty"
                   :item-id="item.id"
-                  :offline-local="offlineLocalRead"
+                  :offline-local="offlineLocalAttachments"
                   :collection-id="offlineCollectionId"
                 />
               </template>
@@ -1065,7 +1081,7 @@
                   v-if="attachments.receipts.length > 0"
                   :attachments="attachments.receipts"
                   :item-id="item.id"
-                  :offline-local="offlineLocalRead"
+                  :offline-local="offlineLocalAttachments"
                   :collection-id="offlineCollectionId"
                 />
               </template>

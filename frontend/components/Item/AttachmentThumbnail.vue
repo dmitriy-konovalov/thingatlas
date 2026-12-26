@@ -7,6 +7,7 @@
     offlineLocal?: boolean;
     collectionId?: string | null;
     thumbnailId?: string | null;
+    originalId?: string | null;
     fallbackSrc?: string;
     alt?: string;
     imgClass?: string;
@@ -16,7 +17,7 @@
   const localUrl = useOfflineStoredFileUrl({
     offlineLocal: () => Boolean(props.offlineLocal),
     collectionId: () => props.collectionId,
-    fileId: () => props.thumbnailId,
+    fileId: () => props.thumbnailId || props.originalId,
   });
 </script>
 
