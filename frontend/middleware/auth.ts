@@ -20,6 +20,7 @@ import {
 } from "~/lib/offline/session-cache";
 
 const USER_SELF_TIMEOUT_MS = 4_000;
+const CACHED_USER_SELF_TIMEOUT_MS = 1_000;
 
 async function readOfflineUser(instanceId: string): Promise<UserOut | null> {
   const cached = readCachedUser(instanceId);
@@ -111,21 +112,36 @@ export default defineNuxtRouteMiddleware(async to => {
       !browserOffline && ctx.isAuthorized() && import.meta.client ? readCachedUser(instanceId) : null;
     if (cachedIdentity) {
       // iOS can report navigator.onLine=true while the device is in Airplane
-      // Mode. Open the cached identity and saved copy immediately, then check
-      // the session in the background instead of blocking first paint.
-      ctx.user = cachedIdentity;
-      void api.user
-        .self()
+      // Mode. Wait briefly for the real identity so account switches update
+      // before rendering; if the request hangs, open from cache and let the
+      // in-flight request refresh the session later.
+      const request = api.user.self();
+      const update = request
         .then(({ data, error }) => {
           if (error || !data?.item) {
-            return;
+            return null;
           }
           resetSilentLoginSuppression();
           silentLoginBlocked.value = false;
           ctx.user = data.item;
           storeCachedUser(instanceId, data.item);
+          return data.item;
         })
-        .catch(() => undefined);
+        .catch(() => null);
+      let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
+      const timeout = new Promise<UserOut>(resolve => {
+        timeoutHandle = setTimeout(() => resolve(cachedIdentity), CACHED_USER_SELF_TIMEOUT_MS);
+      });
+      try {
+        ctx.user = await Promise.race([update.then(user => user ?? cachedIdentity), timeout]);
+      } finally {
+        if (timeoutHandle) {
+          clearTimeout(timeoutHandle);
+        }
+      }
+      if (!ctx.user) {
+        ctx.user = cachedIdentity;
+      }
     } else if (browserOffline && ctx.isAuthorized()) {
       // A cold offline start must not wait for a network request that iOS can
       // leave pending in Airplane Mode. Reuse the locally cached identity and
