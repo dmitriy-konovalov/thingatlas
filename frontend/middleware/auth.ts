@@ -20,6 +20,7 @@ import {
 } from "~/lib/offline/session-cache";
 
 const USER_SELF_TIMEOUT_MS = 4_000;
+const CACHED_USER_SELF_TIMEOUT_MS = 1_000;
 
 async function readOfflineUser(instanceId: string): Promise<UserOut | null> {
   const cached = readCachedUser(instanceId);
@@ -107,7 +108,52 @@ export default defineNuxtRouteMiddleware(async to => {
   if (!ctx.user) {
     const instanceId = offlineInstanceId();
     const browserOffline = import.meta.client && isBrowserOffline();
-    if (browserOffline && ctx.isAuthorized()) {
+    const cachedIdentity =
+      !browserOffline && ctx.isAuthorized() && import.meta.client ? readCachedUser(instanceId) : null;
+    if (cachedIdentity) {
+      // iOS can report navigator.onLine=true while the device is in Airplane
+      // Mode. Wait briefly for the real identity so account switches update
+      // before rendering; if the request hangs, open from cache and let the
+      // in-flight request refresh the session later.
+      const update = api.user
+        .self()
+        .then(({ data, error, status }) => {
+          if (!error && data?.item) {
+            resetSilentLoginSuppression();
+            silentLoginBlocked.value = false;
+            ctx.user = data.item;
+            storeCachedUser(instanceId, data.item);
+            return { kind: "user", user: data.item } as const;
+          }
+          return { kind: "error", status } as const;
+        })
+        .catch(() => ({ kind: "network" }) as const);
+      let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
+      const timeout = new Promise<"timeout">(resolve => {
+        timeoutHandle = setTimeout(() => resolve("timeout"), CACHED_USER_SELF_TIMEOUT_MS);
+      });
+      try {
+        const result = await Promise.race([update, timeout]);
+        if (result === "timeout" || result.kind === "network") {
+          ctx.user = cachedIdentity;
+        } else if (result.kind === "error") {
+          // The server answered but rejected the session or the collection
+          // retained from the previous user. Do not keep showing the stale
+          // cached identity; let the normal redirect flow recover.
+          if (result.status === 403) {
+            const prefs = useViewPreferences();
+            if (prefs.value.collectionId) {
+              prefs.value.collectionId = null;
+            }
+          }
+          ctx.user = undefined;
+        }
+      } finally {
+        if (timeoutHandle) {
+          clearTimeout(timeoutHandle);
+        }
+      }
+    } else if (browserOffline && ctx.isAuthorized()) {
       // A cold offline start must not wait for a network request that iOS can
       // leave pending in Airplane Mode. Reuse the locally cached identity and
       // let IndexedDB serve the saved collection copy.

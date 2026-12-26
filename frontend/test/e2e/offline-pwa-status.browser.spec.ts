@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Page, Route } from "@playwright/test";
-import { COLLECTION_A, ENTITY_ID, TAG_ID, USER_A, makeSnapshot } from "../support/offline-fixtures";
+import { COLLECTION_A, ENTITY_ID, TAG_ID, USER_A, USER_B, makeSnapshot } from "../support/offline-fixtures";
 import type { OfflineSnapshotV1 } from "../../lib/offline/types";
 
 const preferencesKey = "homebox/preferences/location";
@@ -171,6 +171,8 @@ type MockOptions = {
   snapshot: OfflineSnapshotV1;
   holdFirstSnapshot?: boolean;
   holdUserSelf?: boolean;
+  holdStatus?: boolean;
+  staleTenantUser?: typeof user;
 };
 
 async function mockOfflineApi(page: Page, options: MockOptions) {
@@ -219,6 +221,10 @@ async function mockOfflineApi(page: Page, options: MockOptions) {
     }
 
     if (path === "/api/v1/status") {
+      if (options.holdStatus) {
+        await new Promise<void>(() => {});
+        return;
+      }
       await route.fulfill({ json: status });
       return;
     }
@@ -228,7 +234,14 @@ async function mockOfflineApi(page: Page, options: MockOptions) {
         await new Promise<void>(() => {});
         return;
       }
-      await route.fulfill({ json: { item: user } });
+      if (options.staleTenantUser && request.headers()["x-tenant"] === COLLECTION_A) {
+        await route.fulfill({
+          status: 403,
+          json: { error: "user does not have access to the requested tenant" },
+        });
+        return;
+      }
+      await route.fulfill({ json: { item: options.staleTenantUser ?? user } });
       return;
     }
     if (path === "/api/v1/users/self/settings") {
@@ -433,9 +446,13 @@ test.describe("Offline PWA cold start identity", () => {
     expect(api.userSelfCalls).toEqual([]);
   });
 
-  test("falls back to the cached identity when the auth request hangs", async ({ page, context, baseURL }) => {
+  test("opens immediately from the cached identity when iOS reports online but requests hang", async ({
+    page,
+    context,
+    baseURL,
+  }) => {
     const snapshot = makeSnapshot(COLLECTION_A, "snap_offline_identity_timeout", { name: "Home" });
-    const api = await mockOfflineApi(page, { snapshot, holdUserSelf: true });
+    const api = await mockOfflineApi(page, { snapshot, holdUserSelf: true, holdStatus: true });
 
     await page.goto("/");
     await expect(page.locator("#login-form")).toBeVisible();
@@ -443,8 +460,43 @@ test.describe("Offline PWA cold start identity", () => {
     await seedOfflineCopy(page, COLLECTION_A, USER_A, snapshot);
 
     await page.goto("/home", { waitUntil: "domcontentloaded" });
-    await expect(page.getByText("Cordless drill").first()).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText("Cordless drill").first()).toBeVisible({ timeout: 6_000 });
+    await expect(page.getByRole("combobox", { name: "Выбрать коллекцию" })).toContainText("Home", {
+      timeout: 2_500,
+    });
     expect(api.userSelfCalls.length).toBeGreaterThan(0);
+  });
+
+  test("replaces the cached identity when the server rejects the previous collection", async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    const snapshot = makeSnapshot(COLLECTION_A, "snap_offline_identity_tenant", { name: "Home" });
+    const switchedUser = {
+      ...user,
+      id: USER_B,
+      name: "Switch",
+      email: "switched@example.com",
+    };
+    const api = await mockOfflineApi(page, { snapshot, staleTenantUser: switchedUser });
+
+    await page.goto("/");
+    await expect(page.locator("#login-form")).toBeVisible();
+    await context.addCookies([{ url: baseURL!, name: "hb.auth.session", value: "true" }]);
+    await seedOfflineCopy(page, COLLECTION_A, USER_A, snapshot);
+
+    await page.goto("/home", { waitUntil: "domcontentloaded" });
+    await expect(page.getByTestId("logout-button")).toBeVisible();
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const raw = localStorage.getItem("homebox/offline/session");
+          return raw ? (JSON.parse(raw) as { user?: { email?: string } }).user?.email : null;
+        })
+      )
+      .toBe(switchedUser.email);
+    expect(api.userSelfCalls.length).toBeGreaterThanOrEqual(2);
   });
 });
 

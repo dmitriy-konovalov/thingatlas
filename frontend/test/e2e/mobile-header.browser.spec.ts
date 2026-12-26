@@ -298,6 +298,7 @@ test.describe("mobile header", () => {
         const header = page.locator(".app-header");
         await expect(header).toBeVisible({ timeout: 15000 });
         await expect(page.locator("html")).toHaveClass(new RegExp(`theme-${scenario.theme}`));
+        await expect(page.getByRole("textbox", { name: /Название/ }).first()).toBeVisible();
 
         const toolbar = page.locator("section.relative > div.sticky").first();
         await expect(toolbar.getByRole("button", { name: "Сохранить" })).toBeVisible();

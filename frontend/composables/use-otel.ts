@@ -9,7 +9,8 @@ import type { Span } from "@opentelemetry/api";
 
 export function useOTel() {
   const nuxtApp = useNuxtApp();
-  const isEnabled = computed(() => nuxtApp.$otelEnabled || false);
+  const otelEnabled = useState<boolean>("otelEnabled", () => Boolean(nuxtApp.$otelEnabled));
+  const isEnabled = computed(() => otelEnabled.value || Boolean(nuxtApp.$otelEnabled));
 
   /**
    * Execute an async function within a traced span.
