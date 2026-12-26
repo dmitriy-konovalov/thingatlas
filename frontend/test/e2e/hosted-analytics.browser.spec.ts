@@ -348,6 +348,9 @@ test.describe("hosted analytics consent and Yandex Metrika", () => {
     const afterSearch = await metrikaQueue(page);
     expect(afterSearch.filter(call => call[1] === "hit").every(call => !String(call[2]).includes("?"))).toBe(true);
 
+    // Let the debounced input search settle before leaving /search; otherwise
+    // its delayed router.push can cancel the navigation to /profile.
+    await page.waitForTimeout(400);
     await page.locator('a[href="/profile"]').first().click();
     await expect(page).toHaveURL(/\/profile$/);
     await expect.poll(async () => (await metrikaQueue(page)).some(call => call[1] === "destruct")).toBe(true);
