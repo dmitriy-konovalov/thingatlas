@@ -616,8 +616,15 @@ test.describe("Offline PWA item and location forms", () => {
     await saveCollectionOffline(page, collectionId);
     expect(user.id).toBeTruthy();
 
+    // Exercise the local write with the saved copy, without a background
+    // snapshot refresh racing the edit. Keep the static shell reachable in WebKit.
+    await page.addInitScript(() => {
+      Object.defineProperty(Navigator.prototype, "onLine", { configurable: true, get: () => false });
+    });
     await page.goto(`/item/${item.id}/edit`, { waitUntil: "domcontentloaded" });
-    await expect(page).toHaveURL(new RegExp(`/item/${item.id}/edit$`));
+    const editUrl = new RegExp(`/item/${item.id}/edit$`);
+    await expect(page).toHaveURL(editUrl);
+    await expect(page.getByTestId("offline-status")).toContainText("Офлайн", { timeout: 15_000 });
     const nameInput = page.getByRole("textbox", { name: /Название/ }).first();
     await expect(nameInput).toHaveValue(originalName, { timeout: 15_000 });
     const saveDetails = page.getByTestId("item-save-details");
@@ -641,7 +648,7 @@ test.describe("Offline PWA item and location forms", () => {
     await expect(status).toHaveAttribute("data-phase", "error");
     await expect(status).toContainText("Не удалось сохранить");
     await expect(status).toContainText("не хватает места");
-    await expect(page).toHaveURL(new RegExp(`/item/${item.id}/edit$`));
+    await expect(page).toHaveURL(editUrl);
 
     const saved = (await (await context.request.get(`${baseURL}/api/v1/entities/${item.id}`)).json()) as {
       name: string;
