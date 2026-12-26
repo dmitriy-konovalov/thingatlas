@@ -171,13 +171,13 @@ func runOfflineImportCompatibility(
 		"membershipId":    snapshot.Write.MembershipID,
 		"type":            "entity.update",
 		"payload": map[string]any{
-			"entityId": drill.ID.String(),
+			serviceOfflineEntityIDField: drill.ID.String(),
 			"scalars": map[string]any{
 				"set":      map[string]any{"name": "Cordless Drill offline"},
 				"expected": map[string]any{"name": "Cordless Drill"},
 			},
 		},
-		"preconditions": map[string]any{"entityExists": true},
+		"preconditions": map[string]any{serviceOfflineEntityExistsField: true},
 	})
 	require.NoError(t, err)
 	envelope, err := repo.ParseOfflineCommandEnvelope(raw)

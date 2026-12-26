@@ -21,6 +21,8 @@ import (
 const (
 	serviceMaintenanceIDField            = "maintenanceId"
 	serviceMaintenanceScheduledDateField = "scheduledDate"
+	serviceOfflineEntityIDField          = "entityId"
+	serviceOfflineEntityExistsField      = "entityExists"
 )
 
 func hostedMaintenanceItem(t *testing.T, f *reminderFixture) uuid.UUID {
@@ -97,13 +99,13 @@ func TestHostedMaintenanceRemindersSeeAcceptedOfflineCommands(t *testing.T) {
 		maintenanceID := uuid.New()
 		result := runHostedOfflineMaintenanceCommand(t, f, "maintenance.create", map[string]any{
 			serviceMaintenanceIDField:            maintenanceID.String(),
-			"entityId":                           itemID.String(),
+			serviceOfflineEntityIDField:          itemID.String(),
 			"completedDate":                      nil,
 			serviceMaintenanceScheduledDateField: dayText,
 			"name":                               "Created offline",
 			"description":                        "",
 			"cost":                               "0",
-		}, map[string]any{"entityExists": true, "maintenanceIdAbsent": true})
+		}, map[string]any{serviceOfflineEntityExistsField: true, "maintenanceIdAbsent": true})
 		require.NotNil(t, result.Records)
 		require.Len(t, result.Records.MaintenanceEntries, 1)
 
@@ -119,13 +121,13 @@ func TestHostedMaintenanceRemindersSeeAcceptedOfflineCommands(t *testing.T) {
 		maintenanceID := uuid.New()
 		runHostedOfflineMaintenanceCommand(t, f, "maintenance.create", map[string]any{
 			serviceMaintenanceIDField:            maintenanceID.String(),
-			"entityId":                           itemID.String(),
+			serviceOfflineEntityIDField:          itemID.String(),
 			"completedDate":                      nil,
 			serviceMaintenanceScheduledDateField: day.AddDate(0, 0, 1).Format("2006-01-02"),
 			"name":                               "Moved schedule",
 			"description":                        "",
 			"cost":                               "0",
-		}, map[string]any{"entityExists": true, "maintenanceIdAbsent": true})
+		}, map[string]any{serviceOfflineEntityExistsField: true, "maintenanceIdAbsent": true})
 		assert.Empty(t, hostedReminderRun(t, f, day), "a future schedule does not trigger today's reminder")
 
 		runHostedOfflineMaintenanceCommand(t, f, "maintenance.update", map[string]any{
@@ -145,13 +147,13 @@ func TestHostedMaintenanceRemindersSeeAcceptedOfflineCommands(t *testing.T) {
 		maintenanceID := uuid.New()
 		runHostedOfflineMaintenanceCommand(t, f, "maintenance.create", map[string]any{
 			serviceMaintenanceIDField:            maintenanceID.String(),
-			"entityId":                           itemID.String(),
+			serviceOfflineEntityIDField:          itemID.String(),
 			"completedDate":                      nil,
 			serviceMaintenanceScheduledDateField: dayText,
 			"name":                               "Removed before reminder",
 			"description":                        "",
 			"cost":                               "0",
-		}, map[string]any{"entityExists": true, "maintenanceIdAbsent": true})
+		}, map[string]any{serviceOfflineEntityExistsField: true, "maintenanceIdAbsent": true})
 		snapshot, err := f.repos.Entities.OfflineSnapshot(f.ctx, f.groupID)
 		require.NoError(t, err)
 		require.Len(t, snapshot.MaintenanceEntries, 1)
@@ -207,13 +209,13 @@ func TestSelfHostBackgroundNotifierSeesAcceptedOfflineMaintenanceCommands(t *tes
 	maintenanceID := uuid.New()
 	runHostedOfflineMaintenanceCommand(t, f, "maintenance.create", map[string]any{
 		serviceMaintenanceIDField:            maintenanceID.String(),
-		"entityId":                           itemID.String(),
+		serviceOfflineEntityIDField:          itemID.String(),
 		"completedDate":                      nil,
 		serviceMaintenanceScheduledDateField: today,
 		"name":                               "Self-host reminder entry",
 		"description":                        "",
 		"cost":                               "0",
-	}, map[string]any{"entityExists": true, "maintenanceIdAbsent": true})
+	}, map[string]any{serviceOfflineEntityExistsField: true, "maintenanceIdAbsent": true})
 	require.NoError(t, service.SendNotifiersToday(f.ctx))
 	require.Equal(t, 1, messageCount(), "self-host notifier sees the accepted maintenance entry")
 	mu.Lock()
