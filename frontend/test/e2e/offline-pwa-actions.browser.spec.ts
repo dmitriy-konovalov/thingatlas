@@ -872,6 +872,65 @@ test.describe("Offline PWA card and list actions", () => {
     expect(api.labelRequests).toEqual([]);
   });
 
+  test("a location created offline is selectable in the same-session item editor and is a move dependency", async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    test.setTimeout(120_000);
+    const snapshot = snapshotFixture();
+    const api = await mockActionsApi(context, snapshot);
+    await prepareSession(page, context, baseURL);
+    await seedOffline(page, snapshot);
+
+    await page.goto(`/item/${ITEM_ID}/edit`);
+    await expect(page.getByTestId("item-save-details")).toBeVisible();
+    // Load the location tree before creating the new location so the editor
+    // exercises the same-session stale-store path, not a fresh page reload.
+    await page.getByTestId("item-location-field").getByRole("combobox").click();
+    await expect(page.getByRole("option", { name: "Attic", exact: true })).toBeVisible();
+    await page.mouse.click(1270, 400);
+    await expect(page.getByRole("option", { name: "Attic", exact: true })).toBeHidden();
+
+    const locationName = "Офлайн кладовая";
+    await page.keyboard.press("Shift+Digit2");
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole("textbox").first().fill(locationName);
+    await dialog.getByRole("button", { name: "Создать", exact: true }).click();
+    await expect(page).toHaveURL(/\/location\/[0-9a-f-]{36}$/);
+    await expect(page.getByRole("heading", { name: locationName, level: 1 })).toBeVisible();
+    const locationId = new URL(page.url()).pathname.split("/").pop()!;
+
+    await page.goBack();
+    await expect(page).toHaveURL(new RegExp(`/item/${ITEM_ID}/edit$`));
+    await expect(page.getByTestId("item-save-details")).toBeVisible();
+    await page.getByTestId("item-location-field").getByRole("combobox").click();
+    const locationOption = page.getByRole("option", { name: locationName, exact: true });
+    await expect(locationOption).toBeVisible();
+    await locationOption.click();
+    await page.getByTestId("item-save-details").click();
+    await expect(page).toHaveURL(new RegExp(`/item/${ITEM_ID}$`));
+    await expect(page.getByTestId("item-write-status")).toHaveAttribute("data-phase", "local");
+
+    const queue = await readQueue(page);
+    const locationCreate = queue.find(
+      operation =>
+        operation.type === "entity.create" && (operation.intent as { name?: string } | undefined)?.name === locationName
+    );
+    expect(locationCreate).toBeTruthy();
+    const move = queue.find(
+      operation =>
+        operation.type === "entity.move" &&
+        (operation.intent as { entityId?: string } | undefined)?.entityId === ITEM_ID
+    );
+    expect(move).toMatchObject({
+      dependsOn: expect.arrayContaining([locationCreate!.commandId]),
+      intent: { set: { parentId: locationId } },
+    });
+    expect(api.mutations).toEqual([]);
+  });
+
   test("editor placement changes and template creation queue domain commands", async ({ page, context, baseURL }) => {
     test.setTimeout(120_000);
     const snapshot = snapshotFixture();
