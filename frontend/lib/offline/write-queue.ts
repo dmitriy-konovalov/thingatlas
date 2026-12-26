@@ -264,6 +264,14 @@ export interface StoredOfflineOperation extends OfflineQueuedOperation {
   sequence: number;
 }
 
+/** True for local commands that create a new entity record (directly, from a template or by duplicate). */
+export function isOfflineEntityCreationOperation(
+  operation: Pick<StoredOfflineOperation, "type" | "localEffect">
+): boolean {
+  const kind = operation.localEffect.kind || operation.type;
+  return kind === "entity.create" || kind === "entity.createFromTemplate" || kind === "entity.duplicate";
+}
+
 export interface StoredOfflineOverlay {
   instanceId: string;
   principalId: string;

@@ -1,4 +1,8 @@
-import type { OfflineOperationDraft, StoredOfflineOperation } from "./write-queue";
+import {
+  isOfflineEntityCreationOperation,
+  type OfflineOperationDraft,
+  type StoredOfflineOperation,
+} from "./write-queue";
 
 export const MAINTENANCE_NAME_MAX_LENGTH = 255;
 export const MAINTENANCE_DESCRIPTION_MAX_LENGTH = 2500;
@@ -117,18 +121,10 @@ function sortedOperations(operations: readonly StoredOfflineOperation[]): Stored
   );
 }
 
-function createsEntity(operation: StoredOfflineOperation): boolean {
-  return (
-    operation.type === "entity.create" ||
-    operation.type === "entity.createFromTemplate" ||
-    operation.type === "entity.duplicate"
-  );
-}
-
 function pendingEntityCreateDependencies(operations: readonly StoredOfflineOperation[], entityId: string): string[] {
   const dependsOn: string[] = [];
   for (const operation of sortedOperations(operations)) {
-    if (operation.status === "accepted" || !createsEntity(operation)) {
+    if (operation.status === "accepted" || !isOfflineEntityCreationOperation(operation)) {
       continue;
     }
     if (operationTargetsEntity(operation, entityId) && !dependsOn.includes(operation.commandId)) {

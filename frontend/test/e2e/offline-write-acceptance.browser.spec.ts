@@ -120,7 +120,7 @@ async function saveCollectionOffline(page: Page, collectionId: string): Promise<
 async function installOfflineSwitch(
   context: BrowserContext,
   page: Page
-): Promise<{ setOffline(value: boolean): Promise<void> }> {
+): Promise<{ setOffline(value: boolean): Promise<void>; setRouteOffline(value: boolean): void }> {
   let offline = false;
   await context.route("**/api/v1/**", async route => {
     if (offline) {
@@ -150,6 +150,9 @@ async function installOfflineSwitch(
         },
         { key: OFFLINE_KEY, offline: value }
       );
+    },
+    setRouteOffline(value: boolean) {
+      offline = value;
     },
   };
 }
@@ -561,5 +564,135 @@ test.describe("Offline PWA write acceptance", () => {
     expect(serverSnapshot.entities.find(entity => entity.id === bulkItems[0]!.id)?.parentId).toBe(target.id);
     expect(serverSnapshot.entities.find(entity => entity.id === bulkItems[1]!.id)?.parentId).toBe(other.id);
     expect(serverSnapshot.entities.filter(entity => entity.name === `${bulkPrefix} 1`)).toHaveLength(1);
+  });
+  test("switching to another user purges the previous user's queued work without sending it", async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    test.setTimeout(120_000);
+    const sessionA = await login(context, baseURL!);
+    const suffix = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+    const isolated = await apiJson<{ id: string; name: string; currency: string }>(
+      context,
+      baseURL!,
+      { token: sessionA.token, collectionId: "" },
+      "POST",
+      "/api/v1/groups",
+      { name: `AcceptSwitch ${suffix}` }
+    );
+    sessionA.collectionId = isolated.id;
+    sessionA.collectionName = isolated.name;
+    sessionA.currency = isolated.currency;
+    const types = await apiJson<Array<{ id: string; isLocation: boolean }>>(
+      context,
+      baseURL!,
+      sessionA,
+      "GET",
+      "/api/v1/entity-types"
+    );
+    const itemType = types.find(type => !type.isLocation)!;
+    const locationType = types.find(type => type.isLocation)!;
+    const location = await apiJson<{ id: string }>(context, baseURL!, sessionA, "POST", "/api/v1/entities", {
+      name: `Switch location ${suffix}`,
+      description: "",
+      quantity: 1,
+      entityTypeId: locationType.id,
+      tagIds: [],
+    });
+    const originalName = `Switch item ${suffix}`;
+    const item = await apiJson<{ id: string }>(context, baseURL!, sessionA, "POST", "/api/v1/entities", {
+      name: originalName,
+      description: "",
+      quantity: 1,
+      entityTypeId: itemType.id,
+      parentId: location.id,
+      tagIds: [],
+    });
+
+    const switcher = await installOfflineSwitch(context, page);
+    await page.getByRole("combobox", { name: "Выбрать коллекцию" }).click();
+    await page.getByRole("option", { name: sessionA.collectionName }).click();
+    await expect(page.getByRole("combobox", { name: "Выбрать коллекцию" })).toContainText(sessionA.collectionName);
+    await saveCollectionOffline(page, sessionA.collectionId);
+
+    await switcher.setOffline(true);
+    await page.goto(`/item/${item.id}/edit`, { waitUntil: "domcontentloaded" });
+    const nameInput = page.getByRole("textbox", { name: /Название/ }).first();
+    await expect(nameInput).toHaveValue(originalName);
+    await nameInput.fill(`${originalName} offline`);
+    await page.getByTestId("item-save-details").click();
+    await expect(page).toHaveURL(new RegExp(`/item/${item.id}$`));
+    await expect(page.getByTestId("item-write-status")).toContainText("Сохранено на устройстве");
+    expect(await readQueue(page)).toHaveLength(1);
+
+    // Replace the browser session with another user while the old tab is gone.
+    await page.close();
+    const emailB = `switch-${suffix}@example.com`;
+    const passwordB = "Switch-Pass-123!";
+    const register = await context.request.post(`${baseURL}/api/v1/users/register`, {
+      data: { email: emailB, password: passwordB, name: "Switch User", token: "" },
+    });
+    expect(register.ok(), await register.text()).toBe(true);
+    const loginB = await context.request.post(`${baseURL}/api/v1/users/login`, {
+      data: { username: emailB, password: passwordB, stayLoggedIn: true },
+    });
+    expect(loginB.ok(), await loginB.text()).toBe(true);
+    const selfB = await apiJson<{ item: { email: string } }>(context, baseURL!, null, "GET", "/api/v1/users/self");
+    expect(selfB.item.email).toBe(emailB);
+
+    switcher.setRouteOffline(false);
+    const switched = await context.newPage();
+    await switched.addInitScript(key => {
+      window.localStorage.setItem(key, "true");
+      window.sessionStorage.setItem("hb.auth.silent_login_suppressed", "true");
+    }, OFFLINE_KEY);
+    await switched.goto("/home", { waitUntil: "domcontentloaded" });
+    await expect(switched.getByTestId("logout-button")).toBeVisible();
+
+    const counts = await switched.evaluate(async () => {
+      const db = await new Promise<IDBDatabase>((resolve, reject) => {
+        const request = indexedDB.open("thingatlas-offline");
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      try {
+        const stores = ["copies", "queue", "overlays", "confirmedResults", "outgoingFiles"];
+        const result: Record<string, number> = {};
+        for (const store of stores) {
+          result[store] = await new Promise<number>((resolve, reject) => {
+            const tx = db.transaction(store, "readonly");
+            const request = tx.objectStore(store).count();
+            request.onsuccess = () => resolve(request.result);
+            request.onerror = () => reject(request.error);
+          });
+        }
+        return result;
+      } finally {
+        db.close();
+      }
+    });
+    expect(counts).toEqual({
+      copies: 0,
+      queue: 0,
+      overlays: 0,
+      confirmedResults: 0,
+      outgoingFiles: 0,
+    });
+    const cached = await switched.evaluate(() => {
+      const raw = localStorage.getItem("homebox/offline/session");
+      return raw ? (JSON.parse(raw) as { user?: { email?: string } }) : null;
+    });
+    expect(cached?.user?.email).toBe(emailB);
+
+    await switched.goto("/offline", { waitUntil: "domcontentloaded" });
+    await expect(switched.getByTestId(`offline-collection-${sessionA.collectionId}`)).toHaveCount(0);
+    const verifyResponse = await fetch(`${baseURL}/api/v1/entities/${item.id}`, {
+      headers: { Authorization: sessionA.token, "X-Tenant": sessionA.collectionId },
+    });
+    const verifyBody = await verifyResponse.text();
+    expect(verifyResponse.ok, verifyBody).toBe(true);
+    const serverItem = JSON.parse(verifyBody) as { name: string };
+    expect(serverItem.name).toBe(originalName);
   });
 });

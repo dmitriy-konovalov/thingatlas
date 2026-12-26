@@ -1,0 +1,605 @@
+{
+  "generatedAt": "2026-12-26T01:47:28.602Z",
+  "backendUrl": "http://127.0.0.1:7747",
+  "proxyOrigin": "http://127.0.0.1:60924",
+  "build": null,
+  "networkProfile": {
+    "name": "Fast 4G (latency + download shaping on /api/v1/offline)",
+    "latencyMs": 40,
+    "downloadMbps": 9,
+    "cpuSlowdown": 4,
+    "device": "Pixel 7",
+    "shapedRoutes": [
+      "/api/v1/offline/collections/{id}/snapshot",
+      "/api/v1/offline/collections/{id}/files/{fileId}"
+    ]
+  },
+  "runs": 3,
+  "measureWrite": true,
+  "measurements": [
+    {
+      "collection": "typical",
+      "groupId": "a8ee01f2-40c9-4c3c-aa52-dfaa96519ea7",
+      "totals": {
+        "entities": 220,
+        "tags": 10,
+        "hasFiles": true,
+        "snapshotBytes": 195843,
+        "attachmentCounts": {
+          "photos": 20,
+          "thumbnails": 20,
+          "documents": 10
+        },
+        "attachmentBytes": {
+          "photoOriginals": 4531160,
+          "thumbnails": 928440,
+          "documents": 327680,
+          "allFiles": 5787280
+        }
+      },
+      "writeSend": {
+        "accepted": {
+          "runs": 3,
+          "durationMs": {
+            "median": 360,
+            "min": 352,
+            "max": 371,
+            "samples": [
+              371,
+              360,
+              352
+            ]
+          },
+          "requests": {
+            "median": 2,
+            "samples": [
+              2,
+              2,
+              2
+            ]
+          },
+          "bodyBytes": {
+            "median": 197799,
+            "samples": [
+              197791,
+              197799,
+              197800
+            ]
+          },
+          "requestsDetail": [
+            {
+              "method": "GET",
+              "path": "/api/v1/offline/collections/a8ee01f2-40c9-4c3c-aa52-dfaa96519ea7/snapshot",
+              "status": 200,
+              "bodyBytes": 195843
+            },
+            {
+              "method": "POST",
+              "path": "/api/v1/offline/collections/a8ee01f2-40c9-4c3c-aa52-dfaa96519ea7/commands",
+              "status": 200,
+              "bodyBytes": 1948
+            }
+          ]
+        },
+        "settled": {
+          "runs": 3,
+          "durationMs": {
+            "median": 664,
+            "min": 659,
+            "max": 678,
+            "samples": [
+              678,
+              659,
+              664
+            ]
+          },
+          "requests": {
+            "median": 2,
+            "samples": [
+              2,
+              2,
+              2
+            ]
+          },
+          "bodyBytes": {
+            "median": 197799,
+            "samples": [
+              197791,
+              197799,
+              197800
+            ]
+          },
+          "requestsDetail": [
+            {
+              "method": "GET",
+              "path": "/api/v1/offline/collections/a8ee01f2-40c9-4c3c-aa52-dfaa96519ea7/snapshot",
+              "status": 200,
+              "bodyBytes": 195843
+            },
+            {
+              "method": "POST",
+              "path": "/api/v1/offline/collections/a8ee01f2-40c9-4c3c-aa52-dfaa96519ea7/commands",
+              "status": 200,
+              "bodyBytes": 1948
+            }
+          ]
+        }
+      },
+      "writeRefresh": {
+        "runs": 3,
+        "durationMs": {
+          "median": 619,
+          "min": 581,
+          "max": 646,
+          "samples": [
+            619,
+            646,
+            581
+          ]
+        },
+        "requests": {
+          "median": 1,
+          "samples": [
+            1,
+            1,
+            1
+          ]
+        },
+        "bodyBytes": {
+          "median": 195851,
+          "samples": [
+            195850,
+            195851,
+            195851
+          ]
+        },
+        "requestsDetail": [
+          {
+            "method": "GET",
+            "path": "/api/v1/offline/collections/a8ee01f2-40c9-4c3c-aa52-dfaa96519ea7/snapshot",
+            "status": 200,
+            "bodyBytes": 195850
+          }
+        ]
+      }
+    },
+    {
+      "collection": "typicalNoFiles",
+      "groupId": "5bcbd709-f21e-434e-85c0-22df0ab7356e",
+      "totals": {
+        "entities": 220,
+        "tags": 10,
+        "hasFiles": false,
+        "snapshotBytes": 181127,
+        "attachmentCounts": {
+          "photos": 0,
+          "thumbnails": 0,
+          "documents": 0
+        },
+        "attachmentBytes": {
+          "photoOriginals": 0,
+          "thumbnails": 0,
+          "documents": 0,
+          "allFiles": 0
+        }
+      },
+      "writeSend": {
+        "accepted": {
+          "runs": 3,
+          "durationMs": {
+            "median": 342,
+            "min": 324,
+            "max": 347,
+            "samples": [
+              342,
+              347,
+              324
+            ]
+          },
+          "requests": {
+            "median": 2,
+            "samples": [
+              2,
+              2,
+              2
+            ]
+          },
+          "bodyBytes": {
+            "median": 182477,
+            "samples": [
+              182469,
+              182477,
+              182478
+            ]
+          },
+          "requestsDetail": [
+            {
+              "method": "GET",
+              "path": "/api/v1/offline/collections/5bcbd709-f21e-434e-85c0-22df0ab7356e/snapshot",
+              "status": 200,
+              "bodyBytes": 181127
+            },
+            {
+              "method": "POST",
+              "path": "/api/v1/offline/collections/5bcbd709-f21e-434e-85c0-22df0ab7356e/commands",
+              "status": 200,
+              "bodyBytes": 1342
+            }
+          ]
+        },
+        "settled": {
+          "runs": 3,
+          "durationMs": {
+            "median": 654,
+            "min": 632,
+            "max": 656,
+            "samples": [
+              656,
+              654,
+              632
+            ]
+          },
+          "requests": {
+            "median": 2,
+            "samples": [
+              2,
+              2,
+              2
+            ]
+          },
+          "bodyBytes": {
+            "median": 182477,
+            "samples": [
+              182469,
+              182477,
+              182478
+            ]
+          },
+          "requestsDetail": [
+            {
+              "method": "GET",
+              "path": "/api/v1/offline/collections/5bcbd709-f21e-434e-85c0-22df0ab7356e/snapshot",
+              "status": 200,
+              "bodyBytes": 181127
+            },
+            {
+              "method": "POST",
+              "path": "/api/v1/offline/collections/5bcbd709-f21e-434e-85c0-22df0ab7356e/commands",
+              "status": 200,
+              "bodyBytes": 1342
+            }
+          ]
+        }
+      },
+      "writeRefresh": {
+        "runs": 3,
+        "durationMs": {
+          "median": 579,
+          "min": 575,
+          "max": 579,
+          "samples": [
+            579,
+            579,
+            575
+          ]
+        },
+        "requests": {
+          "median": 1,
+          "samples": [
+            1,
+            1,
+            1
+          ]
+        },
+        "bodyBytes": {
+          "median": 181135,
+          "samples": [
+            181134,
+            181135,
+            181135
+          ]
+        },
+        "requestsDetail": [
+          {
+            "method": "GET",
+            "path": "/api/v1/offline/collections/5bcbd709-f21e-434e-85c0-22df0ab7356e/snapshot",
+            "status": 200,
+            "bodyBytes": 181134
+          }
+        ]
+      }
+    },
+    {
+      "collection": "large",
+      "groupId": "e3415d5a-1504-42b8-9536-0a6e88294f3f",
+      "totals": {
+        "entities": 2100,
+        "tags": 50,
+        "hasFiles": true,
+        "snapshotBytes": 1766943,
+        "attachmentCounts": {
+          "photos": 50,
+          "thumbnails": 50,
+          "documents": 50
+        },
+        "attachmentBytes": {
+          "photoOriginals": 11327900,
+          "thumbnails": 2321100,
+          "documents": 1638400,
+          "allFiles": 15287400
+        }
+      },
+      "writeSend": {
+        "accepted": {
+          "runs": 3,
+          "durationMs": {
+            "median": 1662,
+            "min": 1656,
+            "max": 1701,
+            "samples": [
+              1656,
+              1701,
+              1662
+            ]
+          },
+          "requests": {
+            "median": 2,
+            "samples": [
+              2,
+              2,
+              2
+            ]
+          },
+          "bodyBytes": {
+            "median": 1768900,
+            "samples": [
+              1768893,
+              1768901,
+              1768900
+            ]
+          },
+          "requestsDetail": [
+            {
+              "method": "GET",
+              "path": "/api/v1/offline/collections/e3415d5a-1504-42b8-9536-0a6e88294f3f/snapshot",
+              "status": 200,
+              "bodyBytes": 1766943
+            },
+            {
+              "method": "POST",
+              "path": "/api/v1/offline/collections/e3415d5a-1504-42b8-9536-0a6e88294f3f/commands",
+              "status": 200,
+              "bodyBytes": 1950
+            }
+          ]
+        },
+        "settled": {
+          "runs": 3,
+          "durationMs": {
+            "median": 4389,
+            "min": 4352,
+            "max": 4438,
+            "samples": [
+              4438,
+              4352,
+              4389
+            ]
+          },
+          "requests": {
+            "median": 2,
+            "samples": [
+              2,
+              2,
+              2
+            ]
+          },
+          "bodyBytes": {
+            "median": 1768900,
+            "samples": [
+              1768893,
+              1768901,
+              1768900
+            ]
+          },
+          "requestsDetail": [
+            {
+              "method": "GET",
+              "path": "/api/v1/offline/collections/e3415d5a-1504-42b8-9536-0a6e88294f3f/snapshot",
+              "status": 200,
+              "bodyBytes": 1766943
+            },
+            {
+              "method": "POST",
+              "path": "/api/v1/offline/collections/e3415d5a-1504-42b8-9536-0a6e88294f3f/commands",
+              "status": 200,
+              "bodyBytes": 1950
+            }
+          ]
+        }
+      },
+      "writeRefresh": {
+        "runs": 3,
+        "durationMs": {
+          "median": 3621,
+          "min": 3338,
+          "max": 3694,
+          "samples": [
+            3694,
+            3338,
+            3621
+          ]
+        },
+        "requests": {
+          "median": 1,
+          "samples": [
+            1,
+            1,
+            1
+          ]
+        },
+        "bodyBytes": {
+          "median": 1766951,
+          "samples": [
+            1766951,
+            1766951,
+            1766950
+          ]
+        },
+        "requestsDetail": [
+          {
+            "method": "GET",
+            "path": "/api/v1/offline/collections/e3415d5a-1504-42b8-9536-0a6e88294f3f/snapshot",
+            "status": 200,
+            "bodyBytes": 1766951
+          }
+        ]
+      }
+    },
+    {
+      "collection": "largeNoFiles",
+      "groupId": "fecfeba6-200c-4c4c-a536-c432f21f4f19",
+      "totals": {
+        "entities": 2100,
+        "tags": 50,
+        "hasFiles": false,
+        "snapshotBytes": 1723585,
+        "attachmentCounts": {
+          "photos": 0,
+          "thumbnails": 0,
+          "documents": 0
+        },
+        "attachmentBytes": {
+          "photoOriginals": 0,
+          "thumbnails": 0,
+          "documents": 0,
+          "allFiles": 0
+        }
+      },
+      "writeSend": {
+        "accepted": {
+          "runs": 3,
+          "durationMs": {
+            "median": 1652,
+            "min": 1612,
+            "max": 1851,
+            "samples": [
+              1652,
+              1851,
+              1612
+            ]
+          },
+          "requests": {
+            "median": 2,
+            "samples": [
+              2,
+              2,
+              2
+            ]
+          },
+          "bodyBytes": {
+            "median": 1724937,
+            "samples": [
+              1724929,
+              1724937,
+              1724937
+            ]
+          },
+          "requestsDetail": [
+            {
+              "method": "GET",
+              "path": "/api/v1/offline/collections/fecfeba6-200c-4c4c-a536-c432f21f4f19/snapshot",
+              "status": 200,
+              "bodyBytes": 1723585
+            },
+            {
+              "method": "POST",
+              "path": "/api/v1/offline/collections/fecfeba6-200c-4c4c-a536-c432f21f4f19/commands",
+              "status": 200,
+              "bodyBytes": 1344
+            }
+          ]
+        },
+        "settled": {
+          "runs": 3,
+          "durationMs": {
+            "median": 3974,
+            "min": 3928,
+            "max": 4162,
+            "samples": [
+              4162,
+              3974,
+              3928
+            ]
+          },
+          "requests": {
+            "median": 2,
+            "samples": [
+              2,
+              2,
+              2
+            ]
+          },
+          "bodyBytes": {
+            "median": 1724937,
+            "samples": [
+              1724929,
+              1724937,
+              1724937
+            ]
+          },
+          "requestsDetail": [
+            {
+              "method": "GET",
+              "path": "/api/v1/offline/collections/fecfeba6-200c-4c4c-a536-c432f21f4f19/snapshot",
+              "status": 200,
+              "bodyBytes": 1723585
+            },
+            {
+              "method": "POST",
+              "path": "/api/v1/offline/collections/fecfeba6-200c-4c4c-a536-c432f21f4f19/commands",
+              "status": 200,
+              "bodyBytes": 1344
+            }
+          ]
+        }
+      },
+      "writeRefresh": {
+        "runs": 3,
+        "durationMs": {
+          "median": 2955,
+          "min": 2953,
+          "max": 3005,
+          "samples": [
+            3005,
+            2953,
+            2955
+          ]
+        },
+        "requests": {
+          "median": 1,
+          "samples": [
+            1,
+            1,
+            1
+          ]
+        },
+        "bodyBytes": {
+          "median": 1723593,
+          "samples": [
+            1723593,
+            1723593,
+            1723593
+          ]
+        },
+        "requestsDetail": [
+          {
+            "method": "GET",
+            "path": "/api/v1/offline/collections/fecfeba6-200c-4c4c-a536-c432f21f4f19/snapshot",
+            "status": 200,
+            "bodyBytes": 1723593
+          }
+        ]
+      }
+    }
+  ]
+}

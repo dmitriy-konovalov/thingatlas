@@ -1,6 +1,11 @@
 #!/usr/bin/env node
-// Measures first save, additional original-file selection and foreground
-// refresh of an offline collection copy against a disposable backend.
+// Measures an offline collection copy against a disposable backend.
+//
+// Default read-only mode measures first save, additional original-file
+// selection and foreground refresh for the typical and large collections.
+// MEASURE_WRITE=true prepares the copy with files once and measures three
+// offline edit -> reconnect command sends plus explicit snapshot refreshes for
+// typical/large collections with and without files.
 //
 // Prerequisites: built backend serving the PWA, Playwright Chromium installed.
 // Run from frontend/:
@@ -9,8 +14,11 @@
 //   MEASURE_BASE_URL=http://127.0.0.1:7747
 //   MEASURE_RUNS=3
 //   MEASURE_OUTPUT=.runtime/offline-pwa-measurements.json
+//   MEASURE_WRITE=true
+//   MEASURE_ONLY=typical,large,typicalNoFiles,largeNoFiles
+//   MEASURE_BUILD=<optional build label>
 //
-// The script seeds two collections through the backend API and drives the real
+// The script seeds collections through the backend API and drives the real
 // /offline screen through a local throttling proxy. The network profile shapes
 // only /api/v1/offline responses; the PWA shell is already loaded before the
 // measured actions. Request bytes are the response Content-Length values.
@@ -138,11 +146,7 @@ async function api(token, tenant, method, path, body, form) {
     headers["Content-Type"] = "application/json";
     payload = JSON.stringify(body);
   }
-  const response = await fetch(`${apiBase}${path}`, {
-    method,
-    headers,
-    body: payload,
-  });
+  const response = await fetch(`${apiBase}${path}`, { method, headers, body: payload });
   const text = await response.text();
   let data = null;
   if (text) {
@@ -391,11 +395,7 @@ async function measureCollection(browser, login, collection, origin) {
   const page = await context.newPage();
 
   const loginResponse = await context.request.post(`${origin}/api/v1/users/login`, {
-    data: {
-      username: login.email,
-      password: login.password,
-      stayLoggedIn: true,
-    },
+    data: { username: login.email, password: login.password, stayLoggedIn: true },
   });
   if (!loginResponse.ok()) throw new Error(`browser login failed: ${loginResponse.status()}`);
 
@@ -435,9 +435,7 @@ async function measureCollection(browser, login, collection, origin) {
   });
 
   const cdp = await context.newCDPSession(page);
-  await cdp.send("Emulation.setCPUThrottlingRate", {
-    rate: networkProfile.cpuSlowdown,
-  });
+  await cdp.send("Emulation.setCPUThrottlingRate", { rate: networkProfile.cpuSlowdown });
 
   await page.goto(`${origin}/offline`, { waitUntil: "domcontentloaded" });
   const card = page.getByTestId(`offline-collection-${collection.groupId}`);

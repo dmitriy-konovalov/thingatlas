@@ -1,13 +1,20 @@
 # Приёмка офлайн-записи #255: сквозные сценарии, совместимость и замеры
 
 Карта: #240. Дата проверки: 2026-12-26. Проверяемая база: `main`
-`1cbce021` (последний влитый PR #269). Рабочий срез:
-`feat/255-offline-write-acceptance` поверх `1cbce021`; финальный SHA указан в PR.
+`1cbce021` (последний влитый PR #269). Проверенный срез до правок по ревью:
+`2e6e273c` в ветке `feat/255-offline-write-acceptance`; правки по ревью и
+финальный SHA — в истории ветки и PR. Сырой вывод замеров сохранён рядом:
+[`measurements-255.json`](measurements-255.json).
 
-Статус: **автоматическая приёмка пройдена** на SQLite и PostgreSQL,
-self-host и hosted-профилях (in-process hosted-контракты и браузерные
-hosted-сценарии общего набора); физические iPhone и Android остаются
-отдельными задачами #256 и блокером включения записи.
+Статус: **автоматическая приёмка пройдена для self-host на SQLite и
+PostgreSQL** (Go, Vitest, Playwright) и для **hosted-контрактов in-process на
+SQLite/PostgreSQL**; hosted UI-спеки общего Playwright используют мокнутый API
+и не заменяют реальный hosted-стенд (см. «Пропуски»). Новый сквозной
+real-backend сценарий записи выполнен в Chromium и Firefox; в Playwright
+WebKit он пропущен из-за ограничения эфемерного контекста Playwright (Blob в
+IndexedDB), WebKit-сценарии записи покрыты существующими mock/unit-тестами, а
+физический WebKit — #256. Физические iPhone и Android остаются отдельными
+задачами #256 и блокером включения записи.
 
 ## Окружение
 
@@ -102,9 +109,9 @@ MEASURE_BASE_URL=http://127.0.0.1:7747 MEASURE_WRITE=true MEASURE_RUNS=3 \
 | Frontend: типы и линт | `pnpm run lint:ci && pnpm run typecheck` | ESLint: 0 ошибок, одно существующее предупреждение `locales/zh-TW.test.ts` (prettier); `nuxi typecheck --noEmit` без ошибок. | Пройдено |
 | Frontend: Vitest SQLite | API на SQLite без demo, `vitest --run --config ./test/vitest.config.ts --no-file-parallelism` | 72 файла, 487 тестов прошли; включая `maintenance-forms.test.ts`, все `lib/offline/*` (shared fixtures, write-store, write-sync, queue-resolution, attachment-writes-sync, template/reference sync), `parity.test.ts`, локализацию и API-интеграцию. | Пройдено |
 | Frontend: Vitest PostgreSQL | API на PostgreSQL 17 без demo, тот же запуск | 72 файла, 487 тестов прошли; `parity.test.ts` сравнил локальный поиск со снимком и сервером на PostgreSQL, persistence/очередь/снимок работают с PostgreSQL. | Пройдено |
-| Playwright, self-host SQLite | Полный набор против свежего backend (`--reporter=line`) | `533 passed, 3 flaky (прошли на retry), 37 skipped, 0 failed` за 1.8 мин в Chromium, Firefox, WebKit и iphone-webkit; включая новый `offline-write-acceptance.browser.spec.ts` (Chromium/Firefox; WebKit skipped причиной ограничения Playwright WebKit, см. ниже). Flaky-тесты: существующие `offline-pwa-forms` (quota), `item-breadcrumb`, `mobile-header` — прошли на retry. Пропуски — платформенные/стендовые тесты, явно помеченные в спеках. | Пройдено |
-| Playwright, self-host PostgreSQL | Полный набор против свежего backend на PostgreSQL 17 | `533 passed, 3 flaky (прошли на retry), 37 skipped, 0 failed` за 1.9 мин в Chromium, Firefox, WebKit и iphone-webkit; включая новый `offline-write-acceptance.browser.spec.ts` (Chromium/Firefox; WebKit skipped). Flaky-тесты: существующие `offline-pwa-attachments` (quota), `atlas-theme`, `mobile-header` — прошли на retry. | Пройдено |
-| Hosted / hosted-профили | Go `TestOffline*Hosted*`, `TestOfflineCommandHosted*`, `TestOfflineAttachmentCommandHosted*`, `TestCloudHostedImportRolesAndIsolation`, hosted API-тесты; Playwright hosted UI-спеки общего набора (`hosted-analytics`, `hosted-app-keys`, `hosted-import`, `hosted-no-collections`, `hosted-notifications`, `hosted-profile-usage`) | Hosted-матрица доступа, сессий, consent/commercial/restore gates, отзыва, удаления, App keys/MCP, импорта и очереди подтверждена in-process тестами на SQLite и PostgreSQL; hosted UI-сценарии общего набора прошли в полном Playwright. Полный отдельный Docker/Keycloak-стенд `stand/hosted-readiness/run.sh` в этом проходе не запускался (см. «Пропуски»). | Пройдено (in-process + UI); Docker-стенд не запускался |
+| Playwright, self-host SQLite | Полный набор против свежего backend (`--reporter=line`) | `538 passed, 1 flaky (прошёл на retry), 37 skipped, 0 failed` за 1.8 мин в Chromium, Firefox, WebKit и iphone-webkit; включая новые `offline-write-acceptance.browser.spec.ts` (сценарий цепочки — Chromium/Firefox, WebKit skipped из-за ограничения Playwright WebKit; сценарий смены пользователя — Chromium/Firefox/WebKit). Flaky-тест: существующий `mobile-header` — прошёл на retry. Пропуски — платформенные/стендовые тесты, явно помеченные в спеках. | Пройдено |
+| Playwright, self-host PostgreSQL | Полный набор против свежего backend на PostgreSQL 17 | `537 passed, 2 flaky (прошли на retry), 37 skipped, 0 failed` за 1.7 мин в Chromium, Firefox, WebKit и iphone-webkit; включая новые `offline-write-acceptance.browser.spec.ts` (сценарий цепочки — Chromium/Firefox, WebKit skipped; сценарий смены пользователя — Chromium/Firefox/WebKit). Flaky-тесты: существующие `atlas-theme` и `offline-pwa-forms` (quota) — прошли на retry. | Пройдено |
+| Hosted / hosted-профили | Go `TestOffline*Hosted*`, `TestOfflineCommandHosted*`, `TestOfflineAttachmentCommandHosted*`, `TestCloudHostedImportRolesAndIsolation`, hosted API-тесты; Playwright hosted UI-спеки общего набора (`hosted-analytics`, `hosted-app-keys`, `hosted-import`, `hosted-no-collections`, `hosted-notifications`, `hosted-profile-usage`) | Hosted-матрица доступа, сессий, consent/commercial/restore gates, отзыва, удаления, App keys/MCP, импорта и очереди подтверждена in-process тестами на SQLite и PostgreSQL. Перечисленные Playwright-спеки hosted-режима **мокают `/api/v1/**`** и проверяют только UI-ветки; реальный hosted-стенд с Keycloak/HTTPS и отдельный hosted-браузерный прогон офлайн-записи в этом проходе не выполнялись (см. «Пропуски»). | In-process контракты пройдены; реальный hosted-стенд не запускался |
 | Импорт #204/#207/#208/#218 | `TestOfflineWriteImportCompatibilitySQLite`, `TestPostgresOfflineWriteImportCompatibility`, `TestImportHomeBoxV0271Fixture*`, `TestPostgresImportHomeBoxV0271Fixture*`, `offline-pwa-qr-ar.browser.spec.ts` (legacy origin), `legacy-label-scanning.browser.spec.ts`, `offline-pwa-reading.browser.spec.ts` (`/a/{assetId}`) | Синтетический архив HomeBox v0.27.1 с `preserveIds=true` даёт записываемый снимок: сохранённые ID, версии записей, шаблоны, обслуживание, вложения, `legacyLabelOrigins`; offline-команда `entity.update` применяется к импортированной записи под сохранённым ID на SQLite и PostgreSQL, новый снимок сохраняет старые адреса этикеток и версию. Старые копии без `write`/`legacyLabelOrigins` читаются read-only; старые `/a/...` и legacy-origin метки работают офлайн; обычный REST и импорт не сломаны. | Пройдено |
 | License / hygiene | `verify-license-notices.sh`, `git diff --check` | Уведомления AGPLv3 на месте; пробельных ошибок нет. | Пройдено |
 
@@ -138,36 +145,39 @@ MEASURE_BASE_URL=http://127.0.0.1:7747 MEASURE_WRITE=true MEASURE_RUNS=3 \
 | Сквозной сценарий из критериев | Где проверен | Результат |
 | --- | --- | --- |
 | Перезапуск в авиарежиме | `offline-pwa-forms.browser.spec.ts` (реальный backend, `context.setOffline`, закрытие/открытие страницы, service worker), `offline-pwa-actions/templates/attachments`, unit cold-start/write-store | Пройдено |
-| Переключение коллекций и пользователя | `offline-pwa-reading.browser.spec.ts` (выбор сохранённой коллекции, `?collection`), `offline-pwa-queue.browser.spec.ts` (A/B в одном интерфейсе и глобальный остаток), новый acceptance-сценарий (новая коллекция через селектор), unit `write-sync` (смена активной коллекции), `write-store`/`client` (другой пользователь/коллекция, stale tab, purge предыдущего principal) | Пройдено |
+| Переключение коллекций и пользователя | `offline-pwa-reading.browser.spec.ts` (выбор сохранённой коллекции, `?collection`), `offline-pwa-queue.browser.spec.ts` (A/B в одном интерфейсе и глобальный остаток), новый acceptance-сценарий (новая коллекция через селектор; браузерная смена пользователя: очередь пользователя A не отправляется под пользователем B, копия/очередь/оверлеи/outgoingFiles удаляются, серверная запись A не меняется — Chromium/Firefox/WebKit), unit `write-sync` (смена активной коллекции), `write-store`/`client` (другой пользователь/коллекция, stale tab, purge предыдущего principal) | Пройдено |
 | Две вкладки | `offline-pwa-queue.browser.spec.ts` (вторая вкладка закрывает работу после удаления копии), unit `write-sync`/`write-store` (lease, takeover с тем же `commandId`, одна операция не принадлежит двум вкладкам) | Пройдено |
 | Сетевые обрывы до и после commit | `offline-pwa-forms.browser.spec.ts` (локальное сохранение до сети; ответ `entity.create` сброшен после серверного commit и повторён), `offline-pwa-attachments.browser.spec.ts` (потерянный multipart-ответ после commit, повтор с тем же ID/байтами), unit retry/backoff и Go concurrent replay | Пройдено |
 | Истечение сессии | `offline-pwa-queue.browser.spec.ts` (`401` сохраняет копию и очередь, UI просит войти), unit `write-sync` (session barrier), Go `401 session_unverified` | Пройдено |
 | Временное и окончательное закрытие | `offline-pwa-queue.browser.spec.ts` (подтверждённая потеря доступа удаляет копию, очередь, вложения, результаты и leases), `offline-pwa-forms.browser.spec.ts` (скрытая копия read-only), unit `client`/`write-store` (временный отказ скрывает, свежий `200` возвращает, окончательный удаляет), Go hosted consent/commercial/suspended/restore/revocation | Пройдено |
 | Повторное приглашение с очередью и без | `offline-pwa-queue.browser.spec.ts` (новая membership-инкарнация: перенос только допустимых существующих правок с новыми ID, исключения delete/move/bulk/uncertain; коллекция без очереди не показывает перенос), Go `membership_changed`, unit `queue-resolution`/`write-store` | Пройдено |
 | Откат сервера | Go `TestOfflineSnapshotHostedRestoreRotatesJournalEpoch`, `TestOfflineSnapshotHostedRestoreWriteBasis`, `TestOfflineCommandHostedRestoreWritePaused`, `TestOfflineEpochServiceAction`, `TestSelfHostOfflineEpochRotateCLI`, repo `TestOfflineCommandReplayWindowAndEpoch*`, `TestOfflineAttachmentCommandHostedCommercialAndRestore`; unit `write-transport` (`outcome_unknown`/`epoch_closed`), `queue-review`/`write-store`; UI `offline-pwa-queue.browser.spec.ts` (неизвестное старое создание «Требует проверки», сверка/отклонение) | Пройдено |
-| Квоты и отсутствие места на устройстве | `offline-pwa-forms.browser.spec.ts` (ошибка сохранения при `QuotaExceededError` без локального изменения), `offline-pwa-attachments.browser.spec.ts` (`QuotaExceededError` без локального вложения; `413` с сохранением файла до решения), unit `client`/`file-sync`/`write-store`/`write-interface`, Go `TestOfflineAttachmentUploadTooLargeCleansStaging`, `TestOfflineCommandAttachmentCommercialLimit*`, ceiling/limit tests | Пройдено |
+| Квоты и отсутствие места на устройстве | `offline-pwa-forms.browser.spec.ts` (ошибка сохранения при `QuotaExceededError` без локального изменения), `offline-pwa-attachments.browser.spec.ts` (`QuotaExceededError` без локального вложения; `413` с сохранением файла до решения), unit `client`/`file-sync`/`write-store`/`write-interface`, Go `TestOfflineAttachmentUploadTooLargeCleansStaging`, `TestOfflineCommandAttachmentCommercialLimit*`, ceiling/limit tests. Отсутствие места моделируется `QuotaExceededError` IndexedDB и серверными лимитами; заполнение физического диска устройства не выполнялось (остаётся #256) | Пройдено (симуляция квоты/лимитов) |
 | Совместимость импорта #204/#207/#208/#218 | Go import fixture + новые compatibility-тесты SQLite/PostgreSQL; Playwright QR/AR, legacy-labels, reading, backup kit | Пройдено |
 
 ## Замеры отправки и обновления снимка
 
 Скрипт: [`frontend/scripts/measure-offline-pwa.mjs`](../../../../frontend/scripts/measure-offline-pwa.mjs)
-(режим `MEASURE_WRITE=true`, `MEASURE_RUNS=3`). Он создаёт одноразового
+(режим `MEASURE_WRITE=true`, `MEASURE_RUNS=3`; сырой JSON —
+[`measurements-255.json`](measurements-255.json)). Он создаёт одноразового
 пользователя и четыре коллекции через API, затем в Chromium (Playwright,
 профиль **Pixel 7**, эмуляция мобильного устройства) работает через локальный
 throttling-прокси. Профиль сети применяется к ответам `/api/v1/offline/*`:
 задержка **40 мс**, скорость **9 Мбит/с** вниз; CPU замедлен в **4 раза** через
 CDP. Оболочка PWA уже загружена до измеряемых действий.
 
-Для каждого прогона измеряются:
+В режиме `MEASURE_WRITE=true` для каждой коллекции копия с файлами
+готовится один раз (`save` + выбор типов/загрузка оригиналов; эти величины
+в таблицу #255 не входят — read-only замеры `firstSave`/`origins`/`refresh`
+по-прежнему выполняются скриптом без `MEASURE_WRITE` и записаны в приёмке
+#178). Затем три раза измеряются:
 
-- **Первая загрузка, оригиналы, обновление** — как в read-only приёмке
-  (`save`, `originals`, `refresh`).
 - **Отправка команды (`writeSend`)** — сохранение правки названия предмета
   офлайн, затем переподключение (событие `online`, одновременно идёт
   foreground-проверка снимка и отправка очереди). Время `accepted` — от
   переподключения до статуса «Принято сервером»; `settled` — до завершения
   одновременного обновления снимка. В запросах фазы учитываются и `POST
-  /commands` (ответ ~2–3 КБ), и автоматический `GET /snapshot` (полный снимок).
+  /commands` (ответ ~1–2 КБ), и автоматический `GET /snapshot` (полный снимок).
 - **Обновление после команды (`writeRefresh`)** — явный клик «Обновить» на
   `/offline` после принятия; ровно один запрос полного снимка, файлы не
   перекачиваются.
@@ -221,12 +231,21 @@ CDP. Оболочка PWA уже загружена до измеряемых д
   сущностей, 4G 9 Мбит/с, CPU 4×, Pixel 7). Наличие скачанных оригиналов
   файлов не влияет на число запросов и объём обновления снимка (кроме
   небольшого роста метаданных вложений).
-- **Вывод:** полные снимки на проверенном срезе достаточны; планировать
-  дельта-синхронизацию ради порогов v1 не требуется. Она даст выигрыш только
-  если появятся коллекции существенно больше 2 100 сущностей или жёсткий
-  бюджет задержки обновления < 1–2 с на больших коллекциях: сейчас
-  доминирует не объём команды, а полный снимок и клиентская обработка
-  2 100 записей. Замеры — ориентир на синтетическом профиле, не SLA.
+- Разница между размером ответа команды (~2 КБ) и временем `accepted`
+  (1,66 с на большой коллекции) включает сетевую задержку/троттлинг и
+  клиентскую обработку под CPU 4×; отдельного инструментирования клиентских
+  фаз (IndexedDB/оверлей) в этом прогоне не было, поэтому раскладывать эту
+  разницу на компоненты по этим данным нельзя.
+- **Вывод:** согласованного порога производительности нет (в #169 он не
+  задан). На измеренном масштабе полные снимки дают ~0,6 с обновления на
+  типовой и ~3,0–3,6 с на большой коллекции; отправка команды не становится
+  узким местом по объёму (1–2 КБ). Для v1 **полных снимков достаточно**, и
+  отдельная дельта-синхронизация не требуется, чтобы приёмка считалась
+  пройденной. Если продукт введёт целевой бюджет обновления большой
+  коллекции заметно ниже ~3 с (например, 1–2 с) или коллекции существенно
+  больше 2 100 сущностей, дельта-синхронизация станет оправданной; это
+  решение по порогу/масштабу, а не вывод из отсутствующего SLA. Замеры —
+  ориентир на синтетическом профиле, не SLA.
 
 ## Найденные дефекты и ограниченные исправления
 
@@ -240,8 +259,14 @@ CDP. Оболочка PWA уже загружена до измеряемых д
 в `frontend/lib/offline/maintenance-forms.ts` учитывал только `entity.create`.
 Исправление ограниченное: зависимость теперь учитывает также
 `entity.createFromTemplate` и `entity.duplicate` (оба создают локальную запись
-предмета); добавлен unit-тест на оба вида. Новый сквозной сценарий подтверждает,
-что обслуживание применяется после создания предмета.
+предмета); предикат создания сущности вынесен в общий
+`isOfflineEntityCreationOperation` (`write-queue.ts`) и переиспользован в
+`maintenance-forms.ts`, `entity-forms.ts`, `attachment-writes.ts`. Добавлен
+unit-тест на оба вида. Проверено, что с прежним предикатом (`entity.create`
+только) тест падает: `1 failed | 11 passed` (`expected [] to deeply equal
+['pending-entity.createFromTemplate']`), с исправлением — `12 passed`. Новый
+сквозной сценарий подтверждает, что обслуживание применяется после создания
+предмета.
 
 ### 2. Офлайн-загрузка вложения отключала общий поток миниатюр
 
@@ -273,8 +298,8 @@ singleton-топика `mem://`. Тот же класс дефекта уже и
 | --- | --- |
 | Физические iPhone и Android | У агента нет физических устройств; автоматические Playwright/Go/Vitest проверки не заменяют прогон #256. Проверка на устройствах остаётся блокером включения офлайн-записи по умолчанию и закрытия карты #240. |
 | WebKit в новом `offline-write-acceptance` | Playwright WebKit в эфемерном контексте не сохраняет `Blob` в IndexedDB (локальная загрузка фото возвращает `storage_error`); это ограничение среды Playwright, отмечено в спеке и не проявляется в Chromium/Firefox. Физический WebKit проверяется в #256; отдельные офлайн-сценарии вложений/файлов также явно пропускают WebKit по той же причине. |
-| Полный Docker/Keycloak-стенд `stand/hosted-readiness/run.sh` | Не запускался в этом локальном проходе; hosted-контракты покрыты Go-тестами `TestOffline*Hosted*` на SQLite и PostgreSQL и hosted UI-спеками общего Playwright, но реальный Keycloak/HTTPS-стенд остаётся отдельной проверкой на тестовом окружении, не production. |
-| Полный `./app/api` с `TEST_POSTGRES_URL` без фильтра | На проверяемой базе `1cbce021` содержит несвязанный с офлайн-записью baseline-тест `TestPreparationCancellationIsJournaled`, использующий SQLite-синтаксис `datetime('now')` при PostgreSQL-журнале; в CI PostgreSQL-прогон `app/api` фильтруется по именам тестов. Офлайн-тесты `app/api` на PostgreSQL запускались через `-run 'TestOffline'` и прошли; полный SQLite `go test ./...` прошёл. |
+| Реальный hosted-стенд (Docker/Keycloak/HTTPS) и hosted-браузерный прогон офлайн-записи | В этом проходе hosted-контракты проверены in-process Go-тестами на SQLite/PostgreSQL и UI-спеками hosted-режима с мокнутым API; реальный `stand/hosted-*` стенд и hosted-браузерный сценарий офлайн-записи не запускались. Для полной hosted-приёмки нужен отдельный прогон на тестовом стенде, не production. |
+| Полный `./app/api` с `TEST_POSTGRES_URL` без фильтра | На проверяемой базе `1cbce021` содержит несвязанный с офлайн-записью baseline-дефект `TestPreparationCancellationIsJournaled` (SQLite-синтаксис `datetime('now')` при PostgreSQL-журнале); заведена отдельная задача [#271](https://github.com/dmitriy-konovalov/thingatlas/issues/271). В CI PostgreSQL-прогон `app/api` фильтруется по именам тестов. Офлайн-тесты `app/api` на PostgreSQL запускались через `-run 'TestOffline'` и прошли; полный SQLite `go test ./...` прошёл. |
 | `task generate` / изменения схемы | Схема, миграции и OpenAPI не менялись; генератор не запускался. `task` в окружении не установлен, как и в предыдущей приёмке #178. |
 | Реальная производительность на устройстве и вытеснение хранилища | Замеры синтетические (Pixel 7, CPU 4×, 4G-профиль), не SLA; квоты и отсутствие места проверены через смоделированные `QuotaExceededError` и серверные лимиты, а не заполнением физического диска. |
 

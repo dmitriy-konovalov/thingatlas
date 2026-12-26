@@ -1,11 +1,12 @@
 import { createUuid } from "../api/idempotency";
-import type {
-  OfflineLocalEffect,
-  OfflineOperationDraft,
-  OfflineOutgoingFileInput,
-  OfflineQueuedOperation,
-  OfflineWriteAttachment,
-  StoredOfflineOperation,
+import {
+  isOfflineEntityCreationOperation,
+  type OfflineLocalEffect,
+  type OfflineOperationDraft,
+  type OfflineOutgoingFileInput,
+  type OfflineQueuedOperation,
+  type OfflineWriteAttachment,
+  type StoredOfflineOperation,
 } from "./write-queue";
 
 export const OFFLINE_ATTACHMENT_TYPES = ["photo", "manual", "warranty", "attachment", "receipt"] as const;
@@ -516,11 +517,6 @@ function operationAttachmentId(operation: Pick<StoredOfflineOperation, "localEff
   return typeof candidate === "string" && candidate.length > 0 ? candidate : null;
 }
 
-function isEntityCreation(operation: Pick<StoredOfflineOperation, "localEffect" | "type">): boolean {
-  const kind = operation.localEffect.kind || operation.type;
-  return kind === "entity.create" || kind === "entity.createFromTemplate" || kind === "entity.duplicate";
-}
-
 function operationCanChangePrimaryPhoto(operation: Pick<StoredOfflineOperation, "type" | "localEffect">): boolean {
   const effect = operation.localEffect;
   const kind = effect.kind || operation.type;
@@ -584,7 +580,7 @@ export function collectAttachmentDependencyCommandIds(
     const kind = operation.localEffect.kind || operation.type;
     const opEntityId = operationEntityId(operation);
     const opAttachmentId = operationAttachmentId(operation);
-    const isEntityDependency = isEntityCreation(operation) && opEntityId === entityId;
+    const isEntityDependency = isOfflineEntityCreationOperation(operation) && opEntityId === entityId;
     const isSameAttachmentDependency =
       attachmentId !== null && kind.startsWith("attachment.") && opAttachmentId === attachmentId;
     const isPrimaryDependency =
