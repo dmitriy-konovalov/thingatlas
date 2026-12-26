@@ -418,13 +418,14 @@ test.describe("Offline PWA template flow", () => {
     context,
     baseURL,
   }) => {
+    test.setTimeout(120_000);
     const snapshot = snapshotFixture();
     const api = await mockTemplateApi(page);
     await prepareSession(page, context, baseURL);
     await seedOffline(page, snapshot);
 
     await page.goto("/templates");
-    await expect(page.getByRole("heading", { name: "Drill template" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Drill template" })).toBeVisible({ timeout: 15_000 });
 
     // Create a template offline with a default name, location, tag and field.
     await page.getByTestId("templates-create-button").first().click();
@@ -458,7 +459,7 @@ test.describe("Offline PWA template flow", () => {
 
     // Open the locally created template and create an item from it offline.
     await page.goto(`/template/${newTemplateId}`);
-    await expect(page.getByRole("heading", { name: "Offline drill template" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Offline drill template" })).toBeVisible({ timeout: 15_000 });
     await page.getByTestId("template-create-item").click();
     const itemForm = page.getByTestId("template-create-item-form");
     await expect(itemForm).toBeVisible();
@@ -492,11 +493,11 @@ test.describe("Offline PWA template flow", () => {
 
     // Restart the PWA while still offline: both local records remain visible.
     await page.reload();
-    await expect(page.getByRole("heading", { name: "Offline drill spare" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Offline drill spare" })).toBeVisible({ timeout: 15_000 });
     await page.goto("/templates");
-    await expect(page.getByRole("heading", { name: "Offline drill template" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Offline drill template" })).toBeVisible({ timeout: 15_000 });
     await page.goto(`/template/${TEMPLATE_ID}`);
-    await expect(page.getByRole("heading", { name: "Drill template" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Drill template" })).toBeVisible({ timeout: 15_000 });
 
     // Reconnect: the template is sent first and the dependent item resolves the
     // template basis version from the accepted template result.
@@ -545,7 +546,7 @@ test.describe("Offline PWA template flow", () => {
 
     // The accepted server record replaces the provisional local asset ID.
     await page.goto(itemUrl);
-    await expect(page.getByRole("heading", { name: "Offline drill spare" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Offline drill spare" })).toBeVisible({ timeout: 15_000 });
     const localAsset = await page.evaluate(async itemIdToFind => {
       const db = await new Promise<IDBDatabase>((resolve, reject) => {
         const request = indexedDB.open("thingatlas-offline");

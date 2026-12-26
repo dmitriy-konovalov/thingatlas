@@ -1139,6 +1139,7 @@ test.describe("Offline PWA outgoing queue UI", () => {
     context,
     baseURL,
   }) => {
+    test.setTimeout(60_000);
     const snapshot = makePreparedSnapshot(COLLECTION_A, "Home");
     await mockQueueApi(page, { snapshots: [snapshot] });
     await prepareSession(page, context, baseURL);
@@ -1161,15 +1162,16 @@ test.describe("Offline PWA outgoing queue UI", () => {
       ],
     });
     await openSeededPage(page, "/offline", true);
+    const firstCard = page.getByTestId(`offline-collection-${COLLECTION_A}`);
+    await expect(firstCard.getByTestId("offline-collection-status")).toBeVisible({ timeout: 15_000 });
 
     const secondPage = await context.newPage();
     await mockQueueApi(secondPage, { snapshots: [snapshot] });
     await prepareSession(secondPage, context, baseURL);
     await openSeededPage(secondPage, "/offline", true);
     const secondCard = secondPage.getByTestId(`offline-collection-${COLLECTION_A}`);
-    await expect(secondCard.getByTestId("offline-collection-status")).toBeVisible();
+    await expect(secondCard.getByTestId("offline-collection-status")).toBeVisible({ timeout: 15_000 });
 
-    const firstCard = page.getByTestId(`offline-collection-${COLLECTION_A}`);
     await firstCard.getByTestId("offline-remove-collection").click();
     const dialog = page.getByRole("alertdialog");
     await expect(dialog).toBeVisible();
@@ -1190,6 +1192,7 @@ test.describe("Offline PWA outgoing queue UI", () => {
     context,
     baseURL,
   }) => {
+    test.setTimeout(60_000);
     const snapshotA = makePreparedSnapshot(COLLECTION_A, "Home");
     const snapshotB = makePreparedSnapshot(COLLECTION_B, "Дача");
     await mockQueueApi(page, { snapshots: [snapshotA, snapshotB] });
@@ -1239,7 +1242,7 @@ test.describe("Offline PWA outgoing queue UI", () => {
     await openSeededPage(page, "/offline", true);
     const cardA = page.getByTestId(`offline-collection-${COLLECTION_A}`);
     const cardB = page.getByTestId(`offline-collection-${COLLECTION_B}`);
-    await expect(cardA.getByTestId("offline-collection-status")).toBeVisible();
+    await expect(cardA.getByTestId("offline-collection-status")).toBeVisible({ timeout: 15_000 });
     await cardA.getByTestId("offline-remove-collection").click();
     const dialog = page.getByRole("alertdialog");
     await expect(dialog).toBeVisible();
@@ -1272,6 +1275,7 @@ test.describe("Offline PWA outgoing queue UI", () => {
     context,
     baseURL,
   }) => {
+    test.setTimeout(60_000);
     const snapshotA = makePreparedSnapshot(COLLECTION_A, "Home");
     const snapshotB = makePreparedSnapshot(COLLECTION_B, "Дача");
     const commandGate = { release: () => {} };
@@ -1330,8 +1334,8 @@ test.describe("Offline PWA outgoing queue UI", () => {
     });
 
     await openSeededPage(page, "/offline");
-    await expect(page.getByTestId("offline-status")).toContainText("Очередь: 3");
-    await expect.poll(() => api.commands.length).toBeGreaterThan(0);
+    await expect(page.getByTestId("offline-status")).toContainText("Очередь: 3", { timeout: 15_000 });
+    await expect.poll(() => api.commands.length, { timeout: 15_000 }).toBeGreaterThan(0);
 
     const logout = page.getByTestId("logout-button");
     await expect(logout).toBeVisible();

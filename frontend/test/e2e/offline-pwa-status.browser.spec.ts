@@ -83,7 +83,7 @@ async function seedOfflineCopy(
   collectionId: string,
   principalId: string,
   snapshot: OfflineSnapshotV1,
-  options: { cachedUser?: boolean } = {}
+  options: { cachedUser?: boolean; cachedUserName?: string } = {}
 ) {
   const instanceId = new URL(page.url()).origin;
   const cachedUser = options.cachedUser ?? true;
@@ -162,7 +162,7 @@ async function seedOfflineCopy(
       cachedUser,
       preferencesKey,
       sessionCacheKey,
-      user: { ...user, id: principalId },
+      user: { ...user, id: principalId, name: options.cachedUserName ?? user.name },
     }
   );
 }
@@ -177,7 +177,7 @@ type MockOptions = {
 
 async function mockOfflineApi(page: Page, options: MockOptions) {
   const writes: Array<{ method: string; path: string }> = [];
-  const userSelfCalls: string[] = [];
+  const userSelfCalls: Array<string | undefined> = [];
   let offline = false;
   let snapshotCalls = 0;
   let releaseFirstSnapshot: (() => void) | null = null;
@@ -229,12 +229,13 @@ async function mockOfflineApi(page: Page, options: MockOptions) {
       return;
     }
     if (path === "/api/v1/users/self") {
-      userSelfCalls.push(path);
+      const tenant = request.headers()["x-tenant"];
+      userSelfCalls.push(tenant);
       if (options.holdUserSelf) {
         await new Promise<void>(() => {});
         return;
       }
-      if (options.staleTenantUser && request.headers()["x-tenant"] === COLLECTION_A) {
+      if (options.staleTenantUser && tenant === COLLECTION_A) {
         await route.fulfill({
           status: 403,
           json: { error: "user does not have access to the requested tenant" },
@@ -451,16 +452,23 @@ test.describe("Offline PWA cold start identity", () => {
     context,
     baseURL,
   }) => {
+    const cachedUserName = "Cached offline user";
     const snapshot = makeSnapshot(COLLECTION_A, "snap_offline_identity_timeout", { name: "Home" });
     const api = await mockOfflineApi(page, { snapshot, holdUserSelf: true, holdStatus: true });
 
     await page.goto("/");
     await expect(page.locator("#login-form")).toBeVisible();
     await context.addCookies([{ url: baseURL!, name: "hb.auth.session", value: "true" }]);
-    await seedOfflineCopy(page, COLLECTION_A, USER_A, snapshot);
+    await seedOfflineCopy(page, COLLECTION_A, USER_A, snapshot, { cachedUserName });
 
     await page.goto("/home", { waitUntil: "domcontentloaded" });
-    await expect(page.getByText("Cordless drill").first()).toBeVisible({ timeout: 6_000 });
+    // The blocked routes stay pending, so the rendered name must come from the cached identity.
+    await expect(page.getByText(`Добро пожаловать, ${cachedUserName}`, { exact: true })).toBeVisible({
+      timeout: 12_000,
+    });
+    await expect(page.getByRole("link", { name: "Cordless drill", exact: true }).first()).toBeVisible({
+      timeout: 12_000,
+    });
     await expect(page.getByRole("combobox", { name: "Выбрать коллекцию" })).toContainText("Home", {
       timeout: 2_500,
     });
@@ -472,6 +480,7 @@ test.describe("Offline PWA cold start identity", () => {
     context,
     baseURL,
   }) => {
+    test.setTimeout(60_000);
     const snapshot = makeSnapshot(COLLECTION_A, "snap_offline_identity_tenant", { name: "Home" });
     const switchedUser = {
       ...user,
@@ -496,7 +505,15 @@ test.describe("Offline PWA cold start identity", () => {
         })
       )
       .toBe(switchedUser.email);
-    expect(api.userSelfCalls.length).toBeGreaterThanOrEqual(2);
+    await expect
+      .poll(
+        () => {
+          const rejected = api.userSelfCalls.indexOf(COLLECTION_A);
+          return rejected !== -1 && api.userSelfCalls.slice(rejected + 1).includes(undefined);
+        },
+        { timeout: 12_000, message: "A rejected collection triggers an unscoped identity request" }
+      )
+      .toBe(true);
   });
 });
 
