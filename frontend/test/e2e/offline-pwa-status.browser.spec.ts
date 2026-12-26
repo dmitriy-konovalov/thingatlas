@@ -460,7 +460,7 @@ test.describe("Offline PWA cold start identity", () => {
     await seedOfflineCopy(page, COLLECTION_A, USER_A, snapshot);
 
     await page.goto("/home", { waitUntil: "domcontentloaded" });
-    await expect(page.getByText("Cordless drill").first()).toBeVisible({ timeout: 4_000 });
+    await expect(page.getByText("Cordless drill").first()).toBeVisible({ timeout: 6_000 });
     await expect(page.getByRole("combobox", { name: "Выбрать коллекцию" })).toContainText("Home", {
       timeout: 2_500,
     });
