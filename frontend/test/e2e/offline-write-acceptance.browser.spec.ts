@@ -447,7 +447,7 @@ test.describe("Offline PWA write acceptance", () => {
     const table = page.getByRole("table");
     await expect(table.getByText(`${bulkPrefix} 1`, { exact: true })).toBeVisible({ timeout: 15_000 });
     await expect(table.getByText(`${bulkPrefix} 2`, { exact: true })).toBeVisible();
-    await table.getByRole("checkbox", { name: "Выбрать всё" }).click({ timeout: 15_000 });
+    await table.locator("thead").getByRole("checkbox").click({ timeout: 15_000 });
     await expect(page.locator('tbody tr[data-state="selected"]')).toHaveCount(2);
     await page.locator("thead").getByRole("button", { name: "Открыть меню" }).click();
     await page.getByRole("menuitem", { name: "Переместить" }).click();
