@@ -350,6 +350,59 @@ describe("offline queue automatic sending", () => {
     expect(harness.commands.calls[1]!.collectionId).toBe(COLLECTION_A);
   });
 
+  test("accepted reconnect writes request a snapshot confirmation when the foreground check failed", async () => {
+    const factory = new IDBFactory();
+    const harness = makeClient(factory, { autoSync: false });
+    await harness.client.open();
+    await prepareCollection(harness, COLLECTION_A);
+    harness.client.setActiveCollection(COLLECTION_A);
+    harness.client.handleOffline();
+    await harness.client.saveOperation(COLLECTION_A, updateNameDraft(COMMAND_UPDATE_NAME));
+
+    // The online event fires before the network is usable: its snapshot check
+    // fails while the queued command succeeds. The accepted write must trigger
+    // one follow-up snapshot confirmation instead of leaving the UI offline.
+    harness.snapshots.enqueueNetworkError();
+    harness.snapshots.enqueue(
+      jsonResponse(snapshotFor(COLLECTION_A, { snapshotVersion: "snap_after_write", stateRevision: 43 }))
+    );
+    harness.commands.enqueue(jsonResponse(appliedResultFixture("entityUpdateNameApplied", COMMAND_UPDATE_NAME)));
+    await harness.client.handleOnline();
+    await harness.client.waitForIdle();
+
+    expect(harness.snapshots.calls).toHaveLength(3);
+    expect(harness.commands.calls).toHaveLength(1);
+    expect(await harness.client.getState(COLLECTION_A)).toMatchObject({
+      status: "online",
+      snapshotVersion: "snap_after_write",
+    });
+  });
+
+  test("a write sent by a retry timer confirms online status after a failed check", async () => {
+    const factory = new IDBFactory();
+    const harness = makeClient(factory, { autoSync: false });
+    await harness.client.open();
+    await prepareCollection(harness, COLLECTION_A);
+
+    harness.snapshots.enqueueNetworkError();
+    await harness.client.refreshCollection(COLLECTION_A);
+    expect((await harness.client.getState(COLLECTION_A)).status).toBe("offline");
+
+    await harness.client.saveOperation(COLLECTION_A, updateNameDraft(COMMAND_UPDATE_NAME));
+    harness.commands.enqueue(jsonResponse(appliedResultFixture("entityUpdateNameApplied", COMMAND_UPDATE_NAME)));
+    harness.snapshots.enqueue(
+      jsonResponse(snapshotFor(COLLECTION_A, { snapshotVersion: "snap_after_retry", stateRevision: 43 }))
+    );
+    await harness.client.flushWrites(COLLECTION_A);
+    await harness.client.waitForIdle();
+
+    expect(harness.snapshots.calls).toHaveLength(3);
+    expect(await harness.client.getState(COLLECTION_A)).toMatchObject({
+      status: "online",
+      snapshotVersion: "snap_after_retry",
+    });
+  });
+
   test("manual retry after a recoverable error attempts immediately with the same command ID", async () => {
     const factory = new IDBFactory();
     const harness = makeClient(factory, { retryBaseDelayMs: 60_000, retryMaxDelayMs: 60_000 });
