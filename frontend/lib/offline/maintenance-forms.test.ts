@@ -130,6 +130,37 @@ describe("maintenance offline drafts", () => {
       expect(built.draft.dependsOn).toEqual(["entity-create"]);
     }
 
+    const pendingTemplateEntity = {
+      ...writePreparedSnapshotFixture().entities[0]!,
+      id: ENTITY_ID,
+    };
+    const localCreates = [
+      ["entity.createFromTemplate", { kind: "entity.createFromTemplate", entity: pendingTemplateEntity }],
+      ["entity.duplicate", { kind: "entity.duplicate", newEntityId: ENTITY_ID }],
+    ] as const;
+    for (const [type, localEffect] of localCreates) {
+      const pendingLocalCreate = operation({
+        commandId: `pending-${type}`,
+        type,
+        intent: { entityId: ENTITY_ID },
+        localEffect,
+      });
+      const dependent = buildMaintenanceCreateDraft(
+        {
+          maintenanceId: MAINTENANCE_ID,
+          entityId: ENTITY_ID,
+          commandId: "maintenance-create",
+          entityAvailable: true,
+          values: values(),
+        },
+        [pendingLocalCreate]
+      );
+      expect(dependent.ok).toBe(true);
+      if (dependent.ok) {
+        expect(dependent.draft.dependsOn).toEqual([`pending-${type}`]);
+      }
+    }
+
     expect(
       buildMaintenanceCreateDraft({
         maintenanceId: MAINTENANCE_ID,

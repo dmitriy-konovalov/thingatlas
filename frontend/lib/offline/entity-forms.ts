@@ -1,10 +1,11 @@
 import { createUuid } from "../api/idempotency";
 import type { OfflineSnapshotField } from "./types";
-import type {
-  OfflineLocalEffect,
-  OfflineOperationDraft,
-  OfflineWriteEntity,
-  StoredOfflineOperation,
+import {
+  isOfflineEntityCreationOperation,
+  type OfflineLocalEffect,
+  type OfflineOperationDraft,
+  type OfflineWriteEntity,
+  type StoredOfflineOperation,
 } from "./write-queue";
 
 export { createUuid };
@@ -744,11 +745,6 @@ function operationEntityTypeId(operation: StoredOfflineOperation): string | null
   return null;
 }
 
-function changesEntity(operation: StoredOfflineOperation): boolean {
-  const kind = operation.localEffect.kind || operation.type;
-  return kind === "entity.create" || kind === "entity.createFromTemplate" || kind === "entity.duplicate";
-}
-
 function scalarKeys(effect: OfflineLocalEffect): Set<string> {
   return new Set(Object.keys(effect.set ?? {}));
 }
@@ -814,7 +810,7 @@ export function collectEntityDependencyCommandIds(
       continue;
     }
     const operationEntity = offlineOperationEntityId(operation);
-    const createsEntity = changesEntity(operation);
+    const createsEntity = isOfflineEntityCreationOperation(operation);
     const matchesCreate = entityId !== null && createsEntity && operationEntity === entityId;
     const matchesRelatedCreate = createsEntity && operationEntity !== null && relatedCreateIds.has(operationEntity);
     const tagId = operationTagId(operation);

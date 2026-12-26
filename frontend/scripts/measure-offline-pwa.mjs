@@ -1,6 +1,11 @@
 #!/usr/bin/env node
-// Measures first save, additional original-file selection and foreground
-// refresh of an offline collection copy against a disposable backend.
+// Measures an offline collection copy against a disposable backend.
+//
+// Default read-only mode measures first save, additional original-file
+// selection and foreground refresh for the typical and large collections.
+// MEASURE_WRITE=true prepares the copy with files once and measures three
+// offline edit -> reconnect command sends plus explicit snapshot refreshes for
+// typical/large collections with and without files.
 //
 // Prerequisites: built backend serving the PWA, Playwright Chromium installed.
 // Run from frontend/:
@@ -9,8 +14,11 @@
 //   MEASURE_BASE_URL=http://127.0.0.1:7747
 //   MEASURE_RUNS=3
 //   MEASURE_OUTPUT=.runtime/offline-pwa-measurements.json
+//   MEASURE_WRITE=true
+//   MEASURE_ONLY=typical,large,typicalNoFiles,largeNoFiles
+//   MEASURE_BUILD=<optional build label>
 //
-// The script seeds two collections through the backend API and drives the real
+// The script seeds collections through the backend API and drives the real
 // /offline screen through a local throttling proxy. The network profile shapes
 // only /api/v1/offline responses; the PWA shell is already loaded before the
 // measured actions. Request bytes are the response Content-Length values.
@@ -26,6 +34,8 @@ const runs = Number(process.env.MEASURE_RUNS ?? "3");
 const outputPath = process.env.MEASURE_OUTPUT ?? "";
 const apiBase = `${backendUrl}/api/v1`;
 
+const measureWrite = process.env.MEASURE_WRITE === "true";
+
 const profiles = {
   typical: {
     items: 200,
@@ -34,12 +44,26 @@ const profiles = {
     photos: 20,
     documents: 10,
   },
+  typicalNoFiles: {
+    items: 200,
+    locations: 20,
+    tags: 10,
+    photos: 0,
+    documents: 0,
+  },
   large: {
     items: 2000,
     locations: 100,
     tags: 50,
     photos: 50,
     documents: 50,
+  },
+  largeNoFiles: {
+    items: 2000,
+    locations: 100,
+    tags: 50,
+    photos: 0,
+    documents: 0,
   },
 };
 
@@ -252,6 +276,8 @@ async function seedCollection(token, name, profile) {
       documents: sum(documentOriginals),
       allFiles: sum(attachments),
     },
+    firstItemId: items[0]?.id ?? snapshot.entities[0]?.id ?? null,
+    hasFiles: profile.photos + profile.documents > 0,
     expected: {
       snapshotRequests: 1,
       defaultFileRequests: thumbnails.length,
@@ -342,8 +368,8 @@ function median(values) {
   return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 }
 
-function summarize(samples) {
-  const durations = samples.map(sample => sample.durationMs);
+function summarize(samples, durationKey = "durationMs") {
+  const durations = samples.map(sample => sample[durationKey]);
   const requestCounts = samples.map(sample => sample.requests);
   const bodyBytes = samples.map(sample => sample.bodyBytes);
   return {
@@ -453,60 +479,185 @@ async function measureCollection(browser, login, collection, origin) {
     await card.getByTestId("offline-files-readiness").filter({ hasText: "Файлы готовы" }).waitFor({ timeout });
   }
 
-  async function waitChecked(locator, timeout = 30000) {
-    const testId = await locator.getAttribute("data-testid");
-    await page.waitForFunction(
-      id => document.querySelector(`[data-testid="${id}"]`)?.getAttribute("aria-checked") === "true",
-      testId,
-      { timeout, polling: 50 }
-    );
+  async function waitForFilesReadyOnFilesPage(timeout = 180000) {
+    await page.getByTestId("offline-files-overview").filter({ hasText: "Файлы готовы" }).waitFor({ timeout });
   }
 
-  const results = { firstSave: [], additionalOriginals: [], refresh: [] };
+  async function waitChecked(locator, timeout = 60000) {
+    const testId = await locator.getAttribute("data-testid");
+    const isChecked = () =>
+      page.evaluate(id => {
+        const element = document.querySelector(`[data-testid="${id}"]`);
+        return element?.getAttribute("aria-checked") === "true" || element?.getAttribute("data-state") === "checked";
+      }, testId);
+    const deadline = Date.now() + timeout;
+    while (Date.now() < deadline) {
+      if (await isChecked()) return;
+      await sleep(100);
+    }
+    const html = await page.evaluate(
+      id => document.querySelector(`[data-testid="${id}"]`)?.outerHTML ?? "<missing>",
+      testId
+    );
+    throw new Error(`checkbox ${testId} did not become checked: ${html}`);
+  }
 
-  for (let run = 0; run < runs; run += 1) {
-    log(`${collection.name}: run ${run + 1}/${runs}`);
+  async function ensureTypeChecked(type) {
+    const locator = page.locator(`[data-testid^="offline-type-"][data-testid$="-${type}"]`).first();
+    const testId = await locator.getAttribute("data-testid");
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const checked = await page.evaluate(id => {
+        const element = document.querySelector(`[data-testid="${id}"]`);
+        return element?.getAttribute("aria-checked") === "true" || element?.getAttribute("data-state") === "checked";
+      }, testId);
+      if (checked) return;
+      await locator.click().catch(() => undefined);
+      try {
+        await waitChecked(locator, 10000);
+        return;
+      } catch {
+        // A render can replace the checkbox while the files page is settling; retry the click.
+      }
+    }
+    await waitChecked(locator, 1000);
+  }
+
+  const results = {
+    firstSave: [],
+    additionalOriginals: [],
+    refresh: [],
+    writeSend: [],
+    writeRefresh: [],
+  };
+
+  async function prepareCopyWithFiles() {
     const remove = card.getByTestId("offline-remove-collection");
     if (await remove.isVisible().catch(() => false)) {
       await remove.click();
       await card.getByTestId("offline-save-collection").waitFor({ timeout: 30000 });
     }
-
     const savePhase = startPhase();
     await card.getByTestId("offline-save-collection").click();
     await waitForRequests(collection.expected.snapshotRequests + collection.expected.defaultFileRequests);
     await waitForFilesReady();
-    results.firstSave.push(finishPhase(savePhase));
+    const saved = finishPhase(savePhase);
 
+    const hasOriginals = collection.expected.photoOriginals > 0 || collection.expected.documentOriginals > 0;
+    if (hasOriginals) {
+      await card.getByTestId("offline-open-files").click();
+      await page.getByTestId("offline-files-overview").waitFor({ timeout: 30000 });
+    }
     const originalsPhase = startPhase();
     let requested = 0;
     if (collection.expected.photoOriginals > 0) {
-      const photoType = card.locator('[data-testid^="offline-type-"][data-testid$="-photo"]').first();
-      await photoType.click();
-      await waitChecked(photoType);
+      await ensureTypeChecked("photo");
       requested += collection.expected.photoOriginals;
       await waitForRequests(requested);
-      await waitForFilesReady();
+      await waitForFilesReadyOnFilesPage();
     }
     if (collection.expected.documentOriginals > 0) {
-      const attachmentType = card.locator('[data-testid^="offline-type-"][data-testid$="-attachment"]').first();
-      await attachmentType.click();
-      await waitChecked(attachmentType);
+      await ensureTypeChecked("attachment");
       requested += collection.expected.documentOriginals;
       await waitForRequests(requested);
-      await waitForFilesReady();
+      await waitForFilesReadyOnFilesPage();
     }
-    results.additionalOriginals.push(finishPhase(originalsPhase));
+    if (hasOriginals) {
+      await page.getByTestId("offline-files-back").click();
+      await card.getByTestId("offline-refresh-collection").waitFor({
+        timeout: 30000,
+      });
+    }
+    const originals = finishPhase(originalsPhase);
+    return { saved, originals };
+  }
 
-    const refreshPhase = startPhase();
-    await card.getByTestId("offline-refresh-collection").click();
-    await waitForRequests(collection.expected.snapshotRequests);
-    await waitForFilesReady();
-    results.refresh.push(finishPhase(refreshPhase));
-
+  if (measureWrite) {
+    log(`${collection.name}: preparing copy with files`);
+    const prepared = await prepareCopyWithFiles();
     log(
-      `${collection.name}: save ${results.firstSave.at(-1).durationMs}ms, originals ${results.additionalOriginals.at(-1).durationMs}ms, refresh ${results.refresh.at(-1).durationMs}ms`
+      `${collection.name}: prepared copy save ${prepared.saved.durationMs}ms, originals ${prepared.originals.durationMs}ms`
     );
+  } else {
+    for (let run = 0; run < runs; run += 1) {
+      log(`${collection.name}: run ${run + 1}/${runs}`);
+      const prepared = await prepareCopyWithFiles();
+      results.firstSave.push(prepared.saved);
+      results.additionalOriginals.push(prepared.originals);
+
+      const refreshPhase = startPhase();
+      await card.getByTestId("offline-refresh-collection").click();
+      await waitForRequests(collection.expected.snapshotRequests);
+      await waitForFilesReady();
+      results.refresh.push(finishPhase(refreshPhase));
+
+      log(
+        `${collection.name}: save ${results.firstSave.at(-1).durationMs}ms, originals ${results.additionalOriginals.at(-1).durationMs}ms, refresh ${results.refresh.at(-1).durationMs}ms`
+      );
+    }
+  }
+
+  if (measureWrite) {
+    for (let run = 0; run < runs; run += 1) {
+      log(`${collection.name}: write run ${run + 1}/${runs}`);
+      await page.goto(`${origin}/item/${collection.firstItemId}/edit`, {
+        waitUntil: "domcontentloaded",
+      });
+      const nameInput = page.getByRole("textbox", { name: /Название/ }).first();
+      await nameInput.waitFor({ timeout: 30000 });
+      await waitForInputPrefix(nameInput, "Item 0001");
+      await waitForStableInput(nameInput);
+      await context.setOffline(true);
+      await page.getByTestId("offline-status").filter({ hasText: "Офлайн" }).waitFor({ timeout: 30000 });
+      await waitForStableInput(nameInput, 30000, 500);
+      const targetName = `Item 0001 write ${run + 1}`;
+      await nameInput.fill(targetName);
+      await waitForStableInput(nameInput, 30000, 200);
+      if ((await nameInput.inputValue()) !== targetName) {
+        throw new Error(`item name was overwritten before save: ${await nameInput.inputValue()}`);
+      }
+      await page.getByTestId("item-save-details").click();
+      try {
+        await expectUrl(page, new RegExp(`/item/${collection.firstItemId}$`), 30000);
+      } catch (error) {
+        const statusText = await page
+          .getByTestId("item-edit-write-status")
+          .textContent()
+          .catch(() => "");
+        const toast = await page
+          .locator("[data-sonner-toast]")
+          .allTextContents()
+          .catch(() => []);
+        throw new Error(`${error.message}; status=${statusText}; toast=${toast.join(" | ")}`, { cause: error });
+      }
+      await page.getByTestId("item-write-status").filter({ hasText: "Сохранено на устройстве" }).waitFor({
+        timeout: 30000,
+      });
+
+      const sendPhase = startPhase();
+      const sendStartedAt = performance.now();
+      await context.setOffline(false);
+      await page.evaluate(() => window.dispatchEvent(new Event("online")));
+      await page.getByTestId("item-write-status").filter({ hasText: "Принято сервером" }).waitFor({
+        timeout: 60000,
+      });
+      const acceptedMs = Math.round(performance.now() - sendStartedAt);
+      await page.getByTestId("offline-status").filter({ hasText: "Онлайн" }).waitFor({ timeout: 60000 });
+      await waitForWriteRequests(sendPhase, 2);
+      const sent = finishPhase(sendPhase);
+      sent.acceptedMs = acceptedMs;
+      results.writeSend.push(sent);
+
+      await page.goto(`${origin}/offline`, { waitUntil: "domcontentloaded" });
+      await card.getByTestId("offline-refresh-collection").waitFor({ timeout: 30000 });
+      const writeRefreshPhase = startPhase();
+      await card.getByTestId("offline-refresh-collection").click();
+      await waitForRequests(1);
+      await waitForFilesReady();
+      results.writeRefresh.push(finishPhase(writeRefreshPhase));
+      log(
+        `${collection.name}: write send ${acceptedMs}ms (settled ${sent.durationMs}ms), refresh ${results.writeRefresh.at(-1).durationMs}ms`
+      );
+    }
   }
 
   await context.close();
@@ -516,14 +667,76 @@ async function measureCollection(browser, login, collection, origin) {
     totals: {
       entities: collection.entityCount,
       tags: collection.tagCount,
+      hasFiles: collection.hasFiles,
       snapshotBytes: collection.snapshotBytes,
       attachmentCounts: collection.attachmentCounts,
       attachmentBytes: collection.attachmentBytes,
     },
-    firstSave: summarize(results.firstSave),
-    additionalOriginals: summarize(results.additionalOriginals),
-    refresh: summarize(results.refresh),
+    ...(measureWrite
+      ? {
+          writeSend: {
+            accepted: summarize(results.writeSend, "acceptedMs"),
+            settled: summarize(results.writeSend, "durationMs"),
+          },
+          writeRefresh: summarize(results.writeRefresh),
+        }
+      : {
+          firstSave: summarize(results.firstSave),
+          additionalOriginals: summarize(results.additionalOriginals),
+          refresh: summarize(results.refresh),
+        }),
   };
+}
+
+async function waitForStableInput(locator, timeout = 30000, stableMs = 300) {
+  const deadline = Date.now() + timeout;
+  let last = "";
+  let stableSince = Date.now();
+  while (Date.now() < deadline) {
+    const value = await locator.inputValue().catch(() => "");
+    if (value && value === last) {
+      if (Date.now() - stableSince >= stableMs) return value;
+    } else {
+      last = value;
+      stableSince = Date.now();
+    }
+    await sleep(25);
+  }
+  throw new Error(`input value did not stabilize: ${await locator.inputValue().catch(() => "")}`);
+}
+
+async function waitForInputPrefix(locator, expected, timeout = 30000) {
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
+    if ((await locator.inputValue().catch(() => "")).startsWith(expected)) return;
+    await sleep(25);
+  }
+  throw new Error(`expected input value starting with ${expected}, got ${await locator.inputValue().catch(() => "")}`);
+}
+
+async function expectUrl(page, pattern, timeout = 30000) {
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
+    if (pattern.test(new URL(page.url()).pathname)) return;
+    await sleep(25);
+  }
+  throw new Error(`expected URL ${pattern}, got ${page.url()}`);
+}
+
+async function waitForWriteRequests(phase, expectedTotal, timeout = 60000) {
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
+    if (
+      phase.requests.length >= expectedTotal &&
+      phase.requests.every(entry => entry.status !== 0) &&
+      phase.requests.some(entry => entry.method === "POST" && entry.path.endsWith("/commands")) &&
+      phase.requests.some(entry => entry.method === "GET" && entry.path.endsWith("/snapshot"))
+    ) {
+      return;
+    }
+    await sleep(25);
+  }
+  throw new Error(`expected command and snapshot requests, got ${JSON.stringify(phase.requests)}`);
 }
 
 async function main() {
@@ -531,12 +744,29 @@ async function main() {
   const email = `offline-measure-${stamp}@example.com`;
   const password = "Measure-Pass-123!";
   log(`registering ${email} at ${backendUrl}`);
-  await api("", "", "POST", "/users/register", { email, password, name: "Offline Measure", token: "" });
-  const login = await api("", "", "POST", "/users/login", { username: email, password, stayLoggedIn: true });
+  await api("", "", "POST", "/users/register", {
+    email,
+    password,
+    name: "Offline Measure",
+    token: "",
+  });
+  const login = await api("", "", "POST", "/users/login", {
+    username: email,
+    password,
+    stayLoggedIn: true,
+  });
   const token = login.token;
 
+  const only = new Set(
+    (process.env.MEASURE_ONLY ?? "")
+      .split(",")
+      .map(name => name.trim())
+      .filter(Boolean)
+  );
   const seeded = [];
   for (const [name, profile] of Object.entries(profiles)) {
+    if (only.size > 0 && !only.has(name)) continue;
+    if (!measureWrite && name.endsWith("NoFiles")) continue;
     const collection = await seedCollection(token, `Offline ${name}`, profile);
     seeded.push({ name, ...collection });
   }
@@ -555,6 +785,7 @@ async function main() {
       build: process.env.MEASURE_BUILD ?? null,
       networkProfile,
       runs,
+      measureWrite,
       measurements,
     };
     const serialized = JSON.stringify(report, null, 2);

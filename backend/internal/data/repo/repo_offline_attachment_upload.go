@@ -237,7 +237,9 @@ func (r *AttachmentRepo) notifyOfflineAttachmentCreated(
 			Msg("failed to open offline attachment thumbnail topic")
 		return
 	}
-	defer func() { _ = topic.Shutdown(ctx) }()
+	// The default mem:// driver returns a shared singleton topic per URL.
+	// Shutting it down here would make every later REST or offline attachment
+	// publish in this process fail with "Topic has been Shutdown".
 	if err := topic.Send(ctx, &pubsub.Message{
 		Body: []byte(fmt.Sprintf("attachment_created:%s", attachmentID.String())),
 		Metadata: map[string]string{
