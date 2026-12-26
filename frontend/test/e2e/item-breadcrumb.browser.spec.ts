@@ -144,14 +144,15 @@ async function expectNoHorizontalOverflow(page: Page) {
 
 // Against the pre-fix markup with only these test ids added, this check fails:
 // the text column starts below the icon instead of beside its first line.
-async function expectHeaderKeepsIconBesideFirstLine(page: Page) {
+async function expectHeaderKeepsIconBesideFirstLine(page: Page, firstAncestor?: PathSegment) {
   const header = page.getByTestId("entity-header");
   const icon = header.getByTestId("entity-header-icon");
   await expect(icon).toBeVisible();
 
   const breadcrumb = header.getByRole("navigation", { name: "breadcrumb" });
-  const firstLine =
-    (await breadcrumb.count()) > 0 ? breadcrumb.getByRole("link").first() : header.getByRole("heading", { level: 1 });
+  const firstLine = firstAncestor
+    ? breadcrumb.getByRole("link", { name: firstAncestor.name, exact: true }).first()
+    : header.getByRole("heading", { level: 1 });
   await expect(firstLine).toBeVisible();
 
   const iconBox = await boundingBoxOf(icon);
@@ -273,7 +274,7 @@ test.describe("item header layout", () => {
 
       for (const width of phoneWidths) {
         await page.setViewportSize({ width, height: 844 });
-        await expectHeaderKeepsIconBesideFirstLine(page);
+        await expectHeaderKeepsIconBesideFirstLine(page, route.ancestors[0]);
 
         const breadcrumb = page.getByRole("navigation", { name: "breadcrumb" });
         if (route.ancestors.length > 0) {
@@ -299,14 +300,17 @@ test.describe("item header layout", () => {
       { path: `/item/${itemId}/edit`, content: page.getByText("Изменить данные") },
       { path: `/item/${itemId}/maintenance`, content: page.getByText("Всего записей") },
     ];
+    const heading = page.getByRole("heading", { level: 1 });
 
-    for (const width of phoneWidths) {
-      await page.setViewportSize({ width, height: 844 });
-      for (const screen of screens) {
-        await page.goto(screen.path);
-        await expect(page.getByRole("heading", { level: 1 })).toHaveText(itemName);
+    for (const screen of screens) {
+      await page.setViewportSize({ width: phoneWidths[0]!, height: 844 });
+      await page.goto(screen.path, { waitUntil: "domcontentloaded" });
+
+      for (const width of phoneWidths) {
+        await page.setViewportSize({ width, height: 844 });
+        await expect(heading).toHaveText(itemName);
         await expect(screen.content, `the page content renders at ${width}px`).toBeVisible();
-        await expectHeaderKeepsIconBesideFirstLine(page);
+        await expectHeaderKeepsIconBesideFirstLine(page, longRoute[0]);
       }
     }
   });
