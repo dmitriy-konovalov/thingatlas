@@ -46,7 +46,10 @@ const statusRefreshing = ref(false);
 const collectionIndependentPaths = ["/no-collections", "/profile", "/offline"];
 
 export const useCollections = () => {
-  const applyOfflineCollections = async (prefs: ReturnType<typeof useViewPreferences>): Promise<boolean> => {
+  const applyOfflineCollections = async (
+    prefs: ReturnType<typeof useViewPreferences>,
+    options: { fallbackToSaved?: boolean } = {}
+  ): Promise<boolean> => {
     try {
       const offline = useOfflineMode();
       const client = offline.getClient();
@@ -63,13 +66,22 @@ export const useCollections = () => {
       if (saved.length === 0) {
         return false;
       }
-      collections.value = saved;
       const preferred = prefs.value.collectionId ?? null;
-      if (preferred && saved.some(collection => collection.id === preferred)) {
+      const preferredSaved = preferred !== null && saved.some(collection => collection.id === preferred);
+      if (preferred && !preferredSaved && !options.fallbackToSaved) {
+        // While online, a selected collection without an offline copy belongs
+        // to the network list. Show the saved copies only after the network
+        // fails so switching to that collection is not reverted to a copy.
+        return false;
+      }
+      collections.value = saved;
+      if (preferred && preferredSaved) {
         selectedId.value = preferred;
       } else {
         selectedId.value = saved[0]!.id;
-        prefs.value.collectionId = selectedId.value;
+        if (!preferred) {
+          prefs.value.collectionId = selectedId.value;
+        }
       }
       if (selectedId.value) {
         await offline.setActiveCollection(selectedId.value);
@@ -200,7 +212,7 @@ export const useCollections = () => {
     try {
       const prefs = useViewPreferences();
       if (import.meta.client && isBrowserOffline()) {
-        await applyOfflineCollections(prefs);
+        await applyOfflineCollections(prefs, { fallbackToSaved: true });
         return;
       }
 
@@ -210,7 +222,7 @@ export const useCollections = () => {
       if (import.meta.client && (await applyOfflineCollections(prefs))) {
         void loadFromNetwork(prefs).catch(async e => {
           console.error("[useCollections] Error loading collections:", e);
-          await applyOfflineCollections(prefs);
+          await applyOfflineCollections(prefs, { fallbackToSaved: true });
         });
         return;
       }
@@ -218,7 +230,7 @@ export const useCollections = () => {
       await loadFromNetwork(prefs);
     } catch (e) {
       console.error("[useCollections] Error loading collections:", e);
-      await applyOfflineCollections(useViewPreferences());
+      await applyOfflineCollections(useViewPreferences(), { fallbackToSaved: true });
     } finally {
       refreshing.value = false;
       console.debug("[useCollections] Load complete", { selectedId: selectedId.value });
