@@ -275,25 +275,22 @@
           <h2 class="text-base font-medium">
             {{ $t("collection.labels.title") }}
           </h2>
-          <div class="flex items-start gap-3">
-            <Checkbox id="label-show-description" v-model="labelShowDescription" class="mt-0.5" />
-            <label for="label-show-description" class="cursor-pointer text-sm">
-              <span class="font-medium">{{ $t("collection.labels.show_description") }}</span>
-              <span class="block text-muted-foreground">{{ $t("collection.labels.show_description_hint") }}</span>
+          <div class="flex items-center gap-3">
+            <Checkbox id="label-show-description" v-model="labelShowDescription" />
+            <label for="label-show-description" class="cursor-pointer text-sm font-medium">
+              {{ $t("collection.labels.show_description") }}
             </label>
           </div>
-          <div class="flex items-start gap-3">
-            <Checkbox id="label-show-tags" v-model="labelShowTags" class="mt-0.5" />
-            <label for="label-show-tags" class="cursor-pointer text-sm">
-              <span class="font-medium">{{ $t("collection.labels.show_tags") }}</span>
-              <span class="block text-muted-foreground">{{ $t("collection.labels.show_tags_hint") }}</span>
+          <div class="flex items-center gap-3">
+            <Checkbox id="label-show-tags" v-model="labelShowTags" />
+            <label for="label-show-tags" class="cursor-pointer text-sm font-medium">
+              {{ $t("collection.labels.show_tags") }}
             </label>
           </div>
-          <div class="flex items-start gap-3">
-            <Checkbox id="label-show-location" v-model="labelShowLocation" class="mt-0.5" />
-            <label for="label-show-location" class="cursor-pointer text-sm">
-              <span class="font-medium">{{ $t("collection.labels.show_location") }}</span>
-              <span class="block text-muted-foreground">{{ $t("collection.labels.show_location_hint") }}</span>
+          <div class="flex items-center gap-3">
+            <Checkbox id="label-show-location" v-model="labelShowLocation" />
+            <label for="label-show-location" class="cursor-pointer text-sm font-medium">
+              {{ $t("collection.labels.show_location") }}
             </label>
           </div>
         </div>
