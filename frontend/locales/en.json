@@ -18,11 +18,8 @@
         "labels": {
             "title": "Labels",
             "show_description": "Show description",
-            "show_description_hint": "In a smaller font below the name, without a prefix",
             "show_tags": "Show tags",
-            "show_tags_hint": "With a tag icon before the names",
-            "show_location": "Show storage location",
-            "show_location_hint": "With a location icon instead of the Location: text"
+            "show_location": "Show storage location"
         },
         "leave_collection": "Leave Collection",
         "leave_confirm": "Are you sure you want to leave this collection?",
