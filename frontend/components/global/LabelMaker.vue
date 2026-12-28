@@ -20,7 +20,7 @@
   import { useDialog } from "@/components/ui/dialog-provider";
   import { Button, ButtonGroup } from "@/components/ui/button";
   import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
-  import type { OfflineLocalView } from "~~/lib/offline";
+  import { normalizeLabelSettings, type OfflineLocalView } from "~~/lib/offline";
   import {
     renderOfflineLabelPng,
     resolveOfflineLabelFromView,
@@ -108,8 +108,13 @@
 
   const labelPrintable = computed(() => !localMode.value || localResolution.value?.printable === true);
   const localLabel = computed(() => (localResolution.value?.printable ? localResolution.value.label : null));
+  const localLabelSettings = computed(() =>
+    normalizeLabelSettings(localView.value?.snapshot?.collection?.labelSettings)
+  );
   const labelUrl = computed(() => localLabel.value?.url ?? "");
-  const localLabelImage = computed(() => (localLabel.value ? renderOfflineLabelPng(localLabel.value) : ""));
+  const localLabelImage = computed(() =>
+    localLabel.value ? renderOfflineLabelPng(localLabel.value, localLabelSettings.value) : ""
+  );
 
   const serverPrinting = ref(false);
 

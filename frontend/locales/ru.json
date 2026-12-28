@@ -14,6 +14,15 @@
         "legacy_label_origins": "Прежние адреса этикеток",
         "legacy_label_origins_hint": "Укажите только origin адреса без пути к предмету, по одному в строке. Поддерживаются http:// и https://, например https://homebox.example.com или http://localhost:7745. Домен без схемы сохраняется как https://. Изменять список может только владелец коллекции.",
         "legacy_label_origins_placeholder": "https://homebox.example.com",
+        "labels": {
+            "title": "Этикетки",
+            "show_description": "Показывать описание",
+            "show_description_hint": "Мелким шрифтом под названием, без префикса",
+            "show_tags": "Показывать метки",
+            "show_tags_hint": "Со значком метки перед названиями",
+            "show_location": "Показывать место хранения",
+            "show_location_hint": "Со значком местоположения вместо текста Location:"
+        },
         "leave_collection": "Покинуть коллекцию",
         "leave_confirm": "Вы уверены, что хотите покинуть коллекцию?",
         "left_collection": "Вы покинули коллекцию.",

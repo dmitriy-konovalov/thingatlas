@@ -147,7 +147,12 @@ metadata:
     "id": "11111111-1111-4111-8111-111111111111",
     "name": "Home",
     "currency": "RUB",
-    "legacyLabelOrigins": ["https://homebox.example.com"]
+    "legacyLabelOrigins": ["https://homebox.example.com"],
+    "labelSettings": {
+      "showDescription": false,
+      "showTags": false,
+      "showLocation": true
+    }
   },
   "tags": [
     {
@@ -258,7 +263,8 @@ IDs or `null`, `entityTypeId` is an ID or `null`, `tagIds` are IDs, custom
 fields are inline values, and attachments are inline metadata without storage
 paths. Derived values such as child counts, resolved location paths and total
 price are computed by the client from these records. The snapshot excludes
-members, invitations, roles, ownership, collection settings, notifiers,
+members, invitations, roles, ownership, ordinary collection settings
+(the snapshot carries only `labelSettings` for offline label composition), notifiers,
 statistics endpoints, billing/commercial data, sessions, keys, logs and all
 server credentials. It must never contain another collection's rows, names,
 counts or identifiers.
@@ -267,11 +273,15 @@ counts or identifiers.
 `isLocation`, `icon`) needed to show and filter items and locations, plus
 `version` and `defaultTemplateId` in a write-prepared snapshot. `tags` carries
 the public tag summary fields needed for filtering, sorting and display plus
-`version` in a write-prepared snapshot. `collection` carries only `id`, `name`, `currency` and
-`legacyLabelOrigins`. `legacyLabelOrigins` is the collection's normalized list
-of previous label address origins (same values as the collection API field,
-empty array when unset); clients treat an absent field in a snapshot saved by
-an older version as an empty list. Attachment `path` and internal blob keys
+`version` in a write-prepared snapshot. `collection` carries only `id`, `name`, `currency`,
+`legacyLabelOrigins` and `labelSettings`. `legacyLabelOrigins` is the
+collection's normalized list of previous label address origins (same values as
+the collection API field, empty array when unset); clients treat an absent
+field in a snapshot saved by an older version as an empty list.
+`labelSettings` is the collection's single-label composition
+(`showDescription`, `showTags`, `showLocation`, defaults `false`, `false`,
+`true`) used by local label rendering; clients treat an absent object in an
+older snapshot as those defaults. Attachment `path` and internal blob keys
 are never returned. For an external link
 (`externalLink: true`, `mimeType: "link/url"`), `url` is the safe external HTTP
 address shown to the user; it is metadata only and is never downloaded as a

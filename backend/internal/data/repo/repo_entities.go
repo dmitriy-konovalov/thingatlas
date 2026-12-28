@@ -2866,6 +2866,7 @@ func (r *EntityRepository) GetContainerByGroup(ctx context.Context, gid, id uuid
 		).
 		WithGroup().
 		WithParent().
+		WithTag().
 		WithChildren(func(eq *ent.EntityQuery) {
 			eq.Order(ent.Asc(entity.FieldName))
 		}).

@@ -31,15 +31,16 @@ import {
   snapshotAssetIdNumber,
   type OfflineItemQuery,
 } from "./search";
-import type {
-  OfflineSnapshotAttachment,
-  OfflineSnapshotEntity,
-  OfflineSnapshotEntityType,
-  OfflineSnapshotField,
-  OfflineSnapshotMaintenanceEntry,
-  OfflineSnapshotTag,
-  OfflineSnapshotTemplate,
-  OfflineSnapshotV1,
+import {
+  normalizeLabelSettings,
+  type OfflineSnapshotAttachment,
+  type OfflineSnapshotEntity,
+  type OfflineSnapshotEntityType,
+  type OfflineSnapshotField,
+  type OfflineSnapshotMaintenanceEntry,
+  type OfflineSnapshotTag,
+  type OfflineSnapshotTemplate,
+  type OfflineSnapshotV1,
 } from "./types";
 
 const NIL_UUID = "00000000-0000-0000-0000-000000000000";
@@ -143,10 +144,12 @@ export class OfflineCollectionReader {
       id: this.snapshot.collection.id,
       name: this.snapshot.collection.name,
       currency: this.snapshot.collection.currency,
-      // The snapshot carries only collection identity, currency and legacy
-      // label origins; these fields satisfy the API shape with placeholders.
+      // The snapshot carries only collection identity, currency, label
+      // settings and legacy label origins; these fields satisfy the API shape
+      // with placeholders.
       role: "",
       legacyLabelOrigins: [...this.snapshot.collection.legacyLabelOrigins],
+      labelSettings: normalizeLabelSettings(this.snapshot.collection.labelSettings),
       createdAt: this.snapshot.capturedAt,
       updatedAt: this.snapshot.capturedAt,
     };

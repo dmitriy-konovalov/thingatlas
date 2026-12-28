@@ -11,6 +11,7 @@ import {
   type StoredOfflineOperation,
 } from "./write-queue";
 import { entityKindFromSnapshot, type LabelEntityKind } from "./labels";
+import { normalizeLabelSettings, type OfflineLabelSettings } from "./types";
 
 export type OfflineLabelType = "item" | "location" | "asset" | "entity";
 
@@ -19,7 +20,13 @@ export interface OfflineLabelData {
   entityId: string;
   assetId: string;
   title: string;
+  /** Secondary line below the title (asset item name or "Homebox Location"). */
+  name?: string;
+  /** Entity description (distinct from the entity name). */
   description: string;
+  tags?: string[];
+  /** Direct parent location name; empty for location labels. */
+  location?: string;
   url: string;
 }
 
@@ -79,6 +86,37 @@ function findEntityByAssetId(
 
 function parentName(snapshot: OfflineWriteSnapshot, entity: OfflineWriteEntity): string {
   return entity.parentId ? (findEntityById(snapshot, entity.parentId)?.name ?? "") : "";
+}
+
+function compareLabelTags(left: string, right: string): number {
+  const leftLower = left.toLowerCase();
+  const rightLower = right.toLowerCase();
+  if (leftLower !== rightLower) {
+    return leftLower < rightLower ? -1 : 1;
+  }
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+
+function entityTagNames(snapshot: OfflineWriteSnapshot, entity: OfflineWriteEntity): string[] {
+  const namesById = new Map(snapshot.tags.map(tag => [tag.id, tag.name]));
+  const names = (entity.tagIds ?? [])
+    .map(tagId => namesById.get(tagId))
+    .filter((name): name is string => typeof name === "string");
+  return sortLabelTags(names);
+}
+
+function locationLabelData(origin: string, entity: OfflineWriteEntity, tags: string[]): OfflineLabelData {
+  return {
+    kind: "location",
+    entityId: entity.id,
+    assetId: entity.assetId,
+    title: entity.name,
+    name: "Homebox Location",
+    description: entity.description,
+    tags,
+    location: "",
+    url: `${origin}/location/${entity.id}`,
+  };
 }
 
 /**
@@ -145,23 +183,22 @@ export function resolveOfflineLabelFromView(
       : { printable: false, reason: "not_found", ...(localVisibleId ? { entityId: localVisibleId } : {}) };
   }
 
+  const visibleTags = entityTagNames(printableSnapshot, visibleEntity);
   if (request.type === "location") {
     return {
       printable: true,
-      label: {
-        kind: "location",
-        entityId: visibleEntity.id,
-        assetId: visibleEntity.assetId,
-        title: visibleEntity.name,
-        description: "Homebox Location",
-        url: `${origin}/location/${visibleEntity.id}`,
-      },
+      label: locationLabelData(origin, visibleEntity, visibleTags),
     };
   }
 
   if (request.type === "item" || request.type === "entity") {
     const kind = entityKindFromSnapshot(printableSnapshot as never, visibleEntity as never);
-    const parent = parentName(printableSnapshot, visibleEntity);
+    if (kind === "location") {
+      return {
+        printable: true,
+        label: locationLabelData(origin, visibleEntity, visibleTags),
+      };
+    }
     return {
       printable: true,
       label: {
@@ -169,7 +206,10 @@ export function resolveOfflineLabelFromView(
         entityId: visibleEntity.id,
         assetId: visibleEntity.assetId,
         title: visibleEntity.name,
-        description: parent ? `\nLocation: ${parent}` : "",
+        name: "",
+        description: visibleEntity.description,
+        tags: visibleTags,
+        location: parentName(printableSnapshot, visibleEntity),
         url: `${origin}/${kind}/${visibleEntity.id}`,
       },
     };
@@ -182,7 +222,6 @@ export function resolveOfflineLabelFromView(
   if (!entity || !entity.assetId) {
     return { printable: false, reason: "not_found" };
   }
-  const parent = parentName(printableSnapshot, entity);
   return {
     printable: true,
     label: {
@@ -190,7 +229,10 @@ export function resolveOfflineLabelFromView(
       entityId: entity.id,
       assetId: entity.assetId,
       title: entity.assetId,
-      description: parent ? `${entity.name}\nLocation: ${parent}` : entity.name,
+      name: entity.name,
+      description: entity.description,
+      tags: entityTagNames(printableSnapshot, entity),
+      location: parentName(printableSnapshot, entity),
       url: `${origin}/a/${entity.assetId}`,
     },
   };
@@ -264,42 +306,271 @@ function wrapCanvasLines(context: Canvas2DContext, text: string, maxWidth: numbe
   return lines;
 }
 
+// The same 24x24 monochrome contours as backend/pkgs/labelmaker.
+const TAG_ICON_ROWS = [
+  "........................",
+  "........................",
+  "........................",
+  "........................",
+  "...#########............",
+  "...#.......##...........",
+  "...#..###...##..........",
+  "...#.#####...##.........",
+  "...#.#####....##........",
+  "...#..###......##.......",
+  "...#............##......",
+  "...##............##.....",
+  "....##...........##.....",
+  ".....##.........##......",
+  "......##.......##.......",
+  ".......##.....##........",
+  "........##...##.........",
+  ".........##.##..........",
+  "..........###...........",
+  "...........#............",
+  "........................",
+  "........................",
+  "........................",
+  "........................",
+] as const;
+
+const LOCATION_ICON_ROWS = [
+  "........................",
+  "........................",
+  "..........####..........",
+  "........########........",
+  ".......##......##.......",
+  "......##........##......",
+  "......#..........#......",
+  ".....##...####...##.....",
+  ".....##...####...##.....",
+  ".....##...####...##.....",
+  ".....##...####...##.....",
+  "......#..........#......",
+  "......##........##......",
+  ".......##......##.......",
+  ".......##########.......",
+  "........########........",
+  "........##....##........",
+  ".........##..##.........",
+  ".........##..##.........",
+  "..........####..........",
+  "..........####..........",
+  "...........##...........",
+  "........................",
+  "........................",
+] as const;
+
+const LABEL_ICON_GRID = 24;
+
+function sortLabelTags(tags: readonly string[] | undefined): string[] {
+  const names: string[] = [];
+  for (const tag of tags ?? []) {
+    const trimmed = tag.trim();
+    if (trimmed) {
+      names.push(trimmed);
+    }
+  }
+  return names.sort(compareLabelTags);
+}
+
+function drawLabelIconGrid(
+  context: Canvas2DContext,
+  rows: readonly string[],
+  x: number,
+  y: number,
+  size: number
+): void {
+  const cell = size / LABEL_ICON_GRID;
+  context.fillStyle = "#000000";
+  for (let row = 0; row < LABEL_ICON_GRID; row += 1) {
+    const line = rows[row];
+    if (!line) {
+      continue;
+    }
+    for (let column = 0; column < LABEL_ICON_GRID; column += 1) {
+      if (line[column] !== "#") {
+        continue;
+      }
+      const x0 = x + Math.round(column * cell);
+      const x1 = x + Math.round((column + 1) * cell);
+      const y0 = y + Math.round(row * cell);
+      const y1 = y + Math.round((row + 1) * cell);
+      context.fillRect(x0, y0, Math.max(1, x1 - x0), Math.max(1, y1 - y0));
+    }
+  }
+}
+
 /**
  * Draw a printable label PNG locally without any server request. The QR code
  * encodes the same item/location/asset address rules as the online labelmaker.
  */
-export function renderOfflineLabelPng(label: OfflineLabelData): string {
+interface PlannedCanvasLine {
+  text: string;
+  font: string;
+  lineHeight: number;
+  indent: number;
+  iconRows?: readonly string[];
+  iconSize?: number;
+  iconGap?: number;
+  hasIcon: boolean;
+}
+
+export function renderOfflineLabelPng(label: OfflineLabelData, settings?: Partial<OfflineLabelSettings>): string {
+  const activeSettings = normalizeLabelSettings(settings);
   const width = 480;
-  const height = 180;
+  const minHeight = 180;
   const qrSize = 150;
   const margin = 14;
   const canvas = document.createElement("canvas") as unknown as LabelCanvas;
   canvas.width = width;
-  canvas.height = height;
+  canvas.height = minHeight;
   const context = canvas.getContext("2d");
   if (!context) {
     return renderQrSvgDataUrl(label.url, { pixelSize: 4, border: 1 });
   }
+
+  const textX = margin + qrSize + 14;
+  const rightMaxWidth = width - textX - margin;
+  const fullMaxWidth = width - margin * 2;
+  const titleFont = "bold 20px sans-serif";
+  const titleLineHeight = 24;
+
+  context.font = titleFont;
+  const titleLines = wrapCanvasLines(context, label.title.trim(), rightMaxWidth).slice(0, 2);
+  const titleHeight = titleLines.length * titleLineHeight;
+
+  type CanvasBlock = Omit<PlannedCanvasLine, "text" | "hasIcon"> & { text: string };
+  const blocks: CanvasBlock[] = [];
+  if (label.name?.trim()) {
+    blocks.push({ text: label.name.trim(), font: "16px sans-serif", lineHeight: 20, indent: 0 });
+  }
+  if (activeSettings.showDescription && label.description.trim()) {
+    blocks.push({ text: label.description.trim(), font: "13px sans-serif", lineHeight: 16, indent: 0 });
+  }
+  if (activeSettings.showTags) {
+    const tags = sortLabelTags(label.tags);
+    if (tags.length > 0) {
+      blocks.push({
+        text: tags.join(", "),
+        font: "13px sans-serif",
+        lineHeight: 18,
+        indent: 16 + 4,
+        iconRows: TAG_ICON_ROWS,
+        iconSize: 16,
+        iconGap: 4,
+      });
+    }
+  }
+  if (activeSettings.showLocation && label.kind !== "location" && label.location?.trim()) {
+    blocks.push({
+      text: label.location.trim(),
+      font: "13px sans-serif",
+      lineHeight: 18,
+      indent: 16 + 4,
+      iconRows: LOCATION_ICON_ROWS,
+      iconSize: 16,
+      iconGap: 4,
+    });
+  }
+
+  const rightLines: PlannedCanvasLine[] = [];
+  const bottomLines: PlannedCanvasLine[] = [];
+  let rightRemainingHeight = qrSize - titleHeight;
+  let bottomMode = false;
+
+  for (const block of blocks) {
+    const makeLine = (text: string, hasIcon: boolean, indent: number): PlannedCanvasLine => ({
+      text,
+      font: block.font,
+      lineHeight: block.lineHeight,
+      indent,
+      ...(block.iconRows ? { iconRows: block.iconRows, iconSize: block.iconSize, iconGap: block.iconGap } : {}),
+      hasIcon,
+    });
+
+    if (bottomMode) {
+      context.font = block.font;
+      const lines = wrapCanvasLines(context, block.text, Math.max(1, fullMaxWidth - block.indent));
+      lines.forEach((line, index) => {
+        bottomLines.push(makeLine(line, index === 0 && Boolean(block.iconRows), block.indent));
+      });
+      continue;
+    }
+
+    context.font = block.font;
+    const wrapped = wrapCanvasLines(context, block.text, Math.max(1, rightMaxWidth - block.indent));
+    const fitCount = Math.min(wrapped.length, Math.max(0, Math.floor(rightRemainingHeight / block.lineHeight)));
+    if (fitCount === wrapped.length) {
+      wrapped.forEach((line, index) => {
+        rightLines.push(makeLine(line, index === 0 && Boolean(block.iconRows), block.indent));
+      });
+      rightRemainingHeight -= wrapped.length * block.lineHeight;
+      continue;
+    }
+
+    bottomMode = true;
+    const rightPart = wrapped.slice(0, fitCount);
+    rightPart.forEach((line, index) => {
+      rightLines.push(makeLine(line, index === 0 && Boolean(block.iconRows), block.indent));
+    });
+    rightRemainingHeight -= rightPart.length * block.lineHeight;
+    const remainingText = fitCount === 0 ? block.text : wrapped.slice(fitCount).join(" ");
+    context.font = block.font;
+    const overflow = wrapCanvasLines(context, remainingText, Math.max(1, fullMaxWidth - block.indent));
+    overflow.forEach((line, index) => {
+      bottomLines.push(makeLine(line, fitCount === 0 && index === 0 && Boolean(block.iconRows), block.indent));
+    });
+  }
+
+  const rightHeight = rightLines.reduce((sum, line) => sum + line.lineHeight, 0);
+  const bottomHeight = bottomLines.reduce((sum, line) => sum + line.lineHeight, 0);
+  let neededHeight = margin + titleHeight + 4 + rightHeight;
+  let bottomStartY = 0;
+  if (bottomLines.length > 0) {
+    bottomStartY = Math.max(margin + qrSize + 10, neededHeight);
+    neededHeight = bottomStartY + bottomHeight + margin;
+  }
+  const height = Math.max(minHeight, neededHeight);
+  canvas.height = height;
+
   context.fillStyle = "#ffffff";
   context.fillRect(0, 0, width, height);
   drawQrMatrix(context, label.url, margin, margin, qrSize);
-  const textX = margin + qrSize + 14;
-  const maxTextWidth = width - textX - margin;
   context.textBaseline = "top";
-  let y = margin;
   context.fillStyle = "#000000";
-  context.font = "bold 20px sans-serif";
-  for (const line of wrapCanvasLines(context, label.title, maxTextWidth).slice(0, 2)) {
+
+  let y = margin;
+  context.font = titleFont;
+  for (const line of titleLines) {
     context.fillText(line, textX, y);
-    y += 24;
+    y += titleLineHeight;
   }
   y += 4;
-  context.font = "14px sans-serif";
-  const descriptionLines = wrapCanvasLines(context, label.description.trim(), maxTextWidth);
-  for (const line of descriptionLines.slice(0, 7)) {
-    context.fillText(line, textX, y);
-    y += 18;
+
+  const drawLines = (lines: PlannedCanvasLine[], baseX: number, startY: number): void => {
+    let lineY = startY;
+    for (const line of lines) {
+      if (line.hasIcon && line.iconRows && line.iconSize) {
+        drawLabelIconGrid(
+          context,
+          line.iconRows,
+          baseX,
+          lineY + Math.max(0, Math.round((line.lineHeight - line.iconSize) / 2)),
+          line.iconSize
+        );
+        context.fillStyle = "#000000";
+      }
+      context.font = line.font;
+      context.fillText(line.text, baseX + line.indent, lineY);
+      lineY += line.lineHeight;
+    }
+  };
+  drawLines(rightLines, textX, y);
+  if (bottomLines.length > 0) {
+    drawLines(bottomLines, margin, bottomStartY);
   }
+
   context.strokeStyle = "#000000";
   context.strokeRect(0.5, 0.5, width - 1, height - 1);
   return canvas.toDataURL("image/png");

@@ -83,6 +83,37 @@ describe("snapshot validation", () => {
       expect(() => validateSnapshot(candidate, COLLECTION_A)).toThrowError(/legacyLabelOrigins/);
     }
   });
+
+  test("validates collection labelSettings and defaults old snapshots without it", () => {
+    const settings = { showDescription: true, showTags: true, showLocation: false };
+    const current = makeSnapshot(COLLECTION_A, "snap_labels", { labelSettings: settings });
+    expect(validateSnapshot(current, COLLECTION_A).collection.labelSettings).toEqual(settings);
+
+    const older = structuredClone(current) as unknown as {
+      collection: Record<string, unknown>;
+    };
+    delete older.collection.labelSettings;
+    expect(validateSnapshot(older, COLLECTION_A).collection.labelSettings).toEqual({
+      showDescription: false,
+      showTags: false,
+      showLocation: true,
+    });
+
+    const partial = structuredClone(current) as unknown as {
+      collection: { labelSettings: Record<string, unknown> };
+    };
+    partial.collection.labelSettings = { showTags: true };
+    expect(validateSnapshot(partial, COLLECTION_A).collection.labelSettings).toEqual({
+      showDescription: false,
+      showTags: true,
+      showLocation: true,
+    });
+
+    for (const invalid of [null, "default", { showDescription: "yes" }, { showTags: 1 }, { showLocation: null }]) {
+      const candidate = { ...current, collection: { ...current.collection, labelSettings: invalid } };
+      expect(() => validateSnapshot(candidate, COLLECTION_A)).toThrowError(/labelSettings/);
+    }
+  });
 });
 
 describe("snapshot outcome classification", () => {
@@ -217,6 +248,11 @@ describe("offline write snapshot basis validation", () => {
       membershipId: "mem_01JQ8Z6N2R7Q2K8R5T1V3X9B2C",
     });
     expect(snapshot.collection.legacyLabelOrigins).toEqual(["https://homebox.example.com"]);
+    expect(snapshot.collection.labelSettings).toEqual({
+      showDescription: false,
+      showTags: false,
+      showLocation: true,
+    });
     expect(snapshot.tags[0]?.version).toBe("ver_01JQ8Z7A1B2C3D4E5F6G7H8J9K");
     expect(snapshot.entityTypes[0]?.defaultTemplateId).toBeNull();
     expect(snapshot.entities[1]?.attachments[0]?.version).toBe("ver_01JQ8Z7A5B2C3D4E5F6G7H8J9K");

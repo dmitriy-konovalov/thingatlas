@@ -15343,6 +15343,9 @@ type GroupMutation struct {
 	addstate_revision               *int64
 	legacy_label_origins            *[]string
 	appendlegacy_label_origins      []string
+	label_show_description          *bool
+	label_show_tags                 *bool
+	label_show_location             *bool
 	clearedFields                   map[string]struct{}
 	users                           map[uuid.UUID]struct{}
 	removedusers                    map[uuid.UUID]struct{}
@@ -16414,6 +16417,114 @@ func (m *GroupMutation) ResetLegacyLabelOrigins() {
 	m.appendlegacy_label_origins = nil
 }
 
+// SetLabelShowDescription sets the "label_show_description" field.
+func (m *GroupMutation) SetLabelShowDescription(b bool) {
+	m.label_show_description = &b
+}
+
+// LabelShowDescription returns the value of the "label_show_description" field in the mutation.
+func (m *GroupMutation) LabelShowDescription() (r bool, exists bool) {
+	v := m.label_show_description
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldLabelShowDescription returns the old "label_show_description" field's value of the Group entity.
+// If the Group object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupMutation) OldLabelShowDescription(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldLabelShowDescription is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldLabelShowDescription requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldLabelShowDescription: %w", err)
+	}
+	return oldValue.LabelShowDescription, nil
+}
+
+// ResetLabelShowDescription resets all changes to the "label_show_description" field.
+func (m *GroupMutation) ResetLabelShowDescription() {
+	m.label_show_description = nil
+}
+
+// SetLabelShowTags sets the "label_show_tags" field.
+func (m *GroupMutation) SetLabelShowTags(b bool) {
+	m.label_show_tags = &b
+}
+
+// LabelShowTags returns the value of the "label_show_tags" field in the mutation.
+func (m *GroupMutation) LabelShowTags() (r bool, exists bool) {
+	v := m.label_show_tags
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldLabelShowTags returns the old "label_show_tags" field's value of the Group entity.
+// If the Group object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupMutation) OldLabelShowTags(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldLabelShowTags is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldLabelShowTags requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldLabelShowTags: %w", err)
+	}
+	return oldValue.LabelShowTags, nil
+}
+
+// ResetLabelShowTags resets all changes to the "label_show_tags" field.
+func (m *GroupMutation) ResetLabelShowTags() {
+	m.label_show_tags = nil
+}
+
+// SetLabelShowLocation sets the "label_show_location" field.
+func (m *GroupMutation) SetLabelShowLocation(b bool) {
+	m.label_show_location = &b
+}
+
+// LabelShowLocation returns the value of the "label_show_location" field in the mutation.
+func (m *GroupMutation) LabelShowLocation() (r bool, exists bool) {
+	v := m.label_show_location
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldLabelShowLocation returns the old "label_show_location" field's value of the Group entity.
+// If the Group object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupMutation) OldLabelShowLocation(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldLabelShowLocation is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldLabelShowLocation requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldLabelShowLocation: %w", err)
+	}
+	return oldValue.LabelShowLocation, nil
+}
+
+// ResetLabelShowLocation resets all changes to the "label_show_location" field.
+func (m *GroupMutation) ResetLabelShowLocation() {
+	m.label_show_location = nil
+}
+
 // AddUserIDs adds the "users" edge to the User entity by ids.
 func (m *GroupMutation) AddUserIDs(ids ...uuid.UUID) {
 	if m.users == nil {
@@ -17096,7 +17207,7 @@ func (m *GroupMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *GroupMutation) Fields() []string {
-	fields := make([]string, 0, 20)
+	fields := make([]string, 0, 23)
 	if m.created_at != nil {
 		fields = append(fields, group.FieldCreatedAt)
 	}
@@ -17157,6 +17268,15 @@ func (m *GroupMutation) Fields() []string {
 	if m.legacy_label_origins != nil {
 		fields = append(fields, group.FieldLegacyLabelOrigins)
 	}
+	if m.label_show_description != nil {
+		fields = append(fields, group.FieldLabelShowDescription)
+	}
+	if m.label_show_tags != nil {
+		fields = append(fields, group.FieldLabelShowTags)
+	}
+	if m.label_show_location != nil {
+		fields = append(fields, group.FieldLabelShowLocation)
+	}
 	return fields
 }
 
@@ -17205,6 +17325,12 @@ func (m *GroupMutation) Field(name string) (ent.Value, bool) {
 		return m.StateRevision()
 	case group.FieldLegacyLabelOrigins:
 		return m.LegacyLabelOrigins()
+	case group.FieldLabelShowDescription:
+		return m.LabelShowDescription()
+	case group.FieldLabelShowTags:
+		return m.LabelShowTags()
+	case group.FieldLabelShowLocation:
+		return m.LabelShowLocation()
 	}
 	return nil, false
 }
@@ -17254,6 +17380,12 @@ func (m *GroupMutation) OldField(ctx context.Context, name string) (ent.Value, e
 		return m.OldStateRevision(ctx)
 	case group.FieldLegacyLabelOrigins:
 		return m.OldLegacyLabelOrigins(ctx)
+	case group.FieldLabelShowDescription:
+		return m.OldLabelShowDescription(ctx)
+	case group.FieldLabelShowTags:
+		return m.OldLabelShowTags(ctx)
+	case group.FieldLabelShowLocation:
+		return m.OldLabelShowLocation(ctx)
 	}
 	return nil, fmt.Errorf("unknown Group field %s", name)
 }
@@ -17402,6 +17534,27 @@ func (m *GroupMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetLegacyLabelOrigins(v)
+		return nil
+	case group.FieldLabelShowDescription:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetLabelShowDescription(v)
+		return nil
+	case group.FieldLabelShowTags:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetLabelShowTags(v)
+		return nil
+	case group.FieldLabelShowLocation:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetLabelShowLocation(v)
 		return nil
 	}
 	return fmt.Errorf("unknown Group field %s", name)
@@ -17613,6 +17766,15 @@ func (m *GroupMutation) ResetField(name string) error {
 		return nil
 	case group.FieldLegacyLabelOrigins:
 		m.ResetLegacyLabelOrigins()
+		return nil
+	case group.FieldLabelShowDescription:
+		m.ResetLabelShowDescription()
+		return nil
+	case group.FieldLabelShowTags:
+		m.ResetLabelShowTags()
+		return nil
+	case group.FieldLabelShowLocation:
+		m.ResetLabelShowLocation()
 		return nil
 	}
 	return fmt.Errorf("unknown Group field %s", name)

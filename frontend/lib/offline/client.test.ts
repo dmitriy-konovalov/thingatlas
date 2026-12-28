@@ -189,7 +189,7 @@ describe("offline snapshot storage and sync", () => {
     expect(await rawGetAll(factory, "copies")).toHaveLength(1);
   });
 
-  test("reads an older saved snapshot without legacyLabelOrigins as an empty list", async () => {
+  test("reads an older saved snapshot without legacyLabelOrigins or labelSettings using defaults", async () => {
     const factory = new IDBFactory();
     const source = new TestOfflineSnapshotSource();
     const client = makeClient(factory, source);
@@ -204,10 +204,16 @@ describe("offline snapshot storage and sync", () => {
     expect(stored).toBeTruthy();
     const older = structuredClone(stored!) as unknown as { snapshot: { collection: Record<string, unknown> } };
     delete older.snapshot.collection.legacyLabelOrigins;
+    delete older.snapshot.collection.labelSettings;
     await rawPut(factory, "copies", older);
 
     const snapshot = await client.getVisibleSnapshot(COLLECTION_A);
     expect(snapshot?.collection.legacyLabelOrigins).toEqual([]);
+    expect(snapshot?.collection.labelSettings).toEqual({
+      showDescription: false,
+      showTags: false,
+      showLocation: true,
+    });
     expect(snapshot?.write).toBeUndefined();
     expect(isWritePreparedSnapshot(snapshot)).toBe(false);
     const state = await client.getState(COLLECTION_A);

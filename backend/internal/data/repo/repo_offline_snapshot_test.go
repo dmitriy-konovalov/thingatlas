@@ -203,6 +203,11 @@ func TestEntityRepository_OfflineSnapshotComposition(t *testing.T) {
 		Name:               "Snapshot A",
 		Currency:           "USD",
 		LegacyLabelOrigins: legacyLabelOrigins,
+		LabelSettings: LabelSettings{
+			ShowDescription: false,
+			ShowTags:        false,
+			ShowLocation:    true,
+		},
 	}, snapshot.Collection)
 
 	require.NotNil(t, snapshot.Tags)

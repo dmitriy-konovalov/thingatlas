@@ -59,6 +59,12 @@ type Group struct {
 	StateRevision int64 `json:"-"`
 	// Origin URLs of earlier label QR/AR links
 	LegacyLabelOrigins []string `json:"legacy_label_origins,omitempty"`
+	// LabelShowDescription holds the value of the "label_show_description" field.
+	LabelShowDescription bool `json:"label_show_description,omitempty"`
+	// LabelShowTags holds the value of the "label_show_tags" field.
+	LabelShowTags bool `json:"label_show_tags,omitempty"`
+	// LabelShowLocation holds the value of the "label_show_location" field.
+	LabelShowLocation bool `json:"label_show_location,omitempty"`
 	// Edges holds the relations/edges for other nodes in the graph.
 	// The values are being populated by the GroupQuery when eager-loading is set.
 	Edges        GroupEdges `json:"edges"`
@@ -224,7 +230,7 @@ func (*Group) scanValues(columns []string) ([]any, error) {
 			values[i] = &sql.NullScanner{S: new(uuid.UUID)}
 		case group.FieldLegacyLabelOrigins:
 			values[i] = new([]byte)
-		case group.FieldHosted, group.FieldMaintenanceRemindersEnabled:
+		case group.FieldHosted, group.FieldMaintenanceRemindersEnabled, group.FieldLabelShowDescription, group.FieldLabelShowTags, group.FieldLabelShowLocation:
 			values[i] = new(sql.NullBool)
 		case group.FieldAttachmentBytes, group.FieldClosureRevision, group.FieldStateRevision:
 			values[i] = new(sql.NullInt64)
@@ -384,6 +390,24 @@ func (_m *Group) assignValues(columns []string, values []any) error {
 				if err := json.Unmarshal(*value, &_m.LegacyLabelOrigins); err != nil {
 					return fmt.Errorf("unmarshal field legacy_label_origins: %w", err)
 				}
+			}
+		case group.FieldLabelShowDescription:
+			if value, ok := values[i].(*sql.NullBool); !ok {
+				return fmt.Errorf("unexpected type %T for field label_show_description", values[i])
+			} else if value.Valid {
+				_m.LabelShowDescription = value.Bool
+			}
+		case group.FieldLabelShowTags:
+			if value, ok := values[i].(*sql.NullBool); !ok {
+				return fmt.Errorf("unexpected type %T for field label_show_tags", values[i])
+			} else if value.Valid {
+				_m.LabelShowTags = value.Bool
+			}
+		case group.FieldLabelShowLocation:
+			if value, ok := values[i].(*sql.NullBool); !ok {
+				return fmt.Errorf("unexpected type %T for field label_show_location", values[i])
+			} else if value.Valid {
+				_m.LabelShowLocation = value.Bool
 			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
@@ -561,6 +585,15 @@ func (_m *Group) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("legacy_label_origins=")
 	builder.WriteString(fmt.Sprintf("%v", _m.LegacyLabelOrigins))
+	builder.WriteString(", ")
+	builder.WriteString("label_show_description=")
+	builder.WriteString(fmt.Sprintf("%v", _m.LabelShowDescription))
+	builder.WriteString(", ")
+	builder.WriteString("label_show_tags=")
+	builder.WriteString(fmt.Sprintf("%v", _m.LabelShowTags))
+	builder.WriteString(", ")
+	builder.WriteString("label_show_location=")
+	builder.WriteString(fmt.Sprintf("%v", _m.LabelShowLocation))
 	builder.WriteByte(')')
 	return builder.String()
 }

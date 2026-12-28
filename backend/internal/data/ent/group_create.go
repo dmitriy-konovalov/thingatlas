@@ -297,6 +297,48 @@ func (_c *GroupCreate) SetLegacyLabelOrigins(v []string) *GroupCreate {
 	return _c
 }
 
+// SetLabelShowDescription sets the "label_show_description" field.
+func (_c *GroupCreate) SetLabelShowDescription(v bool) *GroupCreate {
+	_c.mutation.SetLabelShowDescription(v)
+	return _c
+}
+
+// SetNillableLabelShowDescription sets the "label_show_description" field if the given value is not nil.
+func (_c *GroupCreate) SetNillableLabelShowDescription(v *bool) *GroupCreate {
+	if v != nil {
+		_c.SetLabelShowDescription(*v)
+	}
+	return _c
+}
+
+// SetLabelShowTags sets the "label_show_tags" field.
+func (_c *GroupCreate) SetLabelShowTags(v bool) *GroupCreate {
+	_c.mutation.SetLabelShowTags(v)
+	return _c
+}
+
+// SetNillableLabelShowTags sets the "label_show_tags" field if the given value is not nil.
+func (_c *GroupCreate) SetNillableLabelShowTags(v *bool) *GroupCreate {
+	if v != nil {
+		_c.SetLabelShowTags(*v)
+	}
+	return _c
+}
+
+// SetLabelShowLocation sets the "label_show_location" field.
+func (_c *GroupCreate) SetLabelShowLocation(v bool) *GroupCreate {
+	_c.mutation.SetLabelShowLocation(v)
+	return _c
+}
+
+// SetNillableLabelShowLocation sets the "label_show_location" field if the given value is not nil.
+func (_c *GroupCreate) SetNillableLabelShowLocation(v *bool) *GroupCreate {
+	if v != nil {
+		_c.SetLabelShowLocation(*v)
+	}
+	return _c
+}
+
 // SetID sets the "id" field.
 func (_c *GroupCreate) SetID(v uuid.UUID) *GroupCreate {
 	_c.mutation.SetID(v)
@@ -562,6 +604,18 @@ func (_c *GroupCreate) defaults() {
 		v := group.DefaultLegacyLabelOrigins
 		_c.mutation.SetLegacyLabelOrigins(v)
 	}
+	if _, ok := _c.mutation.LabelShowDescription(); !ok {
+		v := group.DefaultLabelShowDescription
+		_c.mutation.SetLabelShowDescription(v)
+	}
+	if _, ok := _c.mutation.LabelShowTags(); !ok {
+		v := group.DefaultLabelShowTags
+		_c.mutation.SetLabelShowTags(v)
+	}
+	if _, ok := _c.mutation.LabelShowLocation(); !ok {
+		v := group.DefaultLabelShowLocation
+		_c.mutation.SetLabelShowLocation(v)
+	}
 	if _, ok := _c.mutation.ID(); !ok {
 		v := group.DefaultID()
 		_c.mutation.SetID(v)
@@ -619,6 +673,15 @@ func (_c *GroupCreate) check() error {
 	}
 	if _, ok := _c.mutation.LegacyLabelOrigins(); !ok {
 		return &ValidationError{Name: "legacy_label_origins", err: errors.New(`ent: missing required field "Group.legacy_label_origins"`)}
+	}
+	if _, ok := _c.mutation.LabelShowDescription(); !ok {
+		return &ValidationError{Name: "label_show_description", err: errors.New(`ent: missing required field "Group.label_show_description"`)}
+	}
+	if _, ok := _c.mutation.LabelShowTags(); !ok {
+		return &ValidationError{Name: "label_show_tags", err: errors.New(`ent: missing required field "Group.label_show_tags"`)}
+	}
+	if _, ok := _c.mutation.LabelShowLocation(); !ok {
+		return &ValidationError{Name: "label_show_location", err: errors.New(`ent: missing required field "Group.label_show_location"`)}
 	}
 	return nil
 }
@@ -734,6 +797,18 @@ func (_c *GroupCreate) createSpec() (*Group, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.LegacyLabelOrigins(); ok {
 		_spec.SetField(group.FieldLegacyLabelOrigins, field.TypeJSON, value)
 		_node.LegacyLabelOrigins = value
+	}
+	if value, ok := _c.mutation.LabelShowDescription(); ok {
+		_spec.SetField(group.FieldLabelShowDescription, field.TypeBool, value)
+		_node.LabelShowDescription = value
+	}
+	if value, ok := _c.mutation.LabelShowTags(); ok {
+		_spec.SetField(group.FieldLabelShowTags, field.TypeBool, value)
+		_node.LabelShowTags = value
+	}
+	if value, ok := _c.mutation.LabelShowLocation(); ok {
+		_spec.SetField(group.FieldLabelShowLocation, field.TypeBool, value)
+		_node.LabelShowLocation = value
 	}
 	if nodes := _c.mutation.UsersIDs(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{

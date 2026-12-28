@@ -551,6 +551,12 @@ export interface EntGroup {
   edges: EntGroupEdges;
   /** ID of the ent. */
   id: string;
+  /** LabelShowDescription holds the value of the "label_show_description" field. */
+  label_show_description: boolean;
+  /** LabelShowLocation holds the value of the "label_show_location" field. */
+  label_show_location: boolean;
+  /** LabelShowTags holds the value of the "label_show_tags" field. */
+  label_show_tags: boolean;
   /** Origin URLs of earlier label QR/AR links */
   legacy_label_origins: string[];
   /** Name holds the value of the "name" field. */
@@ -1500,6 +1506,7 @@ export interface Group {
   createdAt: Date | string;
   currency: string;
   id: string;
+  labelSettings: LabelSettings;
   legacyLabelOrigins: string[];
   name: string;
   /**
@@ -1547,6 +1554,7 @@ export interface GroupStatistics {
 
 export interface GroupUpdate {
   currency: string;
+  labelSettings?: LabelSettingsUpdate | null;
   legacyLabelOrigins: string[];
   name: string;
 }
@@ -1567,6 +1575,18 @@ export interface ItemAttachmentUpdate {
   primary: boolean;
   title: string;
   type: string;
+}
+
+export interface LabelSettings {
+  showDescription: boolean;
+  showLocation: boolean;
+  showTags: boolean;
+}
+
+export interface LabelSettingsUpdate {
+  showDescription?: boolean | null;
+  showLocation?: boolean | null;
+  showTags?: boolean | null;
 }
 
 export interface MaintenanceEntry {
@@ -1728,6 +1748,7 @@ export interface OfflineSnapshotAttachment {
 export interface OfflineSnapshotCollection {
   currency: string;
   id: string;
+  labelSettings: LabelSettings;
   legacyLabelOrigins: string[];
   name: string;
 }

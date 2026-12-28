@@ -838,6 +838,18 @@ func init() {
 	groupDescLegacyLabelOrigins := groupFields[17].Descriptor()
 	// group.DefaultLegacyLabelOrigins holds the default value on creation for the legacy_label_origins field.
 	group.DefaultLegacyLabelOrigins = groupDescLegacyLabelOrigins.Default.([]string)
+	// groupDescLabelShowDescription is the schema descriptor for label_show_description field.
+	groupDescLabelShowDescription := groupFields[18].Descriptor()
+	// group.DefaultLabelShowDescription holds the default value on creation for the label_show_description field.
+	group.DefaultLabelShowDescription = groupDescLabelShowDescription.Default.(bool)
+	// groupDescLabelShowTags is the schema descriptor for label_show_tags field.
+	groupDescLabelShowTags := groupFields[19].Descriptor()
+	// group.DefaultLabelShowTags holds the default value on creation for the label_show_tags field.
+	group.DefaultLabelShowTags = groupDescLabelShowTags.Default.(bool)
+	// groupDescLabelShowLocation is the schema descriptor for label_show_location field.
+	groupDescLabelShowLocation := groupFields[20].Descriptor()
+	// group.DefaultLabelShowLocation holds the default value on creation for the label_show_location field.
+	group.DefaultLabelShowLocation = groupDescLabelShowLocation.Default.(bool)
 	// groupDescID is the schema descriptor for id field.
 	groupDescID := groupMixinFields0[0].Descriptor()
 	// group.DefaultID holds the default value on creation for the id field.

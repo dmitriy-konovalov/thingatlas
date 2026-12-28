@@ -11,11 +11,33 @@ import type { OfflineQueueCounts } from "./write-queue";
 export const OFFLINE_CONTRACT_VERSION = 1 as const;
 export const OFFLINE_SCHEMA_VERSION = 1 as const;
 
+export interface OfflineLabelSettings {
+  showDescription: boolean;
+  showTags: boolean;
+  showLocation: boolean;
+}
+
+export const DEFAULT_LABEL_SETTINGS: OfflineLabelSettings = {
+  showDescription: false,
+  showTags: false,
+  showLocation: true,
+};
+
+export function normalizeLabelSettings(settings?: Partial<OfflineLabelSettings> | null): OfflineLabelSettings {
+  return {
+    showDescription: settings?.showDescription ?? DEFAULT_LABEL_SETTINGS.showDescription,
+    showTags: settings?.showTags ?? DEFAULT_LABEL_SETTINGS.showTags,
+    showLocation: settings?.showLocation ?? DEFAULT_LABEL_SETTINGS.showLocation,
+  };
+}
+
 export interface OfflineSnapshotCollection {
   id: string;
   name: string;
   currency: string;
   legacyLabelOrigins: string[];
+  /** Optional in older snapshots; validation substitutes the collection defaults. */
+  labelSettings?: OfflineLabelSettings;
 }
 
 export interface OfflineSnapshotWrite {

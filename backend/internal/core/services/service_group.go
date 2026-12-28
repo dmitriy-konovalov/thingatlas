@@ -169,7 +169,9 @@ func (svc *GroupService) UpdateGroup(ctx Context, data repo.GroupUpdate) (repo.G
 	}
 
 	// An omitted legacyLabelOrigins keeps the stored list, while an explicit
-	// empty array clears it.
+	// empty array clears it. Omitted labelSettings fields are left untouched
+	// by the repository's single atomic update so older clients never reset
+	// label composition and concurrent field updates do not overwrite each other.
 	if data.LegacyLabelOrigins == nil {
 		existing, err := svc.repos.Groups.GroupByID(ctx.Context, ctx.GID)
 		if err != nil {

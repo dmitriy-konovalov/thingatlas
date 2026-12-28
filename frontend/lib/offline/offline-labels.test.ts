@@ -1,7 +1,13 @@
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { writePreparedSnapshotFixture } from "../../test/support/offline-write-fixtures";
 import { parseQrValue } from "./labels";
-import { buildPrintableSnapshot, renderQrSvgDataUrl, resolveOfflineLabelFromView } from "./offline-labels";
+import {
+  buildPrintableSnapshot,
+  renderOfflineLabelPng,
+  renderQrSvgDataUrl,
+  resolveOfflineLabelFromView,
+} from "./offline-labels";
+import type { OfflineLabelSettings } from "./types";
 import type { OfflineLocalView, StoredOfflineOperation } from "./write-queue";
 
 const snapshot = writePreparedSnapshotFixture();
@@ -73,7 +79,10 @@ describe("offline QR labels (#253)", () => {
         entityId: DRILL_ID,
         assetId: "000-002",
         title: "000-002",
-        description: "Cordless drill\nLocation: Attic",
+        name: "Cordless drill",
+        description: "18 V",
+        tags: ["Tools"],
+        location: "Attic",
         url: "https://atlas.example.com/a/000-002",
       },
     });
@@ -90,7 +99,10 @@ describe("offline QR labels (#253)", () => {
         entityId: LOCATION_ID,
         assetId: "000-001",
         title: "Attic",
-        description: "Homebox Location",
+        name: "Homebox Location",
+        description: "",
+        tags: [],
+        location: "",
         url: `https://atlas.example.com/location/${LOCATION_ID}`,
       },
     });
@@ -100,7 +112,37 @@ describe("offline QR labels (#253)", () => {
       id: DRILL_ID,
       baseURL: "https://atlas.example.com",
     });
-    expect(item.printable && item.label.url).toBe(`https://atlas.example.com/item/${DRILL_ID}`);
+    expect(item).toEqual({
+      printable: true,
+      label: {
+        kind: "item",
+        entityId: DRILL_ID,
+        assetId: "000-002",
+        title: "Cordless drill",
+        name: "",
+        description: "18 V",
+        tags: ["Tools"],
+        location: "Attic",
+        url: `https://atlas.example.com/item/${DRILL_ID}`,
+      },
+    });
+  });
+
+  test("resolves tag names sorted by name and ignores unknown tag ids", () => {
+    const withTags = structuredClone(snapshot);
+    withTags.tags.push(
+      { id: "tag-zeta", parentId: null, name: "Zeta", description: "", color: "", icon: "" } as never,
+      { id: "tag-alpha", parentId: null, name: "alpha", description: "", color: "", icon: "" } as never,
+      { id: "tag-beta", parentId: null, name: "Beta", description: "", color: "", icon: "" } as never
+    );
+    const drill = withTags.entities.find(entity => entity.id === DRILL_ID)!;
+    drill.tagIds = ["tag-zeta", "missing-tag", "tag-beta", "tag-alpha"];
+    const resolved = resolveOfflineLabelFromView(localView({ snapshot: withTags, confirmedSnapshot: withTags }), {
+      type: "item",
+      id: DRILL_ID,
+      baseURL: "https://atlas.example.com",
+    });
+    expect(resolved.printable && resolved.label.tags).toEqual(["alpha", "Beta", "Zeta"]);
   });
 
   test("uses the current address even when the collection lists legacy label origins", () => {
@@ -208,4 +250,191 @@ describe("offline QR labels (#253)", () => {
     expect(decodeURIComponent(dataUrl)).toContain("<svg");
     expect(dataUrl).not.toContain("/api/v1/qrcode");
   });
+
+  test("applies collection label settings, section order, icons and smaller description locally", () => {
+    const drawnTexts: Array<{ text: string; x: number; y: number; font: string }> = [];
+    let fillRectCount = 0;
+    const context = {
+      fillStyle: "",
+      strokeStyle: "",
+      font: "",
+      textBaseline: "",
+      fillRect() {
+        fillRectCount += 1;
+      },
+      strokeRect() {},
+      measureText(text: string) {
+        return { width: text.length * 7 };
+      },
+      fillText(this: { font: string }, text: string, x: number, y: number) {
+        drawnTexts.push({ text, x, y, font: this.font });
+      },
+    };
+    const canvas = {
+      width: 0,
+      height: 0,
+      getContext: () => context,
+      toDataURL: () => "data:image/png;base64,stub",
+    };
+    vi.stubGlobal("document", { createElement: () => canvas });
+
+    const label = {
+      kind: "asset" as const,
+      entityId: DRILL_ID,
+      assetId: "000-002",
+      title: "000-002",
+      name: "Cordless drill",
+      description: "18 V brushless motor",
+      tags: ["Zeta", "alpha", "Beta"],
+      location: "Attic",
+      url: "https://atlas.example.com/a/000-002",
+    };
+
+    const off = renderOfflineLabelPng(label, {
+      showDescription: false,
+      showTags: false,
+      showLocation: false,
+    });
+    expect(off).toBe("data:image/png;base64,stub");
+    expect(drawnTexts.map(entry => entry.text).join(" ")).not.toContain("18 V");
+    expect(drawnTexts.map(entry => entry.text).join(" ")).not.toContain("Attic");
+    expect(drawnTexts.map(entry => entry.text).join(" ")).not.toContain("alpha");
+    expect(drawnTexts.map(entry => entry.text)).not.toContain("Location: Attic");
+    const fillsWithoutMeta = fillRectCount;
+
+    drawnTexts.length = 0;
+    fillRectCount = 0;
+    const on = renderOfflineLabelPng(label, {
+      showDescription: true,
+      showTags: true,
+      showLocation: true,
+    });
+    expect(on).toBe("data:image/png;base64,stub");
+    const texts = drawnTexts.map(entry => entry.text);
+    expect(texts.join(" ")).not.toContain("Location:");
+    expect(texts).toContain("000-002");
+    expect(texts).toContain("Cordless drill");
+    expect(texts).toContain("alpha, Beta, Zeta");
+    expect(texts).toContain("Attic");
+    expect(texts.some(text => text.includes("18 V brushless"))).toBe(true);
+
+    const descriptionEntry = drawnTexts.find(entry => entry.text.includes("18 V brushless"))!;
+    const nameEntry = drawnTexts.find(entry => entry.text === "Cordless drill")!;
+    const fontSize = (font: string) => Number(/(\d+)px/.exec(font)?.[1] ?? 0);
+    expect(fontSize(descriptionEntry.font)).toBeLessThan(fontSize(nameEntry.font));
+    expect(drawnTexts.find(entry => entry.text === "Cordless drill")!.y).toBeLessThan(descriptionEntry.y);
+    expect(descriptionEntry.y).toBeLessThan(drawnTexts.find(entry => entry.text === "alpha, Beta, Zeta")!.y);
+    expect(drawnTexts.find(entry => entry.text === "alpha, Beta, Zeta")!.y).toBeLessThan(
+      drawnTexts.find(entry => entry.text === "Attic")!.y
+    );
+    expect(drawnTexts.find(entry => entry.text === "alpha, Beta, Zeta")!.x).toBeGreaterThan(
+      drawnTexts.find(entry => entry.text === "Cordless drill")!.x
+    );
+    expect(fillRectCount).toBeGreaterThan(fillsWithoutMeta);
+
+    // A location label never prints a storage-location line even if a value
+    // is present, and keeps the existing Homebox Location line.
+    drawnTexts.length = 0;
+    renderOfflineLabelPng(
+      {
+        ...label,
+        kind: "location",
+        title: "Attic",
+        name: "Homebox Location",
+        location: "Should not render",
+        url: `https://atlas.example.com/location/${LOCATION_ID}`,
+      },
+      { showDescription: false, showTags: false, showLocation: true }
+    );
+    const locationTexts = drawnTexts.map(entry => entry.text);
+    expect(locationTexts).toContain("Homebox Location");
+    expect(locationTexts.join(" ")).not.toContain("Should not render");
+  });
+
+  test("renders long offline content below the QR and grows the canvas height", () => {
+    const drawnTexts: Array<{ text: string; x: number; y: number }> = [];
+    const context = {
+      fillStyle: "",
+      strokeStyle: "",
+      font: "",
+      textBaseline: "",
+      fillRect() {},
+      strokeRect() {},
+      measureText(text: string) {
+        return { width: text.length * 7 };
+      },
+      fillText(text: string, x: number, y: number) {
+        drawnTexts.push({ text, x, y });
+      },
+    };
+    const canvas = {
+      width: 0,
+      height: 0,
+      getContext: () => context,
+      toDataURL: () => "data:image/png;base64,stub",
+    };
+    vi.stubGlobal("document", { createElement: () => canvas });
+
+    renderOfflineLabelPng(
+      {
+        kind: "item",
+        entityId: DRILL_ID,
+        assetId: "000-002",
+        title: "Short title",
+        description: `${"long description word ".repeat(20)}tail-marker`,
+        tags: ["Tools"],
+        location: "Attic",
+        url: `https://atlas.example.com/item/${DRILL_ID}`,
+      },
+      { showDescription: true, showTags: true, showLocation: true }
+    );
+    expect(canvas.height).toBeGreaterThan(180);
+    expect(drawnTexts.map(entry => entry.text).join(" ")).toContain("tail-marker");
+    expect(drawnTexts.some(entry => entry.x === 14 && entry.y >= 174)).toBe(true);
+  });
+
+  test("defaults local rendering to the collection defaults when settings are omitted", () => {
+    const drawnTexts: string[] = [];
+    const context = {
+      fillStyle: "",
+      strokeStyle: "",
+      font: "",
+      textBaseline: "",
+      fillRect() {},
+      strokeRect() {},
+      measureText(text: string) {
+        return { width: text.length * 7 };
+      },
+      fillText(text: string) {
+        drawnTexts.push(text);
+      },
+    };
+    vi.stubGlobal("document", {
+      createElement: () => ({
+        width: 0,
+        height: 0,
+        getContext: () => context,
+        toDataURL: () => "data:image/png;base64,stub",
+      }),
+    });
+    const settings: OfflineLabelSettings = { showDescription: false, showTags: false, showLocation: true };
+    expect(settings.showLocation).toBe(true);
+    renderOfflineLabelPng({
+      kind: "item",
+      entityId: DRILL_ID,
+      assetId: "000-002",
+      title: "Cordless drill",
+      description: "18 V",
+      tags: ["Tools"],
+      location: "Attic",
+      url: `https://atlas.example.com/item/${DRILL_ID}`,
+    });
+    expect(drawnTexts).toContain("Attic");
+    expect(drawnTexts.join(" ")).not.toContain("18 V");
+    expect(drawnTexts.join(" ")).not.toContain("Tools");
+  });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
 });

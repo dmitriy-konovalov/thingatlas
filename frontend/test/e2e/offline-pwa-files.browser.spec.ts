@@ -482,6 +482,8 @@ test.describe("Offline PWA collection files and settings", () => {
 
     await page.goto(`/item/${ENTITY_ID}`);
     await expect(page.getByTestId("entity-header")).toContainText("Дрель", { timeout: 15_000 });
+    // The item page loads its breadcrumb and child list after the header renders.
+    await page.waitForLoadState("networkidle");
 
     const requestsBeforeOffline = api.allRequests.length;
     api.setOffline(true);

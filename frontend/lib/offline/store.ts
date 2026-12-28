@@ -3,6 +3,7 @@ import { applyCommandResult, buildLocalSnapshot, queueNeededFileIds } from "./ov
 import {
   DEFAULT_FILE_SELECTION,
   OFFLINE_SCHEMA_VERSION,
+  normalizeLabelSettings,
   type OfflineFileSelection,
   type OfflineScope,
   type OfflineSnapshotV1,
@@ -381,12 +382,19 @@ async function deleteMatching(store: IDBObjectStore, predicate: (record: JsonRec
 }
 
 function normalizeStoredSnapshot(snapshot: OfflineSnapshotV1): OfflineSnapshotV1 {
-  if (Array.isArray(snapshot.collection.legacyLabelOrigins)) {
+  const hasLegacyLabelOrigins = Array.isArray(snapshot.collection.legacyLabelOrigins);
+  const hasLabelSettings =
+    snapshot.collection.labelSettings !== undefined && snapshot.collection.labelSettings !== null;
+  if (hasLegacyLabelOrigins && hasLabelSettings) {
     return snapshot;
   }
   return {
     ...snapshot,
-    collection: { ...snapshot.collection, legacyLabelOrigins: [] },
+    collection: {
+      ...snapshot.collection,
+      legacyLabelOrigins: hasLegacyLabelOrigins ? snapshot.collection.legacyLabelOrigins : [],
+      labelSettings: normalizeLabelSettings(snapshot.collection.labelSettings),
+    },
   };
 }
 

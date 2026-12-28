@@ -15,8 +15,8 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/pkgs/labelmaker"
 )
 
-func generateOrPrint(ctrl *V1Controller, w http.ResponseWriter, r *http.Request, title string, description string, url string) error {
-	params := labelmaker.NewGenerateParams(int(ctrl.config.LabelMaker.Width), int(ctrl.config.LabelMaker.Height), int(ctrl.config.LabelMaker.Margin), int(ctrl.config.LabelMaker.Padding), ctrl.config.LabelMaker.FontSize, title, description, url, ctrl.config.LabelMaker.DynamicLength, ctrl.config.LabelMaker.AdditionalInformation)
+func generateOrPrint(ctrl *V1Controller, w http.ResponseWriter, r *http.Request, content labelmaker.LabelContent, url string) error {
+	params := labelmaker.NewGenerateParamsWithContent(int(ctrl.config.LabelMaker.Width), int(ctrl.config.LabelMaker.Height), int(ctrl.config.LabelMaker.Margin), int(ctrl.config.LabelMaker.Padding), ctrl.config.LabelMaker.FontSize, content, url, ctrl.config.LabelMaker.DynamicLength, ctrl.config.LabelMaker.AdditionalInformation)
 
 	print := queryBool(r.URL.Query().Get("print"))
 
@@ -31,6 +31,22 @@ func generateOrPrint(ctrl *V1Controller, w http.ResponseWriter, r *http.Request,
 	} else {
 		return labelmaker.GenerateLabel(w, &params, ctrl.config)
 	}
+}
+
+func currentLabelSettings(ctrl *V1Controller, auth services.Context) (repo.LabelSettings, error) {
+	group, err := ctrl.repo.Groups.GroupByID(auth, auth.GID)
+	if err != nil {
+		return repo.LabelSettings{}, err
+	}
+	return group.LabelSettings, nil
+}
+
+func tagNames(tags []repo.TagSummary) []string {
+	names := make([]string, 0, len(tags))
+	for _, tag := range tags {
+		names = append(names, tag.Name)
+	}
+	return names
 }
 
 // HandleGetLocationLabel godoc
@@ -55,9 +71,22 @@ func (ctrl *V1Controller) HandleGetLocationLabel() errchain.HandlerFunc {
 		if err != nil {
 			return err
 		}
+		settings, err := currentLabelSettings(ctrl, auth)
+		if err != nil {
+			return err
+		}
 
 		hbURL := GetHBURL(r, &ctrl.config.Options, ctrl.url)
-		return generateOrPrint(ctrl, w, r, location.Name, "Homebox Location", fmt.Sprintf("%s/location/%s", hbURL, location.ID))
+		return generateOrPrint(ctrl, w, r, labelmaker.LabelContent{
+			Title:           location.Name,
+			Name:            "Homebox Location",
+			Description:     location.Description,
+			Tags:            tagNames(location.Tags),
+			ShowDescription: settings.ShowDescription,
+			ShowTags:        settings.ShowTags,
+			// A location label never has a storage-location line.
+			ShowLocation: false,
+		}, fmt.Sprintf("%s/location/%s", hbURL, location.ID))
 	}
 }
 
@@ -83,15 +112,25 @@ func (ctrl *V1Controller) HandleGetItemLabel() errchain.HandlerFunc {
 		if err != nil {
 			return err
 		}
+		settings, err := currentLabelSettings(ctrl, auth)
+		if err != nil {
+			return err
+		}
 
-		description := ""
-
+		content := labelmaker.LabelContent{
+			Title:           item.Name,
+			Description:     item.Description,
+			Tags:            tagNames(item.Tags),
+			ShowDescription: settings.ShowDescription,
+			ShowTags:        settings.ShowTags,
+			ShowLocation:    settings.ShowLocation,
+		}
 		if item.Parent != nil {
-			description += fmt.Sprintf("\nLocation: %s", item.Parent.Name)
+			content.Location = item.Parent.Name
 		}
 
 		hbURL := GetHBURL(r, &ctrl.config.Options, ctrl.url)
-		return generateOrPrint(ctrl, w, r, item.Name, description, fmt.Sprintf("%s/item/%s", hbURL, item.ID))
+		return generateOrPrint(ctrl, w, r, content, fmt.Sprintf("%s/item/%s", hbURL, item.ID))
 	}
 }
 
@@ -123,14 +162,26 @@ func (ctrl *V1Controller) HandleGetAssetLabel() errchain.HandlerFunc {
 		if len(item.Items) == 0 {
 			return validate.NewRequestError(fmt.Errorf("failed to find asset id"), http.StatusNotFound)
 		}
+		settings, err := currentLabelSettings(ctrl, auth)
+		if err != nil {
+			return err
+		}
 
-		description := item.Items[0].Name
-
-		if item.Items[0].Parent != nil {
-			description += fmt.Sprintf("\nLocation: %s", item.Items[0].Parent.Name)
+		assetItem := item.Items[0]
+		content := labelmaker.LabelContent{
+			Title:           assetItem.AssetID.String(),
+			Name:            assetItem.Name,
+			Description:     assetItem.Description,
+			Tags:            tagNames(assetItem.Tags),
+			ShowDescription: settings.ShowDescription,
+			ShowTags:        settings.ShowTags,
+			ShowLocation:    settings.ShowLocation,
+		}
+		if assetItem.Parent != nil {
+			content.Location = assetItem.Parent.Name
 		}
 
 		hbURL := GetHBURL(r, &ctrl.config.Options, ctrl.url)
-		return generateOrPrint(ctrl, w, r, item.Items[0].AssetID.String(), description, fmt.Sprintf("%s/a/%s", hbURL, item.Items[0].AssetID.String()))
+		return generateOrPrint(ctrl, w, r, content, fmt.Sprintf("%s/a/%s", hbURL, assetItem.AssetID.String()))
 	}
 }
