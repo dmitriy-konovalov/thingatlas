@@ -1,5 +1,7 @@
 import {
   OFFLINE_CONTRACT_VERSION,
+  normalizeLabelSettings,
+  type OfflineLabelSettings,
   type OfflineSnapshotAttachment,
   type OfflineSnapshotCollection,
   type OfflineSnapshotEntity,
@@ -120,6 +122,26 @@ function validateVersion(input: JsonRecord, path: string, required: boolean): st
   return nonEmptyString(input.version, `${path}.version`);
 }
 
+function validateLabelSettings(value: unknown): OfflineLabelSettings {
+  const defaults = normalizeLabelSettings();
+  if (value === undefined) {
+    return defaults;
+  }
+  const input = record(value, "collection.labelSettings");
+  return {
+    showDescription:
+      input.showDescription === undefined
+        ? defaults.showDescription
+        : boolean(input.showDescription, "collection.labelSettings.showDescription"),
+    showTags:
+      input.showTags === undefined ? defaults.showTags : boolean(input.showTags, "collection.labelSettings.showTags"),
+    showLocation:
+      input.showLocation === undefined
+        ? defaults.showLocation
+        : boolean(input.showLocation, "collection.labelSettings.showLocation"),
+  };
+}
+
 function validateCollection(value: unknown, expectedCollectionId: string): OfflineSnapshotCollection {
   const input = record(value, "collection");
   const id = nonEmptyString(input.id, "collection.id");
@@ -133,6 +155,7 @@ function validateCollection(value: unknown, expectedCollectionId: string): Offli
     name: string(input.name, "collection.name"),
     currency: string(input.currency, "collection.currency"),
     legacyLabelOrigins,
+    labelSettings: validateLabelSettings(input.labelSettings),
   };
 }
 

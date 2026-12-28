@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"text/template"
 	"time"
@@ -36,6 +37,33 @@ const (
 	FontTypeBold
 )
 
+// LabelContent is the structured content of one single label. Title is the
+// bold heading, Name is an optional regular line below the heading (the item
+// name on an asset label or "Homebox Location" on a location label),
+// Description is the entity description, Tags are tag names and Location is
+// the direct parent location name. The visibility flags are applied by the
+// built-in renderer and are forwarded to an external label service.
+type LabelContent struct {
+	Title           string
+	Name            string
+	Description     string
+	Tags            []string
+	Location        string
+	ShowDescription bool
+	ShowTags        bool
+	ShowLocation    bool
+}
+
+// LegacyDescriptionText returns the pre-structured DescriptionText value for
+// compatibility with external label services and PRINT_COMMAND templates.
+func (c LabelContent) LegacyDescriptionText() string {
+	text := c.Name
+	if c.Location != "" {
+		text += fmt.Sprintf("\nLocation: %s", c.Location)
+	}
+	return text
+}
+
 type GenerateParameters struct {
 	Width                 int
 	Height                int
@@ -50,6 +78,7 @@ type GenerateParameters struct {
 	Dpi                   float64
 	URL                   string
 	DynamicLength         bool
+	Content               *LabelContent
 }
 
 func (p *GenerateParameters) Validate() error {
@@ -84,6 +113,357 @@ func NewGenerateParams(width int, height int, margin int, padding int, fontSize 
 		AdditionalInformation: additionalInformation,
 		DynamicLength:         dynamicLength,
 	}
+}
+
+// NewGenerateParamsWithContent builds parameters for the structured label
+// renderer while populating the legacy TitleText/DescriptionText fields for
+// external label services and PRINT_COMMAND compatibility.
+func NewGenerateParamsWithContent(width int, height int, margin int, padding int, fontSize float64, content LabelContent, url string, dynamicLength bool, additionalInformation *string) GenerateParameters {
+	params := NewGenerateParams(width, height, margin, padding, fontSize, content.Title, content.LegacyDescriptionText(), url, dynamicLength, additionalInformation)
+	params.Content = &content
+	return params
+}
+
+func sortedTagNames(tags []string) []string {
+	names := make([]string, 0, len(tags))
+	for _, tag := range tags {
+		if trimmed := strings.TrimSpace(tag); trimmed != "" {
+			names = append(names, trimmed)
+		}
+	}
+	sort.SliceStable(names, func(i, j int) bool {
+		left := strings.ToLower(names[i])
+		right := strings.ToLower(names[j])
+		if left == right {
+			return names[i] < names[j]
+		}
+		return left < right
+	})
+	return names
+}
+
+type labelIconKind int
+
+const (
+	iconNone labelIconKind = iota
+	iconTag
+	iconLocation
+)
+
+const iconRowEmpty = "........................"
+
+// The two 24x24 bitmaps are shared with the browser offline renderer so the
+// same monochrome tag and location-pin contours appear online and offline.
+var tagIconRows = [24]string{
+	iconRowEmpty,
+	iconRowEmpty,
+	iconRowEmpty,
+	iconRowEmpty,
+	"...#########............",
+	"...#.......##...........",
+	"...#..###...##..........",
+	"...#.#####...##.........",
+	"...#.#####....##........",
+	"...#..###......##.......",
+	"...#............##......",
+	"...##............##.....",
+	"....##...........##.....",
+	".....##.........##......",
+	"......##.......##.......",
+	".......##.....##........",
+	"........##...##.........",
+	".........##.##..........",
+	"..........###...........",
+	"...........#............",
+	iconRowEmpty,
+	iconRowEmpty,
+	iconRowEmpty,
+	iconRowEmpty,
+}
+
+var locationIconRows = [24]string{
+	iconRowEmpty,
+	iconRowEmpty,
+	"..........####..........",
+	"........########........",
+	".......##......##.......",
+	"......##........##......",
+	"......#..........#......",
+	".....##...####...##.....",
+	".....##...####...##.....",
+	".....##...####...##.....",
+	".....##...####...##.....",
+	"......#..........#......",
+	"......##........##......",
+	".......##......##.......",
+	".......##########.......",
+	"........########........",
+	"........##....##........",
+	".........##..##.........",
+	".........##..##.........",
+	"..........####..........",
+	"..........####..........",
+	"...........##...........",
+	iconRowEmpty,
+	iconRowEmpty,
+}
+
+type labelTextStyle int
+
+const (
+	labelStyleTitle labelTextStyle = iota
+	labelStyleName
+	labelStyleBody
+	styleCount
+)
+
+type labelBlock struct {
+	text  string
+	style labelTextStyle
+	icon  labelIconKind
+}
+
+type plannedLabelLine struct {
+	text   string
+	style  labelTextStyle
+	indent int
+	icon   labelIconKind
+}
+
+type labelLayoutPlan struct {
+	titleLines   []plannedLabelLine
+	rightLines   []plannedLabelLine
+	bottomLines  []plannedLabelLine
+	totalHeight  int
+	bottomStartY int
+	iconSize     int
+	iconGap      int
+}
+
+type labelFonts struct {
+	fonts     [styleCount]*truetype.Font
+	sizes     [styleCount]float64
+	faces     [styleCount]font.Face
+	contexts  [styleCount]*freetype.Context
+	lineSpace [styleCount]int
+}
+
+func newLabelFonts(params *GenerateParameters, regularFont, boldFont *truetype.Font) *labelFonts {
+	nameSize := params.TitleFontSize * 0.9
+	if nameSize <= 0 {
+		nameSize = params.TitleFontSize
+	}
+	bodySize := params.DescriptionFontSize
+	if bodySize <= 0 {
+		bodySize = params.TitleFontSize * 0.8
+	}
+
+	fonts := &labelFonts{}
+	fonts.fonts[labelStyleTitle] = boldFont
+	fonts.fonts[labelStyleName] = regularFont
+	fonts.fonts[labelStyleBody] = regularFont
+	fonts.sizes[labelStyleTitle] = params.TitleFontSize
+	fonts.sizes[labelStyleName] = nameSize
+	fonts.sizes[labelStyleBody] = bodySize
+
+	tmpImg := image.NewRGBA(image.Rect(0, 0, 1, 1))
+	for style := labelStyleTitle; style < styleCount; style++ {
+		fonts.faces[style] = truetype.NewFace(fonts.fonts[style], &truetype.Options{
+			Size: fonts.sizes[style],
+			DPI:  params.Dpi,
+		})
+		fonts.contexts[style] = createContext(fonts.fonts[style], fonts.sizes[style], tmpImg, params.Dpi)
+		fonts.lineSpace[style] = fonts.contexts[style].PointToFixed(fonts.sizes[style]).Round()
+	}
+	return fonts
+}
+
+func buildLabelBlocks(params *GenerateParameters) []labelBlock {
+	if params.Content == nil {
+		text := params.DescriptionText
+		if params.AdditionalInformation != nil {
+			text += "\n" + *params.AdditionalInformation
+		}
+		if text == "" {
+			return nil
+		}
+		return []labelBlock{{text: text, style: labelStyleBody}}
+	}
+
+	content := params.Content
+	var blocks []labelBlock
+	if name := strings.TrimSpace(content.Name); name != "" {
+		blocks = append(blocks, labelBlock{text: name, style: labelStyleName})
+	}
+	if content.ShowDescription {
+		if description := strings.TrimSpace(content.Description); description != "" {
+			blocks = append(blocks, labelBlock{text: description, style: labelStyleBody})
+		}
+	}
+	if content.ShowTags {
+		tags := sortedTagNames(content.Tags)
+		if len(tags) > 0 {
+			blocks = append(blocks, labelBlock{text: strings.Join(tags, ", "), style: labelStyleBody, icon: iconTag})
+		}
+	}
+	if content.ShowLocation {
+		if location := strings.TrimSpace(content.Location); location != "" {
+			blocks = append(blocks, labelBlock{text: location, style: labelStyleBody, icon: iconLocation})
+		}
+	}
+	if params.AdditionalInformation != nil {
+		if additional := strings.TrimSpace(*params.AdditionalInformation); additional != "" {
+			blocks = append(blocks, labelBlock{text: additional, style: labelStyleBody})
+		}
+	}
+	return blocks
+}
+
+func planLabelLayout(params *GenerateParameters, fonts *labelFonts) labelLayoutPlan {
+	maxWidth := params.Width - (params.Margin * 2) - params.ComponentPadding
+	rightWidth := maxWidth - params.QrSize
+	if rightWidth < 1 {
+		rightWidth = 1
+	}
+	if maxWidth < 1 {
+		maxWidth = 1
+	}
+
+	titleSpacing := fonts.lineSpace[labelStyleTitle]
+	titleLines, _ := wrapText(params.TitleText, fonts.faces[labelStyleTitle], rightWidth, -1, titleSpacing, fonts.contexts[labelStyleTitle])
+	titleHeight := titleSpacing * len(titleLines)
+
+	iconSize := int(fonts.sizes[labelStyleBody] + 0.5)
+	if iconSize < 12 {
+		iconSize = 12
+	}
+	iconGap := int(fonts.sizes[labelStyleBody]*0.25 + 0.5)
+	if iconGap < 2 {
+		iconGap = 2
+	}
+	iconIndent := iconSize + iconGap
+
+	plan := labelLayoutPlan{
+		iconSize: iconSize,
+		iconGap:  iconGap,
+	}
+	for _, line := range titleLines {
+		plan.titleLines = append(plan.titleLines, plannedLabelLine{text: line, style: labelStyleTitle})
+	}
+
+	rightRemainingHeight := params.QrSize - titleHeight
+	bottomMode := false
+	for _, block := range buildLabelBlocks(params) {
+		prefix := 0
+		if block.icon != iconNone {
+			prefix = iconIndent
+		}
+		style := block.style
+		spacing := fonts.lineSpace[style]
+		widthClamp := func(width int) int {
+			if width < 1 {
+				return 1
+			}
+			return width
+		}
+
+		if bottomMode {
+			lines, _ := wrapText(block.text, fonts.faces[style], widthClamp(maxWidth-prefix), -1, spacing, fonts.contexts[style])
+			for index, line := range lines {
+				planned := plannedLabelLine{text: line, style: style, indent: prefix}
+				if index == 0 && block.icon != iconNone {
+					planned.icon = block.icon
+				}
+				plan.bottomLines = append(plan.bottomLines, planned)
+			}
+			continue
+		}
+
+		lines, remaining := wrapText(block.text, fonts.faces[style], widthClamp(rightWidth-prefix), rightRemainingHeight, spacing, fonts.contexts[style])
+		emitted := 0
+		for index, line := range lines {
+			planned := plannedLabelLine{text: line, style: style, indent: prefix}
+			if index == 0 && block.icon != iconNone {
+				planned.icon = block.icon
+			}
+			plan.rightLines = append(plan.rightLines, planned)
+			rightRemainingHeight -= spacing
+			emitted++
+		}
+		if remaining != "" {
+			bottomMode = true
+			bottomLines, _ := wrapText(remaining, fonts.faces[style], widthClamp(maxWidth-prefix), -1, spacing, fonts.contexts[style])
+			for index, line := range bottomLines {
+				planned := plannedLabelLine{text: line, style: style, indent: prefix}
+				if emitted == 0 && index == 0 && block.icon != iconNone {
+					planned.icon = block.icon
+				}
+				plan.bottomLines = append(plan.bottomLines, planned)
+			}
+		}
+	}
+
+	totalHeight := params.Margin
+	totalHeight += titleHeight
+	totalHeight += params.ComponentPadding / 4
+	for _, line := range plan.rightLines {
+		totalHeight += fonts.lineSpace[line.style]
+	}
+	if len(plan.bottomLines) > 0 {
+		totalHeight = max(params.Margin+params.QrSize+params.ComponentPadding/2, totalHeight)
+		plan.bottomStartY = totalHeight
+		for _, line := range plan.bottomLines {
+			totalHeight += fonts.lineSpace[line.style]
+		}
+		totalHeight += params.Margin
+	}
+	plan.totalHeight = totalHeight
+	return plan
+}
+
+func drawLabelIcon(img *image.RGBA, icon labelIconKind, x, y, size int) {
+	var rows [24]string
+	switch icon {
+	case iconTag:
+		rows = tagIconRows
+	case iconLocation:
+		rows = locationIconRows
+	default:
+		return
+	}
+	cell := float64(size) / 24.0
+	black := &image.Uniform{C: color.Black}
+	for row := 0; row < 24; row++ {
+		for column := 0; column < 24; column++ {
+			if rows[row][column] != '#' {
+				continue
+			}
+			x0 := x + int(float64(column)*cell+0.5)
+			x1 := x + int(float64(column+1)*cell+0.5)
+			y0 := y + int(float64(row)*cell+0.5)
+			y1 := y + int(float64(row+1)*cell+0.5)
+			if x1 <= x0 {
+				x1 = x0 + 1
+			}
+			if y1 <= y0 {
+				y1 = y0 + 1
+			}
+			draw.Draw(img, image.Rect(x0, y0, x1, y1), black, image.Point{}, draw.Over)
+		}
+	}
+}
+
+func drawPlannedLine(img *image.RGBA, contexts *[styleCount]*freetype.Context, fonts *labelFonts, line plannedLabelLine, baseX, y, iconSize int) (int, error) {
+	spacing := fonts.lineSpace[line.style]
+	if line.icon != iconNone {
+		iconY := y + max(0, (spacing-iconSize)/2)
+		drawLabelIcon(img, line.icon, baseX, iconY, iconSize)
+	}
+	pt := freetype.Pt(baseX+line.indent, y+spacing)
+	if _, err := contexts[line.style].DrawString(line.text, pt); err != nil {
+		return y, err
+	}
+	return y + spacing, nil
 }
 
 func measureString(text string, face font.Face, ctx *freetype.Context) int {
@@ -203,19 +583,6 @@ func GenerateLabel(w io.Writer, params *GenerateParameters, cfg *config.Config) 
 		return fetchLabelFromURL(w, *cfg.LabelMaker.LabelServiceUrl, params, cfg)
 	}
 
-	bodyText := params.DescriptionText
-	if params.AdditionalInformation != nil {
-		bodyText = bodyText + "\n" + *params.AdditionalInformation
-	}
-
-	// Create QR code
-	qr, err := qrcode.New(params.URL, qrcode.Medium)
-	if err != nil {
-		return err
-	}
-	qr.DisableBorder = true
-	qrImage := qr.Image(params.QrSize)
-
 	regularFont, err := loadFont(cfg, FontTypeRegular)
 	if err != nil {
 		return err
@@ -226,53 +593,20 @@ func GenerateLabel(w io.Writer, params *GenerateParameters, cfg *config.Config) 
 		return err
 	}
 
-	regularFace := truetype.NewFace(regularFont, &truetype.Options{
-		Size: params.DescriptionFontSize,
-		DPI:  params.Dpi,
-	})
-	boldFace := truetype.NewFace(boldFont, &truetype.Options{
-		Size: params.TitleFontSize,
-		DPI:  params.Dpi,
-	})
-
-	// Calculate text area dimensions
-	maxWidth := params.Width - (params.Margin * 2) - params.ComponentPadding
-
-	// Create temporary contexts for text measurement
-	tmpImg := image.NewRGBA(image.Rect(0, 0, 1, 1))
-	boldContext := createContext(boldFont, params.TitleFontSize, tmpImg, params.Dpi)
-	regularContext := createContext(regularFont, params.DescriptionFontSize, tmpImg, params.Dpi)
-
-	// Calculate total height needed
-	totalHeight := params.Margin
-	titleLineSpacing := boldContext.PointToFixed(params.TitleFontSize).Round()
-
-	titleLines, _ := wrapText(params.TitleText, boldFace, maxWidth-params.QrSize, -1, titleLineSpacing, boldContext)
-	titleHeight := titleLineSpacing * len(titleLines)
-	totalHeight += titleHeight
-
-	totalHeight += params.ComponentPadding / 4
-
-	regularLineSpacing := regularContext.PointToFixed(params.DescriptionFontSize).Round()
-	descriptionLinesRight, descriptionRemaining := wrapText(bodyText, regularFace, maxWidth-params.QrSize, params.QrSize-titleHeight, regularLineSpacing, regularContext)
-	totalHeight += regularLineSpacing * len(descriptionLinesRight)
-
-	var textYBottomText int
-	var descriptionLinesBottom []string
-	hasBottomText := descriptionRemaining != ""
-	if hasBottomText {
-		totalHeight = max(params.Margin+params.QrSize+params.ComponentPadding/2, totalHeight)
-		textYBottomText = totalHeight
-		descriptionLinesBottom, _ = wrapText(descriptionRemaining, regularFace, maxWidth, -1, regularLineSpacing, regularContext)
-		totalHeight += regularLineSpacing * len(descriptionLinesBottom)
-		totalHeight += params.Margin
+	// Create QR code
+	qr, err := qrcode.New(params.URL, qrcode.Medium)
+	if err != nil {
+		return err
 	}
+	qr.DisableBorder = true
+	qrImage := qr.Image(params.QrSize)
 
-	var requiredHeight int
+	fonts := newLabelFonts(params, regularFont, boldFont)
+	plan := planLabelLayout(params, fonts)
+
+	requiredHeight := params.Height
 	if params.DynamicLength {
-		requiredHeight = max(totalHeight, params.QrSize+(params.Margin*2))
-	} else {
-		requiredHeight = params.Height
+		requiredHeight = max(plan.totalHeight, params.QrSize+(params.Margin*2))
 	}
 
 	// Create the actual image with calculated height
@@ -287,40 +621,37 @@ func GenerateLabel(w io.Writer, params *GenerateParameters, cfg *config.Config) 
 		image.Point{},
 		draw.Over)
 
-	// Create final drawing contexts
-	boldContext = createContext(boldFont, params.TitleFontSize, img, params.Dpi)
-	regularContext = createContext(regularFont, params.DescriptionFontSize, img, params.Dpi)
+	var contexts [styleCount]*freetype.Context
+	for style := labelStyleTitle; style < styleCount; style++ {
+		contexts[style] = createContext(fonts.fonts[style], fonts.sizes[style], img, params.Dpi)
+	}
 
 	textXRight := params.Margin + params.ComponentPadding + params.QrSize
 	textY := params.Margin - 8
 
 	// Draw title
-	for _, line := range titleLines {
-		pt := freetype.Pt(textXRight, textY+titleLineSpacing)
-		if _, err = boldContext.DrawString(line, pt); err != nil {
+	for _, line := range plan.titleLines {
+		textY, err = drawPlannedLine(img, &contexts, fonts, line, textXRight, textY, plan.iconSize)
+		if err != nil {
 			return err
 		}
-		textY += titleLineSpacing
 	}
 
-	// Draw description right from QR Code
+	// Draw structured content right from QR Code
 	textY += params.ComponentPadding / 4
-	for _, line := range descriptionLinesRight {
-		pt := freetype.Pt(textXRight, textY+regularLineSpacing)
-		if _, err = regularContext.DrawString(line, pt); err != nil {
+	for _, line := range plan.rightLines {
+		textY, err = drawPlannedLine(img, &contexts, fonts, line, textXRight, textY, plan.iconSize)
+		if err != nil {
 			return err
 		}
-		textY += regularLineSpacing
 	}
 
-	// Draw description below QR Code
-	if hasBottomText {
-		for _, line := range descriptionLinesBottom {
-			pt := freetype.Pt(params.Margin, textYBottomText+regularLineSpacing)
-			if _, err = regularContext.DrawString(line, pt); err != nil {
-				return err
-			}
-			textYBottomText += regularLineSpacing
+	// Draw overflow below QR Code
+	bottomY := plan.bottomStartY
+	for _, line := range plan.bottomLines {
+		bottomY, err = drawPlannedLine(img, &contexts, fonts, line, params.Margin, bottomY, plan.iconSize)
+		if err != nil {
+			return err
 		}
 	}
 
@@ -365,6 +696,18 @@ func fetchLabelFromURL(w io.Writer, serviceURL string, params *GenerateParameter
 	// Add AdditionalInformation if it exists
 	if params.AdditionalInformation != nil {
 		query.Set("AdditionalInformation", *params.AdditionalInformation)
+	}
+
+	// Structured content is additive: existing services keep reading
+	// TitleText and DescriptionText, while new services can use the
+	// visibility flags and structured description, tags and location.
+	if params.Content != nil {
+		query.Set("ShowDescription", fmt.Sprintf("%t", params.Content.ShowDescription))
+		query.Set("ShowTags", fmt.Sprintf("%t", params.Content.ShowTags))
+		query.Set("ShowLocation", fmt.Sprintf("%t", params.Content.ShowLocation))
+		query.Set("Description", params.Content.Description)
+		query.Set("Tags", strings.Join(sortedTagNames(params.Content.Tags), ","))
+		query.Set("Location", params.Content.Location)
 	}
 
 	// Set the query parameters
@@ -514,7 +857,6 @@ func PrintLabel(cfg *config.Config, params *GenerateParameters) error {
 		"URL":                   params.URL,
 		"DynamicLength":         fmt.Sprintf("%t", params.DynamicLength),
 	}
-
 	// SECURITY: split the admin-configured command into argv tokens *before*
 	// substituting any values, then render each token independently. Several of
 	// these fields (TitleText/DescriptionText, derived from item and location

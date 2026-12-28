@@ -139,6 +139,7 @@ async function mockActionsApi(
   onCommand?: CommandHandler
 ): Promise<MockApi> {
   let snapshot = initialSnapshot;
+  let snapshotGeneration = 0;
   const api: MockApi = {
     commands: [],
     snapshotRequests: [],
@@ -186,8 +187,39 @@ async function mockActionsApi(
             role: "owner",
             commercialStatus: "active",
             currency: snapshot.collection.currency,
+            legacyLabelOrigins: snapshot.collection.legacyLabelOrigins,
+            labelSettings: snapshot.collection.labelSettings,
           },
         ],
+      });
+      return;
+    }
+    if (path === "/api/v1/groups" && method === "PUT") {
+      const body = request.postDataJSON() as {
+        name?: string;
+        currency?: string;
+        legacyLabelOrigins?: string[];
+        labelSettings?: OfflineSnapshotV1["collection"]["labelSettings"];
+      };
+      snapshot.collection.name = body.name ?? snapshot.collection.name;
+      snapshot.collection.currency = body.currency ?? snapshot.collection.currency;
+      snapshot.collection.legacyLabelOrigins = body.legacyLabelOrigins ?? snapshot.collection.legacyLabelOrigins;
+      if (body.labelSettings) {
+        snapshot.collection.labelSettings = body.labelSettings;
+      }
+      snapshot.snapshotVersion = `${snapshot.snapshotVersion}_settings`;
+      await route.fulfill({
+        json: {
+          id: COLLECTION_A,
+          name: snapshot.collection.name,
+          currency: snapshot.collection.currency,
+          commercialStatus: "active",
+          role: "owner",
+          legacyLabelOrigins: snapshot.collection.legacyLabelOrigins,
+          labelSettings: snapshot.collection.labelSettings,
+          createdAt: snapshot.capturedAt,
+          updatedAt: snapshot.capturedAt,
+        },
       });
       return;
     }
@@ -200,6 +232,9 @@ async function mockActionsApi(
           commercialStatus: "active",
           role: "owner",
           legacyLabelOrigins: snapshot.collection.legacyLabelOrigins,
+          labelSettings: snapshot.collection.labelSettings,
+          createdAt: snapshot.capturedAt,
+          updatedAt: snapshot.capturedAt,
         },
       });
       return;
@@ -211,6 +246,8 @@ async function mockActionsApi(
     }
     const snapshotMatch = /^\/api\/v1\/offline\/collections\/([^/]+)\/snapshot$/.exec(path);
     if (snapshotMatch && method === "GET") {
+      snapshotGeneration += 1;
+      snapshot.snapshotVersion = `${snapshot.snapshotVersion.replace(/_\d+$/, "")}_${snapshotGeneration}`;
       await route.fulfill({ json: snapshot, headers: { "Cache-Control": "no-store" } });
       return;
     }
@@ -870,6 +907,91 @@ test.describe("Offline PWA card and list actions", () => {
     await expect(acceptedDialog.getByTestId("label-browser-print")).toBeEnabled();
     await expect(acceptedDialog.getByTestId("label-maker-unavailable")).toHaveCount(0);
     expect(newItemId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(api.labelRequests).toEqual([]);
+  });
+
+  test("collection label settings saved online flow into the refreshed offline copy and local preview", async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    test.setTimeout(120_000);
+    const snapshot = snapshotFixture();
+    for (const entity of snapshot.entities) {
+      entity.attachments = [];
+    }
+    const api = await mockActionsApi(context, snapshot);
+    await prepareSession(page, context, baseURL);
+    await seedOffline(page, snapshot);
+    await setOnline(page);
+    await page.goto("/offline");
+    const collectionCard = page.getByTestId(`offline-collection-${COLLECTION_A}`);
+    await expect(collectionCard).toBeVisible();
+    await collectionCard.getByTestId("offline-refresh-collection").click();
+    await expect(collectionCard.getByTestId("offline-collection-status")).toContainText("Онлайн", { timeout: 15_000 });
+
+    // The offline copy exists, so the local preview is used even while online.
+    await page.goto(`/item/${ITEM_ID}`);
+    await expect(page.getByTestId("label-maker-open")).toBeVisible();
+    await page.getByTestId("label-maker-open").click();
+    const beforeDialog = page.getByRole("dialog");
+    await expect(beforeDialog.getByTestId("label-maker-image")).toBeVisible();
+    const beforeImage = await beforeDialog.getByTestId("label-maker-image").getAttribute("src");
+    expect(beforeImage).toMatch(/^data:image\/png/);
+    await page.keyboard.press("Escape");
+
+    // Save the three switches online with the collection settings form.
+    await page.goto("/collection/settings");
+    await expect(
+      page.getByRole("heading", { name: "Этикетки" }).or(page.getByText("Этикетки", { exact: true }))
+    ).toBeVisible();
+    await page.locator("#label-show-description").click();
+    await page.locator("#label-show-tags").click();
+    await page.locator("#label-show-location").click();
+    await page.getByRole("button", { name: "Сохранить настройки" }).click();
+    await expect.poll(() => api.mutations).toContain("PUT /api/v1/groups");
+    await expect(page.locator("#label-show-description")).toBeChecked();
+    await expect(page.locator("#label-show-tags")).toBeChecked();
+    await expect(page.locator("#label-show-location")).not.toBeChecked();
+
+    // Refresh the saved offline copy from the updated snapshot.
+    await page.goto("/offline");
+    await expect(page.getByTestId(`offline-collection-${COLLECTION_A}`)).toBeVisible();
+    await page.getByTestId("offline-refresh-collection").click();
+    await expect
+      .poll(async () =>
+        page.evaluate(async () => {
+          const db = await new Promise<IDBDatabase>((resolve, reject) => {
+            const request = indexedDB.open("thingatlas-offline");
+            request.onsuccess = () => resolve(request.result);
+            request.onerror = () => reject(request.error);
+          });
+          try {
+            const records = await new Promise<Array<Record<string, unknown>>>((resolve, reject) => {
+              const tx = db.transaction("copies", "readonly");
+              const request = tx.objectStore("copies").getAll();
+              request.onsuccess = () => resolve(request.result as Array<Record<string, unknown>>);
+              request.onerror = () => reject(request.error);
+            });
+            return records[0]?.snapshot
+              ? (records[0].snapshot as { collection: { labelSettings?: Record<string, boolean> } }).collection
+                  .labelSettings
+              : null;
+          } finally {
+            db.close();
+          }
+        })
+      )
+      .toEqual({ showDescription: true, showTags: true, showLocation: false });
+
+    // The local preview now renders from the refreshed snapshot settings.
+    await page.goto(`/item/${ITEM_ID}`);
+    await page.getByTestId("label-maker-open").click();
+    const afterDialog = page.getByRole("dialog");
+    const afterImage = afterDialog.getByTestId("label-maker-image");
+    await expect(afterImage).toBeVisible();
+    await expect(afterImage).toHaveAttribute("src", /^data:image\/png/);
+    expect(await afterImage.getAttribute("src")).not.toBe(beforeImage);
     expect(api.labelRequests).toEqual([]);
   });
 

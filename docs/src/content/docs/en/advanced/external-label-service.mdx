@@ -27,17 +27,31 @@ The service is called using an **HTTP `GET` request**.  All parameters are passe
 |-----------------------|--------|----------------------------------------------|-----------------------------------------------------------------------|
 | AdditionalInformation | string | Extra free text to include on the label.     | `HBOX_LABEL_MAKER_ADDITIONAL_INFORMATION`                             |
 | ComponentPadding      | int    | Padding around label components (pixels).    | `HBOX_LABEL_MAKER_PADDING`                                            |
+| Description           | string | Entity description for the label.            | Item, asset or location `description` (empty when unset)              |
 | DescriptionFontSize   | float  | Font size for the description text.          |                                                                       |
-| DescriptionText       | string | Descriptive text, can be multi-line.         | Item name or "Homebox Location"                                       |
+| DescriptionText       | string | Legacy descriptive text, can be multi-line.  | Item name or "Homebox Location"                                       |
 | Dpi                   | float  | Rendering resolution (dots per inch).        |                                                                       |
 | DynamicLength         | bool   | Whether the label length should auto-adjust. | `HBOX_LABEL_MAKER_DYNAMIC_LENGTH`                                     |
 | Height                | int    | Label height in pixels.                      | `HBOX_LABEL_MAKER_HEIGHT`                                             |
+| Location              | string | Direct parent location name.                 | Parent location name, empty for location labels                       |
 | Margin                | int    | Margin around the label in pixels.           | `HBOX_LABEL_MAKER_MARGIN`                                             |
 | QrSize                | int    | Size of the QR code element in pixels.       |                                                                       |
+| ShowDescription       | bool   | Whether the description is enabled.          | Collection label setting                                             |
+| ShowLocation          | bool   | Whether the location is enabled.             | Collection label setting                                             |
+| ShowTags              | bool   | Whether tags are enabled.                    | Collection label setting                                             |
+| Tags                  | string | Comma-separated sorted tag names.            | Entity tag names, empty when untagged                                |
 | TitleFontSize         | float  | Font size for the title text.                |                                                                       |
 | TitleText             | string | Main label title (e.g. product code).        | Asset ID or Location Name                                             |
 | URL                   | string | URL to be encoded into the QR code.          | Generated based on the configured homebox URL and Asset / Location ID |
 | Width                 | int    | Label width in pixels.                       | `HBOX_LABEL_MAKER_WIDTH`                                              |
+
+`TitleText` and `DescriptionText` keep their existing meaning for services
+written before the structured parameters were added. New services can use
+`ShowDescription`, `ShowTags`, `ShowLocation`, `Description`, `Tags` and
+`Location` to follow the collection's label settings; the flags are sent even
+when the corresponding value is empty. For a location label `Location` is
+empty because the title is already the location and no storage-location line
+is printed.
 
 ## Response
 

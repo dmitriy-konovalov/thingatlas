@@ -5524,6 +5524,18 @@ const docTemplate = `{
                     "description": "ID of the ent.",
                     "type": "string"
                 },
+                "label_show_description": {
+                    "description": "LabelShowDescription holds the value of the \"label_show_description\" field.",
+                    "type": "boolean"
+                },
+                "label_show_location": {
+                    "description": "LabelShowLocation holds the value of the \"label_show_location\" field.",
+                    "type": "boolean"
+                },
+                "label_show_tags": {
+                    "description": "LabelShowTags holds the value of the \"label_show_tags\" field.",
+                    "type": "boolean"
+                },
                 "legacy_label_origins": {
                     "description": "Origin URLs of earlier label QR/AR links",
                     "type": "array",
@@ -8053,6 +8065,9 @@ const docTemplate = `{
                 "id": {
                     "type": "string"
                 },
+                "labelSettings": {
+                    "$ref": "#/definitions/repo.LabelSettings"
+                },
                 "legacyLabelOrigins": {
                     "type": "array",
                     "items": {
@@ -8175,6 +8190,15 @@ const docTemplate = `{
                 "currency": {
                     "type": "string"
                 },
+                "labelSettings": {
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/repo.LabelSettingsUpdate"
+                        }
+                    ],
+                    "x-nullable": true,
+                    "x-omitempty": true
+                },
                 "legacyLabelOrigins": {
                     "type": "array",
                     "items": {
@@ -8229,6 +8253,40 @@ const docTemplate = `{
                 },
                 "type": {
                     "type": "string"
+                }
+            }
+        },
+        "repo.LabelSettings": {
+            "type": "object",
+            "properties": {
+                "showDescription": {
+                    "type": "boolean"
+                },
+                "showLocation": {
+                    "type": "boolean"
+                },
+                "showTags": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "repo.LabelSettingsUpdate": {
+            "type": "object",
+            "properties": {
+                "showDescription": {
+                    "type": "boolean",
+                    "x-nullable": true,
+                    "x-omitempty": true
+                },
+                "showLocation": {
+                    "type": "boolean",
+                    "x-nullable": true,
+                    "x-omitempty": true
+                },
+                "showTags": {
+                    "type": "boolean",
+                    "x-nullable": true,
+                    "x-omitempty": true
                 }
             }
         },
@@ -8698,6 +8756,9 @@ const docTemplate = `{
                 },
                 "id": {
                     "type": "string"
+                },
+                "labelSettings": {
+                    "$ref": "#/definitions/repo.LabelSettings"
                 },
                 "legacyLabelOrigins": {
                     "type": "array",

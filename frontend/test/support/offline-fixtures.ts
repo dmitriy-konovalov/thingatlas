@@ -1,4 +1,4 @@
-import type { OfflineSnapshotV1 } from "../../lib/offline/types";
+import type { OfflineLabelSettings, OfflineSnapshotV1 } from "../../lib/offline/types";
 
 export const INSTANCE_ID = "instance-1";
 export const USER_A = "11111111-1111-4111-8111-111111111111";
@@ -23,6 +23,7 @@ export interface SnapshotFixtureOptions {
   externalLink?: boolean;
   secret?: string;
   legacyLabelOrigins?: string[];
+  labelSettings?: OfflineLabelSettings;
 }
 
 export function makeSnapshot(
@@ -77,6 +78,11 @@ export function makeSnapshot(
       name: options.name ?? "Home",
       currency: "RUB",
       legacyLabelOrigins: options.legacyLabelOrigins ?? [],
+      labelSettings: options.labelSettings ?? {
+        showDescription: false,
+        showTags: false,
+        showLocation: true,
+      },
     },
     tags: [
       {

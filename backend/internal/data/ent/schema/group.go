@@ -98,6 +98,19 @@ func (Group) Fields() []ent.Field {
 		field.JSON("legacy_label_origins", []string{}).
 			Default([]string{}).
 			Comment("Origin URLs of earlier label QR/AR links"),
+		// label_show_description controls whether a single printed label shows
+		// the entity description below its name. It is off by default.
+		field.Bool("label_show_description").
+			Default(false),
+		// label_show_tags controls whether a single printed label shows the
+		// entity's tag names next to the tag icon. It is off by default.
+		field.Bool("label_show_tags").
+			Default(false),
+		// label_show_location controls whether an item or asset label shows the
+		// direct parent location next to the location icon. It is on by default
+		// to keep the previous label composition for existing collections.
+		field.Bool("label_show_location").
+			Default(true),
 	}
 }
 

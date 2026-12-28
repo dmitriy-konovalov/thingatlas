@@ -116,12 +116,17 @@ func NewGroupRepository(db *ent.Client, attachments *AttachmentRepo) *GroupRepos
 			legacyLabelOrigins = []string{}
 		}
 		return Group{
-			ID:                  g.ID,
-			Name:                g.Name,
-			CreatedAt:           g.CreatedAt,
-			UpdatedAt:           g.UpdatedAt,
-			Currency:            strings.ToUpper(g.Currency),
-			LegacyLabelOrigins:  legacyLabelOrigins,
+			ID:                 g.ID,
+			Name:               g.Name,
+			CreatedAt:          g.CreatedAt,
+			UpdatedAt:          g.UpdatedAt,
+			Currency:           strings.ToUpper(g.Currency),
+			LegacyLabelOrigins: legacyLabelOrigins,
+			LabelSettings: LabelSettings{
+				ShowDescription: g.LabelShowDescription,
+				ShowTags:        g.LabelShowTags,
+				ShowLocation:    g.LabelShowLocation,
+			},
 			StateRevision:       g.StateRevision,
 			Hosted:              g.Hosted,
 			ClosureRevision:     g.ClosureRevision,
@@ -163,6 +168,7 @@ type (
 		UpdatedAt          time.Time        `json:"updatedAt,omitempty"`
 		Currency           string           `json:"currency,omitempty"`
 		LegacyLabelOrigins []string         `json:"legacyLabelOrigins"`
+		LabelSettings      LabelSettings    `json:"labelSettings"`
 		StateRevision      int64            `json:"-"`
 		CommercialStatus   CommercialStatus `json:"commercialStatus,omitempty" enums:"unconfirmed,active,inactive"`
 		Hosted             bool             `json:"-"`
@@ -182,10 +188,23 @@ type (
 		ProvisioningSubject string `json:"-"`
 	}
 
+	LabelSettings struct {
+		ShowDescription bool `json:"showDescription"`
+		ShowTags        bool `json:"showTags"`
+		ShowLocation    bool `json:"showLocation"`
+	}
+
+	LabelSettingsUpdate struct {
+		ShowDescription *bool `json:"showDescription,omitempty" extensions:"x-nullable,x-omitempty"`
+		ShowTags        *bool `json:"showTags,omitempty"        extensions:"x-nullable,x-omitempty"`
+		ShowLocation    *bool `json:"showLocation,omitempty"    extensions:"x-nullable,x-omitempty"`
+	}
+
 	GroupUpdate struct {
-		Name               string   `json:"name"`
-		Currency           string   `json:"currency"`
-		LegacyLabelOrigins []string `json:"legacyLabelOrigins,omitempty"`
+		Name               string               `json:"name"`
+		Currency           string               `json:"currency"`
+		LegacyLabelOrigins []string             `json:"legacyLabelOrigins,omitempty"`
+		LabelSettings      *LabelSettingsUpdate `json:"labelSettings,omitempty"      extensions:"x-nullable,x-omitempty"`
 	}
 
 	GroupInvitationCreate struct {
@@ -473,11 +492,22 @@ func (r *GroupRepository) GroupUpdate(ctx context.Context, id uuid.UUID, data Gr
 	if legacyLabelOrigins == nil {
 		legacyLabelOrigins = []string{}
 	}
-	entity, err := r.db.Group.UpdateOneID(id).
+	update := r.db.Group.UpdateOneID(id).
 		SetName(data.Name).
 		SetCurrency(strings.ToLower(data.Currency)).
-		SetLegacyLabelOrigins(legacyLabelOrigins).
-		Save(ctx)
+		SetLegacyLabelOrigins(legacyLabelOrigins)
+	if data.LabelSettings != nil {
+		if data.LabelSettings.ShowDescription != nil {
+			update.SetLabelShowDescription(*data.LabelSettings.ShowDescription)
+		}
+		if data.LabelSettings.ShowTags != nil {
+			update.SetLabelShowTags(*data.LabelSettings.ShowTags)
+		}
+		if data.LabelSettings.ShowLocation != nil {
+			update.SetLabelShowLocation(*data.LabelSettings.ShowLocation)
+		}
+	}
+	entity, err := update.Save(ctx)
 
 	return r.groupMapper.MapErr(entity, err)
 }

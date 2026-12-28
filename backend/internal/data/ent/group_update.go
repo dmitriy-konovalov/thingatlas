@@ -379,6 +379,48 @@ func (_u *GroupUpdate) AppendLegacyLabelOrigins(v []string) *GroupUpdate {
 	return _u
 }
 
+// SetLabelShowDescription sets the "label_show_description" field.
+func (_u *GroupUpdate) SetLabelShowDescription(v bool) *GroupUpdate {
+	_u.mutation.SetLabelShowDescription(v)
+	return _u
+}
+
+// SetNillableLabelShowDescription sets the "label_show_description" field if the given value is not nil.
+func (_u *GroupUpdate) SetNillableLabelShowDescription(v *bool) *GroupUpdate {
+	if v != nil {
+		_u.SetLabelShowDescription(*v)
+	}
+	return _u
+}
+
+// SetLabelShowTags sets the "label_show_tags" field.
+func (_u *GroupUpdate) SetLabelShowTags(v bool) *GroupUpdate {
+	_u.mutation.SetLabelShowTags(v)
+	return _u
+}
+
+// SetNillableLabelShowTags sets the "label_show_tags" field if the given value is not nil.
+func (_u *GroupUpdate) SetNillableLabelShowTags(v *bool) *GroupUpdate {
+	if v != nil {
+		_u.SetLabelShowTags(*v)
+	}
+	return _u
+}
+
+// SetLabelShowLocation sets the "label_show_location" field.
+func (_u *GroupUpdate) SetLabelShowLocation(v bool) *GroupUpdate {
+	_u.mutation.SetLabelShowLocation(v)
+	return _u
+}
+
+// SetNillableLabelShowLocation sets the "label_show_location" field if the given value is not nil.
+func (_u *GroupUpdate) SetNillableLabelShowLocation(v *bool) *GroupUpdate {
+	if v != nil {
+		_u.SetLabelShowLocation(*v)
+	}
+	return _u
+}
+
 // AddUserIDs adds the "users" edge to the User entity by IDs.
 func (_u *GroupUpdate) AddUserIDs(ids ...uuid.UUID) *GroupUpdate {
 	_u.mutation.AddUserIDs(ids...)
@@ -989,6 +1031,15 @@ func (_u *GroupUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 		_spec.AddModifier(func(u *sql.UpdateBuilder) {
 			sqljson.Append(u, group.FieldLegacyLabelOrigins, value)
 		})
+	}
+	if value, ok := _u.mutation.LabelShowDescription(); ok {
+		_spec.SetField(group.FieldLabelShowDescription, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.LabelShowTags(); ok {
+		_spec.SetField(group.FieldLabelShowTags, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.LabelShowLocation(); ok {
+		_spec.SetField(group.FieldLabelShowLocation, field.TypeBool, value)
 	}
 	if _u.mutation.UsersCleared() {
 		edge := &sqlgraph.EdgeSpec{
@@ -1899,6 +1950,48 @@ func (_u *GroupUpdateOne) AppendLegacyLabelOrigins(v []string) *GroupUpdateOne {
 	return _u
 }
 
+// SetLabelShowDescription sets the "label_show_description" field.
+func (_u *GroupUpdateOne) SetLabelShowDescription(v bool) *GroupUpdateOne {
+	_u.mutation.SetLabelShowDescription(v)
+	return _u
+}
+
+// SetNillableLabelShowDescription sets the "label_show_description" field if the given value is not nil.
+func (_u *GroupUpdateOne) SetNillableLabelShowDescription(v *bool) *GroupUpdateOne {
+	if v != nil {
+		_u.SetLabelShowDescription(*v)
+	}
+	return _u
+}
+
+// SetLabelShowTags sets the "label_show_tags" field.
+func (_u *GroupUpdateOne) SetLabelShowTags(v bool) *GroupUpdateOne {
+	_u.mutation.SetLabelShowTags(v)
+	return _u
+}
+
+// SetNillableLabelShowTags sets the "label_show_tags" field if the given value is not nil.
+func (_u *GroupUpdateOne) SetNillableLabelShowTags(v *bool) *GroupUpdateOne {
+	if v != nil {
+		_u.SetLabelShowTags(*v)
+	}
+	return _u
+}
+
+// SetLabelShowLocation sets the "label_show_location" field.
+func (_u *GroupUpdateOne) SetLabelShowLocation(v bool) *GroupUpdateOne {
+	_u.mutation.SetLabelShowLocation(v)
+	return _u
+}
+
+// SetNillableLabelShowLocation sets the "label_show_location" field if the given value is not nil.
+func (_u *GroupUpdateOne) SetNillableLabelShowLocation(v *bool) *GroupUpdateOne {
+	if v != nil {
+		_u.SetLabelShowLocation(*v)
+	}
+	return _u
+}
+
 // AddUserIDs adds the "users" edge to the User entity by IDs.
 func (_u *GroupUpdateOne) AddUserIDs(ids ...uuid.UUID) *GroupUpdateOne {
 	_u.mutation.AddUserIDs(ids...)
@@ -2539,6 +2632,15 @@ func (_u *GroupUpdateOne) sqlSave(ctx context.Context) (_node *Group, err error)
 		_spec.AddModifier(func(u *sql.UpdateBuilder) {
 			sqljson.Append(u, group.FieldLegacyLabelOrigins, value)
 		})
+	}
+	if value, ok := _u.mutation.LabelShowDescription(); ok {
+		_spec.SetField(group.FieldLabelShowDescription, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.LabelShowTags(); ok {
+		_spec.SetField(group.FieldLabelShowTags, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.LabelShowLocation(); ok {
+		_spec.SetField(group.FieldLabelShowLocation, field.TypeBool, value)
 	}
 	if _u.mutation.UsersCleared() {
 		edge := &sqlgraph.EdgeSpec{

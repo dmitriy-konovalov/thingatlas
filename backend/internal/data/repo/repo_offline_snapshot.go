@@ -54,10 +54,11 @@ type OfflineSnapshotWrite struct {
 }
 
 type OfflineSnapshotCollection struct {
-	ID                 uuid.UUID `json:"id"`
-	Name               string    `json:"name"`
-	Currency           string    `json:"currency"`
-	LegacyLabelOrigins []string  `json:"legacyLabelOrigins"`
+	ID                 uuid.UUID     `json:"id"`
+	Name               string        `json:"name"`
+	Currency           string        `json:"currency"`
+	LegacyLabelOrigins []string      `json:"legacyLabelOrigins"`
+	LabelSettings      LabelSettings `json:"labelSettings"`
 }
 
 type OfflineSnapshotTag struct {
@@ -591,6 +592,11 @@ func offlineSnapshotWithClient(
 			Name:               groupRow.Name,
 			Currency:           strings.ToUpper(groupRow.Currency),
 			LegacyLabelOrigins: legacyLabelOrigins,
+			LabelSettings: LabelSettings{
+				ShowDescription: groupRow.LabelShowDescription,
+				ShowTags:        groupRow.LabelShowTags,
+				ShowLocation:    groupRow.LabelShowLocation,
+			},
 		},
 		Tags:               tags,
 		EntityTypes:        entityTypes,

@@ -3,6 +3,7 @@
   import { toast } from "@/components/ui/sonner";
   import { Button } from "@/components/ui/button";
   import { Label } from "@/components/ui/label";
+  import { Checkbox } from "@/components/ui/checkbox";
   import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
   import MdiLoading from "~icons/mdi/loading";
   import FormTextField from "~/components/Form/TextField.vue";
@@ -37,6 +38,15 @@
   const currencyCode = ref("USD");
   const currencyExample = ref("");
   const legacyLabelOriginsInput = ref("");
+  const labelShowDescription = ref(false);
+  const labelShowTags = ref(false);
+  const labelShowLocation = ref(true);
+
+  const applyLabelSettings = (settings?: Group["labelSettings"]) => {
+    labelShowDescription.value = settings?.showDescription ?? false;
+    labelShowTags.value = settings?.showTags ?? false;
+    labelShowLocation.value = settings?.showLocation ?? true;
+  };
 
   const ordinaryAccessBlocked = computed(() => isCollectionBlocked(selectedCollection.value));
   const closure = computed(() => group.value?.closure ?? selectedCollection.value?.closure ?? null);
@@ -87,6 +97,7 @@
       name.value = res.data.name;
       currencyCode.value = res.data.currency;
       legacyLabelOriginsInput.value = (res.data.legacyLabelOrigins ?? []).join("\n");
+      applyLabelSettings(res.data.labelSettings);
     } catch (e) {
       const msg = (e as Error).message ?? String(e);
       error.value = msg;
@@ -134,6 +145,11 @@
           name: name.value,
           currency: currencyCode.value,
           legacyLabelOrigins,
+          labelSettings: {
+            showDescription: labelShowDescription.value,
+            showTags: labelShowTags.value,
+            showLocation: labelShowLocation.value,
+          },
         },
         selectedCollection.value.id
       );
@@ -147,6 +163,7 @@
 
       group.value = res.data;
       legacyLabelOriginsInput.value = (res.data.legacyLabelOrigins ?? []).join("\n");
+      applyLabelSettings(res.data.labelSettings);
       setCurrency(res.data.currency);
       toast.success(t("profile.toast.group_updated"));
 
@@ -252,6 +269,33 @@
           <p class="mt-1 px-1 text-sm text-muted-foreground">
             {{ $t("collection.legacy_label_origins_hint") }}
           </p>
+        </div>
+
+        <div class="space-y-3 border-t pt-4">
+          <h2 class="text-base font-medium">
+            {{ $t("collection.labels.title") }}
+          </h2>
+          <div class="flex items-start gap-3">
+            <Checkbox id="label-show-description" v-model="labelShowDescription" class="mt-0.5" />
+            <label for="label-show-description" class="cursor-pointer text-sm">
+              <span class="font-medium">{{ $t("collection.labels.show_description") }}</span>
+              <span class="block text-muted-foreground">{{ $t("collection.labels.show_description_hint") }}</span>
+            </label>
+          </div>
+          <div class="flex items-start gap-3">
+            <Checkbox id="label-show-tags" v-model="labelShowTags" class="mt-0.5" />
+            <label for="label-show-tags" class="cursor-pointer text-sm">
+              <span class="font-medium">{{ $t("collection.labels.show_tags") }}</span>
+              <span class="block text-muted-foreground">{{ $t("collection.labels.show_tags_hint") }}</span>
+            </label>
+          </div>
+          <div class="flex items-start gap-3">
+            <Checkbox id="label-show-location" v-model="labelShowLocation" class="mt-0.5" />
+            <label for="label-show-location" class="cursor-pointer text-sm">
+              <span class="font-medium">{{ $t("collection.labels.show_location") }}</span>
+              <span class="block text-muted-foreground">{{ $t("collection.labels.show_location_hint") }}</span>
+            </label>
+          </div>
         </div>
 
         <div v-if="!ordinaryAccessBlocked" class="mt-4">

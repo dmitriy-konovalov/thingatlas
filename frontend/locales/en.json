@@ -15,6 +15,15 @@
         "legacy_label_origins": "Legacy label addresses",
         "legacy_label_origins_hint": "Enter only an address origin, not an item path, one per line. Both http:// and https:// are accepted, for example https://homebox.example.com or http://localhost:7745. A bare domain is saved as https://. Only the collection owner can change this list.",
         "legacy_label_origins_placeholder": "https://homebox.example.com",
+        "labels": {
+            "title": "Labels",
+            "show_description": "Show description",
+            "show_description_hint": "In a smaller font below the name, without a prefix",
+            "show_tags": "Show tags",
+            "show_tags_hint": "With a tag icon before the names",
+            "show_location": "Show storage location",
+            "show_location_hint": "With a location icon instead of the Location: text"
+        },
         "leave_collection": "Leave Collection",
         "leave_confirm": "Are you sure you want to leave this collection?",
         "left_collection": "You have left the collection.",

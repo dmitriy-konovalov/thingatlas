@@ -1,8 +1,11 @@
 export {
   DEFAULT_FILE_SELECTION,
+  DEFAULT_LABEL_SETTINGS,
   OFFLINE_CONTRACT_VERSION,
   OFFLINE_SCHEMA_VERSION,
+  normalizeLabelSettings,
   type FinalRefusalCode,
+  type OfflineLabelSettings,
   type OfflineAccessStatus,
   type OfflineCollectionState,
   type OfflineDisplayStatus,

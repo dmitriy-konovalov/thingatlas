@@ -516,6 +516,7 @@ describe("offline collection reader mapping", () => {
       name: "Home",
       currency: "RUB",
       legacyLabelOrigins: ["https://homebox.example.com"],
+      labelSettings: { showDescription: false, showTags: false, showLocation: true },
     });
   });
 });

@@ -614,6 +614,9 @@ var (
 		{Name: "maintenance_reminders_enabled", Type: field.TypeBool, Default: false},
 		{Name: "state_revision", Type: field.TypeInt64, Default: 0},
 		{Name: "legacy_label_origins", Type: field.TypeJSON},
+		{Name: "label_show_description", Type: field.TypeBool, Default: false},
+		{Name: "label_show_tags", Type: field.TypeBool, Default: false},
+		{Name: "label_show_location", Type: field.TypeBool, Default: true},
 	}
 	// GroupsTable holds the schema information for the "groups" table.
 	GroupsTable = &schema.Table{

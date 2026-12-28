@@ -55,6 +55,12 @@ const (
 	FieldStateRevision = "state_revision"
 	// FieldLegacyLabelOrigins holds the string denoting the legacy_label_origins field in the database.
 	FieldLegacyLabelOrigins = "legacy_label_origins"
+	// FieldLabelShowDescription holds the string denoting the label_show_description field in the database.
+	FieldLabelShowDescription = "label_show_description"
+	// FieldLabelShowTags holds the string denoting the label_show_tags field in the database.
+	FieldLabelShowTags = "label_show_tags"
+	// FieldLabelShowLocation holds the string denoting the label_show_location field in the database.
+	FieldLabelShowLocation = "label_show_location"
 	// EdgeUsers holds the string denoting the users edge name in mutations.
 	EdgeUsers = "users"
 	// EdgeEntityTypes holds the string denoting the entity_types edge name in mutations.
@@ -197,6 +203,9 @@ var Columns = []string{
 	FieldMaintenanceRemindersEnabled,
 	FieldStateRevision,
 	FieldLegacyLabelOrigins,
+	FieldLabelShowDescription,
+	FieldLabelShowTags,
+	FieldLabelShowLocation,
 }
 
 var (
@@ -244,6 +253,12 @@ var (
 	StateRevisionValidator func(int64) error
 	// DefaultLegacyLabelOrigins holds the default value on creation for the "legacy_label_origins" field.
 	DefaultLegacyLabelOrigins []string
+	// DefaultLabelShowDescription holds the default value on creation for the "label_show_description" field.
+	DefaultLabelShowDescription bool
+	// DefaultLabelShowTags holds the default value on creation for the "label_show_tags" field.
+	DefaultLabelShowTags bool
+	// DefaultLabelShowLocation holds the default value on creation for the "label_show_location" field.
+	DefaultLabelShowLocation bool
 	// DefaultID holds the default value on creation for the "id" field.
 	DefaultID func() uuid.UUID
 )
@@ -349,6 +364,21 @@ func ByMaintenanceRemindersEnabled(opts ...sql.OrderTermOption) OrderOption {
 // ByStateRevision orders the results by the state_revision field.
 func ByStateRevision(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldStateRevision, opts...).ToFunc()
+}
+
+// ByLabelShowDescription orders the results by the label_show_description field.
+func ByLabelShowDescription(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldLabelShowDescription, opts...).ToFunc()
+}
+
+// ByLabelShowTags orders the results by the label_show_tags field.
+func ByLabelShowTags(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldLabelShowTags, opts...).ToFunc()
+}
+
+// ByLabelShowLocation orders the results by the label_show_location field.
+func ByLabelShowLocation(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldLabelShowLocation, opts...).ToFunc()
 }
 
 // ByUsersCount orders the results by users count.

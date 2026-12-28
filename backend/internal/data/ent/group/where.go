@@ -151,6 +151,21 @@ func StateRevision(v int64) predicate.Group {
 	return predicate.Group(sql.FieldEQ(FieldStateRevision, v))
 }
 
+// LabelShowDescription applies equality check predicate on the "label_show_description" field. It's identical to LabelShowDescriptionEQ.
+func LabelShowDescription(v bool) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldLabelShowDescription, v))
+}
+
+// LabelShowTags applies equality check predicate on the "label_show_tags" field. It's identical to LabelShowTagsEQ.
+func LabelShowTags(v bool) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldLabelShowTags, v))
+}
+
+// LabelShowLocation applies equality check predicate on the "label_show_location" field. It's identical to LabelShowLocationEQ.
+func LabelShowLocation(v bool) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldLabelShowLocation, v))
+}
+
 // CreatedAtEQ applies the EQ predicate on the "created_at" field.
 func CreatedAtEQ(v time.Time) predicate.Group {
 	return predicate.Group(sql.FieldEQ(FieldCreatedAt, v))
@@ -1049,6 +1064,36 @@ func StateRevisionLT(v int64) predicate.Group {
 // StateRevisionLTE applies the LTE predicate on the "state_revision" field.
 func StateRevisionLTE(v int64) predicate.Group {
 	return predicate.Group(sql.FieldLTE(FieldStateRevision, v))
+}
+
+// LabelShowDescriptionEQ applies the EQ predicate on the "label_show_description" field.
+func LabelShowDescriptionEQ(v bool) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldLabelShowDescription, v))
+}
+
+// LabelShowDescriptionNEQ applies the NEQ predicate on the "label_show_description" field.
+func LabelShowDescriptionNEQ(v bool) predicate.Group {
+	return predicate.Group(sql.FieldNEQ(FieldLabelShowDescription, v))
+}
+
+// LabelShowTagsEQ applies the EQ predicate on the "label_show_tags" field.
+func LabelShowTagsEQ(v bool) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldLabelShowTags, v))
+}
+
+// LabelShowTagsNEQ applies the NEQ predicate on the "label_show_tags" field.
+func LabelShowTagsNEQ(v bool) predicate.Group {
+	return predicate.Group(sql.FieldNEQ(FieldLabelShowTags, v))
+}
+
+// LabelShowLocationEQ applies the EQ predicate on the "label_show_location" field.
+func LabelShowLocationEQ(v bool) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldLabelShowLocation, v))
+}
+
+// LabelShowLocationNEQ applies the NEQ predicate on the "label_show_location" field.
+func LabelShowLocationNEQ(v bool) predicate.Group {
+	return predicate.Group(sql.FieldNEQ(FieldLabelShowLocation, v))
 }
 
 // HasUsers applies the HasEdge predicate on the "users" edge.
