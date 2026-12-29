@@ -30,7 +30,13 @@
   import { useCollectionReader } from "~/composables/use-collection-reader";
   import { useOfflineRefresh } from "~/composables/use-offline-view-version";
   import { useEntityEditWrite, useEntityWrite } from "~/composables/use-entity-write";
-  import { createUuid, type OfflineEntityFieldInput, type OfflineEntityScalarKey } from "~~/lib/offline/entity-forms";
+  import type { OfflineWriteSnapshot } from "~~/lib/offline";
+  import {
+    createUuid,
+    type OfflineEntityFieldInput,
+    type OfflineEntityPlacement,
+    type OfflineEntityScalarKey,
+  } from "~~/lib/offline/entity-forms";
   import { buildEntityMoveActionDraft } from "~~/lib/offline/entity-actions";
 
   const { t } = useI18n();
@@ -55,6 +61,7 @@
   const tags = computed(() => tagStore.tags);
 
   const item = ref<EntityOut & { tagIds: string[] }>(null as never);
+  let loadedEntityId: string | null = null;
 
   const { saving, captureBaseline, saveLocalEdit } = useEntityEditWrite(entityWrite, {
     entityId: itemId,
@@ -82,6 +89,7 @@
         item.value.fields = fields as unknown as EntityFieldData[];
       }
     },
+    onPlacementRebased: applyItemPlacement,
     moveValues: () =>
       item.value
         ? {
@@ -99,21 +107,24 @@
       return true;
     },
     detailPath: id => (item.value?.entityType?.isLocation ? `/location/${id}` : `/item/${id}`),
-    noChangesMessageKey: "items.toast.item_saved",
+    savedMessageKey: "items.toast.item_saved",
   });
 
-  const { data: nullableItem, refresh } = useAsyncData(async () => {
-    const { data, error } = await reader.items.get(itemId.value);
+  const { refresh } = useAsyncData(async () => {
+    const currentId = itemId.value;
+    const { data, error } = await reader.items.get(currentId);
     if (error) {
       toast.error(t("items.toast.failed_load_item"));
       navigateTo("/home");
       return;
     }
 
-    const isInitialLoad = !item.value;
-    if (isInitialLoad) {
+    if (loadedEntityId !== currentId) {
+      loadedEntityId = currentId;
       if (data.parent && data.parent.entityType && !data.parent.entityType.isLocation) {
         parent.value = data.parent;
+      } else {
+        parent.value = undefined;
       }
 
       // The "Location" selector shows the resolved location (nearest ancestor
@@ -124,6 +135,10 @@
       // locationId is only set when the item has its own location, so it tells us
       // whether to keep sending it back or let the item follow its parent (#1688).
       locationExplicit.value = !!data.locationId;
+      item.value = {
+        ...data,
+        tagIds: data.tags.map(l => l.id) ?? [],
+      };
     }
 
     // A background refresh rebases server-confirmed changes onto untouched
@@ -133,13 +148,12 @@
     return data;
   });
 
-  watchEffect(() => {
-    if (nullableItem.value && !item.value) {
-      item.value = {
-        ...nullableItem.value,
-        tagIds: nullableItem.value.tags.map(l => l.id) ?? [],
-      };
-    }
+  watch(itemId, () => {
+    item.value = null as never;
+    parent.value = undefined;
+    location.value = undefined;
+    locationExplicit.value = false;
+    void refresh();
   });
 
   onMounted(() => {
@@ -150,6 +164,63 @@
     () => refresh(),
     () => localWriteMode.value
   );
+
+  function placementEntity(id: string | null, snapshot: OfflineWriteSnapshot) {
+    if (!id) {
+      return null;
+    }
+    const entity = snapshot.entities.find(entry => entry.id === id);
+    return entity ? { id: entity.id, name: entity.name } : null;
+  }
+
+  function resolvedLocationFromSnapshot(snapshot: OfflineWriteSnapshot) {
+    let current = snapshot.entities.find(entry => entry.id === itemId.value);
+    const seen = new Set<string>();
+    while (current && !seen.has(current.id)) {
+      seen.add(current.id);
+      if (current.locationId) {
+        const explicit = snapshot.entities.find(entry => entry.id === current!.locationId);
+        if (explicit) {
+          return placementEntity(explicit.id, snapshot);
+        }
+      }
+      if (!current.parentId) {
+        return null;
+      }
+      const parentEntity = snapshot.entities.find(entry => entry.id === current!.parentId);
+      if (!parentEntity) {
+        return null;
+      }
+      const parentType = snapshot.entityTypes.find(type => type.id === parentEntity.entityTypeId);
+      if (parentType?.isLocation) {
+        return placementEntity(parentEntity.id, snapshot);
+      }
+      current = parentEntity;
+    }
+    return null;
+  }
+
+  function applyItemPlacement(placement: OfflineEntityPlacement, snapshot: OfflineWriteSnapshot) {
+    if (!item.value) {
+      return;
+    }
+    if (placement.entityTypeId) {
+      const entityType = entityTypeStore.findById(placement.entityTypeId);
+      if (entityType) {
+        item.value.entityType = entityType;
+      }
+    }
+    item.value.syncChildEntityLocations = placement.syncChildEntityLocations;
+    const parentEntity = placement.parentId
+      ? snapshot.entities.find(entry => entry.id === placement.parentId)
+      : undefined;
+    const parentType = parentEntity
+      ? snapshot.entityTypes.find(type => type.id === parentEntity.entityTypeId)
+      : undefined;
+    parent.value = parentEntity && !parentType?.isLocation ? placementEntity(parentEntity.id, snapshot) : undefined;
+    location.value = resolvedLocationFromSnapshot(snapshot);
+    locationExplicit.value = placement.locationId !== null;
+  }
 
   function formParentId(): string | null {
     return parent.value?.id || location.value?.id || null;

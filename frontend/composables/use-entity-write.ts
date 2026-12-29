@@ -8,6 +8,7 @@ import type {
   OfflineSnapshotField,
   OfflineSyncClient,
   OfflineWriteEntity,
+  OfflineWriteSnapshot,
   StoredOfflineOperation,
 } from "~~/lib/offline";
 import {
@@ -17,8 +18,10 @@ import {
   normalizeOfflineEntityFields,
   offlineOperationEntityId,
   rebaseOfflineEntityFields,
+  rebaseOfflineEntityPlacement,
   rebaseOfflineEntityScalars,
   rebaseOfflineEntityTags,
+  type OfflineEntityPlacement,
   type OfflineEntityUpdateValues,
 } from "~~/lib/offline/entity-forms";
 import { buildEntityMoveActionDraft, type EntityMoveActionValues } from "~~/lib/offline/entity-actions";
@@ -404,7 +407,7 @@ export interface EntityEditWriteOptions {
   entityId: MaybeRefOrGetter<string>;
   failureMessageKey: MaybeRefOrGetter<string>;
   /** Toast shown when an unchanged form closes back to the detail page. */
-  noChangesMessageKey?: MaybeRefOrGetter<string>;
+  savedMessageKey?: MaybeRefOrGetter<string>;
   /** Current form values, or null before the form data is loaded. */
   values: () => OfflineEntityUpdateValues | null;
   /** Current placement/type values for an entity.move command, if the form exposes them. */
@@ -415,6 +418,8 @@ export interface EntityEditWriteOptions {
   onTagsRebased?: (tagIds: string[]) => void;
   /** Apply normalized fields or server-confirmed field changes merged with user edits. */
   onFieldsNormalized?: (fields: OfflineSnapshotField[]) => void;
+  /** Apply server-confirmed placement/type values for controls the user has not changed. */
+  onPlacementRebased?: (placement: OfflineEntityPlacement, snapshot: OfflineWriteSnapshot) => void;
   /** Page-specific guard; return false when the save must be aborted. */
   beforeSave?: (baseline: OfflineWriteEntity) => boolean;
   detailPath?: (entityId: string) => string;
@@ -459,7 +464,7 @@ export function useEntityEditWrite(entityWrite: EntityWriteController, options: 
     const next = entity ? (structuredClone(entity) as unknown as OfflineWriteEntity) : null;
     const previous = baseline.value;
     baseline.value = next;
-    if (previous && next) {
+    if (previous && next && previous.id === next.id) {
       const formValues = options.values();
       if (formValues) {
         const rebased = rebaseOfflineEntityScalars(previous, next, formValues.scalars ?? {});
@@ -477,6 +482,13 @@ export function useEntityEditWrite(entityWrite: EntityWriteController, options: 
         );
         if (rebasedFields) {
           options.onFieldsNormalized?.(rebasedFields);
+        }
+      }
+      const placement = options.moveValues?.();
+      if (placement && options.onPlacementRebased && view?.snapshot) {
+        const rebasedPlacement = rebaseOfflineEntityPlacement(previous, next, placement);
+        if (rebasedPlacement) {
+          options.onPlacementRebased(rebasedPlacement, view.snapshot);
         }
       }
     }
@@ -537,8 +549,8 @@ export function useEntityEditWrite(entityWrite: EntityWriteController, options: 
     const drafts = [draft, moveDraft].filter((entry): entry is NonNullable<typeof entry> => entry !== null);
     if (drafts.length === 0) {
       entityWrite.markNoChanges();
+      const messageKey = options.savedMessageKey ? toValue(options.savedMessageKey) : null;
       if (redirect && options.detailPath) {
-        const messageKey = options.noChangesMessageKey ? toValue(options.noChangesMessageKey) : null;
         if (messageKey) {
           toast.success(t(messageKey));
         } else {

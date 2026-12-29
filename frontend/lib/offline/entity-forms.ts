@@ -693,6 +693,60 @@ export function rebaseOfflineEntityFields(
   return unchanged ? null : result;
 }
 
+export interface OfflineEntityPlacement {
+  parentId: string | null;
+  locationId: string | null;
+  entityTypeId: string | null;
+  syncChildEntityLocations: boolean;
+}
+
+export function normalizeOfflineEntityPlacement(entity: Partial<OfflineEntityPlacement>): OfflineEntityPlacement {
+  return {
+    parentId: entity.parentId ?? null,
+    locationId: entity.locationId ?? null,
+    entityTypeId: entity.entityTypeId ?? null,
+    syncChildEntityLocations: Boolean(entity.syncChildEntityLocations),
+  };
+}
+
+function placementsEqual(left: OfflineEntityPlacement, right: OfflineEntityPlacement): boolean {
+  return (
+    left.parentId === right.parentId &&
+    left.locationId === right.locationId &&
+    left.entityTypeId === right.entityTypeId &&
+    left.syncChildEntityLocations === right.syncChildEntityLocations
+  );
+}
+
+/**
+ * Adopt server-confirmed placement/type changes only when the user has not
+ * touched those controls since the previous baseline.
+ */
+export function rebaseOfflineEntityPlacement(
+  previous: Partial<OfflineEntityPlacement>,
+  next: Partial<OfflineEntityPlacement>,
+  current: OfflineEntityMoveValues
+): OfflineEntityPlacement | null {
+  const previousPlacement = normalizeOfflineEntityPlacement(previous);
+  const nextPlacement = normalizeOfflineEntityPlacement(next);
+  const currentPlacement: OfflineEntityPlacement = {
+    parentId: current.parentId === undefined ? previousPlacement.parentId : current.parentId,
+    locationId: current.locationId === undefined ? previousPlacement.locationId : current.locationId,
+    entityTypeId: current.entityTypeId === undefined ? previousPlacement.entityTypeId : current.entityTypeId,
+    syncChildEntityLocations:
+      current.syncChildEntityLocations === undefined
+        ? previousPlacement.syncChildEntityLocations
+        : Boolean(current.syncChildEntityLocations),
+  };
+  if (!placementsEqual(currentPlacement, previousPlacement)) {
+    return null;
+  }
+  if (placementsEqual(previousPlacement, nextPlacement)) {
+    return null;
+  }
+  return nextPlacement;
+}
+
 export function offlineOperationEntityId(operation: { localEffect: OfflineLocalEffect }): string | null {
   const effect = operation.localEffect;
   if (typeof effect.entityId === "string" && effect.entityId.length > 0) {

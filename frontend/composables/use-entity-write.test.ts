@@ -37,8 +37,9 @@ function offlineHarness() {
   };
 }
 
-function makeClient(view: OfflineWriteSnapshot | null = snapshot) {
+function makeClient(view: OfflineWriteSnapshot | null = structuredClone(snapshot)) {
   return {
+    view,
     getLocalView: vi.fn(async () =>
       view
         ? {
@@ -93,11 +94,15 @@ function setupEditWrite() {
     markNoChanges,
   } as unknown as EntityWriteController;
   let values: (() => Record<string, unknown>) | null = null;
+  let moveValues: (() => Record<string, unknown> | null) | null = null;
+  const onPlacementRebased = vi.fn();
   const edit = useEntityEditWrite(entityWrite, {
     entityId: ENTITY_ID,
     failureMessageKey: "items.toast.failed_save",
-    noChangesMessageKey: "items.toast.item_saved",
+    savedMessageKey: "items.toast.item_saved",
     values: () => values?.() as never,
+    moveValues: () => moveValues?.() as never,
+    onPlacementRebased,
     detailPath: id => `/item/${id}`,
   });
   return {
@@ -106,8 +111,12 @@ function setupEditWrite() {
     markNoChanges,
     saveDraft,
     trackOperations,
+    onPlacementRebased,
     setValues(next: () => Record<string, unknown>) {
       values = next;
+    },
+    setMoveValues(next: () => Record<string, unknown> | null) {
+      moveValues = next;
     },
   };
 }
@@ -172,6 +181,37 @@ describe("useEntityEditWrite saveLocalEdit outcomes", () => {
     expect(trackOperations).toHaveBeenCalledWith(COLLECTION_ID, ["command-1"]);
     expect(harness.toast.success).toHaveBeenCalledWith("offline.entity_form.status_local");
     expect(harness.navigateTo).toHaveBeenCalledWith(`/item/${ENTITY_ID}`);
+  });
+
+  test("applies confirmed placement changes while the placement controls are untouched", async () => {
+    const { edit, client, onPlacementRebased, setValues, setMoveValues } = setupEditWrite();
+    const view = client.view!;
+    const entity = view.entities.find(entry => entry.id === ENTITY_ID)!;
+    const placement = () => ({
+      parentId: entity.parentId ?? null,
+      locationId: entity.locationId ?? null,
+      entityTypeId: entity.entityTypeId ?? null,
+      syncChildEntityLocations: Boolean(entity.syncChildEntityLocations),
+    });
+    setValues(() => entityFormValues());
+    const initialPlacement = placement();
+    setMoveValues(() => initialPlacement);
+    await edit.captureBaseline();
+
+    const nextParentId = "99999999-9999-4999-8999-999999999999";
+    entity.parentId = nextParentId;
+    entity.syncChildEntityLocations = true;
+    await edit.captureBaseline();
+
+    expect(onPlacementRebased).toHaveBeenCalledWith(
+      {
+        parentId: nextParentId,
+        locationId: entity.locationId ?? null,
+        entityTypeId: entity.entityTypeId ?? null,
+        syncChildEntityLocations: true,
+      },
+      view
+    );
   });
 
   test("returns failed when the local baseline is unavailable", async () => {
