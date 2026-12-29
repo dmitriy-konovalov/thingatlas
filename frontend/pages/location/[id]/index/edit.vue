@@ -26,7 +26,13 @@
   import { useCollectionReader } from "~/composables/use-collection-reader";
   import { useOfflineRefresh } from "~/composables/use-offline-view-version";
   import { useEntityEditWrite, useEntityWrite } from "~/composables/use-entity-write";
-  import { createUuid, type OfflineEntityFieldInput, type OfflineEntityScalarKey } from "~~/lib/offline/entity-forms";
+  import type { OfflineWriteSnapshot } from "~~/lib/offline";
+  import {
+    createUuid,
+    type OfflineEntityFieldInput,
+    type OfflineEntityPlacement,
+    type OfflineEntityScalarKey,
+  } from "~~/lib/offline/entity-forms";
 
   const { t } = useI18n();
   const showCommercialError = useCommercialErrorToast();
@@ -50,6 +56,7 @@
   const tags = computed(() => tagStore.tags);
 
   const item = ref<EntityOut & { tagIds: string[] }>(null as never);
+  let loadedEntityId: string | null = null;
 
   const { saving, captureBaseline, saveLocalEdit } = useEntityEditWrite(entityWrite, {
     entityId: locationId,
@@ -77,6 +84,7 @@
         item.value.fields = fields as unknown as EntityFieldData[];
       }
     },
+    onPlacementRebased: applyLocationPlacement,
     moveValues: () =>
       item.value
         ? {
@@ -94,36 +102,40 @@
       return true;
     },
     detailPath: id => (item.value?.entityType?.isLocation ? `/location/${id}` : `/item/${id}`),
+    savedMessageKey: "locations.toast.location_updated",
   });
 
-  const {
-    data: nullableItem,
-    refresh,
-    pending: requestPending,
-  } = useAsyncData(async () => {
-    const { data, error } = await reader.items.get(locationId.value);
+  const { refresh } = useAsyncData(async () => {
+    const currentId = locationId.value;
+    const { data, error } = await reader.items.get(currentId);
     if (error) {
       toast.error(t("locations.toast.failed_load_location"));
       navigateTo("/home");
       return;
     }
 
-    if (data.parent) {
-      parent.value = data.parent;
+    if (loadedEntityId !== currentId) {
+      loadedEntityId = currentId;
+      parent.value = data.parent ?? null;
+      item.value = {
+        ...data,
+        tagIds: data.tags?.map(l => l.id) ?? [],
+      };
+    } else if (item.value) {
+      item.value.attachments = data.attachments;
     }
 
+    // A background refresh rebases server-confirmed changes onto untouched
+    // fields instead of replacing the whole form and losing user edits.
     await captureBaseline();
 
     return data;
   });
 
-  watchEffect(() => {
-    if (nullableItem.value) {
-      item.value = {
-        ...nullableItem.value,
-        tagIds: nullableItem.value.tags?.map(l => l.id) ?? [],
-      };
-    }
+  watch(locationId, () => {
+    item.value = null as never;
+    parent.value = null;
+    void refresh();
   });
 
   onMounted(() => {
@@ -135,7 +147,24 @@
     () => localWriteMode.value
   );
 
-  const parent = ref<any>({});
+  const parent = ref<any>(null);
+
+  function applyLocationPlacement(placement: OfflineEntityPlacement, snapshot: OfflineWriteSnapshot) {
+    if (!item.value) {
+      return;
+    }
+    if (placement.entityTypeId) {
+      const entityType = entityTypeStore.findById(placement.entityTypeId);
+      if (entityType) {
+        item.value.entityType = entityType;
+      }
+    }
+    item.value.syncChildEntityLocations = placement.syncChildEntityLocations;
+    const parentEntity = placement.parentId
+      ? snapshot.entities.find(entry => entry.id === placement.parentId)
+      : undefined;
+    parent.value = parentEntity ? { id: parentEntity.id, name: parentEntity.name } : null;
+  }
 
   async function saveLocation(redirect: boolean) {
     if (!item.value.entityType) {
@@ -295,7 +324,7 @@
         </Button>
       </div>
       <EntityWriteStatus :status="writeStatus" test-id="location-edit-write-status" class="mb-3" />
-      <div v-if="!requestPending" class="space-y-6">
+      <div class="space-y-6">
         <BaseCard class="overflow-visible">
           <template #title> {{ $t("locations.update_location") }} </template>
           <div class="mb-6 grid gap-4 border-t px-5 pt-2 md:grid-cols-2">

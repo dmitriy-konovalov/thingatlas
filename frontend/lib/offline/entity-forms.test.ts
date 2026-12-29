@@ -7,6 +7,7 @@ import {
   collectEntityDependencyCommandIds,
   normalizeOfflineEntityFields,
   rebaseOfflineEntityFields,
+  rebaseOfflineEntityPlacement,
   rebaseOfflineEntityScalars,
   rebaseOfflineEntityTags,
 } from "./entity-forms";
@@ -383,6 +384,24 @@ describe("entity form command builders", () => {
     const untouchedForm = { ...previous, name: "User edited" };
 
     expect(rebaseOfflineEntityScalars(previous, next, untouchedForm)).toEqual({ assetId: "000-001" });
+  });
+
+  test("rebases confirmed placement only onto untouched controls", () => {
+    const previous = {
+      parentId: baseEntity.parentId,
+      locationId: baseEntity.locationId,
+      entityTypeId: baseEntity.entityTypeId,
+      syncChildEntityLocations: Boolean(baseEntity.syncChildEntityLocations),
+    };
+    const next = {
+      ...previous,
+      parentId: "99999999-9999-4999-8999-999999999999",
+      syncChildEntityLocations: true,
+    };
+
+    expect(rebaseOfflineEntityPlacement(previous, next, previous)).toEqual(next);
+    expect(rebaseOfflineEntityPlacement(previous, next, { ...previous, parentId: null })).toBeNull();
+    expect(rebaseOfflineEntityPlacement(previous, previous, previous)).toBeNull();
   });
 
   test("rebases tags and preserves independent user tag edits", () => {
