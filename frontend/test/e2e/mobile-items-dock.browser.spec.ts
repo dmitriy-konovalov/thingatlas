@@ -195,6 +195,67 @@ test.describe("mobile items dock", () => {
     await expect(dock).toHaveCount(0);
   });
 
+  test("opens mobile menus without locking the page or overflowing the screen", async ({ page, baseURL }) => {
+    await openLocation(page, baseURL, [1, 2, 3].map(buildItem));
+
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+
+      const menuButton = page.getByTestId("mobile-items-menu");
+      const viewToggle = page.getByTestId("item-view-toggle");
+      const before = await Promise.all([menuButton.boundingBox(), viewToggle.boundingBox()]);
+
+      await menuButton.click();
+      const menu = page.getByRole("menu");
+      await expect(menu).toBeVisible();
+
+      expect(await page.evaluate(() => document.body.style.overflow)).not.toBe("hidden");
+      expect(await page.evaluate(() => document.body.style.pointerEvents)).not.toBe("none");
+      expect(await menuButton.boundingBox()).toEqual(before[0]);
+      expect(await viewToggle.boundingBox()).toEqual(before[1]);
+
+      const menuBox = (await menu.boundingBox())!;
+      expect(menuBox.x, `top menu left at ${width}px`).toBeGreaterThanOrEqual(0);
+      expect(menuBox.x + menuBox.width, `top menu right at ${width}px`).toBeLessThanOrEqual(width + 0.5);
+
+      await page.keyboard.press("Escape");
+      await expect(menu).toBeHidden();
+
+      await page.getByRole("checkbox", { name: "Выбрать карточку" }).first().click();
+      const actionsButton = page.getByTestId("mobile-items-actions");
+      const dock = page.getByTestId("mobile-items-dock");
+      await expect(dock).toBeVisible();
+      const dockBoxBefore = await dock.boundingBox();
+      const actionsBoxBefore = await actionsButton.boundingBox();
+
+      await actionsButton.click();
+      const actionsMenu = page.getByRole("menu");
+      await expect(actionsMenu).toBeVisible();
+      await expect(page.getByRole("menuitem", { name: "Добавить обслуживание выбранным", exact: true })).toBeVisible();
+
+      expect(await page.evaluate(() => document.body.style.overflow)).not.toBe("hidden");
+      expect(await page.evaluate(() => document.body.style.pointerEvents)).not.toBe("none");
+      expect(await dock.boundingBox()).toEqual(dockBoxBefore);
+      expect(await actionsButton.boundingBox()).toEqual(actionsBoxBefore);
+
+      const actionsBox = (await actionsMenu.boundingBox())!;
+      expect(actionsBox.x, `actions menu left at ${width}px`).toBeGreaterThanOrEqual(0);
+      expect(actionsBox.x + actionsBox.width, `actions menu right at ${width}px`).toBeLessThanOrEqual(width + 0.5);
+      const overflowingItems = await actionsMenu
+        .getByRole("menuitem")
+        .evaluateAll(items =>
+          items.filter(item => item.scrollWidth > item.clientWidth + 1).map(item => item.textContent?.trim())
+        );
+      expect(overflowingItems, `overflowing menu items at ${width}px`).toEqual([]);
+
+      await page.keyboard.press("Escape");
+      await expect(actionsMenu).toBeHidden();
+      await page.getByTestId("mobile-items-clear-selection").click();
+      await expect(dock).toHaveCount(0);
+      await expectNoHorizontalOverflow(page);
+    }
+  });
+
   test("shows pagination only in the bottom dock for multiple pages", async ({ page, baseURL }) => {
     await openLocation(
       page,
