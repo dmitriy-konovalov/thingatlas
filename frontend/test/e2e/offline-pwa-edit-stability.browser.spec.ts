@@ -12,6 +12,10 @@ const LOCATION_ID = examples.ids.locationAttic!;
 const preferencesKey = "homebox/preferences/location";
 const sessionCacheKey = "homebox/offline/session";
 const onlineFlagKey = "test:offline-edit-online";
+const PNG_BYTES = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII=",
+  "base64"
+);
 
 const user = {
   id: USER_A,
@@ -416,6 +420,37 @@ test.describe("Offline PWA editor stability", () => {
 
     await expect(nameInput).toHaveValue("Локальное место");
     expect(await formRemovalCount(page)).toBe(0);
+  });
+
+  test("refreshes prepared attachments added from the item edit form", async ({
+    page,
+    context,
+    baseURL,
+    browserName,
+  }) => {
+    test.skip(
+      browserName === "webkit",
+      "Playwright WebKit ephemeral contexts cannot store Blobs in IndexedDB: the local photo upload reports a storage error"
+    );
+    test.setTimeout(90_000);
+    const snapshot = snapshotFixture();
+    await mockEditApi(context, snapshot);
+    await prepareSession(page, context, baseURL);
+    await seedOffline(page, snapshot);
+
+    await page.goto(`/item/${ITEM_ID}/edit`, { waitUntil: "domcontentloaded" });
+    const attachmentsBlock = page.getByTestId("entity-edit-attachments-slot");
+    await expect(attachmentsBlock).toBeVisible();
+    await attachmentsBlock.locator('input[type="file"]').setInputFiles({
+      name: "offline-photo.png",
+      mimeType: "image/png",
+      buffer: PNG_BYTES,
+    });
+
+    const photoRow = attachmentsBlock.locator("li").filter({ hasText: "offline-photo.png" }).first();
+    await expect(photoRow).toBeVisible();
+    await expect(photoRow.locator('[data-testid^="attachment-write-status-"]')).toHaveAttribute("data-phase", "local");
+    expect(await readQueue(page)).toHaveLength(1);
   });
 
   test("saving an unchanged item closes editing, shows the success toast and queues nothing", async ({

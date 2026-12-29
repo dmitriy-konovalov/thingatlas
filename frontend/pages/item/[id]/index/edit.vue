@@ -139,6 +139,8 @@
         ...data,
         tagIds: data.tags.map(l => l.id) ?? [],
       };
+    } else if (item.value) {
+      item.value.attachments = data.attachments;
     }
 
     // A background refresh rebases server-confirmed changes onto untouched
