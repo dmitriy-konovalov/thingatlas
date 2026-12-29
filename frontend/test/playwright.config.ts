@@ -8,7 +8,11 @@ const standaloneStandTests = [
   "**/pilot-readiness.browser.spec.ts",
 ];
 
-const mobileOnlyTests = ["**/mobile-header.browser.spec.ts", "**/mobile-items-dock.browser.spec.ts"];
+const mobileOnlyTests = [
+  "**/mobile-header.browser.spec.ts",
+  "**/mobile-items-dock.browser.spec.ts",
+  "**/mobile-template.browser.spec.ts",
+];
 
 const excludedFromDesktopProjects = [...standaloneStandTests, ...mobileOnlyTests];
 
