@@ -235,6 +235,9 @@
                         "view_item": "Открыть предмет",
                         "view_items": "Открыть предметы"
                     },
+                    "clear_selection": "Снять",
+                    "display_settings": "Настройки отображения",
+                    "selected_count": "Выбрано: {count}",
                     "selected_rows": "Выбрано: {selected} из {total}",
                     "view_item": "Открыть предмет"
                 }
@@ -242,6 +245,8 @@
         },
         "location": {
             "create_item": "Создать предмет",
+            "no_items_description": "Добавьте первый предмет — он появится здесь.",
+            "no_items_title": "В этом месте пока нет предметов",
             "selector": {
                 "clear": "Сбросить выбор места хранения",
                 "no_location_found": "Места хранения не найдены",

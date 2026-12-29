@@ -8,7 +8,9 @@ const standaloneStandTests = [
   "**/pilot-readiness.browser.spec.ts",
 ];
 
-const excludedFromDesktopProjects = [...standaloneStandTests, "**/mobile-header.browser.spec.ts"];
+const mobileOnlyTests = ["**/mobile-header.browser.spec.ts", "**/mobile-items-dock.browser.spec.ts"];
+
+const excludedFromDesktopProjects = [...standaloneStandTests, ...mobileOnlyTests];
 
 export default defineConfig({
   testDir: "./e2e",
@@ -45,7 +47,7 @@ export default defineConfig({
       // Phones need the touch viewport, mobile user agent, and WebKit engine
       // together; a desktop WebKit viewport alone does not reproduce Safari.
       name: "iphone-webkit",
-      testMatch: "**/mobile-header.browser.spec.ts",
+      testMatch: mobileOnlyTests,
       use: { ...devices["iPhone 13"] },
     },
   ],

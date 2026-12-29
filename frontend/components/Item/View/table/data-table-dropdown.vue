@@ -1,6 +1,7 @@
 <script setup lang="ts">
-  import { MoreHorizontal } from "lucide-vue-next";
+  import { ChevronDown, MoreHorizontal } from "lucide-vue-next";
   import { Button } from "@/components/ui/button";
+  import { cn } from "@/lib/utils";
   import {
     DropdownMenu,
     DropdownMenuContent,
@@ -39,6 +40,9 @@
     };
     view: "table" | "card";
     table: Table<EntitySummary>;
+    label?: string;
+    triggerVariant?: "default" | "outline" | "ghost" | "secondary";
+    triggerTestId?: string;
   }>();
 
   const emit = defineEmits<{
@@ -268,11 +272,18 @@
   <DropdownMenu>
     <DropdownMenuTrigger as-child>
       <Button
-        :variant="view === 'table' ? 'ghost' : 'outline'"
-        class="size-8 p-0 hover:bg-primary hover:text-primary-foreground"
+        :variant="triggerVariant ?? (view === 'table' ? 'ghost' : 'outline')"
+        :data-testid="triggerTestId"
+        :class="cn(label ? 'h-10 px-2.5 text-xs' : 'size-8 p-0 hover:bg-primary hover:text-primary-foreground')"
       >
-        <span class="sr-only">{{ t("components.item.view.table.dropdown.open_menu") }}</span>
-        <MoreHorizontal class="size-4" />
+        <template v-if="label">
+          {{ label }}
+          <ChevronDown class="size-4" />
+        </template>
+        <template v-else>
+          <span class="sr-only">{{ t("components.item.view.table.dropdown.open_menu") }}</span>
+          <MoreHorizontal class="size-4" />
+        </template>
       </Button>
     </DropdownMenuTrigger>
     <DropdownMenuContent align="end">

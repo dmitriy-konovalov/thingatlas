@@ -6,6 +6,7 @@
   import type { ItemAttachment } from "~~/lib/api/types/data-contracts";
   import MdiPackageVariant from "~icons/mdi/package-variant";
   import MdiPlus from "~icons/mdi/plus";
+  import MdiSelectSearch from "~icons/mdi/select-search";
   import MdiPencil from "~icons/mdi/pencil";
   import MdiDelete from "~icons/mdi/delete";
   import { useDialog } from "@/components/ui/dialog-provider";
@@ -447,7 +448,25 @@
 
       <!-- Items in this location -->
       <section v-if="location && items">
-        <ItemViewSelectable :items="items" @refresh="refreshItemList" />
+        <ItemViewSelectable :items="items" @refresh="refreshItemList">
+          <template #empty>
+            <div class="flex flex-col items-center gap-3 px-4 py-8 text-center">
+              <div class="flex size-12 items-center justify-center rounded-full border bg-card text-muted-foreground">
+                <MdiSelectSearch class="size-6" />
+              </div>
+              <div class="space-y-1">
+                <p class="font-medium">{{ $t("components.location.no_items_title") }}</p>
+                <p class="text-sm text-muted-foreground">
+                  {{ $t("components.location.no_items_description") }}
+                </p>
+              </div>
+              <Button data-testid="location-empty-add-item" :disabled="isReadOnly" @click="openCreateItem">
+                <MdiPlus name="mdi-plus" />
+                {{ $t("components.location.create_item") }}
+              </Button>
+            </div>
+          </template>
+        </ItemViewSelectable>
       </section>
 
       <!-- Child locations -->

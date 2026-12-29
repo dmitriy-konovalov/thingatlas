@@ -63,6 +63,19 @@
             "preparation": {
                 "failed": "Could not confirm the collection. Check the invitation link or contact support."
             }
+        },
+        "item": {
+            "view": {
+                "table": {
+                    "clear_selection": "Clear",
+                    "display_settings": "Display settings",
+                    "selected_count": "Selected: {count}"
+                }
+            }
+        },
+        "location": {
+            "no_items_description": "Add the first item and it will appear here.",
+            "no_items_title": "No items in this location yet"
         }
     },
     "global": {
