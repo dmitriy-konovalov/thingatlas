@@ -24,6 +24,8 @@
   import TableView from "./table-view.vue";
   import CardView from "./card-view.vue";
   import DataTableControls from "./data-table-controls.vue";
+  import MobileItemsDock from "../MobileItemsDock.vue";
+  import MobileItemsMenu from "../MobileItemsMenu.vue";
   import type { Pagination } from "../pagination";
   import Switch from "~/components/ui/switch/Switch.vue";
 
@@ -173,6 +175,9 @@
 
 <template>
   <div>
+    <Teleport v-if="!props.disableControls" to="#selectable-mobile-menu" defer>
+      <MobileItemsMenu :table="table" />
+    </Teleport>
     <Dialog :dialog-id="DialogID.ItemTableSettings">
       <DialogContent>
         <DialogHeader>
@@ -233,7 +238,7 @@
       </DialogContent>
     </Dialog>
     <BaseCard v-if="props.view === 'table'">
-      <div v-if="!props.disableControls" class="border-b p-3">
+      <div v-if="!props.disableControls" class="hidden border-b p-3 md:block">
         <DataTableControls
           :table="table"
           :pagination="pagination"
@@ -244,7 +249,7 @@
       <div>
         <TableView :table="table" :columns="columns" />
       </div>
-      <div v-if="!props.disableControls" class="border-t p-3">
+      <div v-if="!props.disableControls" class="hidden border-t p-3 md:block">
         <DataTableControls
           :table="table"
           :pagination="pagination"
@@ -254,7 +259,7 @@
       </div>
     </BaseCard>
     <div v-else>
-      <div v-if="!props.disableControls" class="pb-2">
+      <div v-if="!props.disableControls" class="hidden pb-2 md:block">
         <DataTableControls
           :table="table"
           :pagination="pagination"
@@ -268,7 +273,7 @@
         :quantity-on-cover="quantityOnCover"
         @refresh="$emit('refresh')"
       />
-      <div v-if="!props.disableControls" class="pt-2">
+      <div v-if="!props.disableControls" class="hidden pt-2 md:block">
         <DataTableControls
           :table="table"
           :pagination="pagination"
@@ -277,5 +282,13 @@
         />
       </div>
     </div>
+    <MobileItemsDock
+      v-if="!props.disableControls"
+      :table="table"
+      :data-length="data.length"
+      :view="view"
+      :external-pagination="externalPagination"
+      @refresh="$emit('refresh')"
+    />
   </div>
 </template>

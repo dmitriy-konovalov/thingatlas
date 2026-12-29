@@ -1,23 +1,26 @@
 <template>
-  <DialogProvider>
-    <NuxtLoadingIndicator color="hsl(var(--primary))" :height="3" :throttle="200" />
-    <ClientOnly>
-      <Toaster class="pointer-events-auto" />
-    </ClientOnly>
+  <ConfigProvider :scroll-body="false">
+    <DialogProvider>
+      <NuxtLoadingIndicator color="hsl(var(--primary))" :height="3" :throttle="200" />
+      <ClientOnly>
+        <Toaster class="pointer-events-auto" />
+      </ClientOnly>
 
-    <NuxtLayout>
-      <Html :lang="locale" :data-theme="theme" />
-      <Link rel="manifest" href="/manifest.webmanifest" />
-      <Meta name="theme-color" :content="pwaManifest.theme_color" />
-      <NuxtPage />
-    </NuxtLayout>
-    <OfflineFileDialog />
-    <AppAnalyticsConsent />
-  </DialogProvider>
+      <NuxtLayout>
+        <Html :lang="locale" :data-theme="theme" />
+        <Link rel="manifest" href="/manifest.webmanifest" />
+        <Meta name="theme-color" :content="pwaManifest.theme_color" />
+        <NuxtPage />
+      </NuxtLayout>
+      <OfflineFileDialog />
+      <AppAnalyticsConsent />
+    </DialogProvider>
+  </ConfigProvider>
 </template>
 
 <script lang="ts" setup>
   import { useI18n } from "vue-i18n";
+  import { ConfigProvider } from "reka-ui";
   import NuxtLoadingIndicator from "#app/components/nuxt-loading-indicator";
   import { DialogProvider } from "@/components/ui/dialog-provider";
   import { Toaster } from "@/components/ui/sonner";

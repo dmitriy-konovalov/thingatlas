@@ -1,8 +1,10 @@
 <script setup lang="ts">
   import type { ViewType } from "~~/composables/use-preferences";
   import type { EntitySummary } from "~~/lib/api/types/data-contracts";
+  import { useMediaQuery } from "@vueuse/core";
   import MdiCardTextOutline from "~icons/mdi/card-text-outline";
   import MdiTable from "~icons/mdi/table";
+  import MdiSelectSearch from "~icons/mdi/select-search";
   import { Badge } from "@/components/ui/badge";
   import { Button, ButtonGroup } from "@/components/ui/button";
   import BaseSectionHeader from "@/components/Base/SectionHeader.vue";
@@ -31,6 +33,7 @@
   const preferences = useViewPreferences();
   const offline = useOfflineMode();
   const isReadOnly = computed(() => offline.isReadOnly.value);
+  const isMobile = useMediaQuery("(max-width: 767px)");
   const { t } = useI18n();
   const columns = computed(() =>
     makeColumns({
@@ -53,6 +56,7 @@
   }
 
   const externalPagination = computed(() => !!props.pagination);
+  const showMobileEmpty = computed(() => isMobile.value && props.items.length === 0);
 </script>
 
 <template>
@@ -62,7 +66,7 @@
     <EntityBatchResultPanel />
 
     <BaseSectionHeader
-      class="flex min-w-0 flex-wrap items-center justify-between gap-2"
+      class="flex min-w-0 flex-nowrap items-center justify-between gap-2 md:flex-wrap"
       :class="{ 'mb-2 mt-4': !externalPagination }"
     >
       <div class="flex gap-2 text-nowrap">
@@ -70,35 +74,75 @@
         <Badge v-if="!externalPagination">
           {{ items.length }}
         </Badge>
+        <Badge v-else class="md:hidden">
+          {{ pagination?.totalSize ?? 0 }}
+        </Badge>
       </div>
       <template #subtitle>
         <div
           id="selectable-subtitle"
-          class="flex grow items-center px-2"
-          :class="{ hidden: !preferences.quickActions.enabled }"
+          class="hidden grow items-center px-2"
+          :class="{ 'md:flex': preferences.quickActions.enabled }"
         />
       </template>
       <template #description>
-        <div v-if="!viewSet" class="min-w-0 max-w-full" data-testid="item-view-toggle">
-          <ButtonGroup class="max-w-full flex-wrap">
-            <Button size="sm" :variant="itemView === 'card' ? 'default' : 'outline'" @click="setViewPreference('card')">
-              <MdiCardTextOutline class="size-5" />
-              {{ $t("components.item.view.selectable.card") }}
-            </Button>
-            <Button
-              size="sm"
-              :variant="itemView === 'table' ? 'default' : 'outline'"
-              @click="setViewPreference('table')"
-            >
-              <MdiTable class="size-5" />
-              {{ $t("components.item.view.selectable.table") }}
-            </Button>
-          </ButtonGroup>
+        <div class="flex items-center gap-2">
+          <div
+            v-if="!viewSet"
+            class="min-w-0 max-w-full"
+            :class="{ 'max-md:hidden': items.length === 0 }"
+            data-testid="item-view-toggle"
+          >
+            <ButtonGroup class="hidden max-w-full flex-wrap md:inline-flex">
+              <Button
+                size="sm"
+                :variant="itemView === 'card' ? 'default' : 'outline'"
+                @click="setViewPreference('card')"
+              >
+                <MdiCardTextOutline class="size-5" />
+                {{ $t("components.item.view.selectable.card") }}
+              </Button>
+              <Button
+                size="sm"
+                :variant="itemView === 'table' ? 'default' : 'outline'"
+                @click="setViewPreference('table')"
+              >
+                <MdiTable class="size-5" />
+                {{ $t("components.item.view.selectable.table") }}
+              </Button>
+            </ButtonGroup>
+            <ButtonGroup class="inline-flex md:hidden">
+              <Button
+                size="icon"
+                class="size-10 p-0"
+                :variant="itemView === 'card' ? 'default' : 'outline'"
+                :aria-label="$t('components.item.view.selectable.card')"
+                :aria-pressed="itemView === 'card'"
+                @click="setViewPreference('card')"
+              >
+                <MdiCardTextOutline class="size-5" />
+              </Button>
+              <Button
+                size="icon"
+                class="size-10 p-0"
+                :variant="itemView === 'table' ? 'default' : 'outline'"
+                :aria-label="$t('components.item.view.selectable.table')"
+                :aria-pressed="itemView === 'table'"
+                @click="setViewPreference('table')"
+              >
+                <MdiTable class="size-5" />
+              </Button>
+            </ButtonGroup>
+          </div>
+          <div v-show="items.length > 0" id="selectable-mobile-menu" class="md:hidden" />
         </div>
       </template>
     </BaseSectionHeader>
 
-    <p v-if="externalPagination && pagination!.totalSize > 0" class="mb-4 flex items-center text-base font-medium">
+    <p
+      v-if="externalPagination && pagination!.totalSize > 0"
+      class="mb-4 hidden items-center text-base font-medium md:flex"
+    >
       {{ $t("items.results", { total: pagination!.totalSize }) }}
       <span class="ml-auto text-base">
         {{
@@ -110,7 +154,17 @@
       </span>
     </p>
 
+    <div v-if="showMobileEmpty">
+      <slot name="empty">
+        <div class="flex flex-col items-center gap-2 rounded-lg border border-dashed bg-card/40 px-4 py-8 text-center">
+          <MdiSelectSearch class="size-10" />
+          <p class="text-sm">{{ $t("items.no_results") }}</p>
+        </div>
+      </slot>
+    </div>
+
     <DataTable
+      v-else
       :view="itemView"
       :columns="preferences.quickActions.enabled ? columns : columns.filter(c => c.enableHiding !== false)"
       :data="items"

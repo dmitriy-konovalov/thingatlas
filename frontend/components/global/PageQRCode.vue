@@ -38,7 +38,11 @@
 
   <Tooltip>
     <TooltipTrigger as-child>
-      <Button size="icon" @click="openDialog(DialogID.PageQRCode)">
+      <Button
+        size="icon"
+        :aria-label="$t('components.global.page_qr_code.qr_tooltip')"
+        @click="openDialog(DialogID.PageQRCode)"
+      >
         <MdiQrcode name="mdi-qrcode" />
       </Button>
     </TooltipTrigger>

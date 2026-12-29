@@ -39,7 +39,7 @@
 </script>
 
 <template>
-  <div class="flex flex-col gap-2 md:flex-row md:items-center md:justify-between md:gap-0">
+  <div class="hidden flex-col gap-2 md:flex md:flex-row md:items-center md:justify-between md:gap-0">
     <div class="order-2 flex items-center gap-2 md:order-1">
       <Button class="size-10 p-0" variant="outline" @click="openDialog(DialogID.ItemTableSettings)">
         <MdiTableCog />

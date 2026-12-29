@@ -315,8 +315,9 @@
               <span>{{ $t("components.template.detail.updated") }} <DateTime :date="template.updatedAt" /></span>
             </div>
           </div>
-          <div class="ml-auto flex gap-2">
+          <div class="ml-auto flex w-full flex-col gap-2 sm:w-auto sm:flex-row" data-testid="template-header-actions">
             <Button
+              class="w-full sm:w-auto"
               data-testid="template-create-item"
               :disabled="isReadOnly"
               @click="openDialog(DialogID.CreateFromTemplate)"
@@ -324,11 +325,11 @@
               <MdiPackageVariantPlus class="mr-1" />
               {{ $t("offline.templates.create_item") }}
             </Button>
-            <Button :disabled="isReadOnly" @click="openUpdate">
+            <Button class="w-full sm:w-auto" :disabled="isReadOnly" @click="openUpdate">
               <MdiPencil class="mr-1" />
               {{ $t("global.edit") }}
             </Button>
-            <Button variant="destructive" :disabled="isReadOnly" @click="confirmDelete">
+            <Button variant="destructive" class="w-full sm:w-auto" :disabled="isReadOnly" @click="confirmDelete">
               <MdiDelete class="mr-1" />
               {{ $t("global.delete") }}
             </Button>
