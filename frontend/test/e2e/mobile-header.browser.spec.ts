@@ -245,6 +245,72 @@ test.describe("mobile header", () => {
     }
   });
 
+  test("keeps the location header actions in one row", async ({ page, baseURL }) => {
+    await signIn(page, baseURL);
+    await seedPreferences(page, { theme: "atlas" });
+    await mockApp(page);
+
+    await page.goto(`/location/${locationId}`);
+    const actions = page.getByTestId("location-header-actions");
+    await expect(actions).toBeVisible({ timeout: 15000 });
+    const buttons = actions.locator("button");
+    await expect(buttons).toHaveCount(6);
+    for (const name of [
+      "Скачать этикетку",
+      "Печать из браузера",
+      "Показать QR-код",
+      "Создать предмет",
+      "Редактировать",
+      "Удалить",
+    ]) {
+      await expect(actions.getByRole("button", { name, exact: true })).toBeVisible();
+    }
+
+    for (const width of [320, 390, 430]) {
+      await page.setViewportSize({ width, height: 844 });
+
+      const boxes: ControlBox[] = [];
+      for (let index = 0; index < 6; index += 1) {
+        const button = buttons.nth(index);
+        await expect(button).toBeVisible();
+        const box = await button.boundingBox();
+        expect(box, `action ${index} at ${width}px`).not.toBeNull();
+        boxes.push(box!);
+      }
+
+      const actionsBox = (await actions.boundingBox())!;
+      expect(actionsBox.height, `action row height at ${width}px`).toBeLessThanOrEqual(40);
+
+      for (const [index, box] of boxes.entries()) {
+        expect(Math.abs(box.y - boxes[0]!.y), `action ${index} top at ${width}px`).toBeLessThanOrEqual(1);
+        expect(box.y + box.height, `action ${index} bottom at ${width}px`).toBeCloseTo(
+          boxes[0]!.y + boxes[0]!.height,
+          0
+        );
+        expect(box.x, `action ${index} left at ${width}px`).toBeGreaterThanOrEqual(actionsBox.x - 0.5);
+        expect(box.x + box.width, `action ${index} right at ${width}px`).toBeLessThanOrEqual(
+          actionsBox.x + actionsBox.width + 0.5
+        );
+      }
+
+      const ordered = [...boxes].sort((a, b) => a.x - b.x);
+      for (let index = 1; index < ordered.length; index += 1) {
+        expect(ordered[index]!.x, `gap before action ${index} at ${width}px`).toBeGreaterThanOrEqual(
+          ordered[index - 1]!.x + ordered[index - 1]!.width - 1
+        );
+      }
+
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth),
+        `no horizontal scroll at ${width}px`
+      ).toBe(true);
+    }
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect(buttons).toHaveCount(7);
+    await expect(actions.getByRole("button", { name: "Этикетки" })).toBeVisible();
+  });
+
   test("opens the menu, searches from the keyboard and the button, and opens the scanner", async ({
     page,
     baseURL,

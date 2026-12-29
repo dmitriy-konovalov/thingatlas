@@ -1,6 +1,7 @@
 <script setup lang="ts">
   import { computed, ref, shallowRef, watch } from "vue";
   import { useI18n } from "vue-i18n";
+  import { useMediaQuery } from "@vueuse/core";
   import { type QueryValue, route } from "../../lib/api/base/urls";
   import PageQRCode from "./PageQRCode.vue";
   import { DialogID } from "@/components/ui/dialog-provider/utils";
@@ -33,6 +34,7 @@
 
   const { t } = useI18n();
   const { openDialog, closeDialog } = useDialog();
+  const showTitle = useMediaQuery("(min-width: 640px)");
 
   const props = defineProps<{
     type: string;
@@ -246,7 +248,7 @@
 
     <TooltipProvider :delay-duration="0">
       <ButtonGroup>
-        <Button variant="outline" disabled class="disabled:opacity-100">
+        <Button v-if="showTitle" variant="outline" disabled class="disabled:opacity-100">
           {{ $t("components.global.label_maker.titles") }}
         </Button>
 
@@ -255,6 +257,7 @@
             <Button
               size="icon"
               data-testid="label-maker-download"
+              :aria-label="$t('components.global.label_maker.download')"
               :disabled="localMode && !labelPrintable"
               @click="downloadLabel"
             >
@@ -268,7 +271,12 @@
 
         <Tooltip>
           <TooltipTrigger as-child>
-            <Button size="icon" data-testid="label-maker-open" @click="openDialog(DialogID.PrintLabel)">
+            <Button
+              size="icon"
+              data-testid="label-maker-open"
+              :aria-label="$t('components.global.label_maker.browser_print')"
+              @click="openDialog(DialogID.PrintLabel)"
+            >
               <MdiPrinterPos name="mdi-printer-pos" />
             </Button>
           </TooltipTrigger>
