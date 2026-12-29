@@ -256,6 +256,47 @@ test.describe("mobile items dock", () => {
     }
   });
 
+  test("keeps mobile layout stable while dialogs are open", async ({ page, baseURL }) => {
+    await openLocation(page, baseURL, [1, 2, 3].map(buildItem));
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.addStyleTag({ content: "::-webkit-scrollbar { width: 12px !important; }" });
+
+    const snapshot = () =>
+      page.evaluate(() => {
+        const box = (selector: string) => {
+          const element = document.querySelector(selector);
+          if (!element) {
+            return null;
+          }
+          const rect = element.getBoundingClientRect();
+          return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
+        };
+        return {
+          toggle: box('[data-testid="item-view-toggle"]'),
+          dock: box('[data-testid="mobile-items-dock"]'),
+          card: box(".item-card"),
+        };
+      });
+
+    const beforeSettings = await snapshot();
+    await page.getByTestId("mobile-items-menu").click();
+    await page.getByTestId("mobile-items-settings").click();
+    await expect(page.getByRole("heading", { name: "Настройки таблицы", exact: true })).toBeVisible();
+    expect(await snapshot()).toEqual(beforeSettings);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("heading", { name: "Настройки таблицы", exact: true })).toBeHidden();
+
+    await page.getByRole("checkbox", { name: "Выбрать карточку" }).first().click();
+    await expect(page.getByTestId("mobile-items-dock")).toBeVisible();
+    const beforeEdit = await snapshot();
+    await page.getByTestId("mobile-items-actions").click();
+    await page.getByRole("menuitem", { name: "Изменить метки", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Изменить данные предмета", exact: true })).toBeVisible();
+    expect(await snapshot()).toEqual(beforeEdit);
+    await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
+    await expect(page.getByRole("heading", { name: "Изменить данные предмета", exact: true })).toBeHidden();
+  });
+
   test("shows pagination only in the bottom dock for multiple pages", async ({ page, baseURL }) => {
     await openLocation(
       page,
