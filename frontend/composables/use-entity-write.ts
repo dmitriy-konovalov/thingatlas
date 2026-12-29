@@ -403,6 +403,8 @@ export function useEntityWrite() {
 export interface EntityEditWriteOptions {
   entityId: MaybeRefOrGetter<string>;
   failureMessageKey: MaybeRefOrGetter<string>;
+  /** Toast shown when an unchanged form closes back to the detail page. */
+  noChangesMessageKey?: MaybeRefOrGetter<string>;
   /** Current form values, or null before the form data is loaded. */
   values: () => OfflineEntityUpdateValues | null;
   /** Current placement/type values for an entity.move command, if the form exposes them. */
@@ -417,6 +419,8 @@ export interface EntityEditWriteOptions {
   beforeSave?: (baseline: OfflineWriteEntity) => boolean;
   detailPath?: (entityId: string) => string;
 }
+
+export type EntityEditSaveOutcome = "saved" | "no_changes" | "failed";
 
 export type EntityWriteController = ReturnType<typeof useEntityWrite>;
 
@@ -479,24 +483,24 @@ export function useEntityEditWrite(entityWrite: EntityWriteController, options: 
     return next;
   }
 
-  async function saveLocalEdit(redirect = false): Promise<boolean> {
+  async function saveLocalEdit(redirect = false): Promise<EntityEditSaveOutcome> {
     const id = entityId.value;
     if (!id) {
-      return false;
+      return "failed";
     }
     await captureBaseline();
     const currentBaseline = baseline.value;
     if (!currentBaseline) {
       toast.error(t(toValue(options.failureMessageKey)));
-      return false;
+      return "failed";
     }
     if (options.beforeSave && !options.beforeSave(currentBaseline)) {
-      return false;
+      return "failed";
     }
     const formValues = options.values();
     if (!formValues) {
       toast.error(t(toValue(options.failureMessageKey)));
-      return false;
+      return "failed";
     }
 
     const normalizedFields = normalizeOfflineEntityFields(formValues.fields, createUuid);
@@ -533,7 +537,18 @@ export function useEntityEditWrite(entityWrite: EntityWriteController, options: 
     const drafts = [draft, moveDraft].filter((entry): entry is NonNullable<typeof entry> => entry !== null);
     if (drafts.length === 0) {
       entityWrite.markNoChanges();
-      return false;
+      if (redirect && options.detailPath) {
+        const messageKey = options.noChangesMessageKey ? toValue(options.noChangesMessageKey) : null;
+        if (messageKey) {
+          toast.success(t(messageKey));
+        } else {
+          toast.info(t("offline.entity_form.status_no_changes"));
+        }
+        await navigateTo(options.detailPath(id));
+      } else {
+        toast.info(t("offline.entity_form.status_no_changes"));
+      }
+      return "no_changes";
     }
 
     saving.value = true;
@@ -566,7 +581,7 @@ export function useEntityEditWrite(entityWrite: EntityWriteController, options: 
       }
       toast.error(t(toValue(options.failureMessageKey)));
       await captureBaseline();
-      return false;
+      return "failed";
     }
 
     if (savedCommandIds.length > 0 && collectionId) {
@@ -578,7 +593,7 @@ export function useEntityEditWrite(entityWrite: EntityWriteController, options: 
     if (redirect && options.detailPath) {
       await navigateTo(options.detailPath(id));
     }
-    return true;
+    return "saved";
   }
 
   useOfflineRefresh(

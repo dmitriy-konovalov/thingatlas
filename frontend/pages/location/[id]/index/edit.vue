@@ -94,13 +94,10 @@
       return true;
     },
     detailPath: id => (item.value?.entityType?.isLocation ? `/location/${id}` : `/item/${id}`),
+    noChangesMessageKey: "locations.toast.location_updated",
   });
 
-  const {
-    data: nullableItem,
-    refresh,
-    pending: requestPending,
-  } = useAsyncData(async () => {
+  const { data: nullableItem, refresh } = useAsyncData(async () => {
     const { data, error } = await reader.items.get(locationId.value);
     if (error) {
       toast.error(t("locations.toast.failed_load_location"));
@@ -108,17 +105,19 @@
       return;
     }
 
-    if (data.parent) {
+    if (!item.value && data.parent) {
       parent.value = data.parent;
     }
 
+    // A background refresh rebases server-confirmed changes onto untouched
+    // fields instead of replacing the whole form and losing user edits.
     await captureBaseline();
 
     return data;
   });
 
   watchEffect(() => {
-    if (nullableItem.value) {
+    if (nullableItem.value && !item.value) {
       item.value = {
         ...nullableItem.value,
         tagIds: nullableItem.value.tags?.map(l => l.id) ?? [],
@@ -295,7 +294,7 @@
         </Button>
       </div>
       <EntityWriteStatus :status="writeStatus" test-id="location-edit-write-status" class="mb-3" />
-      <div v-if="!requestPending" class="space-y-6">
+      <div class="space-y-6">
         <BaseCard class="overflow-visible">
           <template #title> {{ $t("locations.update_location") }} </template>
           <div class="mb-6 grid gap-4 border-t px-5 pt-2 md:grid-cols-2">

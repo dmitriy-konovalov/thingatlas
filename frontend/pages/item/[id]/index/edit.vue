@@ -99,13 +99,10 @@
       return true;
     },
     detailPath: id => (item.value?.entityType?.isLocation ? `/location/${id}` : `/item/${id}`),
+    noChangesMessageKey: "items.toast.item_saved",
   });
 
-  const {
-    data: nullableItem,
-    refresh,
-    pending: requestPending,
-  } = useAsyncData(async () => {
+  const { data: nullableItem, refresh } = useAsyncData(async () => {
     const { data, error } = await reader.items.get(itemId.value);
     if (error) {
       toast.error(t("items.toast.failed_load_item"));
@@ -113,26 +110,31 @@
       return;
     }
 
-    if (data.parent && data.parent.entityType && !data.parent.entityType.isLocation) {
-      parent.value = data.parent;
+    const isInitialLoad = !item.value;
+    if (isInitialLoad) {
+      if (data.parent && data.parent.entityType && !data.parent.entityType.isLocation) {
+        parent.value = data.parent;
+      }
+
+      // The "Location" selector shows the resolved location (nearest ancestor
+      // that is a location-type entity), not the direct parent — when the item
+      // sits inside another item, the parent is shown in "Parent Item" and the
+      // location stays e.g. "Attic" (#1589).
+      location.value = data.location ?? (data.parent?.entityType?.isLocation ? data.parent : null);
+      // locationId is only set when the item has its own location, so it tells us
+      // whether to keep sending it back or let the item follow its parent (#1688).
+      locationExplicit.value = !!data.locationId;
     }
 
-    // The "Location" selector shows the resolved location (nearest ancestor
-    // that is a location-type entity), not the direct parent — when the item
-    // sits inside another item, the parent is shown in "Parent Item" and the
-    // location stays e.g. "Attic" (#1589).
-    location.value = data.location ?? (data.parent?.entityType?.isLocation ? data.parent : null);
-    // locationId is only set when the item has its own location, so it tells us
-    // whether to keep sending it back or let the item follow its parent (#1688).
-    locationExplicit.value = !!data.locationId;
-
+    // A background refresh rebases server-confirmed changes onto untouched
+    // fields instead of replacing the whole form and losing user edits.
     await captureBaseline();
 
     return data;
   });
 
   watchEffect(() => {
-    if (nullableItem.value) {
+    if (nullableItem.value && !item.value) {
       item.value = {
         ...nullableItem.value,
         tagIds: nullableItem.value.tags.map(l => l.id) ?? [],
@@ -567,7 +569,7 @@
         </Button>
       </div>
       <EntityWriteStatus :status="writeStatus" test-id="item-edit-write-status" class="mb-3" />
-      <div v-if="!requestPending" class="space-y-6">
+      <div class="space-y-6">
         <BaseCard class="overflow-visible">
           <template #title> {{ $t("items.edit_details") }} </template>
           <div class="mb-6 grid gap-4 border-t px-5 pt-2 md:grid-cols-2">
