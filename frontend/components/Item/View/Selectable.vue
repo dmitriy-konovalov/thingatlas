@@ -1,6 +1,7 @@
 <script setup lang="ts">
   import type { ViewType } from "~~/composables/use-preferences";
   import type { EntitySummary } from "~~/lib/api/types/data-contracts";
+  import { useMediaQuery } from "@vueuse/core";
   import MdiCardTextOutline from "~icons/mdi/card-text-outline";
   import MdiTable from "~icons/mdi/table";
   import MdiSelectSearch from "~icons/mdi/select-search";
@@ -32,6 +33,7 @@
   const preferences = useViewPreferences();
   const offline = useOfflineMode();
   const isReadOnly = computed(() => offline.isReadOnly.value);
+  const isMobile = useMediaQuery("(max-width: 767px)");
   const { t } = useI18n();
   const columns = computed(() =>
     makeColumns({
@@ -54,6 +56,7 @@
   }
 
   const externalPagination = computed(() => !!props.pagination);
+  const showMobileEmpty = computed(() => isMobile.value && props.items.length === 0);
 </script>
 
 <template>
@@ -151,7 +154,7 @@
       </span>
     </p>
 
-    <div v-if="items.length === 0" class="md:hidden">
+    <div v-if="showMobileEmpty">
       <slot name="empty">
         <div class="flex flex-col items-center gap-2 rounded-lg border border-dashed bg-card/40 px-4 py-8 text-center">
           <MdiSelectSearch class="size-10" />
@@ -160,17 +163,16 @@
       </slot>
     </div>
 
-    <div :class="{ 'max-md:hidden': items.length === 0 }">
-      <DataTable
-        :view="itemView"
-        :columns="preferences.quickActions.enabled ? columns : columns.filter(c => c.enableHiding !== false)"
-        :data="items"
-        :location-flat-tree="locationFlatTree"
-        :external-pagination="pagination"
-        :quantity-on-cover="quantityOnCover"
-        @refresh="$emit('refresh')"
-      />
-    </div>
+    <DataTable
+      v-else
+      :view="itemView"
+      :columns="preferences.quickActions.enabled ? columns : columns.filter(c => c.enableHiding !== false)"
+      :data="items"
+      :location-flat-tree="locationFlatTree"
+      :external-pagination="pagination"
+      :quantity-on-cover="quantityOnCover"
+      @refresh="$emit('refresh')"
+    />
   </section>
 </template>
 
