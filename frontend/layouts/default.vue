@@ -281,7 +281,11 @@
               <NuxtLink to="/offline">{{ $t("offline.unavailable.open") }}</NuxtLink>
             </Button>
           </div>
-          <div v-else-if="canRenderCollectionContent" :key="collectionContentKey" class="contents">
+          <div
+            v-else-if="canRenderCollectionContent && collectionContentReady"
+            :key="collectionContentKey"
+            class="contents"
+          >
             <slot />
           </div>
           <div class="grow" />
@@ -367,6 +371,7 @@
   } from "~/lib/offline/guard";
   import CollectionSelector from "~/components/Collection/Selector.vue";
   import StatusIndicator from "~/components/Collection/StatusIndicator.vue";
+  import { collectionIndependentPaths } from "~/composables/use-collections";
   import CollectionCreateModal from "~/components/Collection/CreateModal.vue";
   import CollectionJoinModal from "~/components/Collection/JoinModal.vue";
   import CollectionConfirmPreparationModal from "~/components/Collection/ConfirmPreparationModal.vue";
@@ -403,7 +408,14 @@
   const accountLabel = computed(() => authCtx.user?.email ?? "");
   const cabinetHomeURL = computed(() => status.value?.cabinet?.homeUrl ?? "");
 
-  const { selectedCollection, refreshStatuses } = useCollections();
+  const {
+    selectedCollection,
+    refreshStatuses,
+    loaded: collectionsLoaded,
+    ensureCollectionsReady,
+    reset: resetCollections,
+  } = useCollections();
+  void ensureCollectionsReady().catch(() => undefined);
 
   const availability = computed(() => collectionAvailability(selectedCollection.value));
   const isCollectionBlocked = computed(() => collectionAccessBlocked(selectedCollection.value));
@@ -457,8 +469,10 @@
     }
   };
 
-  // Preload currency format
-  useFormatCurrency();
+  // Preload currency for screens that do not load collection metadata themselves.
+  if (useRoute().path !== "/home") {
+    void useFormatCurrency();
+  }
 
   type DropdownItem = {
     id: number;
@@ -636,19 +650,20 @@
   ]);
 
   const tagStore = useTagStore();
-  tagStore.ensureAllTagsFetched();
+  void tagStore.ensureAllTagsFetched().catch(() => undefined);
 
   const locationStore = useLocationStore();
-  locationStore.ensureLocationsFetched();
+  void locationStore.ensureLocationsFetched().catch(() => undefined);
+  void locationStore.ensureParentsFetched().catch(() => undefined);
 
   const entityTypeStore = useEntityTypeStore();
-  entityTypeStore.ensureFetched();
+  void entityTypeStore.ensureFetched().catch(() => undefined);
 
   const api = useUserApi();
 
   onMounted(async () => {
-    locationStore.refreshParents();
-    locationStore.refreshTree();
+    void locationStore.ensureParentsFetched().catch(() => undefined);
+    void locationStore.refreshTree();
 
     startStatusPolling();
 
@@ -750,21 +765,22 @@
   const collectionContentKey = computed(
     () => offlineMode.activeCollectionId.value ?? preferences.value.collectionId ?? "none"
   );
+  const collectionContentReady = computed(
+    () => collectionsLoaded.value || matchesRoutePrefix(route.path, collectionIndependentPaths)
+  );
 
   watch(collectionContentKey, async (next, previous) => {
-    if (!previous || next === previous) {
+    if (!previous || previous === "none" || next === previous) {
       return;
     }
-    tagStore.allTags = null;
-    locationStore.parents = null;
-    locationStore.Locations = null;
-    locationStore.tree = null;
+    tagStore.reset();
+    locationStore.reset();
     entityTypeStore.types = null;
     await Promise.allSettled([
       tagStore.ensureAllTagsFetched(),
       locationStore.ensureLocationsFetched(),
+      locationStore.ensureParentsFetched(),
       entityTypeStore.ensureFetched(),
-      locationStore.refreshParents(),
       locationStore.refreshTree(),
     ]);
   });
@@ -908,6 +924,7 @@
       }
     }
     await offlineMode.signOut();
+    resetCollections();
     try {
       const result = await authCtx.logout(api);
       if (result?.error && authCtx.isAuthorized()) {

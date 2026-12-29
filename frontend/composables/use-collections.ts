@@ -39,11 +39,14 @@ const collections = ref<CollectionSummary[]>([]);
 const selectedId = ref<string | null>(null);
 const refreshing = ref(false);
 const statusRefreshing = ref(false);
+const loaded = ref(false);
+let loadPromise: Promise<void> | null = null;
+let loadGeneration = 0;
 
 // Account screens stay reachable without a collection. The hosted build offers
 // its Corresponding Source on the profile page, so that page must not redirect
 // to the empty-collection state.
-const collectionIndependentPaths = ["/no-collections", "/profile", "/offline"];
+export const collectionIndependentPaths = ["/no-collections", "/profile", "/offline"];
 
 export const useCollections = () => {
   const applyOfflineCollections = async (
@@ -196,16 +199,7 @@ export const useCollections = () => {
     }
   };
 
-  const load = async () => {
-    if (window.location.pathname === "/") {
-      console.debug("[useCollections] On root path '/', skipping load");
-      return;
-    }
-
-    if (refreshing.value) {
-      console.debug("[useCollections] Load already in progress, skipping");
-      return;
-    }
+  const runLoad = async (generation: number) => {
     refreshing.value = true;
     console.debug("[useCollections] Starting load");
 
@@ -232,9 +226,55 @@ export const useCollections = () => {
       console.error("[useCollections] Error loading collections:", e);
       await applyOfflineCollections(useViewPreferences(), { fallbackToSaved: true });
     } finally {
-      refreshing.value = false;
-      console.debug("[useCollections] Load complete", { selectedId: selectedId.value });
+      if (generation === loadGeneration) {
+        refreshing.value = false;
+        loaded.value = true;
+        console.debug("[useCollections] Load complete", { selectedId: selectedId.value });
+      }
     }
+  };
+
+  const load = async () => {
+    if (window.location.pathname === "/") {
+      console.debug("[useCollections] On root path '/', skipping load");
+      return;
+    }
+
+    if (loadPromise) {
+      console.debug("[useCollections] Load already in progress, awaiting");
+      return loadPromise;
+    }
+
+    const generation = loadGeneration;
+    loadPromise = runLoad(generation).finally(() => {
+      if (generation === loadGeneration) {
+        loadPromise = null;
+      }
+    });
+    return loadPromise;
+  };
+
+  /**
+   * Wait for the collection selection to be restored (from saved copies or
+   * the network) before issuing collection-scoped reads. Sharing this promise
+   * keeps the layout and pages from racing on two loads or rendering with an
+   * unresolved collection key.
+   */
+  const ensureCollectionsReady = async () => {
+    if (loaded.value) {
+      return;
+    }
+    await load();
+  };
+
+  const reset = () => {
+    loadGeneration += 1;
+    loadPromise = null;
+    collections.value = [];
+    selectedId.value = null;
+    refreshing.value = false;
+    statusRefreshing.value = false;
+    loaded.value = false;
   };
 
   const set = (id: string | null) => {
@@ -288,7 +328,10 @@ export const useCollections = () => {
     selectedCollection,
     refreshing,
     statusRefreshing,
+    loaded,
     load,
+    ensureCollectionsReady,
+    reset,
     refreshStatuses,
     set,
     clear,
