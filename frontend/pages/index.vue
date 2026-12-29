@@ -52,6 +52,7 @@
           if (prefs.value.collectionId) {
             prefs.value.collectionId = null;
           }
+          useCollections().reset();
         }
       },
     ],

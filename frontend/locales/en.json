@@ -563,8 +563,10 @@
         "yes": "Yes"
     },
     "home": {
+        "load_failed": "Failed to load home",
         "quick_statistics": "Quick Statistics",
         "recently_added": "Recently Added",
+        "retry": "Retry",
         "storage_locations": "Storage Locations",
         "tags": "Tags",
         "total_items": "Total Items",

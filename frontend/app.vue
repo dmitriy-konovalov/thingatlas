@@ -1,5 +1,6 @@
 <template>
   <DialogProvider>
+    <NuxtLoadingIndicator color="hsl(var(--primary))" :height="3" :throttle="200" />
     <ClientOnly>
       <Toaster class="pointer-events-auto" />
     </ClientOnly>
@@ -17,6 +18,7 @@
 
 <script lang="ts" setup>
   import { useI18n } from "vue-i18n";
+  import NuxtLoadingIndicator from "#app/components/nuxt-loading-indicator";
   import { DialogProvider } from "@/components/ui/dialog-provider";
   import { Toaster } from "@/components/ui/sonner";
   import AppAnalyticsConsent from "~/components/App/AnalyticsConsent.vue";

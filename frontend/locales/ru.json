@@ -505,8 +505,10 @@
         "yes": "Да"
     },
     "home": {
+        "load_failed": "Не удалось загрузить главную",
         "quick_statistics": "Быстрая статистика",
         "recently_added": "Недавно добавлено",
+        "retry": "Повторить",
         "storage_locations": "Места хранения",
         "tags": "Метки",
         "total_items": "Всего предметов",

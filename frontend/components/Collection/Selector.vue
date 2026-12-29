@@ -120,7 +120,7 @@
   const open = ref(false);
   const search = ref("");
 
-  const { collections, selectedCollection, load, set } = useCollections();
+  const { collections, selectedCollection, ensureCollectionsReady, set } = useCollections();
   const collectionsList = computed(() => collections.value);
 
   async function selectCollection(collection: CollectionSummary) {
@@ -157,6 +157,6 @@
   );
 
   onMounted(() => {
-    load();
+    void ensureCollectionsReady();
   });
 </script>

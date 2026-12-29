@@ -1,29 +1,31 @@
 import { format, formatDistance } from "date-fns";
-import { reactive } from "vue";
+import { ref } from "vue";
 /* eslint import/namespace: ['error', { allowComputed: true }] */
 import * as Locales from "date-fns/locale";
 import { isDateOnlyString, parseDateOnly } from "~/lib/datelib/dateOnly";
 import { fmtCurrency, fmtCurrencyAsync } from "./utils";
 
-const cache = reactive({
-  currency: "",
-});
+const currencyCache = ref("");
+
+export function useCurrency() {
+  return currencyCache;
+}
 
 export function resetCurrency() {
-  cache.currency = "";
+  currencyCache.value = "";
 }
 
 export function setCurrency(currency: string) {
-  cache.currency = currency;
+  currencyCache.value = currency;
 }
 
 export async function useFormatCurrency() {
   const reader = useCollectionReader();
-  if (cache.currency === "") {
+  if (currencyCache.value === "") {
     try {
       const { data: group, error } = await reader.group.get();
-      if (!error && group && cache.currency === "") {
-        cache.currency = group.currency;
+      if (!error && group && currencyCache.value === "") {
+        currencyCache.value = group.currency;
       }
     } catch (error) {
       console.debug("Collection currency request failed (non-fatal):", error);
@@ -33,16 +35,16 @@ export async function useFormatCurrency() {
   // Pre-load currency decimals for better formatting (optional, non-blocking).
   // Saved collection copies already carry their currency and format without a
   // network request.
-  if (cache.currency && cache.currency.trim() !== "" && reader.getMode() === "online") {
+  if (currencyCache.value && currencyCache.value.trim() !== "" && reader.getMode() === "online") {
     try {
-      await fmtCurrencyAsync(0, cache.currency, getLocaleCode());
+      await fmtCurrencyAsync(0, currencyCache.value, getLocaleCode());
     } catch (error) {
       // Silently swallow preload errors - formatter will still work, just without pre-cached decimals
       console.debug("Currency preload failed (non-fatal):", error);
     }
   }
 
-  return (value: number | string) => fmtCurrency(value, cache.currency, getLocaleCode());
+  return (value: number | string) => fmtCurrency(value, currencyCache.value, getLocaleCode());
 }
 
 export type DateTimeFormat = "relative" | "long" | "short" | "human";
