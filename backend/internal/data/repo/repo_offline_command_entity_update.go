@@ -186,6 +186,17 @@ func handleOfflineEntityUpdate(
 		plan = &built
 	}
 
+	historyBefore := entityHistorySnapshot{}
+	if plan != nil {
+		historyBefore = plan.before
+	} else {
+		loaded, loadErr := loadEntityHistorySnapshot(c.ctx, c.tx, c.gid, payload.EntityID)
+		if loadErr != nil {
+			return offlineCommandApplyResult{}, loadErr
+		}
+		historyBefore = loaded
+	}
+
 	const updateSavepoint = "offline_command_update_apply"
 	if _, err := c.tx.ExecContext(c.ctx, "SAVEPOINT "+updateSavepoint); err != nil {
 		return offlineCommandApplyResult{}, err
@@ -198,7 +209,7 @@ func handleOfflineEntityUpdate(
 		return relErr
 	}
 	if plan != nil && plan.changed {
-		if err := c.repo.applyEntityPatchPlan(c.ctx, c.tx, c.gid, *plan); err != nil {
+		if err := c.repo.applyEntityPatchPlanChanges(c.ctx, c.tx, c.gid, *plan); err != nil {
 			return offlineCommandApplyResult{}, err
 		}
 	}
@@ -221,6 +232,16 @@ func handleOfflineEntityUpdate(
 			}}
 			return offlineConflict("precondition_conflict", "field_id_conflict", conflicts, targetSelection), nil
 		}
+	}
+	historyAfter, err := loadEntityHistorySnapshot(c.ctx, c.tx, c.gid, payload.EntityID)
+	if err != nil {
+		return offlineCommandApplyResult{}, err
+	}
+	meta := newEntityPatchHistoryMeta()
+	if err := c.repo.recordEntityPatchHistory(
+		c.ctx, c.tx, c.gid, historyBefore, historyAfter, patch.AssetID != nil, meta.revisionID, meta.occurredAt,
+	); err != nil {
+		return offlineCommandApplyResult{}, err
 	}
 	if _, err := c.tx.ExecContext(c.ctx, "RELEASE SAVEPOINT "+updateSavepoint); err != nil {
 		return offlineCommandApplyResult{}, err
