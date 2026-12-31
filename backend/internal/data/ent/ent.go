@@ -23,6 +23,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/commercialsnapshot"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entity"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entityfield"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entityhistoryevent"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entitytemplate"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entitytype"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/export"
@@ -115,6 +116,7 @@ func checkColumn(t, c string) error {
 			commercialsnapshot.Table:           commercialsnapshot.ValidColumn,
 			entity.Table:                       entity.ValidColumn,
 			entityfield.Table:                  entityfield.ValidColumn,
+			entityhistoryevent.Table:           entityhistoryevent.ValidColumn,
 			entitytemplate.Table:               entitytemplate.ValidColumn,
 			entitytype.Table:                   entitytype.ValidColumn,
 			export.Table:                       export.ValidColumn,

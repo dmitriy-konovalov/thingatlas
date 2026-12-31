@@ -23,6 +23,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/commercialsnapshot"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entity"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entityfield"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entityhistoryevent"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entitytemplate"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entitytype"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/export"
@@ -67,6 +68,7 @@ const (
 	TypeCommercialSnapshot           = "CommercialSnapshot"
 	TypeEntity                       = "Entity"
 	TypeEntityField                  = "EntityField"
+	TypeEntityHistoryEvent           = "EntityHistoryEvent"
 	TypeEntityTemplate               = "EntityTemplate"
 	TypeEntityType                   = "EntityType"
 	TypeExport                       = "Export"
@@ -11643,6 +11645,1019 @@ func (m *EntityFieldMutation) ResetEdge(name string) error {
 	return fmt.Errorf("unknown EntityField edge %s", name)
 }
 
+// EntityHistoryEventMutation represents an operation that mutates the EntityHistoryEvent nodes in the graph.
+type EntityHistoryEventMutation struct {
+	config
+	op            Op
+	typ           string
+	id            *uuid.UUID
+	revision_id   *uuid.UUID
+	occurred_at   *time.Time
+	kind          *entityhistoryevent.Kind
+	source        *entityhistoryevent.Source
+	actor_user_id *uuid.UUID
+	actor_name    *string
+	actor_kind    *entityhistoryevent.ActorKind
+	app_key_id    *uuid.UUID
+	payload       *map[string]interface{}
+	clearedFields map[string]struct{}
+	group         *uuid.UUID
+	clearedgroup  bool
+	entity        *uuid.UUID
+	clearedentity bool
+	done          bool
+	oldValue      func(context.Context) (*EntityHistoryEvent, error)
+	predicates    []predicate.EntityHistoryEvent
+}
+
+var _ ent.Mutation = (*EntityHistoryEventMutation)(nil)
+
+// entityhistoryeventOption allows management of the mutation configuration using functional options.
+type entityhistoryeventOption func(*EntityHistoryEventMutation)
+
+// newEntityHistoryEventMutation creates new mutation for the EntityHistoryEvent entity.
+func newEntityHistoryEventMutation(c config, op Op, opts ...entityhistoryeventOption) *EntityHistoryEventMutation {
+	m := &EntityHistoryEventMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeEntityHistoryEvent,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withEntityHistoryEventID sets the ID field of the mutation.
+func withEntityHistoryEventID(id uuid.UUID) entityhistoryeventOption {
+	return func(m *EntityHistoryEventMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *EntityHistoryEvent
+		)
+		m.oldValue = func(ctx context.Context) (*EntityHistoryEvent, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().EntityHistoryEvent.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withEntityHistoryEvent sets the old EntityHistoryEvent of the mutation.
+func withEntityHistoryEvent(node *EntityHistoryEvent) entityhistoryeventOption {
+	return func(m *EntityHistoryEventMutation) {
+		m.oldValue = func(context.Context) (*EntityHistoryEvent, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m EntityHistoryEventMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m EntityHistoryEventMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of EntityHistoryEvent entities.
+func (m *EntityHistoryEventMutation) SetID(id uuid.UUID) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *EntityHistoryEventMutation) ID() (id uuid.UUID, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *EntityHistoryEventMutation) IDs(ctx context.Context) ([]uuid.UUID, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []uuid.UUID{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().EntityHistoryEvent.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetGroupID sets the "group_id" field.
+func (m *EntityHistoryEventMutation) SetGroupID(u uuid.UUID) {
+	m.group = &u
+}
+
+// GroupID returns the value of the "group_id" field in the mutation.
+func (m *EntityHistoryEventMutation) GroupID() (r uuid.UUID, exists bool) {
+	v := m.group
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldGroupID returns the old "group_id" field's value of the EntityHistoryEvent entity.
+// If the EntityHistoryEvent object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *EntityHistoryEventMutation) OldGroupID(ctx context.Context) (v uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldGroupID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldGroupID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldGroupID: %w", err)
+	}
+	return oldValue.GroupID, nil
+}
+
+// ResetGroupID resets all changes to the "group_id" field.
+func (m *EntityHistoryEventMutation) ResetGroupID() {
+	m.group = nil
+}
+
+// SetEntityID sets the "entity_id" field.
+func (m *EntityHistoryEventMutation) SetEntityID(u uuid.UUID) {
+	m.entity = &u
+}
+
+// EntityID returns the value of the "entity_id" field in the mutation.
+func (m *EntityHistoryEventMutation) EntityID() (r uuid.UUID, exists bool) {
+	v := m.entity
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldEntityID returns the old "entity_id" field's value of the EntityHistoryEvent entity.
+// If the EntityHistoryEvent object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *EntityHistoryEventMutation) OldEntityID(ctx context.Context) (v uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldEntityID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldEntityID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldEntityID: %w", err)
+	}
+	return oldValue.EntityID, nil
+}
+
+// ResetEntityID resets all changes to the "entity_id" field.
+func (m *EntityHistoryEventMutation) ResetEntityID() {
+	m.entity = nil
+}
+
+// SetRevisionID sets the "revision_id" field.
+func (m *EntityHistoryEventMutation) SetRevisionID(u uuid.UUID) {
+	m.revision_id = &u
+}
+
+// RevisionID returns the value of the "revision_id" field in the mutation.
+func (m *EntityHistoryEventMutation) RevisionID() (r uuid.UUID, exists bool) {
+	v := m.revision_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRevisionID returns the old "revision_id" field's value of the EntityHistoryEvent entity.
+// If the EntityHistoryEvent object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *EntityHistoryEventMutation) OldRevisionID(ctx context.Context) (v uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRevisionID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRevisionID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRevisionID: %w", err)
+	}
+	return oldValue.RevisionID, nil
+}
+
+// ResetRevisionID resets all changes to the "revision_id" field.
+func (m *EntityHistoryEventMutation) ResetRevisionID() {
+	m.revision_id = nil
+}
+
+// SetOccurredAt sets the "occurred_at" field.
+func (m *EntityHistoryEventMutation) SetOccurredAt(t time.Time) {
+	m.occurred_at = &t
+}
+
+// OccurredAt returns the value of the "occurred_at" field in the mutation.
+func (m *EntityHistoryEventMutation) OccurredAt() (r time.Time, exists bool) {
+	v := m.occurred_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldOccurredAt returns the old "occurred_at" field's value of the EntityHistoryEvent entity.
+// If the EntityHistoryEvent object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *EntityHistoryEventMutation) OldOccurredAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldOccurredAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldOccurredAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldOccurredAt: %w", err)
+	}
+	return oldValue.OccurredAt, nil
+}
+
+// ResetOccurredAt resets all changes to the "occurred_at" field.
+func (m *EntityHistoryEventMutation) ResetOccurredAt() {
+	m.occurred_at = nil
+}
+
+// SetKind sets the "kind" field.
+func (m *EntityHistoryEventMutation) SetKind(e entityhistoryevent.Kind) {
+	m.kind = &e
+}
+
+// Kind returns the value of the "kind" field in the mutation.
+func (m *EntityHistoryEventMutation) Kind() (r entityhistoryevent.Kind, exists bool) {
+	v := m.kind
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldKind returns the old "kind" field's value of the EntityHistoryEvent entity.
+// If the EntityHistoryEvent object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *EntityHistoryEventMutation) OldKind(ctx context.Context) (v entityhistoryevent.Kind, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldKind is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldKind requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldKind: %w", err)
+	}
+	return oldValue.Kind, nil
+}
+
+// ResetKind resets all changes to the "kind" field.
+func (m *EntityHistoryEventMutation) ResetKind() {
+	m.kind = nil
+}
+
+// SetSource sets the "source" field.
+func (m *EntityHistoryEventMutation) SetSource(e entityhistoryevent.Source) {
+	m.source = &e
+}
+
+// Source returns the value of the "source" field in the mutation.
+func (m *EntityHistoryEventMutation) Source() (r entityhistoryevent.Source, exists bool) {
+	v := m.source
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSource returns the old "source" field's value of the EntityHistoryEvent entity.
+// If the EntityHistoryEvent object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *EntityHistoryEventMutation) OldSource(ctx context.Context) (v entityhistoryevent.Source, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSource is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSource requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSource: %w", err)
+	}
+	return oldValue.Source, nil
+}
+
+// ResetSource resets all changes to the "source" field.
+func (m *EntityHistoryEventMutation) ResetSource() {
+	m.source = nil
+}
+
+// SetActorUserID sets the "actor_user_id" field.
+func (m *EntityHistoryEventMutation) SetActorUserID(u uuid.UUID) {
+	m.actor_user_id = &u
+}
+
+// ActorUserID returns the value of the "actor_user_id" field in the mutation.
+func (m *EntityHistoryEventMutation) ActorUserID() (r uuid.UUID, exists bool) {
+	v := m.actor_user_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldActorUserID returns the old "actor_user_id" field's value of the EntityHistoryEvent entity.
+// If the EntityHistoryEvent object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *EntityHistoryEventMutation) OldActorUserID(ctx context.Context) (v *uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldActorUserID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldActorUserID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldActorUserID: %w", err)
+	}
+	return oldValue.ActorUserID, nil
+}
+
+// ClearActorUserID clears the value of the "actor_user_id" field.
+func (m *EntityHistoryEventMutation) ClearActorUserID() {
+	m.actor_user_id = nil
+	m.clearedFields[entityhistoryevent.FieldActorUserID] = struct{}{}
+}
+
+// ActorUserIDCleared returns if the "actor_user_id" field was cleared in this mutation.
+func (m *EntityHistoryEventMutation) ActorUserIDCleared() bool {
+	_, ok := m.clearedFields[entityhistoryevent.FieldActorUserID]
+	return ok
+}
+
+// ResetActorUserID resets all changes to the "actor_user_id" field.
+func (m *EntityHistoryEventMutation) ResetActorUserID() {
+	m.actor_user_id = nil
+	delete(m.clearedFields, entityhistoryevent.FieldActorUserID)
+}
+
+// SetActorName sets the "actor_name" field.
+func (m *EntityHistoryEventMutation) SetActorName(s string) {
+	m.actor_name = &s
+}
+
+// ActorName returns the value of the "actor_name" field in the mutation.
+func (m *EntityHistoryEventMutation) ActorName() (r string, exists bool) {
+	v := m.actor_name
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldActorName returns the old "actor_name" field's value of the EntityHistoryEvent entity.
+// If the EntityHistoryEvent object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *EntityHistoryEventMutation) OldActorName(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldActorName is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldActorName requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldActorName: %w", err)
+	}
+	return oldValue.ActorName, nil
+}
+
+// ResetActorName resets all changes to the "actor_name" field.
+func (m *EntityHistoryEventMutation) ResetActorName() {
+	m.actor_name = nil
+}
+
+// SetActorKind sets the "actor_kind" field.
+func (m *EntityHistoryEventMutation) SetActorKind(ek entityhistoryevent.ActorKind) {
+	m.actor_kind = &ek
+}
+
+// ActorKind returns the value of the "actor_kind" field in the mutation.
+func (m *EntityHistoryEventMutation) ActorKind() (r entityhistoryevent.ActorKind, exists bool) {
+	v := m.actor_kind
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldActorKind returns the old "actor_kind" field's value of the EntityHistoryEvent entity.
+// If the EntityHistoryEvent object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *EntityHistoryEventMutation) OldActorKind(ctx context.Context) (v entityhistoryevent.ActorKind, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldActorKind is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldActorKind requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldActorKind: %w", err)
+	}
+	return oldValue.ActorKind, nil
+}
+
+// ResetActorKind resets all changes to the "actor_kind" field.
+func (m *EntityHistoryEventMutation) ResetActorKind() {
+	m.actor_kind = nil
+}
+
+// SetAppKeyID sets the "app_key_id" field.
+func (m *EntityHistoryEventMutation) SetAppKeyID(u uuid.UUID) {
+	m.app_key_id = &u
+}
+
+// AppKeyID returns the value of the "app_key_id" field in the mutation.
+func (m *EntityHistoryEventMutation) AppKeyID() (r uuid.UUID, exists bool) {
+	v := m.app_key_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAppKeyID returns the old "app_key_id" field's value of the EntityHistoryEvent entity.
+// If the EntityHistoryEvent object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *EntityHistoryEventMutation) OldAppKeyID(ctx context.Context) (v *uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAppKeyID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAppKeyID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAppKeyID: %w", err)
+	}
+	return oldValue.AppKeyID, nil
+}
+
+// ClearAppKeyID clears the value of the "app_key_id" field.
+func (m *EntityHistoryEventMutation) ClearAppKeyID() {
+	m.app_key_id = nil
+	m.clearedFields[entityhistoryevent.FieldAppKeyID] = struct{}{}
+}
+
+// AppKeyIDCleared returns if the "app_key_id" field was cleared in this mutation.
+func (m *EntityHistoryEventMutation) AppKeyIDCleared() bool {
+	_, ok := m.clearedFields[entityhistoryevent.FieldAppKeyID]
+	return ok
+}
+
+// ResetAppKeyID resets all changes to the "app_key_id" field.
+func (m *EntityHistoryEventMutation) ResetAppKeyID() {
+	m.app_key_id = nil
+	delete(m.clearedFields, entityhistoryevent.FieldAppKeyID)
+}
+
+// SetPayload sets the "payload" field.
+func (m *EntityHistoryEventMutation) SetPayload(value map[string]interface{}) {
+	m.payload = &value
+}
+
+// Payload returns the value of the "payload" field in the mutation.
+func (m *EntityHistoryEventMutation) Payload() (r map[string]interface{}, exists bool) {
+	v := m.payload
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPayload returns the old "payload" field's value of the EntityHistoryEvent entity.
+// If the EntityHistoryEvent object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *EntityHistoryEventMutation) OldPayload(ctx context.Context) (v map[string]interface{}, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPayload is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPayload requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPayload: %w", err)
+	}
+	return oldValue.Payload, nil
+}
+
+// ResetPayload resets all changes to the "payload" field.
+func (m *EntityHistoryEventMutation) ResetPayload() {
+	m.payload = nil
+}
+
+// ClearGroup clears the "group" edge to the Group entity.
+func (m *EntityHistoryEventMutation) ClearGroup() {
+	m.clearedgroup = true
+	m.clearedFields[entityhistoryevent.FieldGroupID] = struct{}{}
+}
+
+// GroupCleared reports if the "group" edge to the Group entity was cleared.
+func (m *EntityHistoryEventMutation) GroupCleared() bool {
+	return m.clearedgroup
+}
+
+// GroupIDs returns the "group" edge IDs in the mutation.
+// Note that IDs always returns len(IDs) <= 1 for unique edges, and you should use
+// GroupID instead. It exists only for internal usage by the builders.
+func (m *EntityHistoryEventMutation) GroupIDs() (ids []uuid.UUID) {
+	if id := m.group; id != nil {
+		ids = append(ids, *id)
+	}
+	return
+}
+
+// ResetGroup resets all changes to the "group" edge.
+func (m *EntityHistoryEventMutation) ResetGroup() {
+	m.group = nil
+	m.clearedgroup = false
+}
+
+// ClearEntity clears the "entity" edge to the Entity entity.
+func (m *EntityHistoryEventMutation) ClearEntity() {
+	m.clearedentity = true
+	m.clearedFields[entityhistoryevent.FieldEntityID] = struct{}{}
+}
+
+// EntityCleared reports if the "entity" edge to the Entity entity was cleared.
+func (m *EntityHistoryEventMutation) EntityCleared() bool {
+	return m.clearedentity
+}
+
+// EntityIDs returns the "entity" edge IDs in the mutation.
+// Note that IDs always returns len(IDs) <= 1 for unique edges, and you should use
+// EntityID instead. It exists only for internal usage by the builders.
+func (m *EntityHistoryEventMutation) EntityIDs() (ids []uuid.UUID) {
+	if id := m.entity; id != nil {
+		ids = append(ids, *id)
+	}
+	return
+}
+
+// ResetEntity resets all changes to the "entity" edge.
+func (m *EntityHistoryEventMutation) ResetEntity() {
+	m.entity = nil
+	m.clearedentity = false
+}
+
+// Where appends a list predicates to the EntityHistoryEventMutation builder.
+func (m *EntityHistoryEventMutation) Where(ps ...predicate.EntityHistoryEvent) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the EntityHistoryEventMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *EntityHistoryEventMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.EntityHistoryEvent, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *EntityHistoryEventMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *EntityHistoryEventMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (EntityHistoryEvent).
+func (m *EntityHistoryEventMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *EntityHistoryEventMutation) Fields() []string {
+	fields := make([]string, 0, 11)
+	if m.group != nil {
+		fields = append(fields, entityhistoryevent.FieldGroupID)
+	}
+	if m.entity != nil {
+		fields = append(fields, entityhistoryevent.FieldEntityID)
+	}
+	if m.revision_id != nil {
+		fields = append(fields, entityhistoryevent.FieldRevisionID)
+	}
+	if m.occurred_at != nil {
+		fields = append(fields, entityhistoryevent.FieldOccurredAt)
+	}
+	if m.kind != nil {
+		fields = append(fields, entityhistoryevent.FieldKind)
+	}
+	if m.source != nil {
+		fields = append(fields, entityhistoryevent.FieldSource)
+	}
+	if m.actor_user_id != nil {
+		fields = append(fields, entityhistoryevent.FieldActorUserID)
+	}
+	if m.actor_name != nil {
+		fields = append(fields, entityhistoryevent.FieldActorName)
+	}
+	if m.actor_kind != nil {
+		fields = append(fields, entityhistoryevent.FieldActorKind)
+	}
+	if m.app_key_id != nil {
+		fields = append(fields, entityhistoryevent.FieldAppKeyID)
+	}
+	if m.payload != nil {
+		fields = append(fields, entityhistoryevent.FieldPayload)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *EntityHistoryEventMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case entityhistoryevent.FieldGroupID:
+		return m.GroupID()
+	case entityhistoryevent.FieldEntityID:
+		return m.EntityID()
+	case entityhistoryevent.FieldRevisionID:
+		return m.RevisionID()
+	case entityhistoryevent.FieldOccurredAt:
+		return m.OccurredAt()
+	case entityhistoryevent.FieldKind:
+		return m.Kind()
+	case entityhistoryevent.FieldSource:
+		return m.Source()
+	case entityhistoryevent.FieldActorUserID:
+		return m.ActorUserID()
+	case entityhistoryevent.FieldActorName:
+		return m.ActorName()
+	case entityhistoryevent.FieldActorKind:
+		return m.ActorKind()
+	case entityhistoryevent.FieldAppKeyID:
+		return m.AppKeyID()
+	case entityhistoryevent.FieldPayload:
+		return m.Payload()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *EntityHistoryEventMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case entityhistoryevent.FieldGroupID:
+		return m.OldGroupID(ctx)
+	case entityhistoryevent.FieldEntityID:
+		return m.OldEntityID(ctx)
+	case entityhistoryevent.FieldRevisionID:
+		return m.OldRevisionID(ctx)
+	case entityhistoryevent.FieldOccurredAt:
+		return m.OldOccurredAt(ctx)
+	case entityhistoryevent.FieldKind:
+		return m.OldKind(ctx)
+	case entityhistoryevent.FieldSource:
+		return m.OldSource(ctx)
+	case entityhistoryevent.FieldActorUserID:
+		return m.OldActorUserID(ctx)
+	case entityhistoryevent.FieldActorName:
+		return m.OldActorName(ctx)
+	case entityhistoryevent.FieldActorKind:
+		return m.OldActorKind(ctx)
+	case entityhistoryevent.FieldAppKeyID:
+		return m.OldAppKeyID(ctx)
+	case entityhistoryevent.FieldPayload:
+		return m.OldPayload(ctx)
+	}
+	return nil, fmt.Errorf("unknown EntityHistoryEvent field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *EntityHistoryEventMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case entityhistoryevent.FieldGroupID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetGroupID(v)
+		return nil
+	case entityhistoryevent.FieldEntityID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetEntityID(v)
+		return nil
+	case entityhistoryevent.FieldRevisionID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRevisionID(v)
+		return nil
+	case entityhistoryevent.FieldOccurredAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetOccurredAt(v)
+		return nil
+	case entityhistoryevent.FieldKind:
+		v, ok := value.(entityhistoryevent.Kind)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetKind(v)
+		return nil
+	case entityhistoryevent.FieldSource:
+		v, ok := value.(entityhistoryevent.Source)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSource(v)
+		return nil
+	case entityhistoryevent.FieldActorUserID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetActorUserID(v)
+		return nil
+	case entityhistoryevent.FieldActorName:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetActorName(v)
+		return nil
+	case entityhistoryevent.FieldActorKind:
+		v, ok := value.(entityhistoryevent.ActorKind)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetActorKind(v)
+		return nil
+	case entityhistoryevent.FieldAppKeyID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAppKeyID(v)
+		return nil
+	case entityhistoryevent.FieldPayload:
+		v, ok := value.(map[string]interface{})
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPayload(v)
+		return nil
+	}
+	return fmt.Errorf("unknown EntityHistoryEvent field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *EntityHistoryEventMutation) AddedFields() []string {
+	return nil
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *EntityHistoryEventMutation) AddedField(name string) (ent.Value, bool) {
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *EntityHistoryEventMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	}
+	return fmt.Errorf("unknown EntityHistoryEvent numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *EntityHistoryEventMutation) ClearedFields() []string {
+	var fields []string
+	if m.FieldCleared(entityhistoryevent.FieldActorUserID) {
+		fields = append(fields, entityhistoryevent.FieldActorUserID)
+	}
+	if m.FieldCleared(entityhistoryevent.FieldAppKeyID) {
+		fields = append(fields, entityhistoryevent.FieldAppKeyID)
+	}
+	return fields
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *EntityHistoryEventMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *EntityHistoryEventMutation) ClearField(name string) error {
+	switch name {
+	case entityhistoryevent.FieldActorUserID:
+		m.ClearActorUserID()
+		return nil
+	case entityhistoryevent.FieldAppKeyID:
+		m.ClearAppKeyID()
+		return nil
+	}
+	return fmt.Errorf("unknown EntityHistoryEvent nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *EntityHistoryEventMutation) ResetField(name string) error {
+	switch name {
+	case entityhistoryevent.FieldGroupID:
+		m.ResetGroupID()
+		return nil
+	case entityhistoryevent.FieldEntityID:
+		m.ResetEntityID()
+		return nil
+	case entityhistoryevent.FieldRevisionID:
+		m.ResetRevisionID()
+		return nil
+	case entityhistoryevent.FieldOccurredAt:
+		m.ResetOccurredAt()
+		return nil
+	case entityhistoryevent.FieldKind:
+		m.ResetKind()
+		return nil
+	case entityhistoryevent.FieldSource:
+		m.ResetSource()
+		return nil
+	case entityhistoryevent.FieldActorUserID:
+		m.ResetActorUserID()
+		return nil
+	case entityhistoryevent.FieldActorName:
+		m.ResetActorName()
+		return nil
+	case entityhistoryevent.FieldActorKind:
+		m.ResetActorKind()
+		return nil
+	case entityhistoryevent.FieldAppKeyID:
+		m.ResetAppKeyID()
+		return nil
+	case entityhistoryevent.FieldPayload:
+		m.ResetPayload()
+		return nil
+	}
+	return fmt.Errorf("unknown EntityHistoryEvent field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *EntityHistoryEventMutation) AddedEdges() []string {
+	edges := make([]string, 0, 2)
+	if m.group != nil {
+		edges = append(edges, entityhistoryevent.EdgeGroup)
+	}
+	if m.entity != nil {
+		edges = append(edges, entityhistoryevent.EdgeEntity)
+	}
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *EntityHistoryEventMutation) AddedIDs(name string) []ent.Value {
+	switch name {
+	case entityhistoryevent.EdgeGroup:
+		if id := m.group; id != nil {
+			return []ent.Value{*id}
+		}
+	case entityhistoryevent.EdgeEntity:
+		if id := m.entity; id != nil {
+			return []ent.Value{*id}
+		}
+	}
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *EntityHistoryEventMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 2)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *EntityHistoryEventMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *EntityHistoryEventMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 2)
+	if m.clearedgroup {
+		edges = append(edges, entityhistoryevent.EdgeGroup)
+	}
+	if m.clearedentity {
+		edges = append(edges, entityhistoryevent.EdgeEntity)
+	}
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *EntityHistoryEventMutation) EdgeCleared(name string) bool {
+	switch name {
+	case entityhistoryevent.EdgeGroup:
+		return m.clearedgroup
+	case entityhistoryevent.EdgeEntity:
+		return m.clearedentity
+	}
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *EntityHistoryEventMutation) ClearEdge(name string) error {
+	switch name {
+	case entityhistoryevent.EdgeGroup:
+		m.ClearGroup()
+		return nil
+	case entityhistoryevent.EdgeEntity:
+		m.ClearEntity()
+		return nil
+	}
+	return fmt.Errorf("unknown EntityHistoryEvent unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *EntityHistoryEventMutation) ResetEdge(name string) error {
+	switch name {
+	case entityhistoryevent.EdgeGroup:
+		m.ResetGroup()
+		return nil
+	case entityhistoryevent.EdgeEntity:
+		m.ResetEntity()
+		return nil
+	}
+	return fmt.Errorf("unknown EntityHistoryEvent edge %s", name)
+}
+
 // EntityTemplateMutation represents an operation that mutates the EntityTemplate nodes in the graph.
 type EntityTemplateMutation struct {
 	config
@@ -15383,6 +16398,9 @@ type GroupMutation struct {
 	offline_command_receipts        map[uuid.UUID]struct{}
 	removedoffline_command_receipts map[uuid.UUID]struct{}
 	clearedoffline_command_receipts bool
+	entity_history_events           map[uuid.UUID]struct{}
+	removedentity_history_events    map[uuid.UUID]struct{}
+	clearedentity_history_events    bool
 	done                            bool
 	oldValue                        func(context.Context) (*Group, error)
 	predicates                      []predicate.Group
@@ -17173,6 +18191,60 @@ func (m *GroupMutation) ResetOfflineCommandReceipts() {
 	m.removedoffline_command_receipts = nil
 }
 
+// AddEntityHistoryEventIDs adds the "entity_history_events" edge to the EntityHistoryEvent entity by ids.
+func (m *GroupMutation) AddEntityHistoryEventIDs(ids ...uuid.UUID) {
+	if m.entity_history_events == nil {
+		m.entity_history_events = make(map[uuid.UUID]struct{})
+	}
+	for i := range ids {
+		m.entity_history_events[ids[i]] = struct{}{}
+	}
+}
+
+// ClearEntityHistoryEvents clears the "entity_history_events" edge to the EntityHistoryEvent entity.
+func (m *GroupMutation) ClearEntityHistoryEvents() {
+	m.clearedentity_history_events = true
+}
+
+// EntityHistoryEventsCleared reports if the "entity_history_events" edge to the EntityHistoryEvent entity was cleared.
+func (m *GroupMutation) EntityHistoryEventsCleared() bool {
+	return m.clearedentity_history_events
+}
+
+// RemoveEntityHistoryEventIDs removes the "entity_history_events" edge to the EntityHistoryEvent entity by IDs.
+func (m *GroupMutation) RemoveEntityHistoryEventIDs(ids ...uuid.UUID) {
+	if m.removedentity_history_events == nil {
+		m.removedentity_history_events = make(map[uuid.UUID]struct{})
+	}
+	for i := range ids {
+		delete(m.entity_history_events, ids[i])
+		m.removedentity_history_events[ids[i]] = struct{}{}
+	}
+}
+
+// RemovedEntityHistoryEvents returns the removed IDs of the "entity_history_events" edge to the EntityHistoryEvent entity.
+func (m *GroupMutation) RemovedEntityHistoryEventsIDs() (ids []uuid.UUID) {
+	for id := range m.removedentity_history_events {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// EntityHistoryEventsIDs returns the "entity_history_events" edge IDs in the mutation.
+func (m *GroupMutation) EntityHistoryEventsIDs() (ids []uuid.UUID) {
+	for id := range m.entity_history_events {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// ResetEntityHistoryEvents resets all changes to the "entity_history_events" edge.
+func (m *GroupMutation) ResetEntityHistoryEvents() {
+	m.entity_history_events = nil
+	m.clearedentity_history_events = false
+	m.removedentity_history_events = nil
+}
+
 // Where appends a list predicates to the GroupMutation builder.
 func (m *GroupMutation) Where(ps ...predicate.Group) {
 	m.predicates = append(m.predicates, ps...)
@@ -17782,7 +18854,7 @@ func (m *GroupMutation) ResetField(name string) error {
 
 // AddedEdges returns all edge names that were set/added in this mutation.
 func (m *GroupMutation) AddedEdges() []string {
-	edges := make([]string, 0, 12)
+	edges := make([]string, 0, 13)
 	if m.users != nil {
 		edges = append(edges, group.EdgeUsers)
 	}
@@ -17818,6 +18890,9 @@ func (m *GroupMutation) AddedEdges() []string {
 	}
 	if m.offline_command_receipts != nil {
 		edges = append(edges, group.EdgeOfflineCommandReceipts)
+	}
+	if m.entity_history_events != nil {
+		edges = append(edges, group.EdgeEntityHistoryEvents)
 	}
 	return edges
 }
@@ -17898,13 +18973,19 @@ func (m *GroupMutation) AddedIDs(name string) []ent.Value {
 			ids = append(ids, id)
 		}
 		return ids
+	case group.EdgeEntityHistoryEvents:
+		ids := make([]ent.Value, 0, len(m.entity_history_events))
+		for id := range m.entity_history_events {
+			ids = append(ids, id)
+		}
+		return ids
 	}
 	return nil
 }
 
 // RemovedEdges returns all edge names that were removed in this mutation.
 func (m *GroupMutation) RemovedEdges() []string {
-	edges := make([]string, 0, 12)
+	edges := make([]string, 0, 13)
 	if m.removedusers != nil {
 		edges = append(edges, group.EdgeUsers)
 	}
@@ -17940,6 +19021,9 @@ func (m *GroupMutation) RemovedEdges() []string {
 	}
 	if m.removedoffline_command_receipts != nil {
 		edges = append(edges, group.EdgeOfflineCommandReceipts)
+	}
+	if m.removedentity_history_events != nil {
+		edges = append(edges, group.EdgeEntityHistoryEvents)
 	}
 	return edges
 }
@@ -18020,13 +19104,19 @@ func (m *GroupMutation) RemovedIDs(name string) []ent.Value {
 			ids = append(ids, id)
 		}
 		return ids
+	case group.EdgeEntityHistoryEvents:
+		ids := make([]ent.Value, 0, len(m.removedentity_history_events))
+		for id := range m.removedentity_history_events {
+			ids = append(ids, id)
+		}
+		return ids
 	}
 	return nil
 }
 
 // ClearedEdges returns all edge names that were cleared in this mutation.
 func (m *GroupMutation) ClearedEdges() []string {
-	edges := make([]string, 0, 12)
+	edges := make([]string, 0, 13)
 	if m.clearedusers {
 		edges = append(edges, group.EdgeUsers)
 	}
@@ -18063,6 +19153,9 @@ func (m *GroupMutation) ClearedEdges() []string {
 	if m.clearedoffline_command_receipts {
 		edges = append(edges, group.EdgeOfflineCommandReceipts)
 	}
+	if m.clearedentity_history_events {
+		edges = append(edges, group.EdgeEntityHistoryEvents)
+	}
 	return edges
 }
 
@@ -18094,6 +19187,8 @@ func (m *GroupMutation) EdgeCleared(name string) bool {
 		return m.clearedmaintenance_reminders
 	case group.EdgeOfflineCommandReceipts:
 		return m.clearedoffline_command_receipts
+	case group.EdgeEntityHistoryEvents:
+		return m.clearedentity_history_events
 	}
 	return false
 }
@@ -18145,6 +19240,9 @@ func (m *GroupMutation) ResetEdge(name string) error {
 		return nil
 	case group.EdgeOfflineCommandReceipts:
 		m.ResetOfflineCommandReceipts()
+		return nil
+	case group.EdgeEntityHistoryEvents:
+		m.ResetEntityHistoryEvents()
 		return nil
 	}
 	return fmt.Errorf("unknown Group edge %s", name)

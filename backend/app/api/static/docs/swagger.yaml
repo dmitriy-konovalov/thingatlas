@@ -476,6 +476,66 @@ definitions:
         - $ref: '#/definitions/ent.Entity'
         description: Entity holds the value of the entity edge.
     type: object
+  ent.EntityHistoryEvent:
+    properties:
+      actor_kind:
+        allOf:
+        - $ref: '#/definitions/entityhistoryevent.ActorKind'
+        description: ActorKind holds the value of the "actor_kind" field.
+      actor_name:
+        description: ActorName holds the value of the "actor_name" field.
+        type: string
+      actor_user_id:
+        description: ActorUserID holds the value of the "actor_user_id" field.
+        type: string
+      app_key_id:
+        description: AppKeyID holds the value of the "app_key_id" field.
+        type: string
+      edges:
+        allOf:
+        - $ref: '#/definitions/ent.EntityHistoryEventEdges'
+        description: |-
+          Edges holds the relations/edges for other nodes in the graph.
+          The values are being populated by the EntityHistoryEventQuery when eager-loading is set.
+      entity_id:
+        description: EntityID holds the value of the "entity_id" field.
+        type: string
+      group_id:
+        description: GroupID holds the value of the "group_id" field.
+        type: string
+      id:
+        description: ID of the ent.
+        type: string
+      kind:
+        allOf:
+        - $ref: '#/definitions/entityhistoryevent.Kind'
+        description: Kind holds the value of the "kind" field.
+      occurred_at:
+        description: OccurredAt holds the value of the "occurred_at" field.
+        type: string
+      payload:
+        additionalProperties: true
+        description: Payload holds the value of the "payload" field.
+        type: object
+      revision_id:
+        description: RevisionID holds the value of the "revision_id" field.
+        type: string
+      source:
+        allOf:
+        - $ref: '#/definitions/entityhistoryevent.Source'
+        description: Source holds the value of the "source" field.
+    type: object
+  ent.EntityHistoryEventEdges:
+    properties:
+      entity:
+        allOf:
+        - $ref: '#/definitions/ent.Entity'
+        description: Entity holds the value of the entity edge.
+      group:
+        allOf:
+        - $ref: '#/definitions/ent.Group'
+        description: Group holds the value of the group edge.
+    type: object
   ent.EntityTemplate:
     properties:
       created_at:
@@ -721,6 +781,12 @@ definitions:
         description: Entities holds the value of the entities edge.
         items:
           $ref: '#/definitions/ent.Entity'
+        type: array
+      entity_history_events:
+        description: EntityHistoryEvents holds the value of the entity_history_events
+          edge.
+        items:
+          $ref: '#/definitions/ent.EntityHistoryEvent'
         type: array
       entity_templates:
         description: EntityTemplates holds the value of the entity_templates edge.
@@ -1406,6 +1472,44 @@ definitions:
     - TypeNumber
     - TypeBoolean
     - TypeTime
+  entityhistoryevent.ActorKind:
+    enum:
+    - user
+    - system
+    type: string
+    x-enum-varnames:
+    - ActorKindUser
+    - ActorKindSystem
+  entityhistoryevent.Kind:
+    enum:
+    - created
+    - moved
+    - updated
+    - imported
+    - duplicated
+    type: string
+    x-enum-varnames:
+    - KindCreated
+    - KindMoved
+    - KindUpdated
+    - KindImported
+    - KindDuplicated
+  entityhistoryevent.Source:
+    enum:
+    - web
+    - api
+    - mcp
+    - offline
+    - import
+    - system
+    type: string
+    x-enum-varnames:
+    - SourceWeb
+    - SourceAPI
+    - SourceMcp
+    - SourceOffline
+    - SourceImport
+    - SourceSystem
   export.Kind:
     enum:
     - export

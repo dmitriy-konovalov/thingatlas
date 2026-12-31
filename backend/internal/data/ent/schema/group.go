@@ -139,6 +139,7 @@ func (Group) Edges() []ent.Edge {
 		owned("mcp_batch_commands", MCPBatchCommand.Type),
 		owned("maintenance_reminders", HostedMaintenanceReminder.Type),
 		owned("offline_command_receipts", OfflineCommandReceipt.Type),
+		owned("entity_history_events", EntityHistoryEvent.Type),
 		// $scaffold_edge
 	}
 }

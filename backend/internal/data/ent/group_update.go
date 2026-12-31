@@ -15,6 +15,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/appkeycollection"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entity"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entityhistoryevent"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entitytemplate"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entitytype"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/export"
@@ -601,6 +602,21 @@ func (_u *GroupUpdate) AddOfflineCommandReceipts(v ...*OfflineCommandReceipt) *G
 	return _u.AddOfflineCommandReceiptIDs(ids...)
 }
 
+// AddEntityHistoryEventIDs adds the "entity_history_events" edge to the EntityHistoryEvent entity by IDs.
+func (_u *GroupUpdate) AddEntityHistoryEventIDs(ids ...uuid.UUID) *GroupUpdate {
+	_u.mutation.AddEntityHistoryEventIDs(ids...)
+	return _u
+}
+
+// AddEntityHistoryEvents adds the "entity_history_events" edges to the EntityHistoryEvent entity.
+func (_u *GroupUpdate) AddEntityHistoryEvents(v ...*EntityHistoryEvent) *GroupUpdate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddEntityHistoryEventIDs(ids...)
+}
+
 // Mutation returns the GroupMutation object of the builder.
 func (_u *GroupUpdate) Mutation() *GroupMutation {
 	return _u.mutation
@@ -856,6 +872,27 @@ func (_u *GroupUpdate) RemoveOfflineCommandReceipts(v ...*OfflineCommandReceipt)
 		ids[i] = v[i].ID
 	}
 	return _u.RemoveOfflineCommandReceiptIDs(ids...)
+}
+
+// ClearEntityHistoryEvents clears all "entity_history_events" edges to the EntityHistoryEvent entity.
+func (_u *GroupUpdate) ClearEntityHistoryEvents() *GroupUpdate {
+	_u.mutation.ClearEntityHistoryEvents()
+	return _u
+}
+
+// RemoveEntityHistoryEventIDs removes the "entity_history_events" edge to EntityHistoryEvent entities by IDs.
+func (_u *GroupUpdate) RemoveEntityHistoryEventIDs(ids ...uuid.UUID) *GroupUpdate {
+	_u.mutation.RemoveEntityHistoryEventIDs(ids...)
+	return _u
+}
+
+// RemoveEntityHistoryEvents removes "entity_history_events" edges to EntityHistoryEvent entities.
+func (_u *GroupUpdate) RemoveEntityHistoryEvents(v ...*EntityHistoryEvent) *GroupUpdate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveEntityHistoryEventIDs(ids...)
 }
 
 // Save executes the query and returns the number of nodes affected by the update operation.
@@ -1593,6 +1630,51 @@ func (_u *GroupUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 		}
 		_spec.Edges.Add = append(_spec.Edges.Add, edge)
 	}
+	if _u.mutation.EntityHistoryEventsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   group.EntityHistoryEventsTable,
+			Columns: []string{group.EntityHistoryEventsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(entityhistoryevent.FieldID, field.TypeUUID),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedEntityHistoryEventsIDs(); len(nodes) > 0 && !_u.mutation.EntityHistoryEventsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   group.EntityHistoryEventsTable,
+			Columns: []string{group.EntityHistoryEventsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(entityhistoryevent.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.EntityHistoryEventsIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   group.EntityHistoryEventsTable,
+			Columns: []string{group.EntityHistoryEventsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(entityhistoryevent.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
 			err = &NotFoundError{group.Label}
@@ -2172,6 +2254,21 @@ func (_u *GroupUpdateOne) AddOfflineCommandReceipts(v ...*OfflineCommandReceipt)
 	return _u.AddOfflineCommandReceiptIDs(ids...)
 }
 
+// AddEntityHistoryEventIDs adds the "entity_history_events" edge to the EntityHistoryEvent entity by IDs.
+func (_u *GroupUpdateOne) AddEntityHistoryEventIDs(ids ...uuid.UUID) *GroupUpdateOne {
+	_u.mutation.AddEntityHistoryEventIDs(ids...)
+	return _u
+}
+
+// AddEntityHistoryEvents adds the "entity_history_events" edges to the EntityHistoryEvent entity.
+func (_u *GroupUpdateOne) AddEntityHistoryEvents(v ...*EntityHistoryEvent) *GroupUpdateOne {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddEntityHistoryEventIDs(ids...)
+}
+
 // Mutation returns the GroupMutation object of the builder.
 func (_u *GroupUpdateOne) Mutation() *GroupMutation {
 	return _u.mutation
@@ -2427,6 +2524,27 @@ func (_u *GroupUpdateOne) RemoveOfflineCommandReceipts(v ...*OfflineCommandRecei
 		ids[i] = v[i].ID
 	}
 	return _u.RemoveOfflineCommandReceiptIDs(ids...)
+}
+
+// ClearEntityHistoryEvents clears all "entity_history_events" edges to the EntityHistoryEvent entity.
+func (_u *GroupUpdateOne) ClearEntityHistoryEvents() *GroupUpdateOne {
+	_u.mutation.ClearEntityHistoryEvents()
+	return _u
+}
+
+// RemoveEntityHistoryEventIDs removes the "entity_history_events" edge to EntityHistoryEvent entities by IDs.
+func (_u *GroupUpdateOne) RemoveEntityHistoryEventIDs(ids ...uuid.UUID) *GroupUpdateOne {
+	_u.mutation.RemoveEntityHistoryEventIDs(ids...)
+	return _u
+}
+
+// RemoveEntityHistoryEvents removes "entity_history_events" edges to EntityHistoryEvent entities.
+func (_u *GroupUpdateOne) RemoveEntityHistoryEvents(v ...*EntityHistoryEvent) *GroupUpdateOne {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveEntityHistoryEventIDs(ids...)
 }
 
 // Where appends a list predicates to the GroupUpdate builder.
@@ -3187,6 +3305,51 @@ func (_u *GroupUpdateOne) sqlSave(ctx context.Context) (_node *Group, err error)
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
 				IDSpec: sqlgraph.NewFieldSpec(offlinecommandreceipt.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
+	if _u.mutation.EntityHistoryEventsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   group.EntityHistoryEventsTable,
+			Columns: []string{group.EntityHistoryEventsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(entityhistoryevent.FieldID, field.TypeUUID),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedEntityHistoryEventsIDs(); len(nodes) > 0 && !_u.mutation.EntityHistoryEventsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   group.EntityHistoryEventsTable,
+			Columns: []string{group.EntityHistoryEventsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(entityhistoryevent.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.EntityHistoryEventsIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   group.EntityHistoryEventsTable,
+			Columns: []string{group.EntityHistoryEventsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(entityhistoryevent.FieldID, field.TypeUUID),
 			},
 		}
 		for _, k := range nodes {
