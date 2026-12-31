@@ -1,5 +1,7 @@
 import type { ItemsQuery, LocationsQuery, TreeQuery } from "~~/lib/api/classes/items";
+import type { EntityHistoryQuery, PaginationResult } from "~~/lib/api/types/non-generated";
 import type {
+  EntityHistoryPage,
   EntityListResult,
   EntityOut,
   EntityPath,
@@ -13,7 +15,6 @@ import type {
   TagOut,
   TreeItem,
 } from "~~/lib/api/types/data-contracts";
-import type { PaginationResult } from "~~/lib/api/types/non-generated";
 import {
   OfflineQueryError,
   createOfflineCollectionReader,
@@ -279,6 +280,17 @@ export function useCollectionReader() {
         localRead(
           () => api().entityTypes.getAll() as Promise<CollectionReadResult<EntityTypeSummary[]>>,
           reader => reader.getEntityTypes()
+        ),
+    },
+
+    history: {
+      get: (entityId: string, query: EntityHistoryQuery = {}): Promise<CollectionReadResult<EntityHistoryPage>> =>
+        localRead(
+          () => api().items.history.get(entityId, query) as Promise<CollectionReadResult<EntityHistoryPage>>,
+          () => {
+            // Offline copies read their bounded history window in #301.
+            throw new OfflineQueryError("Entity history is not available in the offline collection copy");
+          }
         ),
     },
 

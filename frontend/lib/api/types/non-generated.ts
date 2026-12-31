@@ -16,6 +16,15 @@ export type Result<T> = {
   item: T;
 };
 
+export const HISTORY_FILTERS = ["all", "movement", "change"] as const;
+export type HistoryFilter = (typeof HISTORY_FILTERS)[number];
+
+export type EntityHistoryQuery = {
+  kind?: HistoryFilter;
+  limit?: number;
+  cursor?: string;
+};
+
 export interface PaginationResult<T> {
   items: T[];
   page: number;

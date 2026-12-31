@@ -322,6 +322,78 @@
         "show_more": "Показать ещё",
         "title": "Название"
     },
+    "history": {
+        "actor": "Автор",
+        "attachment": {
+            "external_link": "Внешняя ссылка",
+            "primary": "Основное"
+        },
+        "change": {
+            "after": "Стало",
+            "before": "Было"
+        },
+        "created": {
+            "source_entity": "Скопировано из"
+        },
+        "fields": {
+            "attachment": "Вложение",
+            "custom_field": "Пользовательское поле",
+            "maintenance": "Запись обслуживания",
+            "sold_notes": "Заметки о продаже"
+        },
+        "filter": {
+            "all": "Все",
+            "change": "Изменения",
+            "label": "Фильтр истории",
+            "movement": "Перемещения"
+        },
+        "kind": {
+            "created": "Создание",
+            "duplicated": "Дублирование",
+            "imported": "Импорт",
+            "moved": "Перемещение",
+            "updated": "Изменение"
+        },
+        "move": {
+            "cause": "Причина: {name}",
+            "from": "Откуда",
+            "implicit": "Неявное перемещение",
+            "to": "Куда"
+        },
+        "placement": {
+            "location": "Место хранения",
+            "parent": "Родительский контейнер"
+        },
+        "source": {
+            "api": "API",
+            "import": "Импорт",
+            "label": "Источник истории",
+            "mcp": "MCP",
+            "offline": "Офлайн",
+            "system": "Система",
+            "web": "Веб"
+        },
+        "state": {
+            "empty_description": "Изменения и перемещения появятся здесь после следующего изменения.",
+            "empty_filtered_description": "Выберите другой фильтр, чтобы увидеть остальную историю.",
+            "empty_filtered_title": "Нет подходящих событий",
+            "empty_title": "Истории пока нет",
+            "error_description": "Проверьте подключение и попробуйте ещё раз.",
+            "error_title": "Не удалось загрузить историю",
+            "load_more": "Показать ещё",
+            "load_more_error": "Не удалось загрузить следующие события.",
+            "loading": "Загрузка истории…",
+            "loading_more": "Загрузка…",
+            "retry": "Повторить",
+            "show_all": "Показать все события"
+        },
+        "tab": "История",
+        "title": "История сущности",
+        "value": {
+            "empty": "—",
+            "not_set": "Не указано"
+        }
+    },
     "home": {
         "quick_statistics": "Сводка"
     },

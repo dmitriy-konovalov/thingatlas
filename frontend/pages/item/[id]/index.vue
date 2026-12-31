@@ -586,6 +586,11 @@
         to: `/item/${itemId.value}/maintenance`,
       },
       {
+        id: "history",
+        name: "history.tab",
+        to: `/item/${itemId.value}/history`,
+      },
+      {
         id: "edit",
         name: "global.edit",
         to: `/item/${itemId.value}/edit`,
@@ -948,8 +953,8 @@
         </div>
       </Card>
 
-      <div class="mb-6 mt-3 flex flex-wrap items-center justify-between">
-        <ButtonGroup>
+      <div class="mb-6 mt-3 flex min-w-0 max-w-full items-center overflow-x-auto pb-0.5">
+        <ButtonGroup class="whitespace-nowrap">
           <Button
             v-for="tab in tabs"
             :key="tab.id"
