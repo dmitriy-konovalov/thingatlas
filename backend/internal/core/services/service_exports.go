@@ -1342,6 +1342,7 @@ func (s *ExportService) importOriginAccessError(ctx context.Context, gid, userID
 }
 
 func (s *ExportService) runImport(ctx context.Context, gid, userID, importID uuid.UUID, uploadKey string, preserveIDs bool) error {
+	ctx = s.importHistoryContext(ctx, userID)
 	// setProgress is best-effort: a failed status update is logged but never
 	// aborts the import itself — progress is observability, not correctness.
 	setProgress := func(pct int) {
@@ -1470,6 +1471,20 @@ func (s *ExportService) runImport(ctx context.Context, gid, userID, importID uui
 		s.bus.Publish(eventbus.EventTagMutation, eventbus.GroupMutationEvent{GID: gid})
 	}
 	return nil
+}
+
+func (s *ExportService) importHistoryContext(ctx context.Context, userID uuid.UUID) context.Context {
+	user := UseUserCtx(ctx)
+	if user == nil && userID != uuid.Nil {
+		if loaded, err := s.repos.Users.GetOneID(ctx, userID); err == nil {
+			user = &loaded
+		}
+	}
+	var appKeyID uuid.UUID
+	if key := UseAppKeyCtx(ctx); key != nil {
+		appKeyID = key.ID
+	}
+	return withHistoryActor(ctx, user, appKeyID, repo.HistorySourceImport)
 }
 
 // restoreAttachmentBlobs iterates attachments/* in the zip and writes each

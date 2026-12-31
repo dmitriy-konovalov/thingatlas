@@ -238,8 +238,23 @@ func (svc *GroupService) offlineCommand(
 	if !writable || envelope.InstanceEpoch != epoch {
 		return repo.OfflineCommandResponse{}, ErrOfflineEpochClosed
 	}
+	ctx := auth.Context
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	user := auth.User
+	if user == nil {
+		user = UseUserCtx(ctx)
+	}
+	appKeyID := auth.AppKeyID
+	if appKeyID == uuid.Nil {
+		if key := UseAppKeyCtx(ctx); key != nil {
+			appKeyID = key.ID
+		}
+	}
+	ctx = withHistoryActor(ctx, user, appKeyID, repo.HistorySourceOffline)
 	return svc.repos.Entities.ExecuteOfflineCommand(
-		auth.Context,
+		ctx,
 		auth.GID,
 		auth.UID,
 		envelope,

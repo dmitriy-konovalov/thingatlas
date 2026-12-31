@@ -181,6 +181,7 @@ func (svc *EntityService) CsvImport(ctx context.Context, gid uuid.UUID, data io.
 	ctx, span := entityServiceTracer().Start(ctx, "service.EntityService.CsvImport",
 		trace.WithAttributes(attribute.String("group.id", gid.String())))
 	defer span.End()
+	ctx = withHistoryActor(ctx, nil, uuid.Nil, repo.HistorySourceImport)
 
 	_, readSpan := entityServiceTracer().Start(ctx, "service.EntityService.CsvImport.readCsv")
 	sheet := reporting.IOSheet{}

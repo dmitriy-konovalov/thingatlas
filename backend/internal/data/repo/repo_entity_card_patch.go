@@ -392,6 +392,7 @@ type entityPatchPlan struct {
 	rowUpdateNeeded bool
 	relationTouched bool
 	scalarSupplied  bool
+	before          entityHistorySnapshot
 }
 
 type entityPatchContext struct {
@@ -837,9 +838,35 @@ func applyEntityPatchScalarFields(q *ent.EntityUpdate, data EntityPatch, parsedA
 }
 
 func (r *EntityRepository) applyEntityPatchPlan(ctx context.Context, tx *ent.Tx, gid uuid.UUID, plan entityPatchPlan) error {
+	return r.applyEntityPatchPlanWithMeta(ctx, tx, gid, plan, nil)
+}
+
+func (r *EntityRepository) applyEntityPatchPlanWithMeta(
+	ctx context.Context,
+	tx *ent.Tx,
+	gid uuid.UUID,
+	plan entityPatchPlan,
+	meta *entityPatchHistoryMeta,
+) error {
 	if !plan.changed {
 		return nil
 	}
+	if err := r.applyEntityPatchPlanChanges(ctx, tx, gid, plan); err != nil {
+		return err
+	}
+	if meta == nil {
+		meta = newEntityPatchHistoryMeta()
+	}
+	after, err := loadEntityHistorySnapshot(ctx, tx, gid, plan.entityID)
+	if err != nil {
+		return err
+	}
+	return r.recordEntityPatchHistory(
+		ctx, tx, gid, plan.before, after, plan.patch.AssetID != nil, meta,
+	)
+}
+
+func (r *EntityRepository) applyEntityPatchPlanChanges(ctx context.Context, tx *ent.Tx, gid uuid.UUID, plan entityPatchPlan) error {
 	if plan.rowUpdateNeeded {
 		q := tx.Entity.Update().Where(entity.ID(plan.entityID), entity.HasGroupWith(group.ID(gid)))
 		applyEntityPatchScalarFields(q, plan.patch, plan.parsedAssetID)
@@ -1005,8 +1032,12 @@ func loadCardEntitiesForUpdate(ctx context.Context, tx *ent.Tx, gid uuid.UUID, i
 		Where(entity.IDIn(ids...), entity.HasGroupWith(group.ID(gid))).
 		WithTag().
 		WithFields().
-		WithParent().
-		WithLocation().
+		WithParent(func(eq *ent.EntityQuery) {
+			eq.WithEntityType()
+		}).
+		WithLocation(func(eq *ent.EntityQuery) {
+			eq.WithEntityType()
+		}).
 		WithEntityType().
 		All(ctx)
 	if err != nil {
@@ -1084,8 +1115,18 @@ func (r *EntityRepository) prepareBatchPlans(ctx context.Context, tx *ent.Tx, gi
 }
 
 func (r *EntityRepository) applyBatchPlans(ctx context.Context, tx *ent.Tx, gid uuid.UUID, plans []entityPatchPlan) error {
-	for _, plan := range plans {
-		if err := r.applyEntityPatchPlan(ctx, tx, gid, plan); err != nil {
+	meta := newEntityPatchHistoryMeta()
+	for i := range plans {
+		plan := plans[i]
+		if !plan.changed {
+			continue
+		}
+		before, err := loadEntityHistorySnapshot(ctx, tx, gid, plan.entityID)
+		if err != nil {
+			return err
+		}
+		plan.before = before
+		if err := r.applyEntityPatchPlanWithMeta(ctx, tx, gid, plan, meta); err != nil {
 			return err
 		}
 	}
@@ -1116,6 +1157,11 @@ func buildSinglePatchPlan(ctx context.Context, tx *ent.Tx, gid, id uuid.UUID, da
 	if err != nil {
 		return entityPatchPlan{}, err
 	}
+	before, err := entityHistorySnapshotFromEntity(ctx, tx, e)
+	if err != nil {
+		return entityPatchPlan{}, err
+	}
+	plan.before = before
 	if pc.relationTouched {
 		overrides := map[uuid.UUID]uuid.UUID{plan.entityID: plan.finalParent}
 		if err := ensureNoParentCycle(ctx, tx, gid, plan.entityID, plan.finalParent, overrides); err != nil {

@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
@@ -71,6 +72,7 @@ func NewContext(ctx context.Context) Context {
 	if appKey := UseAppKeyCtx(ctx); appKey != nil {
 		appKeyID = appKey.ID
 	}
+	ctx = repo.WithHistoryActor(ctx, historyActorForContext(ctx))
 	return Context{
 		Context:         ctx,
 		UID:             uid,
@@ -79,6 +81,86 @@ func NewContext(ctx context.Context) Context {
 		HostedSessionID: UseHostedSessionCtx(ctx),
 		AppKeyID:        appKeyID,
 	}
+}
+
+func historyActorForContext(ctx context.Context) repo.HistoryActor {
+	if ctx == nil {
+		return systemHistoryActor()
+	}
+	user := UseUserCtx(ctx)
+	if user == nil {
+		return systemHistoryActor()
+	}
+	source := repo.HistorySourceWeb
+	switch {
+	case IsMCPChannel(ctx):
+		source = repo.HistorySourceMCP
+	case IsAppKeyAuth(ctx), IsAPIKeyAuth(ctx):
+		source = repo.HistorySourceAPI
+	}
+	var appKeyID uuid.UUID
+	if appKey := UseAppKeyCtx(ctx); appKey != nil {
+		appKeyID = appKey.ID
+	}
+	return userHistoryActor(user, appKeyID, source)
+}
+
+func systemHistoryActor() repo.HistoryActor {
+	return repo.HistoryActor{
+		Name:   "System",
+		Kind:   repo.HistoryActorSystem,
+		Source: repo.HistorySourceSystem,
+	}
+}
+
+func userHistoryActor(user *repo.UserOut, appKeyID uuid.UUID, source repo.HistorySource) repo.HistoryActor {
+	if user == nil {
+		return systemHistoryActor()
+	}
+	name := strings.TrimSpace(user.Name)
+	if name == "" {
+		name = strings.TrimSpace(user.Email)
+	}
+	if name == "" {
+		name = user.ID.String()
+	}
+	actor := repo.HistoryActor{
+		Name:   name,
+		Kind:   repo.HistoryActorUser,
+		Source: source,
+	}
+	if user.ID != uuid.Nil {
+		id := user.ID
+		actor.UserID = &id
+	}
+	if appKeyID != uuid.Nil {
+		id := appKeyID
+		actor.AppKeyID = &id
+	}
+	return actor
+}
+
+func withHistoryActor(
+	ctx context.Context,
+	user *repo.UserOut,
+	appKeyID uuid.UUID,
+	source repo.HistorySource,
+) context.Context {
+	var actor repo.HistoryActor
+	if user != nil {
+		actor = userHistoryActor(user, appKeyID, source)
+	} else {
+		actor = historyActorForContext(ctx)
+		if actor.Kind != repo.HistoryActorUser {
+			if existing := repo.HistoryActorFromContext(ctx); existing.Kind == repo.HistoryActorUser {
+				actor = existing
+			}
+		}
+		if actor.Kind == repo.HistoryActorUser {
+			actor.Source = source
+		}
+	}
+	return repo.WithHistoryActor(ctx, actor)
 }
 
 // SetUserCtx is a helper function that sets the ContextUser and ContextUserToken
