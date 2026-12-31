@@ -25,14 +25,7 @@ func listPatchHistory(t *testing.T, gid, entityID uuid.UUID) []EntityHistoryEven
 	t.Helper()
 	page, err := tRepos.Entities.ListEntityHistory(context.Background(), gid, entityID, EntityHistoryQuery{Limit: EntityHistoryMaxLimit})
 	require.NoError(t, err)
-	items := make([]EntityHistoryEvent, 0, len(page.Items))
-	for _, item := range page.Items {
-		if item.Kind == HistoryKindCreated {
-			continue
-		}
-		items = append(items, item)
-	}
-	return items
+	return page.Items
 }
 
 func historyChangeByKey(t *testing.T, payload map[string]any, key string) map[string]any {
@@ -82,9 +75,10 @@ func TestEntityRepository_PatchHistoryMultipleFieldsOneRevision(t *testing.T) {
 	}))
 
 	events := listPatchHistory(t, f.gid, item.ID)
-	require.Len(t, events, 1)
+	require.Len(t, events, 2)
 	event := events[0]
 	assert.Equal(t, HistoryKindUpdated, event.Kind)
+	assert.Equal(t, HistoryKindCreated, events[1].Kind)
 	assert.Equal(t, HistorySourceWeb, event.Source)
 	assert.Equal(t, HistoryActorUser, event.Actor.Kind)
 	assert.Equal(t, "Alice", event.Actor.Name)
@@ -174,7 +168,7 @@ func TestEntityRepository_PatchHistoryMoveAndNameShareRevision(t *testing.T) {
 	}))
 
 	events := listPatchHistory(t, f.gid, item.ID)
-	require.Len(t, events, 2)
+	require.Len(t, events, 3)
 	var updated, moved EntityHistoryEvent
 	for _, event := range events {
 		switch event.Kind {
@@ -182,6 +176,8 @@ func TestEntityRepository_PatchHistoryMoveAndNameShareRevision(t *testing.T) {
 			updated = event
 		case HistoryKindMoved:
 			moved = event
+		case HistoryKindCreated:
+			continue
 		default:
 			t.Fatalf("unexpected kind %s", event.Kind)
 		}
@@ -215,7 +211,9 @@ func TestEntityRepository_PatchHistoryNoChangeWritesNothing(t *testing.T) {
 
 	require.NoError(t, tRepos.Entities.Patch(ctx, f.gid, item.ID, EntityPatch{Name: strPtr("Unchanged")}))
 	require.NoError(t, tRepos.Entities.Patch(ctx, f.gid, item.ID, EntityPatch{Quantity: floatPtr(1)}))
-	assert.Empty(t, listPatchHistory(t, f.gid, item.ID))
+	events := listPatchHistory(t, f.gid, item.ID)
+	require.Len(t, events, 1)
+	assert.Equal(t, HistoryKindCreated, events[0].Kind)
 }
 
 func TestEntityRepository_PatchHistoryTagsOnlyAndOverrideOnly(t *testing.T) {
@@ -231,7 +229,7 @@ func TestEntityRepository_PatchHistoryTagsOnlyAndOverrideOnly(t *testing.T) {
 	require.NoError(t, tRepos.Entities.Patch(ctx, f.gid, item.ID, EntityPatch{TagIDs: []uuid.UUID{tag.ID}}))
 
 	events := listPatchHistory(t, f.gid, item.ID)
-	require.Len(t, events, 1)
+	require.Len(t, events, 2)
 	assert.Equal(t, HistoryKindUpdated, events[0].Kind)
 	tags := historyChangeByKey(t, events[0].Payload, "tags")
 	assert.Equal(t, []any{}, tags["old"])
@@ -246,7 +244,9 @@ func TestEntityRepository_PatchHistoryTagsOnlyAndOverrideOnly(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.NoError(t, tRepos.Entities.Patch(ctx, f.gid, child.ID, EntityPatch{LocationID: f.attic.ID}))
-	assert.Empty(t, listPatchHistory(t, f.gid, child.ID), "override-only change with same effective location and parent must not create events")
+	childEvents := listPatchHistory(t, f.gid, child.ID)
+	require.Len(t, childEvents, 1, "override-only change with same effective location and parent must not create events")
+	assert.Equal(t, HistoryKindCreated, childEvents[0].Kind)
 }
 
 func TestEntityRepository_PatchHistoryCustomFieldUpdateAndRemove(t *testing.T) {
@@ -272,7 +272,7 @@ func TestEntityRepository_PatchHistoryCustomFieldUpdateAndRemove(t *testing.T) {
 	}))
 
 	events := listPatchHistory(t, f.gid, item.ID)
-	require.Len(t, events, 3)
+	require.Len(t, events, 4)
 	key := "customField:" + fieldID.String()
 	added := historyChangeByKey(t, events[2].Payload, key)
 	assert.Equal(t, "Serial", added["label"])
@@ -297,13 +297,15 @@ func TestEntityRepository_PatchHistoryTechnicalFieldsExcludedAndSystemActor(t *t
 	require.NoError(t, tRepos.Entities.Patch(context.Background(), f.gid, item.ID, EntityPatch{
 		ImportRef: strPtr("import-ref-1"),
 	}))
-	assert.Empty(t, listPatchHistory(t, f.gid, item.ID), "importRef-only patch must not write history")
+	events := listPatchHistory(t, f.gid, item.ID)
+	require.Len(t, events, 1, "importRef-only patch must not write history")
+	assert.Equal(t, HistoryKindCreated, events[0].Kind)
 
 	require.NoError(t, tRepos.Entities.Patch(context.Background(), f.gid, item.ID, EntityPatch{
 		Name: strPtr("Renamed"),
 	}))
-	events := listPatchHistory(t, f.gid, item.ID)
-	require.Len(t, events, 1)
+	events = listPatchHistory(t, f.gid, item.ID)
+	require.Len(t, events, 2)
 	event := events[0]
 	assert.Equal(t, HistorySourceSystem, event.Source)
 	assert.Equal(t, HistoryActorSystem, event.Actor.Kind)
@@ -320,7 +322,7 @@ func TestEntityRepository_PatchHistoryTechnicalFieldsExcludedAndSystemActor(t *t
 		AssetID: strPtr("000-042"),
 	}))
 	events = listPatchHistory(t, f.gid, item.ID)
-	require.Len(t, events, 2)
+	require.Len(t, events, 3)
 	assetChange := historyChangeByKey(t, events[0].Payload, "assetId")
 	assert.Nil(t, assetChange["old"])
 	assert.Equal(t, "000-042", assetChange["new"])
@@ -339,7 +341,7 @@ func TestEntityRepository_PatchHistoryDateAndNumberFormatting(t *testing.T) {
 		PurchasePrice:   floatPtr(9.75),
 	}))
 	events := listPatchHistory(t, f.gid, item.ID)
-	require.Len(t, events, 1)
+	require.Len(t, events, 2)
 	dateChange := historyChangeByKey(t, events[0].Payload, "warrantyExpires")
 	assert.Nil(t, dateChange["old"])
 	assert.Equal(t, "2027-05-06", dateChange["new"])
@@ -352,7 +354,7 @@ func TestEntityRepository_PatchHistoryDateAndNumberFormatting(t *testing.T) {
 		WarrantyExpires: datePtr(""),
 	}))
 	events = listPatchHistory(t, f.gid, item.ID)
-	require.Len(t, events, 2)
+	require.Len(t, events, 3)
 	clearChange := historyChangeByKey(t, events[0].Payload, "warrantyExpires")
 	assert.Equal(t, "2027-05-06", clearChange["old"])
 	assert.Nil(t, clearChange["new"])
@@ -369,7 +371,7 @@ func TestEntityRepository_PatchHistoryPreservesActorAndRevisionAcrossRetry(t *te
 	require.NoError(t, tRepos.Entities.Patch(ctx, f.gid, item.ID, EntityPatch{Name: strPtr("Retry renamed")}))
 	require.NoError(t, tRepos.Entities.Patch(ctx, f.gid, item.ID, EntityPatch{Name: strPtr("Retry renamed")}))
 	events := listPatchHistory(t, f.gid, item.ID)
-	require.Len(t, events, 1)
+	require.Len(t, events, 2)
 	assert.Equal(t, HistorySourceAPI, events[0].Source)
 	require.NotNil(t, events[0].Actor.ID)
 	assert.Equal(t, actorID, *events[0].Actor.ID)
@@ -402,7 +404,7 @@ func TestEntityRepository_PatchHistoryTagSetAndTypeChange(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, tRepos.Entities.Patch(ctx, f.gid, item.ID, EntityPatch{EntityTypeID: newType.ID}))
 	events := listPatchHistory(t, f.gid, item.ID)
-	require.Len(t, events, 1)
+	require.Len(t, events, 2)
 	typeChange := historyChangeByKey(t, events[0].Payload, "entityTypeId")
 	assert.Equal(t, map[string]any{"id": f.itemType.String(), "name": "Item"}, typeChange["old"])
 	assert.Equal(t, map[string]any{"id": newType.ID.String(), "name": "Book"}, typeChange["new"])

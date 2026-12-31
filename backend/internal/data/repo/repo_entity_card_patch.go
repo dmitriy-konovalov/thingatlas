@@ -854,18 +854,11 @@ func (r *EntityRepository) applyEntityPatchPlanWithMeta(
 	if err := r.applyEntityPatchPlanChanges(ctx, tx, gid, plan); err != nil {
 		return err
 	}
-	if entityHistorySuppressed(ctx) {
-		return nil
-	}
 	if meta == nil {
 		meta = newEntityHistoryMeta()
 	}
-	after, err := loadEntityHistorySnapshot(ctx, tx, gid, plan.entityID)
-	if err != nil {
-		return err
-	}
-	return r.recordEntityPatchHistory(
-		ctx, tx, gid, plan.before, after, plan.patch.AssetID != nil, meta,
+	return r.recordEntityHistoryChange(
+		ctx, tx, gid, plan.before, plan.patch.AssetID != nil, meta,
 	)
 }
 

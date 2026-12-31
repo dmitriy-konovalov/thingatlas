@@ -14,7 +14,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entityhistoryevent"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
 )
 
@@ -62,14 +61,6 @@ func appendHistoryViaRepo(t *testing.T, a *app, events ...repo.EntityHistoryEven
 	defer func() { _ = tx.Rollback() }()
 	require.NoError(t, a.repos.Entities.AppendHistoryEvents(ctx, tx, events))
 	require.NoError(t, tx.Commit())
-}
-
-func deleteHistoryForEntity(t *testing.T, a *app, entityID uuid.UUID) {
-	t.Helper()
-	_, err := a.db.EntityHistoryEvent.Delete().
-		Where(entityhistoryevent.EntityIDEQ(entityID)).
-		Exec(context.Background())
-	require.NoError(t, err)
 }
 
 func apiHistoryEvent(
@@ -136,9 +127,8 @@ func TestEntityHistoryAPI(t *testing.T) {
 	assert.Equal(t, repo.HistoryKindCreated, initialBody.Items[0].Kind)
 	assert.Equal(t, repo.HistorySourceWeb, initialBody.Items[0].Source)
 	assert.Equal(t, profile.Name, initialBody.Items[0].Actor.Name)
-	deleteHistoryForEntity(t, a, entityID)
 
-	base := time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC)
+	base := time.Now().UTC().Add(time.Hour).Truncate(time.Second)
 	createdPayload := map[string]any{historyTestLocationKey: nil, historyTestParentKey: nil}
 	movedPayload := map[string]any{
 		"from": map[string]any{historyTestLocationKey: nil, historyTestParentKey: nil},
@@ -159,13 +149,15 @@ func TestEntityHistoryAPI(t *testing.T) {
 	)
 
 	response := entityHistoryHTTP(t, router, http.MethodGet, path, session.Raw, uuid.Nil, "", http.StatusOK)
-	assert.Contains(t, response.Body.String(), `"occurredAt":"2026-12-31T12:00:00Z"`)
+	assert.Contains(t, response.Body.String(), fmt.Sprintf(`"occurredAt":%q`, base.Format(time.RFC3339)))
 	assert.Contains(t, response.Body.String(), `"nextCursor":null`)
 	body := decodeEntityHistory(t, response)
-	require.Len(t, body.Items, 3)
+	require.Len(t, body.Items, 4)
 	assert.Nil(t, body.NextCursor)
-	assert.Equal(t, []repo.HistoryKind{repo.HistoryKindUpdated, repo.HistoryKindMoved, repo.HistoryKindCreated}, []repo.HistoryKind{
-		body.Items[0].Kind, body.Items[1].Kind, body.Items[2].Kind,
+	assert.Equal(t, []repo.HistoryKind{
+		repo.HistoryKindUpdated, repo.HistoryKindMoved, repo.HistoryKindCreated, repo.HistoryKindCreated,
+	}, []repo.HistoryKind{
+		body.Items[0].Kind, body.Items[1].Kind, body.Items[2].Kind, body.Items[3].Kind,
 	})
 	assert.Equal(t, base.Add(2*time.Minute), body.Items[0].OccurredAt)
 	assert.Equal(t, time.UTC, body.Items[0].OccurredAt.Location())
@@ -176,6 +168,7 @@ func TestEntityHistoryAPI(t *testing.T) {
 	assert.Equal(t, movedPayload, body.Items[1].Payload)
 	assert.Equal(t, createdPayload, body.Items[2].Payload)
 	assert.Equal(t, repo.HistorySourceWeb, body.Items[0].Source)
+	assert.Equal(t, profile.Name, body.Items[3].Actor.Name)
 
 	movement := entityHistoryHTTP(t, router, http.MethodGet, path+"?kind=movement", session.Raw, uuid.Nil, "", http.StatusOK)
 	require.Len(t, decodeEntityHistory(t, movement).Items, 1)
@@ -183,9 +176,10 @@ func TestEntityHistoryAPI(t *testing.T) {
 
 	change := entityHistoryHTTP(t, router, http.MethodGet, path+"?kind=change", session.Raw, uuid.Nil, "", http.StatusOK)
 	changeBody := decodeEntityHistory(t, change)
-	require.Len(t, changeBody.Items, 2)
+	require.Len(t, changeBody.Items, 3)
 	assert.Equal(t, repo.HistoryKindUpdated, changeBody.Items[0].Kind)
 	assert.Equal(t, repo.HistoryKindCreated, changeBody.Items[1].Kind)
+	assert.Equal(t, repo.HistoryKindCreated, changeBody.Items[2].Kind)
 
 	for _, query := range []string{"?kind=bogus", "?limit=0", "?limit=201", "?limit=abc", "?cursor=not-a-cursor"} {
 		response := entityHistoryHTTP(t, router, http.MethodGet, path+query, session.Raw, uuid.Nil, "", http.StatusUnprocessableEntity)
@@ -208,7 +202,6 @@ func TestEntityHistoryAPI(t *testing.T) {
 
 	t.Run("pagination stable with equal timestamps", func(t *testing.T) {
 		pagedEntity := createHistoryEntityHTTP(t, router, session.Raw, uuid.Nil, "Paged history item")
-		deleteHistoryForEntity(t, a, pagedEntity)
 		at := time.Date(2026, 12, 31, 13, 0, 0, 500000000, time.UTC)
 		events := make([]repo.EntityHistoryEventCreate, 0, 7)
 		for i := 0; i < 7; i++ {
@@ -218,7 +211,7 @@ func TestEntityHistoryAPI(t *testing.T) {
 
 		full := decodeEntityHistory(t, entityHistoryHTTP(t, router, http.MethodGet,
 			entityHistoryPath(pagedEntity)+"?limit=200", session.Raw, uuid.Nil, "", http.StatusOK))
-		require.Len(t, full.Items, 7)
+		require.Len(t, full.Items, 8)
 		var collected []repo.EntityHistoryEvent
 		cursor := ""
 		for page := 0; ; page++ {
@@ -270,7 +263,6 @@ func TestEntityHistoryAPI(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, withField.Fields, 1)
 		fieldID := withField.Fields[0].ID
-		deleteHistoryForEntity(t, a, snapshotEntity)
 
 		moved := apiHistoryEvent(gid, snapshotEntity, repo.HistoryKindMoved, base.Add(3*time.Minute), map[string]any{
 			"from": map[string]any{historyTestLocationKey: nil, historyTestParentKey: nil},
@@ -307,7 +299,7 @@ func TestEntityHistoryAPI(t *testing.T) {
 		assert.Contains(t, snapshotResponse.Body.String(), "Serial")
 		assert.Contains(t, snapshotResponse.Body.String(), "Former member")
 		snapshotBody := decodeEntityHistory(t, snapshotResponse)
-		require.Len(t, snapshotBody.Items, 2)
+		require.Len(t, snapshotBody.Items, 4)
 		require.NotNil(t, snapshotBody.Items[1].Actor.ID)
 		assert.Equal(t, actor.ID, *snapshotBody.Items[1].Actor.ID)
 	})
@@ -320,17 +312,16 @@ func TestEntityHistoryCloudIsolationAndReadOnlyAppKey(t *testing.T) {
 
 	firstEntity := createHistoryEntityHTTP(t, f.router, f.shared, f.first, "First history item")
 	secondEntity := createHistoryEntityHTTP(t, f.router, f.otherOwner, f.second, "Second history item")
-	deleteHistoryForEntity(t, f.app, firstEntity)
-	deleteHistoryForEntity(t, f.app, secondEntity)
-	firstEvent := apiHistoryEvent(f.first, firstEntity, repo.HistoryKindCreated, time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC), map[string]any{"owner": "first"})
-	secondEvent := apiHistoryEvent(f.second, secondEntity, repo.HistoryKindCreated, time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC), map[string]any{"owner": "second"})
+	at := time.Now().UTC().Add(time.Hour).Truncate(time.Second)
+	firstEvent := apiHistoryEvent(f.first, firstEntity, repo.HistoryKindCreated, at, map[string]any{"owner": "first"})
+	secondEvent := apiHistoryEvent(f.second, secondEntity, repo.HistoryKindCreated, at, map[string]any{"owner": "second"})
 	appendHistoryViaRepo(t, f.app, firstEvent, secondEvent)
 
 	// Any collection member may read history under the same isolation as the entity.
 	firstAsShared := entityHistoryHTTP(t, f.router, http.MethodGet, entityHistoryPath(firstEntity), f.shared, f.first, "", http.StatusOK)
-	require.Len(t, decodeEntityHistory(t, firstAsShared).Items, 1)
+	require.Len(t, decodeEntityHistory(t, firstAsShared).Items, 2)
 	secondAsMember := entityHistoryHTTP(t, f.router, http.MethodGet, entityHistoryPath(secondEntity), f.shared, f.second, "", http.StatusOK)
-	require.Len(t, decodeEntityHistory(t, secondAsMember).Items, 1)
+	require.Len(t, decodeEntityHistory(t, secondAsMember).Items, 2)
 	entityHistoryHTTP(t, f.router, http.MethodGet, entityHistoryPath(firstEntity), f.shared, f.second, "", http.StatusNotFound)
 	entityHistoryHTTP(t, f.router, http.MethodGet, entityHistoryPath(secondEntity), f.otherOwner, f.second, "", http.StatusOK)
 	entityHistoryHTTP(t, f.router, http.MethodGet, entityHistoryPath(firstEntity), f.otherOwner, f.first, "", http.StatusForbidden)
@@ -340,7 +331,7 @@ func TestEntityHistoryCloudIsolationAndReadOnlyAppKey(t *testing.T) {
 		http.StatusCreated)
 	keyResponse := entityHistoryHTTP(t, f.router, http.MethodGet, entityHistoryPath(firstEntity), readKey.Token, f.first, "", http.StatusOK)
 	keyBody := decodeEntityHistory(t, keyResponse)
-	require.Len(t, keyBody.Items, 1)
+	require.Len(t, keyBody.Items, 2)
 	assert.Equal(t, "first", keyBody.Items[0].Payload["owner"])
 	entityHistoryHTTP(t, f.router, http.MethodGet, entityHistoryPath(firstEntity), readKey.Token, f.second, "", http.StatusForbidden)
 
@@ -349,7 +340,7 @@ func TestEntityHistoryCloudIsolationAndReadOnlyAppKey(t *testing.T) {
 		http.StatusCreated)
 	entityHistoryHTTP(t, f.router, http.MethodGet, entityHistoryPath(firstEntity), bothKey.Token, f.second, "", http.StatusNotFound)
 	secondAsKey := entityHistoryHTTP(t, f.router, http.MethodGet, entityHistoryPath(secondEntity), bothKey.Token, f.second, "", http.StatusOK)
-	require.Len(t, decodeEntityHistory(t, secondAsKey).Items, 1)
+	require.Len(t, decodeEntityHistory(t, secondAsKey).Items, 2)
 }
 
 func TestEntityHistoryPostgresAPI(t *testing.T) {
@@ -366,8 +357,7 @@ func TestEntityHistoryPostgresAPI(t *testing.T) {
 		Name: "Postgres history item", EntityTypeID: itemType.ID, Quantity: 1,
 	})
 	require.NoError(t, err)
-	deleteHistoryForEntity(t, a, item.ID)
-	at := time.Date(2026, 12, 31, 12, 0, 0, 123456000, time.UTC)
+	at := time.Now().UTC().Add(2 * time.Hour).Truncate(time.Second)
 	events := []repo.EntityHistoryEventCreate{
 		apiHistoryEvent(gid, item.ID, repo.HistoryKindCreated, at.Add(-time.Hour), map[string]any{historyTestLocationKey: nil, historyTestParentKey: nil}),
 		apiHistoryEvent(gid, item.ID, repo.HistoryKindUpdated, at, map[string]any{"changes": []any{map[string]any{"key": "name", "old": "a", "new": "b"}}}),
@@ -379,7 +369,7 @@ func TestEntityHistoryPostgresAPI(t *testing.T) {
 	require.Len(t, page.Items, 2)
 	require.NotNil(t, page.NextCursor)
 	next := decodeEntityHistory(t, entityHistoryHTTP(t, router, http.MethodGet, entityHistoryPath(item.ID)+"?limit=2&cursor="+*page.NextCursor, token, uuid.Nil, "", http.StatusOK))
-	require.Len(t, next.Items, 1)
+	require.Len(t, next.Items, 2)
 	assert.Nil(t, next.NextCursor)
 	assert.Equal(t, at.Add(-time.Hour), next.Items[0].OccurredAt)
 	assert.Equal(t, time.UTC, next.Items[0].OccurredAt.Location())

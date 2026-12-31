@@ -8,9 +8,11 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entity"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entityhistoryevent"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/group"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/offlinecommandreceipt"
 )
 
 func listAllEntityHistory(t *testing.T, repos *AllRepos, gid, entityID uuid.UUID) []EntityHistoryEvent {
@@ -355,26 +357,94 @@ func TestEntityRepository_UpdateByGroupRollbackLeavesNoHistory(t *testing.T) {
 }
 
 func TestEntityRepository_DeleteWritesNoHistory(t *testing.T) {
+	ctx := context.Background()
 	f := newLocationFixture(t, "history-delete")
-	first, err := tRepos.Entities.Create(context.Background(), f.gid, EntityCreate{
+	first, err := tRepos.Entities.Create(ctx, f.gid, EntityCreate{
 		Name: "Delete me", EntityTypeID: f.itemType, ParentID: f.attic.ID,
 	})
 	require.NoError(t, err)
-	second, err := tRepos.Entities.Create(context.Background(), f.gid, EntityCreate{
+	second, err := tRepos.Entities.Create(ctx, f.gid, EntityCreate{
 		Name: "Delete me too", EntityTypeID: f.itemType, ParentID: f.attic.ID,
 	})
 	require.NoError(t, err)
+	container, err := tRepos.Entities.CreateContainer(ctx, f.gid, EntityCreate{
+		Name: "Delete container too", ParentID: f.attic.ID,
+	})
+	require.NoError(t, err)
 
-	require.NoError(t, tRepos.Entities.Delete(context.Background(), first.ID))
-	require.NoError(t, tRepos.Entities.DeleteByGroup(context.Background(), f.gid, second.ID))
+	// A trigger that aborts any history insert proves deletion never attempts
+	// to record a deletion event, even though cascade removes existing rows.
+	createHistoryInsertBlockTrigger(t, tClient, "fail_delete_history_insert")
 
-	for _, id := range []uuid.UUID{first.ID, second.ID} {
+	require.NoError(t, tRepos.Entities.Delete(ctx, first.ID))
+	require.NoError(t, tRepos.Entities.DeleteByGroup(ctx, f.gid, second.ID))
+	require.NoError(t, tRepos.Entities.DeleteContainerByGroup(ctx, f.gid, container.ID))
+
+	for _, id := range []uuid.UUID{first.ID, second.ID, container.ID} {
 		count, err := tClient.EntityHistoryEvent.Query().
 			Where(entityhistoryevent.EntityIDEQ(id)).
-			Count(context.Background())
+			Count(ctx)
 		require.NoError(t, err)
 		assert.Zero(t, count, "deletion must not leave history events")
 	}
+}
+
+func TestEntityRepository_HistoryInsertFailureRollsBackMutations(t *testing.T) {
+	ctx := context.Background()
+	f := newLocationFixture(t, "history-failure-rollback")
+	actorCtx := patchHistoryActorContext(uuid.New(), "Alice", HistorySourceWeb)
+	item, err := tRepos.Entities.Create(ctx, f.gid, EntityCreate{
+		Name: "Original", EntityTypeID: f.itemType, ParentID: f.attic.ID, Quantity: 1,
+	})
+	require.NoError(t, err)
+	container, err := tRepos.Entities.CreateContainer(ctx, f.gid, EntityCreate{
+		Name: "Container", ParentID: f.attic.ID,
+	})
+	require.NoError(t, err)
+	source, err := tRepos.Entities.Create(ctx, f.gid, EntityCreate{
+		Name: "Source", EntityTypeID: f.itemType, ParentID: f.attic.ID, Quantity: 1,
+	})
+	require.NoError(t, err)
+
+	beforeEntities := countGroupEntities(t, f.gid)
+	beforeHistory := countHistoryEvents(t, f.gid)
+	createHistoryInsertBlockTrigger(t, tClient, "fail_history_insert")
+
+	_, err = tRepos.Entities.Create(actorCtx, f.gid, EntityCreate{
+		Name: "New", EntityTypeID: f.itemType, ParentID: f.attic.ID,
+	})
+	require.Error(t, err)
+	_, err = tRepos.Entities.CreateFromTemplate(actorCtx, f.gid, EntityCreateFromTemplate{
+		Name: "Template", EntityTypeID: f.itemType, ParentID: f.attic.ID, Quantity: 1,
+	})
+	require.Error(t, err)
+	_, err = tRepos.Entities.Duplicate(actorCtx, f.gid, source.ID, DuplicateOptions{})
+	require.Error(t, err)
+	_, err = tRepos.Entities.CreateContainer(actorCtx, f.gid, EntityCreate{
+		Name: "New container", ParentID: f.attic.ID,
+	})
+	require.Error(t, err)
+	_, err = tRepos.Entities.UpdateContainer(actorCtx, f.gid, container.ID, EntityUpdate{
+		Name: "Changed container", ParentID: f.basement.ID,
+	})
+	require.Error(t, err)
+	_, err = tRepos.Entities.UpdateByGroup(actorCtx, f.gid, EntityUpdate{
+		ID: item.ID, Name: "Changed", Quantity: 2, ParentID: f.basement.ID, EntityTypeID: f.itemType,
+	})
+	require.Error(t, err)
+
+	assert.Equal(t, beforeEntities, countGroupEntities(t, f.gid))
+	assert.Equal(t, beforeHistory, countHistoryEvents(t, f.gid))
+	gotItem, err := tRepos.Entities.GetOneByGroup(ctx, f.gid, item.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "Original", gotItem.Name)
+	require.NotNil(t, gotItem.Parent)
+	assert.Equal(t, f.attic.ID, gotItem.Parent.ID)
+	gotContainer, err := tRepos.Entities.GetOneByGroup(ctx, f.gid, container.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "Container", gotContainer.Name)
+	require.NotNil(t, gotContainer.Parent)
+	assert.Equal(t, f.attic.ID, gotContainer.Parent.ID)
 }
 
 func TestOfflineCommandEntityCreateHistoryAndReplay(t *testing.T) {
@@ -566,6 +636,55 @@ func TestOfflineCommandEntityMoveHistoryAndReplay(t *testing.T) {
 	require.Equal(t, 200, offlineResponseHTTPStatus(replay))
 	assert.Equal(t, response.Body, replay.Body)
 	assert.Len(t, listAllEntityHistory(t, repos, fixture.group.ID, item.ID), 2)
+}
+
+func TestOfflineCommandHistoryInsertFailureRollsBackCommand(t *testing.T) {
+	ctx := context.Background()
+	client, repos := newOfflineSnapshotSQLiteRepos(t)
+	fixture := seedOfflineCommandFixture(t, repos, "history-offline-rollback")
+	itemID := uuid.New()
+	parentID := fixture.location.ID
+	envelope := parseOfflineCommandForTest(t, uuid.New(), "entity.create", fixture.epoch, fixture.membership,
+		createOfflineEntityCommandBody(t, fixture, uuid.New(), itemID, fixture.itemType.ID, &parentID, nil, "Offline item"), nil)
+	createHistoryInsertBlockTrigger(t, client, "fail_offline_history_insert")
+
+	_, err := repos.Entities.ExecuteOfflineCommand(
+		ctx, fixture.group.ID, fixture.user.ID, envelope, fixture.epoch,
+		OfflineCommandOptions{AutoIncrementAssetID: true},
+	)
+	require.Error(t, err)
+
+	exists, err := client.Entity.Query().Where(entity.ID(itemID)).Exist(ctx)
+	require.NoError(t, err)
+	assert.False(t, exists, "failed history write must roll back the entity")
+	eventCount, err := client.EntityHistoryEvent.Query().
+		Where(entityhistoryevent.EntityIDEQ(itemID)).
+		Count(ctx)
+	require.NoError(t, err)
+	assert.Zero(t, eventCount)
+	receiptCount, err := client.OfflineCommandReceipt.Query().
+		Where(offlinecommandreceipt.CommandIDEQ(envelope.CommandID)).
+		Count(ctx)
+	require.NoError(t, err)
+	assert.Zero(t, receiptCount, "failed history write must roll back the receipt")
+}
+
+func createHistoryInsertBlockTrigger(t *testing.T, client *ent.Client, name string) {
+	t.Helper()
+	query := `CREATE TRIGGER ` + name + ` BEFORE INSERT ON entity_history_events
+		BEGIN SELECT RAISE(ABORT, 'history insert blocked'); END`
+	_, err := client.Sql().ExecContext(context.Background(), query)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_, _ = client.Sql().ExecContext(context.Background(), `DROP TRIGGER IF EXISTS `+name)
+	})
+}
+
+func countGroupEntities(t *testing.T, gid uuid.UUID) int {
+	t.Helper()
+	count, err := tClient.Entity.Query().Where(entity.HasGroupWith(group.ID(gid))).Count(context.Background())
+	require.NoError(t, err)
+	return count
 }
 
 func countHistoryEvents(t *testing.T, gid uuid.UUID) int {

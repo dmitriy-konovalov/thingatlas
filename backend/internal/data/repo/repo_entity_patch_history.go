@@ -170,6 +170,9 @@ func (r *EntityRepository) recordEntityPatchHistory(
 	includeAssetID bool,
 	meta *entityHistoryMeta,
 ) error {
+	if entityHistorySuppressed(ctx) {
+		return nil
+	}
 	if meta == nil {
 		meta = newEntityHistoryMeta()
 	}
@@ -177,6 +180,24 @@ func (r *EntityRepository) recordEntityPatchHistory(
 		gid, before, after, HistoryActorFromContext(ctx), meta.revisionID, meta.occurredAt, includeAssetID,
 	)
 	return r.AppendHistoryEvents(ctx, tx, events)
+}
+
+func (r *EntityRepository) recordEntityHistoryChange(
+	ctx context.Context,
+	tx *ent.Tx,
+	gid uuid.UUID,
+	before entityHistorySnapshot,
+	includeAssetID bool,
+	meta *entityHistoryMeta,
+) error {
+	if entityHistorySuppressed(ctx) {
+		return nil
+	}
+	after, err := loadEntityHistorySnapshot(ctx, tx, gid, before.EntityID)
+	if err != nil {
+		return err
+	}
+	return r.recordEntityPatchHistory(ctx, tx, gid, before, after, includeAssetID, meta)
 }
 
 func entityCreationHistoryKind(actor HistoryActor) HistoryKind {
@@ -194,8 +215,15 @@ func (r *EntityRepository) recordEntityCreationHistory(
 	meta *entityHistoryMeta,
 	extraPayload map[string]any,
 ) error {
+	if entityHistorySuppressed(ctx) {
+		return nil
+	}
 	if meta == nil {
 		meta = newEntityHistoryMeta()
+	}
+	actor := HistoryActorFromContext(ctx)
+	if kind == "" {
+		kind = entityCreationHistoryKind(actor)
 	}
 	after, err := loadEntityHistorySnapshot(ctx, tx, gid, entityID)
 	if err != nil {
@@ -211,9 +239,13 @@ func (r *EntityRepository) recordEntityCreationHistory(
 		RevisionID: meta.revisionID,
 		OccurredAt: meta.occurredAt.UTC(),
 		Kind:       kind,
-		Actor:      HistoryActorFromContext(ctx),
+		Actor:      actor,
 		Payload:    payload,
 	}})
+}
+
+func historySourceEntityPayload(id uuid.UUID, name string) map[string]any {
+	return map[string]any{"sourceEntity": historyNamedRefPayload(id, name)}
 }
 
 func buildEntityPatchHistoryEvents(

@@ -250,8 +250,11 @@ func (svc *UserService) RegisterUser(ctx context.Context, data UserRegistration,
 
 		log.Debug().Str("event", oplog.EventUserAccount).Msg("creating default locations")
 		locsCreated := 0
+		// Seeded defaults are collection bootstrap data, not a user action, and
+		// must not create baseline history for a new collection.
+		locationBootstrapCtx := repo.WithEntityHistorySuppressed(bootstrapCtx)
 		for _, loc := range defaultLocations() {
-			_, err := svc.repos.Entities.CreateContainer(bootstrapCtx, usr.DefaultGroupID, loc)
+			_, err := svc.repos.Entities.CreateContainer(locationBootstrapCtx, usr.DefaultGroupID, loc)
 			if err != nil {
 				recordServiceSpanError(bootstrapSpan, err)
 				bootstrapSpan.End()
@@ -841,8 +844,11 @@ func (svc *UserService) registerOIDCUser(ctx context.Context, issuer, subject, e
 	oplog.Debug(ctx, oplog.EventHostedOIDC).Str("code", "creating_default_locations").
 		Msg("creating default locations for OIDC user")
 	locsCreated := 0
+	// Seeded defaults are collection bootstrap data, not a user action, and
+	// must not create baseline history for a new collection.
+	locationBootstrapCtx := repo.WithEntityHistorySuppressed(bootstrapCtx)
 	for _, loc := range defaultLocations() {
-		_, err := svc.repos.Entities.CreateContainer(bootstrapCtx, group.ID, loc)
+		_, err := svc.repos.Entities.CreateContainer(locationBootstrapCtx, group.ID, loc)
 		if err != nil {
 			recordServiceSpanError(bootstrapSpan, err)
 			log.Error().Str("event", oplog.EventUserAccount).Str("error_type", oplog.ErrorType(err)).Msg("Failed to create default location")

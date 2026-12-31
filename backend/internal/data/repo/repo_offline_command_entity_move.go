@@ -485,12 +485,8 @@ func handleOfflineEntityMove(
 			return offlineCommandApplyResult{}, errors.New("offline move child changed under lock")
 		}
 	}
-	after, err := loadEntityHistorySnapshot(c.ctx, c.tx, c.gid, payload.EntityID)
-	if err != nil {
-		return offlineCommandApplyResult{}, err
-	}
-	if err := c.repo.recordEntityPatchHistory(
-		c.ctx, c.tx, c.gid, before, after, false, newEntityHistoryMetaAt(c.now),
+	if err := c.repo.recordEntityHistoryChange(
+		c.ctx, c.tx, c.gid, before, false, newEntityHistoryMetaAt(c.now),
 	); err != nil {
 		return offlineCommandApplyResult{}, err
 	}

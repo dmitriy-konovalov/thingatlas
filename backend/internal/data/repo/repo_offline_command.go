@@ -869,7 +869,11 @@ func (r *EntityRepository) executeOfflineCommandOnce(
 		}
 	}
 
-	ctx = offlineHistoryContext(ctx, tx, principalID)
+	var historyErr error
+	ctx, historyErr = offlineHistoryContext(ctx, tx, principalID)
+	if historyErr != nil {
+		return OfflineCommandResponse{}, false, historyErr
+	}
 	txc := &offlineCommandTxContext{
 		ctx:         ctx,
 		repo:        r,
@@ -1028,31 +1032,17 @@ func (r *EntityRepository) executeOfflineCommandOnce(
 	return OfflineCommandResponse{Status: apply.Status, Body: body}, false, nil
 }
 
-func offlineHistoryContext(ctx context.Context, tx *ent.Tx, principalID uuid.UUID) context.Context {
+func offlineHistoryContext(ctx context.Context, tx *ent.Tx, principalID uuid.UUID) (context.Context, error) {
 	actor := HistoryActorFromContext(ctx)
 	if actor.Kind != HistoryActorUser {
 		userRow, err := tx.User.Query().Where(user.ID(principalID)).Only(ctx)
-		if err == nil {
-			name := strings.TrimSpace(userRow.Name)
-			if name == "" {
-				name = strings.TrimSpace(userRow.Email)
-			}
-			if name == "" {
-				name = userRow.ID.String()
-			}
-			actor = HistoryActor{
-				Name:   name,
-				Kind:   HistoryActorUser,
-				Source: HistorySourceOffline,
-			}
-			if userRow.ID != uuid.Nil {
-				id := userRow.ID
-				actor.UserID = &id
-			}
+		if err != nil {
+			return ctx, err
 		}
+		actor = NewUserHistoryActor(userRow.ID, userRow.Name, userRow.Email, uuid.Nil, HistorySourceOffline)
 	}
 	actor.Source = HistorySourceOffline
-	return WithHistoryActor(ctx, actor)
+	return WithHistoryActor(ctx, actor), nil
 }
 
 func offlineRejectedResponse(

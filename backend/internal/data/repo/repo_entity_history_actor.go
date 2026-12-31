@@ -57,6 +57,32 @@ func HistoryActorFromContext(ctx context.Context) HistoryActor {
 	}
 }
 
+// NewUserHistoryActor builds a user actor with the same name fallback used by
+// request contexts: display name, then email, then user ID.
+func NewUserHistoryActor(userID uuid.UUID, name, email string, appKeyID uuid.UUID, source HistorySource) HistoryActor {
+	actorName := strings.TrimSpace(name)
+	if actorName == "" {
+		actorName = strings.TrimSpace(email)
+	}
+	if actorName == "" {
+		actorName = userID.String()
+	}
+	actor := HistoryActor{
+		Name:   actorName,
+		Kind:   HistoryActorUser,
+		Source: source,
+	}
+	if userID != uuid.Nil {
+		id := userID
+		actor.UserID = &id
+	}
+	if appKeyID != uuid.Nil {
+		id := appKeyID
+		actor.AppKeyID = &id
+	}
+	return actor
+}
+
 func normalizeHistoryActor(actor HistoryActor) HistoryActor {
 	if actor.Kind != HistoryActorUser && actor.Kind != HistoryActorSystem {
 		if actor.UserID != nil && *actor.UserID != uuid.Nil {

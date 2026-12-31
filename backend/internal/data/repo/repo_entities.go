@@ -1394,9 +1394,8 @@ func (r *EntityRepository) Create(ctx context.Context, gid uuid.UUID, data Entit
 		recordSpanError(span, err)
 		return EntityOut{}, err
 	}
-	actor := HistoryActorFromContext(ctx)
 	if err := r.recordEntityCreationHistory(
-		ctx, tx, gid, result.ID, entityCreationHistoryKind(actor), nil, nil,
+		ctx, tx, gid, result.ID, "", nil, nil,
 	); err != nil {
 		recordSpanError(span, err)
 		return EntityOut{}, err
@@ -1415,12 +1414,6 @@ func (r *EntityRepository) Create(ctx context.Context, gid uuid.UUID, data Entit
 	out, err := r.GetOne(ctx, result.ID)
 	recordSpanError(span, err)
 	return out, err
-}
-
-// groupIsHosted reports whether the collection belongs to the managed hosted
-// deployment and therefore consults commercial limits.
-func (r *EntityRepository) groupIsHosted(ctx context.Context, gid uuid.UUID) (bool, error) {
-	return r.db.Group.Query().Where(group.ID(gid), group.HostedEQ(true)).Exist(ctx)
 }
 
 // ensureCopiedItemGrowth allows duplicating a saved item when the owner has a
@@ -1616,9 +1609,8 @@ func (r *EntityRepository) CreateFromTemplate(ctx context.Context, gid uuid.UUID
 		fieldsSpan.End()
 	}
 
-	actor := HistoryActorFromContext(ctx)
 	if err := r.recordEntityCreationHistory(
-		ctx, tx, gid, newEntityID, entityCreationHistoryKind(actor), nil, nil,
+		ctx, tx, gid, newEntityID, "", nil, nil,
 	); err != nil {
 		recordSpanError(span, err)
 		return EntityOut{}, err
@@ -1972,7 +1964,7 @@ func (r *EntityRepository) UpdateByGroup(ctx context.Context, gid uuid.UUID, dat
 	// A hosted type change may turn a location into an item, so the check and
 	// the update share the transaction.
 	if data.EntityTypeID != uuid.Nil {
-		hosted, err := r.groupIsHosted(ctx, gid)
+		hosted, err := tx.Group.Query().Where(group.ID(gid), group.HostedEQ(true)).Exist(ctx)
 		if err != nil {
 			recordSpanError(span, err)
 			return EntityOut{}, err
@@ -2178,18 +2170,11 @@ func (r *EntityRepository) UpdateByGroup(ctx context.Context, gid uuid.UUID, dat
 	)
 	fieldsSpan.End()
 
-	if !entityHistorySuppressed(ctx) {
-		after, err := loadEntityHistorySnapshot(ctx, tx, gid, data.ID)
-		if err != nil {
-			recordSpanError(span, err)
-			return EntityOut{}, err
-		}
-		if err := r.recordEntityPatchHistory(
-			ctx, tx, gid, before, after, true, newEntityHistoryMeta(),
-		); err != nil {
-			recordSpanError(span, err)
-			return EntityOut{}, err
-		}
+	if err := r.recordEntityHistoryChange(
+		ctx, tx, gid, before, true, newEntityHistoryMeta(),
+	); err != nil {
+		recordSpanError(span, err)
+		return EntityOut{}, err
 	}
 	if err := tx.Commit(); err != nil {
 		recordSpanError(span, err)
@@ -2763,9 +2748,7 @@ func (r *EntityRepository) Duplicate(ctx context.Context, gid, id uuid.UUID, opt
 
 	if err := r.recordEntityCreationHistory(
 		ctx, tx, gid, newEntityID, HistoryKindDuplicated, nil,
-		map[string]any{
-			"sourceEntity": historyNamedRefPayload(originalEntity.ID, originalEntity.Name),
-		},
+		historySourceEntityPayload(originalEntity.ID, originalEntity.Name),
 	); err != nil {
 		recordSpanError(span, err)
 		return EntityOut{}, err
@@ -2984,9 +2967,8 @@ func (r *EntityRepository) CreateContainer(ctx context.Context, gid uuid.UUID, d
 		recordSpanError(span, err)
 		return EntityOut{}, err
 	}
-	actor := HistoryActorFromContext(ctx)
 	if err := r.recordEntityCreationHistory(
-		ctx, tx, gid, result.ID, entityCreationHistoryKind(actor), nil, nil,
+		ctx, tx, gid, result.ID, "", nil, nil,
 	); err != nil {
 		recordSpanError(span, err)
 		return EntityOut{}, err
@@ -3074,13 +3056,8 @@ func (r *EntityRepository) UpdateContainer(ctx context.Context, gid, id uuid.UUI
 		recordSpanError(span, err)
 		return EntityOut{}, err
 	}
-	after, err := loadEntityHistorySnapshot(ctx, tx, gid, id)
-	if err != nil {
-		recordSpanError(span, err)
-		return EntityOut{}, err
-	}
-	if err := r.recordEntityPatchHistory(
-		ctx, tx, gid, before, after, false, newEntityHistoryMeta(),
+	if err := r.recordEntityHistoryChange(
+		ctx, tx, gid, before, false, newEntityHistoryMeta(),
 	); err != nil {
 		recordSpanError(span, err)
 		return EntityOut{}, err

@@ -59,7 +59,6 @@ func TestEntityHistoryRESTPatchCapture(t *testing.T) {
 		Name: "Chair", ParentID: attic.ID, Quantity: 1,
 	})
 	require.NoError(t, err)
-	deleteHistoryForEntity(t, a, item.ID)
 	tag, err := a.repos.Tags.Create(ctx, gid, repo.TagCreate{Name: "Fragile"})
 	require.NoError(t, err)
 
@@ -74,7 +73,7 @@ func TestEntityHistoryRESTPatchCapture(t *testing.T) {
 	}`, tag.ID), http.StatusOK)
 
 	history := decodeEntityHistory(t, entityHistoryHTTP(t, router, http.MethodGet, entityHistoryPath(item.ID), session.Raw, uuid.Nil, "", http.StatusOK))
-	require.Len(t, history.Items, 1)
+	require.Len(t, history.Items, 2)
 	first := history.Items[0]
 	assert.Equal(t, repo.HistoryKindUpdated, first.Kind)
 	assert.Equal(t, repo.HistorySourceWeb, first.Source)
@@ -104,7 +103,7 @@ func TestEntityHistoryRESTPatchCapture(t *testing.T) {
 		"parentId":%q
 	}`, basement.ID), http.StatusOK)
 	history = decodeEntityHistory(t, entityHistoryHTTP(t, router, http.MethodGet, entityHistoryPath(item.ID), session.Raw, uuid.Nil, "", http.StatusOK))
-	require.Len(t, history.Items, 3)
+	require.Len(t, history.Items, 4)
 	var updated, moved *repo.EntityHistoryEvent
 	for i := range history.Items {
 		event := history.Items[i]
@@ -117,7 +116,7 @@ func TestEntityHistoryRESTPatchCapture(t *testing.T) {
 		case repo.HistoryKindMoved:
 			moved = &history.Items[i]
 		case repo.HistoryKindCreated, repo.HistoryKindImported, repo.HistoryKindDuplicated:
-			t.Fatalf("unexpected history kind %s", event.Kind)
+			continue
 		}
 	}
 	require.NotNil(t, updated)
@@ -139,7 +138,7 @@ func TestEntityHistoryRESTPatchCapture(t *testing.T) {
 	// A PATCH that changes nothing writes no history.
 	entityHistoryHTTP(t, router, http.MethodPatch, path, session.Raw, uuid.Nil, `{"name":"Desk chair"}`, http.StatusOK)
 	history = decodeEntityHistory(t, entityHistoryHTTP(t, router, http.MethodGet, entityHistoryPath(item.ID), session.Raw, uuid.Nil, "", http.StatusOK))
-	assert.Len(t, history.Items, 3)
+	assert.Len(t, history.Items, 4)
 }
 
 func TestEntityHistoryMCPBatchCapture(t *testing.T) {
@@ -147,9 +146,6 @@ func TestEntityHistoryMCPBatchCapture(t *testing.T) {
 	one := seedBatchEntity(t, f, f.alpha, "One", "Old Maker", "", "", false, uuid.Nil, uuid.Nil)
 	two := seedBatchEntity(t, f, f.alpha, "Two", "Old Maker", "", "", false, uuid.Nil, uuid.Nil)
 	unchanged := seedBatchEntity(t, f, f.alpha, "Three", "Acme", "", "", false, uuid.Nil, uuid.Nil)
-	deleteHistoryForEntity(t, f.a, one.ID)
-	deleteHistoryForEntity(t, f.a, two.ID)
-	deleteHistoryForEntity(t, f.a, unchanged.ID)
 
 	commandID := uuid.New()
 	request := repo.EntityBatchRequest{
@@ -172,13 +168,13 @@ func TestEntityHistoryMCPBatchCapture(t *testing.T) {
 	ctx := context.Background()
 	oneEvents, err := f.a.repos.Entities.ListEntityHistory(ctx, f.alpha, one.ID, repo.EntityHistoryQuery{})
 	require.NoError(t, err)
-	require.Len(t, oneEvents.Items, 1)
+	require.Len(t, oneEvents.Items, 2)
 	twoEvents, err := f.a.repos.Entities.ListEntityHistory(ctx, f.alpha, two.ID, repo.EntityHistoryQuery{})
 	require.NoError(t, err)
-	require.Len(t, twoEvents.Items, 1)
+	require.Len(t, twoEvents.Items, 2)
 	thirdEvents, err := f.a.repos.Entities.ListEntityHistory(ctx, f.alpha, unchanged.ID, repo.EntityHistoryQuery{})
 	require.NoError(t, err)
-	require.Len(t, thirdEvents.Items, 1)
+	require.Len(t, thirdEvents.Items, 2)
 	assert.Equal(t, oneEvents.Items[0].RevisionID, thirdEvents.Items[0].RevisionID)
 
 	first, second := oneEvents.Items[0], twoEvents.Items[0]
@@ -196,7 +192,7 @@ func TestEntityHistoryMCPBatchCapture(t *testing.T) {
 	assert.True(t, historyHasCustomField(first.Payload))
 
 	row, err := f.a.db.EntityHistoryEvent.Query().
-		Where(entityhistoryevent.EntityIDEQ(one.ID)).
+		Where(entityhistoryevent.EntityIDEQ(one.ID), entityhistoryevent.KindEQ(entityhistoryevent.KindUpdated)).
 		Only(ctx)
 	require.NoError(t, err)
 	require.NotNil(t, row.AppKeyID)
@@ -209,7 +205,7 @@ func TestEntityHistoryMCPBatchCapture(t *testing.T) {
 	assert.Equal(t, result, replayed)
 	oneEvents, err = f.a.repos.Entities.ListEntityHistory(ctx, f.alpha, one.ID, repo.EntityHistoryQuery{})
 	require.NoError(t, err)
-	assert.Len(t, oneEvents.Items, 1)
+	assert.Len(t, oneEvents.Items, 2)
 
 	// A new batch command whose patch changes nothing writes no history.
 	noop := request
@@ -220,7 +216,7 @@ func TestEntityHistoryMCPBatchCapture(t *testing.T) {
 	for _, id := range []uuid.UUID{one.ID, two.ID, unchanged.ID} {
 		events, listErr := f.a.repos.Entities.ListEntityHistory(ctx, f.alpha, id, repo.EntityHistoryQuery{})
 		require.NoError(t, listErr)
-		assert.Len(t, events.Items, 1)
+		assert.Len(t, events.Items, 2)
 	}
 }
 
@@ -281,7 +277,6 @@ func TestEntityHistoryOfflineUpdateCaptureAndReplay(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, snapshot.Entities, 1)
 	item := snapshot.Entities[0]
-	deleteHistoryForEntity(t, a, item.ID)
 	fieldID := uuid.New()
 	commandID := uuid.New()
 	body := offlineCommandBody(t, commandID, group.ID, snapshot.Write.InstanceEpoch, snapshot.Write.MembershipID, "entity.update", map[string]any{
@@ -306,7 +301,7 @@ func TestEntityHistoryOfflineUpdateCaptureAndReplay(t *testing.T) {
 
 	events, err := a.repos.Entities.ListEntityHistory(ctx, group.ID, item.ID, repo.EntityHistoryQuery{})
 	require.NoError(t, err)
-	require.Len(t, events.Items, 1)
+	require.Len(t, events.Items, 2)
 	event := events.Items[0]
 	assert.Equal(t, repo.HistoryKindUpdated, event.Kind)
 	assert.Equal(t, repo.HistorySourceOffline, event.Source)
@@ -330,7 +325,7 @@ func TestEntityHistoryOfflineUpdateCaptureAndReplay(t *testing.T) {
 	assert.Equal(t, response.Body.Bytes(), replay.Body.Bytes())
 	events, err = a.repos.Entities.ListEntityHistory(ctx, group.ID, item.ID, repo.EntityHistoryQuery{})
 	require.NoError(t, err)
-	assert.Len(t, events.Items, 1)
+	assert.Len(t, events.Items, 2)
 
 	// A new command that changes nothing is unchanged and also writes no history.
 	unchangedBody := offlineCommandBody(t, uuid.New(), group.ID, snapshot.Write.InstanceEpoch, snapshot.Write.MembershipID, "entity.update", map[string]any{
@@ -345,5 +340,5 @@ func TestEntityHistoryOfflineUpdateCaptureAndReplay(t *testing.T) {
 	assert.Equal(t, "unchanged", decodeOfflineCommandAPIResult(t, unchangedResponse).Status)
 	events, err = a.repos.Entities.ListEntityHistory(ctx, group.ID, item.ID, repo.EntityHistoryQuery{})
 	require.NoError(t, err)
-	assert.Len(t, events.Items, 1)
+	assert.Len(t, events.Items, 2)
 }
