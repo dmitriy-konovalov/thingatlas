@@ -1211,6 +1211,27 @@ export interface EntityFieldSet {
   type: string;
 }
 
+export interface EntityHistoryActor {
+  id?: string | null;
+  kind: string;
+  name: string;
+}
+
+export interface EntityHistoryEvent {
+  actor: EntityHistoryActor;
+  id: string;
+  kind: string;
+  occurredAt: string;
+  payload: Record<string, any>;
+  revisionId: string;
+  source: string;
+}
+
+export interface EntityHistoryPage {
+  items: EntityHistoryEvent[];
+  nextCursor?: string | null;
+}
+
 export interface EntityListResult {
   items: EntitySummary[];
   page: number;

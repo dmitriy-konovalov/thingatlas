@@ -41,7 +41,7 @@ func TestOfflineCommandMutationsSelfHostAPI(t *testing.T) {
 }
 
 func TestOfflineCommandMutationsPostgresAPI(t *testing.T) {
-	a, token := newOfflinePostgresAuthTestApp(t)
+	a, token := newPostgresAuthTestApp(t)
 	router := newRouterForTest(a)
 	ctx := context.Background()
 	profile, err := a.services.User.GetSelf(ctx, token)

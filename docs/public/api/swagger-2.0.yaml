@@ -1882,6 +1882,45 @@ definitions:
       type:
         type: string
     type: object
+  repo.EntityHistoryActor:
+    properties:
+      id:
+        type: string
+        x-nullable: true
+        x-omitempty: true
+      kind:
+        type: string
+      name:
+        type: string
+    type: object
+  repo.EntityHistoryEvent:
+    properties:
+      actor:
+        $ref: '#/definitions/repo.EntityHistoryActor'
+      id:
+        type: string
+      kind:
+        type: string
+      occurredAt:
+        type: string
+      payload:
+        additionalProperties: {}
+        type: object
+      revisionId:
+        type: string
+      source:
+        type: string
+    type: object
+  repo.EntityHistoryPage:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/repo.EntityHistoryEvent'
+        type: array
+      nextCursor:
+        type: string
+        x-nullable: true
+    type: object
   repo.EntityListResult:
     properties:
       items:
@@ -4454,6 +4493,50 @@ paths:
       security:
       - Bearer: []
       summary: Duplicate Entity
+      tags:
+      - Entities
+  /v1/entities/{id}/history:
+    get:
+      parameters:
+      - description: Entity ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: 'history filter: all, movement or change (default all)'
+        enum:
+        - all
+        - movement
+        - change
+        in: query
+        name: kind
+        type: string
+      - description: maximum number of events (default 50, max 200)
+        in: query
+        name: limit
+        type: integer
+      - description: opaque cursor returned as nextCursor by the previous page
+        in: query
+        name: cursor
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/repo.EntityHistoryPage'
+        "404":
+          description: Entity not found
+          schema:
+            $ref: '#/definitions/validate.ErrorResponse'
+        "422":
+          description: Validation Error
+          schema:
+            $ref: '#/definitions/validate.ErrorResponse'
+      security:
+      - Bearer: []
+      summary: Get Entity History
       tags:
       - Entities
   /v1/entities/{id}/maintenance:

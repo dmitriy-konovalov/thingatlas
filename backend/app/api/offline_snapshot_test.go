@@ -585,7 +585,7 @@ func TestOfflineSnapshotHTTPQueryCount(t *testing.T) {
 	assert.Equal(t, smallCount, largeCount, "HTTP request SQL query count must not grow with collection size")
 }
 
-func newOfflinePostgresAuthTestApp(t *testing.T) (*app, string) {
+func newPostgresAuthTestApp(t *testing.T) (*app, string) {
 	t.Helper()
 	db := revocationTestJournal(t)
 	ctx := context.Background()
@@ -596,13 +596,13 @@ func newOfflinePostgresAuthTestApp(t *testing.T) (*app, string) {
 		PrefixPath: "/",
 		ConnString: "file://" + t.TempDir(),
 	}, "mem://{{ .Topic }}", config.Thumbnail{}, nil)
-	group, err := repos.Groups.GroupCreate(ctx, "postgres-offline-auth", uuid.Nil)
+	group, err := repos.Groups.GroupCreate(ctx, "postgres-auth-test", uuid.Nil)
 	require.NoError(t, err)
-	const email, password = "offline-postgres@example.com", "correct horse battery staple"
+	const email, password = "postgres-test@example.com", "correct horse battery staple"
 	hash, err := hasher.HashPassword(password)
 	require.NoError(t, err)
 	_, err = repos.Users.Create(ctx, repo.UserCreate{
-		Name: "Offline Postgres", Email: email, Password: &hash, DefaultGroupID: group.ID,
+		Name: "Postgres Test", Email: email, Password: &hash, DefaultGroupID: group.ID,
 	})
 	require.NoError(t, err)
 	svc := services.New(repos)
@@ -613,7 +613,7 @@ func newOfflinePostgresAuthTestApp(t *testing.T) (*app, string) {
 }
 
 func TestOfflineSnapshotPostgresAPI(t *testing.T) {
-	a, token := newOfflinePostgresAuthTestApp(t)
+	a, token := newPostgresAuthTestApp(t)
 	router := newRouterForTest(a)
 	ctx := context.Background()
 	profile, err := a.services.User.GetSelf(ctx, token)
