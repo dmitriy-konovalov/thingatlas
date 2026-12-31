@@ -84,7 +84,7 @@ func TestAttachmentHistoryLifecycle(t *testing.T) {
 	}, attachment.TypePhoto, true)
 	require.NoError(t, err)
 	events := listRelatedHistory(t, f.repos, f.gid, f.item.ID)
-	require.Len(t, events, 1)
+	require.Len(t, events, 2, "created item and attachment event")
 	assert.Equal(t, HistoryKindUpdated, events[0].Kind)
 	assert.Equal(t, HistorySourceWeb, events[0].Source)
 	assert.Equal(t, HistoryActorUser, events[0].Actor.Kind)
@@ -101,7 +101,7 @@ func TestAttachmentHistoryLifecycle(t *testing.T) {
 	}, attachment.TypePhoto, false)
 	require.NoError(t, err)
 	events = listRelatedHistory(t, f.repos, f.gid, f.item.ID)
-	require.Len(t, events, 2)
+	require.Len(t, events, 3)
 	change = historyChangeByKey(t, events[0].Payload, "attachment:"+photo2.ID.String())
 	assert.Nil(t, change["old"])
 	assert.Equal(t, map[string]any{
@@ -113,7 +113,7 @@ func TestAttachmentHistoryLifecycle(t *testing.T) {
 	})
 	require.NoError(t, err)
 	events = listRelatedHistory(t, f.repos, f.gid, f.item.ID)
-	require.Len(t, events, 3)
+	require.Len(t, events, 4)
 	change = historyChangeByKey(t, events[0].Payload, "attachment:"+photo2.ID.String())
 	assert.Equal(t, map[string]any{
 		offlineAttachmentFieldTitle: relatedHistoryPhoto2Title, attachmentHistoryTypeField: relatedHistoryPhotoType, offlineAttachmentFieldPrimary: false, relatedHistoryExternalLinkField: false,
@@ -129,7 +129,7 @@ func TestAttachmentHistoryLifecycle(t *testing.T) {
 	})
 	require.NoError(t, err)
 	events = listRelatedHistory(t, f.repos, f.gid, f.item.ID)
-	require.Len(t, events, 4)
+	require.Len(t, events, 5)
 	changes, ok := events[0].Payload["changes"].([]any)
 	require.True(t, ok)
 	require.Len(t, changes, 2, "primary switch and target update share one updated event")
@@ -151,12 +151,12 @@ func TestAttachmentHistoryLifecycle(t *testing.T) {
 	_, err = f.repos.Attachments.Rename(ctx, f.gid, photo2.ID, "Photo 2 renamed")
 	require.NoError(t, err)
 	events = listRelatedHistory(t, f.repos, f.gid, f.item.ID)
-	require.Len(t, events, 4, "renaming to the same title writes nothing")
+	require.Len(t, events, 5, "renaming to the same title writes nothing")
 
 	_, err = f.repos.Attachments.Rename(ctx, f.gid, photo2.ID, "Final photo")
 	require.NoError(t, err)
 	events = listRelatedHistory(t, f.repos, f.gid, f.item.ID)
-	require.Len(t, events, 5)
+	require.Len(t, events, 6)
 	change = historyChangeByKey(t, events[0].Payload, "attachment:"+photo2.ID.String())
 	assert.Equal(t, "Final photo", change["label"])
 	assert.Equal(t, "Photo 2 renamed", attachmentHistoryValue(t, change, "old")[offlineAttachmentFieldTitle])
@@ -167,7 +167,7 @@ func TestAttachmentHistoryLifecycle(t *testing.T) {
 	)
 	require.NoError(t, err)
 	events = listRelatedHistory(t, f.repos, f.gid, f.item.ID)
-	require.Len(t, events, 6)
+	require.Len(t, events, 7)
 	change = historyChangeByKey(t, events[0].Payload, "attachment:"+external.ID.String())
 	assert.Nil(t, change["old"])
 	assert.Equal(t, map[string]any{
@@ -176,7 +176,7 @@ func TestAttachmentHistoryLifecycle(t *testing.T) {
 
 	require.NoError(t, f.repos.Attachments.Delete(ctx, f.gid, photo2.ID))
 	events = listRelatedHistory(t, f.repos, f.gid, f.item.ID)
-	require.Len(t, events, 7)
+	require.Len(t, events, 8)
 	change = historyChangeByKey(t, events[0].Payload, "attachment:"+photo2.ID.String())
 	assert.Equal(t, "Final photo", change["label"])
 	assert.Equal(t, map[string]any{
@@ -186,7 +186,7 @@ func TestAttachmentHistoryLifecycle(t *testing.T) {
 
 	require.NoError(t, f.repos.Attachments.Delete(ctx, f.gid, external.ID))
 	events = listRelatedHistory(t, f.repos, f.gid, f.item.ID)
-	require.Len(t, events, 8)
+	require.Len(t, events, 9)
 	change = historyChangeByKey(t, events[0].Payload, "attachment:"+external.ID.String())
 	assert.Equal(t, map[string]any{
 		offlineAttachmentFieldTitle: "External manual", attachmentHistoryTypeField: relatedHistoryManualType, offlineAttachmentFieldPrimary: false, relatedHistoryExternalLinkField: true,
@@ -198,10 +198,10 @@ func TestAttachmentHistoryLifecycle(t *testing.T) {
 	}, attachment.TypePhoto, false)
 	require.NoError(t, err)
 	events = listRelatedHistory(t, f.repos, f.gid, f.item.ID)
-	require.Len(t, events, 9)
+	require.Len(t, events, 10)
 	require.NoError(t, f.repos.Attachments.CreateThumbnail(ctx, f.gid, thumbnailPhoto.ID))
 	events = listRelatedHistory(t, f.repos, f.gid, f.item.ID)
-	require.Len(t, events, 9, "derived thumbnails must not create history events")
+	require.Len(t, events, 10, "derived thumbnails must not create history events")
 
 	_, err = f.repos.Attachments.Update(ctx, f.gid, photo1.ID, &ItemAttachmentUpdate{
 		Type:    attachment.TypePhoto.String(),
@@ -211,7 +211,7 @@ func TestAttachmentHistoryLifecycle(t *testing.T) {
 	_, err = f.repos.Attachments.Rename(ctx, f.gid, photo1.ID, relatedHistoryPhoto1Title)
 	require.NoError(t, err)
 	events = listRelatedHistory(t, f.repos, f.gid, f.item.ID)
-	require.Len(t, events, 9, "unchanged attachment operations write nothing")
+	require.Len(t, events, 10, "unchanged attachment operations write nothing")
 }
 
 func TestMaintenanceHistoryLifecycle(t *testing.T) {
@@ -227,7 +227,7 @@ func TestMaintenanceHistoryLifecycle(t *testing.T) {
 	})
 	require.NoError(t, err)
 	events := listRelatedHistory(t, f.repos, f.gid, f.item.ID)
-	require.Len(t, events, 1)
+	require.Len(t, events, 2, "created item and maintenance event")
 	assert.Equal(t, HistoryKindUpdated, events[0].Kind)
 	assert.Equal(t, HistorySourceWeb, events[0].Source)
 	change := historyChangeByKey(t, events[0].Payload, "maintenance:"+entry.ID.String())
@@ -247,7 +247,7 @@ func TestMaintenanceHistoryLifecycle(t *testing.T) {
 	})
 	require.NoError(t, err)
 	events = listRelatedHistory(t, f.repos, f.gid, f.item.ID)
-	require.Len(t, events, 1, "description-only maintenance update stays outside the history contract")
+	require.Len(t, events, 2, "description-only maintenance update stays outside the history contract")
 
 	_, err = f.repos.MaintEntry.Update(ctx, f.gid, entry.ID, MaintenanceEntryUpdate{
 		CompletedDate: completed,
@@ -257,7 +257,7 @@ func TestMaintenanceHistoryLifecycle(t *testing.T) {
 	})
 	require.NoError(t, err)
 	events = listRelatedHistory(t, f.repos, f.gid, f.item.ID)
-	require.Len(t, events, 1, "unchanged maintenance update writes nothing")
+	require.Len(t, events, 2, "unchanged maintenance update writes nothing")
 
 	updated, err := f.repos.MaintEntry.Update(ctx, f.gid, entry.ID, MaintenanceEntryUpdate{
 		ScheduledDate: types.DateFromString("2027-01-15"),
@@ -267,7 +267,7 @@ func TestMaintenanceHistoryLifecycle(t *testing.T) {
 	})
 	require.NoError(t, err)
 	events = listRelatedHistory(t, f.repos, f.gid, f.item.ID)
-	require.Len(t, events, 2)
+	require.Len(t, events, 3)
 	change = historyChangeByKey(t, events[0].Payload, "maintenance:"+entry.ID.String())
 	assert.Equal(t, "Oil and filter", change["label"])
 	oldValue := maintenanceHistoryValue(t, change, "old")
@@ -283,7 +283,7 @@ func TestMaintenanceHistoryLifecycle(t *testing.T) {
 
 	require.NoError(t, f.repos.MaintEntry.Delete(ctx, f.gid, updated.ID))
 	events = listRelatedHistory(t, f.repos, f.gid, f.item.ID)
-	require.Len(t, events, 3)
+	require.Len(t, events, 4)
 	change = historyChangeByKey(t, events[0].Payload, "maintenance:"+updated.ID.String())
 	assert.Equal(t, "Oil and filter", change["label"])
 	assert.Equal(t, "Oil and filter", maintenanceHistoryValue(t, change, "old")[offlineMaintenanceFieldName])
@@ -357,7 +357,7 @@ func TestOfflineAttachmentHistory(t *testing.T) {
 	attachmentID := uuid.New()
 	createFile(uuid.New(), attachmentID, "attachment", "First.txt", "text/plain", []byte("first"), false, nil)
 	events := listRelatedHistory(t, repos, fixture.group.ID, item.ID)
-	require.Len(t, events, 1)
+	require.Len(t, events, 2, "created item and offline attachment event")
 	assert.Equal(t, HistorySourceOffline, events[0].Source)
 	assert.Equal(t, HistoryActorUser, events[0].Actor.Kind)
 	assert.Equal(t, fixture.user.Name, events[0].Actor.Name)
@@ -373,14 +373,14 @@ func TestOfflineAttachmentHistory(t *testing.T) {
 	photo1ID := uuid.New()
 	createFile(uuid.New(), photo1ID, relatedHistoryPhotoType, "First photo", "image/png", offlineAttachmentTestPNG(t), false, nil)
 	events = listRelatedHistory(t, repos, fixture.group.ID, item.ID)
-	require.Len(t, events, 2)
+	require.Len(t, events, 3)
 	change = historyChangeByKey(t, events[0].Payload, "attachment:"+photo1ID.String())
 	assert.Equal(t, true, attachmentHistoryValue(t, change, "new")[offlineAttachmentFieldPrimary])
 
 	photo2ID := uuid.New()
 	createFile(uuid.New(), photo2ID, relatedHistoryPhotoType, "Second photo", "image/png", offlineAttachmentTestPNG(t), true, &photo1ID)
 	events = listRelatedHistory(t, repos, fixture.group.ID, item.ID)
-	require.Len(t, events, 3)
+	require.Len(t, events, 4)
 	changes, ok := events[0].Payload["changes"].([]any)
 	require.True(t, ok)
 	require.Len(t, changes, 2, "primary switch and new photo share one offline event")
@@ -408,7 +408,7 @@ func TestOfflineAttachmentHistory(t *testing.T) {
 	linkResponse := runOfflineHistoryCommand(t, repos, fixture, linkEnvelope, OfflineCommandOptions{}, actor)
 	require.Equal(t, 200, offlineResponseHTTPStatus(linkResponse), string(linkResponse.Body))
 	events = listRelatedHistory(t, repos, fixture.group.ID, item.ID)
-	require.Len(t, events, 4)
+	require.Len(t, events, 5)
 	change = historyChangeByKey(t, events[0].Payload, "attachment:"+linkID.String())
 	assert.Nil(t, change["old"])
 	assert.Equal(t, map[string]any{
@@ -418,7 +418,7 @@ func TestOfflineAttachmentHistory(t *testing.T) {
 	replayed := runOfflineHistoryCommand(t, repos, fixture, linkEnvelope, OfflineCommandOptions{}, actor)
 	assert.Equal(t, linkResponse.Body, replayed.Body)
 	events = listRelatedHistory(t, repos, fixture.group.ID, item.ID)
-	require.Len(t, events, 4, "offline replay must not duplicate history")
+	require.Len(t, events, 5, "offline replay must not duplicate history")
 
 	renamePayload := map[string]any{
 		offlineAttachmentFieldAttachmentID: photo2ID.String(),
@@ -434,7 +434,7 @@ func TestOfflineAttachmentHistory(t *testing.T) {
 	renameResponse := runOfflineHistoryCommand(t, repos, fixture, renameEnvelope, OfflineCommandOptions{}, actor)
 	require.Equal(t, 200, offlineResponseHTTPStatus(renameResponse), string(renameResponse.Body))
 	events = listRelatedHistory(t, repos, fixture.group.ID, item.ID)
-	require.Len(t, events, 5)
+	require.Len(t, events, 6)
 	change = historyChangeByKey(t, events[0].Payload, "attachment:"+photo2ID.String())
 	assert.Equal(t, "Second renamed.jpg", change["label"])
 	assert.Equal(t, "Second photo", attachmentHistoryValue(t, change, "old")[offlineAttachmentFieldTitle])
@@ -455,7 +455,7 @@ func TestOfflineAttachmentHistory(t *testing.T) {
 	primaryResponse := runOfflineHistoryCommand(t, repos, fixture, primaryEnvelope, OfflineCommandOptions{}, actor)
 	require.Equal(t, 200, offlineResponseHTTPStatus(primaryResponse), string(primaryResponse.Body))
 	events = listRelatedHistory(t, repos, fixture.group.ID, item.ID)
-	require.Len(t, events, 6)
+	require.Len(t, events, 7)
 	changes, ok = events[0].Payload["changes"].([]any)
 	require.True(t, ok)
 	require.Len(t, changes, 2)
@@ -481,7 +481,7 @@ func TestOfflineAttachmentHistory(t *testing.T) {
 	require.Equal(t, 200, offlineResponseHTTPStatus(unchangedResponse), string(unchangedResponse.Body))
 	assert.Equal(t, offlineCommandStatusUnchanged, decodeOfflineCommandResult(t, unchangedResponse).Status)
 	events = listRelatedHistory(t, repos, fixture.group.ID, item.ID)
-	require.Len(t, events, 6, "unchanged offline attachment update writes nothing")
+	require.Len(t, events, 7, "unchanged offline attachment update writes nothing")
 
 	snapshot := offlineAttachmentSnapshot(t, repos, fixture.group.ID, item.ID)
 	require.NotNil(t, snapshot)
@@ -499,7 +499,7 @@ func TestOfflineAttachmentHistory(t *testing.T) {
 	deleteResponse := runOfflineHistoryCommand(t, repos, fixture, deleteEnvelope, OfflineCommandOptions{}, actor)
 	require.Equal(t, 200, offlineResponseHTTPStatus(deleteResponse), string(deleteResponse.Body))
 	events = listRelatedHistory(t, repos, fixture.group.ID, item.ID)
-	require.Len(t, events, 7)
+	require.Len(t, events, 8)
 	change = historyChangeByKey(t, events[0].Payload, "attachment:"+photo2ID.String())
 	assert.Equal(t, "Second renamed.jpg", change["label"])
 	assert.Equal(t, map[string]any{
@@ -521,7 +521,7 @@ func TestOfflineAttachmentHistory(t *testing.T) {
 	typeResponse := runOfflineHistoryCommand(t, repos, fixture, typeEnvelope, OfflineCommandOptions{}, actor)
 	require.Equal(t, 200, offlineResponseHTTPStatus(typeResponse), string(typeResponse.Body))
 	events = listRelatedHistory(t, repos, fixture.group.ID, item.ID)
-	require.Len(t, events, 8)
+	require.Len(t, events, 9)
 	change = historyChangeByKey(t, events[0].Payload, "attachment:"+attachmentID.String())
 	assert.Equal(t, relatedHistoryManualType, attachmentHistoryValue(t, change, "new")[attachmentHistoryTypeField])
 	assert.Equal(t, "attachment", attachmentHistoryValue(t, change, "old")[attachmentHistoryTypeField])
@@ -547,7 +547,7 @@ func TestOfflineMaintenanceHistory(t *testing.T) {
 	created := runOfflineHistoryCommand(t, repos, fixture, createEnvelope, OfflineCommandOptions{}, actor)
 	require.Equal(t, 200, offlineResponseHTTPStatus(created), string(created.Body))
 	events := listRelatedHistory(t, repos, fixture.group.ID, item.ID)
-	require.Len(t, events, 1)
+	require.Len(t, events, 2, "created item and offline maintenance event")
 	assert.Equal(t, HistorySourceOffline, events[0].Source)
 	assert.Equal(t, HistoryActorUser, events[0].Actor.Kind)
 	assert.Equal(t, fixture.user.Name, events[0].Actor.Name)
@@ -570,7 +570,7 @@ func TestOfflineMaintenanceHistory(t *testing.T) {
 	require.Equal(t, 200, offlineResponseHTTPStatus(described), string(described.Body))
 	assert.Equal(t, offlineCommandStatusApplied, decodeOfflineCommandResult(t, described).Status)
 	events = listRelatedHistory(t, repos, fixture.group.ID, item.ID)
-	require.Len(t, events, 1, "description-only offline update stays outside the history contract")
+	require.Len(t, events, 2, "description-only offline update stays outside the history contract")
 
 	renameEnvelope := parseOfflineCommandForTest(t, uuid.New(), "maintenance.update", fixture.epoch, fixture.membership, map[string]any{
 		testMaintenanceIDField:         maintenanceID.String(),
@@ -581,7 +581,7 @@ func TestOfflineMaintenanceHistory(t *testing.T) {
 	renamed := runOfflineHistoryCommand(t, repos, fixture, renameEnvelope, OfflineCommandOptions{}, actor)
 	require.Equal(t, 200, offlineResponseHTTPStatus(renamed), string(renamed.Body))
 	events = listRelatedHistory(t, repos, fixture.group.ID, item.ID)
-	require.Len(t, events, 2)
+	require.Len(t, events, 3)
 	change = historyChangeByKey(t, events[0].Payload, "maintenance:"+maintenanceID.String())
 	assert.Equal(t, "Renamed chuck", change["label"])
 	assert.Equal(t, "Lubricate chuck", maintenanceHistoryValue(t, change, "old")[offlineMaintenanceFieldName])
@@ -597,7 +597,7 @@ func TestOfflineMaintenanceHistory(t *testing.T) {
 	require.Equal(t, 200, offlineResponseHTTPStatus(unchanged), string(unchanged.Body))
 	assert.Equal(t, offlineCommandStatusUnchanged, decodeOfflineCommandResult(t, unchanged).Status)
 	events = listRelatedHistory(t, repos, fixture.group.ID, item.ID)
-	require.Len(t, events, 2, "unchanged offline maintenance update writes nothing")
+	require.Len(t, events, 3, "unchanged offline maintenance update writes nothing")
 
 	snapshot, err := repos.Entities.OfflineSnapshot(ctx, fixture.group.ID)
 	require.NoError(t, err)
@@ -617,7 +617,7 @@ func TestOfflineMaintenanceHistory(t *testing.T) {
 	deleted := runOfflineHistoryCommand(t, repos, fixture, deleteEnvelope, OfflineCommandOptions{}, actor)
 	require.Equal(t, 200, offlineResponseHTTPStatus(deleted), string(deleted.Body))
 	events = listRelatedHistory(t, repos, fixture.group.ID, item.ID)
-	require.Len(t, events, 3)
+	require.Len(t, events, 4)
 	change = historyChangeByKey(t, events[0].Payload, "maintenance:"+maintenanceID.String())
 	assert.Equal(t, "Renamed chuck", change["label"])
 	assert.Equal(t, "Renamed chuck", maintenanceHistoryValue(t, change, "old")[offlineMaintenanceFieldName])
@@ -626,7 +626,7 @@ func TestOfflineMaintenanceHistory(t *testing.T) {
 	replayed := runOfflineHistoryCommand(t, repos, fixture, deleteEnvelope, OfflineCommandOptions{}, actor)
 	assert.Equal(t, deleted.Body, replayed.Body)
 	events = listRelatedHistory(t, repos, fixture.group.ID, item.ID)
-	require.Len(t, events, 3, "offline replay must not duplicate maintenance history")
+	require.Len(t, events, 4, "offline replay must not duplicate maintenance history")
 }
 
 func TestRelatedRecordHistoryIgnoresTagTypeAndTemplateChanges(t *testing.T) {
@@ -638,7 +638,7 @@ func TestRelatedRecordHistoryIgnoresTagTypeAndTemplateChanges(t *testing.T) {
 		TagIDs: []uuid.UUID{tag.ID},
 	}))
 	events := listRelatedHistory(t, f.repos, f.gid, f.item.ID)
-	require.Len(t, events, 1)
+	require.Len(t, events, 2, "created item and tag update event")
 	tagsChange := historyChangeByKey(t, events[0].Payload, "tags")
 	require.Equal(t, []any{map[string]any{"id": tag.ID.String(), offlineMaintenanceFieldName: historyTestFragileTag}}, tagsChange["new"])
 
@@ -649,7 +649,7 @@ func TestRelatedRecordHistoryIgnoresTagTypeAndTemplateChanges(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, f.repos.Tags.DeleteByGroup(ctx, f.gid, tag.ID))
 	events = listRelatedHistory(t, f.repos, f.gid, f.item.ID)
-	require.Len(t, events, 1, "renaming and deleting a tag must not write item history")
+	require.Len(t, events, 2, "renaming and deleting a tag must not write item history")
 	tagsChange = historyChangeByKey(t, events[0].Payload, "tags")
 	assert.Equal(t, []any{map[string]any{"id": tag.ID.String(), offlineMaintenanceFieldName: historyTestFragileTag}}, tagsChange["new"],
 		"old history keeps the tag name snapshot")
@@ -677,7 +677,7 @@ func TestRelatedRecordHistoryIgnoresTagTypeAndTemplateChanges(t *testing.T) {
 	require.NoError(t, f.repos.EntityTemplates.Delete(ctx, f.gid, template.ID))
 
 	events = listRelatedHistory(t, f.repos, f.gid, f.item.ID)
-	require.Len(t, events, 1, "type and template operations must not write item history")
+	require.Len(t, events, 2, "type and template operations must not write item history")
 }
 
 func TestOfflineCommandHistoryRollsBack(t *testing.T) {
@@ -716,7 +716,9 @@ func TestOfflineCommandHistoryRollsBack(t *testing.T) {
 	maintenanceCount, err := client.MaintenanceEntry.Query().Count(ctx)
 	require.NoError(t, err)
 	assert.Zero(t, maintenanceCount, "rolled-back offline maintenance create must not leave a row")
-	assert.Empty(t, listRelatedHistory(t, repos, fixture.group.ID, item.ID))
+	rolledBackEvents := listRelatedHistory(t, repos, fixture.group.ID, item.ID)
+	require.Len(t, rolledBackEvents, 1, "only the earlier item creation event remains")
+	assert.Equal(t, HistoryKindCreated, rolledBackEvents[0].Kind)
 	receipts, err := client.OfflineCommandReceipt.Query().Count(ctx)
 	require.NoError(t, err)
 	assert.Zero(t, receipts)
@@ -725,7 +727,7 @@ func TestOfflineCommandHistoryRollsBack(t *testing.T) {
 	created, err := repos.Entities.ExecuteOfflineCommand(ctx, fixture.group.ID, fixture.user.ID, createEnvelope, fixture.epoch, options)
 	require.NoError(t, err)
 	require.Equal(t, 200, offlineResponseHTTPStatus(created), string(created.Body))
-	require.Len(t, listRelatedHistory(t, repos, fixture.group.ID, item.ID), 1)
+	require.Len(t, listRelatedHistory(t, repos, fixture.group.ID, item.ID), 2)
 
 	linkID := uuid.New()
 	linkEnvelope := parseOfflineCommandForTest(t, uuid.New(), "attachment.createLink", fixture.epoch, fixture.membership, map[string]any{
@@ -746,7 +748,7 @@ func TestOfflineCommandHistoryRollsBack(t *testing.T) {
 	attachmentCount, err := client.Attachment.Query().Count(ctx)
 	require.NoError(t, err)
 	assert.Zero(t, attachmentCount, "rolled-back offline attachment create must not leave a row")
-	assert.Len(t, listRelatedHistory(t, repos, fixture.group.ID, item.ID), 1)
+	assert.Len(t, listRelatedHistory(t, repos, fixture.group.ID, item.ID), 2)
 	receipts, err = client.OfflineCommandReceipt.Query().Count(ctx)
 	require.NoError(t, err)
 	assert.Equal(t, 1, receipts)
@@ -755,7 +757,7 @@ func TestOfflineCommandHistoryRollsBack(t *testing.T) {
 	linked, err := repos.Entities.ExecuteOfflineCommand(ctx, fixture.group.ID, fixture.user.ID, linkEnvelope, fixture.epoch, options)
 	require.NoError(t, err)
 	require.Equal(t, 200, offlineResponseHTTPStatus(linked), string(linked.Body))
-	assert.Len(t, listRelatedHistory(t, repos, fixture.group.ID, item.ID), 2)
+	assert.Len(t, listRelatedHistory(t, repos, fixture.group.ID, item.ID), 3)
 }
 
 func TestRelatedRecordHistoryCollectionIsolation(t *testing.T) {
@@ -778,7 +780,7 @@ func TestRelatedRecordHistoryCollectionIsolation(t *testing.T) {
 		CompletedDate: types.DateFromString("2026-12-30"), Name: "Owned maintenance", Cost: 5,
 	})
 	require.NoError(t, err)
-	require.Len(t, listRelatedHistory(t, f.repos, f.gid, f.item.ID), 2)
+	require.Len(t, listRelatedHistory(t, f.repos, f.gid, f.item.ID), 3)
 
 	_, err = f.repos.Attachments.Update(ctx, foreign.ID, att.ID, &ItemAttachmentUpdate{
 		Type: attachment.TypeManual.String(),
@@ -806,9 +808,11 @@ func TestRelatedRecordHistoryCollectionIsolation(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, entries, 1)
 	assert.Equal(t, "Owned maintenance", entries[0].Name)
-	assert.Len(t, listRelatedHistory(t, f.repos, f.gid, f.item.ID), 2,
+	assert.Len(t, listRelatedHistory(t, f.repos, f.gid, f.item.ID), 3,
 		"denied cross-collection writes must not create history")
-	assert.Empty(t, listRelatedHistory(t, f.repos, foreign.ID, foreignItem.ID))
+	foreignEvents := listRelatedHistory(t, f.repos, foreign.ID, foreignItem.ID)
+	require.Len(t, foreignEvents, 1, "foreign item has only its creation event")
+	assert.Equal(t, HistoryKindCreated, foreignEvents[0].Kind)
 }
 
 func TestRelatedHistoryRollsBackWithTransaction(t *testing.T) {
@@ -841,14 +845,16 @@ func TestRelatedHistoryRollsBackWithTransaction(t *testing.T) {
 	count, err := client.Attachment.Query().Count(ctx)
 	require.NoError(t, err)
 	assert.Zero(t, count, "rolled-back attachment create must not leave a row")
-	assert.Empty(t, listRelatedHistory(t, repos, group.ID, item.ID))
+	rolledBackEvents := listRelatedHistory(t, repos, group.ID, item.ID)
+	require.Len(t, rolledBackEvents, 1, "only the earlier item creation event remains")
+	assert.Equal(t, HistoryKindCreated, rolledBackEvents[0].Kind)
 
 	failHistory = false
 	created, err := repos.Attachments.Create(ctx, item.ID, ItemCreateAttachment{
 		Title: "Kept attachment", Content: strings.NewReader("kept bytes"),
 	}, attachment.TypeAttachment, false)
 	require.NoError(t, err)
-	require.Len(t, listRelatedHistory(t, repos, group.ID, item.ID), 1)
+	require.Len(t, listRelatedHistory(t, repos, group.ID, item.ID), 2)
 
 	failHistory = true
 	_, err = repos.Attachments.Update(ctx, group.ID, created.ID, &ItemAttachmentUpdate{
@@ -858,14 +864,14 @@ func TestRelatedHistoryRollsBackWithTransaction(t *testing.T) {
 	got, err := repos.Attachments.Get(ctx, group.ID, created.ID)
 	require.NoError(t, err)
 	assert.Equal(t, attachment.TypeAttachment, got.Type, "rolled-back attachment update must keep old values")
-	assert.Len(t, listRelatedHistory(t, repos, group.ID, item.ID), 1)
+	assert.Len(t, listRelatedHistory(t, repos, group.ID, item.ID), 2)
 
 	failHistory = false
 	_, err = repos.Attachments.Update(ctx, group.ID, created.ID, &ItemAttachmentUpdate{
 		Type: attachment.TypeManual.String(),
 	})
 	require.NoError(t, err)
-	require.Len(t, listRelatedHistory(t, repos, group.ID, item.ID), 2)
+	require.Len(t, listRelatedHistory(t, repos, group.ID, item.ID), 3)
 
 	failHistory = true
 	_, err = repos.Attachments.Rename(ctx, group.ID, created.ID, "Rolled back title")
@@ -873,23 +879,23 @@ func TestRelatedHistoryRollsBackWithTransaction(t *testing.T) {
 	got, err = repos.Attachments.Get(ctx, group.ID, created.ID)
 	require.NoError(t, err)
 	assert.Equal(t, "Kept attachment", got.Title)
-	assert.Len(t, listRelatedHistory(t, repos, group.ID, item.ID), 2)
+	assert.Len(t, listRelatedHistory(t, repos, group.ID, item.ID), 3)
 
 	failHistory = false
 	_, err = repos.Attachments.Rename(ctx, group.ID, created.ID, "Renamed attachment")
 	require.NoError(t, err)
-	require.Len(t, listRelatedHistory(t, repos, group.ID, item.ID), 3)
+	require.Len(t, listRelatedHistory(t, repos, group.ID, item.ID), 4)
 
 	failHistory = true
 	err = repos.Attachments.Delete(ctx, group.ID, created.ID)
 	require.Error(t, err)
 	_, err = repos.Attachments.Get(ctx, group.ID, created.ID)
 	require.NoError(t, err, "rolled-back attachment delete must keep the row")
-	assert.Len(t, listRelatedHistory(t, repos, group.ID, item.ID), 3)
+	assert.Len(t, listRelatedHistory(t, repos, group.ID, item.ID), 4)
 
 	failHistory = false
 	require.NoError(t, repos.Attachments.Delete(ctx, group.ID, created.ID))
-	require.Len(t, listRelatedHistory(t, repos, group.ID, item.ID), 4)
+	require.Len(t, listRelatedHistory(t, repos, group.ID, item.ID), 5)
 
 	completed := types.DateFromString("2026-12-30")
 	failHistory = true
@@ -900,14 +906,14 @@ func TestRelatedHistoryRollsBackWithTransaction(t *testing.T) {
 	maintenanceCount, err := client.MaintenanceEntry.Query().Count(ctx)
 	require.NoError(t, err)
 	assert.Zero(t, maintenanceCount, "rolled-back maintenance create must not leave a row")
-	assert.Len(t, listRelatedHistory(t, repos, group.ID, item.ID), 4)
+	assert.Len(t, listRelatedHistory(t, repos, group.ID, item.ID), 5)
 
 	failHistory = false
 	entry, err := repos.MaintEntry.Create(ctx, group.ID, item.ID, MaintenanceEntryCreate{
 		CompletedDate: completed, Name: "Kept maintenance", Cost: 5,
 	})
 	require.NoError(t, err)
-	require.Len(t, listRelatedHistory(t, repos, group.ID, item.ID), 5)
+	require.Len(t, listRelatedHistory(t, repos, group.ID, item.ID), 6)
 
 	failHistory = true
 	_, err = repos.MaintEntry.Update(ctx, group.ID, entry.ID, MaintenanceEntryUpdate{
@@ -918,14 +924,14 @@ func TestRelatedHistoryRollsBackWithTransaction(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, updated, 1)
 	assert.Equal(t, "Kept maintenance", updated[0].Name)
-	assert.Len(t, listRelatedHistory(t, repos, group.ID, item.ID), 5)
+	assert.Len(t, listRelatedHistory(t, repos, group.ID, item.ID), 6)
 
 	failHistory = false
 	_, err = repos.MaintEntry.Update(ctx, group.ID, entry.ID, MaintenanceEntryUpdate{
 		CompletedDate: completed, Name: "Updated maintenance", Cost: 5,
 	})
 	require.NoError(t, err)
-	require.Len(t, listRelatedHistory(t, repos, group.ID, item.ID), 6)
+	require.Len(t, listRelatedHistory(t, repos, group.ID, item.ID), 7)
 
 	failHistory = true
 	err = repos.MaintEntry.Delete(ctx, group.ID, entry.ID)
@@ -933,9 +939,9 @@ func TestRelatedHistoryRollsBackWithTransaction(t *testing.T) {
 	updated, err = repos.MaintEntry.GetMaintenanceByItemID(ctx, group.ID, item.ID, MaintenanceFilters{})
 	require.NoError(t, err)
 	require.Len(t, updated, 1, "rolled-back maintenance delete must keep the row")
-	assert.Len(t, listRelatedHistory(t, repos, group.ID, item.ID), 6)
+	assert.Len(t, listRelatedHistory(t, repos, group.ID, item.ID), 7)
 
 	failHistory = false
 	require.NoError(t, repos.MaintEntry.Delete(ctx, group.ID, entry.ID))
-	require.Len(t, listRelatedHistory(t, repos, group.ID, item.ID), 7)
+	require.Len(t, listRelatedHistory(t, repos, group.ID, item.ID), 8)
 }

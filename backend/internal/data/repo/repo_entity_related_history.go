@@ -285,7 +285,7 @@ func recordRelatedEntityHistory(
 	if len(changes) == 0 {
 		return nil
 	}
-	meta := newEntityPatchHistoryMeta()
+	meta := newEntityHistoryMeta()
 	sortRelatedHistoryChanges(changes)
 	return appendEntityHistoryEvents(ctx, tx, []EntityHistoryEventCreate{{
 		GroupID:    gid,
