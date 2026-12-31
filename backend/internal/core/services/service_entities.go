@@ -452,7 +452,14 @@ func (svc *EntityService) CsvImport(ctx context.Context, gid uuid.UUID, data io.
 			Fields: fields,
 		}
 
-		_, err = svc.repo.Entities.UpdateByGroup(ctx, gid, updateEntity)
+		updateCtx := ctx
+		if createRequired {
+			// Create already recorded the imported event for this new row. The
+			// full update below only completes the same creation with fields the
+			// create call does not accept, so it must not add a second revision.
+			updateCtx = repo.WithEntityHistorySuppressed(ctx)
+		}
+		_, err = svc.repo.Entities.UpdateByGroup(updateCtx, gid, updateEntity)
 		if err != nil {
 			recordServiceSpanError(rowSpan, err)
 			rowSpan.End()
@@ -532,6 +539,9 @@ func (svc *EntityService) csvImportRowLocation(ctx context.Context, gid uuid.UUI
 }
 
 func (svc *EntityService) patchCSVParentRefs(ctx context.Context, gid uuid.UUID, rows []reporting.ExportCSVRow) error {
+	// Parent-ref resolution is internal completion of the import action, not
+	// a separate user move, so it must not append its own history revision.
+	ctx = repo.WithEntityHistorySuppressed(ctx)
 	for i := range rows {
 		row := rows[i]
 		if row.ImportRef == "" || row.ParentImportRef == "" {

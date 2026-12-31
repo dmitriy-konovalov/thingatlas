@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entityfield"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entityhistoryevent"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/config"
 )
@@ -36,11 +37,12 @@ func newHistoryHarness(t *testing.T, repos *AllRepos, client *ent.Client, prefix
 	require.NoError(t, err)
 	itemType, err := repos.EntityTypes.GetDefault(ctx, group.ID, false)
 	require.NoError(t, err)
-	item, err := repos.Entities.Create(ctx, group.ID, EntityCreate{
-		Name:         "History item",
-		EntityTypeID: itemType.ID,
-		Quantity:     1,
-	})
+	item, err := client.Entity.Create().
+		SetName("History item").
+		SetGroupID(group.ID).
+		SetEntityTypeID(itemType.ID).
+		SetQuantity(1).
+		Save(ctx)
 	require.NoError(t, err)
 	return historyHarness{
 		repos:    repos.Entities,
@@ -324,18 +326,14 @@ func TestEntityRepository_ListEntityHistoryKeepsSnapshotsAfterDeletion(t *testin
 	actor, err := tRepos.Users.Create(ctx, userFactory())
 	require.NoError(t, err)
 
-	withField, err := tRepos.Entities.UpdateByGroup(ctx, h.gid, EntityUpdate{
-		ID:           h.entityID,
-		Name:         "History item",
-		EntityTypeID: h.itemType,
-		Quantity:     1,
-		Fields: []EntityFieldData{
-			{Name: "Serial", Type: "text", TextValue: "abc"},
-		},
-	})
+	field, err := tClient.EntityField.Create().
+		SetEntityID(h.entityID).
+		SetName("Serial").
+		SetType(entityfield.TypeText).
+		SetTextValue("abc").
+		Save(ctx)
 	require.NoError(t, err)
-	require.Len(t, withField.Fields, 1)
-	fieldID := withField.Fields[0].ID
+	fieldID := field.ID
 	attachmentID := uuid.New()
 	maintenanceID := uuid.New()
 

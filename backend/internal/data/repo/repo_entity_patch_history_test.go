@@ -25,7 +25,14 @@ func listPatchHistory(t *testing.T, gid, entityID uuid.UUID) []EntityHistoryEven
 	t.Helper()
 	page, err := tRepos.Entities.ListEntityHistory(context.Background(), gid, entityID, EntityHistoryQuery{Limit: EntityHistoryMaxLimit})
 	require.NoError(t, err)
-	return page.Items
+	items := make([]EntityHistoryEvent, 0, len(page.Items))
+	for _, item := range page.Items {
+		if item.Kind == HistoryKindCreated {
+			continue
+		}
+		items = append(items, item)
+	}
+	return items
 }
 
 func historyChangeByKey(t *testing.T, payload map[string]any, key string) map[string]any {

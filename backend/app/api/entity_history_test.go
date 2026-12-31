@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entityhistoryevent"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
 )
 
@@ -61,6 +62,14 @@ func appendHistoryViaRepo(t *testing.T, a *app, events ...repo.EntityHistoryEven
 	defer func() { _ = tx.Rollback() }()
 	require.NoError(t, a.repos.Entities.AppendHistoryEvents(ctx, tx, events))
 	require.NoError(t, tx.Commit())
+}
+
+func deleteHistoryForEntity(t *testing.T, a *app, entityID uuid.UUID) {
+	t.Helper()
+	_, err := a.db.EntityHistoryEvent.Delete().
+		Where(entityhistoryevent.EntityIDEQ(entityID)).
+		Exec(context.Background())
+	require.NoError(t, err)
 }
 
 func apiHistoryEvent(
@@ -120,10 +129,14 @@ func TestEntityHistoryAPI(t *testing.T) {
 	entityID := createHistoryEntityHTTP(t, router, session.Raw, uuid.Nil, "History item")
 	path := entityHistoryPath(entityID)
 
-	empty := entityHistoryHTTP(t, router, http.MethodGet, path, session.Raw, uuid.Nil, "", http.StatusOK)
-	assert.Contains(t, empty.Body.String(), `"nextCursor":null`)
-	emptyBody := decodeEntityHistory(t, empty)
-	assert.Empty(t, emptyBody.Items)
+	initial := entityHistoryHTTP(t, router, http.MethodGet, path, session.Raw, uuid.Nil, "", http.StatusOK)
+	assert.Contains(t, initial.Body.String(), `"nextCursor":null`)
+	initialBody := decodeEntityHistory(t, initial)
+	require.Len(t, initialBody.Items, 1)
+	assert.Equal(t, repo.HistoryKindCreated, initialBody.Items[0].Kind)
+	assert.Equal(t, repo.HistorySourceWeb, initialBody.Items[0].Source)
+	assert.Equal(t, profile.Name, initialBody.Items[0].Actor.Name)
+	deleteHistoryForEntity(t, a, entityID)
 
 	base := time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC)
 	createdPayload := map[string]any{historyTestLocationKey: nil, historyTestParentKey: nil}
@@ -195,6 +208,7 @@ func TestEntityHistoryAPI(t *testing.T) {
 
 	t.Run("pagination stable with equal timestamps", func(t *testing.T) {
 		pagedEntity := createHistoryEntityHTTP(t, router, session.Raw, uuid.Nil, "Paged history item")
+		deleteHistoryForEntity(t, a, pagedEntity)
 		at := time.Date(2026, 12, 31, 13, 0, 0, 500000000, time.UTC)
 		events := make([]repo.EntityHistoryEventCreate, 0, 7)
 		for i := 0; i < 7; i++ {
@@ -256,6 +270,7 @@ func TestEntityHistoryAPI(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, withField.Fields, 1)
 		fieldID := withField.Fields[0].ID
+		deleteHistoryForEntity(t, a, snapshotEntity)
 
 		moved := apiHistoryEvent(gid, snapshotEntity, repo.HistoryKindMoved, base.Add(3*time.Minute), map[string]any{
 			"from": map[string]any{historyTestLocationKey: nil, historyTestParentKey: nil},
@@ -305,6 +320,8 @@ func TestEntityHistoryCloudIsolationAndReadOnlyAppKey(t *testing.T) {
 
 	firstEntity := createHistoryEntityHTTP(t, f.router, f.shared, f.first, "First history item")
 	secondEntity := createHistoryEntityHTTP(t, f.router, f.otherOwner, f.second, "Second history item")
+	deleteHistoryForEntity(t, f.app, firstEntity)
+	deleteHistoryForEntity(t, f.app, secondEntity)
 	firstEvent := apiHistoryEvent(f.first, firstEntity, repo.HistoryKindCreated, time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC), map[string]any{"owner": "first"})
 	secondEvent := apiHistoryEvent(f.second, secondEntity, repo.HistoryKindCreated, time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC), map[string]any{"owner": "second"})
 	appendHistoryViaRepo(t, f.app, firstEvent, secondEvent)
@@ -349,6 +366,7 @@ func TestEntityHistoryPostgresAPI(t *testing.T) {
 		Name: "Postgres history item", EntityTypeID: itemType.ID, Quantity: 1,
 	})
 	require.NoError(t, err)
+	deleteHistoryForEntity(t, a, item.ID)
 	at := time.Date(2026, 12, 31, 12, 0, 0, 123456000, time.UTC)
 	events := []repo.EntityHistoryEventCreate{
 		apiHistoryEvent(gid, item.ID, repo.HistoryKindCreated, at.Add(-time.Hour), map[string]any{historyTestLocationKey: nil, historyTestParentKey: nil}),

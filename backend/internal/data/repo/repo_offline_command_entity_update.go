@@ -237,7 +237,7 @@ func handleOfflineEntityUpdate(
 	if err != nil {
 		return offlineCommandApplyResult{}, err
 	}
-	meta := newEntityPatchHistoryMeta()
+	meta := newEntityHistoryMetaAt(c.now)
 	if err := c.repo.recordEntityPatchHistory(
 		c.ctx, c.tx, c.gid, historyBefore, historyAfter, patch.AssetID != nil, meta,
 	); err != nil {

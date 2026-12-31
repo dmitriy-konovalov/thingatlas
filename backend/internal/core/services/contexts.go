@@ -156,10 +156,8 @@ func withHistoryActor(
 				actor = existing
 			}
 		}
-		if actor.Kind == repo.HistoryActorUser {
-			actor.Source = source
-		}
 	}
+	actor.Source = source
 	return repo.WithHistoryActor(ctx, actor)
 }
 

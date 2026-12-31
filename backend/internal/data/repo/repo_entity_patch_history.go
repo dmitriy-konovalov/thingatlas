@@ -53,15 +53,22 @@ type entityHistorySnapshot struct {
 	EffectiveLocation *historyNamedRef
 }
 
-type entityPatchHistoryMeta struct {
+type entityHistoryMeta struct {
 	revisionID uuid.UUID
 	occurredAt time.Time
 }
 
-func newEntityPatchHistoryMeta() *entityPatchHistoryMeta {
-	return &entityPatchHistoryMeta{
+func newEntityHistoryMeta() *entityHistoryMeta {
+	return newEntityHistoryMetaAt(time.Now())
+}
+
+func newEntityHistoryMetaAt(at time.Time) *entityHistoryMeta {
+	if at.IsZero() {
+		at = time.Now()
+	}
+	return &entityHistoryMeta{
 		revisionID: uuid.New(),
-		occurredAt: time.Now().UTC(),
+		occurredAt: at.UTC(),
 	}
 }
 
@@ -161,15 +168,52 @@ func (r *EntityRepository) recordEntityPatchHistory(
 	gid uuid.UUID,
 	before, after entityHistorySnapshot,
 	includeAssetID bool,
-	meta *entityPatchHistoryMeta,
+	meta *entityHistoryMeta,
 ) error {
 	if meta == nil {
-		meta = newEntityPatchHistoryMeta()
+		meta = newEntityHistoryMeta()
 	}
 	events := buildEntityPatchHistoryEvents(
 		gid, before, after, HistoryActorFromContext(ctx), meta.revisionID, meta.occurredAt, includeAssetID,
 	)
 	return r.AppendHistoryEvents(ctx, tx, events)
+}
+
+func entityCreationHistoryKind(actor HistoryActor) HistoryKind {
+	if actor.Source == HistorySourceImport {
+		return HistoryKindImported
+	}
+	return HistoryKindCreated
+}
+
+func (r *EntityRepository) recordEntityCreationHistory(
+	ctx context.Context,
+	tx *ent.Tx,
+	gid, entityID uuid.UUID,
+	kind HistoryKind,
+	meta *entityHistoryMeta,
+	extraPayload map[string]any,
+) error {
+	if meta == nil {
+		meta = newEntityHistoryMeta()
+	}
+	after, err := loadEntityHistorySnapshot(ctx, tx, gid, entityID)
+	if err != nil {
+		return err
+	}
+	payload := historyPlacementPayload(after)
+	for key, value := range extraPayload {
+		payload[key] = value
+	}
+	return r.AppendHistoryEvents(ctx, tx, []EntityHistoryEventCreate{{
+		GroupID:    gid,
+		EntityID:   entityID,
+		RevisionID: meta.revisionID,
+		OccurredAt: meta.occurredAt.UTC(),
+		Kind:       kind,
+		Actor:      HistoryActorFromContext(ctx),
+		Payload:    payload,
+	}})
 }
 
 func buildEntityPatchHistoryEvents(

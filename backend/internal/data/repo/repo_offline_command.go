@@ -19,6 +19,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/group"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/offlinecommandreceipt"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/offlinewritestate"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/user"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/usergroup"
 )
 
@@ -868,6 +869,7 @@ func (r *EntityRepository) executeOfflineCommandOnce(
 		}
 	}
 
+	ctx = offlineHistoryContext(ctx, tx, principalID)
 	txc := &offlineCommandTxContext{
 		ctx:         ctx,
 		repo:        r,
@@ -1024,6 +1026,33 @@ func (r *EntityRepository) executeOfflineCommandOnce(
 		return OfflineCommandResponse{}, false, marshalErr
 	}
 	return OfflineCommandResponse{Status: apply.Status, Body: body}, false, nil
+}
+
+func offlineHistoryContext(ctx context.Context, tx *ent.Tx, principalID uuid.UUID) context.Context {
+	actor := HistoryActorFromContext(ctx)
+	if actor.Kind != HistoryActorUser {
+		userRow, err := tx.User.Query().Where(user.ID(principalID)).Only(ctx)
+		if err == nil {
+			name := strings.TrimSpace(userRow.Name)
+			if name == "" {
+				name = strings.TrimSpace(userRow.Email)
+			}
+			if name == "" {
+				name = userRow.ID.String()
+			}
+			actor = HistoryActor{
+				Name:   name,
+				Kind:   HistoryActorUser,
+				Source: HistorySourceOffline,
+			}
+			if userRow.ID != uuid.Nil {
+				id := userRow.ID
+				actor.UserID = &id
+			}
+		}
+	}
+	actor.Source = HistorySourceOffline
+	return WithHistoryActor(ctx, actor)
 }
 
 func offlineRejectedResponse(

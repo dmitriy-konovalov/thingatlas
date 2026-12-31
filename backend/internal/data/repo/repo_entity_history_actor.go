@@ -8,6 +8,7 @@ import (
 )
 
 type historyActorContextKey struct{}
+type historySuppressedContextKey struct{}
 
 const (
 	defaultSystemHistoryActorName = "System"
@@ -21,6 +22,24 @@ func WithHistoryActor(ctx context.Context, actor HistoryActor) context.Context {
 		ctx = context.Background()
 	}
 	return context.WithValue(ctx, historyActorContextKey{}, normalizeHistoryActor(actor))
+}
+
+// WithEntityHistorySuppressed disables history recording for internal
+// follow-up writes that are part of a larger operation, such as CSV parent-ref
+// resolution. The surrounding operation records its own event.
+func WithEntityHistorySuppressed(ctx context.Context) context.Context {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return context.WithValue(ctx, historySuppressedContextKey{}, true)
+}
+
+func entityHistorySuppressed(ctx context.Context) bool {
+	if ctx == nil {
+		return false
+	}
+	suppressed, _ := ctx.Value(historySuppressedContextKey{}).(bool)
+	return suppressed
 }
 
 // HistoryActorFromContext returns the history actor attached to ctx, or the

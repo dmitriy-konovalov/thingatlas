@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"testing"
@@ -58,6 +59,7 @@ func TestEntityHistoryRESTPatchCapture(t *testing.T) {
 		Name: "Chair", ParentID: attic.ID, Quantity: 1,
 	})
 	require.NoError(t, err)
+	deleteHistoryForEntity(t, a, item.ID)
 	tag, err := a.repos.Tags.Create(ctx, gid, repo.TagCreate{Name: "Fragile"})
 	require.NoError(t, err)
 
@@ -145,6 +147,9 @@ func TestEntityHistoryMCPBatchCapture(t *testing.T) {
 	one := seedBatchEntity(t, f, f.alpha, "One", "Old Maker", "", "", false, uuid.Nil, uuid.Nil)
 	two := seedBatchEntity(t, f, f.alpha, "Two", "Old Maker", "", "", false, uuid.Nil, uuid.Nil)
 	unchanged := seedBatchEntity(t, f, f.alpha, "Three", "Acme", "", "", false, uuid.Nil, uuid.Nil)
+	deleteHistoryForEntity(t, f.a, one.ID)
+	deleteHistoryForEntity(t, f.a, two.ID)
+	deleteHistoryForEntity(t, f.a, unchanged.ID)
 
 	commandID := uuid.New()
 	request := repo.EntityBatchRequest{
@@ -219,6 +224,55 @@ func TestEntityHistoryMCPBatchCapture(t *testing.T) {
 	}
 }
 
+func TestEntityHistoryCreateFromTemplateCapture(t *testing.T) {
+	a, session := newAuthTestApp(t)
+	router := newRouterForTest(a)
+	ctx := context.Background()
+	profile, err := a.services.User.GetSelf(ctx, session.Raw)
+	require.NoError(t, err)
+	gid := profile.DefaultGroupID
+
+	location, err := a.repos.Entities.CreateContainer(ctx, gid, repo.EntityCreate{Name: historyTestAttic})
+	require.NoError(t, err)
+	quantity := 2.0
+	template, err := a.repos.EntityTemplates.Create(ctx, gid, repo.EntityTemplateCreate{
+		Name:            "History template",
+		DefaultQuantity: &quantity,
+	})
+	require.NoError(t, err)
+
+	response := entityHistoryHTTP(t, router, http.MethodPost,
+		"/api/v1/templates/"+template.ID.String()+"/create-item", session.Raw, uuid.Nil,
+		fmt.Sprintf(`{"name":"From template","parentId":%q}`, location.ID), http.StatusCreated)
+	var created struct {
+		ID uuid.UUID `json:"id"`
+	}
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &created))
+	require.NotEqual(t, uuid.Nil, created.ID)
+
+	events := listAllHistoryForAPI(t, a, gid, created.ID)
+	require.Len(t, events, 1)
+	event := events[0]
+	assert.Equal(t, repo.HistoryKindCreated, event.Kind)
+	assert.Equal(t, repo.HistorySourceWeb, event.Source)
+	assert.Equal(t, repo.HistoryActorUser, event.Actor.Kind)
+	assert.Equal(t, profile.Name, event.Actor.Name)
+	require.NotNil(t, event.Actor.ID)
+	assert.Equal(t, profile.ID, *event.Actor.ID)
+	locationRef := event.Payload["location"].(map[string]any)
+	parentRef := event.Payload["parent"].(map[string]any)
+	assert.Equal(t, location.ID.String(), locationRef["id"])
+	assert.Equal(t, historyTestAttic, locationRef["name"])
+	assert.Equal(t, location.ID.String(), parentRef["id"])
+}
+
+func listAllHistoryForAPI(t *testing.T, a *app, gid, entityID uuid.UUID) []repo.EntityHistoryEvent {
+	t.Helper()
+	page, err := a.repos.Entities.ListEntityHistory(context.Background(), gid, entityID, repo.EntityHistoryQuery{Limit: repo.EntityHistoryMaxLimit})
+	require.NoError(t, err)
+	return page.Items
+}
+
 func TestEntityHistoryOfflineUpdateCaptureAndReplay(t *testing.T) {
 	a, token, router, group, _, snapshot, _ := selfHostOfflineFixture(t)
 	require.NotNil(t, snapshot.Write)
@@ -227,6 +281,7 @@ func TestEntityHistoryOfflineUpdateCaptureAndReplay(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, snapshot.Entities, 1)
 	item := snapshot.Entities[0]
+	deleteHistoryForEntity(t, a, item.ID)
 	fieldID := uuid.New()
 	commandID := uuid.New()
 	body := offlineCommandBody(t, commandID, group.ID, snapshot.Write.InstanceEpoch, snapshot.Write.MembershipID, "entity.update", map[string]any{
