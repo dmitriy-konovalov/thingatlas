@@ -127,21 +127,65 @@ func (r *EntityRepository) AppendHistoryEvents(ctx context.Context, tx *ent.Tx, 
 	return appendEntityHistoryEvents(ctx, tx, events)
 }
 
+// historyEventWriter abstracts the storage used by appendHistoryEvents so the
+// same validation and event shape apply to Ent transactions and the raw SQL
+// transaction used by collection archive replay.
+type historyEventWriter interface {
+	entityExists(ctx context.Context, groupID, entityID uuid.UUID) (bool, error)
+	createHistoryEvent(ctx context.Context, event EntityHistoryEventCreate) error
+}
+
+type entHistoryEventWriter struct {
+	tx *ent.Tx
+}
+
+func (w entHistoryEventWriter) entityExists(ctx context.Context, groupID, entityID uuid.UUID) (bool, error) {
+	return w.tx.Entity.Query().
+		Where(entity.ID(entityID), entity.HasGroupWith(group.ID(groupID))).
+		Exist(ctx)
+}
+
+func (w entHistoryEventWriter) createHistoryEvent(ctx context.Context, event EntityHistoryEventCreate) error {
+	payload := event.Payload
+	if payload == nil {
+		payload = map[string]any{}
+	}
+	create := w.tx.EntityHistoryEvent.Create().
+		SetGroupID(event.GroupID).
+		SetEntityID(event.EntityID).
+		SetRevisionID(event.RevisionID).
+		SetOccurredAt(event.OccurredAt.UTC()).
+		SetKind(entityhistoryevent.Kind(event.Kind)).
+		SetSource(entityhistoryevent.Source(event.Actor.Source)).
+		SetActorName(event.Actor.Name).
+		SetActorKind(entityhistoryevent.ActorKind(event.Actor.Kind)).
+		SetPayload(payload)
+	if event.Actor.UserID != nil && *event.Actor.UserID != uuid.Nil {
+		create.SetActorUserID(*event.Actor.UserID)
+	}
+	if event.Actor.AppKeyID != nil && *event.Actor.AppKeyID != uuid.Nil {
+		create.SetAppKeyID(*event.Actor.AppKeyID)
+	}
+	_, err := create.Save(ctx)
+	return err
+}
+
 // appendEntityHistoryEvents is the shared transactional history writer used by
 // every repository path that records entity history.
 func appendEntityHistoryEvents(ctx context.Context, tx *ent.Tx, events []EntityHistoryEventCreate) error {
-	ctx, span := entityTracer().Start(ctx, "repo.EntityRepository.AppendHistoryEvents",
-		trace.WithAttributes(attribute.Int("history.events.count", len(events))))
-	defer span.End()
-
 	if len(events) == 0 {
 		return nil
 	}
 	if tx == nil {
-		err := errors.New("append entity history requires a transaction")
-		recordSpanError(span, err)
-		return err
+		return errors.New("append entity history requires a transaction")
 	}
+	return appendHistoryEvents(ctx, entHistoryEventWriter{tx: tx}, events)
+}
+
+func appendHistoryEvents(ctx context.Context, writer historyEventWriter, events []EntityHistoryEventCreate) error {
+	ctx, span := entityTracer().Start(ctx, "repo.EntityRepository.AppendHistoryEvents",
+		trace.WithAttributes(attribute.Int("history.events.count", len(events))))
+	defer span.End()
 
 	type entityKey struct {
 		groupID  uuid.UUID
@@ -151,9 +195,7 @@ func appendEntityHistoryEvents(ctx context.Context, tx *ent.Tx, events []EntityH
 	for _, event := range events {
 		key := entityKey{groupID: event.GroupID, entityID: event.EntityID}
 		if _, checked := checkedEntities[key]; !checked {
-			exists, err := tx.Entity.Query().
-				Where(entity.ID(event.EntityID), entity.HasGroupWith(group.ID(event.GroupID))).
-				Exist(ctx)
+			exists, err := writer.entityExists(ctx, event.GroupID, event.EntityID)
 			if err != nil {
 				recordSpanError(span, err)
 				return err
@@ -165,28 +207,7 @@ func appendEntityHistoryEvents(ctx context.Context, tx *ent.Tx, events []EntityH
 			}
 			checkedEntities[key] = struct{}{}
 		}
-
-		payload := event.Payload
-		if payload == nil {
-			payload = map[string]any{}
-		}
-		create := tx.EntityHistoryEvent.Create().
-			SetGroupID(event.GroupID).
-			SetEntityID(event.EntityID).
-			SetRevisionID(event.RevisionID).
-			SetOccurredAt(event.OccurredAt.UTC()).
-			SetKind(entityhistoryevent.Kind(event.Kind)).
-			SetSource(entityhistoryevent.Source(event.Actor.Source)).
-			SetActorName(event.Actor.Name).
-			SetActorKind(entityhistoryevent.ActorKind(event.Actor.Kind)).
-			SetPayload(payload)
-		if event.Actor.UserID != nil && *event.Actor.UserID != uuid.Nil {
-			create.SetActorUserID(*event.Actor.UserID)
-		}
-		if event.Actor.AppKeyID != nil && *event.Actor.AppKeyID != uuid.Nil {
-			create.SetAppKeyID(*event.Actor.AppKeyID)
-		}
-		if _, err := create.Save(ctx); err != nil {
+		if err := writer.createHistoryEvent(ctx, event); err != nil {
 			recordSpanError(span, err)
 			return err
 		}
