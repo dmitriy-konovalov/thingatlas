@@ -2088,87 +2088,10 @@ func (r *EntityRepository) UpdateByGroup(ctx context.Context, gid uuid.UUID, dat
 		syncSpan.End()
 	}
 
-	fieldsCtx, fieldsSpan := entityTracer().Start(ctx, "repo.EntityRepository.UpdateByGroup.fields",
-		trace.WithAttributes(attribute.Int("fields.input.count", len(data.Fields))))
-	fields, err := tx.EntityField.Query().
-		Where(entityfield.HasEntityWith(entity.ID(data.ID), entity.HasGroupWith(group.ID(gid)))).
-		All(fieldsCtx)
-	if err != nil {
-		recordSpanError(fieldsSpan, err)
-		fieldsSpan.End()
+	if err := syncEntityFieldsFromUpdate(ctx, tx, gid, data.ID, data.Fields); err != nil {
 		recordSpanError(span, err)
 		return EntityOut{}, err
 	}
-
-	fieldIds := newIDSet(fields)
-	fieldsSpan.SetAttributes(attribute.Int("fields.existing.count", len(fields)))
-
-	createdFields := 0
-	updatedFields := 0
-	// Update Existing Fields
-	for _, f := range data.Fields {
-		if f.ID == uuid.Nil {
-			_, err = tx.EntityField.Create().
-				SetEntityID(data.ID).
-				SetType(entityfield.Type(f.Type)).
-				SetName(f.Name).
-				SetTextValue(f.TextValue).
-				SetNumberValue(f.NumberValue).
-				SetBooleanValue(f.BooleanValue).
-				Save(fieldsCtx)
-			if err != nil {
-				recordSpanError(fieldsSpan, err)
-				fieldsSpan.End()
-				recordSpanError(span, err)
-				return EntityOut{}, err
-			}
-			createdFields++
-		}
-
-		opt := tx.EntityField.Update().
-			Where(
-				entityfield.ID(f.ID),
-				entityfield.HasEntityWith(entity.ID(data.ID), entity.HasGroupWith(group.ID(gid))),
-			).
-			SetType(entityfield.Type(f.Type)).
-			SetName(f.Name).
-			SetTextValue(f.TextValue).
-			SetNumberValue(f.NumberValue).
-			SetBooleanValue(f.BooleanValue)
-
-		_, err = opt.Save(fieldsCtx)
-		if err != nil {
-			recordSpanError(fieldsSpan, err)
-			fieldsSpan.End()
-			recordSpanError(span, err)
-			return EntityOut{}, err
-		}
-		updatedFields++
-
-		fieldIds.Remove(f.ID)
-		continue
-	}
-
-	deletedFields := 0
-	if fieldIds.Len() > 0 {
-		deletedFields, err = tx.EntityField.Delete().
-			Where(
-				entityfield.IDIn(fieldIds.Slice()...),
-				entityfield.HasEntityWith(entity.ID(data.ID), entity.HasGroupWith(group.ID(gid))),
-			).Exec(fieldsCtx)
-		if err != nil {
-			recordSpanError(fieldsSpan, err)
-			fieldsSpan.End()
-			recordSpanError(span, err)
-			return EntityOut{}, err
-		}
-	}
-	fieldsSpan.SetAttributes(
-		attribute.Int("fields.created.count", createdFields),
-		attribute.Int("fields.updated.count", updatedFields),
-		attribute.Int("fields.deleted.count", deletedFields),
-	)
-	fieldsSpan.End()
 
 	if err := r.recordEntityHistoryChange(
 		ctx, tx, gid, before, nil, true, newEntityHistoryMeta(),
@@ -2190,6 +2113,88 @@ func (r *EntityRepository) UpdateByGroup(ctx context.Context, gid uuid.UUID, dat
 	out, err := r.GetOneByGroup(ctx, gid, data.ID)
 	recordSpanError(span, err)
 	return out, err
+}
+
+func syncEntityFieldsFromUpdate(
+	ctx context.Context,
+	tx *ent.Tx,
+	gid, entityID uuid.UUID,
+	data []EntityFieldData,
+) error {
+	fieldsCtx, fieldsSpan := entityTracer().Start(ctx, "repo.EntityRepository.UpdateByGroup.fields",
+		trace.WithAttributes(attribute.Int("fields.input.count", len(data))))
+	defer fieldsSpan.End()
+
+	fields, err := tx.EntityField.Query().
+		Where(entityfield.HasEntityWith(entity.ID(entityID), entity.HasGroupWith(group.ID(gid)))).
+		All(fieldsCtx)
+	if err != nil {
+		recordSpanError(fieldsSpan, err)
+		return err
+	}
+
+	fieldIds := newIDSet(fields)
+	fieldsSpan.SetAttributes(attribute.Int("fields.existing.count", len(fields)))
+
+	createdFields := 0
+	updatedFields := 0
+	// Update Existing Fields
+	for _, f := range data {
+		if f.ID == uuid.Nil {
+			_, err = tx.EntityField.Create().
+				SetEntityID(entityID).
+				SetType(entityfield.Type(f.Type)).
+				SetName(f.Name).
+				SetTextValue(f.TextValue).
+				SetNumberValue(f.NumberValue).
+				SetBooleanValue(f.BooleanValue).
+				Save(fieldsCtx)
+			if err != nil {
+				recordSpanError(fieldsSpan, err)
+				return err
+			}
+			createdFields++
+		}
+
+		opt := tx.EntityField.Update().
+			Where(
+				entityfield.ID(f.ID),
+				entityfield.HasEntityWith(entity.ID(entityID), entity.HasGroupWith(group.ID(gid))),
+			).
+			SetType(entityfield.Type(f.Type)).
+			SetName(f.Name).
+			SetTextValue(f.TextValue).
+			SetNumberValue(f.NumberValue).
+			SetBooleanValue(f.BooleanValue)
+
+		_, err = opt.Save(fieldsCtx)
+		if err != nil {
+			recordSpanError(fieldsSpan, err)
+			return err
+		}
+		updatedFields++
+
+		fieldIds.Remove(f.ID)
+	}
+
+	deletedFields := 0
+	if fieldIds.Len() > 0 {
+		deletedFields, err = tx.EntityField.Delete().
+			Where(
+				entityfield.IDIn(fieldIds.Slice()...),
+				entityfield.HasEntityWith(entity.ID(entityID), entity.HasGroupWith(group.ID(gid))),
+			).Exec(fieldsCtx)
+		if err != nil {
+			recordSpanError(fieldsSpan, err)
+			return err
+		}
+	}
+	fieldsSpan.SetAttributes(
+		attribute.Int("fields.created.count", createdFields),
+		attribute.Int("fields.updated.count", updatedFields),
+		attribute.Int("fields.deleted.count", deletedFields),
+	)
+	return nil
 }
 
 func (r *EntityRepository) GetAllZeroImportRef(ctx context.Context, gid uuid.UUID) ([]uuid.UUID, error) {

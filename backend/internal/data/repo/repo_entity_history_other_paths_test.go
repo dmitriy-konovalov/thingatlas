@@ -15,6 +15,12 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/offlinecommandreceipt"
 )
 
+const (
+	testShelfLocationName        = "Shelf"
+	testSourceExistsPrecond      = "sourceExists"
+	testNewEntityIdAbsentPrecond = "newEntityIdAbsent"
+)
+
 func listAllEntityHistory(t *testing.T, repos *AllRepos, gid, entityID uuid.UUID) []EntityHistoryEvent {
 	t.Helper()
 	page, err := repos.Entities.ListEntityHistory(context.Background(), gid, entityID, EntityHistoryQuery{Limit: EntityHistoryMaxLimit})
@@ -174,7 +180,7 @@ func TestEntityRepository_CreateContainerWritesHistory(t *testing.T) {
 	ctx := patchHistoryActorContext(actorID, "Alice", HistorySourceAPI)
 
 	container, err := tRepos.Entities.CreateContainer(ctx, f.gid, EntityCreate{
-		Name:     "Shelf",
+		Name:     testShelfLocationName,
 		ParentID: f.attic.ID,
 	})
 	require.NoError(t, err)
@@ -193,7 +199,7 @@ func TestEntityRepository_CreateContainerWritesHistory(t *testing.T) {
 func TestEntityRepository_UpdateContainerWritesHistory(t *testing.T) {
 	f := newLocationFixture(t, "history-container-update")
 	container, err := tRepos.Entities.CreateContainer(context.Background(), f.gid, EntityCreate{
-		Name:     "Shelf",
+		Name:     testShelfLocationName,
 		ParentID: f.attic.ID,
 	})
 	require.NoError(t, err)
@@ -217,7 +223,7 @@ func TestEntityRepository_UpdateContainerWritesHistory(t *testing.T) {
 	assert.Equal(t, HistorySourceWeb, updatedEvent.Source)
 	assert.Equal(t, HistorySourceWeb, movedEvent.Source)
 	nameChange := historyChangeByKey(t, updatedEvent.Payload, "name")
-	assert.Equal(t, "Shelf", nameChange["old"])
+	assert.Equal(t, testShelfLocationName, nameChange["old"])
 	assert.Equal(t, "Renamed shelf", nameChange["new"])
 	from := movedEvent.Payload["from"].(map[string]any)
 	to := movedEvent.Payload["to"].(map[string]any)
@@ -502,7 +508,7 @@ func TestOfflineCommandEntityDuplicateHistoryAndReplay(t *testing.T) {
 		testCopyAttachmentsField:  false,
 		testCopyMaintenanceField:  false,
 		testCopyCustomFieldsField: true,
-	}, map[string]any{"sourceExists": true, "newEntityIdAbsent": true})
+	}, map[string]any{testSourceExistsPrecond: true, testNewEntityIdAbsentPrecond: true})
 	serverNow := time.Date(2027, 1, 2, 4, 5, 6, 0, time.UTC)
 
 	response := runOfflineCommand(t, repos, fixture, envelope, OfflineCommandOptions{

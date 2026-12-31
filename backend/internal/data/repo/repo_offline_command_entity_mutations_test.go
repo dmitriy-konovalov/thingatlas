@@ -425,7 +425,7 @@ func runOfflineCommandEntityDuplicate(t *testing.T, client *ent.Client, repos *A
 			testCopyCustomFieldsField: copyCustomFields,
 		}
 	}
-	duplicatePreconditions := map[string]any{"sourceExists": true, "newEntityIdAbsent": true}
+	duplicatePreconditions := map[string]any{testSourceExistsPrecond: true, testNewEntityIdAbsentPrecond: true}
 
 	missingSource := parseOfflineCommandForTest(t, uuid.New(), "entity.duplicate", fixture.epoch, fixture.membership,
 		map[string]any{
@@ -834,7 +834,7 @@ func runOfflineCommandEntityMutationsCommercialLimit(t *testing.T, client *ent.C
 		testCopyAttachmentsField:  false,
 		testCopyMaintenanceField:  false,
 		testCopyCustomFieldsField: false,
-	}, map[string]any{"sourceExists": true, "newEntityIdAbsent": true})
+	}, map[string]any{testSourceExistsPrecond: true, testNewEntityIdAbsentPrecond: true})
 	duplicateResult := decodeOfflineCommandResult(t, runOfflineCommand(t, repos, fixture, duplicateEnvelope, OfflineCommandOptions{}))
 	assert.Equal(t, "rejected", duplicateResult.Status)
 	assert.Equal(t, "itemLimitReached", duplicateResult.Code)
@@ -872,7 +872,7 @@ func runOfflineCommandEntityMutationsCommercialLimit(t *testing.T, client *ent.C
 			testCopyAttachmentsField:  false,
 			testCopyMaintenanceField:  false,
 			testCopyCustomFieldsField: false,
-		}, map[string]any{"sourceExists": true, "newEntityIdAbsent": true}), OfflineCommandOptions{})
+		}, map[string]any{testSourceExistsPrecond: true, testNewEntityIdAbsentPrecond: true}), OfflineCommandOptions{})
 	// The source no longer exists, so this is a record_missing conflict.
 	assert.Equal(t, "record_missing", decodeOfflineCommandResult(t, duplicateAccepted).Code)
 	// A location duplicate does not consume the item allowance.
@@ -886,7 +886,7 @@ func runOfflineCommandEntityMutationsCommercialLimit(t *testing.T, client *ent.C
 			testCopyAttachmentsField:  false,
 			testCopyMaintenanceField:  false,
 			testCopyCustomFieldsField: false,
-		}, map[string]any{"sourceExists": true, "newEntityIdAbsent": true}), OfflineCommandOptions{})
+		}, map[string]any{testSourceExistsPrecond: true, testNewEntityIdAbsentPrecond: true}), OfflineCommandOptions{})
 	require.Equal(t, 200, offlineResponseHTTPStatus(locationDuplicate), string(locationDuplicate.Body))
 	// The freed place allows converting the location to an item.
 	moveAccepted := runOfflineCommand(t, repos, fixture,
