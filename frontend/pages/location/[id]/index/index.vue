@@ -423,7 +423,7 @@
         <ButtonGroup>
           <Button as-child variant="default" size="sm">
             <NuxtLink :to="`/location/${locationId}`">
-              {{ $t("history.tabs.details") }}
+              {{ $t("items.details") }}
             </NuxtLink>
           </Button>
           <Button as-child variant="outline" size="sm">

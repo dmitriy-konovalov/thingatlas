@@ -14,7 +14,7 @@ import type {
   MaintenanceEntryWithDetails,
   TreeItem,
 } from "../types/data-contracts";
-import type { AttachmentTypes } from "../types/non-generated";
+import type { AttachmentTypes, EntityHistoryQuery } from "../types/non-generated";
 import type { MaintenanceFilters } from "./maintenance.ts";
 import type { Requests } from "~~/lib/requests";
 
@@ -41,14 +41,6 @@ export type LocationsQuery = {
 
 export type TreeQuery = {
   withItems: boolean;
-};
-
-export type EntityHistoryFilter = "all" | "movement" | "change";
-
-export type EntityHistoryQuery = {
-  kind?: EntityHistoryFilter;
-  limit?: number;
-  cursor?: string;
 };
 
 export class AttachmentsAPI extends BaseAPI {

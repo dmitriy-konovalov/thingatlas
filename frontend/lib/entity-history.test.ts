@@ -2,10 +2,13 @@ import { describe, expect, test } from "vitest";
 import { HistoryKind, type EntityHistoryEvent } from "~~/lib/api/types/data-contracts";
 import {
   groupHistoryEvents,
+  historyAddressedField,
+  historyCreatedDetails,
   historyCreatedPayload,
   historyFieldLabel,
   historyKindTranslationKey,
   historyMovedPayload,
+  historyNumericValue,
   historySourceTranslationKey,
   historyUpdatedPayload,
   mergeHistoryEvents,
@@ -174,5 +177,33 @@ describe("entity history feed helpers", () => {
       event("id-3", "rev-3", "2026-12-31T12:00:00Z", { kind: HistoryKind.HistoryKindCreated, payload: {} })
     );
     expect(bare).toEqual({});
+  });
+
+  test("extracts created placement rows and recognizes addressed fields", () => {
+    const details = historyCreatedDetails(
+      event("id-1", "rev-1", "2026-12-31T12:00:00Z", {
+        kind: HistoryKind.HistoryKindCreated,
+        payload: {
+          location: null,
+          parent: { id: "loc-1", name: "Attic" },
+          sourceEntity: { id: "item-1", name: "Old chair" },
+        },
+      })
+    );
+    expect(details).toEqual([
+      { key: "location", ref: null },
+      { key: "parent", ref: { id: "loc-1", name: "Attic" } },
+      { key: "sourceEntity", ref: { id: "item-1", name: "Old chair" } },
+    ]);
+
+    expect(historyAddressedField("customField:abc")).toBe("customField");
+    expect(historyAddressedField("attachment:abc")).toBe("attachment");
+    expect(historyAddressedField("maintenance:abc")).toBe("maintenance");
+    expect(historyAddressedField("name")).toBeNull();
+
+    expect(historyNumericValue(12.5)).toBe(12.5);
+    expect(historyNumericValue("12.5")).toBe("12.5");
+    expect(historyNumericValue("not a number")).toBeNull();
+    expect(historyNumericValue(null)).toBeNull();
   });
 });

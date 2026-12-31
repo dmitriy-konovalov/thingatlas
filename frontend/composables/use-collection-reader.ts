@@ -1,4 +1,5 @@
-import type { EntityHistoryQuery, ItemsQuery, LocationsQuery, TreeQuery } from "~~/lib/api/classes/items";
+import type { ItemsQuery, LocationsQuery, TreeQuery } from "~~/lib/api/classes/items";
+import type { EntityHistoryQuery, PaginationResult } from "~~/lib/api/types/non-generated";
 import type {
   EntityHistoryPage,
   EntityListResult,
@@ -14,7 +15,6 @@ import type {
   TagOut,
   TreeItem,
 } from "~~/lib/api/types/data-contracts";
-import type { PaginationResult } from "~~/lib/api/types/non-generated";
 import {
   OfflineQueryError,
   createOfflineCollectionReader,

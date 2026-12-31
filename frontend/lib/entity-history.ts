@@ -1,7 +1,7 @@
 import type { EntityHistoryEvent, HistoryKind, HistorySource } from "~~/lib/api/types/data-contracts";
+import { HISTORY_FILTERS, type HistoryFilter } from "~~/lib/api/types/non-generated";
 
-export const HISTORY_FILTERS = ["all", "movement", "change"] as const;
-export type HistoryFilter = (typeof HISTORY_FILTERS)[number];
+export { HISTORY_FILTERS, type HistoryFilter };
 
 export type HistoryNamedRef = {
   id: string;
@@ -37,6 +37,13 @@ export type HistoryCreatedPayload = {
   parent?: HistoryNamedRef | null;
   sourceEntity?: HistoryNamedRef;
 };
+
+export type HistoryCreatedDetail = {
+  key: "location" | "parent" | "sourceEntity";
+  ref: HistoryNamedRef | null;
+};
+
+export type HistoryAddressedField = "customField" | "attachment" | "maintenance";
 
 export type HistoryGroup = {
   revisionId: string;
@@ -89,6 +96,8 @@ const HISTORY_SOURCE_KEYS: Record<HistorySource, string> = {
   system: "history.source.system",
 };
 
+const HISTORY_ADDRESSED_FIELDS: HistoryAddressedField[] = ["customField", "attachment", "maintenance"];
+
 export function historyKindTranslationKey(kind: string): string {
   return HISTORY_KIND_KEYS[kind as HistoryKind] ?? "global.unknown";
 }
@@ -97,21 +106,30 @@ export function historySourceTranslationKey(source: string): string {
   return HISTORY_SOURCE_KEYS[source as HistorySource] ?? "global.unknown";
 }
 
+export function historyAddressedField(key: string): HistoryAddressedField | null {
+  for (const field of HISTORY_ADDRESSED_FIELDS) {
+    if (key.startsWith(`${field}:`)) {
+      return field;
+    }
+  }
+  return null;
+}
+
 export function historyFieldTranslationKey(key: string): string | null {
   const standard = HISTORY_STANDARD_FIELD_KEYS[key];
   if (standard) {
     return standard;
   }
-  if (key.startsWith("customField:")) {
-    return "history.fields.custom_field";
+  switch (historyAddressedField(key)) {
+    case "customField":
+      return "history.fields.custom_field";
+    case "attachment":
+      return "history.fields.attachment";
+    case "maintenance":
+      return "history.fields.maintenance";
+    default:
+      return null;
   }
-  if (key.startsWith("attachment:")) {
-    return "history.fields.attachment";
-  }
-  if (key.startsWith("maintenance:")) {
-    return "history.fields.maintenance";
-  }
-  return null;
 }
 
 export function historyFieldLabel(key: string, label: string | undefined, translate: (key: string) => string): string {
@@ -122,19 +140,29 @@ export function historyFieldLabel(key: string, label: string | undefined, transl
   return translationKey ? translate(translationKey) : key;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function historyIsRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-export function historyNamedRef(value: unknown): HistoryNamedRef | null {
-  if (!isRecord(value) || typeof value.id !== "string" || typeof value.name !== "string") {
+export function historyNumericValue(value: unknown): string | number | null {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return value;
+  }
+  if (typeof value === "string" && value.trim() !== "" && Number.isFinite(Number(value))) {
+    return value;
+  }
+  return null;
+}
+
+function historyNamedRef(value: unknown): HistoryNamedRef | null {
+  if (!historyIsRecord(value) || typeof value.id !== "string" || typeof value.name !== "string") {
     return null;
   }
   return { id: value.id, name: value.name };
 }
 
-export function historyPlacement(value: unknown): HistoryPlacement {
-  if (!isRecord(value)) {
+function historyPlacement(value: unknown): HistoryPlacement {
+  if (!historyIsRecord(value)) {
     return { location: null, parent: null };
   }
   return {
@@ -144,7 +172,7 @@ export function historyPlacement(value: unknown): HistoryPlacement {
 }
 
 export function historyMovedPayload(event: EntityHistoryEvent): HistoryMovedPayload {
-  const payload = isRecord(event.payload) ? event.payload : {};
+  const payload = historyIsRecord(event.payload) ? event.payload : {};
   return {
     from: historyPlacement(payload.from),
     to: historyPlacement(payload.to),
@@ -155,11 +183,11 @@ export function historyMovedPayload(event: EntityHistoryEvent): HistoryMovedPayl
 }
 
 export function historyUpdatedPayload(event: EntityHistoryEvent): HistoryUpdatedPayload {
-  const payload = isRecord(event.payload) ? event.payload : {};
+  const payload = historyIsRecord(event.payload) ? event.payload : {};
   const changes = Array.isArray(payload.changes) ? payload.changes : [];
   return {
     changes: changes.flatMap(change => {
-      if (!isRecord(change) || typeof change.key !== "string" || change.key.trim() === "") {
+      if (!historyIsRecord(change) || typeof change.key !== "string" || change.key.trim() === "") {
         return [];
       }
       const label = typeof change.label === "string" && change.label.trim() !== "" ? change.label : undefined;
@@ -175,23 +203,36 @@ export function historyUpdatedPayload(event: EntityHistoryEvent): HistoryUpdated
   };
 }
 
-export function historyCreatedPayload(event: EntityHistoryEvent): HistoryCreatedPayload {
-  const payload = isRecord(event.payload) ? event.payload : {};
-  const result: HistoryCreatedPayload = {};
+export function historyCreatedDetails(event: EntityHistoryEvent): HistoryCreatedDetail[] {
+  const payload = historyIsRecord(event.payload) ? event.payload : {};
+  const details: HistoryCreatedDetail[] = [];
   if ("location" in payload) {
-    result.location = historyNamedRef(payload.location);
+    details.push({ key: "location", ref: historyNamedRef(payload.location) });
   }
   if ("parent" in payload) {
-    result.parent = historyNamedRef(payload.parent);
+    details.push({ key: "parent", ref: historyNamedRef(payload.parent) });
   }
   const sourceEntity = historyNamedRef(payload.sourceEntity);
   if (sourceEntity) {
-    result.sourceEntity = sourceEntity;
+    details.push({ key: "sourceEntity", ref: sourceEntity });
+  }
+  return details;
+}
+
+export function historyCreatedPayload(event: EntityHistoryEvent): HistoryCreatedPayload {
+  const details = historyCreatedDetails(event);
+  const result: HistoryCreatedPayload = {};
+  for (const detail of details) {
+    if (detail.key === "sourceEntity") {
+      result.sourceEntity = detail.ref ?? undefined;
+    } else {
+      result[detail.key] = detail.ref;
+    }
   }
   return result;
 }
 
-export function compareHistoryEvents(left: EntityHistoryEvent, right: EntityHistoryEvent): number {
+function compareHistoryEvents(left: EntityHistoryEvent, right: EntityHistoryEvent): number {
   const leftTime = Date.parse(left.occurredAt);
   const rightTime = Date.parse(right.occurredAt);
   const leftValue = Number.isFinite(leftTime) ? leftTime : 0;

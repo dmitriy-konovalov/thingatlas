@@ -5,7 +5,13 @@
   import Currency from "~/components/global/Currency.vue";
   import DateTime from "~/components/global/DateTime.vue";
   import { validDate } from "~/composables/utils";
-  import { HISTORY_DATE_FIELDS, HISTORY_PRICE_FIELDS } from "~/lib/entity-history";
+  import {
+    HISTORY_DATE_FIELDS,
+    HISTORY_PRICE_FIELDS,
+    historyAddressedField,
+    historyIsRecord,
+    historyNumericValue,
+  } from "~/lib/entity-history";
 
   const props = defineProps<{
     fieldKey: string;
@@ -22,24 +28,13 @@
     attachment: "items.attachment",
   };
 
-  function isRecord(value: unknown): value is Record<string, unknown> {
-    return typeof value === "object" && value !== null && !Array.isArray(value);
-  }
-
   function recordText(record: Record<string, unknown> | null, key: string): string | null {
     const value = record?.[key];
     return typeof value === "string" && value.trim() !== "" ? value : null;
   }
 
   function recordAmount(record: Record<string, unknown> | null, key: string): string | number | null {
-    const value = record?.[key];
-    if (typeof value === "number" && Number.isFinite(value)) {
-      return value;
-    }
-    if (typeof value === "string" && value.trim() !== "" && Number.isFinite(Number(value))) {
-      return value;
-    }
-    return null;
+    return historyNumericValue(record?.[key]);
   }
 
   const isEmpty = computed(() => {
@@ -63,13 +58,7 @@
     if (!isPriceField.value) {
       return null;
     }
-    if (typeof props.value === "number" && Number.isFinite(props.value)) {
-      return props.value;
-    }
-    if (typeof props.value === "string" && props.value.trim() !== "" && Number.isFinite(Number(props.value))) {
-      return props.value;
-    }
-    return null;
+    return historyNumericValue(props.value);
   });
 
   const tagNames = computed<string[] | null>(() => {
@@ -77,19 +66,19 @@
       return null;
     }
     return props.value
-      .map(item => (isRecord(item) && typeof item.name === "string" ? item.name : null))
+      .map(item => (historyIsRecord(item) && typeof item.name === "string" ? item.name : null))
       .filter((name): name is string => name !== null);
   });
 
   const namedRefName = computed<string | null>(() => {
-    if (isRecord(props.value) && typeof props.value.name === "string" && typeof props.value.id === "string") {
+    if (historyIsRecord(props.value) && typeof props.value.name === "string" && typeof props.value.id === "string") {
       return props.value.name;
     }
     return null;
   });
 
   const maintenance = computed<Record<string, unknown> | null>(() => {
-    if (props.fieldKey.startsWith("maintenance:") && isRecord(props.value)) {
+    if (historyAddressedField(props.fieldKey) === "maintenance" && historyIsRecord(props.value)) {
       return props.value;
     }
     return null;
@@ -115,7 +104,7 @@
   );
 
   const attachment = computed<Record<string, unknown> | null>(() => {
-    if (props.fieldKey.startsWith("attachment:") && isRecord(props.value)) {
+    if (historyAddressedField(props.fieldKey) === "attachment" && historyIsRecord(props.value)) {
       return props.value;
     }
     return null;
@@ -137,7 +126,7 @@
     if (!Array.isArray(props.value) || props.value.length === 0) {
       return null;
     }
-    const names = props.value.map(item => (isRecord(item) && typeof item.name === "string" ? item.name : null));
+    const names = props.value.map(item => (historyIsRecord(item) && typeof item.name === "string" ? item.name : null));
     return names.every((name): name is string => name !== null) ? names : null;
   });
 
@@ -191,7 +180,7 @@
     if (Array.isArray(props.value)) {
       return "array";
     }
-    if (isRecord(props.value)) {
+    if (historyIsRecord(props.value)) {
       return "object";
     }
     return "text";

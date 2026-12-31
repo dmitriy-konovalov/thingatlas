@@ -2,7 +2,8 @@
   import { computed, onBeforeUnmount, ref, watch } from "vue";
   import type { Component } from "vue";
   import { useI18n } from "vue-i18n";
-  import type { EntityHistoryEvent } from "~~/lib/api/types/data-contracts";
+  import type { EntityHistoryEvent, EntityHistoryPage } from "~~/lib/api/types/data-contracts";
+  import type { EntityHistoryQuery } from "~~/lib/api/types/non-generated";
   import { Badge } from "@/components/ui/badge";
   import { Button, ButtonGroup } from "@/components/ui/button";
   import { Skeleton } from "@/components/ui/skeleton";
@@ -12,7 +13,7 @@
   import {
     HISTORY_FILTERS,
     groupHistoryEvents,
-    historyCreatedPayload,
+    historyCreatedDetails,
     historyFieldLabel,
     historyKindTranslationKey,
     historyMovedPayload,
@@ -33,7 +34,6 @@
   import MdiCogOutline from "~icons/mdi/cog-outline";
   import MdiContentCopy from "~icons/mdi/content-copy";
   import MdiHistory from "~icons/mdi/history";
-  import MdiLockOutline from "~icons/mdi/lock-outline";
   import MdiMapMarkerOutline from "~icons/mdi/map-marker-outline";
   import MdiPackageVariantClosed from "~icons/mdi/package-variant-closed";
   import MdiPencilOutline from "~icons/mdi/pencil-outline";
@@ -53,20 +53,12 @@
 
   const filterOptions = HISTORY_FILTERS;
 
-  const KIND_ICONS: Record<string, Component> = {
-    created: MdiPlusCircleOutline,
-    moved: MdiSwapHorizontal,
-    updated: MdiPencilOutline,
-    imported: MdiTrayArrowDown,
-    duplicated: MdiContentCopy,
-  };
-
-  const KIND_TONES: Record<string, string> = {
-    created: "bg-primary/10 text-primary",
-    moved: "bg-primary/10 text-primary",
-    updated: "bg-accent text-accent-foreground",
-    imported: "bg-muted text-foreground",
-    duplicated: "bg-muted text-foreground",
+  const KIND_META: Record<string, { icon: Component; tone: string }> = {
+    created: { icon: MdiPlusCircleOutline, tone: "bg-primary/10 text-primary" },
+    moved: { icon: MdiSwapHorizontal, tone: "bg-primary/10 text-primary" },
+    updated: { icon: MdiPencilOutline, tone: "bg-accent text-accent-foreground" },
+    imported: { icon: MdiTrayArrowDown, tone: "bg-muted text-foreground" },
+    duplicated: { icon: MdiContentCopy, tone: "bg-muted text-foreground" },
   };
 
   const SOURCE_ICONS: Record<string, Component> = {
@@ -87,6 +79,24 @@
   const loadMoreError = ref(false);
   let requestSequence = 0;
 
+  type HistoryRequestResult =
+    { stale: true } | { stale: false; ok: true; data: EntityHistoryPage } | { stale: false; ok: false };
+
+  async function requestHistory(query: EntityHistoryQuery, sequence: number): Promise<HistoryRequestResult> {
+    try {
+      const result = await reader.history.get(props.entityId, query);
+      if (sequence !== requestSequence) {
+        return { stale: true };
+      }
+      if (result.error) {
+        return { stale: false, ok: false };
+      }
+      return { stale: false, ok: true, data: result.data };
+    } catch {
+      return sequence !== requestSequence ? { stale: true } : { stale: false, ok: false };
+    }
+  }
+
   async function loadFirstPage(): Promise<void> {
     const sequence = ++requestSequence;
     loading.value = true;
@@ -96,27 +106,17 @@
     events.value = [];
     nextCursor.value = null;
 
-    try {
-      const result = await reader.history.get(props.entityId, { kind: filter.value });
-      if (sequence !== requestSequence) {
-        return;
-      }
-      if (result.error) {
-        error.value = true;
-        loading.value = false;
-        return;
-      }
+    const result = await requestHistory({ kind: filter.value }, sequence);
+    if (result.stale) {
+      return;
+    }
+    if (!result.ok) {
+      error.value = true;
+    } else {
       events.value = mergeHistoryEvents([], result.data?.items ?? []);
       nextCursor.value = result.data?.nextCursor ?? null;
-    } catch {
-      if (sequence === requestSequence) {
-        error.value = true;
-      }
-    } finally {
-      if (sequence === requestSequence) {
-        loading.value = false;
-      }
     }
+    loading.value = false;
   }
 
   async function loadMore(): Promise<void> {
@@ -128,26 +128,17 @@
     loadingMore.value = true;
     loadMoreError.value = false;
 
-    try {
-      const result = await reader.history.get(props.entityId, { kind: filter.value, cursor });
-      if (sequence !== requestSequence) {
-        return;
-      }
-      if (result.error) {
-        loadMoreError.value = true;
-        return;
-      }
+    const result = await requestHistory({ kind: filter.value, cursor }, sequence);
+    if (result.stale) {
+      return;
+    }
+    if (!result.ok) {
+      loadMoreError.value = true;
+    } else {
       events.value = mergeHistoryEvents(events.value, result.data?.items ?? []);
       nextCursor.value = result.data?.nextCursor ?? null;
-    } catch {
-      if (sequence === requestSequence) {
-        loadMoreError.value = true;
-      }
-    } finally {
-      if (sequence === requestSequence) {
-        loadingMore.value = false;
-      }
     }
+    loadingMore.value = false;
   }
 
   function setFilter(next: HistoryFilter): void {
@@ -176,11 +167,11 @@
   }
 
   function eventKindIcon(kind: string): Component {
-    return KIND_ICONS[kind] ?? MdiHistory;
+    return KIND_META[kind]?.icon ?? MdiHistory;
   }
 
   function eventKindTone(kind: string): string {
-    return KIND_TONES[kind] ?? "bg-muted text-muted-foreground";
+    return KIND_META[kind]?.tone ?? "bg-muted text-muted-foreground";
   }
 
   function sourceLabel(source: string): string {
@@ -201,7 +192,13 @@
 
   function eventHasDifferentMeta(group: HistoryGroup, event: EntityHistoryEvent): boolean {
     const first = group.events[0];
-    return Boolean(first && (first.source !== event.source || first.actor.name !== event.actor.name));
+    return Boolean(
+      first &&
+      (first.source !== event.source ||
+        first.actor.name !== event.actor.name ||
+        first.actor.id !== event.actor.id ||
+        first.actor.kind !== event.actor.kind)
+    );
   }
 
   function fieldLabel(change: HistoryChange): string {
@@ -232,31 +229,16 @@
   }
 
   function createdDetailRows(event: EntityHistoryEvent): Array<{ key: string; label: string; value: string }> {
-    const payload = historyCreatedPayload(event);
-    const raw = event.payload && typeof event.payload === "object" ? (event.payload as Record<string, unknown>) : null;
-    const rows: Array<{ key: string; label: string; value: string }> = [];
-    if (raw && "location" in raw) {
-      rows.push({
-        key: "location",
-        label: t("history.placement.location"),
-        value: payload.location?.name ?? t("history.value.not_set"),
-      });
-    }
-    if (raw && "parent" in raw) {
-      rows.push({
-        key: "parent",
-        label: t("history.placement.parent"),
-        value: payload.parent?.name ?? t("history.value.not_set"),
-      });
-    }
-    if (payload.sourceEntity) {
-      rows.push({
-        key: "sourceEntity",
-        label: t("history.created.source_entity"),
-        value: payload.sourceEntity.name,
-      });
-    }
-    return rows;
+    const labelKeys: Record<string, string> = {
+      location: "history.placement.location",
+      parent: "history.placement.parent",
+      sourceEntity: "history.created.source_entity",
+    };
+    return historyCreatedDetails(event).map(detail => ({
+      key: detail.key,
+      label: t(labelKeys[detail.key] ?? "history.created.source_entity"),
+      value: detail.ref?.name ?? t("history.value.not_set"),
+    }));
   }
 </script>
 
@@ -264,31 +246,21 @@
   <section class="min-w-0 space-y-4" data-testid="entity-history" :aria-busy="loading">
     <h2 class="sr-only">{{ $t("history.title") }}</h2>
 
-    <header class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-      <div class="min-w-0 overflow-x-auto pb-0.5">
-        <ButtonGroup class="whitespace-nowrap" role="group" :aria-label="$t('history.filter.label')">
-          <Button
-            v-for="option in filterOptions"
-            :key="option"
-            size="sm"
-            class="h-9"
-            :variant="filter === option ? 'default' : 'outline'"
-            :aria-pressed="filter === option"
-            :data-testid="`history-filter-${option}`"
-            @click="setFilter(option)"
-          >
-            {{ $t(`history.filter.${option}`) }}
-          </Button>
-        </ButtonGroup>
-      </div>
-      <Badge
-        variant="outline"
-        class="w-fit shrink-0 gap-1 font-normal text-muted-foreground"
-        data-testid="history-read-only"
-      >
-        <MdiLockOutline class="size-3.5" aria-hidden="true" />
-        {{ $t("history.read_only") }}
-      </Badge>
+    <header class="min-w-0 overflow-x-auto pb-0.5">
+      <ButtonGroup class="whitespace-nowrap" role="group" :aria-label="$t('history.filter.label')">
+        <Button
+          v-for="option in filterOptions"
+          :key="option"
+          size="sm"
+          class="h-9"
+          :variant="filter === option ? 'default' : 'outline'"
+          :aria-pressed="filter === option"
+          :data-testid="`history-filter-${option}`"
+          @click="setFilter(option)"
+        >
+          {{ $t(`history.filter.${option}`) }}
+        </Button>
+      </ButtonGroup>
     </header>
 
     <div v-if="loading" class="space-y-4" role="status" aria-live="polite" data-testid="history-loading">

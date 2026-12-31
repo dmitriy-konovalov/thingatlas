@@ -31,8 +31,7 @@
       <ButtonGroup>
         <Button as-child variant="outline" size="sm">
           <NuxtLink :to="`/location/${locationId}`">
-            <MdiArrowLeft />
-            {{ location?.name ?? $t("history.back_to_location") }}
+            {{ $t("items.details") }}
           </NuxtLink>
         </Button>
         <Button as-child variant="default" size="sm">
@@ -41,6 +40,14 @@
           </NuxtLink>
         </Button>
       </ButtonGroup>
+      <NuxtLink
+        v-if="location"
+        :to="`/location/${locationId}`"
+        class="inline-flex min-w-0 items-center gap-1 text-sm text-muted-foreground hover:underline"
+      >
+        <MdiArrowLeft class="size-4 shrink-0" aria-hidden="true" />
+        <span class="truncate">{{ location.name }}</span>
+      </NuxtLink>
     </div>
     <EntityHistory :entity-id="locationId" />
   </div>

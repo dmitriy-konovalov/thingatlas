@@ -359,7 +359,6 @@ test.describe("Entity history", () => {
 
     const history = page.getByTestId("entity-history");
     await expect(history).toBeVisible();
-    await expect(history.getByTestId("history-read-only")).toContainText("Только для просмотра");
     await expect(history.getByRole("button", { name: /Удалить|Редактировать|Изменить/ })).toHaveCount(0);
 
     await expect(history.getByTestId("history-group")).toHaveCount(2);
