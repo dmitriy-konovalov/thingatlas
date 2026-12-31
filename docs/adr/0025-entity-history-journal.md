@@ -10,9 +10,9 @@ Map: [#291](https://github.com/dmitriy-konovalov/thingatlas/issues/291)
 Map [#291](https://github.com/dmitriy-konovalov/thingatlas/issues/291) adds
 entity history to ThingAtlas: a collection member opens an item or storage
 location and sees its movements, including implicit ones, and changes to user
-fields, tags, custom fields, attachments and maintenance, with author, source
-and time. History is complete online, available in a bounded window in an
-offline collection copy, and included in collection export and import. The
+fields, tags, custom fields, attachments and maintenance, with author, history
+source and time. History is complete online, available in a bounded window in
+an offline collection copy, and included in collection export and import. The
 REST API serves history to every collection member and to a read-only App key;
 a separate MCP tool is tracked in
 [thingatlas-saas #360](https://github.com/dmitriy-konovalov/thingatlas-saas/issues/360).
@@ -48,20 +48,19 @@ bounded contract.
    the change.** A history event records the delta of one change: what changed
    from what to what, or where an entity moved from and to. Names of referenced
    records (locations, parents, tags, custom fields, attachments and
-   maintenance entries) and the author are stored as snapshots in each event,
-   so later renaming or deleting a referenced record does not rewrite or break
-   past events. Events are inserted through the repository in the same database
-   transaction as the business change; a rolled-back change leaves no event.
-   Events are never updated or deleted individually. Creation, field and
-   related-record changes, movements, imports and duplication are recorded;
-   a change that leaves the entity unchanged writes nothing.
+   maintenance entries), the author and the history source are stored as
+   snapshots in each event, so later renaming or deleting a referenced record
+   does not rewrite or break past events. Events are inserted through the
+   repository in the same database transaction as the business change; a
+   rolled-back change leaves no event. Events are never updated or deleted
+   individually. Creation, changes and movements are recorded; a change that
+   leaves the entity unchanged writes nothing.
 
 3. **Group the events of one action into a change revision.** Events produced
    by the same action share a revision and a time, so a field change, a move
    and any implicit moves caused by that action read as one action. One action
    can produce an update event and a move event; implicit moves of descendants
-   belong to the same revision and identify the entity or event that caused
-   them.
+   belong to the same revision and time as the causing action.
 
 4. **Define a move by effective placement and record implicit moves of
    descendants.** A move is a change of an entity's actual storage location or
@@ -85,18 +84,16 @@ bounded contract.
 
 6. **Bound offline history with an age and event-count window.** An offline
    collection copy includes only events from the last 12 months, at most 100
-   events per entity and at most 20,000 events per collection, keeping the
-   newest events when a limit applies and indicating when the window truncated
-   history. Unconfirmed local changes in the offline write queue are never shown
-   in history. An offline change appears in history only after the server
-   accepts it, with the server-recorded time and never the device clock. The
-   online history is not bounded by this window.
+   events per entity and at most 20,000 events per collection. Unconfirmed local
+   changes in the offline write queue are never shown in history. An offline
+   change appears in history only after the server accepts it, with the
+   server-recorded time and never the device clock. The online history is not
+   bounded by this window.
 
 7. **Include history in collection export and import, with no collection-wide
    feed in the first version.** Collection archive export includes entity
-   history and import restores it with the entities; older archives without
-   history remain importable. History is read for one entity at a time; the
-   first version has no collection-wide history feed.
+   history and import restores it with the entities. History is read for one
+   entity at a time; the first version has no collection-wide history feed.
 
 8. **Expose one read-only REST endpoint and keep MCP as a separate task.** A
    read-only REST endpoint returns one entity's history to collection members
@@ -122,7 +119,8 @@ internal cascades, and it cannot share the business transaction: a failed or
 rolled-back change could leave an event, while a successful internal change
 could be missed. Writing in the repository transaction makes history atomic
 with every change regardless of channel. The cost is that every mutation path
-must carry author and source context and use the shared repository helpers.
+must carry the author and history source and use the shared repository
+helpers.
 
 **Full history instead of a limited offline window.** Copying complete history
 into every offline snapshot would make snapshots and IndexedDB grow without
@@ -150,12 +148,12 @@ The consequences are deliberate:
   History tab starts from later changes or from the entity's creation after
   deployment.
 - Every new or changed mutation path must record history through the shared
-  repository path with the acting author and source; a path that bypasses it
-  leaves gaps. Read-only operations and changes that leave an entity unchanged
-  write nothing.
+  repository path with the acting author and history source; a path that
+  bypasses it leaves gaps. Read-only operations and changes that leave an
+  entity unchanged write nothing.
 - Offline history is useful but incomplete by design: it is limited by age and
-  count, can be truncated, and shows only server-confirmed changes with server
-  time. Online history remains the complete record.
+  count and shows only server-confirmed changes with server time. Online
+  history remains the complete record.
 - Read access follows collection membership and App key collection permission,
   and collection isolation applies to every history read. There is no
   collection-wide feed and no MCP history tool in this version.
@@ -165,10 +163,11 @@ force for the offline collection copy, snapshot routes and typed access
 outcomes; this decision adds a bounded history window to that copy.
 [ADR 0024](0024-offline-write-queue.md) remains in force for offline commands,
 receipts and replay: unconfirmed commands are not history, and an accepted
-command produces history once with its server-recorded time. ADR 0020's App-key
-rules remain authoritative for read-only App-key access over REST, and ADR
-0021's hosted MCP channel remains separate from the MCP task in
-`thingatlas-saas`.
+command produces history once with its server-recorded time.
+[ADR 0020](0020-hosted-app-keys.md)'s App-key rules remain authoritative for
+read-only App-key access over REST, and
+[ADR 0021](0021-hosted-mcp-app-key-channel.md)'s hosted MCP channel remains
+separate from the MCP task in `thingatlas-saas`.
 
 ## References
 
