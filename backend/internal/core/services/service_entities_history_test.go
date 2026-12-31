@@ -10,6 +10,19 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
 )
 
+func TestCollectionImportHistoryContextUsesImportSource(t *testing.T) {
+	ctx := context.Background()
+	user, err := tRepos.Users.GetOneID(ctx, tUser.ID)
+	require.NoError(t, err)
+	importCtx := tSvc.Exports.importHistoryContext(ctx, user.ID)
+	actor := repo.HistoryActorFromContext(importCtx)
+	assert.Equal(t, repo.HistorySourceImport, actor.Source)
+	assert.Equal(t, repo.HistoryActorUser, actor.Kind)
+	assert.Equal(t, user.Name, actor.Name)
+	require.NotNil(t, actor.UserID)
+	assert.Equal(t, user.ID, *actor.UserID)
+}
+
 func TestCSVImportHistoryUsesImportSource(t *testing.T) {
 	ctx := context.Background()
 	group, err := tRepos.Groups.GroupCreate(ctx, "csv-history-source-"+fk.Str(6), tUser.ID)

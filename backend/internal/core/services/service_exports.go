@@ -1484,7 +1484,7 @@ func (s *ExportService) importHistoryContext(ctx context.Context, userID uuid.UU
 	if key := UseAppKeyCtx(ctx); key != nil {
 		appKeyID = key.ID
 	}
-	return withHistoryActorSource(ctx, user, appKeyID, repo.HistorySourceImport)
+	return withHistoryActor(ctx, user, appKeyID, repo.HistorySourceImport)
 }
 
 // restoreAttachmentBlobs iterates attachments/* in the zip and writes each

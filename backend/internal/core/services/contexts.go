@@ -140,7 +140,7 @@ func userHistoryActor(user *repo.UserOut, appKeyID uuid.UUID, source repo.Histor
 	return actor
 }
 
-func withHistoryActorSource(
+func withHistoryActor(
 	ctx context.Context,
 	user *repo.UserOut,
 	appKeyID uuid.UUID,

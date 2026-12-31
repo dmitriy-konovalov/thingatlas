@@ -67,7 +67,7 @@ func normalizeHistoryActor(actor HistoryActor) HistoryActor {
 		actor.Name = defaultUserHistoryActorName
 	}
 	if actor.Source == "" {
-		actor.Source = HistorySourceSystem
+		actor.Source = HistorySourceWeb
 	}
 	return actor
 }

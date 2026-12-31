@@ -10,6 +10,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+const historyTestFragileTag = "Fragile"
+
 func patchHistoryActorContext(actorID uuid.UUID, name string, source HistorySource) context.Context {
 	return WithHistoryActor(context.Background(), HistoryActor{
 		UserID: &actorID,
@@ -52,7 +54,7 @@ func TestEntityRepository_PatchHistoryMultipleFieldsOneRevision(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	tag, err := tRepos.Tags.Create(context.Background(), f.gid, TagCreate{Name: "Fragile"})
+	tag, err := tRepos.Tags.Create(context.Background(), f.gid, TagCreate{Name: historyTestFragileTag})
 	require.NoError(t, err)
 	newType, err := tRepos.EntityTypes.Create(context.Background(), f.gid, EntityTypeCreate{Name: "Furniture"})
 	require.NoError(t, err)
@@ -112,8 +114,8 @@ func TestEntityRepository_PatchHistoryMultipleFieldsOneRevision(t *testing.T) {
 	assert.Nil(t, description["old"])
 	assert.Equal(t, "Favourite reading chair", description["new"])
 	quantity := historyChangeByKey(t, event.Payload, "quantity")
-	assert.Equal(t, float64(1), quantity["old"])
-	assert.Equal(t, float64(2), quantity["new"])
+	assert.InDelta(t, 1, quantity["old"], 0.0001)
+	assert.InDelta(t, 2, quantity["new"], 0.0001)
 	archived := historyChangeByKey(t, event.Payload, "archived")
 	assert.Equal(t, false, archived["old"])
 	assert.Equal(t, true, archived["new"])
@@ -125,13 +127,13 @@ func TestEntityRepository_PatchHistoryMultipleFieldsOneRevision(t *testing.T) {
 	assert.Equal(t, map[string]any{"id": newType.ID.String(), "name": "Furniture"}, entityType["new"])
 	tags := historyChangeByKey(t, event.Payload, "tags")
 	assert.Equal(t, []any{}, tags["old"])
-	assert.Equal(t, []any{map[string]any{"id": tag.ID.String(), "name": "Fragile"}}, tags["new"])
+	assert.Equal(t, []any{map[string]any{"id": tag.ID.String(), "name": historyTestFragileTag}}, tags["new"])
 	assetID := historyChangeByKey(t, event.Payload, "assetId")
 	assert.Nil(t, assetID["old"])
 	assert.Equal(t, "000-123", assetID["new"])
 	purchasePrice := historyChangeByKey(t, event.Payload, "purchasePrice")
-	assert.Equal(t, float64(0), purchasePrice["old"])
-	assert.Equal(t, 12.5, purchasePrice["new"])
+	assert.InDelta(t, 0, purchasePrice["old"], 0.0001)
+	assert.InDelta(t, 12.5, purchasePrice["new"], 0.0001)
 	warranty := historyChangeByKey(t, event.Payload, "warrantyExpires")
 	assert.Nil(t, warranty["old"])
 	assert.Equal(t, "2027-01-02", warranty["new"])
@@ -212,7 +214,7 @@ func TestEntityRepository_PatchHistoryNoChangeWritesNothing(t *testing.T) {
 func TestEntityRepository_PatchHistoryTagsOnlyAndOverrideOnly(t *testing.T) {
 	f := newLocationFixture(t, "patch-history-tags-override")
 	ctx := patchHistoryActorContext(uuid.New(), "Alice", HistorySourceWeb)
-	tag, err := tRepos.Tags.Create(context.Background(), f.gid, TagCreate{Name: "Fragile"})
+	tag, err := tRepos.Tags.Create(context.Background(), f.gid, TagCreate{Name: historyTestFragileTag})
 	require.NoError(t, err)
 	item, err := tRepos.Entities.Create(context.Background(), f.gid, EntityCreate{
 		Name: "Tagged", EntityTypeID: f.itemType, ParentID: f.attic.ID,
@@ -226,7 +228,7 @@ func TestEntityRepository_PatchHistoryTagsOnlyAndOverrideOnly(t *testing.T) {
 	assert.Equal(t, HistoryKindUpdated, events[0].Kind)
 	tags := historyChangeByKey(t, events[0].Payload, "tags")
 	assert.Equal(t, []any{}, tags["old"])
-	assert.Equal(t, []any{map[string]any{"id": tag.ID.String(), "name": "Fragile"}}, tags["new"])
+	assert.Equal(t, []any{map[string]any{"id": tag.ID.String(), "name": historyTestFragileTag}}, tags["new"])
 
 	parent, err := tRepos.Entities.Create(context.Background(), f.gid, EntityCreate{
 		Name: "Container", EntityTypeID: f.itemType, ParentID: f.attic.ID,
@@ -335,8 +337,8 @@ func TestEntityRepository_PatchHistoryDateAndNumberFormatting(t *testing.T) {
 	assert.Nil(t, dateChange["old"])
 	assert.Equal(t, "2027-05-06", dateChange["new"])
 	priceChange := historyChangeByKey(t, events[0].Payload, "purchasePrice")
-	assert.Equal(t, float64(0), priceChange["old"])
-	assert.Equal(t, 9.75, priceChange["new"])
+	assert.InDelta(t, 0, priceChange["old"], 0.0001)
+	assert.InDelta(t, 9.75, priceChange["new"], 0.0001)
 
 	// Clearing a date records null on the new side.
 	require.NoError(t, tRepos.Entities.Patch(ctx, f.gid, item.ID, EntityPatch{
@@ -365,6 +367,21 @@ func TestEntityRepository_PatchHistoryPreservesActorAndRevisionAcrossRetry(t *te
 	require.NotNil(t, events[0].Actor.ID)
 	assert.Equal(t, actorID, *events[0].Actor.ID)
 	assert.WithinDuration(t, time.Now().UTC(), events[0].OccurredAt, time.Minute)
+}
+
+func TestDiffEntityHistoryExcludesAutomaticAssetIDAssignment(t *testing.T) {
+	entityID := uuid.New()
+	before := entityHistorySnapshot{EntityID: entityID, Name: "Item"}
+	after := before
+	after.AssetID = 42
+
+	assert.Empty(t, diffEntityHistory(before, after, false), "automatic assetId assignment must not appear in updated changes")
+	changes := diffEntityHistory(before, after, true)
+	require.Len(t, changes, 1)
+	change := changes[0].(map[string]any)
+	assert.Equal(t, "assetId", change["key"])
+	assert.Nil(t, change["old"])
+	assert.Equal(t, "000-042", change["new"])
 }
 
 func TestEntityRepository_PatchHistoryTagSetAndTypeChange(t *testing.T) {

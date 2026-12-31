@@ -186,7 +186,7 @@ func handleOfflineEntityUpdate(
 		plan = &built
 	}
 
-	historyBefore := entityHistorySnapshot{}
+	var historyBefore entityHistorySnapshot
 	if plan != nil {
 		historyBefore = plan.before
 	} else {
@@ -239,7 +239,7 @@ func handleOfflineEntityUpdate(
 	}
 	meta := newEntityPatchHistoryMeta()
 	if err := c.repo.recordEntityPatchHistory(
-		c.ctx, c.tx, c.gid, historyBefore, historyAfter, patch.AssetID != nil, meta.revisionID, meta.occurredAt,
+		c.ctx, c.tx, c.gid, historyBefore, historyAfter, patch.AssetID != nil, meta,
 	); err != nil {
 		return offlineCommandApplyResult{}, err
 	}

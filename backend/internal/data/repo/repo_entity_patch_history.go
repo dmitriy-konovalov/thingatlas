@@ -19,7 +19,6 @@ type historyNamedRef struct {
 
 type historyFieldValue struct {
 	Name  string
-	Type  string
 	Value any
 }
 
@@ -124,7 +123,6 @@ func entityHistorySnapshotFromEntity(ctx context.Context, tx *ent.Tx, e *ent.Ent
 	for _, field := range e.Edges.Fields {
 		snapshot.Fields[field.ID] = historyFieldValue{
 			Name:  field.Name,
-			Type:  field.Type.String(),
 			Value: entityFieldHistoryValue(field),
 		}
 	}
@@ -163,11 +161,13 @@ func (r *EntityRepository) recordEntityPatchHistory(
 	gid uuid.UUID,
 	before, after entityHistorySnapshot,
 	includeAssetID bool,
-	revisionID uuid.UUID,
-	occurredAt time.Time,
+	meta *entityPatchHistoryMeta,
 ) error {
+	if meta == nil {
+		meta = newEntityPatchHistoryMeta()
+	}
 	events := buildEntityPatchHistoryEvents(
-		gid, before, after, HistoryActorFromContext(ctx), revisionID, occurredAt, includeAssetID,
+		gid, before, after, HistoryActorFromContext(ctx), meta.revisionID, meta.occurredAt, includeAssetID,
 	)
 	return r.AppendHistoryEvents(ctx, tx, events)
 }
@@ -319,7 +319,11 @@ func historyNamedRefValue(ref *historyNamedRef) any {
 	if ref == nil {
 		return nil
 	}
-	return map[string]any{"id": ref.ID.String(), "name": ref.Name}
+	return historyNamedRefPayload(ref.ID, ref.Name)
+}
+
+func historyNamedRefPayload(id uuid.UUID, name string) map[string]any {
+	return map[string]any{"id": id.String(), "name": name}
 }
 
 func historyRefChanged(before, after *historyNamedRef) bool {
@@ -352,7 +356,7 @@ func historyTagSetsEqual(before, after []historyNamedRef) bool {
 func historyTagsValue(tags []historyNamedRef) []any {
 	out := make([]any, 0, len(tags))
 	for _, tag := range tags {
-		out = append(out, map[string]any{"id": tag.ID.String(), "name": tag.Name})
+		out = append(out, historyNamedRefPayload(tag.ID, tag.Name))
 	}
 	return out
 }

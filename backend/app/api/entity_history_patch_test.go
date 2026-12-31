@@ -13,6 +13,8 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
 )
 
+const historyOfflineScalarsField = "scalars"
+
 func historyChange(t *testing.T, payload map[string]any, key string) map[string]any {
 	t.Helper()
 	changes, ok := payload["changes"].([]any)
@@ -48,7 +50,7 @@ func TestEntityHistoryRESTPatchCapture(t *testing.T) {
 	require.NoError(t, err)
 	gid := profile.DefaultGroupID
 
-	attic, err := a.repos.Entities.CreateContainer(ctx, gid, repo.EntityCreate{Name: "Attic"})
+	attic, err := a.repos.Entities.CreateContainer(ctx, gid, repo.EntityCreate{Name: historyTestAttic})
 	require.NoError(t, err)
 	basement, err := a.repos.Entities.CreateContainer(ctx, gid, repo.EntityCreate{Name: "Basement"})
 	require.NoError(t, err)
@@ -86,8 +88,8 @@ func TestEntityHistoryRESTPatchCapture(t *testing.T) {
 	assert.Nil(t, descriptionChange["old"])
 	assert.Equal(t, "Favourite reading chair", descriptionChange["new"])
 	quantityChange := historyChange(t, first.Payload, "quantity")
-	assert.Equal(t, float64(1), quantityChange["old"])
-	assert.Equal(t, float64(2), quantityChange["new"])
+	assert.InDelta(t, 1, quantityChange["old"], 0.0001)
+	assert.InDelta(t, 2, quantityChange["new"], 0.0001)
 	tagsChange := historyChange(t, first.Payload, "tags")
 	assert.Equal(t, []any{}, tagsChange["old"])
 	assert.Equal(t, []any{map[string]any{"id": tag.ID.String(), "name": "Fragile"}}, tagsChange["new"])
@@ -112,6 +114,8 @@ func TestEntityHistoryRESTPatchCapture(t *testing.T) {
 			updated = &history.Items[i]
 		case repo.HistoryKindMoved:
 			moved = &history.Items[i]
+		case repo.HistoryKindCreated, repo.HistoryKindImported, repo.HistoryKindDuplicated:
+			t.Fatalf("unexpected history kind %s", event.Kind)
 		}
 	}
 	require.NotNil(t, updated)
@@ -125,8 +129,8 @@ func TestEntityHistoryRESTPatchCapture(t *testing.T) {
 	assert.Equal(t, "Desk chair", secondName["new"])
 	from := moved.Payload["from"].(map[string]any)
 	to := moved.Payload["to"].(map[string]any)
-	assert.Equal(t, map[string]any{"id": attic.ID.String(), "name": "Attic"}, from["location"])
-	assert.Equal(t, map[string]any{"id": attic.ID.String(), "name": "Attic"}, from["parent"])
+	assert.Equal(t, map[string]any{"id": attic.ID.String(), "name": historyTestAttic}, from["location"])
+	assert.Equal(t, map[string]any{"id": attic.ID.String(), "name": historyTestAttic}, from["parent"])
 	assert.Equal(t, map[string]any{"id": basement.ID.String(), "name": "Basement"}, to["location"])
 	assert.Equal(t, map[string]any{"id": basement.ID.String(), "name": "Basement"}, to["parent"])
 
@@ -227,9 +231,9 @@ func TestEntityHistoryOfflineUpdateCaptureAndReplay(t *testing.T) {
 	commandID := uuid.New()
 	body := offlineCommandBody(t, commandID, group.ID, snapshot.Write.InstanceEpoch, snapshot.Write.MembershipID, "entity.update", map[string]any{
 		testCommandEntityIDField: item.ID.String(),
-		"scalars": map[string]any{
-			"set":      map[string]any{"name": "Offline renamed"},
-			"expected": map[string]any{"name": item.Name},
+		historyOfflineScalarsField: map[string]any{
+			"set":                    map[string]any{"name": "Offline renamed"},
+			testOfflineExpectedField: map[string]any{"name": item.Name},
 		},
 		"fields": map[string]any{
 			"set": []map[string]any{{
@@ -276,9 +280,9 @@ func TestEntityHistoryOfflineUpdateCaptureAndReplay(t *testing.T) {
 	// A new command that changes nothing is unchanged and also writes no history.
 	unchangedBody := offlineCommandBody(t, uuid.New(), group.ID, snapshot.Write.InstanceEpoch, snapshot.Write.MembershipID, "entity.update", map[string]any{
 		testCommandEntityIDField: item.ID.String(),
-		"scalars": map[string]any{
-			"set":      map[string]any{"name": "Offline renamed"},
-			"expected": map[string]any{"name": "Offline renamed"},
+		historyOfflineScalarsField: map[string]any{
+			"set":                    map[string]any{"name": "Offline renamed"},
+			testOfflineExpectedField: map[string]any{"name": "Offline renamed"},
 		},
 	}, nil)
 	unchangedResponse := offlineCommandPOST(t, router, token, group.ID, unchangedBody)

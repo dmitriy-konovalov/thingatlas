@@ -862,7 +862,7 @@ func (r *EntityRepository) applyEntityPatchPlanWithMeta(
 		return err
 	}
 	return r.recordEntityPatchHistory(
-		ctx, tx, gid, plan.before, after, plan.patch.AssetID != nil, meta.revisionID, meta.occurredAt,
+		ctx, tx, gid, plan.before, after, plan.patch.AssetID != nil, meta,
 	)
 }
 
