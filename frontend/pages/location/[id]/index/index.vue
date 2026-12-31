@@ -18,7 +18,7 @@
     BreadcrumbList,
     BreadcrumbSeparator,
   } from "@/components/ui/breadcrumb";
-  import { Button } from "@/components/ui/button";
+  import { Button, ButtonGroup } from "@/components/ui/button";
   import { Badge } from "@/components/ui/badge";
   import { Separator } from "@/components/ui/separator";
   import { DialogID } from "~/components/ui/dialog-provider/utils";
@@ -418,6 +418,21 @@
         <Separator v-if="location && location.description" />
         <Markdown v-if="location && location.description" class="mt-3 text-base" :source="location.description" />
       </Card>
+
+      <div class="mb-4 mt-3 flex flex-wrap items-center justify-between">
+        <ButtonGroup>
+          <Button as-child variant="default" size="sm">
+            <NuxtLink :to="`/location/${locationId}`">
+              {{ $t("history.tabs.details") }}
+            </NuxtLink>
+          </Button>
+          <Button as-child variant="outline" size="sm">
+            <NuxtLink :to="`/location/${locationId}/history`">
+              {{ $t("history.tab") }}
+            </NuxtLink>
+          </Button>
+        </ButtonGroup>
+      </div>
 
       <!-- Details (notes, custom fields) -->
       <BaseCard v-if="locationDetails.length > 0" class="mt-4">

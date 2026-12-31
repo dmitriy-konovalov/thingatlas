@@ -1,6 +1,7 @@
 import { BaseAPI, route } from "../base";
 import type {
   EntityCreate,
+  EntityHistoryPage,
   EntityListResult,
   EntityOut,
   EntityPatch,
@@ -40,6 +41,14 @@ export type LocationsQuery = {
 
 export type TreeQuery = {
   withItems: boolean;
+};
+
+export type EntityHistoryFilter = "all" | "movement" | "change";
+
+export type EntityHistoryQuery = {
+  kind?: EntityHistoryFilter;
+  limit?: number;
+  cursor?: string;
 };
 
 export class AttachmentsAPI extends BaseAPI {
@@ -107,9 +116,28 @@ export class ItemMaintenanceAPI extends BaseAPI {
   }
 }
 
+export class ItemHistoryAPI extends BaseAPI {
+  get(entityId: string, query: EntityHistoryQuery = {}) {
+    const params: Record<string, string | number> = {};
+    if (query.kind) {
+      params.kind = query.kind;
+    }
+    if (query.limit !== undefined) {
+      params.limit = query.limit;
+    }
+    if (query.cursor) {
+      params.cursor = query.cursor;
+    }
+    return this.http.get<EntityHistoryPage>({
+      url: route(`/entities/${entityId}/history`, params),
+    });
+  }
+}
+
 export class ItemsApi extends BaseAPI {
   attachments: AttachmentsAPI;
   maintenance: ItemMaintenanceAPI;
+  history: ItemHistoryAPI;
   fields: FieldsAPI;
 
   constructor(http: Requests, token: string) {
@@ -117,6 +145,7 @@ export class ItemsApi extends BaseAPI {
     this.fields = new FieldsAPI(http);
     this.attachments = new AttachmentsAPI(http);
     this.maintenance = new ItemMaintenanceAPI(http);
+    this.history = new ItemHistoryAPI(http);
   }
 
   fullpath(id: string) {

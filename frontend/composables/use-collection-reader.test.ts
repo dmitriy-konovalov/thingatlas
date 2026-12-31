@@ -62,6 +62,48 @@ function updateDraft(commandId: string, name: string) {
   };
 }
 
+describe("useCollectionReader history", () => {
+  test("reads online history through the typed API client with filter and cursor", async () => {
+    const page = {
+      items: [
+        {
+          id: "event-1",
+          revisionId: "revision-1",
+          occurredAt: "2026-12-31T12:00:00Z",
+          kind: "updated",
+          source: "web",
+          actor: { id: "user-1", name: "Alice", kind: "user" },
+          payload: { changes: [{ key: "name", old: "Chair", new: "Armchair" }] },
+        },
+      ],
+      nextCursor: "next-cursor",
+    };
+    const historyGet = vi.fn(async () => ({ status: 200, error: false, data: page }));
+    harness.preferences = ref({ collectionId: COLLECTION_A });
+    harness.offline = {
+      state: ref({
+        collectionId: COLLECTION_A,
+        principalActive: true,
+        saved: true,
+        readAvailable: true,
+        writePrepared: false,
+        status: "online",
+      } as OfflineCollectionState),
+      activeCollectionId: ref<string | null>(COLLECTION_A),
+      unavailableCollectionId: ref<string | null>(null),
+      isReadOnly: ref(false),
+      getClient: () => null,
+    };
+    harness.api = { items: { history: { get: historyGet } } };
+
+    const reader = useCollectionReader();
+    const result = await reader.history.get(ENTITY_ID, { kind: "movement", limit: 20, cursor: "cursor-1" });
+
+    expect(historyGet).toHaveBeenCalledWith(ENTITY_ID, { kind: "movement", limit: 20, cursor: "cursor-1" });
+    expect(result).toEqual({ status: 200, error: false, data: page });
+  });
+});
+
 describe("useCollectionReader local write view", () => {
   test("reads cards, search and tree from local edits before confirmation and switches active collection", async () => {
     const factory = new IDBFactory();
