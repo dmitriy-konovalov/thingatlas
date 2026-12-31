@@ -161,9 +161,73 @@ func assertHomeBoxFixtureImported(
 	t.Helper()
 	fixtureTables, entries := loadHomeBoxFixtureTables(t)
 	actualIDsByTable := assertFixtureRowsAndRelations(t, ctx, db, dialect, gid, userID, preserveIDs, fixtureTables)
+	assertFixtureImportedHistory(t, ctx, db, dialect, repos, gid, userID, actualIDsByTable)
 	assertFixtureTemplateDefaultTags(t, ctx, db, dialect, gid, preserveIDs, fixtureTables, actualIDsByTable)
 	assertFixtureTagEntities(t, ctx, db, dialect, gid, preserveIDs, fixtureTables, actualIDsByTable)
 	assertFixtureAttachments(t, ctx, db, dialect, repos, gid, preserveIDs, fixtureTables, entries)
+}
+
+// assertFixtureImportedHistory checks that importing the old HomeBox fixture
+// (which has no entity_history_events.json) synthesizes exactly one imported
+// event per entity, attributed to the importing user with source "import".
+func assertFixtureImportedHistory(
+	t *testing.T,
+	ctx context.Context,
+	db *sql.DB,
+	dialect string,
+	repos *repo.AllRepos,
+	gid, userID uuid.UUID,
+	actualIDsByTable map[string]map[string]struct{},
+) {
+	t.Helper()
+	user, err := repos.Users.GetOneID(ctx, userID)
+	require.NoError(t, err)
+
+	entityRows := queryImportScopedRows(t, ctx, db, dialect, gid, tableSpecByExportName(t, entitiesTable))
+	entityNames := make(map[string]string, len(entityRows))
+	for _, row := range entityRows {
+		entityNames[importValueString(row["id"])] = importValueString(row["name"])
+	}
+	require.Len(t, entityNames, len(actualIDsByTable[entitiesTable]),
+		"every imported fixture entity must be present")
+
+	historyRows := queryImportScopedRows(t, ctx, db, dialect, gid, tableSpecByExportName(t, "entity_history_events"))
+	require.Len(t, historyRows, len(entityNames),
+		"old archive import must synthesize one imported event per entity")
+
+	seenEntities := make(map[string]struct{}, len(historyRows))
+	for _, row := range historyRows {
+		entityID := importValueString(row["entity_id"])
+		_, ok := entityNames[entityID]
+		assert.True(t, ok, "imported history entity_id %q must reference an imported entity", entityID)
+		_, duplicate := seenEntities[entityID]
+		assert.False(t, duplicate, "entity %s must have exactly one synthesized imported event", entityID)
+		seenEntities[entityID] = struct{}{}
+
+		assert.Equal(t, gid.String(), importValueString(row["group_id"]))
+		assert.Equal(t, string(repo.HistoryKindImported), importValueString(row["kind"]))
+		assert.Equal(t, string(repo.HistorySourceImport), importValueString(row["source"]))
+		assert.Equal(t, string(repo.HistoryActorUser), importValueString(row["actor_kind"]))
+		assert.Equal(t, userID.String(), importValueString(row["actor_user_id"]))
+		assert.Equal(t, user.Name, importValueString(row["actor_name"]))
+		assert.Empty(t, importValueString(row["app_key_id"]))
+
+		var payload map[string]any
+		require.NoError(t, json.Unmarshal([]byte(importValueString(row["payload"])), &payload))
+		for _, key := range []string{historyLocationKey, historyParentKey} {
+			value, present := payload[key]
+			require.True(t, present, "imported payload must carry %q", key)
+			if value == nil {
+				continue
+			}
+			ref, ok := value.(map[string]any)
+			require.True(t, ok, "imported payload %q must be a named ref or null", key)
+			refID, _ := ref["id"].(string)
+			refName, _ := ref["name"].(string)
+			assert.Equal(t, entityNames[refID], refName,
+				"imported payload %q must snapshot an imported entity", key)
+		}
+	}
 }
 
 func assertFixtureTemplateDefaultTags(
@@ -243,6 +307,12 @@ func assertFixtureRowsAndRelations(
 	actualIDsByTable := make(map[string]map[string]struct{}, len(exportTables))
 	for _, spec := range exportTables {
 		fixtureRows := fixtureTables[spec.name]
+		if spec.name == "entity_history_events" && len(fixtureRows) == 0 {
+			// The HomeBox v0.27.1 fixture predates entity history; import
+			// synthesizes one imported event per entity instead of restoring
+			// archive rows. assertFixtureImportedHistory checks them.
+			continue
+		}
 		actualRows := queryImportScopedRows(t, ctx, db, dialect, gid, spec)
 		require.Len(t, actualRows, len(fixtureRows), "%s row count", spec.name)
 		if spec.pkCol == "" {

@@ -194,6 +194,18 @@ var exportTables = []tableSpec{
 		},
 	},
 	{
+		// History belongs to the entity and collection and is exported right
+		// after entities so entity_id can be remapped through the id map.
+		// actor_user_id and app_key_id are author snapshots without foreign
+		// keys, so they are carried verbatim rather than remapped; actor_name
+		// and the payload snapshots are preserved as stored.
+		name:      "entity_history_events",
+		scope:     "group_id = ?",
+		pkCol:     "id",
+		groupCols: []string{"group_id"},
+		fkCols:    map[string]string{"entity_id": entitiesTable},
+	},
+	{
 		name:   "entity_fields",
 		scope:  "entity_fields IN (SELECT id FROM entities WHERE group_entities = ?)",
 		pkCol:  "id",
@@ -1437,6 +1449,9 @@ func (s *ExportService) runImport(ctx context.Context, gid, userID, importID uui
 	idMap, err := s.replayImportRows(ctx, tx, zr, gid, userID, mf.GroupID, preserveIDs)
 	if err != nil {
 		return err
+	}
+	if err := s.repos.Entities.RecordImportedEntityHistory(ctx, tx, gid); err != nil {
+		return fmt.Errorf("record imported entity history: %w", err)
 	}
 
 	if err := tx.Commit(); err != nil {
