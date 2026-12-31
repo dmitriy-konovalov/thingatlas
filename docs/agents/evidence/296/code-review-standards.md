@@ -4,7 +4,7 @@
 
 - Fixed comparison base: `94ad0573` (merge commit of PR #306, `origin/main`).
 - Reviewed commits: `af08749b` (implementation), `a112f2af` (review
-  fixes), `1f9e7735` (final review fixes).
+  fixes), `1f9e7735` (final review fixes), `fad02741` (lint fixes).
 - Diff command: `git diff 94ad0573...HEAD`.
 - Standards sources: `AGENTS.md`, `CONTRIBUTING.md`,
   `.github/instructions/backend-internal-data.instructions.md`,
@@ -91,6 +91,16 @@ smells:
   `recordEntityDuplicatedHistory` over `appendCreationHistory`; removed the
   empty-kind and `extraPayload` sentinels and updated every caller.
 
+## Lint delta and re-review at `fad02741`
+
+- CI golangci-lint flagged `gocyclo` on `UpdateByGroup` and `goconst` on
+  repeated test strings. Extracted the custom-field sync block into
+  `syncEntityFieldsFromUpdate` with the same transaction, spans, error
+  propagation, and ordering, and introduced shared test constants for the
+  repeated strings.
+- Standards delta review: **Pass — behavior-preserving, no new hard standard
+  violation or regression.**
+
 Final Standards verdict: **Pass — hard ADR conflict and both smells resolved;
 no new hard standard violation or regression found.** Accepted judgement calls:
 manual transaction guard duplication in four repository methods and the
@@ -99,12 +109,12 @@ manual transaction guard duplication in four repository methods and the
 ## Verification
 
 - `cd backend && TMPDIR=/private/tmp go test ./... -count=1` — all packages
-  pass at `1f9e7735`.
+  pass at `fad02741`.
 - Focused history/CSV/offline tests in `internal/data/repo`,
   `internal/core/services`, `app/api` — pass.
+- `cd backend && golangci-lint run --timeout=6m` (v2.16.0) — 0 issues.
 - `cd backend && go vet ./internal/data/repo ./internal/core/services ./app/api/...`
   — pass.
 - `git diff --check` — pass.
-- Skipped: `golangci-lint` (not installed in the environment); PostgreSQL
-  suite (`TEST_POSTGRES_URL` not configured; no schema or dialect-specific SQL
-  change); frontend checks (no frontend changes).
+- Skipped: PostgreSQL suite (`TEST_POSTGRES_URL` not configured; no schema or
+  dialect-specific SQL change); frontend checks (no frontend changes).

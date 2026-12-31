@@ -4,7 +4,7 @@
 
 - Fixed comparison base: `94ad0573` (merge commit of PR #306, `origin/main`).
 - Reviewed commits: `af08749b` (implementation), `a112f2af` (review
-  fixes), `1f9e7735` (final review fixes).
+  fixes), `1f9e7735` (final review fixes), `fad02741` (lint fixes).
 - Diff command: `git diff 94ad0573...HEAD`.
 - Spec sources: GitHub issue #296, map issue #291,
   `docs/adr/0025-entity-history-journal.md`, `GLOSSARY.md`,
@@ -74,6 +74,15 @@ suppression only as a minor unrequested extra, resolved in favor of ADR 0025.
   selection by source, duplicated events with `sourceEntity` snapshots,
   update/move snapshots, and suppression checks remain intact.
 
+## Lint delta and re-review at `fad02741`
+
+- Extracted `syncEntityFieldsFromUpdate` from `UpdateByGroup` to satisfy
+  `gocyclo`, preserving transaction scope, queries, field mutations, spans,
+  error propagation, and ordering before history recording and commit; added
+  shared test constants for repeated strings to satisfy `goconst`.
+- Spec delta review: **no findings introduced or remaining; all issue #296
+  requirements and ADR 0025 guarantees remain intact.**
+
 Final Spec verdict: **PASS — issue #296 acceptance criteria are met; no
 remaining Spec findings.**
 
@@ -93,12 +102,12 @@ Acceptance criteria check:
 ## Verification
 
 - `cd backend && TMPDIR=/private/tmp go test ./... -count=1` — all packages
-  pass at `1f9e7735`.
+  pass at `fad02741`.
 - Focused history/CSV/offline tests in `internal/data/repo`,
   `internal/core/services`, `app/api` — pass.
+- `cd backend && golangci-lint run --timeout=6m` (v2.16.0) — 0 issues.
 - `cd backend && go vet ./internal/data/repo ./internal/core/services ./app/api/...`
   — pass.
 - `git diff --check` — pass.
-- Skipped: `golangci-lint` (not installed); PostgreSQL suite
-  (`TEST_POSTGRES_URL` not configured; no schema or dialect-specific SQL
-  change); frontend checks (no frontend changes).
+- Skipped: PostgreSQL suite (`TEST_POSTGRES_URL` not configured; no schema or
+  dialect-specific SQL change); frontend checks (no frontend changes).
