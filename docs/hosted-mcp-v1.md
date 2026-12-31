@@ -530,7 +530,7 @@ preserved.
 private core endpoint `POST /api/internal/mcp/v1/entities/batch`. It is not a
 public REST route, is not added to the 59-pair App-key allowlist or
 `/actions/*`, and does not change existing tools, their calls or protocol
-version `2026-07-28`. The original 59-pair matrix remains the verification of
+version `2026-07-28`. The 59-pair matrix remains the verification of
 base REST coverage. One internal call validates and applies one atomic command
 over one explicit collection; batch delete and background bulk processing
 remain out of scope.

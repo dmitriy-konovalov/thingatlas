@@ -22,7 +22,7 @@ v1 personal feature. [ADR 0007](0007-owner-commercial-snapshots.md) and the
 [commercial snapshot contract](../hosted-commercial-snapshot-v1.md) make that
 grant independent of the owner's `ownedCollections` terms and local to the
 acting user. The [hosted MCP contract](../hosted-mcp-v1.md) specifies the
-wire interface, the 58-route coverage matrix and the failure and streaming
+wire interface, the 59-route coverage matrix and the failure and streaming
 rules needed to implement the core checks and the TypeScript adapter
 separately.
 
@@ -65,8 +65,8 @@ separately.
    membership, ordinary access, isolation, restore gates and commercial
    checks remain authoritative. A collection route never defaults to a
    collection and never accepts a `tenant` query switch.
-5. **The stable catalog covers all 58 allowlisted pairs.** The contract
-   matrix records the 58 method/path pairs from
+5. **The stable catalog covers all 59 allowlisted pairs.** The contract
+   matrix records the 59 method/path pairs from
    `backend/app/api/middleware_app_keys.go`, including
    `GET /api/v1/labelmaker/entity/{id}`, which the current OpenAPI omits.
    The tool catalog is the same for every admitted key and varies only at
@@ -113,7 +113,7 @@ separately.
    operations and addressed custom-field set/remove operations, with explicit
    semantics for skip, clear, cycles, child handling, validation and hosted
    item quotas across the whole selection. It is not a public REST route, is
-   not added to the 58-pair App-key allowlist and does not change the public
+   not added to the 59-pair App-key allowlist and does not change the public
    REST API, `/actions/*`, the `2026-07-28` MCP protocol version or existing
    tool calls. The batch endpoint requires the channel credential, the
    original App key, the acting user's personal `mcp` grant, `write` access to
@@ -125,7 +125,7 @@ separately.
    public adapter may expose this as the additive `batch_update_entities`
    tool; its schema, field matrix, limits, preview, replay and errors are
    normative in [the hosted MCP contract](../hosted-mcp-v1.md). The original
-   58-pair matrix remains the verification of the base REST coverage.
+   59-pair matrix remains the verification of the base REST coverage.
 
 ## Rationale and consequences
 

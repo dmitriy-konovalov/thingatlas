@@ -4,6 +4,7 @@ Status: Accepted
 Date: 2026-12-31
 Issue: [#292](https://github.com/dmitriy-konovalov/thingatlas/issues/292)
 Map: [#291](https://github.com/dmitriy-konovalov/thingatlas/issues/291)
+Amended: 2026-12-31 by [#294](https://github.com/dmitriy-konovalov/thingatlas/issues/294) — the core REST route `GET /api/v1/entities/{id}/history` is allowlisted for App keys and the internal MCP channel and recorded in the hosted MCP v1 route matrix under the future tool name `get_entity_history`; the SaaS MCP tool itself remains [thingatlas-saas #360](https://github.com/dmitriy-konovalov/thingatlas-saas/issues/360). The payload contract is fixed in [entity-history-v1.schema.json](../contracts/entity-history-v1.schema.json) with [examples](../contracts/entity-history-v1.examples.json).
 
 ## Context
 
@@ -174,6 +175,8 @@ separate from the MCP task in `thingatlas-saas`.
 - Map [#291](https://github.com/dmitriy-konovalov/thingatlas/issues/291)
 - Issue [#292](https://github.com/dmitriy-konovalov/thingatlas/issues/292)
 - [GLOSSARY.md](../../GLOSSARY.md)
+- [Entity history contract v1 schema](../contracts/entity-history-v1.schema.json)
+- [Entity history contract v1 examples](../contracts/entity-history-v1.examples.json)
 - [ADR 0022: Keep an explicit offline collection copy in IndexedDB](0022-offline-collection-copies.md)
 - [ADR 0024: Queue domain commands for offline collection edits](0024-offline-write-queue.md)
 - [ADR 0020: Hosted App keys for the REST API](0020-hosted-app-keys.md)
