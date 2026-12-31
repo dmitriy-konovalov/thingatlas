@@ -1345,37 +1345,28 @@ func (r *EntityRepository) Create(ctx context.Context, gid uuid.UUID, data Entit
 		return EntityOut{}, err
 	}
 
-	// Self-hosted collections never consult a commercial snapshot, so keep
-	// their create path as a single statement. Hosted growth needs the owner
-	// lock and the insert in one transaction.
-	hosted, err := r.groupIsHosted(ctx, gid)
+	// The insert and its creation history share one transaction so a rolled
+	// back create leaves neither an entity nor a history event. Hosted growth
+	// also needs the owner lock and the insert in that transaction.
+	tx, err := r.db.Tx(ctx)
 	if err != nil {
 		recordSpanError(span, err)
 		return EntityOut{}, err
 	}
-	var tx *ent.Tx
-	if hosted {
-		tx, err = r.db.Tx(ctx)
-		if err != nil {
+	committed := false
+	defer func() {
+		if !committed {
+			_ = tx.Rollback()
+		}
+	}()
+	if !isLocation {
+		if err := ensureCommercialItemGrowth(ctx, tx, gid); err != nil {
 			recordSpanError(span, err)
 			return EntityOut{}, err
 		}
-		defer func() { _ = tx.Rollback() }()
-		if !isLocation {
-			if err := ensureCommercialItemGrowth(ctx, tx, gid); err != nil {
-				recordSpanError(span, err)
-				return EntityOut{}, err
-			}
-		}
 	}
 
-	var q *ent.EntityCreate
-	if tx != nil {
-		q = tx.Entity.Create()
-	} else {
-		q = r.db.Entity.Create()
-	}
-	q = q.
+	q := tx.Entity.Create().
 		SetImportRef(data.ImportRef).
 		SetName(data.Name).
 		SetQuantity(data.Quantity).
@@ -1403,12 +1394,17 @@ func (r *EntityRepository) Create(ctx context.Context, gid uuid.UUID, data Entit
 		recordSpanError(span, err)
 		return EntityOut{}, err
 	}
-	if tx != nil {
-		if err := tx.Commit(); err != nil {
-			recordSpanError(span, err)
-			return EntityOut{}, err
-		}
+	if err := r.recordEntityCreatedHistory(
+		ctx, tx, gid, result.ID, newEntityHistoryMeta(),
+	); err != nil {
+		recordSpanError(span, err)
+		return EntityOut{}, err
 	}
+	if err := tx.Commit(); err != nil {
+		recordSpanError(span, err)
+		return EntityOut{}, err
+	}
+	committed = true
 
 	span.SetAttributes(
 		attribute.String("entity.id", result.ID.String()),
@@ -1418,34 +1414,6 @@ func (r *EntityRepository) Create(ctx context.Context, gid uuid.UUID, data Entit
 	out, err := r.GetOne(ctx, result.ID)
 	recordSpanError(span, err)
 	return out, err
-}
-
-// groupIsHosted reports whether the collection belongs to the managed hosted
-// deployment and therefore consults commercial limits.
-func (r *EntityRepository) groupIsHosted(ctx context.Context, gid uuid.UUID) (bool, error) {
-	return r.db.Group.Query().Where(group.ID(gid), group.HostedEQ(true)).Exist(ctx)
-}
-
-// hostedTypeChangeTx starts the transaction that keeps a hosted location-to-item
-// growth check with the update it guards. It returns a nil transaction when the
-// update cannot change item usage or the collection is self-hosted.
-func (r *EntityRepository) hostedTypeChangeTx(ctx context.Context, gid, id, nextTypeID uuid.UUID) (*ent.Tx, error) {
-	if nextTypeID == uuid.Nil {
-		return nil, nil
-	}
-	hosted, err := r.groupIsHosted(ctx, gid)
-	if err != nil || !hosted {
-		return nil, err
-	}
-	tx, err := r.db.Tx(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if err := ensureItemTypeChangeGrowth(ctx, tx, gid, id, nextTypeID); err != nil {
-		_ = tx.Rollback()
-		return nil, err
-	}
-	return tx, nil
 }
 
 // ensureCopiedItemGrowth allows duplicating a saved item when the owner has a
@@ -1639,6 +1607,13 @@ func (r *EntityRepository) CreateFromTemplate(ctx context.Context, gid uuid.UUID
 			}
 		}
 		fieldsSpan.End()
+	}
+
+	if err := r.recordEntityCreatedHistory(
+		ctx, tx, gid, newEntityID, newEntityHistoryMeta(),
+	); err != nil {
+		recordSpanError(span, err)
+		return EntityOut{}, err
 	}
 
 	_, commitSpan := entityTracer().Start(ctx, "repo.EntityRepository.CreateFromTemplate.commit")
@@ -1974,29 +1949,49 @@ func (r *EntityRepository) UpdateByGroup(ctx context.Context, gid uuid.UUID, dat
 		return EntityOut{}, err
 	}
 
-	// A hosted type change may turn a location into an item, so the check and
-	// the update share one transaction. Other updates keep the single-statement
-	// path.
-	db := r.db
-	tx, err := r.hostedTypeChangeTx(ctx, gid, data.ID, data.EntityTypeID)
+	tx, err := r.db.Tx(ctx)
 	if err != nil {
 		recordSpanError(span, err)
 		return EntityOut{}, err
 	}
-	if tx != nil {
-		defer func() { _ = tx.Rollback() }()
-		db = tx.Client()
+	committed := false
+	defer func() {
+		if !committed {
+			_ = tx.Rollback()
+		}
+	}()
+
+	// A hosted type change may turn a location into an item, so the check and
+	// the update share the transaction.
+	if data.EntityTypeID != uuid.Nil {
+		hosted, err := tx.Group.Query().Where(group.ID(gid), group.HostedEQ(true)).Exist(ctx)
+		if err != nil {
+			recordSpanError(span, err)
+			return EntityOut{}, err
+		}
+		if hosted {
+			if err := ensureItemTypeChangeGrowth(ctx, tx, gid, data.ID, data.EntityTypeID); err != nil {
+				recordSpanError(span, err)
+				return EntityOut{}, err
+			}
+		}
 	}
 
 	// parentID may come back rewritten; see repo_entity_location.go.
-	parentID, locationOverride, err := resolveLocationOverride(ctx, db.Entity, gid, data.ID, data.ParentID, data.LocationID)
+	parentID, locationOverride, err := resolveLocationOverride(ctx, tx.Entity, gid, data.ID, data.ParentID, data.LocationID)
 	if err != nil {
 		recordSpanError(span, err)
 		return EntityOut{}, err
 	}
 	span.SetAttributes(attribute.Bool("entity.location_override.set", locationOverride != uuid.Nil))
 
-	q := db.Entity.Update().Where(entity.ID(data.ID), entity.HasGroupWith(group.ID(gid))).
+	before, err := loadEntityHistorySnapshot(ctx, tx, gid, data.ID)
+	if err != nil {
+		recordSpanError(span, err)
+		return EntityOut{}, err
+	}
+
+	q := tx.Entity.Update().Where(entity.ID(data.ID), entity.HasGroupWith(group.ID(gid))).
 		SetName(data.Name).
 		SetDescription(data.Description).
 		SetSerialNumber(data.SerialNumber).
@@ -2023,7 +2018,7 @@ func (r *EntityRepository) UpdateByGroup(ctx context.Context, gid uuid.UUID, dat
 	}
 
 	tagsCtx, tagsSpan := entityTracer().Start(ctx, "repo.EntityRepository.UpdateByGroup.tags")
-	currentTags, err := db.Entity.Query().
+	currentTags, err := tx.Entity.Query().
 		Where(entity.ID(data.ID), entity.HasGroupWith(group.ID(gid))).
 		QueryTag().All(tagsCtx)
 	if err != nil {
@@ -2082,7 +2077,7 @@ func (r *EntityRepository) UpdateByGroup(ctx context.Context, gid uuid.UUID, dat
 	// hierarchy on every save before #1591.
 	if data.SyncChildEntityLocations {
 		syncCtx, syncSpan := entityTracer().Start(ctx, "repo.EntityRepository.UpdateByGroup.syncChildLocations")
-		cleared, err := clearChildLocationOverrides(syncCtx, db.Entity, gid, data.ID)
+		cleared, err := clearChildLocationOverrides(syncCtx, tx.Entity, gid, data.ID)
 		if err != nil {
 			recordSpanError(syncSpan, err)
 			syncSpan.End()
@@ -2093,16 +2088,49 @@ func (r *EntityRepository) UpdateByGroup(ctx context.Context, gid uuid.UUID, dat
 		syncSpan.End()
 	}
 
+	if err := syncEntityFieldsFromUpdate(ctx, tx, gid, data.ID, data.Fields); err != nil {
+		recordSpanError(span, err)
+		return EntityOut{}, err
+	}
+
+	if err := r.recordEntityHistoryChange(
+		ctx, tx, gid, before, nil, true, newEntityHistoryMeta(),
+	); err != nil {
+		recordSpanError(span, err)
+		return EntityOut{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		recordSpanError(span, err)
+		return EntityOut{}, err
+	}
+	committed = true
+
+	r.publishMutationEvent(gid)
+	// Fetch the returned record scoped to the caller's group. The update above is
+	// group-scoped and a no-op across tenants, so an unscoped GetOne would return
+	// another group's entity in the response body. GetOneByGroup returns not-found
+	// for a foreign entity, matching the 404 behavior of GET/DELETE.
+	out, err := r.GetOneByGroup(ctx, gid, data.ID)
+	recordSpanError(span, err)
+	return out, err
+}
+
+func syncEntityFieldsFromUpdate(
+	ctx context.Context,
+	tx *ent.Tx,
+	gid, entityID uuid.UUID,
+	data []EntityFieldData,
+) error {
 	fieldsCtx, fieldsSpan := entityTracer().Start(ctx, "repo.EntityRepository.UpdateByGroup.fields",
-		trace.WithAttributes(attribute.Int("fields.input.count", len(data.Fields))))
-	fields, err := db.EntityField.Query().
-		Where(entityfield.HasEntityWith(entity.ID(data.ID), entity.HasGroupWith(group.ID(gid)))).
+		trace.WithAttributes(attribute.Int("fields.input.count", len(data))))
+	defer fieldsSpan.End()
+
+	fields, err := tx.EntityField.Query().
+		Where(entityfield.HasEntityWith(entity.ID(entityID), entity.HasGroupWith(group.ID(gid)))).
 		All(fieldsCtx)
 	if err != nil {
 		recordSpanError(fieldsSpan, err)
-		fieldsSpan.End()
-		recordSpanError(span, err)
-		return EntityOut{}, err
+		return err
 	}
 
 	fieldIds := newIDSet(fields)
@@ -2111,10 +2139,10 @@ func (r *EntityRepository) UpdateByGroup(ctx context.Context, gid uuid.UUID, dat
 	createdFields := 0
 	updatedFields := 0
 	// Update Existing Fields
-	for _, f := range data.Fields {
+	for _, f := range data {
 		if f.ID == uuid.Nil {
-			_, err = db.EntityField.Create().
-				SetEntityID(data.ID).
+			_, err = tx.EntityField.Create().
+				SetEntityID(entityID).
 				SetType(entityfield.Type(f.Type)).
 				SetName(f.Name).
 				SetTextValue(f.TextValue).
@@ -2123,17 +2151,15 @@ func (r *EntityRepository) UpdateByGroup(ctx context.Context, gid uuid.UUID, dat
 				Save(fieldsCtx)
 			if err != nil {
 				recordSpanError(fieldsSpan, err)
-				fieldsSpan.End()
-				recordSpanError(span, err)
-				return EntityOut{}, err
+				return err
 			}
 			createdFields++
 		}
 
-		opt := db.EntityField.Update().
+		opt := tx.EntityField.Update().
 			Where(
 				entityfield.ID(f.ID),
-				entityfield.HasEntityWith(entity.ID(data.ID), entity.HasGroupWith(group.ID(gid))),
+				entityfield.HasEntityWith(entity.ID(entityID), entity.HasGroupWith(group.ID(gid))),
 			).
 			SetType(entityfield.Type(f.Type)).
 			SetName(f.Name).
@@ -2144,28 +2170,23 @@ func (r *EntityRepository) UpdateByGroup(ctx context.Context, gid uuid.UUID, dat
 		_, err = opt.Save(fieldsCtx)
 		if err != nil {
 			recordSpanError(fieldsSpan, err)
-			fieldsSpan.End()
-			recordSpanError(span, err)
-			return EntityOut{}, err
+			return err
 		}
 		updatedFields++
 
 		fieldIds.Remove(f.ID)
-		continue
 	}
 
 	deletedFields := 0
 	if fieldIds.Len() > 0 {
-		deletedFields, err = db.EntityField.Delete().
+		deletedFields, err = tx.EntityField.Delete().
 			Where(
 				entityfield.IDIn(fieldIds.Slice()...),
-				entityfield.HasEntityWith(entity.ID(data.ID), entity.HasGroupWith(group.ID(gid))),
+				entityfield.HasEntityWith(entity.ID(entityID), entity.HasGroupWith(group.ID(gid))),
 			).Exec(fieldsCtx)
 		if err != nil {
 			recordSpanError(fieldsSpan, err)
-			fieldsSpan.End()
-			recordSpanError(span, err)
-			return EntityOut{}, err
+			return err
 		}
 	}
 	fieldsSpan.SetAttributes(
@@ -2173,23 +2194,7 @@ func (r *EntityRepository) UpdateByGroup(ctx context.Context, gid uuid.UUID, dat
 		attribute.Int("fields.updated.count", updatedFields),
 		attribute.Int("fields.deleted.count", deletedFields),
 	)
-	fieldsSpan.End()
-
-	if tx != nil {
-		if err := tx.Commit(); err != nil {
-			recordSpanError(span, err)
-			return EntityOut{}, err
-		}
-	}
-
-	r.publishMutationEvent(gid)
-	// Fetch the returned record scoped to the caller's group. The update above is
-	// group-scoped and a no-op across tenants, so an unscoped GetOne would return
-	// another group's entity in the response body. GetOneByGroup returns not-found
-	// for a foreign entity, matching the 404 behavior of GET/DELETE.
-	out, err := r.GetOneByGroup(ctx, gid, data.ID)
-	recordSpanError(span, err)
-	return out, err
+	return nil
 }
 
 func (r *EntityRepository) GetAllZeroImportRef(ctx context.Context, gid uuid.UUID) ([]uuid.UUID, error) {
@@ -2746,6 +2751,13 @@ func (r *EntityRepository) Duplicate(ctx context.Context, gid, id uuid.UUID, opt
 		maintSpan.End()
 	}
 
+	if err := r.recordEntityDuplicatedHistory(
+		ctx, tx, gid, newEntityID, originalEntity.ID, originalEntity.Name, newEntityHistoryMeta(),
+	); err != nil {
+		recordSpanError(span, err)
+		return EntityOut{}, err
+	}
+
 	_, commitSpan := entityTracer().Start(ctx, "repo.EntityRepository.Duplicate.commit")
 	if err := tx.Commit(); err != nil {
 		recordSpanError(commitSpan, err)
@@ -2921,25 +2933,37 @@ func (r *EntityRepository) CreateContainer(ctx context.Context, gid uuid.UUID, d
 		return EntityOut{}, err
 	}
 
-	q := r.db.Entity.Create().
-		SetName(data.Name).
-		SetDescription(data.Description).
-		SetGroupID(gid)
-
-	if data.ParentID != uuid.Nil {
-		q.SetParentID(data.ParentID)
-	}
-
-	if data.EntityTypeID != uuid.Nil {
-		q.SetEntityTypeID(data.EntityTypeID)
-	} else {
+	entityTypeID := data.EntityTypeID
+	if entityTypeID == uuid.Nil {
 		// Auto-resolve default "Location" entity type for the group
 		etID, err := r.resolveDefaultEntityType(ctx, gid, true)
 		if err != nil {
 			recordSpanError(span, err)
 			return EntityOut{}, err
 		}
-		q.SetEntityTypeID(etID)
+		entityTypeID = etID
+	}
+
+	tx, err := r.db.Tx(ctx)
+	if err != nil {
+		recordSpanError(span, err)
+		return EntityOut{}, err
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_ = tx.Rollback()
+		}
+	}()
+
+	q := tx.Entity.Create().
+		SetName(data.Name).
+		SetDescription(data.Description).
+		SetGroupID(gid).
+		SetEntityTypeID(entityTypeID)
+
+	if data.ParentID != uuid.Nil {
+		q.SetParentID(data.ParentID)
 	}
 
 	result, err := q.Save(ctx)
@@ -2947,6 +2971,17 @@ func (r *EntityRepository) CreateContainer(ctx context.Context, gid uuid.UUID, d
 		recordSpanError(span, err)
 		return EntityOut{}, err
 	}
+	if err := r.recordEntityCreatedHistory(
+		ctx, tx, gid, result.ID, newEntityHistoryMeta(),
+	); err != nil {
+		recordSpanError(span, err)
+		return EntityOut{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		recordSpanError(span, err)
+		return EntityOut{}, err
+	}
+	committed = true
 
 	span.SetAttributes(attribute.String("entity.id", result.ID.String()))
 	result.Edges.Group = &ent.Group{ID: gid}
@@ -2988,7 +3023,25 @@ func (r *EntityRepository) UpdateContainer(ctx context.Context, gid, id uuid.UUI
 		validateSpan.End()
 	}
 
-	q := r.db.Entity.Update().
+	tx, err := r.db.Tx(ctx)
+	if err != nil {
+		recordSpanError(span, err)
+		return EntityOut{}, err
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_ = tx.Rollback()
+		}
+	}()
+
+	before, err := loadEntityHistorySnapshot(ctx, tx, gid, id)
+	if err != nil {
+		recordSpanError(span, err)
+		return EntityOut{}, err
+	}
+
+	q := tx.Entity.Update().
 		Where(
 			entity.ID(id),
 			entity.HasGroupWith(group.ID(gid)),
@@ -3002,11 +3055,22 @@ func (r *EntityRepository) UpdateContainer(ctx context.Context, gid, id uuid.UUI
 		q.ClearParent()
 	}
 
-	_, err := q.Save(ctx)
+	_, err = q.Save(ctx)
 	if err != nil {
 		recordSpanError(span, err)
 		return EntityOut{}, err
 	}
+	if err := r.recordEntityHistoryChange(
+		ctx, tx, gid, before, nil, false, newEntityHistoryMeta(),
+	); err != nil {
+		recordSpanError(span, err)
+		return EntityOut{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		recordSpanError(span, err)
+		return EntityOut{}, err
+	}
+	committed = true
 
 	r.publishMutationEvent(gid)
 	// Scope the returned record to the caller's group (see UpdateByGroup). The update

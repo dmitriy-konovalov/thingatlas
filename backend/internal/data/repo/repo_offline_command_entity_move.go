@@ -440,6 +440,11 @@ func handleOfflineEntityMove(
 		}, nil
 	}
 
+	before, err := loadEntityHistorySnapshot(c.ctx, c.tx, c.gid, payload.EntityID)
+	if err != nil {
+		return offlineCommandApplyResult{}, err
+	}
+
 	if relationChanged || typeChanged || syncChanged {
 		q := c.tx.Entity.Update().Where(entity.ID(payload.EntityID), entity.HasGroupWith(group.ID(c.gid)))
 		if relationChanged {
@@ -479,6 +484,11 @@ func handleOfflineEntityMove(
 		if affected != 1 {
 			return offlineCommandApplyResult{}, errors.New("offline move child changed under lock")
 		}
+	}
+	if err := c.repo.recordEntityHistoryChange(
+		c.ctx, c.tx, c.gid, before, nil, false, newEntityHistoryMetaAt(c.now),
+	); err != nil {
+		return offlineCommandApplyResult{}, err
 	}
 
 	recordIDs := []uuid.UUID{payload.EntityID}

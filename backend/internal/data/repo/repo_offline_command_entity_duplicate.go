@@ -348,6 +348,13 @@ func handleOfflineEntityDuplicate(
 		}
 	}
 
+	if err := c.repo.recordEntityDuplicatedHistory(
+		c.ctx, c.tx, c.gid, payload.NewEntityID, payload.SourceID, source.Name,
+		newEntityHistoryMetaAt(c.now),
+	); err != nil {
+		return offlineCommandApplyResult{}, err
+	}
+
 	recordEntityIDs := []uuid.UUID{payload.NewEntityID}
 	if source.ParentID != nil {
 		recordEntityIDs = append(recordEntityIDs, *source.ParentID)

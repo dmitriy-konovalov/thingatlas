@@ -692,6 +692,11 @@ func handleOfflineEntityCreate(
 	if _, err := c.tx.ExecContext(c.ctx, "RELEASE SAVEPOINT "+createSavepoint); err != nil {
 		return offlineCommandApplyResult{}, err
 	}
+	if err := c.repo.recordEntityCreatedHistory(
+		c.ctx, c.tx, c.gid, payload.EntityID, newEntityHistoryMetaAt(c.now),
+	); err != nil {
+		return offlineCommandApplyResult{}, err
+	}
 
 	affectedEntities := []uuid.UUID{payload.EntityID}
 	if finalParent != uuid.Nil && finalParent != payload.EntityID {

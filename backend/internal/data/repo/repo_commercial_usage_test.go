@@ -130,7 +130,7 @@ func TestCommercialItemLimitTracksAllOwnerCollections(t *testing.T) {
 
 	// Locations are not saved non-location records and do not consume the
 	// owner's item allowance.
-	_, err = tRepos.Entities.CreateContainer(context.Background(), first.ID, EntityCreate{Name: "Shelf"})
+	_, err = tRepos.Entities.CreateContainer(context.Background(), first.ID, EntityCreate{Name: testShelfLocationName})
 	require.NoError(t, err)
 
 	_, err = createUsageItem(t, second.ID, "third item")
@@ -174,7 +174,7 @@ func TestCommercialItemLimitBlocksLocationToItemConversion(t *testing.T) {
 	collection := hostedUsageGroup(t, owner, "Conversions")
 	item, err := createUsageItem(t, collection.ID, "existing item")
 	require.NoError(t, err)
-	shelf, err := tRepos.Entities.CreateContainer(ctx, collection.ID, EntityCreate{Name: "Shelf"})
+	shelf, err := tRepos.Entities.CreateContainer(ctx, collection.ID, EntityCreate{Name: testShelfLocationName})
 	require.NoError(t, err)
 	drawer, err := tRepos.Entities.CreateContainer(ctx, collection.ID, EntityCreate{Name: "Drawer"})
 	require.NoError(t, err)
@@ -733,7 +733,7 @@ func TestCommercialUsageSummaryFollowsOwnerCounters(t *testing.T) {
 	require.NoError(t, err)
 
 	// Locations are not part of the item allowance.
-	_, err = tRepos.Entities.CreateContainer(ctx, first.ID, EntityCreate{Name: "Shelf"})
+	_, err = tRepos.Entities.CreateContainer(ctx, first.ID, EntityCreate{Name: testShelfLocationName})
 	require.NoError(t, err)
 
 	require.NoError(t, uploadText(t, tRepos.Attachments, firstItem.ID, "first.txt", "123456"))

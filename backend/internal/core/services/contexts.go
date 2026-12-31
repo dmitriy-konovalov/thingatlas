@@ -2,7 +2,6 @@ package services
 
 import (
 	"context"
-	"strings"
 
 	"github.com/google/uuid"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
@@ -117,27 +116,7 @@ func userHistoryActor(user *repo.UserOut, appKeyID uuid.UUID, source repo.Histor
 	if user == nil {
 		return systemHistoryActor()
 	}
-	name := strings.TrimSpace(user.Name)
-	if name == "" {
-		name = strings.TrimSpace(user.Email)
-	}
-	if name == "" {
-		name = user.ID.String()
-	}
-	actor := repo.HistoryActor{
-		Name:   name,
-		Kind:   repo.HistoryActorUser,
-		Source: source,
-	}
-	if user.ID != uuid.Nil {
-		id := user.ID
-		actor.UserID = &id
-	}
-	if appKeyID != uuid.Nil {
-		id := appKeyID
-		actor.AppKeyID = &id
-	}
-	return actor
+	return repo.NewUserHistoryActor(user.ID, user.Name, user.Email, appKeyID, source)
 }
 
 func withHistoryActor(
@@ -156,10 +135,8 @@ func withHistoryActor(
 				actor = existing
 			}
 		}
-		if actor.Kind == repo.HistoryActorUser {
-			actor.Source = source
-		}
 	}
+	actor.Source = source
 	return repo.WithHistoryActor(ctx, actor)
 }
 

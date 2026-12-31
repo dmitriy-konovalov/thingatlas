@@ -695,7 +695,7 @@ func TestOfflineSnapshotPostgresComposition(t *testing.T) {
 	require.NoError(t, err)
 
 	location, err := repos.Entities.Create(ctx, groupA.ID, EntityCreate{
-		Name: "Shelf", EntityTypeID: locationTypeA.ID,
+		Name: testShelfLocationName, EntityTypeID: locationTypeA.ID,
 	})
 	require.NoError(t, err)
 	item, err := repos.Entities.Create(ctx, groupA.ID, EntityCreate{

@@ -8,6 +8,7 @@ import (
 )
 
 type historyActorContextKey struct{}
+type historySuppressedContextKey struct{}
 
 const (
 	defaultSystemHistoryActorName = "System"
@@ -23,6 +24,24 @@ func WithHistoryActor(ctx context.Context, actor HistoryActor) context.Context {
 	return context.WithValue(ctx, historyActorContextKey{}, normalizeHistoryActor(actor))
 }
 
+// WithEntityHistorySuppressed disables history recording for internal
+// follow-up writes that are part of a larger operation, such as CSV parent-ref
+// resolution. The surrounding operation records its own event.
+func WithEntityHistorySuppressed(ctx context.Context) context.Context {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return context.WithValue(ctx, historySuppressedContextKey{}, true)
+}
+
+func entityHistorySuppressed(ctx context.Context) bool {
+	if ctx == nil {
+		return false
+	}
+	suppressed, _ := ctx.Value(historySuppressedContextKey{}).(bool)
+	return suppressed
+}
+
 // HistoryActorFromContext returns the history actor attached to ctx, or the
 // system actor when no actor was supplied.
 func HistoryActorFromContext(ctx context.Context) HistoryActor {
@@ -36,6 +55,32 @@ func HistoryActorFromContext(ctx context.Context) HistoryActor {
 		Kind:   HistoryActorSystem,
 		Source: HistorySourceSystem,
 	}
+}
+
+// NewUserHistoryActor builds a user actor with the same name fallback used by
+// request contexts: display name, then email, then user ID.
+func NewUserHistoryActor(userID uuid.UUID, name, email string, appKeyID uuid.UUID, source HistorySource) HistoryActor {
+	actorName := strings.TrimSpace(name)
+	if actorName == "" {
+		actorName = strings.TrimSpace(email)
+	}
+	if actorName == "" {
+		actorName = userID.String()
+	}
+	actor := HistoryActor{
+		Name:   actorName,
+		Kind:   HistoryActorUser,
+		Source: source,
+	}
+	if userID != uuid.Nil {
+		id := userID
+		actor.UserID = &id
+	}
+	if appKeyID != uuid.Nil {
+		id := appKeyID
+		actor.AppKeyID = &id
+	}
+	return actor
 }
 
 func normalizeHistoryActor(actor HistoryActor) HistoryActor {

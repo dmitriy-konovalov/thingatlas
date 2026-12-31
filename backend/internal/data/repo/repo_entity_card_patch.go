@@ -846,7 +846,7 @@ func (r *EntityRepository) applyEntityPatchPlanWithMeta(
 	tx *ent.Tx,
 	gid uuid.UUID,
 	plan entityPatchPlan,
-	meta *entityPatchHistoryMeta,
+	meta *entityHistoryMeta,
 ) error {
 	if !plan.changed {
 		return nil
@@ -855,14 +855,10 @@ func (r *EntityRepository) applyEntityPatchPlanWithMeta(
 		return err
 	}
 	if meta == nil {
-		meta = newEntityPatchHistoryMeta()
+		meta = newEntityHistoryMeta()
 	}
-	after, err := loadEntityHistorySnapshot(ctx, tx, gid, plan.entityID)
-	if err != nil {
-		return err
-	}
-	return r.recordEntityPatchHistory(
-		ctx, tx, gid, plan.before, after, plan.patch.AssetID != nil, meta,
+	return r.recordEntityHistoryChange(
+		ctx, tx, gid, plan.before, nil, plan.patch.AssetID != nil, meta,
 	)
 }
 
@@ -1115,7 +1111,7 @@ func (r *EntityRepository) prepareBatchPlans(ctx context.Context, tx *ent.Tx, gi
 }
 
 func (r *EntityRepository) applyBatchPlans(ctx context.Context, tx *ent.Tx, gid uuid.UUID, plans []entityPatchPlan) error {
-	meta := newEntityPatchHistoryMeta()
+	meta := newEntityHistoryMeta()
 	for i := range plans {
 		plan := plans[i]
 		if !plan.changed {
