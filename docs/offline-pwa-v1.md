@@ -15,8 +15,10 @@ fictional values.
 It does not change the ordinary online REST API, hosted MCP, App keys, the
 existing collection export/import contract or the stored data model, except
 for the `collection.legacyLabelOrigins` field added by
-[ADR 0023](adr/0023-collection-import-and-legacy-label-origins.md) and the
-internal write receipts, epochs and versions described in
+[ADR 0023](adr/0023-collection-import-and-legacy-label-origins.md), the
+bounded snapshot `history` and `historyWindow` fields added by
+[ADR 0025](adr/0025-entity-history-journal.md), and the internal write
+receipts, epochs and versions described in
 [offline writes](#offline-writes). Where this document says "must", an
 implementation that does not satisfy it is not conforming.
 
@@ -246,6 +248,36 @@ metadata:
         }
       ]
     }
+  ],
+  "historyWindow": {
+    "months": 12,
+    "maxPerEntity": 100,
+    "maxTotal": 20000,
+    "truncated": false
+  },
+  "history": [
+    {
+      "entityId": "44444444-4444-4444-8444-444444444444",
+      "id": "0193f4c2-8a7b-7c3d-9e1f-2a3b4c5d6e04",
+      "revisionId": "0193f4c2-8a7b-7c3d-9e1f-2a3b4c5d6f04",
+      "occurredAt": "2026-12-21T11:00:00Z",
+      "kind": "updated",
+      "source": "web",
+      "actor": {
+        "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "name": "Alice",
+        "kind": "user"
+      },
+      "payload": {
+        "changes": [
+          {
+            "key": "description",
+            "old": null,
+            "new": "18 V"
+          }
+        ]
+      }
+    }
   ]
 }
 ```
@@ -309,6 +341,51 @@ the existing internal-link convention) may be opened only when that collection
 is saved on the device; when it is explicit, its own `legacyLabelOrigins` are
 used. The built-in browser scanner is the offline camera; the native phone
 camera is not part of the offline acceptance.
+
+### Offline history window
+
+The snapshot carries the collection's bounded entity history in two additive
+top-level fields: `history` and `historyWindow`. Both are read in the same
+collection read point as the rest of the snapshot. `historyWindow` is:
+
+```json
+{
+  "months": 12,
+  "maxPerEntity": 100,
+  "maxTotal": 20000,
+  "truncated": false
+}
+```
+
+`history` contains events for every entity of the collection, including
+storage locations. Each event has the REST history event fields defined by
+[`docs/contracts/entity-history-v1.schema.json`](contracts/entity-history-v1.schema.json)
+(`id`, `revisionId`, `occurredAt`, `kind`, `source`, `actor`, `payload`) plus
+`entityId`, which identifies the entity in the collection-wide array. Event
+payloads and actor fields are the snapshots recorded in the journal; names of
+locations, parents, tags and the author stay readable after the referenced
+records are renamed or deleted, without reading those records again. Events
+are ordered by `occurredAt DESC, id DESC`.
+
+The window contains only events with `occurredAt >= capturedAt - 12 calendar
+months`. For each entity only the newest 100 events in that window are kept,
+and across the collection only the newest 20,000 events after the per-entity
+limit are kept. `truncated` is `true` when any event of the collection was left
+out because it was older than the window, because an entity had more than 100
+events in the window, or because the collection had more than 20,000 events
+after the per-entity limit; it is `false` otherwise. Events of another
+collection never affect the list or `truncated`. Unconfirmed local changes in
+the offline write queue are never included; an offline change appears only
+after the server accepts it, with the server-recorded time.
+
+The fields are optional for compatibility. A new server includes both fields,
+with `history: []` when the collection has no events in the window. A snapshot
+saved before this extension or returned by an older server omits them; a new
+client must accept a snapshot without `history` as empty history and without
+`historyWindow` as the default window with `truncated: false`. The additive
+fields do not change `contractVersion: 1` or `write.contractVersion`; older
+clients ignore unknown fields, and the [offline writes](#offline-writes)
+contract is unchanged.
 
 ## File reads
 

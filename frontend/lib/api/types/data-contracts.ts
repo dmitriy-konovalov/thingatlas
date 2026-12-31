@@ -1773,6 +1773,8 @@ export interface OfflineCollectionSnapshot {
   contractVersion: number;
   entities: OfflineSnapshotEntity[];
   entityTypes: OfflineSnapshotEntityType[];
+  history: OfflineHistoryEvent[];
+  historyWindow: OfflineHistoryWindow;
   maintenanceEntries: OfflineSnapshotMaintenanceEntry[];
   snapshotVersion: string;
   tags: OfflineSnapshotTag[];
@@ -1834,6 +1836,24 @@ export interface OfflineCommandResultRecords {
   maintenanceEntries: OfflineSnapshotMaintenanceEntry[];
   tags: OfflineSnapshotTag[];
   templates: OfflineSnapshotTemplate[];
+}
+
+export interface OfflineHistoryEvent {
+  actor: EntityHistoryActor;
+  entityId: string;
+  id: string;
+  kind: HistoryKind;
+  occurredAt: string;
+  payload: Record<string, any>;
+  revisionId: string;
+  source: HistorySource;
+}
+
+export interface OfflineHistoryWindow {
+  maxPerEntity: number;
+  maxTotal: number;
+  months: number;
+  truncated: boolean;
 }
 
 export interface OfflineSnapshotAttachment {

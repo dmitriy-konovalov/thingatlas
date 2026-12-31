@@ -518,6 +518,22 @@ func runOfflineSnapshotSingleReadPoint(t *testing.T, client *ent.Client, repos *
 			writerErr = err
 			return
 		}
+		if err := repos.Entities.AppendHistoryEvents(writerCtx, tx, []EntityHistoryEventCreate{{
+			GroupID:    group.ID,
+			EntityID:   item.ID,
+			RevisionID: uuid.New(),
+			OccurredAt: time.Now().UTC(),
+			Kind:       HistoryKindUpdated,
+			Actor: HistoryActor{
+				Name:   "System",
+				Kind:   HistoryActorSystem,
+				Source: HistorySourceSystem,
+			},
+			Payload: map[string]any{"marker": "concurrent-history"},
+		}}); err != nil {
+			writerErr = err
+			return
+		}
 		writerErr = tx.Commit()
 	}
 	hookCtx := context.WithValue(ctx, offlineSnapshotHookKey{}, hook)
@@ -545,10 +561,21 @@ func runOfflineSnapshotSingleReadPoint(t *testing.T, client *ent.Client, repos *
 	assert.Equal(t, "before", snapshot.Templates[0].Fields[0].TextValue, "template value must match the same read point")
 	require.Len(t, snapshot.MaintenanceEntries, 1)
 	assert.Equal(t, "before-maintenance", snapshot.MaintenanceEntries[0].Name, "maintenance value must match the same read point")
+	for _, event := range snapshot.History {
+		assert.NotEqual(t, "concurrent-history", event.Payload["marker"],
+			"history committed after the read point must be absent")
+	}
 
 	next, err := repos.Entities.OfflineSnapshot(ctx, group.ID)
 	require.NoError(t, err)
 	require.Len(t, next.Entities, 2)
+	var concurrentHistoryFound bool
+	for _, event := range next.History {
+		if event.Payload["marker"] == "concurrent-history" {
+			concurrentHistoryFound = true
+		}
+	}
+	assert.True(t, concurrentHistoryFound, "history committed after the read point appears in the next snapshot")
 	var updatedItem *OfflineSnapshotEntity
 	for i := range next.Entities {
 		if next.Entities[i].ID == item.ID {
