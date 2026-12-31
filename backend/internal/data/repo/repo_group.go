@@ -547,12 +547,11 @@ func (r *GroupRepository) GroupDelete(ctx context.Context, id uuid.UUID) error {
 	// Keep attachment row operations on the same transaction.
 	attachments := *r.attachments
 	attachments.db = tx.Client()
-	attachments.inTx = true
 
 	// Delete all attachments (and their files) before deleting the entities.
 	for _, it := range itm {
 		for _, att := range it.Edges.Attachments {
-			if err := attachments.Delete(ctx, id, att.ID); err != nil {
+			if err := attachments.deleteWithin(ctx, tx, id, att.ID, false); err != nil {
 				log.Error().Str("event", oplog.EventRepo).Str("error_type", oplog.ErrorType(err)).Str("attachment_id", att.ID.String()).Msg("failed to delete attachment during group deletion")
 				// Continue with other attachments even if one fails.
 			}

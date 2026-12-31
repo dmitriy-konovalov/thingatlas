@@ -428,7 +428,7 @@ func handleOfflineMaintenanceCreate(
 
 	completed := offlineMaintenanceDateForStorage(completedDate)
 	scheduled := offlineMaintenanceDateForStorage(scheduledDate)
-	if _, err := c.tx.MaintenanceEntry.Create().
+	createdEntry, err := c.tx.MaintenanceEntry.Create().
 		SetID(payload.MaintenanceID).
 		SetEntityID(payload.EntityID).
 		SetDate(completed.Time()).
@@ -436,7 +436,8 @@ func handleOfflineMaintenanceCreate(
 		SetName(values.Name).
 		SetDescription(values.Description).
 		SetCost(values.Cost).
-		Save(c.ctx); err != nil {
+		Save(c.ctx)
+	if err != nil {
 		if ent.IsConstraintError(err) {
 			// A concurrent create or entity delete may have committed after the
 			// snapshot read; the retryable transaction lock makes this rare, and
@@ -454,6 +455,11 @@ func handleOfflineMaintenanceCreate(
 				offlineMaintenanceParentSelection(payload.EntityID),
 			), nil
 		}
+		return offlineCommandApplyResult{}, err
+	}
+	newSnapshot := maintenanceHistorySnapshotFromRow(createdEntry)
+	changes := appendMaintenanceHistoryChange(nil, nil, &newSnapshot)
+	if err := recordRelatedEntityHistory(c.ctx, c.tx, c.gid, payload.EntityID, changes); err != nil {
 		return offlineCommandApplyResult{}, err
 	}
 
@@ -588,6 +594,17 @@ func applyOfflineMaintenanceUpdate(
 	maintenanceID uuid.UUID,
 	values offlineMaintenanceFields,
 ) error {
+	current, err := c.tx.MaintenanceEntry.Query().
+		Where(
+			maintenanceentry.ID(maintenanceID),
+			maintenanceentry.HasEntityWith(
+				entity.HasGroupWith(group.ID(c.gid)),
+			),
+		).
+		Only(c.ctx)
+	if err != nil {
+		return err
+	}
 	completed := offlineMaintenanceDateForStorage(values.CompletedDate)
 	scheduled := offlineMaintenanceDateForStorage(values.ScheduledDate)
 	affected, err := c.tx.MaintenanceEntry.Update().
@@ -609,7 +626,21 @@ func applyOfflineMaintenanceUpdate(
 	if affected == 0 {
 		return &ent.NotFoundError{}
 	}
-	return nil
+	updated, err := c.tx.MaintenanceEntry.Query().
+		Where(
+			maintenanceentry.ID(maintenanceID),
+			maintenanceentry.HasEntityWith(
+				entity.HasGroupWith(group.ID(c.gid)),
+			),
+		).
+		Only(c.ctx)
+	if err != nil {
+		return err
+	}
+	before := maintenanceHistorySnapshotFromRow(current)
+	after := maintenanceHistorySnapshotFromRow(updated)
+	changes := appendMaintenanceHistoryChange(nil, &before, &after)
+	return recordRelatedEntityHistory(c.ctx, c.tx, c.gid, current.EntityID, changes)
 }
 
 //nolint:gocyclo // addressed/whole update forms, validation, conflict reporting and apply stay atomic
@@ -782,6 +813,20 @@ func handleOfflineMaintenanceDelete(
 			selection,
 		), nil
 	}
+	currentRow, err := c.tx.MaintenanceEntry.Query().
+		Where(
+			maintenanceentry.ID(payload.MaintenanceID),
+			maintenanceentry.HasEntityWith(
+				entity.HasGroupWith(group.ID(c.gid)),
+			),
+		).
+		Only(c.ctx)
+	if ent.IsNotFound(err) {
+		return offlineMaintenanceRecordMissing(payload.MaintenanceID, offlineRecordSelection{}), nil
+	}
+	if err != nil {
+		return offlineCommandApplyResult{}, err
+	}
 	affected, err := c.tx.MaintenanceEntry.Delete().
 		Where(
 			maintenanceentry.ID(payload.MaintenanceID),
@@ -795,6 +840,11 @@ func handleOfflineMaintenanceDelete(
 	}
 	if affected == 0 {
 		return offlineMaintenanceRecordMissing(payload.MaintenanceID, offlineRecordSelection{}), nil
+	}
+	before := maintenanceHistorySnapshotFromRow(currentRow)
+	changes := appendMaintenanceHistoryChange(nil, &before, nil)
+	if err := recordRelatedEntityHistory(c.ctx, c.tx, c.gid, currentRow.EntityID, changes); err != nil {
+		return offlineCommandApplyResult{}, err
 	}
 	removed := emptyOfflineRemovedRecords()
 	removed.MaintenanceEntries = []uuid.UUID{payload.MaintenanceID}

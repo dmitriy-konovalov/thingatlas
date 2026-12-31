@@ -7,11 +7,26 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/repo"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/config"
 )
+
+func attachmentHistoryChangeByKey(t *testing.T, payload map[string]any, key string) map[string]any {
+	t.Helper()
+	changes, ok := payload["changes"].([]any)
+	require.True(t, ok)
+	for _, raw := range changes {
+		change := raw.(map[string]any)
+		if change["key"] == key {
+			return change
+		}
+	}
+	t.Fatalf("change %q not found in %#v", key, payload)
+	return nil
+}
 
 func TestEntityService_AddAttachment(t *testing.T) {
 	temp := os.TempDir()
@@ -59,6 +74,71 @@ func TestEntityService_AddAttachment(t *testing.T) {
 	bts, err := os.ReadFile(path.Join(os.TempDir(), storedPath))
 	require.NoError(t, err)
 	assert.Equal(t, contents, string(bts))
+}
+
+func TestEntityService_AttachmentUpdateHistorySingleRevision(t *testing.T) {
+	ctx := context.Background()
+	group, err := tRepos.Groups.GroupCreate(ctx, "attachment-update-history-"+fk.Str(6), uuid.Nil)
+	require.NoError(t, err)
+	itemType, err := tRepos.EntityTypes.GetDefault(ctx, group.ID, false)
+	require.NoError(t, err)
+	item, err := tRepos.Entities.Create(ctx, group.ID, repo.EntityCreate{
+		Name: "Attachment update item", EntityTypeID: itemType.ID,
+	})
+	require.NoError(t, err)
+
+	user, err := tRepos.Users.GetOneID(ctx, tUser.ID)
+	require.NoError(t, err)
+	svc := &EntityService{repo: tRepos}
+	actorCtx := repo.WithHistoryActor(ctx, repo.HistoryActor{
+		UserID: &user.ID,
+		Name:   user.Name,
+		Kind:   repo.HistoryActorUser,
+		Source: repo.HistorySourceWeb,
+	})
+	serviceCtx := Context{
+		Context: actorCtx,
+		GID:     group.ID,
+		UID:     user.ID,
+		User:    &user,
+	}
+
+	first, err := tRepos.Attachments.Create(actorCtx, item.ID, repo.ItemCreateAttachment{
+		Title: "First", Content: strings.NewReader("first photo"),
+	}, "photo", true)
+	require.NoError(t, err)
+	second, err := tRepos.Attachments.Create(actorCtx, item.ID, repo.ItemCreateAttachment{
+		Title: "Second", Content: strings.NewReader("second photo"),
+	}, "photo", false)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_ = tRepos.Attachments.Delete(context.Background(), group.ID, first.ID)
+		_ = tRepos.Attachments.Delete(context.Background(), group.ID, second.ID)
+	})
+
+	_, err = svc.AttachmentUpdate(serviceCtx, group.ID, item.ID, &repo.ItemAttachmentUpdate{
+		ID:      second.ID,
+		Type:    "photo",
+		Title:   "Second renamed",
+		Primary: true,
+	})
+	require.NoError(t, err)
+
+	page, err := tRepos.Entities.ListEntityHistory(ctx, group.ID, item.ID, repo.EntityHistoryQuery{})
+	require.NoError(t, err)
+	require.Len(t, page.Items, 3)
+	event := page.Items[0]
+	assert.Equal(t, repo.HistorySourceWeb, event.Source)
+	assert.Equal(t, repo.HistoryActorUser, event.Actor.Kind)
+	changes, ok := event.Payload["changes"].([]any)
+	require.True(t, ok)
+	require.Len(t, changes, 2, "type/title/primary update and primary switch share one event")
+	secondChange := attachmentHistoryChangeByKey(t, event.Payload, "attachment:"+second.ID.String())
+	assert.Equal(t, "Second renamed", secondChange["label"])
+	assert.Equal(t, "Second renamed", secondChange["new"].(map[string]any)["title"])
+	firstChange := attachmentHistoryChangeByKey(t, event.Payload, "attachment:"+first.ID.String())
+	assert.Equal(t, true, firstChange["old"].(map[string]any)["primary"])
+	assert.Equal(t, false, firstChange["new"].(map[string]any)["primary"])
 }
 
 func TestEntityService_AddAttachment_InvalidStorage(t *testing.T) {

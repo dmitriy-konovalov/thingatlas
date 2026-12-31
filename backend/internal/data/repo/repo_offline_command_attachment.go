@@ -368,7 +368,15 @@ func handleOfflineAttachmentCreateFile(
 		return relErr
 	}
 
+	var previousPrimary []*ent.Attachment
 	if primary {
+		var queryErr error
+		previousPrimary, queryErr = loadPrimaryAttachmentRows(
+			c.ctx, c.tx, c.gid, payload.EntityID, payload.AttachmentID,
+		)
+		if queryErr != nil {
+			return offlineCommandApplyResult{}, queryErr
+		}
 		if err := c.tx.Attachment.Update().
 			Where(
 				attachment.HasEntityWith(entity.ID(payload.EntityID), entity.HasGroupWith(group.ID(c.gid))),
@@ -400,7 +408,7 @@ func handleOfflineAttachmentCreateFile(
 		return offlineCommandApplyResult{}, reserveErr
 	}
 
-	_, createErr := c.tx.Attachment.Create().
+	createdAttachment, createErr := c.tx.Attachment.Create().
 		SetID(payload.AttachmentID).
 		SetType(attachmentType).
 		SetTitle(title).
@@ -418,6 +426,9 @@ func handleOfflineAttachmentCreateFile(
 			return offlineRecordIDConflict(offlineAttachmentRecordType, payload.AttachmentID, uuid.Nil, nil), nil
 		}
 		return offlineCommandApplyResult{}, createErr
+	}
+	if err := recordAttachmentCreatedHistory(c.ctx, c.tx, c.gid, payload.EntityID, previousPrimary, createdAttachment); err != nil {
+		return offlineCommandApplyResult{}, err
 	}
 	if _, err := c.tx.ExecContext(c.ctx, "RELEASE SAVEPOINT "+savepoint); err != nil {
 		return offlineCommandApplyResult{}, err
@@ -493,7 +504,7 @@ func handleOfflineAttachmentCreateLink(
 		return conflict, nil
 	}
 
-	_, createErr := c.tx.Attachment.Create().
+	createdAttachment, createErr := c.tx.Attachment.Create().
 		SetID(payload.AttachmentID).
 		SetType(attachmentType).
 		SetTitle(title).
@@ -508,6 +519,11 @@ func handleOfflineAttachmentCreateLink(
 			return offlineRecordIDConflict(offlineAttachmentRecordType, payload.AttachmentID, uuid.Nil, nil), nil
 		}
 		return offlineCommandApplyResult{}, createErr
+	}
+	newSnapshot := attachmentHistorySnapshotFromRow(createdAttachment)
+	changes := appendAttachmentHistoryChange(nil, nil, &newSnapshot)
+	if err := recordRelatedEntityHistory(c.ctx, c.tx, c.gid, payload.EntityID, changes); err != nil {
+		return offlineCommandApplyResult{}, err
 	}
 	return offlineCommandApplyResult{
 		Status:          offlineCommandStatusApplied,
@@ -729,6 +745,29 @@ func handleOfflineAttachmentUpdate(
 		}, nil
 	}
 
+	oldTargetRow, err := c.tx.Attachment.Query().
+		Where(
+			attachment.ID(payload.AttachmentID),
+			attachment.TypeNEQ(attachment.TypeThumbnail),
+			attachment.HasEntityWith(entity.ID(payload.EntityID), entity.HasGroupWith(group.ID(c.gid))),
+		).
+		Only(c.ctx)
+	if ent.IsNotFound(err) {
+		return offlineMissingRecordConflict(offlineAttachmentRecordType, payload.AttachmentID, targetSelection), nil
+	}
+	if err != nil {
+		return offlineCommandApplyResult{}, err
+	}
+	var oldPrimarySiblings []*ent.Attachment
+	if desiredPrimary && desiredType == attachment.TypePhoto.String() {
+		oldPrimarySiblings, err = loadPrimaryPhotoSiblingRows(
+			c.ctx, c.tx, c.gid, payload.EntityID, payload.AttachmentID,
+		)
+		if err != nil {
+			return offlineCommandApplyResult{}, err
+		}
+	}
+
 	updated, err := c.tx.Attachment.Update().
 		Where(
 			attachment.ID(payload.AttachmentID),
@@ -755,6 +794,20 @@ func handleOfflineAttachmentUpdate(
 			Exec(c.ctx); err != nil {
 			return offlineCommandApplyResult{}, err
 		}
+	}
+
+	newTargetRow, err := c.tx.Attachment.Query().
+		Where(
+			attachment.ID(payload.AttachmentID),
+			attachment.HasEntityWith(entity.ID(payload.EntityID), entity.HasGroupWith(group.ID(c.gid))),
+		).
+		Only(c.ctx)
+	if err != nil {
+		return offlineCommandApplyResult{}, err
+	}
+	changes := attachmentUpdateHistoryChanges(oldTargetRow, newTargetRow, oldPrimarySiblings)
+	if err := recordRelatedEntityHistory(c.ctx, c.tx, c.gid, payload.EntityID, changes); err != nil {
+		return offlineCommandApplyResult{}, err
 	}
 	return offlineCommandApplyResult{
 		Status:          offlineCommandStatusApplied,
@@ -837,8 +890,7 @@ func handleOfflineAttachmentDelete(
 
 	inner := *c.repo.attachments
 	inner.db = c.tx.Client()
-	inner.inTx = true
-	if err := inner.deleteWithin(c.ctx, c.gid, payload.AttachmentID); err != nil {
+	if err := inner.deleteWithin(c.ctx, c.tx, c.gid, payload.AttachmentID, true); err != nil {
 		if ent.IsNotFound(err) {
 			return offlineMissingRecordConflict(offlineAttachmentRecordType, payload.AttachmentID, targetSelection), nil
 		}

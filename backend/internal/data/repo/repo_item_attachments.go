@@ -66,9 +66,6 @@ type AttachmentRepo struct {
 	// unlimited: self-hosted installations keep accounting but never refuse an
 	// upload because of it.
 	sizeLimit int64
-	// inTx marks a copy that runs inside a caller-owned transaction, such as
-	// group deletion. Delete must not start or commit another transaction then.
-	inTx bool
 }
 
 // ErrAttachmentQuotaExceeded is returned when an upload would push its
@@ -595,6 +592,7 @@ func (r *AttachmentRepo) GetConnString() string {
 	return r.storage.ConnString
 }
 
+//nolint:gocyclo // upload accounting, primary-photo switch and history commit stay in one transaction
 func (r *AttachmentRepo) Create(ctx context.Context, itemID uuid.UUID, doc ItemCreateAttachment, typ attachment.Type, primary bool) (*ent.Attachment, error) {
 	ctx, span := otel.Tracer("data").Start(ctx, "repo.AttachmentRepo.Create")
 	defer span.End()
@@ -624,7 +622,26 @@ func (r *AttachmentRepo) Create(ctx context.Context, itemID uuid.UUID, doc ItemC
 		SetEntityID(itemID).
 		SetTitle(doc.Title)
 
+	// Get the group ID for the item the attachment is being created for
+	itemGroup, err := tx.Entity.Query().QueryGroup().Where(group.HasEntitiesWith(entity.ID(itemID))).First(ctx)
+	if err != nil {
+		log.Error().Str("event", oplog.EventAttachmentLifecycle).Str("error_type", oplog.ErrorType(err)).Msg("failed to get item group")
+		err := tx.Rollback()
+		if err != nil {
+			return nil, err
+		}
+		return nil, err
+	}
+
+	var previousPrimary []*ent.Attachment
 	if typ == attachment.TypePhoto && primary {
+		previousPrimary, err = loadPrimaryAttachmentRows(ctx, tx, itemGroup.ID, itemID, bldrId)
+		if err != nil {
+			if rollbackErr := tx.Rollback(); rollbackErr != nil {
+				return nil, rollbackErr
+			}
+			return nil, err
+		}
 		bldr = bldr.SetPrimary(true)
 		err := tx.Attachment.Update().
 			Where(
@@ -662,17 +679,6 @@ func (r *AttachmentRepo) Create(ctx context.Context, itemID uuid.UUID, doc ItemC
 		if cnt == 0 {
 			bldr = bldr.SetPrimary(true)
 		}
-	}
-
-	// Get the group ID for the item the attachment is being created for
-	itemGroup, err := tx.Entity.Query().QueryGroup().Where(group.HasEntitiesWith(entity.ID(itemID))).First(ctx)
-	if err != nil {
-		log.Error().Str("event", oplog.EventAttachmentLifecycle).Str("error_type", oplog.ErrorType(err)).Msg("failed to get item group")
-		err := tx.Rollback()
-		if err != nil {
-			return nil, err
-		}
-		return nil, err
 	}
 
 	content, err := io.ReadAll(doc.Content)
@@ -733,6 +739,14 @@ func (r *AttachmentRepo) Create(ctx context.Context, itemID uuid.UUID, doc ItemC
 		return nil, err
 	}
 
+	if err := recordAttachmentCreatedHistory(ctx, tx, itemGroup.ID, itemID, previousPrimary, attachmentDb); err != nil {
+		cleanupBlob()
+		if rollbackErr := tx.Rollback(); rollbackErr != nil {
+			return nil, rollbackErr
+		}
+		return nil, err
+	}
+
 	if err := tx.Commit(); err != nil {
 		// A commit error is ambiguous: the transaction may have committed. Do
 		// not delete a blob that a committed row might now reference.
@@ -778,7 +792,18 @@ func (r *AttachmentRepo) CreateExternalLink(ctx context.Context, entityID uuid.U
 		attType = attachment.TypeAttachment
 	}
 
-	att, err := r.db.Attachment.Create().
+	tx, err := r.db.Tx(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	itemGroup, err := tx.Entity.Query().QueryGroup().Where(group.HasEntitiesWith(entity.ID(entityID))).First(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	att, err := tx.Attachment.Create().
 		SetID(uuid.New()).
 		SetCreatedAt(time.Now()).
 		SetUpdatedAt(time.Now()).
@@ -793,6 +818,15 @@ func (r *AttachmentRepo) CreateExternalLink(ctx context.Context, entityID uuid.U
 		return nil, err
 	}
 
+	newSnapshot := attachmentHistorySnapshotFromRow(att)
+	changes := appendAttachmentHistoryChange(nil, nil, &newSnapshot)
+	if err := recordRelatedEntityHistory(ctx, tx, itemGroup.ID, entityID, changes); err != nil {
+		return nil, err
+	}
+
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
 	return att, nil
 }
 
@@ -859,46 +893,76 @@ func (r *AttachmentRepo) GetForEntity(ctx context.Context, gid, entityID, id uui
 	return r.getScoped(ctx, gid, id, &entityID)
 }
 
+// Update applies metadata changes; a non-empty Title also renames the
+// attachment in the same transaction and history revision. Empty Title leaves
+// the stored title unchanged; UpdateWithTitle applies full replacements.
 func (r *AttachmentRepo) Update(ctx context.Context, gid uuid.UUID, id uuid.UUID, data *ItemAttachmentUpdate) (*ent.Attachment, error) {
-	// Validate that the attachment belongs to the specified group
-	_, err := r.db.Attachment.Query().
+	var title *string
+	if data.Title != "" {
+		title = &data.Title
+	}
+	return r.updateAttachment(ctx, gid, id, data, title)
+}
+
+// UpdateWithTitle applies metadata and title edits in one transaction and one
+// history revision. It is the repository path used by the attachment update
+// service.
+func (r *AttachmentRepo) UpdateWithTitle(ctx context.Context, gid uuid.UUID, id uuid.UUID, data *ItemAttachmentUpdate) (*ent.Attachment, error) {
+	return r.updateAttachment(ctx, gid, id, data, &data.Title)
+}
+
+func (r *AttachmentRepo) updateAttachment(ctx context.Context, gid uuid.UUID, id uuid.UUID, data *ItemAttachmentUpdate, title *string) (*ent.Attachment, error) {
+	tx, err := r.db.Tx(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	target, err := tx.Attachment.Query().
 		Where(
 			attachment.ID(id),
 			attachment.HasEntityWith(entity.HasGroupWith(group.ID(gid))),
 		).
+		WithEntity().
 		Only(ctx)
 	if err != nil {
 		return nil, err
 	}
+	if target.Edges.Entity == nil {
+		return nil, &ent.NotFoundError{}
+	}
+	entityID := target.Edges.Entity.ID
 
-	// TODO: execute within Tx
 	typ := attachment.Type(data.Type)
-
-	bldr := r.db.Attachment.UpdateOneID(id).
-		SetType(typ)
-
-	// Primary only applies to photos
+	desiredPrimary := false
 	if typ == attachment.TypePhoto {
-		bldr = bldr.SetPrimary(data.Primary)
-	} else {
-		bldr = bldr.SetPrimary(false)
+		desiredPrimary = data.Primary
 	}
 
+	var siblings []*ent.Attachment
+	if typ == attachment.TypePhoto && desiredPrimary {
+		siblings, err = loadPrimaryPhotoSiblingRows(ctx, tx, gid, entityID, id)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	bldr := tx.Attachment.UpdateOneID(id).
+		SetType(typ).
+		SetPrimary(desiredPrimary)
+	if title != nil {
+		bldr = bldr.SetTitle(*title)
+	}
 	updatedAttachment, err := bldr.Save(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	attachmentItem, err := updatedAttachment.QueryEntity().Only(ctx)
-	if err != nil {
-		return nil, err
-	}
-
 	// Only remove primary status from other photo attachments when setting a new photo as primary
-	if typ == attachment.TypePhoto && data.Primary {
-		err = r.db.Attachment.Update().
+	if typ == attachment.TypePhoto && desiredPrimary {
+		err = tx.Attachment.Update().
 			Where(
-				attachment.HasEntityWith(entity.ID(attachmentItem.ID)),
+				attachment.HasEntityWith(entity.ID(entityID)),
 				attachment.IDNEQ(updatedAttachment.ID),
 				attachment.TypeEQ(attachment.TypePhoto),
 			).
@@ -909,16 +973,22 @@ func (r *AttachmentRepo) Update(ctx context.Context, gid uuid.UUID, id uuid.UUID
 		}
 	}
 
-	return r.Get(ctx, gid, updatedAttachment.ID)
+	if target.Type != attachment.TypeThumbnail {
+		changes := attachmentUpdateHistoryChanges(target, updatedAttachment, siblings)
+		if err := recordRelatedEntityHistory(ctx, tx, gid, entityID, changes); err != nil {
+			return nil, err
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return r.Get(ctx, gid, id)
 }
 
 func (r *AttachmentRepo) Delete(ctx context.Context, gid uuid.UUID, id uuid.UUID) error {
 	ctx, span := otel.Tracer("data").Start(ctx, "repo.AttachmentRepo.Delete")
 	defer span.End()
-
-	if r.inTx {
-		return r.deleteWithin(ctx, gid, id)
-	}
 
 	tx, err := r.db.Tx(ctx)
 	if err != nil {
@@ -928,8 +998,7 @@ func (r *AttachmentRepo) Delete(ctx context.Context, gid uuid.UUID, id uuid.UUID
 
 	inner := *r
 	inner.db = tx.Client()
-	inner.inTx = true
-	if err := inner.deleteWithin(ctx, gid, id); err != nil {
+	if err := inner.deleteWithin(ctx, tx, gid, id, true); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -938,7 +1007,7 @@ func (r *AttachmentRepo) Delete(ctx context.Context, gid uuid.UUID, id uuid.UUID
 // deleteWithin deletes one attachment row and its blob. The caller must hold a
 // transaction; the group row is locked first so the "last row for this blob"
 // check cannot race with another delete in the same collection.
-func (r *AttachmentRepo) deleteWithin(ctx context.Context, gid uuid.UUID, id uuid.UUID) error {
+func (r *AttachmentRepo) deleteWithin(ctx context.Context, tx *ent.Tx, gid uuid.UUID, id uuid.UUID, recordHistory bool) error {
 	// A no-op increment locks the group row until commit and does not change
 	// the accounted bytes.
 	if _, err := r.db.Group.UpdateOneID(gid).AddAttachmentBytes(0).Save(ctx); err != nil {
@@ -951,8 +1020,14 @@ func (r *AttachmentRepo) deleteWithin(ctx context.Context, gid uuid.UUID, id uui
 			attachment.ID(id),
 			attachment.HasEntityWith(entity.HasGroupWith(group.ID(gid))),
 		).
+		WithEntity().
 		Only(ctx)
 	if err != nil {
+		return err
+	}
+
+	oldSnapshot, entityID := attachmentDeleteHistoryState(doc, recordHistory)
+	if err := recordAttachmentDeletedHistory(ctx, tx, gid, entityID, oldSnapshot); err != nil {
 		return err
 	}
 
@@ -1071,24 +1146,49 @@ func (r *AttachmentRepo) deleteWithin(ctx context.Context, gid uuid.UUID, id uui
 		return err
 	}
 	if len(all) == 1 {
-		return r.releaseBytes(ctx, gid, blobBytes)
+		if err := r.releaseBytes(ctx, gid, blobBytes); err != nil {
+			return err
+		}
 	}
 	return nil
 }
 
 func (r *AttachmentRepo) Rename(ctx context.Context, gid uuid.UUID, id uuid.UUID, title string) (*ent.Attachment, error) {
-	// Validate that the attachment belongs to the specified group
-	_, err := r.db.Attachment.Query().
+	tx, err := r.db.Tx(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	target, err := tx.Attachment.Query().
 		Where(
 			attachment.ID(id),
 			attachment.HasEntityWith(entity.HasGroupWith(group.ID(gid))),
 		).
+		WithEntity().
 		Only(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	return r.db.Attachment.UpdateOneID(id).SetTitle(title).Save(ctx)
+	updated, err := tx.Attachment.UpdateOneID(id).SetTitle(title).Save(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	if target.Type != attachment.TypeThumbnail && target.Edges.Entity != nil {
+		oldSnapshot := attachmentHistorySnapshotFromRow(target)
+		newSnapshot := attachmentHistorySnapshotFromRow(updated)
+		changes := appendAttachmentHistoryChange(nil, &oldSnapshot, &newSnapshot)
+		if err := recordRelatedEntityHistory(ctx, tx, gid, target.Edges.Entity.ID, changes); err != nil {
+			return nil, err
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return updated, nil
 }
 
 //nolint:gocyclo

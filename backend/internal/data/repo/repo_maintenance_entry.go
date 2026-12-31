@@ -68,10 +68,7 @@ type (
 	}
 )
 
-var (
-	mapMaintenanceEntryErr  = mapTErrFunc(mapMaintenanceEntry)
-	mapEachMaintenanceEntry = mapTEachFunc(mapMaintenanceEntry)
-)
+var mapEachMaintenanceEntry = mapTEachFunc(mapMaintenanceEntry)
 
 func mapMaintenanceEntry(entry *ent.MaintenanceEntry) MaintenanceEntry {
 	return MaintenanceEntry{
@@ -124,11 +121,17 @@ func (r *MaintenanceEntryRepository) CountScheduled(ctx context.Context, gid uui
 }
 
 func (r *MaintenanceEntryRepository) Create(ctx context.Context, gid, itemID uuid.UUID, input MaintenanceEntryCreate) (MaintenanceEntry, error) {
+	tx, err := r.db.Tx(ctx)
+	if err != nil {
+		return MaintenanceEntry{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
 	// Verify the target item belongs to the caller's group before creating an
 	// entry against it. Without this check, a caller in group A could POST a
 	// maintenance entry to any item UUID guessed in group B; the entry would
 	// then surface in B's maintenance log with no audit trail.
-	owned, err := r.db.Entity.Query().
+	owned, err := tx.Entity.Query().
 		Where(entity.ID(itemID), entity.HasGroupWith(group.ID(gid))).
 		Exist(ctx)
 	if err != nil {
@@ -138,7 +141,7 @@ func (r *MaintenanceEntryRepository) Create(ctx context.Context, gid, itemID uui
 		return MaintenanceEntry{}, &ent.NotFoundError{}
 	}
 
-	item, err := r.db.MaintenanceEntry.Create().
+	item, err := tx.MaintenanceEntry.Create().
 		SetEntityID(itemID).
 		SetDate(input.CompletedDate.Time()).
 		SetScheduledDate(input.ScheduledDate.Time()).
@@ -146,31 +149,59 @@ func (r *MaintenanceEntryRepository) Create(ctx context.Context, gid, itemID uui
 		SetDescription(input.Description).
 		SetCost(input.Cost).
 		Save(ctx)
-
-	return mapMaintenanceEntryErr(item, err)
-}
-
-func (r *MaintenanceEntryRepository) Update(ctx context.Context, gid uuid.UUID, id uuid.UUID, input MaintenanceEntryUpdate) (MaintenanceEntry, error) {
-	owned, err := r.db.MaintenanceEntry.Query().Where(
-		maintenanceentry.ID(id),
-		maintenanceentry.HasEntityWith(entity.HasGroupWith(group.ID(gid))),
-	).Exist(ctx)
 	if err != nil {
 		return MaintenanceEntry{}, err
 	}
-	if !owned {
-		return MaintenanceEntry{}, &ent.NotFoundError{}
+
+	newSnapshot := maintenanceHistorySnapshotFromRow(item)
+	changes := appendMaintenanceHistoryChange(nil, nil, &newSnapshot)
+	if err := recordRelatedEntityHistory(ctx, tx, gid, itemID, changes); err != nil {
+		return MaintenanceEntry{}, err
 	}
 
-	item, err := r.db.MaintenanceEntry.UpdateOneID(id).
+	if err := tx.Commit(); err != nil {
+		return MaintenanceEntry{}, err
+	}
+	return mapMaintenanceEntry(item), nil
+}
+
+func (r *MaintenanceEntryRepository) Update(ctx context.Context, gid uuid.UUID, id uuid.UUID, input MaintenanceEntryUpdate) (MaintenanceEntry, error) {
+	tx, err := r.db.Tx(ctx)
+	if err != nil {
+		return MaintenanceEntry{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	current, err := tx.MaintenanceEntry.Query().Where(
+		maintenanceentry.ID(id),
+		maintenanceentry.HasEntityWith(entity.HasGroupWith(group.ID(gid))),
+	).Only(ctx)
+	if err != nil {
+		return MaintenanceEntry{}, err
+	}
+
+	item, err := tx.MaintenanceEntry.UpdateOneID(id).
 		SetDate(input.CompletedDate.Time()).
 		SetScheduledDate(input.ScheduledDate.Time()).
 		SetName(input.Name).
 		SetDescription(input.Description).
 		SetCost(input.Cost).
 		Save(ctx)
+	if err != nil {
+		return MaintenanceEntry{}, err
+	}
 
-	return mapMaintenanceEntryErr(item, err)
+	before := maintenanceHistorySnapshotFromRow(current)
+	after := maintenanceHistorySnapshotFromRow(item)
+	changes := appendMaintenanceHistoryChange(nil, &before, &after)
+	if err := recordRelatedEntityHistory(ctx, tx, gid, current.EntityID, changes); err != nil {
+		return MaintenanceEntry{}, err
+	}
+
+	if err := tx.Commit(); err != nil {
+		return MaintenanceEntry{}, err
+	}
+	return mapMaintenanceEntry(item), nil
 }
 
 func (r *MaintenanceEntryRepository) GetMaintenanceByItemID(ctx context.Context, groupID, itemID uuid.UUID, filters MaintenanceFilters) ([]MaintenanceEntryWithDetails, error) {
@@ -219,7 +250,21 @@ func (r *MaintenanceEntryRepository) GetMaintenanceByItemID(ctx context.Context,
 }
 
 func (r *MaintenanceEntryRepository) Delete(ctx context.Context, gid uuid.UUID, id uuid.UUID) error {
-	deleted, err := r.db.MaintenanceEntry.Delete().Where(
+	tx, err := r.db.Tx(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	current, err := tx.MaintenanceEntry.Query().Where(
+		maintenanceentry.ID(id),
+		maintenanceentry.HasEntityWith(entity.HasGroupWith(group.ID(gid))),
+	).Only(ctx)
+	if err != nil {
+		return err
+	}
+
+	deleted, err := tx.MaintenanceEntry.Delete().Where(
 		maintenanceentry.ID(id),
 		maintenanceentry.HasEntityWith(entity.HasGroupWith(group.ID(gid))),
 	).Exec(ctx)
@@ -229,5 +274,11 @@ func (r *MaintenanceEntryRepository) Delete(ctx context.Context, gid uuid.UUID, 
 	if deleted == 0 {
 		return &ent.NotFoundError{}
 	}
-	return nil
+
+	before := maintenanceHistorySnapshotFromRow(current)
+	changes := appendMaintenanceHistoryChange(nil, &before, nil)
+	if err := recordRelatedEntityHistory(ctx, tx, gid, current.EntityID, changes); err != nil {
+		return err
+	}
+	return tx.Commit()
 }

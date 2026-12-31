@@ -46,7 +46,7 @@ func (svc *EntityService) AttachmentUpdate(ctx Context, gid uuid.UUID, entityID 
 	ctx.Context = spanCtx
 
 	updateCtx, updateSpan := entityServiceTracer().Start(spanCtx, "service.EntityService.AttachmentUpdate.update")
-	attachment, err := svc.repo.Attachments.Update(updateCtx, gid, data.ID, data)
+	_, err := svc.repo.Attachments.UpdateWithTitle(updateCtx, gid, data.ID, data)
 	if err != nil {
 		recordServiceSpanError(updateSpan, err)
 		updateSpan.End()
@@ -54,16 +54,6 @@ func (svc *EntityService) AttachmentUpdate(ctx Context, gid uuid.UUID, entityID 
 		return repo.EntityOut{}, err
 	}
 	updateSpan.End()
-
-	renameCtx, renameSpan := entityServiceTracer().Start(spanCtx, "service.EntityService.AttachmentUpdate.rename")
-	_, err = svc.repo.Attachments.Rename(renameCtx, gid, attachment.ID, data.Title)
-	if err != nil {
-		recordServiceSpanError(renameSpan, err)
-		renameSpan.End()
-		recordServiceSpanError(span, err)
-		return repo.EntityOut{}, err
-	}
-	renameSpan.End()
 
 	out, err := svc.repo.Entities.GetOneByGroup(ctx, ctx.GID, entityID)
 	if err != nil {
