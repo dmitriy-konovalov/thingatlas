@@ -90,6 +90,12 @@ source/author/mobile match the issue.
   author/source badges, filters (all/movement/change), cursor load-more without
   losing events, empty/filtered-empty/error/retry states, location route, mobile
   overflow checks at 320/390 px, and no edit/delete controls.
+- CI follow-up: the first PR run failed only in webkit because the production
+  PWA service worker bypassed `page.route` mocks for later history requests and
+  sent them to the real API, which returned 401. The spec now sets
+  `test.use({ serviceWorkers: "block" })` like the other mock-based specs. The
+  spec was re-run against the production build (`pnpm run build`, served with
+  SPA fallback): 9 tests pass across chromium, firefox and webkit.
 - `cd frontend && pnpm run typecheck`, `pnpm run lint:ci`, `pnpm run build`,
   `./.github/scripts/verify-license-notices.sh`, `git diff --check` — all pass
   (lint retains one pre-existing warning in `locales/zh-TW.test.ts`).

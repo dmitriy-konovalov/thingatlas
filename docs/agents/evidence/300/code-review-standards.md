@@ -101,7 +101,9 @@ Remaining non-blocking judgement calls:
 - `cd frontend && pnpm exec vitest --run --config ./test/vitest.config.ts lib/entity-history.test.ts lib/api/classes/items.test.ts composables/use-collection-reader.test.ts localization/saas-locales.test.ts locales/locale-parity.test.ts`
   — 5 files, 31 tests pass.
 - `cd frontend && E2E_BASE_URL=http://localhost:3000 pnpm exec playwright test -c ./test/playwright.config.ts entity-history.browser.spec.ts`
-  — 9 tests pass across chromium, firefox and webkit.
+  — 9 tests pass across chromium, firefox and webkit. The spec blocks service
+  workers (`test.use({ serviceWorkers: "block" })`) so production PWA caching
+  cannot bypass its `page.route` mocks; verified against the production build.
 - `cd frontend && pnpm run build` — production build and PWA verification pass.
 - `./.github/scripts/verify-license-notices.sh` — pass.
 - `git diff --check` — pass.

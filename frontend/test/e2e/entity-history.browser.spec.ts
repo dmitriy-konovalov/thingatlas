@@ -1,6 +1,10 @@
 import { expect, test } from "@playwright/test";
 import type { Locator, Page, Route } from "@playwright/test";
 
+// This spec mocks every API request with page.route; a production PWA service
+// worker would otherwise intercept later history requests and bypass the mock.
+test.use({ serviceWorkers: "block" });
+
 const itemId = "11111111-1111-4111-8111-111111111111";
 const emptyItemId = "22222222-2222-4222-8222-222222222222";
 const errorItemId = "33333333-3333-4333-8333-333333333333";
