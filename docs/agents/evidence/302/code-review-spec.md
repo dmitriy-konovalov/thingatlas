@@ -66,15 +66,40 @@ Minor non-blocking notes: the repository raw SQL uses `$1`/`$2` placeholders
 the shared writer performs a per-entity existence check; correctness is
 unaffected.
 
+## Merge with updated main (`4196e0b9`) and re-review at `8c52d652`
+
+PR #311 (issue #298) merged `main` at `4196e0b9` with implicit descendant
+moves, the `idx_entities_children` index migration, ADR/glossary updates and
+the same base integration fix (`33a8c4bb`). The branch merged `origin/main` in
+`8c52d652`:
+
+- #302 export/import behavior is preserved: `entity_history_events` table
+  spec, round-trip restore, in-transaction `RecordImportedEntityHistory` with
+  synthetic imported events only for entities without restored history, old
+  archive support, schema version 1 and docs.
+- The shared history writer now also returns generated IDs for #298's implicit
+  moves; `sqlHistoryEventWriter` returns its inserted ID and
+  `RecordImportedEntityHistory` ignores it, so no #302 behavior changed.
+- The PostgreSQL CI regex contains both #298 and #302 test names; all #298
+  code/migrations/tests from main are retained.
+
+**Spec merge re-review verdict: Pass — all issue #302 acceptance criteria
+remain satisfied; no #302 behavior lost and no new scope creep.**
+
 ## Verification
 
 - `cd backend && TMPDIR=/private/tmp go test ./... -count=1` — all packages
-  pass at `b06bdcec`.
+  pass at `b06bdcec` and again at merge commit `8c52d652` (SQLite).
 - `cd backend && TEST_POSTGRES_URL=... go test -p 1 -count=1 ./app/api
   ./internal/core/services ./internal/data/revocations ./internal/data/repo
   ./internal/data/migrations -run '<CI PostgreSQL test selection including
-  TestPostgresCollectionImportRestoresEntityHistory and
-  TestPostgresCollectionImportHistorySynthesis>'` — pass at `b06bdcec`.
-- `cd backend && golangci-lint run --timeout=6m` — 0 issues.
+  TestPostgresCollectionImportRestoresEntityHistory,
+  TestPostgresCollectionImportHistorySynthesis and
+  TestPostgresEntityRepository_ImplicitMoves>'`
+  — pass at `b06bdcec` and `8c52d652` on PostgreSQL 17.
+- `cd backend && golangci-lint run --timeout=6m` — 0 issues at `b06bdcec` and
+  `8c52d652`.
+- `cd backend && go vet ./internal/core/services ./internal/data/repo
+  ./app/api/...` — pass at `b06bdcec` and `8c52d652`.
 - `git diff --check` — pass.
 - Skipped: frontend checks (no frontend changes).

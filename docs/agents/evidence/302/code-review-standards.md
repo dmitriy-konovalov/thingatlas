@@ -82,18 +82,52 @@ Remaining judgement calls accepted for this task:
 - `importedHistoryEntity.entityTypeID` is used while loading `isLocation` and
   retained on the struct.
 
+## Merge with updated main (`4196e0b9`) and re-review at `8c52d652`
+
+PR #311 (issue #298) was merged into `main` at `4196e0b9` and also contained
+the base integration fix (`33a8c4bb`) plus implicit descendant moves and the
+`idx_entities_children` index migration. Branch `feat/302-history-export-import`
+merged `origin/main` in `8c52d652`.
+
+Conflict resolution:
+
+- `backend/internal/data/repo/repo_entity_history.go`: combines #302's
+  `historyEventWriter` / `appendHistoryEvents` abstraction with #298's
+  `appendEntityHistoryEventsReturningIDs`. `createHistoryEvent` now returns the
+  generated event UUID for both writers; `appendHistoryEvents` returns the IDs
+  while keeping entity/group validation and event normalization shared.
+- `backend/internal/data/repo/repo_entity_history_import.go`:
+  `sqlHistoryEventWriter.createHistoryEvent` returns its generated UUID;
+  `RecordImportedEntityHistory` continues to write through the shared
+  repository path and ignores returned IDs.
+- `.github/workflows/partial-backend.yaml`: one PostgreSQL test selection keeps
+  both #298 (`TestPostgresEntityRepository_ImplicitMoves`) and #302
+  (`TestPostgresCollectionImportRestoresEntityHistory`,
+  `TestPostgresCollectionImportHistorySynthesis`) tests.
+- `service_items_attachments_test.go` and
+  `repo_entity_related_history_test.go`: resolved to `origin/main` versions
+  from the already-merged base integration fix; all #298 implicit-move code,
+  migrations, ADR and glossary changes are preserved.
+
+**Standards merge re-review verdict: Pass — coherent conflict resolution, no
+new documented-standard violations or regressions in #302; earlier judgement
+calls remain non-blocking.**
+
 ## Verification
 
 - `cd backend && TMPDIR=/private/tmp go test ./... -count=1` — all packages
-  pass at `b06bdcec`.
+  pass at `b06bdcec` and again at merge commit `8c52d652` (SQLite).
 - `cd backend && TEST_POSTGRES_URL=... go test -p 1 -count=1 ./app/api
   ./internal/core/services ./internal/data/revocations ./internal/data/repo
   ./internal/data/migrations -run '<CI PostgreSQL test selection including
-  TestPostgresCollectionImportRestoresEntityHistory and
-  TestPostgresCollectionImportHistorySynthesis>'` — pass at `b06bdcec`.
-- `cd backend && golangci-lint run --timeout=6m` — 0 issues.
+  TestPostgresCollectionImportRestoresEntityHistory,
+  TestPostgresCollectionImportHistorySynthesis and
+  TestPostgresEntityRepository_ImplicitMoves>'` — pass at `b06bdcec` and
+  `8c52d652` on PostgreSQL 17.
+- `cd backend && golangci-lint run --timeout=6m` — 0 issues at `b06bdcec` and
+  `8c52d652`.
 - `cd backend && go vet ./internal/core/services ./internal/data/repo
-  ./app/api/...` — pass.
+  ./app/api/...` — pass at `b06bdcec` and `8c52d652`.
 - `git diff --check` — pass.
 - Skipped: frontend checks (no frontend changes); docs site build (only
   `import.mdx` prose updated).
