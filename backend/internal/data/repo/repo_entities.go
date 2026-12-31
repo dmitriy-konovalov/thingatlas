@@ -1960,6 +1960,10 @@ func (r *EntityRepository) UpdateByGroup(ctx context.Context, gid uuid.UUID, dat
 			_ = tx.Rollback()
 		}
 	}()
+	if err := lockEntityGraph(ctx, tx, gid); err != nil {
+		recordSpanError(span, err)
+		return EntityOut{}, err
+	}
 
 	// A hosted type change may turn a location into an item, so the check and
 	// the update share the transaction.
@@ -1986,6 +1990,11 @@ func (r *EntityRepository) UpdateByGroup(ctx context.Context, gid uuid.UUID, dat
 	span.SetAttributes(attribute.Bool("entity.location_override.set", locationOverride != uuid.Nil))
 
 	before, err := loadEntityHistorySnapshot(ctx, tx, gid, data.ID)
+	if err != nil {
+		recordSpanError(span, err)
+		return EntityOut{}, err
+	}
+	implicitBefore, err := captureUpdateByGroupImplicitMoves(ctx, tx, gid, before, data, parentID, locationOverride)
 	if err != nil {
 		recordSpanError(span, err)
 		return EntityOut{}, err
@@ -2072,20 +2081,9 @@ func (r *EntityRepository) UpdateByGroup(ctx context.Context, gid uuid.UUID, dat
 	}
 	execSpan.End()
 
-	// Sync means "children have no location of their own", so drop theirs.
-	// Only the location column: touching parent here is what flattened the
-	// hierarchy on every save before #1591.
-	if data.SyncChildEntityLocations {
-		syncCtx, syncSpan := entityTracer().Start(ctx, "repo.EntityRepository.UpdateByGroup.syncChildLocations")
-		cleared, err := clearChildLocationOverrides(syncCtx, tx.Entity, gid, data.ID)
-		if err != nil {
-			recordSpanError(syncSpan, err)
-			syncSpan.End()
-			recordSpanError(span, err)
-			return EntityOut{}, err
-		}
-		syncSpan.SetAttributes(attribute.Int("children.location_overrides.cleared", cleared))
-		syncSpan.End()
+	if err := clearSyncedChildLocationOverrides(ctx, tx, gid, data); err != nil {
+		recordSpanError(span, err)
+		return EntityOut{}, err
 	}
 
 	if err := syncEntityFieldsFromUpdate(ctx, tx, gid, data.ID, data.Fields); err != nil {
@@ -2093,8 +2091,16 @@ func (r *EntityRepository) UpdateByGroup(ctx context.Context, gid uuid.UUID, dat
 		return EntityOut{}, err
 	}
 
-	if err := r.recordEntityHistoryChange(
-		ctx, tx, gid, before, nil, true, newEntityHistoryMeta(),
+	meta := newEntityHistoryMeta()
+	causeEventID, err := r.recordEntityHistoryChange(
+		ctx, tx, gid, before, nil, true, meta,
+	)
+	if err != nil {
+		recordSpanError(span, err)
+		return EntityOut{}, err
+	}
+	if err := r.recordImplicitDescendantMoves(
+		ctx, tx, gid, data.ID, causeEventID, implicitBefore, meta,
 	); err != nil {
 		recordSpanError(span, err)
 		return EntityOut{}, err
@@ -2113,6 +2119,30 @@ func (r *EntityRepository) UpdateByGroup(ctx context.Context, gid uuid.UUID, dat
 	out, err := r.GetOneByGroup(ctx, gid, data.ID)
 	recordSpanError(span, err)
 	return out, err
+}
+
+// clearSyncedChildLocationOverrides applies the "children have no location of
+// their own" toggle. Only the location column is touched: reparenting children
+// here is what flattened the hierarchy on every save before #1591.
+func clearSyncedChildLocationOverrides(
+	ctx context.Context,
+	tx *ent.Tx,
+	gid uuid.UUID,
+	data EntityUpdate,
+) error {
+	if !data.SyncChildEntityLocations {
+		return nil
+	}
+	syncCtx, syncSpan := entityTracer().Start(ctx, "repo.EntityRepository.UpdateByGroup.syncChildLocations")
+	cleared, err := clearChildLocationOverrides(syncCtx, tx.Entity, gid, data.ID)
+	if err != nil {
+		recordSpanError(syncSpan, err)
+		syncSpan.End()
+		return err
+	}
+	syncSpan.SetAttributes(attribute.Int("children.location_overrides.cleared", cleared))
+	syncSpan.End()
+	return nil
 }
 
 func syncEntityFieldsFromUpdate(
@@ -2280,7 +2310,7 @@ func (r *EntityRepository) patchOnce(ctx context.Context, gid, id uuid.UUID, dat
 			}
 		}
 	}()
-	if data.ParentID != uuid.Nil || data.LocationID != uuid.Nil || data.ClearParent || data.ClearLocation {
+	if data.ParentID != uuid.Nil || data.LocationID != uuid.Nil || data.ClearParent || data.ClearLocation || data.EntityTypeID != uuid.Nil {
 		if err := lockEntityGraph(ctx, tx, gid); err != nil {
 			return err
 		}
@@ -3034,11 +3064,24 @@ func (r *EntityRepository) UpdateContainer(ctx context.Context, gid, id uuid.UUI
 			_ = tx.Rollback()
 		}
 	}()
+	if err := lockEntityGraph(ctx, tx, gid); err != nil {
+		recordSpanError(span, err)
+		return EntityOut{}, err
+	}
 
 	before, err := loadEntityHistorySnapshot(ctx, tx, gid, id)
 	if err != nil {
 		recordSpanError(span, err)
 		return EntityOut{}, err
+	}
+	var implicitBefore descendantPlacementCapture
+	if historyNamedRefID(before.Parent) != data.ParentID {
+		captured, captureErr := captureDescendantPlacements(ctx, tx, gid, id)
+		if captureErr != nil {
+			recordSpanError(span, captureErr)
+			return EntityOut{}, captureErr
+		}
+		implicitBefore = captured
 	}
 
 	q := tx.Entity.Update().
@@ -3060,8 +3103,16 @@ func (r *EntityRepository) UpdateContainer(ctx context.Context, gid, id uuid.UUI
 		recordSpanError(span, err)
 		return EntityOut{}, err
 	}
-	if err := r.recordEntityHistoryChange(
-		ctx, tx, gid, before, nil, false, newEntityHistoryMeta(),
+	meta := newEntityHistoryMeta()
+	causeEventID, err := r.recordEntityHistoryChange(
+		ctx, tx, gid, before, nil, false, meta,
+	)
+	if err != nil {
+		recordSpanError(span, err)
+		return EntityOut{}, err
+	}
+	if err := r.recordImplicitDescendantMoves(
+		ctx, tx, gid, id, causeEventID, implicitBefore, meta,
 	); err != nil {
 		recordSpanError(span, err)
 		return EntityOut{}, err

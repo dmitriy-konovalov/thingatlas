@@ -162,6 +162,10 @@ func entityFieldHistoryValue(field *ent.EntityField) any {
 	}
 }
 
+// recordEntityHistoryChange writes the direct events for one entity change and
+// returns the ID of the direct event that caused descendant moves: the moved
+// event when present, otherwise the updated event, or uuid.Nil when no direct
+// event was written.
 func (r *EntityRepository) recordEntityHistoryChange(
 	ctx context.Context,
 	tx *ent.Tx,
@@ -170,22 +174,45 @@ func (r *EntityRepository) recordEntityHistoryChange(
 	after *entityHistorySnapshot,
 	includeAssetID bool,
 	meta *entityHistoryMeta,
-) error {
+) (uuid.UUID, error) {
 	if entityHistorySuppressed(ctx) {
-		return nil
+		return uuid.Nil, nil
 	}
 	resolvedAfter := after
 	if resolvedAfter == nil {
 		loaded, err := loadEntityHistorySnapshot(ctx, tx, gid, before.EntityID)
 		if err != nil {
-			return err
+			return uuid.Nil, err
 		}
 		resolvedAfter = &loaded
 	}
 	events := buildEntityPatchHistoryEvents(
 		gid, before, *resolvedAfter, HistoryActorFromContext(ctx), meta.revisionID, meta.occurredAt, includeAssetID,
 	)
-	return r.AppendHistoryEvents(ctx, tx, events)
+	ids, err := appendEntityHistoryEventsReturningIDs(ctx, tx, events)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	return entityHistoryCauseEventID(events, ids), nil
+}
+
+func entityHistoryCauseEventID(events []EntityHistoryEventCreate, ids []uuid.UUID) uuid.UUID {
+	cause := uuid.Nil
+	for i := range events {
+		if i >= len(ids) {
+			break
+		}
+		switch events[i].Kind {
+		case HistoryKindMoved:
+			return ids[i]
+		case HistoryKindUpdated:
+			if cause == uuid.Nil {
+				cause = ids[i]
+			}
+		case HistoryKindCreated, HistoryKindImported, HistoryKindDuplicated:
+		}
+	}
+	return cause
 }
 
 func entityCreationHistoryKind(actor HistoryActor) HistoryKind {
@@ -500,8 +527,12 @@ func historyNamedRefID(ref *historyNamedRef) uuid.UUID {
 }
 
 func historyPlacementPayload(snapshot entityHistorySnapshot) map[string]any {
+	return historyPlacementRefsPayload(snapshot.EffectiveLocation, snapshot.Parent)
+}
+
+func historyPlacementRefsPayload(location, parent *historyNamedRef) map[string]any {
 	return map[string]any{
-		"location": historyNamedRefValue(snapshot.EffectiveLocation),
-		"parent":   historyNamedRefValue(snapshot.Parent),
+		"location": historyNamedRefValue(location),
+		"parent":   historyNamedRefValue(parent),
 	}
 }

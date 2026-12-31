@@ -440,6 +440,13 @@ func handleOfflineEntityMove(
 		}, nil
 	}
 
+	if err := lockEntityGraph(c.ctx, c.tx, c.gid); err != nil {
+		return offlineCommandApplyResult{}, err
+	}
+	implicitBefore, err := captureDescendantPlacements(c.ctx, c.tx, c.gid, payload.EntityID)
+	if err != nil {
+		return offlineCommandApplyResult{}, err
+	}
 	before, err := loadEntityHistorySnapshot(c.ctx, c.tx, c.gid, payload.EntityID)
 	if err != nil {
 		return offlineCommandApplyResult{}, err
@@ -485,8 +492,15 @@ func handleOfflineEntityMove(
 			return offlineCommandApplyResult{}, errors.New("offline move child changed under lock")
 		}
 	}
-	if err := c.repo.recordEntityHistoryChange(
-		c.ctx, c.tx, c.gid, before, nil, false, newEntityHistoryMetaAt(c.now),
+	meta := newEntityHistoryMetaAt(c.now)
+	causeEventID, err := c.repo.recordEntityHistoryChange(
+		c.ctx, c.tx, c.gid, before, nil, false, meta,
+	)
+	if err != nil {
+		return offlineCommandApplyResult{}, err
+	}
+	if err := c.repo.recordImplicitDescendantMoves(
+		c.ctx, c.tx, c.gid, payload.EntityID, causeEventID, implicitBefore, meta,
 	); err != nil {
 		return offlineCommandApplyResult{}, err
 	}
