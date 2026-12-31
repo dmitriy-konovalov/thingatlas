@@ -1372,6 +1372,29 @@ func HasOfflineCommandReceiptsWith(preds ...predicate.OfflineCommandReceipt) pre
 	})
 }
 
+// HasEntityHistoryEvents applies the HasEdge predicate on the "entity_history_events" edge.
+func HasEntityHistoryEvents() predicate.Group {
+	return predicate.Group(func(s *sql.Selector) {
+		step := sqlgraph.NewStep(
+			sqlgraph.From(Table, FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, EntityHistoryEventsTable, EntityHistoryEventsColumn),
+		)
+		sqlgraph.HasNeighbors(s, step)
+	})
+}
+
+// HasEntityHistoryEventsWith applies the HasEdge predicate on the "entity_history_events" edge with a given conditions (other predicates).
+func HasEntityHistoryEventsWith(preds ...predicate.EntityHistoryEvent) predicate.Group {
+	return predicate.Group(func(s *sql.Selector) {
+		step := newEntityHistoryEventsStep()
+		sqlgraph.HasNeighborsWith(s, step, func(s *sql.Selector) {
+			for _, p := range preds {
+				p(s)
+			}
+		})
+	})
+}
+
 // HasUserGroups applies the HasEdge predicate on the "user_groups" edge.
 func HasUserGroups() predicate.Group {
 	return predicate.Group(func(s *sql.Selector) {

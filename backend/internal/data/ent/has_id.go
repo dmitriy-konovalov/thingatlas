@@ -48,6 +48,10 @@ func (_m *EntityField) GetID() uuid.UUID {
 	return _m.ID
 }
 
+func (_m *EntityHistoryEvent) GetID() uuid.UUID {
+	return _m.ID
+}
+
 func (_m *EntityTemplate) GetID() uuid.UUID {
 	return _m.ID
 }

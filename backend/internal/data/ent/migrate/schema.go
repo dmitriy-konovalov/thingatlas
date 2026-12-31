@@ -448,6 +448,53 @@ var (
 			},
 		},
 	}
+	// EntityHistoryEventsColumns holds the columns for the "entity_history_events" table.
+	EntityHistoryEventsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeUUID},
+		{Name: "revision_id", Type: field.TypeUUID},
+		{Name: "occurred_at", Type: field.TypeTime},
+		{Name: "kind", Type: field.TypeEnum, Enums: []string{"created", "moved", "updated", "imported", "duplicated"}},
+		{Name: "source", Type: field.TypeEnum, Enums: []string{"web", "api", "mcp", "offline", "import", "system"}},
+		{Name: "actor_user_id", Type: field.TypeUUID, Nullable: true},
+		{Name: "actor_name", Type: field.TypeString, Size: 255},
+		{Name: "actor_kind", Type: field.TypeEnum, Enums: []string{"user", "system"}},
+		{Name: "app_key_id", Type: field.TypeUUID, Nullable: true},
+		{Name: "payload", Type: field.TypeJSON},
+		{Name: "entity_id", Type: field.TypeUUID},
+		{Name: "group_id", Type: field.TypeUUID},
+	}
+	// EntityHistoryEventsTable holds the schema information for the "entity_history_events" table.
+	EntityHistoryEventsTable = &schema.Table{
+		Name:       "entity_history_events",
+		Columns:    EntityHistoryEventsColumns,
+		PrimaryKey: []*schema.Column{EntityHistoryEventsColumns[0]},
+		ForeignKeys: []*schema.ForeignKey{
+			{
+				Symbol:     "entity_history_events_entities_entity",
+				Columns:    []*schema.Column{EntityHistoryEventsColumns[10]},
+				RefColumns: []*schema.Column{EntitiesColumns[0]},
+				OnDelete:   schema.Cascade,
+			},
+			{
+				Symbol:     "entity_history_events_groups_entity_history_events",
+				Columns:    []*schema.Column{EntityHistoryEventsColumns[11]},
+				RefColumns: []*schema.Column{GroupsColumns[0]},
+				OnDelete:   schema.Cascade,
+			},
+		},
+		Indexes: []*schema.Index{
+			{
+				Name:    "entityhistoryevent_group_id_entity_id_occurred_at_id",
+				Unique:  false,
+				Columns: []*schema.Column{EntityHistoryEventsColumns[11], EntityHistoryEventsColumns[10], EntityHistoryEventsColumns[2], EntityHistoryEventsColumns[0]},
+			},
+			{
+				Name:    "entityhistoryevent_group_id_occurred_at_id",
+				Unique:  false,
+				Columns: []*schema.Column{EntityHistoryEventsColumns[11], EntityHistoryEventsColumns[2], EntityHistoryEventsColumns[0]},
+			},
+		},
+	}
 	// EntityTemplatesColumns holds the columns for the "entity_templates" table.
 	EntityTemplatesColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeUUID},
@@ -1249,6 +1296,7 @@ var (
 		CommercialSnapshotsTable,
 		EntitiesTable,
 		EntityFieldsTable,
+		EntityHistoryEventsTable,
 		EntityTemplatesTable,
 		EntityTypesTable,
 		ExportsTable,
@@ -1288,6 +1336,8 @@ func init() {
 	EntitiesTable.ForeignKeys[2].RefTable = EntityTypesTable
 	EntitiesTable.ForeignKeys[3].RefTable = GroupsTable
 	EntityFieldsTable.ForeignKeys[0].RefTable = EntitiesTable
+	EntityHistoryEventsTable.ForeignKeys[0].RefTable = EntitiesTable
+	EntityHistoryEventsTable.ForeignKeys[1].RefTable = GroupsTable
 	EntityTemplatesTable.ForeignKeys[0].RefTable = EntitiesTable
 	EntityTemplatesTable.ForeignKeys[1].RefTable = GroupsTable
 	EntityTypesTable.ForeignKeys[0].RefTable = EntityTemplatesTable

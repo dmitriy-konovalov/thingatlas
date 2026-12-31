@@ -27,6 +27,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/commercialsnapshot"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entity"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entityfield"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entityhistoryevent"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entitytemplate"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entitytype"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/export"
@@ -77,6 +78,8 @@ type Client struct {
 	Entity *EntityClient
 	// EntityField is the client for interacting with the EntityField builders.
 	EntityField *EntityFieldClient
+	// EntityHistoryEvent is the client for interacting with the EntityHistoryEvent builders.
+	EntityHistoryEvent *EntityHistoryEventClient
 	// EntityTemplate is the client for interacting with the EntityTemplate builders.
 	EntityTemplate *EntityTemplateClient
 	// EntityType is the client for interacting with the EntityType builders.
@@ -141,6 +144,7 @@ func (c *Client) init() {
 	c.CommercialSnapshot = NewCommercialSnapshotClient(c.config)
 	c.Entity = NewEntityClient(c.config)
 	c.EntityField = NewEntityFieldClient(c.config)
+	c.EntityHistoryEvent = NewEntityHistoryEventClient(c.config)
 	c.EntityTemplate = NewEntityTemplateClient(c.config)
 	c.EntityType = NewEntityTypeClient(c.config)
 	c.Export = NewExportClient(c.config)
@@ -265,6 +269,7 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		CommercialSnapshot:           NewCommercialSnapshotClient(cfg),
 		Entity:                       NewEntityClient(cfg),
 		EntityField:                  NewEntityFieldClient(cfg),
+		EntityHistoryEvent:           NewEntityHistoryEventClient(cfg),
 		EntityTemplate:               NewEntityTemplateClient(cfg),
 		EntityType:                   NewEntityTypeClient(cfg),
 		Export:                       NewExportClient(cfg),
@@ -316,6 +321,7 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		CommercialSnapshot:           NewCommercialSnapshotClient(cfg),
 		Entity:                       NewEntityClient(cfg),
 		EntityField:                  NewEntityFieldClient(cfg),
+		EntityHistoryEvent:           NewEntityHistoryEventClient(cfg),
 		EntityTemplate:               NewEntityTemplateClient(cfg),
 		EntityType:                   NewEntityTypeClient(cfg),
 		Export:                       NewExportClient(cfg),
@@ -368,8 +374,8 @@ func (c *Client) Use(hooks ...Hook) {
 	for _, n := range []interface{ Use(...Hook) }{
 		c.APIKey, c.AccountDeletion, c.AppKey, c.AppKeyCollection, c.Attachment,
 		c.AuthRoles, c.AuthTokens, c.CollectionDeletion, c.CommercialSnapshot,
-		c.Entity, c.EntityField, c.EntityTemplate, c.EntityType, c.Export, c.Group,
-		c.GroupInvitationToken, c.HostedInvitationBinding,
+		c.Entity, c.EntityField, c.EntityHistoryEvent, c.EntityTemplate, c.EntityType,
+		c.Export, c.Group, c.GroupInvitationToken, c.HostedInvitationBinding,
 		c.HostedInvitationContinuation, c.HostedLogoutReceipt,
 		c.HostedMaintenanceReminder, c.HostedSession, c.MCPBatchCommand,
 		c.MaintenanceEntry, c.Notifier, c.OfflineCommandReceipt, c.OfflineWriteState,
@@ -386,8 +392,8 @@ func (c *Client) Intercept(interceptors ...Interceptor) {
 	for _, n := range []interface{ Intercept(...Interceptor) }{
 		c.APIKey, c.AccountDeletion, c.AppKey, c.AppKeyCollection, c.Attachment,
 		c.AuthRoles, c.AuthTokens, c.CollectionDeletion, c.CommercialSnapshot,
-		c.Entity, c.EntityField, c.EntityTemplate, c.EntityType, c.Export, c.Group,
-		c.GroupInvitationToken, c.HostedInvitationBinding,
+		c.Entity, c.EntityField, c.EntityHistoryEvent, c.EntityTemplate, c.EntityType,
+		c.Export, c.Group, c.GroupInvitationToken, c.HostedInvitationBinding,
 		c.HostedInvitationContinuation, c.HostedLogoutReceipt,
 		c.HostedMaintenanceReminder, c.HostedSession, c.MCPBatchCommand,
 		c.MaintenanceEntry, c.Notifier, c.OfflineCommandReceipt, c.OfflineWriteState,
@@ -423,6 +429,8 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.Entity.mutate(ctx, m)
 	case *EntityFieldMutation:
 		return c.EntityField.mutate(ctx, m)
+	case *EntityHistoryEventMutation:
+		return c.EntityHistoryEvent.mutate(ctx, m)
 	case *EntityTemplateMutation:
 		return c.EntityTemplate.mutate(ctx, m)
 	case *EntityTypeMutation:
@@ -2285,6 +2293,171 @@ func (c *EntityFieldClient) mutate(ctx context.Context, m *EntityFieldMutation) 
 	}
 }
 
+// EntityHistoryEventClient is a client for the EntityHistoryEvent schema.
+type EntityHistoryEventClient struct {
+	config
+}
+
+// NewEntityHistoryEventClient returns a client for the EntityHistoryEvent from the given config.
+func NewEntityHistoryEventClient(c config) *EntityHistoryEventClient {
+	return &EntityHistoryEventClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `entityhistoryevent.Hooks(f(g(h())))`.
+func (c *EntityHistoryEventClient) Use(hooks ...Hook) {
+	c.hooks.EntityHistoryEvent = append(c.hooks.EntityHistoryEvent, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `entityhistoryevent.Intercept(f(g(h())))`.
+func (c *EntityHistoryEventClient) Intercept(interceptors ...Interceptor) {
+	c.inters.EntityHistoryEvent = append(c.inters.EntityHistoryEvent, interceptors...)
+}
+
+// Create returns a builder for creating a EntityHistoryEvent entity.
+func (c *EntityHistoryEventClient) Create() *EntityHistoryEventCreate {
+	mutation := newEntityHistoryEventMutation(c.config, OpCreate)
+	return &EntityHistoryEventCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of EntityHistoryEvent entities.
+func (c *EntityHistoryEventClient) CreateBulk(builders ...*EntityHistoryEventCreate) *EntityHistoryEventCreateBulk {
+	return &EntityHistoryEventCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *EntityHistoryEventClient) MapCreateBulk(slice any, setFunc func(*EntityHistoryEventCreate, int)) *EntityHistoryEventCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &EntityHistoryEventCreateBulk{err: fmt.Errorf("calling to EntityHistoryEventClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*EntityHistoryEventCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &EntityHistoryEventCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for EntityHistoryEvent.
+func (c *EntityHistoryEventClient) Update() *EntityHistoryEventUpdate {
+	mutation := newEntityHistoryEventMutation(c.config, OpUpdate)
+	return &EntityHistoryEventUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *EntityHistoryEventClient) UpdateOne(_m *EntityHistoryEvent) *EntityHistoryEventUpdateOne {
+	mutation := newEntityHistoryEventMutation(c.config, OpUpdateOne, withEntityHistoryEvent(_m))
+	return &EntityHistoryEventUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *EntityHistoryEventClient) UpdateOneID(id uuid.UUID) *EntityHistoryEventUpdateOne {
+	mutation := newEntityHistoryEventMutation(c.config, OpUpdateOne, withEntityHistoryEventID(id))
+	return &EntityHistoryEventUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for EntityHistoryEvent.
+func (c *EntityHistoryEventClient) Delete() *EntityHistoryEventDelete {
+	mutation := newEntityHistoryEventMutation(c.config, OpDelete)
+	return &EntityHistoryEventDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *EntityHistoryEventClient) DeleteOne(_m *EntityHistoryEvent) *EntityHistoryEventDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *EntityHistoryEventClient) DeleteOneID(id uuid.UUID) *EntityHistoryEventDeleteOne {
+	builder := c.Delete().Where(entityhistoryevent.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &EntityHistoryEventDeleteOne{builder}
+}
+
+// Query returns a query builder for EntityHistoryEvent.
+func (c *EntityHistoryEventClient) Query() *EntityHistoryEventQuery {
+	return &EntityHistoryEventQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeEntityHistoryEvent},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a EntityHistoryEvent entity by its id.
+func (c *EntityHistoryEventClient) Get(ctx context.Context, id uuid.UUID) (*EntityHistoryEvent, error) {
+	return c.Query().Where(entityhistoryevent.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *EntityHistoryEventClient) GetX(ctx context.Context, id uuid.UUID) *EntityHistoryEvent {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// QueryGroup queries the group edge of a EntityHistoryEvent.
+func (c *EntityHistoryEventClient) QueryGroup(_m *EntityHistoryEvent) *GroupQuery {
+	query := (&GroupClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(entityhistoryevent.Table, entityhistoryevent.FieldID, id),
+			sqlgraph.To(group.Table, group.FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, true, entityhistoryevent.GroupTable, entityhistoryevent.GroupColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// QueryEntity queries the entity edge of a EntityHistoryEvent.
+func (c *EntityHistoryEventClient) QueryEntity(_m *EntityHistoryEvent) *EntityQuery {
+	query := (&EntityClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(entityhistoryevent.Table, entityhistoryevent.FieldID, id),
+			sqlgraph.To(entity.Table, entity.FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, false, entityhistoryevent.EntityTable, entityhistoryevent.EntityColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// Hooks returns the client hooks.
+func (c *EntityHistoryEventClient) Hooks() []Hook {
+	return c.hooks.EntityHistoryEvent
+}
+
+// Interceptors returns the client interceptors.
+func (c *EntityHistoryEventClient) Interceptors() []Interceptor {
+	return c.inters.EntityHistoryEvent
+}
+
+func (c *EntityHistoryEventClient) mutate(ctx context.Context, m *EntityHistoryEventMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&EntityHistoryEventCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&EntityHistoryEventUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&EntityHistoryEventUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&EntityHistoryEventDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown EntityHistoryEvent mutation op: %q", m.Op())
+	}
+}
+
 // EntityTemplateClient is a client for the EntityTemplate schema.
 type EntityTemplateClient struct {
 	config
@@ -3089,6 +3262,22 @@ func (c *GroupClient) QueryOfflineCommandReceipts(_m *Group) *OfflineCommandRece
 			sqlgraph.From(group.Table, group.FieldID, id),
 			sqlgraph.To(offlinecommandreceipt.Table, offlinecommandreceipt.FieldID),
 			sqlgraph.Edge(sqlgraph.O2M, false, group.OfflineCommandReceiptsTable, group.OfflineCommandReceiptsColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// QueryEntityHistoryEvents queries the entity_history_events edge of a Group.
+func (c *GroupClient) QueryEntityHistoryEvents(_m *Group) *EntityHistoryEventQuery {
+	query := (&EntityHistoryEventClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(group.Table, group.FieldID, id),
+			sqlgraph.To(entityhistoryevent.Table, entityhistoryevent.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, group.EntityHistoryEventsTable, group.EntityHistoryEventsColumn),
 		)
 		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
 		return fromV, nil
@@ -5802,19 +5991,20 @@ type (
 	hooks struct {
 		APIKey, AccountDeletion, AppKey, AppKeyCollection, Attachment, AuthRoles,
 		AuthTokens, CollectionDeletion, CommercialSnapshot, Entity, EntityField,
-		EntityTemplate, EntityType, Export, Group, GroupInvitationToken,
-		HostedInvitationBinding, HostedInvitationContinuation, HostedLogoutReceipt,
-		HostedMaintenanceReminder, HostedSession, MCPBatchCommand, MaintenanceEntry,
-		Notifier, OfflineCommandReceipt, OfflineWriteState, PasswordResetTokens,
-		RestoreRun, Tag, TemplateField, User, UserGroup []ent.Hook
+		EntityHistoryEvent, EntityTemplate, EntityType, Export, Group,
+		GroupInvitationToken, HostedInvitationBinding, HostedInvitationContinuation,
+		HostedLogoutReceipt, HostedMaintenanceReminder, HostedSession, MCPBatchCommand,
+		MaintenanceEntry, Notifier, OfflineCommandReceipt, OfflineWriteState,
+		PasswordResetTokens, RestoreRun, Tag, TemplateField, User, UserGroup []ent.Hook
 	}
 	inters struct {
 		APIKey, AccountDeletion, AppKey, AppKeyCollection, Attachment, AuthRoles,
 		AuthTokens, CollectionDeletion, CommercialSnapshot, Entity, EntityField,
-		EntityTemplate, EntityType, Export, Group, GroupInvitationToken,
-		HostedInvitationBinding, HostedInvitationContinuation, HostedLogoutReceipt,
-		HostedMaintenanceReminder, HostedSession, MCPBatchCommand, MaintenanceEntry,
-		Notifier, OfflineCommandReceipt, OfflineWriteState, PasswordResetTokens,
-		RestoreRun, Tag, TemplateField, User, UserGroup []ent.Interceptor
+		EntityHistoryEvent, EntityTemplate, EntityType, Export, Group,
+		GroupInvitationToken, HostedInvitationBinding, HostedInvitationContinuation,
+		HostedLogoutReceipt, HostedMaintenanceReminder, HostedSession, MCPBatchCommand,
+		MaintenanceEntry, Notifier, OfflineCommandReceipt, OfflineWriteState,
+		PasswordResetTokens, RestoreRun, Tag, TemplateField, User,
+		UserGroup []ent.Interceptor
 	}
 )

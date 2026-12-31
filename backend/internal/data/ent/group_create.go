@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/appkeycollection"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entity"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entityhistoryevent"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entitytemplate"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entitytype"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/export"
@@ -533,6 +534,21 @@ func (_c *GroupCreate) AddOfflineCommandReceipts(v ...*OfflineCommandReceipt) *G
 	return _c.AddOfflineCommandReceiptIDs(ids...)
 }
 
+// AddEntityHistoryEventIDs adds the "entity_history_events" edge to the EntityHistoryEvent entity by IDs.
+func (_c *GroupCreate) AddEntityHistoryEventIDs(ids ...uuid.UUID) *GroupCreate {
+	_c.mutation.AddEntityHistoryEventIDs(ids...)
+	return _c
+}
+
+// AddEntityHistoryEvents adds the "entity_history_events" edges to the EntityHistoryEvent entity.
+func (_c *GroupCreate) AddEntityHistoryEvents(v ...*EntityHistoryEvent) *GroupCreate {
+	ids := make([]uuid.UUID, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _c.AddEntityHistoryEventIDs(ids...)
+}
+
 // Mutation returns the GroupMutation object of the builder.
 func (_c *GroupCreate) Mutation() *GroupMutation {
 	return _c.mutation
@@ -999,6 +1015,22 @@ func (_c *GroupCreate) createSpec() (*Group, *sqlgraph.CreateSpec) {
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
 				IDSpec: sqlgraph.NewFieldSpec(offlinecommandreceipt.FieldID, field.TypeUUID),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges = append(_spec.Edges, edge)
+	}
+	if nodes := _c.mutation.EntityHistoryEventsIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   group.EntityHistoryEventsTable,
+			Columns: []string{group.EntityHistoryEventsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(entityhistoryevent.FieldID, field.TypeUUID),
 			},
 		}
 		for _, k := range nodes {

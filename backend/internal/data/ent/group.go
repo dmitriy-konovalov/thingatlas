@@ -97,11 +97,13 @@ type GroupEdges struct {
 	MaintenanceReminders []*HostedMaintenanceReminder `json:"maintenance_reminders,omitempty"`
 	// OfflineCommandReceipts holds the value of the offline_command_receipts edge.
 	OfflineCommandReceipts []*OfflineCommandReceipt `json:"offline_command_receipts,omitempty"`
+	// EntityHistoryEvents holds the value of the entity_history_events edge.
+	EntityHistoryEvents []*EntityHistoryEvent `json:"entity_history_events,omitempty"`
 	// UserGroups holds the value of the user_groups edge.
 	UserGroups []*UserGroup `json:"user_groups,omitempty"`
 	// loadedTypes holds the information for reporting if a
 	// type was loaded (or requested) in eager-loading or not.
-	loadedTypes [13]bool
+	loadedTypes [14]bool
 }
 
 // UsersOrErr returns the Users value or an error if the edge
@@ -212,10 +214,19 @@ func (e GroupEdges) OfflineCommandReceiptsOrErr() ([]*OfflineCommandReceipt, err
 	return nil, &NotLoadedError{edge: "offline_command_receipts"}
 }
 
+// EntityHistoryEventsOrErr returns the EntityHistoryEvents value or an error if the edge
+// was not loaded in eager-loading.
+func (e GroupEdges) EntityHistoryEventsOrErr() ([]*EntityHistoryEvent, error) {
+	if e.loadedTypes[12] {
+		return e.EntityHistoryEvents, nil
+	}
+	return nil, &NotLoadedError{edge: "entity_history_events"}
+}
+
 // UserGroupsOrErr returns the UserGroups value or an error if the edge
 // was not loaded in eager-loading.
 func (e GroupEdges) UserGroupsOrErr() ([]*UserGroup, error) {
-	if e.loadedTypes[12] {
+	if e.loadedTypes[13] {
 		return e.UserGroups, nil
 	}
 	return nil, &NotLoadedError{edge: "user_groups"}
@@ -480,6 +491,11 @@ func (_m *Group) QueryMaintenanceReminders() *HostedMaintenanceReminderQuery {
 // QueryOfflineCommandReceipts queries the "offline_command_receipts" edge of the Group entity.
 func (_m *Group) QueryOfflineCommandReceipts() *OfflineCommandReceiptQuery {
 	return NewGroupClient(_m.config).QueryOfflineCommandReceipts(_m)
+}
+
+// QueryEntityHistoryEvents queries the "entity_history_events" edge of the Group entity.
+func (_m *Group) QueryEntityHistoryEvents() *EntityHistoryEventQuery {
+	return NewGroupClient(_m.config).QueryEntityHistoryEvents(_m)
 }
 
 // QueryUserGroups queries the "user_groups" edge of the Group entity.

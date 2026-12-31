@@ -85,6 +85,8 @@ const (
 	EdgeMaintenanceReminders = "maintenance_reminders"
 	// EdgeOfflineCommandReceipts holds the string denoting the offline_command_receipts edge name in mutations.
 	EdgeOfflineCommandReceipts = "offline_command_receipts"
+	// EdgeEntityHistoryEvents holds the string denoting the entity_history_events edge name in mutations.
+	EdgeEntityHistoryEvents = "entity_history_events"
 	// EdgeUserGroups holds the string denoting the user_groups edge name in mutations.
 	EdgeUserGroups = "user_groups"
 	// Table holds the table name of the group in the database.
@@ -171,6 +173,13 @@ const (
 	OfflineCommandReceiptsInverseTable = "offline_command_receipts"
 	// OfflineCommandReceiptsColumn is the table column denoting the offline_command_receipts relation/edge.
 	OfflineCommandReceiptsColumn = "group_id"
+	// EntityHistoryEventsTable is the table that holds the entity_history_events relation/edge.
+	EntityHistoryEventsTable = "entity_history_events"
+	// EntityHistoryEventsInverseTable is the table name for the EntityHistoryEvent entity.
+	// It exists in this package in order to avoid circular dependency with the "entityhistoryevent" package.
+	EntityHistoryEventsInverseTable = "entity_history_events"
+	// EntityHistoryEventsColumn is the table column denoting the entity_history_events relation/edge.
+	EntityHistoryEventsColumn = "group_id"
 	// UserGroupsTable is the table that holds the user_groups relation/edge.
 	UserGroupsTable = "user_groups"
 	// UserGroupsInverseTable is the table name for the UserGroup entity.
@@ -549,6 +558,20 @@ func ByOfflineCommandReceipts(term sql.OrderTerm, terms ...sql.OrderTerm) OrderO
 	}
 }
 
+// ByEntityHistoryEventsCount orders the results by entity_history_events count.
+func ByEntityHistoryEventsCount(opts ...sql.OrderTermOption) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborsCount(s, newEntityHistoryEventsStep(), opts...)
+	}
+}
+
+// ByEntityHistoryEvents orders the results by entity_history_events terms.
+func ByEntityHistoryEvents(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborTerms(s, newEntityHistoryEventsStep(), append([]sql.OrderTerm{term}, terms...)...)
+	}
+}
+
 // ByUserGroupsCount orders the results by user_groups count.
 func ByUserGroupsCount(opts ...sql.OrderTermOption) OrderOption {
 	return func(s *sql.Selector) {
@@ -644,6 +667,13 @@ func newOfflineCommandReceiptsStep() *sqlgraph.Step {
 		sqlgraph.From(Table, FieldID),
 		sqlgraph.To(OfflineCommandReceiptsInverseTable, FieldID),
 		sqlgraph.Edge(sqlgraph.O2M, false, OfflineCommandReceiptsTable, OfflineCommandReceiptsColumn),
+	)
+}
+func newEntityHistoryEventsStep() *sqlgraph.Step {
+	return sqlgraph.NewStep(
+		sqlgraph.From(Table, FieldID),
+		sqlgraph.To(EntityHistoryEventsInverseTable, FieldID),
+		sqlgraph.Edge(sqlgraph.O2M, false, EntityHistoryEventsTable, EntityHistoryEventsColumn),
 	)
 }
 func newUserGroupsStep() *sqlgraph.Step {

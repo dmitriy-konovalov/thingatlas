@@ -5222,6 +5222,101 @@ const docTemplate = `{
                 }
             }
         },
+        "ent.EntityHistoryEvent": {
+            "type": "object",
+            "properties": {
+                "actor_kind": {
+                    "description": "ActorKind holds the value of the \"actor_kind\" field.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/entityhistoryevent.ActorKind"
+                        }
+                    ]
+                },
+                "actor_name": {
+                    "description": "ActorName holds the value of the \"actor_name\" field.",
+                    "type": "string"
+                },
+                "actor_user_id": {
+                    "description": "ActorUserID holds the value of the \"actor_user_id\" field.",
+                    "type": "string"
+                },
+                "app_key_id": {
+                    "description": "AppKeyID holds the value of the \"app_key_id\" field.",
+                    "type": "string"
+                },
+                "edges": {
+                    "description": "Edges holds the relations/edges for other nodes in the graph.\nThe values are being populated by the EntityHistoryEventQuery when eager-loading is set.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.EntityHistoryEventEdges"
+                        }
+                    ]
+                },
+                "entity_id": {
+                    "description": "EntityID holds the value of the \"entity_id\" field.",
+                    "type": "string"
+                },
+                "group_id": {
+                    "description": "GroupID holds the value of the \"group_id\" field.",
+                    "type": "string"
+                },
+                "id": {
+                    "description": "ID of the ent.",
+                    "type": "string"
+                },
+                "kind": {
+                    "description": "Kind holds the value of the \"kind\" field.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/entityhistoryevent.Kind"
+                        }
+                    ]
+                },
+                "occurred_at": {
+                    "description": "OccurredAt holds the value of the \"occurred_at\" field.",
+                    "type": "string"
+                },
+                "payload": {
+                    "description": "Payload holds the value of the \"payload\" field.",
+                    "type": "object",
+                    "additionalProperties": true
+                },
+                "revision_id": {
+                    "description": "RevisionID holds the value of the \"revision_id\" field.",
+                    "type": "string"
+                },
+                "source": {
+                    "description": "Source holds the value of the \"source\" field.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/entityhistoryevent.Source"
+                        }
+                    ]
+                }
+            }
+        },
+        "ent.EntityHistoryEventEdges": {
+            "type": "object",
+            "properties": {
+                "entity": {
+                    "description": "Entity holds the value of the entity edge.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.Entity"
+                        }
+                    ]
+                },
+                "group": {
+                    "description": "Group holds the value of the group edge.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ent.Group"
+                        }
+                    ]
+                }
+            }
+        },
         "ent.EntityTemplate": {
             "type": "object",
             "properties": {
@@ -5568,6 +5663,13 @@ const docTemplate = `{
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/ent.Entity"
+                    }
+                },
+                "entity_history_events": {
+                    "description": "EntityHistoryEvents holds the value of the entity_history_events edge.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ent.EntityHistoryEvent"
                     }
                 },
                 "entity_templates": {
@@ -6558,6 +6660,53 @@ const docTemplate = `{
                 "TypeNumber",
                 "TypeBoolean",
                 "TypeTime"
+            ]
+        },
+        "entityhistoryevent.ActorKind": {
+            "type": "string",
+            "enum": [
+                "user",
+                "system"
+            ],
+            "x-enum-varnames": [
+                "ActorKindUser",
+                "ActorKindSystem"
+            ]
+        },
+        "entityhistoryevent.Kind": {
+            "type": "string",
+            "enum": [
+                "created",
+                "moved",
+                "updated",
+                "imported",
+                "duplicated"
+            ],
+            "x-enum-varnames": [
+                "KindCreated",
+                "KindMoved",
+                "KindUpdated",
+                "KindImported",
+                "KindDuplicated"
+            ]
+        },
+        "entityhistoryevent.Source": {
+            "type": "string",
+            "enum": [
+                "web",
+                "api",
+                "mcp",
+                "offline",
+                "import",
+                "system"
+            ],
+            "x-enum-varnames": [
+                "SourceWeb",
+                "SourceAPI",
+                "SourceMcp",
+                "SourceOffline",
+                "SourceImport",
+                "SourceSystem"
             ]
         },
         "export.Kind": {

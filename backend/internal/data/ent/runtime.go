@@ -16,6 +16,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/commercialsnapshot"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entity"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entityfield"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entityhistoryevent"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entitytemplate"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entitytype"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/export"
@@ -590,6 +591,30 @@ func init() {
 	entityfieldDescID := entityfieldMixinFields0[0].Descriptor()
 	// entityfield.DefaultID holds the default value on creation for the id field.
 	entityfield.DefaultID = entityfieldDescID.Default.(func() uuid.UUID)
+	entityhistoryeventFields := schema.EntityHistoryEvent{}.Fields()
+	_ = entityhistoryeventFields
+	// entityhistoryeventDescActorName is the schema descriptor for actor_name field.
+	entityhistoryeventDescActorName := entityhistoryeventFields[8].Descriptor()
+	// entityhistoryevent.ActorNameValidator is a validator for the "actor_name" field. It is called by the builders before save.
+	entityhistoryevent.ActorNameValidator = func() func(string) error {
+		validators := entityhistoryeventDescActorName.Validators
+		fns := [...]func(string) error{
+			validators[0].(func(string) error),
+			validators[1].(func(string) error),
+		}
+		return func(actor_name string) error {
+			for _, fn := range fns {
+				if err := fn(actor_name); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+	}()
+	// entityhistoryeventDescID is the schema descriptor for id field.
+	entityhistoryeventDescID := entityhistoryeventFields[0].Descriptor()
+	// entityhistoryevent.DefaultID holds the default value on creation for the id field.
+	entityhistoryevent.DefaultID = entityhistoryeventDescID.Default.(func() uuid.UUID)
 	entitytemplateMixin := schema.EntityTemplate{}.Mixin()
 	entitytemplateMixinFields0 := entitytemplateMixin[0].Fields()
 	_ = entitytemplateMixinFields0

@@ -34,6 +34,8 @@ type Tx struct {
 	Entity *EntityClient
 	// EntityField is the client for interacting with the EntityField builders.
 	EntityField *EntityFieldClient
+	// EntityHistoryEvent is the client for interacting with the EntityHistoryEvent builders.
+	EntityHistoryEvent *EntityHistoryEventClient
 	// EntityTemplate is the client for interacting with the EntityTemplate builders.
 	EntityTemplate *EntityTemplateClient
 	// EntityType is the client for interacting with the EntityType builders.
@@ -218,6 +220,7 @@ func (tx *Tx) init() {
 	tx.CommercialSnapshot = NewCommercialSnapshotClient(tx.config)
 	tx.Entity = NewEntityClient(tx.config)
 	tx.EntityField = NewEntityFieldClient(tx.config)
+	tx.EntityHistoryEvent = NewEntityHistoryEventClient(tx.config)
 	tx.EntityTemplate = NewEntityTemplateClient(tx.config)
 	tx.EntityType = NewEntityTypeClient(tx.config)
 	tx.Export = NewExportClient(tx.config)

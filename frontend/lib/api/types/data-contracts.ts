@@ -95,6 +95,28 @@ export enum ExportKind {
   KindImport = "import",
 }
 
+export enum EntityhistoryeventSource {
+  SourceWeb = "web",
+  SourceAPI = "api",
+  SourceMcp = "mcp",
+  SourceOffline = "offline",
+  SourceImport = "import",
+  SourceSystem = "system",
+}
+
+export enum EntityhistoryeventKind {
+  KindCreated = "created",
+  KindMoved = "moved",
+  KindUpdated = "updated",
+  KindImported = "imported",
+  KindDuplicated = "duplicated",
+}
+
+export enum EntityhistoryeventActorKind {
+  ActorKindUser = "user",
+  ActorKindSystem = "system",
+}
+
 export enum EntityfieldType {
   TypeText = "text",
   TypeNumber = "number",
@@ -414,6 +436,45 @@ export interface EntEntityFieldEdges {
   entity: EntEntity;
 }
 
+export interface EntEntityHistoryEvent {
+  /** ActorKind holds the value of the "actor_kind" field. */
+  actor_kind: EntityhistoryeventActorKind;
+  /** ActorName holds the value of the "actor_name" field. */
+  actor_name: string;
+  /** ActorUserID holds the value of the "actor_user_id" field. */
+  actor_user_id: string;
+  /** AppKeyID holds the value of the "app_key_id" field. */
+  app_key_id: string;
+  /**
+   * Edges holds the relations/edges for other nodes in the graph.
+   * The values are being populated by the EntityHistoryEventQuery when eager-loading is set.
+   */
+  edges: EntEntityHistoryEventEdges;
+  /** EntityID holds the value of the "entity_id" field. */
+  entity_id: string;
+  /** GroupID holds the value of the "group_id" field. */
+  group_id: string;
+  /** ID of the ent. */
+  id: string;
+  /** Kind holds the value of the "kind" field. */
+  kind: EntityhistoryeventKind;
+  /** OccurredAt holds the value of the "occurred_at" field. */
+  occurred_at: string;
+  /** Payload holds the value of the "payload" field. */
+  payload: Record<string, any>;
+  /** RevisionID holds the value of the "revision_id" field. */
+  revision_id: string;
+  /** Source holds the value of the "source" field. */
+  source: EntityhistoryeventSource;
+}
+
+export interface EntEntityHistoryEventEdges {
+  /** Entity holds the value of the entity edge. */
+  entity: EntEntity;
+  /** Group holds the value of the group edge. */
+  group: EntGroup;
+}
+
 export interface EntEntityTemplate {
   /** CreatedAt holds the value of the "created_at" field. */
   created_at: string;
@@ -570,6 +631,8 @@ export interface EntGroupEdges {
   app_key_collections: EntAppKeyCollection[];
   /** Entities holds the value of the entities edge. */
   entities: EntEntity[];
+  /** EntityHistoryEvents holds the value of the entity_history_events edge. */
+  entity_history_events: EntEntityHistoryEvent[];
   /** EntityTemplates holds the value of the entity_templates edge. */
   entity_templates: EntEntityTemplate[];
   /** EntityTypes holds the value of the entity_types edge. */
