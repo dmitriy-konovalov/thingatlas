@@ -14,9 +14,10 @@ import (
 )
 
 const (
-	offlineHistoryTestIndexKey = "index"
-	offlineHistoryTestFromKey  = "from"
-	offlineHistoryTestToKey    = "to"
+	offlineHistoryTestIndexKey  = "index"
+	offlineHistoryTestFromKey   = "from"
+	offlineHistoryTestToKey     = "to"
+	offlineHistoryTestMarkerKey = "marker"
 )
 
 func createOfflineHistoryEntity(t *testing.T, client *ent.Client, gid, typeID uuid.UUID, name string) uuid.UUID {
@@ -169,6 +170,26 @@ func runOfflineSnapshotHistoryContract(t *testing.T, client *ent.Client, repos *
 		assert.Empty(t, accepted.History, "a snapshot without history is accepted as empty history")
 	})
 
+	t.Run("all history outside window is empty and truncated", func(t *testing.T) {
+		group, itemTypeID, _ := newGroup("Old history only")
+		itemID := createOfflineHistoryEntity(t, client, group.ID, itemTypeID, "Old item")
+		oldAt := time.Now().UTC().AddDate(0, -13, 0)
+		appendOfflineHistoryEvents(t, client, repos,
+			offlineHistoryEvent(group.ID, itemID, HistoryKindCreated, oldAt, map[string]any{offlineHistoryTestMarkerKey: "old"}),
+		)
+
+		snapshot, err := repos.Entities.OfflineSnapshot(ctx, group.ID)
+		require.NoError(t, err)
+		require.NotNil(t, snapshot.History)
+		assert.Empty(t, snapshot.History)
+		assert.True(t, snapshot.HistoryWindow.Truncated)
+
+		raw, err := json.Marshal(snapshot)
+		require.NoError(t, err)
+		assert.Contains(t, string(raw), `"history":[]`)
+		assert.Contains(t, string(raw), `"truncated":true`)
+	})
+
 	t.Run("window, ordering, format and deleted snapshots", func(t *testing.T) {
 		group, itemTypeID, locationTypeID := newGroup("History window")
 		itemID := createOfflineHistoryEntity(t, client, group.ID, itemTypeID, "Drill")
@@ -220,7 +241,7 @@ func runOfflineSnapshotHistoryContract(t *testing.T, client *ent.Client, repos *
 			historyTestParentKey:   nil,
 		})
 		appendOfflineHistoryEvents(t, client, repos,
-			offlineHistoryEvent(group.ID, itemID, HistoryKindCreated, oldAt, map[string]any{"marker": "old"}),
+			offlineHistoryEvent(group.ID, itemID, HistoryKindCreated, oldAt, map[string]any{offlineHistoryTestMarkerKey: "old"}),
 			updated,
 			moved,
 			locationCreated,
@@ -272,6 +293,24 @@ func runOfflineSnapshotHistoryContract(t *testing.T, client *ent.Client, repos *
 		assert.Equal(t, restUpdated.Source, gotUpdated.Source)
 		assert.Equal(t, restUpdated.Actor, gotUpdated.Actor)
 		assert.Equal(t, restUpdated.Payload, gotUpdated.Payload)
+
+		raw, err := json.Marshal(snapshot)
+		require.NoError(t, err)
+		var decoded struct {
+			History []map[string]any `json:"history"`
+		}
+		require.NoError(t, json.Unmarshal(raw, &decoded))
+		require.NotEmpty(t, decoded.History)
+		_, hasEntityID := decoded.History[0]["entityId"]
+		_, hasRevisionID := decoded.History[0]["revisionId"]
+		_, hasActor := decoded.History[0]["actor"]
+		_, hasPayload := decoded.History[0]["payload"]
+		_, hasNestedEvent := decoded.History[0]["EntityHistoryEvent"]
+		assert.True(t, hasEntityID, "history events expose entityId at the top level")
+		assert.True(t, hasRevisionID)
+		assert.True(t, hasActor)
+		assert.True(t, hasPayload)
+		assert.False(t, hasNestedEvent, "REST event fields must be flattened, not nested")
 	})
 
 	t.Run("equal timestamps use id descending", func(t *testing.T) {
@@ -391,14 +430,14 @@ func runOfflineSnapshotHistoryContract(t *testing.T, client *ent.Client, repos *
 
 		now := time.Now().UTC()
 		appendOfflineHistoryEvents(t, client, repos,
-			offlineHistoryEvent(group.ID, itemID, HistoryKindUpdated, now.Add(-time.Hour), map[string]any{"marker": "own"}),
-			offlineHistoryEvent(foreignGroup.ID, foreignItemID, HistoryKindUpdated, now.AddDate(0, -13, 0), map[string]any{"marker": "foreign-old"}),
+			offlineHistoryEvent(group.ID, itemID, HistoryKindUpdated, now.Add(-time.Hour), map[string]any{offlineHistoryTestMarkerKey: "own"}),
+			offlineHistoryEvent(foreignGroup.ID, foreignItemID, HistoryKindUpdated, now.AddDate(0, -13, 0), map[string]any{offlineHistoryTestMarkerKey: "foreign-old"}),
 		)
 		snapshot, err := repos.Entities.OfflineSnapshot(ctx, group.ID)
 		require.NoError(t, err)
 		require.Len(t, snapshot.History, 1)
 		assert.Equal(t, itemID, snapshot.History[0].EntityID)
-		assert.Equal(t, "own", snapshot.History[0].Payload["marker"])
+		assert.Equal(t, "own", snapshot.History[0].Payload[offlineHistoryTestMarkerKey])
 		assert.False(t, snapshot.HistoryWindow.Truncated,
 			"a foreign collection's old history must not mark this snapshot truncated")
 	})

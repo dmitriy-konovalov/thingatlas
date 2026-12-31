@@ -1686,12 +1686,16 @@ of #169.
    per-collection `snapshotVersion`, `capturedAt`, and the documented fields;
    `collection.legacyLabelOrigins` is the collection's normalized list or an
    empty array, and a snapshot saved by an older version without that field
-   loads as an empty list. A snapshot without `write`/versions/`templates`/
-   `maintenanceEntries` loads as read-only; a write-prepared snapshot has
-   `write.contractVersion: 1`, non-empty `instanceEpoch`/`membershipId`,
-   `stateRevision`, record versions, templates and maintenance entries. It has
-   no internal blob paths, credentials, members, invitations, other settings
-   or commercial/session data.
+   loads as an empty list. `history` is an empty array when no events fit and
+   `historyWindow` reports the documented bounds and `truncated`; a snapshot
+   saved without `history` loads as empty history and without `historyWindow`
+   as the default window with `truncated: false`, while `contractVersion` and
+   `write.contractVersion` stay `1`. A snapshot without
+   `write`/versions/`templates`/`maintenanceEntries` loads as read-only; a
+   write-prepared snapshot has `write.contractVersion: 1`, non-empty
+   `instanceEpoch`/`membershipId`, `stateRevision`, record versions, templates
+   and maintenance entries. It has no internal blob paths, credentials,
+   members, invitations, other settings or commercial/session data.
 3. Concurrent snapshot and write tests show one read point: an entity/update
    is either fully present or fully absent in the response; SQLite and
    PostgreSQL behave the same.

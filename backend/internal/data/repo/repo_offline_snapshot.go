@@ -246,7 +246,7 @@ func offlineSnapshotWithClient(
 	instanceEpoch string,
 	writeRequested bool,
 ) (OfflineCollectionSnapshot, error) {
-	capturedAt := time.Now().UTC()
+	capturedAt := time.Now().UTC().Truncate(time.Second)
 
 	groupRow, err := client.Group.Query().Where(group.ID(gid)).Only(ctx)
 	if err != nil {
