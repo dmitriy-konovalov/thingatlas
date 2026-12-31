@@ -585,7 +585,7 @@ func TestOfflineSnapshotHTTPQueryCount(t *testing.T) {
 	assert.Equal(t, smallCount, largeCount, "HTTP request SQL query count must not grow with collection size")
 }
 
-func newOfflinePostgresAuthTestApp(t *testing.T) (*app, string) {
+func newPostgresAuthTestApp(t *testing.T) (*app, string) {
 	t.Helper()
 	db := revocationTestJournal(t)
 	ctx := context.Background()
@@ -613,7 +613,7 @@ func newOfflinePostgresAuthTestApp(t *testing.T) (*app, string) {
 }
 
 func TestOfflineSnapshotPostgresAPI(t *testing.T) {
-	a, token := newOfflinePostgresAuthTestApp(t)
+	a, token := newPostgresAuthTestApp(t)
 	router := newRouterForTest(a)
 	ctx := context.Background()
 	profile, err := a.services.User.GetSelf(ctx, token)

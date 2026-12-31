@@ -1,0 +1,275 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://thingatlas.example/contracts/entity-history-v1.schema.json",
+  "title": "ThingAtlas entity history v1",
+  "description": "REST contract for GET /api/v1/entities/{id}/history and the payload variants of one history event.",
+  "$ref": "#/$defs/historyResponse",
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "description": "RFC3339 timestamp in UTC with a Z suffix.",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"
+    },
+    "dateString": {
+      "type": "string",
+      "description": "Calendar date value used by EntityPatch date fields.",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+    },
+    "namedRef": {
+      "type": "object",
+      "description": "Name snapshot of a referenced record at the time of the event.",
+      "required": ["id", "name"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/uuid" },
+        "name": { "type": "string", "minLength": 1 }
+      }
+    },
+    "nullableNamedRef": {
+      "oneOf": [
+        { "$ref": "#/$defs/namedRef" },
+        { "type": "null" }
+      ]
+    },
+    "jsonValue": {
+      "description": "Typed JSON value. Null represents an absent value or an addition/removal side.",
+      "type": ["string", "number", "boolean", "null", "array", "object"]
+    },
+    "tagsValue": {
+      "description": "Old or new complete tag set as name snapshots; null represents no set.",
+      "oneOf": [
+        {
+          "type": "array",
+          "items": { "$ref": "#/$defs/namedRef" }
+        },
+        { "type": "null" }
+      ]
+    },
+    "actor": {
+      "type": "object",
+      "required": ["name", "kind"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/uuid",
+          "description": "Snapshot of the acting user ID when the actor is a user; absent for system actors."
+        },
+        "name": { "type": "string", "minLength": 1 },
+        "kind": { "enum": ["user", "system"] }
+      }
+    },
+    "placement": {
+      "type": "object",
+      "description": "Effective placement of an entity at one side of a move.",
+      "required": ["location", "parent"],
+      "additionalProperties": false,
+      "properties": {
+        "location": { "$ref": "#/$defs/nullableNamedRef" },
+        "parent": { "$ref": "#/$defs/nullableNamedRef" }
+      }
+    },
+    "change": {
+      "type": "object",
+      "required": ["key", "old", "new"],
+      "additionalProperties": false,
+      "properties": {
+        "key": { "type": "string", "minLength": 1 },
+        "label": { "type": "string", "minLength": 1 },
+        "old": {},
+        "new": {}
+      },
+      "allOf": [
+        { "$ref": "#/$defs/changeValueRules" }
+      ]
+    },
+    "changeValueRules": {
+      "oneOf": [
+        {
+          "description": "Standard string field from EntityPatch.",
+          "required": ["key"],
+          "properties": {
+            "key": {
+              "enum": [
+                "name", "description", "notes", "manufacturer", "modelNumber",
+                "serialNumber", "warrantyDetails", "purchaseFrom", "soldTo",
+                "soldNotes", "assetId"
+              ]
+            },
+            "old": { "oneOf": [{ "type": "string" }, { "type": "null" }] },
+            "new": { "oneOf": [{ "type": "string" }, { "type": "null" }] }
+          }
+        },
+        {
+          "description": "Standard calendar date field from EntityPatch.",
+          "required": ["key"],
+          "properties": {
+            "key": { "enum": ["warrantyExpires", "purchaseDate", "soldDate"] },
+            "old": { "oneOf": [{ "$ref": "#/$defs/dateString" }, { "type": "null" }] },
+            "new": { "oneOf": [{ "$ref": "#/$defs/dateString" }, { "type": "null" }] }
+          }
+        },
+        {
+          "description": "Standard boolean field from EntityPatch.",
+          "required": ["key"],
+          "properties": {
+            "key": { "enum": ["archived", "insured", "lifetimeWarranty"] },
+            "old": { "oneOf": [{ "type": "boolean" }, { "type": "null" }] },
+            "new": { "oneOf": [{ "type": "boolean" }, { "type": "null" }] }
+          }
+        },
+        {
+          "description": "Standard numeric field from EntityPatch.",
+          "required": ["key"],
+          "properties": {
+            "key": { "enum": ["purchasePrice", "soldPrice", "quantity"] },
+            "old": { "oneOf": [{ "type": "number" }, { "type": "null" }] },
+            "new": { "oneOf": [{ "type": "number" }, { "type": "null" }] }
+          }
+        },
+        {
+          "description": "Entity type change with name snapshots.",
+          "required": ["key"],
+          "properties": {
+            "key": { "const": "entityTypeId" },
+            "old": { "$ref": "#/$defs/nullableNamedRef" },
+            "new": { "$ref": "#/$defs/nullableNamedRef" }
+          }
+        },
+        {
+          "description": "Complete old and new tag sets with name snapshots.",
+          "required": ["key"],
+          "properties": {
+            "key": { "const": "tags" },
+            "old": { "$ref": "#/$defs/tagsValue" },
+            "new": { "$ref": "#/$defs/tagsValue" }
+          }
+        },
+        {
+          "description": "Custom field addressed by field ID; label is the field name snapshot.",
+          "required": ["key", "label"],
+          "properties": {
+            "key": { "type": "string", "pattern": "^customField:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$" },
+            "old": { "$ref": "#/$defs/jsonValue" },
+            "new": { "$ref": "#/$defs/jsonValue" }
+          }
+        },
+        {
+          "description": "Attachment addressed by attachment ID; label is the title snapshot.",
+          "required": ["key"],
+          "properties": {
+            "key": { "type": "string", "pattern": "^attachment:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$" },
+            "old": { "$ref": "#/$defs/jsonValue" },
+            "new": { "$ref": "#/$defs/jsonValue" }
+          }
+        },
+        {
+          "description": "Maintenance entry addressed by entry ID; label is the name snapshot.",
+          "required": ["key"],
+          "properties": {
+            "key": { "type": "string", "pattern": "^maintenance:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$" },
+            "old": { "$ref": "#/$defs/jsonValue" },
+            "new": { "$ref": "#/$defs/jsonValue" }
+          }
+        }
+      ]
+    },
+    "movedPayload": {
+      "type": "object",
+      "required": ["from", "to"],
+      "additionalProperties": false,
+      "properties": {
+        "from": { "$ref": "#/$defs/placement" },
+        "to": { "$ref": "#/$defs/placement" },
+        "implicit": {
+          "type": "boolean",
+          "description": "True for a move of a descendant caused by a change to another entity."
+        },
+        "causeEventId": {
+          "$ref": "#/$defs/uuid",
+          "description": "Direct event that caused this implicit move, when one exists."
+        },
+        "causeEntity": {
+          "$ref": "#/$defs/namedRef",
+          "description": "Entity whose change caused this implicit move."
+        }
+      }
+    },
+    "updatedPayload": {
+      "type": "object",
+      "required": ["changes"],
+      "additionalProperties": false,
+      "properties": {
+        "changes": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/change" }
+        }
+      }
+    },
+    "createdPayload": {
+      "type": "object",
+      "description": "Payload for created, imported and duplicated events.",
+      "additionalProperties": false,
+      "properties": {
+        "location": { "$ref": "#/$defs/nullableNamedRef" },
+        "parent": { "$ref": "#/$defs/nullableNamedRef" },
+        "sourceEntity": { "$ref": "#/$defs/namedRef" }
+      }
+    },
+    "historyEvent": {
+      "type": "object",
+      "required": ["id", "revisionId", "occurredAt", "kind", "source", "actor", "payload"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/uuid" },
+        "revisionId": { "$ref": "#/$defs/uuid" },
+        "occurredAt": { "$ref": "#/$defs/timestamp" },
+        "kind": { "enum": ["created", "moved", "updated", "imported", "duplicated"] },
+        "source": { "enum": ["web", "api", "mcp", "offline", "import", "system"] },
+        "actor": { "$ref": "#/$defs/actor" },
+        "payload": { "type": "object" }
+      },
+      "allOf": [
+        {
+          "if": { "required": ["kind"], "properties": { "kind": { "const": "moved" } } },
+          "then": { "properties": { "payload": { "$ref": "#/$defs/movedPayload" } } }
+        },
+        {
+          "if": { "required": ["kind"], "properties": { "kind": { "const": "updated" } } },
+          "then": { "properties": { "payload": { "$ref": "#/$defs/updatedPayload" } } }
+        },
+        {
+          "if": {
+            "required": ["kind"],
+            "properties": { "kind": { "enum": ["created", "imported", "duplicated"] } }
+          },
+          "then": { "properties": { "payload": { "$ref": "#/$defs/createdPayload" } } }
+        }
+      ]
+    },
+    "historyResponse": {
+      "type": "object",
+      "required": ["items", "nextCursor"],
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/historyEvent" }
+        },
+        "nextCursor": {
+          "description": "Opaque base64url cursor for the next page, or null on the last page.",
+          "oneOf": [
+            { "type": "string", "minLength": 1 },
+            { "type": "null" }
+          ]
+        }
+      }
+    }
+  }
+}

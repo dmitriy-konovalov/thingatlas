@@ -35,6 +35,7 @@ func TestAppKeyRouteAllowlistExactPairs(t *testing.T) {
 		{http.MethodGet, entities, repo.AppKeyAccessRead, true, false},
 		{http.MethodGet, "/api/v1/entities/" + id, repo.AppKeyAccessRead, true, false},
 		{http.MethodGet, "/api/v1/entities/" + id + "/path", repo.AppKeyAccessRead, true, false},
+		{http.MethodGet, "/api/v1/entities/" + id + "/history", repo.AppKeyAccessRead, true, false},
 		{http.MethodGet, "/api/v1/entities/tree", repo.AppKeyAccessRead, true, false},
 		{http.MethodGet, "/api/v1/entities/fields", repo.AppKeyAccessRead, true, false},
 		{http.MethodGet, "/api/v1/entities/fields/values", repo.AppKeyAccessRead, true, false},
@@ -191,6 +192,7 @@ func TestAppKeyMCPPolicyExcludesPublicRESTImportRoutes(t *testing.T) {
 	for _, route := range []struct{ method, path string }{
 		{http.MethodGet, entities},
 		{http.MethodGet, "/api/v1/entities/" + uuid.NewString()},
+		{http.MethodGet, "/api/v1/entities/" + uuid.NewString() + "/history"},
 		{http.MethodGet, groupExportsPath},
 		{http.MethodPost, groupExportsPath},
 		{http.MethodPost, "/api/v1/entities"},

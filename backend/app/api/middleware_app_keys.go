@@ -95,6 +95,7 @@ var (
 		appKeyRoute(http.MethodGet, "templates/*", appKeyReadRoute),
 		appKeyRoute(http.MethodGet, "assets/*", appKeyReadRoute),
 		appKeyRoute(http.MethodGet, "entities/*/path", appKeyReadRoute),
+		appKeyRoute(http.MethodGet, "entities/*/history", appKeyReadRoute),
 		appKeyRoute(http.MethodGet, "entities/*/maintenance", appKeyReadRoute),
 		appKeyRoute(http.MethodGet, "group/exports/*", appKeyReadRoute),
 		appKeyRoute(http.MethodGet, "labelmaker/entity/*", appKeyLabelRoute),

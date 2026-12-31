@@ -1,0 +1,273 @@
+{
+  "contractVersion": 1,
+  "description": "Fictional examples for entity history contract v1. All names, IDs and payload values are illustrative.",
+  "responses": [
+    {
+      "description": "First page, newest events first, with a nextCursor for older events.",
+      "response": {
+        "items": [
+          {
+            "id": "0193f4c2-8a7b-7c3d-9e1f-2a3b4c5d6e05",
+            "revisionId": "0193f4c2-8a7b-7c3d-9e1f-2a3b4c5d6f05",
+            "occurredAt": "2026-12-31T12:01:00Z",
+            "kind": "updated",
+            "source": "api",
+            "actor": {
+              "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+              "name": "Alice",
+              "kind": "user"
+            },
+            "payload": {
+              "changes": [
+                {
+                  "key": "attachment:66666666-6666-4666-8666-666666666666",
+                  "label": "Photo",
+                  "old": null,
+                  "new": {
+                    "title": "Photo",
+                    "type": "photo",
+                    "primary": true,
+                    "externalLink": false
+                  }
+                },
+                {
+                  "key": "maintenance:15151515-1515-4151-8151-151515151515",
+                  "label": "Oil change",
+                  "old": {
+                    "name": "Oil change",
+                    "completedDate": "2026-12-30",
+                    "scheduledDate": null,
+                    "cost": 10
+                  },
+                  "new": null
+                }
+              ]
+            }
+          },
+          {
+            "id": "0193f4c2-8a7b-7c3d-9e1f-2a3b4c5d6e04",
+            "revisionId": "0193f4c2-8a7b-7c3d-9e1f-2a3b4c5d6f04",
+            "occurredAt": "2026-12-31T12:00:00Z",
+            "kind": "updated",
+            "source": "web",
+            "actor": {
+              "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+              "name": "Alice",
+              "kind": "user"
+            },
+            "payload": {
+              "changes": [
+                {
+                  "key": "name",
+                  "old": "Chair",
+                  "new": "Armchair"
+                },
+                {
+                  "key": "description",
+                  "old": null,
+                  "new": "Favourite reading chair"
+                },
+                {
+                  "key": "quantity",
+                  "old": 1,
+                  "new": 2
+                },
+                {
+                  "key": "archived",
+                  "old": false,
+                  "new": true
+                },
+                {
+                  "key": "purchaseDate",
+                  "old": null,
+                  "new": "2026-12-20"
+                },
+                {
+                  "key": "entityTypeId",
+                  "old": {
+                    "id": "33333333-3333-4333-8333-333333333333",
+                    "name": "Item"
+                  },
+                  "new": {
+                    "id": "44444444-4444-4444-8444-444444444444",
+                    "name": "Furniture"
+                  }
+                },
+                {
+                  "key": "tags",
+                  "old": [],
+                  "new": [
+                    {
+                      "id": "22222222-2222-4222-8222-222222222222",
+                      "name": "Fragile"
+                    }
+                  ]
+                },
+                {
+                  "key": "customField:55555555-5555-4555-8555-555555555555",
+                  "label": "Serial",
+                  "old": null,
+                  "new": "SN-001"
+                }
+              ]
+            }
+          }
+        ],
+        "nextCursor": "MjAyNi0xMi0zMVQxMjowMDowMFp8MDE5M2Y0YzItOGE3Yi03YzNkLTllMWYtMmEzYjRjNWQ2ZTA0"
+      }
+    },
+    {
+      "description": "Last page; nextCursor is null.",
+      "response": {
+        "items": [
+          {
+            "id": "0193f4c2-8a7b-7c3d-9e1f-2a3b4c5d6e03",
+            "revisionId": "0193f4c2-8a7b-7c3d-9e1f-2a3b4c5d6f03",
+            "occurredAt": "2026-12-31T11:05:00Z",
+            "kind": "moved",
+            "source": "offline",
+            "actor": {
+              "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+              "name": "Alice",
+              "kind": "user"
+            },
+            "payload": {
+              "from": {
+                "location": {
+                  "id": "88888888-8888-4888-8888-888888888888",
+                  "name": "Attic"
+                },
+                "parent": {
+                  "id": "88888888-8888-4888-8888-888888888888",
+                  "name": "Attic"
+                }
+              },
+              "to": {
+                "location": {
+                  "id": "99999999-9999-4999-8999-999999999999",
+                  "name": "Basement"
+                },
+                "parent": {
+                  "id": "99999999-9999-4999-8999-999999999999",
+                  "name": "Basement"
+                }
+              },
+              "implicit": true,
+              "causeEventId": "0193f4c2-8a7b-7c3d-9e1f-2a3b4c5d6e02",
+              "causeEntity": {
+                "id": "88888888-8888-4888-8888-888888888888",
+                "name": "Attic"
+              }
+            }
+          },
+          {
+            "id": "0193f4c2-8a7b-7c3d-9e1f-2a3b4c5d6e02",
+            "revisionId": "0193f4c2-8a7b-7c3d-9e1f-2a3b4c5d6f02",
+            "occurredAt": "2026-12-31T11:00:00Z",
+            "kind": "moved",
+            "source": "web",
+            "actor": {
+              "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+              "name": "Alice",
+              "kind": "user"
+            },
+            "payload": {
+              "from": {
+                "location": null,
+                "parent": null
+              },
+              "to": {
+                "location": {
+                  "id": "88888888-8888-4888-8888-888888888888",
+                  "name": "Attic"
+                },
+                "parent": {
+                  "id": "88888888-8888-4888-8888-888888888888",
+                  "name": "Attic"
+                }
+              }
+            }
+          },
+          {
+            "id": "0193f4c2-8a7b-7c3d-9e1f-2a3b4c5d6e01",
+            "revisionId": "0193f4c2-8a7b-7c3d-9e1f-2a3b4c5d6f01",
+            "occurredAt": "2026-12-31T10:00:00Z",
+            "kind": "created",
+            "source": "system",
+            "actor": {
+              "name": "System",
+              "kind": "system"
+            },
+            "payload": {
+              "location": {
+                "id": "88888888-8888-4888-8888-888888888888",
+                "name": "Attic"
+              },
+              "parent": {
+                "id": "88888888-8888-4888-8888-888888888888",
+                "name": "Attic"
+              }
+            }
+          }
+        ],
+        "nextCursor": null
+      }
+    }
+  ],
+  "events": [
+    {
+      "description": "Imported entity with its initial placement snapshots.",
+      "event": {
+        "id": "0193f4c2-8a7b-7c3d-9e1f-2a3b4c5d6e06",
+        "revisionId": "0193f4c2-8a7b-7c3d-9e1f-2a3b4c5d6f06",
+        "occurredAt": "2026-12-31T09:00:00Z",
+        "kind": "imported",
+        "source": "import",
+        "actor": {
+          "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+          "name": "Alice",
+          "kind": "user"
+        },
+        "payload": {
+          "location": {
+            "id": "99999999-9999-4999-8999-999999999999",
+            "name": "Basement"
+          },
+          "parent": {
+            "id": "99999999-9999-4999-8999-999999999999",
+            "name": "Basement"
+          }
+        }
+      }
+    },
+    {
+      "description": "Duplicated entity referencing its source entity snapshot.",
+      "event": {
+        "id": "0193f4c2-8a7b-7c3d-9e1f-2a3b4c5d6e07",
+        "revisionId": "0193f4c2-8a7b-7c3d-9e1f-2a3b4c5d6f07",
+        "occurredAt": "2026-12-31T08:00:00Z",
+        "kind": "duplicated",
+        "source": "api",
+        "actor": {
+          "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+          "name": "Alice",
+          "kind": "user"
+        },
+        "payload": {
+          "location": {
+            "id": "88888888-8888-4888-8888-888888888888",
+            "name": "Attic"
+          },
+          "parent": {
+            "id": "88888888-8888-4888-8888-888888888888",
+            "name": "Attic"
+          },
+          "sourceEntity": {
+            "id": "33333333-3333-4333-8333-333333333333",
+            "name": "Old chair"
+          }
+        }
+      }
+    }
+  ]
+}

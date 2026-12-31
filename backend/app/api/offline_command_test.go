@@ -443,7 +443,7 @@ func TestOfflineCommandHostedConsentAndCommercialLimit(t *testing.T) {
 }
 
 func TestOfflineCommandPostgresAPI(t *testing.T) {
-	a, token := newOfflinePostgresAuthTestApp(t)
+	a, token := newPostgresAuthTestApp(t)
 	router := newRouterForTest(a)
 	ctx := context.Background()
 	profile, err := a.services.User.GetSelf(ctx, token)
@@ -514,7 +514,7 @@ func TestOfflineCommandPostgresAPI(t *testing.T) {
 }
 
 func TestOfflineCommandPostgresHostedAPI(t *testing.T) {
-	a, token := newOfflinePostgresAuthTestApp(t)
+	a, token := newPostgresAuthTestApp(t)
 	ctx := context.Background()
 	profile, err := a.services.User.GetSelf(ctx, token)
 	require.NoError(t, err)

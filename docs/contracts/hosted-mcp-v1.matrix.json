@@ -2,13 +2,13 @@
   "contract": "hosted-mcp-v1",
   "version": 1,
   "protocolVersion": "2026-07-28",
-  "sourceRevision": "b10f23e43387143fe3e521112f64007f8c85c3ee",
+  "sourceRevision": "ccbb9ccbed6277130840bf78153abe274d10b7a4",
   "sourceFiles": {
-    "backend/app/api/middleware_app_keys.go": "sha256:4aaa2543ad54ebe7a9d5c626b3d2cde8f10ba0637cff6c8d5f23cb591a9fc04e",
-    "backend/app/api/middleware_app_keys_test.go": "sha256:50baa00b0aed0c96067d02080c1dcb47a531a1508a78bfc6ff2b8c11f39f94a6",
-    "backend/app/api/routes.go": "sha256:1011951b8e21e832d1e2da10447705e775f8823be7ec2dfcfaed3756385bb06e"
+    "backend/app/api/middleware_app_keys.go": "sha256:b9865fc51c0efededdcfd8ddc517ea7228dd43f0a59eb4312c0c11e88a3567a0",
+    "backend/app/api/middleware_app_keys_test.go": "sha256:f48ceec9c3fd883a9e73ce0a916a96b6c5ecff8c2b5bb2579f0c7a36d725df20",
+    "backend/app/api/routes.go": "sha256:d77db5956282e65fefb3b77100ee15a1b78472994041f89ac55be4cae50ec8fb"
   },
-  "routeCount": 58,
+  "routeCount": 59,
   "tools": [
     "list_collections",
     "get_profile",
@@ -36,6 +36,7 @@
     "get_template",
     "get_entity_by_asset_id",
     "get_entity_path",
+    "get_entity_history",
     "list_entity_maintenance",
     "get_export",
     "get_entity_label",
@@ -689,6 +690,32 @@
       "input": {
         "path": true,
         "query": false,
+        "body": false
+      },
+      "fileRoute": null,
+      "special": [
+        "pathUUID"
+      ],
+      "notes": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/entities/{id}/history",
+      "access": "read",
+      "xTenant": true,
+      "requiresOrdinaryAccess": true,
+      "mutates": false,
+      "restoreWritesClosed": false,
+      "successStatus": 200,
+      "responseType": "json",
+      "mcpResult": "json",
+      "tool": "get_entity_history",
+      "pathParams": [
+        "id"
+      ],
+      "input": {
+        "path": true,
+        "query": true,
         "body": false
       },
       "fileRoute": null,
