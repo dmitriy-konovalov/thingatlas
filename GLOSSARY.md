@@ -36,6 +36,29 @@ example, a room, cupboard, or shelf) and «предмет» for an item. A tag i
 The product name is «Атлас вещей»; it follows the interface language and stays
 outside the synchronized dictionaries.
 
+## Entity history
+
+**Entity history**:
+The record of changes to and movements of an entity over time, including its creation. Every entity has history, including storage locations. All collection members can read it, and its events cannot be edited or removed individually. In the Russian interface, use «История сущности».
+
+**History event**:
+One recorded change or movement in an entity's history, with its time, author, source and the details of what changed or where the entity moved. In the Russian interface, use «Событие истории».
+
+**Change revision**:
+The grouping of history events that belong to the same action. Events created by one action share a revision, so changes made together can be read as one action. In the Russian interface, use «Ревизия изменений».
+
+**Move**:
+A change of an entity's actual storage location or parent container. In the Russian interface, use «Перемещение».
+
+**Implicit move**:
+A move of a descendant entity caused by a change to another entity rather than by moving the descendant directly. Moving a storage location or parent, resetting location overrides and changing an entity's type can cause implicit moves. In the Russian interface, use «Неявное перемещение».
+
+**Offline history window**:
+The limited part of an entity's history that an offline collection copy keeps, bounded by age and by the number of events per entity and per collection. Changes that have not been confirmed by the server are not shown in it. In the Russian interface, use «Офлайн-окно истории».
+
+**History source**:
+The origin of a history event, such as the web interface, an API client, MCP, an offline change accepted by the server, a collection import or the system itself. In the Russian interface, use «Источник истории».
+
 ## Hosted identity
 
 **Hosted cabinet**:
