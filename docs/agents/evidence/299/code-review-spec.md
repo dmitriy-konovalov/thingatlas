@@ -110,3 +110,35 @@ None found at `8e549df8`.
 Spec-complete for issue #299 at HEAD `8e549df8`. Earlier non-blocking notes were
 addressed (or explicitly remain client-side #301 work); no blocking or
 non-blocking spec findings remain for this issue.
+
+## Rebase reconciliation
+
+- New comparison base: `2ae074fb9b568ede506a2b9f9986168830ec379d` (updated
+  `origin/main` with PR #310/#302 merged).
+- Rebased branch commits:
+  - `ccc0a789` feat(history): include bounded history window in offline snapshot (#299)
+  - `79071425` fix(history): share offline event mapping and test helpers (#299)
+  - `d560530f` test(history): cover empty old-history snapshot and contract checks (#299)
+  - `1f0c717a` docs: record #299 code review evidence
+- Diff command: `git diff 2ae074fb9b568ede506a2b9f9986168830ec379d...HEAD`.
+- Conflict resolutions verified:
+  - `.github/workflows/partial-backend.yaml`: the PostgreSQL test allowlist
+    keeps #302's `TestPostgresCollectionImportRestoresEntityHistory` and
+    `TestPostgresCollectionImportHistorySynthesis` alongside #299's
+    `TestPostgresOfflineSnapshotHistory`.
+  - `backend/internal/data/repo/repo_entity_history.go`: #302's
+    `historyEventWriter`/`appendHistoryEvents` implementation is preserved
+    unchanged; #299's `newEntityHistoryEvent` shared mapping is added below it
+    and `mapEntityHistoryEvent` delegates to it.
+- Diff against the new base contains the same #299 snapshot history
+  implementation, contract document updates, generated API/types, tests, and
+  workflow registration reviewed at `8e549df8`; no #302 code was dropped or
+  altered beyond the shared mapping extraction. The embedded
+  `OfflineHistoryEvent` flattening test and all-old-history test are present.
+- Verification at rebased HEAD `1f0c717a`:
+  - `cd backend && go test ./internal/data/repo -run 'TestOfflineSnapshot|TestEntityRepository_OfflineSnapshot|TestPostgresEntityHistoryRepository|TestEntityRepository_History' -count=1` — pass.
+  - `cd backend && go test ./app/api -run 'TestOfflineSnapshot' -count=1` — pass.
+  - PostgreSQL runtime test `TestPostgresOfflineSnapshotHistory` remains
+    registered in CI (not run locally because `TEST_POSTGRES_URL` is unset).
+- **Final verdict after rebase: spec-complete for #299 with #302 preserved; no
+  blocking or non-blocking spec findings.**
