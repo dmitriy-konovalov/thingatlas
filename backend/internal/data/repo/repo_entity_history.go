@@ -12,6 +12,7 @@ import (
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entity"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entityhistoryevent"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/group"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/predicate"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 )
@@ -81,9 +82,12 @@ type EntityHistoryEventCreate struct {
 type EntityHistoryFilter string
 
 const (
-	EntityHistoryFilterAll      EntityHistoryFilter = "all"
+	EntityHistoryFilterAll EntityHistoryFilter = "all"
+	// EntityHistoryFilterMovement selects only moved events.
 	EntityHistoryFilterMovement EntityHistoryFilter = "movement"
-	EntityHistoryFilterChange   EntityHistoryFilter = "change"
+	// EntityHistoryFilterChange selects every non-move event: created, updated,
+	// imported and duplicated.
+	EntityHistoryFilterChange EntityHistoryFilter = "change"
 )
 
 // EntityHistoryQuery selects one entity's history. Cursor is the opaque
@@ -95,9 +99,9 @@ type EntityHistoryQuery struct {
 }
 
 type EntityHistoryActor struct {
-	ID   *uuid.UUID `json:"id,omitempty" extensions:"x-nullable,x-omitempty"`
-	Name string     `json:"name"`
-	Kind string     `json:"kind"`
+	ID   *uuid.UUID       `json:"id,omitempty" extensions:"x-nullable,x-omitempty"`
+	Name string           `json:"name"`
+	Kind HistoryActorKind `json:"kind"`
 }
 
 // EntityHistoryEvent is the public history event shape shared by REST and the
@@ -106,8 +110,8 @@ type EntityHistoryEvent struct {
 	ID         uuid.UUID          `json:"id"`
 	RevisionID uuid.UUID          `json:"revisionId"`
 	OccurredAt time.Time          `json:"occurredAt"`
-	Kind       string             `json:"kind"`
-	Source     string             `json:"source"`
+	Kind       HistoryKind        `json:"kind"`
+	Source     HistorySource      `json:"source"`
 	Actor      EntityHistoryActor `json:"actor"`
 	Payload    map[string]any     `json:"payload"`
 }
@@ -133,7 +137,29 @@ func (r *EntityRepository) AppendHistoryEvents(ctx context.Context, tx *ent.Tx, 
 		return err
 	}
 
+	type entityKey struct {
+		groupID  uuid.UUID
+		entityID uuid.UUID
+	}
+	checkedEntities := make(map[entityKey]struct{}, len(events))
 	for _, event := range events {
+		key := entityKey{groupID: event.GroupID, entityID: event.EntityID}
+		if _, checked := checkedEntities[key]; !checked {
+			exists, err := tx.Entity.Query().
+				Where(entity.ID(event.EntityID), entity.HasGroupWith(group.ID(event.GroupID))).
+				Exist(ctx)
+			if err != nil {
+				recordSpanError(span, err)
+				return err
+			}
+			if !exists {
+				err := &ent.NotFoundError{}
+				recordSpanError(span, err)
+				return err
+			}
+			checkedEntities[key] = struct{}{}
+		}
+
 		payload := event.Payload
 		if payload == nil {
 			payload = map[string]any{}
@@ -182,9 +208,8 @@ func (r *EntityRepository) ListEntityHistory(
 	if filter == "" {
 		filter = EntityHistoryFilterAll
 	}
-	switch filter {
-	case EntityHistoryFilterAll, EntityHistoryFilterMovement, EntityHistoryFilterChange:
-	default:
+	kindPredicate, validFilter := entityHistoryFilterPredicate(filter)
+	if !validFilter {
 		recordSpanError(span, ErrInvalidEntityHistoryFilter)
 		return EntityHistoryPage{}, ErrInvalidEntityHistoryFilter
 	}
@@ -229,18 +254,8 @@ func (r *EntityRepository) ListEntityHistory(
 		entityhistoryevent.GroupID(gid),
 		entityhistoryevent.EntityID(entityID),
 	)
-	switch filter {
-	case EntityHistoryFilterAll:
-		// No additional kind predicate.
-	case EntityHistoryFilterMovement:
-		qb = qb.Where(entityhistoryevent.KindEQ(entityhistoryevent.KindMoved))
-	case EntityHistoryFilterChange:
-		qb = qb.Where(entityhistoryevent.KindIn(
-			entityhistoryevent.KindCreated,
-			entityhistoryevent.KindUpdated,
-			entityhistoryevent.KindImported,
-			entityhistoryevent.KindDuplicated,
-		))
+	if kindPredicate != nil {
+		qb = qb.Where(kindPredicate)
 	}
 	if hasCursor {
 		qb = qb.Where(entityhistoryevent.Or(
@@ -282,6 +297,24 @@ func (r *EntityRepository) ListEntityHistory(
 	return EntityHistoryPage{Items: items, NextCursor: nextCursor}, nil
 }
 
+func entityHistoryFilterPredicate(filter EntityHistoryFilter) (predicate.EntityHistoryEvent, bool) {
+	switch filter {
+	case EntityHistoryFilterAll:
+		return nil, true
+	case EntityHistoryFilterMovement:
+		return entityhistoryevent.KindEQ(entityhistoryevent.KindMoved), true
+	case EntityHistoryFilterChange:
+		return entityhistoryevent.KindIn(
+			entityhistoryevent.KindCreated,
+			entityhistoryevent.KindUpdated,
+			entityhistoryevent.KindImported,
+			entityhistoryevent.KindDuplicated,
+		), true
+	default:
+		return nil, false
+	}
+}
+
 func mapEntityHistoryEvent(e *ent.EntityHistoryEvent) EntityHistoryEvent {
 	var actorID *uuid.UUID
 	if e.ActorUserID != nil {
@@ -296,12 +329,12 @@ func mapEntityHistoryEvent(e *ent.EntityHistoryEvent) EntityHistoryEvent {
 		ID:         e.ID,
 		RevisionID: e.RevisionID,
 		OccurredAt: e.OccurredAt.UTC(),
-		Kind:       string(e.Kind),
-		Source:     string(e.Source),
+		Kind:       HistoryKind(e.Kind),
+		Source:     HistorySource(e.Source),
 		Actor: EntityHistoryActor{
 			ID:   actorID,
 			Name: e.ActorName,
-			Kind: string(e.ActorKind),
+			Kind: HistoryActorKind(e.ActorKind),
 		},
 		Payload: payload,
 	}

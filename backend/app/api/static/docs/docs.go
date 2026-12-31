@@ -7301,7 +7301,7 @@ const docTemplate = `{
                     "x-omitempty": true
                 },
                 "kind": {
-                    "type": "string"
+                    "$ref": "#/definitions/repo.HistoryActorKind"
                 },
                 "name": {
                     "type": "string"
@@ -7318,7 +7318,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "kind": {
-                    "type": "string"
+                    "$ref": "#/definitions/repo.HistoryKind"
                 },
                 "occurredAt": {
                     "type": "string"
@@ -7331,7 +7331,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "source": {
-                    "type": "string"
+                    "$ref": "#/definitions/repo.HistorySource"
                 }
             }
         },
@@ -8484,6 +8484,53 @@ const docTemplate = `{
                     "type": "string"
                 }
             }
+        },
+        "repo.HistoryActorKind": {
+            "type": "string",
+            "enum": [
+                "user",
+                "system"
+            ],
+            "x-enum-varnames": [
+                "HistoryActorUser",
+                "HistoryActorSystem"
+            ]
+        },
+        "repo.HistoryKind": {
+            "type": "string",
+            "enum": [
+                "created",
+                "moved",
+                "updated",
+                "imported",
+                "duplicated"
+            ],
+            "x-enum-varnames": [
+                "HistoryKindCreated",
+                "HistoryKindMoved",
+                "HistoryKindUpdated",
+                "HistoryKindImported",
+                "HistoryKindDuplicated"
+            ]
+        },
+        "repo.HistorySource": {
+            "type": "string",
+            "enum": [
+                "web",
+                "api",
+                "mcp",
+                "offline",
+                "import",
+                "system"
+            ],
+            "x-enum-varnames": [
+                "HistorySourceWeb",
+                "HistorySourceAPI",
+                "HistorySourceMCP",
+                "HistorySourceOffline",
+                "HistorySourceImport",
+                "HistorySourceSystem"
+            ]
         },
         "repo.ItemAttachment": {
             "type": "object",

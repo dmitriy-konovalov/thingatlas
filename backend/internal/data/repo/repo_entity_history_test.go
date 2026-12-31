@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entityhistoryevent"
 	"github.com/sysadminsmedia/homebox/backend/internal/sys/config"
 )
 
@@ -86,7 +87,7 @@ func historyEvent(kind HistoryKind, at time.Time, payload map[string]any) Entity
 func historyKinds(items []EntityHistoryEvent) []string {
 	kinds := make([]string, len(items))
 	for i, item := range items {
-		kinds[i] = item.Kind
+		kinds[i] = string(item.Kind)
 	}
 	return kinds
 }
@@ -130,9 +131,9 @@ func TestEntityRepository_AppendAndListHistory(t *testing.T) {
 
 	created := page.Items[4]
 	assert.Equal(t, events[0].RevisionID, created.RevisionID)
-	assert.Equal(t, HistoryKindCreated, HistoryKind(created.Kind))
-	assert.Equal(t, HistorySourceWeb, HistorySource(created.Source))
-	assert.Equal(t, HistoryActorUser, HistoryActorKind(created.Actor.Kind))
+	assert.Equal(t, HistoryKindCreated, created.Kind)
+	assert.Equal(t, HistorySourceWeb, created.Source)
+	assert.Equal(t, HistoryActorUser, created.Actor.Kind)
 	assert.Equal(t, "Alice", created.Actor.Name)
 	require.NotNil(t, created.Actor.ID)
 	assert.Equal(t, *events[0].Actor.UserID, *created.Actor.ID)
@@ -277,12 +278,29 @@ func TestEntityRepository_ListEntityHistoryCollectionIsolation(t *testing.T) {
 	_, err = first.repos.ListEntityHistory(ctx, second.gid, first.entityID, EntityHistoryQuery{})
 	require.True(t, ent.IsNotFound(err), "foreign collection scope must not reveal history")
 
+	foreign := historyEvent(HistoryKindCreated, time.Now().UTC(), map[string]any{})
+	foreign.GroupID = first.gid
+	foreign.EntityID = second.entityID
+	tx, err := tClient.Tx(ctx)
+	require.NoError(t, err)
+	err = first.repos.AppendHistoryEvents(ctx, tx, []EntityHistoryEventCreate{foreign})
+	require.True(t, ent.IsNotFound(err), "append must reject an entity outside the event group")
+	require.NoError(t, tx.Rollback())
+
 	// A stray row whose group and entity do not belong together must not leak
 	// through either collection's entity history.
-	cross := historyEvent(HistoryKindUpdated, time.Now().UTC(), map[string]any{"owner": "cross"})
-	cross.GroupID = first.gid
-	cross.EntityID = second.entityID
-	first.append(t, cross)
+	_, err = tClient.EntityHistoryEvent.Create().
+		SetGroupID(first.gid).
+		SetEntityID(second.entityID).
+		SetRevisionID(uuid.New()).
+		SetOccurredAt(time.Now().UTC()).
+		SetKind(entityhistoryevent.KindUpdated).
+		SetSource(entityhistoryevent.SourceWeb).
+		SetActorName("Alice").
+		SetActorKind(entityhistoryevent.ActorKindUser).
+		SetPayload(map[string]any{"owner": "cross"}).
+		Save(ctx)
+	require.NoError(t, err)
 
 	page, err := second.repos.ListEntityHistory(ctx, second.gid, second.entityID, EntityHistoryQuery{})
 	require.NoError(t, err)
@@ -419,5 +437,5 @@ func TestPostgresEntityHistoryRepository(t *testing.T) {
 	movement, err := h.repos.ListEntityHistory(ctx, h.gid, h.entityID, EntityHistoryQuery{Filter: EntityHistoryFilterMovement})
 	require.NoError(t, err)
 	require.Len(t, movement.Items, 1)
-	assert.Equal(t, "moved", movement.Items[0].Kind)
+	assert.Equal(t, HistoryKindMoved, movement.Items[0].Kind)
 }

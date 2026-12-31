@@ -1889,7 +1889,7 @@ definitions:
         x-nullable: true
         x-omitempty: true
       kind:
-        type: string
+        $ref: '#/definitions/repo.HistoryActorKind'
       name:
         type: string
     type: object
@@ -1900,7 +1900,7 @@ definitions:
       id:
         type: string
       kind:
-        type: string
+        $ref: '#/definitions/repo.HistoryKind'
       occurredAt:
         type: string
       payload:
@@ -1909,7 +1909,7 @@ definitions:
       revisionId:
         type: string
       source:
-        type: string
+        $ref: '#/definitions/repo.HistorySource'
     type: object
   repo.EntityHistoryPage:
     properties:
@@ -2730,6 +2730,44 @@ definitions:
       name:
         type: string
     type: object
+  repo.HistoryActorKind:
+    enum:
+    - user
+    - system
+    type: string
+    x-enum-varnames:
+    - HistoryActorUser
+    - HistoryActorSystem
+  repo.HistoryKind:
+    enum:
+    - created
+    - moved
+    - updated
+    - imported
+    - duplicated
+    type: string
+    x-enum-varnames:
+    - HistoryKindCreated
+    - HistoryKindMoved
+    - HistoryKindUpdated
+    - HistoryKindImported
+    - HistoryKindDuplicated
+  repo.HistorySource:
+    enum:
+    - web
+    - api
+    - mcp
+    - offline
+    - import
+    - system
+    type: string
+    x-enum-varnames:
+    - HistorySourceWeb
+    - HistorySourceAPI
+    - HistorySourceMCP
+    - HistorySourceOffline
+    - HistorySourceImport
+    - HistorySourceSystem
   repo.ItemAttachment:
     properties:
       createdAt:

@@ -30,6 +30,28 @@ export enum MaintenanceFilterStatus {
   MaintenanceFilterStatusBoth = "both",
 }
 
+export enum HistorySource {
+  HistorySourceWeb = "web",
+  HistorySourceAPI = "api",
+  HistorySourceMCP = "mcp",
+  HistorySourceOffline = "offline",
+  HistorySourceImport = "import",
+  HistorySourceSystem = "system",
+}
+
+export enum HistoryKind {
+  HistoryKindCreated = "created",
+  HistoryKindMoved = "moved",
+  HistoryKindUpdated = "updated",
+  HistoryKindImported = "imported",
+  HistoryKindDuplicated = "duplicated",
+}
+
+export enum HistoryActorKind {
+  HistoryActorUser = "user",
+  HistoryActorSystem = "system",
+}
+
 export enum EntityPathType {
   EntityPathTypeLocation = "location",
   EntityPathTypeItem = "item",
@@ -1213,18 +1235,18 @@ export interface EntityFieldSet {
 
 export interface EntityHistoryActor {
   id?: string | null;
-  kind: string;
+  kind: HistoryActorKind;
   name: string;
 }
 
 export interface EntityHistoryEvent {
   actor: EntityHistoryActor;
   id: string;
-  kind: string;
+  kind: HistoryKind;
   occurredAt: string;
   payload: Record<string, any>;
   revisionId: string;
-  source: string;
+  source: HistorySource;
 }
 
 export interface EntityHistoryPage {

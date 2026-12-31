@@ -596,13 +596,13 @@ func newPostgresAuthTestApp(t *testing.T) (*app, string) {
 		PrefixPath: "/",
 		ConnString: "file://" + t.TempDir(),
 	}, "mem://{{ .Topic }}", config.Thumbnail{}, nil)
-	group, err := repos.Groups.GroupCreate(ctx, "postgres-auth-test", uuid.Nil)
+	group, err := repos.Groups.GroupCreate(ctx, "postgres-offline-auth", uuid.Nil)
 	require.NoError(t, err)
-	const email, password = "postgres-test@example.com", "correct horse battery staple"
+	const email, password = "offline-postgres@example.com", "correct horse battery staple"
 	hash, err := hasher.HashPassword(password)
 	require.NoError(t, err)
 	_, err = repos.Users.Create(ctx, repo.UserCreate{
-		Name: "Postgres Test", Email: email, Password: &hash, DefaultGroupID: group.ID,
+		Name: "Offline Postgres", Email: email, Password: &hash, DefaultGroupID: group.ID,
 	})
 	require.NoError(t, err)
 	svc := services.New(repos)

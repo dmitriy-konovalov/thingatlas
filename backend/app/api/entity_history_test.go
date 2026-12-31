@@ -151,28 +151,28 @@ func TestEntityHistoryAPI(t *testing.T) {
 	body := decodeEntityHistory(t, response)
 	require.Len(t, body.Items, 3)
 	assert.Nil(t, body.NextCursor)
-	assert.Equal(t, []string{"updated", "moved", "created"}, []string{
+	assert.Equal(t, []repo.HistoryKind{repo.HistoryKindUpdated, repo.HistoryKindMoved, repo.HistoryKindCreated}, []repo.HistoryKind{
 		body.Items[0].Kind, body.Items[1].Kind, body.Items[2].Kind,
 	})
 	assert.Equal(t, base.Add(2*time.Minute), body.Items[0].OccurredAt)
 	assert.Equal(t, time.UTC, body.Items[0].OccurredAt.Location())
 	assert.Equal(t, "Alice", body.Items[0].Actor.Name)
-	assert.Equal(t, "user", body.Items[0].Actor.Kind)
+	assert.Equal(t, repo.HistoryActorUser, body.Items[0].Actor.Kind)
 	require.NotNil(t, body.Items[0].Actor.ID)
 	assert.Equal(t, updatedPayload, body.Items[0].Payload)
 	assert.Equal(t, movedPayload, body.Items[1].Payload)
 	assert.Equal(t, createdPayload, body.Items[2].Payload)
-	assert.Equal(t, "web", body.Items[0].Source)
+	assert.Equal(t, repo.HistorySourceWeb, body.Items[0].Source)
 
 	movement := entityHistoryHTTP(t, router, http.MethodGet, path+"?kind=movement", session.Raw, uuid.Nil, "", http.StatusOK)
 	require.Len(t, decodeEntityHistory(t, movement).Items, 1)
-	assert.Equal(t, "moved", decodeEntityHistory(t, movement).Items[0].Kind)
+	assert.Equal(t, repo.HistoryKindMoved, decodeEntityHistory(t, movement).Items[0].Kind)
 
 	change := entityHistoryHTTP(t, router, http.MethodGet, path+"?kind=change", session.Raw, uuid.Nil, "", http.StatusOK)
 	changeBody := decodeEntityHistory(t, change)
 	require.Len(t, changeBody.Items, 2)
-	assert.Equal(t, "updated", changeBody.Items[0].Kind)
-	assert.Equal(t, "created", changeBody.Items[1].Kind)
+	assert.Equal(t, repo.HistoryKindUpdated, changeBody.Items[0].Kind)
+	assert.Equal(t, repo.HistoryKindCreated, changeBody.Items[1].Kind)
 
 	for _, query := range []string{"?kind=bogus", "?limit=0", "?limit=201", "?limit=abc", "?cursor=not-a-cursor"} {
 		response := entityHistoryHTTP(t, router, http.MethodGet, path+query, session.Raw, uuid.Nil, "", http.StatusUnprocessableEntity)

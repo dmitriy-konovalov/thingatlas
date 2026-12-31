@@ -16,6 +16,12 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 )
 
+type entityHistoryQueryParams struct {
+	Kind   string `schema:"kind"`
+	Limit  string `schema:"limit"`
+	Cursor string `schema:"cursor"`
+}
+
 // HandleEntityHistory godoc
 //
 //	@Summary	Get Entity History
@@ -31,12 +37,12 @@ import (
 //	@Router		/v1/entities/{id}/history [GET]
 //	@Security	Bearer
 func (ctrl *V1Controller) HandleEntityHistory() errchain.HandlerFunc {
-	fn := func(r *http.Request, ID uuid.UUID) (repo.EntityHistoryPage, error) {
+	fn := func(r *http.Request, ID uuid.UUID, params entityHistoryQueryParams) (repo.EntityHistoryPage, error) {
 		spanCtx, span := startEntityCtrlSpan(r.Context(), "controller.V1.HandleEntityHistory",
 			attribute.String("entity.id", ID.String()))
 		defer span.End()
 
-		query, err := parseEntityHistoryQuery(r)
+		query, err := parseEntityHistoryQuery(params)
 		if err != nil {
 			recordCtrlSpanError(span, err)
 			return repo.EntityHistoryPage{}, err
@@ -46,14 +52,7 @@ func (ctrl *V1Controller) HandleEntityHistory() errchain.HandlerFunc {
 		span.SetAttributes(attribute.String("group.id", auth.GID.String()))
 		page, err := ctrl.repo.Entities.ListEntityHistory(auth, auth.GID, ID, query)
 		if err != nil {
-			switch {
-			case errors.Is(err, repo.ErrInvalidEntityHistoryFilter):
-				err = validate.NewFieldErrors(validate.NewFieldError("kind", "must be one of all, movement, change"))
-			case errors.Is(err, repo.ErrInvalidEntityHistoryLimit):
-				err = validate.NewFieldErrors(validate.NewFieldError("limit", fmt.Sprintf("must be between 1 and %d", repo.EntityHistoryMaxLimit)))
-			case errors.Is(err, repo.ErrInvalidEntityHistoryCursor):
-				err = validate.NewFieldErrors(validate.NewFieldError("cursor", "invalid cursor"))
-			}
+			err = mapEntityHistoryError(err)
 			recordCtrlSpanError(span, err)
 			return page, err
 		}
@@ -61,40 +60,43 @@ func (ctrl *V1Controller) HandleEntityHistory() errchain.HandlerFunc {
 		return page, nil
 	}
 
-	return adapters.CommandID("id", fn, http.StatusOK)
+	return adapters.QueryID("id", fn, http.StatusOK)
 }
 
-func parseEntityHistoryQuery(r *http.Request) (repo.EntityHistoryQuery, error) {
-	params := r.URL.Query()
-	query := repo.EntityHistoryQuery{
-		Filter: repo.EntityHistoryFilterAll,
-		Limit:  repo.EntityHistoryDefaultLimit,
-		Cursor: params.Get("cursor"),
-	}
+func entityHistoryLimitMessage() string {
+	return fmt.Sprintf("must be an integer between 1 and %d", repo.EntityHistoryMaxLimit)
+}
 
-	var errs validate.FieldErrors
-	kind := strings.TrimSpace(params.Get("kind"))
+func parseEntityHistoryQuery(params entityHistoryQueryParams) (repo.EntityHistoryQuery, error) {
+	kind := strings.TrimSpace(params.Kind)
 	if kind == "" {
 		kind = string(repo.EntityHistoryFilterAll)
 	}
-	switch repo.EntityHistoryFilter(kind) {
-	case repo.EntityHistoryFilterAll, repo.EntityHistoryFilterMovement, repo.EntityHistoryFilterChange:
-		query.Filter = repo.EntityHistoryFilter(kind)
-	default:
-		errs = append(errs, validate.NewFieldError("kind", "must be one of all, movement, change"))
+	query := repo.EntityHistoryQuery{
+		Filter: repo.EntityHistoryFilter(kind),
+		Limit:  repo.EntityHistoryDefaultLimit,
+		Cursor: params.Cursor,
 	}
-
-	if raw := strings.TrimSpace(params.Get("limit")); raw != "" {
+	if raw := strings.TrimSpace(params.Limit); raw != "" {
 		limit, err := strconv.Atoi(raw)
 		if err != nil || limit < 1 || limit > repo.EntityHistoryMaxLimit {
-			errs = append(errs, validate.NewFieldError("limit",
-				fmt.Sprintf("must be an integer between 1 and %d", repo.EntityHistoryMaxLimit)))
-		} else {
-			query.Limit = limit
+			return repo.EntityHistoryQuery{}, validate.NewFieldErrors(
+				validate.NewFieldError("limit", entityHistoryLimitMessage()))
 		}
-	}
-	if len(errs) > 0 {
-		return repo.EntityHistoryQuery{}, errs
+		query.Limit = limit
 	}
 	return query, nil
+}
+
+func mapEntityHistoryError(err error) error {
+	switch {
+	case errors.Is(err, repo.ErrInvalidEntityHistoryFilter):
+		return validate.NewFieldErrors(validate.NewFieldError("kind", "must be one of all, movement, change"))
+	case errors.Is(err, repo.ErrInvalidEntityHistoryLimit):
+		return validate.NewFieldErrors(validate.NewFieldError("limit", entityHistoryLimitMessage()))
+	case errors.Is(err, repo.ErrInvalidEntityHistoryCursor):
+		return validate.NewFieldErrors(validate.NewFieldError("cursor", "invalid cursor"))
+	default:
+		return err
+	}
 }

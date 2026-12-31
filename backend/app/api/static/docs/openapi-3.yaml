@@ -5130,7 +5130,7 @@ components:
           x-omitempty: true
           nullable: true
         kind:
-          type: string
+          $ref: "#/components/schemas/repo.HistoryActorKind"
         name:
           type: string
     repo.EntityHistoryEvent:
@@ -5141,7 +5141,7 @@ components:
         id:
           type: string
         kind:
-          type: string
+          $ref: "#/components/schemas/repo.HistoryKind"
         occurredAt:
           type: string
         payload:
@@ -5150,7 +5150,7 @@ components:
         revisionId:
           type: string
         source:
-          type: string
+          $ref: "#/components/schemas/repo.HistorySource"
     repo.EntityHistoryPage:
       type: object
       properties:
@@ -5977,6 +5977,44 @@ components:
             type: string
         name:
           type: string
+    repo.HistoryActorKind:
+      type: string
+      enum:
+        - user
+        - system
+      x-enum-varnames:
+        - HistoryActorUser
+        - HistoryActorSystem
+    repo.HistoryKind:
+      type: string
+      enum:
+        - created
+        - moved
+        - updated
+        - imported
+        - duplicated
+      x-enum-varnames:
+        - HistoryKindCreated
+        - HistoryKindMoved
+        - HistoryKindUpdated
+        - HistoryKindImported
+        - HistoryKindDuplicated
+    repo.HistorySource:
+      type: string
+      enum:
+        - web
+        - api
+        - mcp
+        - offline
+        - import
+        - system
+      x-enum-varnames:
+        - HistorySourceWeb
+        - HistorySourceAPI
+        - HistorySourceMCP
+        - HistorySourceOffline
+        - HistorySourceImport
+        - HistorySourceSystem
     repo.ItemAttachment:
       type: object
       properties:

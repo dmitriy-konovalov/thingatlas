@@ -7298,7 +7298,7 @@
                     "x-omitempty": true
                 },
                 "kind": {
-                    "type": "string"
+                    "$ref": "#/definitions/repo.HistoryActorKind"
                 },
                 "name": {
                     "type": "string"
@@ -7315,7 +7315,7 @@
                     "type": "string"
                 },
                 "kind": {
-                    "type": "string"
+                    "$ref": "#/definitions/repo.HistoryKind"
                 },
                 "occurredAt": {
                     "type": "string"
@@ -7328,7 +7328,7 @@
                     "type": "string"
                 },
                 "source": {
-                    "type": "string"
+                    "$ref": "#/definitions/repo.HistorySource"
                 }
             }
         },
@@ -8481,6 +8481,53 @@
                     "type": "string"
                 }
             }
+        },
+        "repo.HistoryActorKind": {
+            "type": "string",
+            "enum": [
+                "user",
+                "system"
+            ],
+            "x-enum-varnames": [
+                "HistoryActorUser",
+                "HistoryActorSystem"
+            ]
+        },
+        "repo.HistoryKind": {
+            "type": "string",
+            "enum": [
+                "created",
+                "moved",
+                "updated",
+                "imported",
+                "duplicated"
+            ],
+            "x-enum-varnames": [
+                "HistoryKindCreated",
+                "HistoryKindMoved",
+                "HistoryKindUpdated",
+                "HistoryKindImported",
+                "HistoryKindDuplicated"
+            ]
+        },
+        "repo.HistorySource": {
+            "type": "string",
+            "enum": [
+                "web",
+                "api",
+                "mcp",
+                "offline",
+                "import",
+                "system"
+            ],
+            "x-enum-varnames": [
+                "HistorySourceWeb",
+                "HistorySourceAPI",
+                "HistorySourceMCP",
+                "HistorySourceOffline",
+                "HistorySourceImport",
+                "HistorySourceSystem"
+            ]
         },
         "repo.ItemAttachment": {
             "type": "object",
