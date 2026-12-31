@@ -54,8 +54,6 @@ func newRelatedHistoryFixture(t *testing.T, prefix string) relatedHistoryFixture
 	}
 }
 
-// listRelatedHistory returns all events for an entity, including the
-// creation event recorded by EntityRepository.Create.
 func listRelatedHistory(t *testing.T, repos *AllRepos, gid, entityID uuid.UUID) []EntityHistoryEvent {
 	t.Helper()
 	page, err := repos.Entities.ListEntityHistory(context.Background(), gid, entityID, EntityHistoryQuery{Limit: EntityHistoryMaxLimit})
@@ -86,7 +84,7 @@ func TestAttachmentHistoryLifecycle(t *testing.T) {
 	}, attachment.TypePhoto, true)
 	require.NoError(t, err)
 	events := listRelatedHistory(t, f.repos, f.gid, f.item.ID)
-	require.Len(t, events, 2)
+	require.Len(t, events, 2, "created item and attachment event")
 	assert.Equal(t, HistoryKindUpdated, events[0].Kind)
 	assert.Equal(t, HistorySourceWeb, events[0].Source)
 	assert.Equal(t, HistoryActorUser, events[0].Actor.Kind)
@@ -229,7 +227,7 @@ func TestMaintenanceHistoryLifecycle(t *testing.T) {
 	})
 	require.NoError(t, err)
 	events := listRelatedHistory(t, f.repos, f.gid, f.item.ID)
-	require.Len(t, events, 2)
+	require.Len(t, events, 2, "created item and maintenance event")
 	assert.Equal(t, HistoryKindUpdated, events[0].Kind)
 	assert.Equal(t, HistorySourceWeb, events[0].Source)
 	change := historyChangeByKey(t, events[0].Payload, "maintenance:"+entry.ID.String())
@@ -359,7 +357,7 @@ func TestOfflineAttachmentHistory(t *testing.T) {
 	attachmentID := uuid.New()
 	createFile(uuid.New(), attachmentID, "attachment", "First.txt", "text/plain", []byte("first"), false, nil)
 	events := listRelatedHistory(t, repos, fixture.group.ID, item.ID)
-	require.Len(t, events, 2)
+	require.Len(t, events, 2, "created item and offline attachment event")
 	assert.Equal(t, HistorySourceOffline, events[0].Source)
 	assert.Equal(t, HistoryActorUser, events[0].Actor.Kind)
 	assert.Equal(t, fixture.user.Name, events[0].Actor.Name)
@@ -549,7 +547,7 @@ func TestOfflineMaintenanceHistory(t *testing.T) {
 	created := runOfflineHistoryCommand(t, repos, fixture, createEnvelope, OfflineCommandOptions{}, actor)
 	require.Equal(t, 200, offlineResponseHTTPStatus(created), string(created.Body))
 	events := listRelatedHistory(t, repos, fixture.group.ID, item.ID)
-	require.Len(t, events, 2)
+	require.Len(t, events, 2, "created item and offline maintenance event")
 	assert.Equal(t, HistorySourceOffline, events[0].Source)
 	assert.Equal(t, HistoryActorUser, events[0].Actor.Kind)
 	assert.Equal(t, fixture.user.Name, events[0].Actor.Name)
@@ -640,7 +638,7 @@ func TestRelatedRecordHistoryIgnoresTagTypeAndTemplateChanges(t *testing.T) {
 		TagIDs: []uuid.UUID{tag.ID},
 	}))
 	events := listRelatedHistory(t, f.repos, f.gid, f.item.ID)
-	require.Len(t, events, 2)
+	require.Len(t, events, 2, "created item and tag update event")
 	tagsChange := historyChangeByKey(t, events[0].Payload, "tags")
 	require.Equal(t, []any{map[string]any{"id": tag.ID.String(), offlineMaintenanceFieldName: historyTestFragileTag}}, tagsChange["new"])
 
@@ -718,8 +716,9 @@ func TestOfflineCommandHistoryRollsBack(t *testing.T) {
 	maintenanceCount, err := client.MaintenanceEntry.Query().Count(ctx)
 	require.NoError(t, err)
 	assert.Zero(t, maintenanceCount, "rolled-back offline maintenance create must not leave a row")
-	require.Len(t, listRelatedHistory(t, repos, fixture.group.ID, item.ID), 1,
-		"only the item creation event may remain after a rolled-back offline maintenance create")
+	rolledBackEvents := listRelatedHistory(t, repos, fixture.group.ID, item.ID)
+	require.Len(t, rolledBackEvents, 1, "only the earlier item creation event remains")
+	assert.Equal(t, HistoryKindCreated, rolledBackEvents[0].Kind)
 	receipts, err := client.OfflineCommandReceipt.Query().Count(ctx)
 	require.NoError(t, err)
 	assert.Zero(t, receipts)
@@ -812,7 +811,7 @@ func TestRelatedRecordHistoryCollectionIsolation(t *testing.T) {
 	assert.Len(t, listRelatedHistory(t, f.repos, f.gid, f.item.ID), 3,
 		"denied cross-collection writes must not create history")
 	foreignEvents := listRelatedHistory(t, f.repos, foreign.ID, foreignItem.ID)
-	require.Len(t, foreignEvents, 1, "only the foreign item's creation event may exist")
+	require.Len(t, foreignEvents, 1, "foreign item has only its creation event")
 	assert.Equal(t, HistoryKindCreated, foreignEvents[0].Kind)
 }
 
@@ -846,8 +845,9 @@ func TestRelatedHistoryRollsBackWithTransaction(t *testing.T) {
 	count, err := client.Attachment.Query().Count(ctx)
 	require.NoError(t, err)
 	assert.Zero(t, count, "rolled-back attachment create must not leave a row")
-	require.Len(t, listRelatedHistory(t, repos, group.ID, item.ID), 1,
-		"only the item creation event may remain after a rolled-back attachment create")
+	rolledBackEvents := listRelatedHistory(t, repos, group.ID, item.ID)
+	require.Len(t, rolledBackEvents, 1, "only the earlier item creation event remains")
+	assert.Equal(t, HistoryKindCreated, rolledBackEvents[0].Kind)
 
 	failHistory = false
 	created, err := repos.Attachments.Create(ctx, item.ID, ItemCreateAttachment{

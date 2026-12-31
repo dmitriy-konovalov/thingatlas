@@ -220,6 +220,81 @@ func TestEntityHistoryMCPBatchCapture(t *testing.T) {
 	}
 }
 
+func TestEntityHistoryMCPBatchImplicitMoves(t *testing.T) {
+	f := newMCPBatchFixture(t)
+	ctx := context.Background()
+	locationType, err := f.a.repos.EntityTypes.GetDefault(ctx, f.alpha, true)
+	require.NoError(t, err)
+	itemType, err := f.a.repos.EntityTypes.GetDefault(ctx, f.alpha, false)
+	require.NoError(t, err)
+	attic, err := f.a.repos.Entities.CreateContainer(ctx, f.alpha, repo.EntityCreate{Name: "Attic"})
+	require.NoError(t, err)
+	basement, err := f.a.repos.Entities.CreateContainer(ctx, f.alpha, repo.EntityCreate{Name: "Basement"})
+	require.NoError(t, err)
+	cabinet, err := f.a.repos.Entities.Create(ctx, f.alpha, repo.EntityCreate{
+		Name: "Cabinet", EntityTypeID: locationType.ID, ParentID: attic.ID,
+	})
+	require.NoError(t, err)
+	shelf, err := f.a.repos.Entities.Create(ctx, f.alpha, repo.EntityCreate{
+		Name: "Shelf", EntityTypeID: locationType.ID, ParentID: cabinet.ID,
+	})
+	require.NoError(t, err)
+	item, err := f.a.repos.Entities.Create(ctx, f.alpha, repo.EntityCreate{
+		Name: "Item", EntityTypeID: itemType.ID, ParentID: shelf.ID,
+	})
+	require.NoError(t, err)
+
+	request := repo.EntityBatchRequest{
+		CollectionID: f.alpha,
+		CommandID:    uuid.New(),
+		EntityIDs:    []uuid.UUID{cabinet.ID},
+		Patch: repo.EntityBatchPatch{
+			Name:     ptrString("Moved cabinet"),
+			ParentID: basement.ID,
+		},
+	}
+	result := decodeBatchResult(t, mcpBatchCall(t, f, f.writeKey.Token, batchJSON(t, request), http.StatusOK))
+	assert.Equal(t, 1, result.Changed)
+
+	cabinetEvents := listAllHistoryForAPI(t, f.a, f.alpha, cabinet.ID)
+	var cabinetMoved, cabinetUpdated *repo.EntityHistoryEvent
+	for i := range cabinetEvents {
+		switch cabinetEvents[i].Kind {
+		case repo.HistoryKindMoved:
+			cabinetMoved = &cabinetEvents[i]
+		case repo.HistoryKindUpdated:
+			cabinetUpdated = &cabinetEvents[i]
+		case repo.HistoryKindCreated, repo.HistoryKindImported, repo.HistoryKindDuplicated:
+		}
+	}
+	require.NotNil(t, cabinetMoved)
+	require.NotNil(t, cabinetUpdated)
+	assert.Equal(t, cabinetMoved.RevisionID, cabinetUpdated.RevisionID)
+	assert.Equal(t, cabinetMoved.OccurredAt, cabinetUpdated.OccurredAt)
+	assert.Equal(t, repo.HistorySourceMCP, cabinetMoved.Source)
+	assert.Equal(t, f.profile.Name, cabinetMoved.Actor.Name)
+
+	for _, descendant := range []uuid.UUID{shelf.ID, item.ID} {
+		events := listAllHistoryForAPI(t, f.a, f.alpha, descendant)
+		require.Len(t, events, 2)
+		var moved *repo.EntityHistoryEvent
+		for i := range events {
+			if events[i].Kind == repo.HistoryKindMoved {
+				moved = &events[i]
+			}
+		}
+		require.NotNil(t, moved)
+		assert.Equal(t, cabinetMoved.RevisionID, moved.RevisionID)
+		assert.Equal(t, cabinetMoved.OccurredAt, moved.OccurredAt)
+		assert.Equal(t, repo.HistorySourceMCP, moved.Source)
+		assert.Equal(t, true, moved.Payload["implicit"])
+		assert.Equal(t, cabinetMoved.ID.String(), moved.Payload["causeEventId"])
+		cause := moved.Payload["causeEntity"].(map[string]any)
+		assert.Equal(t, cabinet.ID.String(), cause["id"])
+		assert.Equal(t, "Moved cabinet", cause["name"])
+	}
+}
+
 func TestEntityHistoryCreateFromTemplateCapture(t *testing.T) {
 	a, session := newAuthTestApp(t)
 	router := newRouterForTest(a)

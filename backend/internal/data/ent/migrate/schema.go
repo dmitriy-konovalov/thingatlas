@@ -418,6 +418,11 @@ var (
 				Unique:  false,
 				Columns: []*schema.Column{EntitiesColumns[10]},
 			},
+			{
+				Name:    "idx_entities_children",
+				Unique:  false,
+				Columns: []*schema.Column{EntitiesColumns[25]},
+			},
 		},
 	}
 	// EntityFieldsColumns holds the columns for the "entity_fields" table.

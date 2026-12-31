@@ -45,7 +45,7 @@ func newLocationFixture(t *testing.T, name string) locationFixture {
 	require.NoError(t, err)
 
 	basement, err := tRepos.Entities.Create(ctx, g.ID, EntityCreate{
-		Name:         "Basement",
+		Name:         testBasementLocationName,
 		EntityTypeID: locType.ID,
 	})
 	require.NoError(t, err)
@@ -360,7 +360,7 @@ func TestEntityLocation_TreePlacesOverriddenChildUnderItsLocation(t *testing.T) 
 	walk(roots, "")
 
 	assert.Equal(t, 1, seen[spare.ID], "overridden item must appear exactly once")
-	assert.Equal(t, "Basement", parentOf[spare.ID], "overridden item belongs under the location it is stored in")
+	assert.Equal(t, testBasementLocationName, parentOf[spare.ID], "overridden item belongs under the location it is stored in")
 	assert.Equal(t, "Product", parentOf[bundled.ID], "an inheriting sibling still nests under the parent item")
 	assert.Equal(t, "Attic", parentOf[parent.ID])
 }

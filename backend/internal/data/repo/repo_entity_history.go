@@ -132,7 +132,7 @@ func (r *EntityRepository) AppendHistoryEvents(ctx context.Context, tx *ent.Tx, 
 // transaction used by collection archive replay.
 type historyEventWriter interface {
 	entityExists(ctx context.Context, groupID, entityID uuid.UUID) (bool, error)
-	createHistoryEvent(ctx context.Context, event EntityHistoryEventCreate) error
+	createHistoryEvent(ctx context.Context, event EntityHistoryEventCreate) (uuid.UUID, error)
 }
 
 type entHistoryEventWriter struct {
@@ -145,7 +145,7 @@ func (w entHistoryEventWriter) entityExists(ctx context.Context, groupID, entity
 		Exist(ctx)
 }
 
-func (w entHistoryEventWriter) createHistoryEvent(ctx context.Context, event EntityHistoryEventCreate) error {
+func (w entHistoryEventWriter) createHistoryEvent(ctx context.Context, event EntityHistoryEventCreate) (uuid.UUID, error) {
 	payload := event.Payload
 	if payload == nil {
 		payload = map[string]any{}
@@ -166,27 +166,51 @@ func (w entHistoryEventWriter) createHistoryEvent(ctx context.Context, event Ent
 	if event.Actor.AppKeyID != nil && *event.Actor.AppKeyID != uuid.Nil {
 		create.SetAppKeyID(*event.Actor.AppKeyID)
 	}
-	_, err := create.Save(ctx)
-	return err
+	saved, err := create.Save(ctx)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	return saved.ID, nil
 }
 
 // appendEntityHistoryEvents is the shared transactional history writer used by
 // every repository path that records entity history.
 func appendEntityHistoryEvents(ctx context.Context, tx *ent.Tx, events []EntityHistoryEventCreate) error {
+	_, err := appendEntityHistoryEventsReturningIDs(ctx, tx, events)
+	return err
+}
+
+// appendEntityHistoryEventsReturningIDs inserts history rows in order and
+// returns their generated IDs. Callers that write implicit descendant moves use
+// the direct event ID as their causeEventId.
+func appendEntityHistoryEventsReturningIDs(
+	ctx context.Context,
+	tx *ent.Tx,
+	events []EntityHistoryEventCreate,
+) ([]uuid.UUID, error) {
 	if len(events) == 0 {
-		return nil
+		return nil, nil
 	}
 	if tx == nil {
-		return errors.New("append entity history requires a transaction")
+		_, span := entityTracer().Start(ctx, "repo.EntityRepository.AppendHistoryEvents",
+			trace.WithAttributes(attribute.Int("history.events.count", len(events))))
+		defer span.End()
+		err := errors.New("append entity history requires a transaction")
+		recordSpanError(span, err)
+		return nil, err
 	}
 	return appendHistoryEvents(ctx, entHistoryEventWriter{tx: tx}, events)
 }
 
-func appendHistoryEvents(ctx context.Context, writer historyEventWriter, events []EntityHistoryEventCreate) error {
+func appendHistoryEvents(ctx context.Context, writer historyEventWriter, events []EntityHistoryEventCreate) ([]uuid.UUID, error) {
 	ctx, span := entityTracer().Start(ctx, "repo.EntityRepository.AppendHistoryEvents",
 		trace.WithAttributes(attribute.Int("history.events.count", len(events))))
 	defer span.End()
 
+	if len(events) == 0 {
+		return nil, nil
+	}
+	ids := make([]uuid.UUID, 0, len(events))
 	type entityKey struct {
 		groupID  uuid.UUID
 		entityID uuid.UUID
@@ -198,21 +222,23 @@ func appendHistoryEvents(ctx context.Context, writer historyEventWriter, events 
 			exists, err := writer.entityExists(ctx, event.GroupID, event.EntityID)
 			if err != nil {
 				recordSpanError(span, err)
-				return err
+				return nil, err
 			}
 			if !exists {
 				err := &ent.NotFoundError{}
 				recordSpanError(span, err)
-				return err
+				return nil, err
 			}
 			checkedEntities[key] = struct{}{}
 		}
-		if err := writer.createHistoryEvent(ctx, event); err != nil {
+		id, err := writer.createHistoryEvent(ctx, event)
+		if err != nil {
 			recordSpanError(span, err)
-			return err
+			return nil, err
 		}
+		ids = append(ids, id)
 	}
-	return nil
+	return ids, nil
 }
 
 // ListEntityHistory returns one entity's history newest first. The entity must

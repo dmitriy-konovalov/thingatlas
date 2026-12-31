@@ -54,7 +54,7 @@ func (r *EntityRepository) RecordImportedEntityHistory(ctx context.Context, tx *
 		recordSpanError(span, err)
 		return err
 	}
-	if err := appendHistoryEvents(ctx, sqlHistoryEventWriter{tx: tx}, events); err != nil {
+	if _, err := appendHistoryEvents(ctx, sqlHistoryEventWriter{tx: tx}, events); err != nil {
 		recordSpanError(span, err)
 		return err
 	}
@@ -267,20 +267,21 @@ func (w sqlHistoryEventWriter) entityExists(ctx context.Context, groupID, entity
 	return exists, nil
 }
 
-func (w sqlHistoryEventWriter) createHistoryEvent(ctx context.Context, event EntityHistoryEventCreate) error {
+func (w sqlHistoryEventWriter) createHistoryEvent(ctx context.Context, event EntityHistoryEventCreate) (uuid.UUID, error) {
 	payload := event.Payload
 	if payload == nil {
 		payload = map[string]any{}
 	}
 	encoded, err := json.Marshal(payload)
 	if err != nil {
-		return err
+		return uuid.Nil, err
 	}
+	id := uuid.New()
 	_, err = w.tx.ExecContext(ctx, `INSERT INTO entity_history_events
 		(id, group_id, entity_id, revision_id, occurred_at, kind, source,
 		 actor_user_id, actor_name, actor_kind, app_key_id, payload)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
-		uuid.NewString(),
+		id.String(),
 		event.GroupID.String(),
 		event.EntityID.String(),
 		event.RevisionID.String(),
@@ -293,7 +294,10 @@ func (w sqlHistoryEventWriter) createHistoryEvent(ctx context.Context, event Ent
 		historyUUIDValue(event.Actor.AppKeyID),
 		string(encoded),
 	)
-	return err
+	if err != nil {
+		return uuid.Nil, err
+	}
+	return id, nil
 }
 
 func historyUUIDValue(id *uuid.UUID) any {

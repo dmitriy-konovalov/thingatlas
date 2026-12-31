@@ -51,6 +51,12 @@ func TestSQLiteEntityHistoryMigration(t *testing.T) {
 	require.NoError(t, goose.Up(db, "sqlite3"))
 
 	assertSQLiteEntityHistorySchema(t, db)
+	var entityChildrenIndexCount int
+	require.NoError(t, db.QueryRow(`
+		SELECT count(*) FROM sqlite_master
+		WHERE type = 'index' AND name = 'idx_entities_children' AND tbl_name = 'entities'`).
+		Scan(&entityChildrenIndexCount))
+	require.Equal(t, 1, entityChildrenIndexCount, "parent-edge index for descendant subtree walks must exist")
 
 	firstEventID := uuid.NewString()
 	revisionID := uuid.NewString()
@@ -131,6 +137,10 @@ func TestSQLiteEntityHistoryMigration(t *testing.T) {
 	require.NoError(t, db.QueryRow(`
 		SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'entity_history_events'`).Scan(&count))
 	require.Zero(t, count, "entity history table must be removed on rollback")
+	require.NoError(t, db.QueryRow(`
+		SELECT count(*) FROM sqlite_master
+		WHERE type = 'index' AND name = 'idx_entities_children'`).Scan(&entityChildrenIndexCount))
+	require.Zero(t, entityChildrenIndexCount, "parent-edge index must be removed on rollback")
 }
 
 func assertSQLiteEntityHistorySchema(t *testing.T, db *sql.DB) {
@@ -232,6 +242,12 @@ func TestPostgresEntityHistoryMigration(t *testing.T) {
 	require.NoError(t, goose.Up(db, "postgres"))
 
 	assertPostgresEntityHistorySchema(t, db)
+	var entityChildrenIndexCount int
+	require.NoError(t, db.QueryRowContext(ctx, `
+		SELECT count(*) FROM pg_indexes
+		WHERE schemaname = 'public' AND tablename = 'entities' AND indexname = 'idx_entities_children'`).
+		Scan(&entityChildrenIndexCount))
+	require.Equal(t, 1, entityChildrenIndexCount, "parent-edge index for descendant subtree walks must exist")
 
 	firstEventID := uuid.NewString()
 	revisionID := uuid.NewString()
@@ -312,6 +328,11 @@ func TestPostgresEntityHistoryMigration(t *testing.T) {
 		SELECT count(*) FROM information_schema.tables
 		WHERE table_schema = 'public' AND table_name = 'entity_history_events'`).Scan(&count))
 	require.Zero(t, count, "entity history table must be removed on rollback")
+	require.NoError(t, db.QueryRowContext(ctx, `
+		SELECT count(*) FROM pg_indexes
+		WHERE schemaname = 'public' AND tablename = 'entities' AND indexname = 'idx_entities_children'`).
+		Scan(&entityChildrenIndexCount))
+	require.Zero(t, entityChildrenIndexCount, "parent-edge index must be removed on rollback")
 }
 
 func assertPostgresEntityHistorySchema(t *testing.T, db *sql.DB) {
