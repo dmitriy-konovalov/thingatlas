@@ -194,6 +194,18 @@ var exportTables = []tableSpec{
 		},
 	},
 	{
+		// History belongs to the entity and collection and is exported right
+		// after entities so entity_id can be remapped through the id map.
+		// actor_user_id and app_key_id are author snapshots without foreign
+		// keys, so they are carried verbatim rather than remapped; actor_name
+		// and the payload snapshots are preserved as stored.
+		name:      "entity_history_events",
+		scope:     "group_id = ?",
+		pkCol:     "id",
+		groupCols: []string{"group_id"},
+		fkCols:    map[string]string{"entity_id": entitiesTable},
+	},
+	{
 		name:   "entity_fields",
 		scope:  "entity_fields IN (SELECT id FROM entities WHERE group_entities = ?)",
 		pkCol:  "id",
@@ -1438,6 +1450,9 @@ func (s *ExportService) runImport(ctx context.Context, gid, userID, importID uui
 	if err != nil {
 		return err
 	}
+	if err := s.recordImportedEntityHistory(ctx, tx, gid); err != nil {
+		return fmt.Errorf("record imported entity history: %w", err)
+	}
 
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit import: %w", err)
@@ -2103,6 +2118,216 @@ func (s *ExportService) replayImportRows(ctx context.Context, tx *sql.Tx, zr *zi
 		return nil, err
 	}
 	return r.idMap, nil
+}
+
+// importedHistoryMaxAncestorDepth bounds the parent-chain walk used to build
+// placement snapshots for synthetic imported events.
+const importedHistoryMaxAncestorDepth = 64
+
+// importedEntityPlacement carries the destination-side placement data needed
+// to synthesize an imported event after the archive rows were replayed.
+type importedEntityPlacement struct {
+	id                string
+	name              string
+	parentID          string
+	locationOverride  string
+	entityTypeID      string
+	isLocation        bool
+	parent            map[string]any
+	effectiveLocation map[string]any
+}
+
+// recordImportedEntityHistory inserts one imported event for every entity in
+// gid that has no restored history after the archive was replayed. Entities
+// whose history came from the archive keep only that history. The events are
+// inserted in the import transaction so a failed import leaves none behind.
+func (s *ExportService) recordImportedEntityHistory(ctx context.Context, tx *sql.Tx, gid uuid.UUID) error {
+	entities, err := loadImportedEntityPlacements(ctx, tx, s.dialect, gid)
+	if err != nil {
+		return err
+	}
+	withHistory, err := entitiesWithRestoredHistory(ctx, tx, s.dialect, gid)
+	if err != nil {
+		return err
+	}
+	actor := repo.HistoryActorFromContext(ctx)
+	occurredAt := time.Now().UTC()
+	revisionID := uuid.NewString()
+	for _, entity := range entities {
+		if _, restored := withHistory[entity.id]; restored {
+			continue
+		}
+		row, err := importedHistoryEventRow(entity, gid, actor, revisionID, occurredAt)
+		if err != nil {
+			return fmt.Errorf("encode imported history payload for entity %s: %w", entity.id, err)
+		}
+		if err := insertRow(ctx, tx, s.dialect, "entity_history_events", row); err != nil {
+			return fmt.Errorf("insert imported history event for entity %s: %w", entity.id, err)
+		}
+	}
+	return nil
+}
+
+// loadImportedEntityPlacements loads the imported entities with their parent
+// and effective location snapshots from the destination transaction.
+func loadImportedEntityPlacements(ctx context.Context, tx *sql.Tx, dialect string, gid uuid.UUID) ([]importedEntityPlacement, error) {
+	locationTypes, err := importedLocationTypeIDs(ctx, tx, dialect, gid)
+	if err != nil {
+		return nil, err
+	}
+
+	query := `SELECT id, name, entity_children, entity_location_entities, entity_type_entities
+		FROM entities WHERE group_entities = ` + placeholder(dialect, 1) + ` ORDER BY id`
+	rows, err := tx.QueryContext(ctx, query, gid.String())
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	entities := make([]importedEntityPlacement, 0)
+	for rows.Next() {
+		var (
+			entity               importedEntityPlacement
+			parentID, overrideID sql.NullString
+		)
+		if err := rows.Scan(
+			&entity.id,
+			&entity.name,
+			&parentID,
+			&overrideID,
+			&entity.entityTypeID,
+		); err != nil {
+			return nil, err
+		}
+		entity.parentID = parentID.String
+		entity.locationOverride = overrideID.String
+		entity.isLocation = locationTypes[entity.entityTypeID]
+		entities = append(entities, entity)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	byID := make(map[string]int, len(entities))
+	for i := range entities {
+		byID[entities[i].id] = i
+	}
+	for i := range entities {
+		entity := &entities[i]
+		if parentIndex, ok := byID[entity.parentID]; ok {
+			entity.parent = importedHistoryNamedRef(entities[parentIndex].id, entities[parentIndex].name)
+		}
+		if locationIndex, ok := effectiveImportedLocation(entity, byID, entities); ok {
+			entity.effectiveLocation = importedHistoryNamedRef(entities[locationIndex].id, entities[locationIndex].name)
+		}
+	}
+	return entities, nil
+}
+
+func importedLocationTypeIDs(ctx context.Context, tx *sql.Tx, dialect string, gid uuid.UUID) (map[string]bool, error) {
+	query := `SELECT id FROM entity_types WHERE group_entity_types = ` +
+		placeholder(dialect, 1) + ` AND is_location`
+	rows, err := tx.QueryContext(ctx, query, gid.String())
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	out := make(map[string]bool)
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out[id] = true
+	}
+	return out, rows.Err()
+}
+
+func effectiveImportedLocation(
+	entity *importedEntityPlacement,
+	byID map[string]int,
+	entities []importedEntityPlacement,
+) (int, bool) {
+	if entity.locationOverride != "" {
+		index, ok := byID[entity.locationOverride]
+		return index, ok
+	}
+	current := entity.parentID
+	visited := make(map[string]struct{})
+	for depth := 0; current != "" && depth < importedHistoryMaxAncestorDepth; depth++ {
+		if _, cycle := visited[current]; cycle {
+			break
+		}
+		visited[current] = struct{}{}
+		index, ok := byID[current]
+		if !ok {
+			break
+		}
+		if entities[index].isLocation {
+			return index, true
+		}
+		current = entities[index].parentID
+	}
+	return 0, false
+}
+
+func entitiesWithRestoredHistory(ctx context.Context, tx *sql.Tx, dialect string, gid uuid.UUID) (map[string]struct{}, error) {
+	query := `SELECT DISTINCT entity_id FROM entity_history_events WHERE group_id = ` + placeholder(dialect, 1)
+	rows, err := tx.QueryContext(ctx, query, gid.String())
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	out := make(map[string]struct{})
+	for rows.Next() {
+		var entityID string
+		if err := rows.Scan(&entityID); err != nil {
+			return nil, err
+		}
+		out[entityID] = struct{}{}
+	}
+	return out, rows.Err()
+}
+
+func importedHistoryNamedRef(id, name string) map[string]any {
+	return map[string]any{"id": id, "name": name}
+}
+
+func importedHistoryEventRow(
+	entity importedEntityPlacement,
+	gid uuid.UUID,
+	actor repo.HistoryActor,
+	revisionID string,
+	occurredAt time.Time,
+) (map[string]any, error) {
+	payload, err := json.Marshal(map[string]any{
+		"location": entity.effectiveLocation,
+		"parent":   entity.parent,
+	})
+	if err != nil {
+		return nil, err
+	}
+	row := map[string]any{
+		"id":          uuid.NewString(),
+		"group_id":    gid.String(),
+		"entity_id":   entity.id,
+		"revision_id": revisionID,
+		"occurred_at": occurredAt,
+		"kind":        string(repo.HistoryKindImported),
+		"source":      string(repo.HistorySourceImport),
+		"actor_name":  actor.Name,
+		"actor_kind":  string(actor.Kind),
+		"payload":     string(payload),
+	}
+	if actor.UserID != nil && *actor.UserID != uuid.Nil {
+		row["actor_user_id"] = actor.UserID.String()
+	}
+	if actor.AppKeyID != nil && *actor.AppKeyID != uuid.Nil {
+		row["app_key_id"] = actor.AppKeyID.String()
+	}
+	return row, nil
 }
 
 func (r *importReplay) rememberID(table, oldID, newID string) {

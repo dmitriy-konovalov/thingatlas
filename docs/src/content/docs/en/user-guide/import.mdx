@@ -27,6 +27,15 @@ collection must have no user-created items yet; default locations, tags and
 entity types are replaced by the archive. The import runs as a background job
 and shows its progress in the collection's tools page.
 
+ThingAtlas archives include entity history (`entity_history_events.json`).
+Import restores the recorded events with their payload, time, source and
+author snapshots, mapping each event to the imported entity and collection.
+Older archives without the history table still import as before: each imported
+entity without restored history receives one `imported` event with the
+importing user as its author and the import source. Importing an archive that
+already carries history for an entity does not add another `imported` event to
+it, and repeating an import does not duplicate history events.
+
 The archive upload limit is 2048 MiB by default (`HBOX_WEB_MAX_IMPORT_SIZE`).
 An upload above the limit is refused with a size error, a collection with
 existing items returns a conflict error, and a lost connection stops the
