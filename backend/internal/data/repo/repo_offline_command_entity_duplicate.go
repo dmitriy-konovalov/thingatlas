@@ -348,10 +348,9 @@ func handleOfflineEntityDuplicate(
 		}
 	}
 
-	if err := c.repo.recordEntityCreationHistory(
-		c.ctx, c.tx, c.gid, payload.NewEntityID, HistoryKindDuplicated,
+	if err := c.repo.recordEntityDuplicatedHistory(
+		c.ctx, c.tx, c.gid, payload.NewEntityID, payload.SourceID, source.Name,
 		newEntityHistoryMetaAt(c.now),
-		historySourceEntityPayload(payload.SourceID, source.Name),
 	); err != nil {
 		return offlineCommandApplyResult{}, err
 	}

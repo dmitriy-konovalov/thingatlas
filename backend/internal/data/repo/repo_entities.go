@@ -1394,8 +1394,8 @@ func (r *EntityRepository) Create(ctx context.Context, gid uuid.UUID, data Entit
 		recordSpanError(span, err)
 		return EntityOut{}, err
 	}
-	if err := r.recordEntityCreationHistory(
-		ctx, tx, gid, result.ID, "", nil, nil,
+	if err := r.recordEntityCreatedHistory(
+		ctx, tx, gid, result.ID, newEntityHistoryMeta(),
 	); err != nil {
 		recordSpanError(span, err)
 		return EntityOut{}, err
@@ -1609,8 +1609,8 @@ func (r *EntityRepository) CreateFromTemplate(ctx context.Context, gid uuid.UUID
 		fieldsSpan.End()
 	}
 
-	if err := r.recordEntityCreationHistory(
-		ctx, tx, gid, newEntityID, "", nil, nil,
+	if err := r.recordEntityCreatedHistory(
+		ctx, tx, gid, newEntityID, newEntityHistoryMeta(),
 	); err != nil {
 		recordSpanError(span, err)
 		return EntityOut{}, err
@@ -2171,7 +2171,7 @@ func (r *EntityRepository) UpdateByGroup(ctx context.Context, gid uuid.UUID, dat
 	fieldsSpan.End()
 
 	if err := r.recordEntityHistoryChange(
-		ctx, tx, gid, before, true, newEntityHistoryMeta(),
+		ctx, tx, gid, before, nil, true, newEntityHistoryMeta(),
 	); err != nil {
 		recordSpanError(span, err)
 		return EntityOut{}, err
@@ -2746,9 +2746,8 @@ func (r *EntityRepository) Duplicate(ctx context.Context, gid, id uuid.UUID, opt
 		maintSpan.End()
 	}
 
-	if err := r.recordEntityCreationHistory(
-		ctx, tx, gid, newEntityID, HistoryKindDuplicated, nil,
-		historySourceEntityPayload(originalEntity.ID, originalEntity.Name),
+	if err := r.recordEntityDuplicatedHistory(
+		ctx, tx, gid, newEntityID, originalEntity.ID, originalEntity.Name, newEntityHistoryMeta(),
 	); err != nil {
 		recordSpanError(span, err)
 		return EntityOut{}, err
@@ -2967,8 +2966,8 @@ func (r *EntityRepository) CreateContainer(ctx context.Context, gid uuid.UUID, d
 		recordSpanError(span, err)
 		return EntityOut{}, err
 	}
-	if err := r.recordEntityCreationHistory(
-		ctx, tx, gid, result.ID, "", nil, nil,
+	if err := r.recordEntityCreatedHistory(
+		ctx, tx, gid, result.ID, newEntityHistoryMeta(),
 	); err != nil {
 		recordSpanError(span, err)
 		return EntityOut{}, err
@@ -3057,7 +3056,7 @@ func (r *EntityRepository) UpdateContainer(ctx context.Context, gid, id uuid.UUI
 		return EntityOut{}, err
 	}
 	if err := r.recordEntityHistoryChange(
-		ctx, tx, gid, before, false, newEntityHistoryMeta(),
+		ctx, tx, gid, before, nil, false, newEntityHistoryMeta(),
 	); err != nil {
 		recordSpanError(span, err)
 		return EntityOut{}, err

@@ -1308,9 +1308,8 @@ func handleOfflineEntityCreateFromTemplate(
 	if _, err := c.tx.ExecContext(c.ctx, "RELEASE SAVEPOINT "+savepoint); err != nil {
 		return offlineCommandApplyResult{}, err
 	}
-	if err := c.repo.recordEntityCreationHistory(
-		c.ctx, c.tx, c.gid, payload.EntityID, HistoryKindCreated,
-		newEntityHistoryMetaAt(c.now), nil,
+	if err := c.repo.recordEntityCreatedHistory(
+		c.ctx, c.tx, c.gid, payload.EntityID, newEntityHistoryMetaAt(c.now),
 	); err != nil {
 		return offlineCommandApplyResult{}, err
 	}

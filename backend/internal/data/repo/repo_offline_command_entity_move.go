@@ -486,7 +486,7 @@ func handleOfflineEntityMove(
 		}
 	}
 	if err := c.repo.recordEntityHistoryChange(
-		c.ctx, c.tx, c.gid, before, false, newEntityHistoryMetaAt(c.now),
+		c.ctx, c.tx, c.gid, before, nil, false, newEntityHistoryMetaAt(c.now),
 	); err != nil {
 		return offlineCommandApplyResult{}, err
 	}

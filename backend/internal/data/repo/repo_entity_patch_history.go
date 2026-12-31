@@ -162,42 +162,30 @@ func entityFieldHistoryValue(field *ent.EntityField) any {
 	}
 }
 
-func (r *EntityRepository) recordEntityPatchHistory(
-	ctx context.Context,
-	tx *ent.Tx,
-	gid uuid.UUID,
-	before, after entityHistorySnapshot,
-	includeAssetID bool,
-	meta *entityHistoryMeta,
-) error {
-	if entityHistorySuppressed(ctx) {
-		return nil
-	}
-	if meta == nil {
-		meta = newEntityHistoryMeta()
-	}
-	events := buildEntityPatchHistoryEvents(
-		gid, before, after, HistoryActorFromContext(ctx), meta.revisionID, meta.occurredAt, includeAssetID,
-	)
-	return r.AppendHistoryEvents(ctx, tx, events)
-}
-
 func (r *EntityRepository) recordEntityHistoryChange(
 	ctx context.Context,
 	tx *ent.Tx,
 	gid uuid.UUID,
 	before entityHistorySnapshot,
+	after *entityHistorySnapshot,
 	includeAssetID bool,
 	meta *entityHistoryMeta,
 ) error {
 	if entityHistorySuppressed(ctx) {
 		return nil
 	}
-	after, err := loadEntityHistorySnapshot(ctx, tx, gid, before.EntityID)
-	if err != nil {
-		return err
+	resolvedAfter := after
+	if resolvedAfter == nil {
+		loaded, err := loadEntityHistorySnapshot(ctx, tx, gid, before.EntityID)
+		if err != nil {
+			return err
+		}
+		resolvedAfter = &loaded
 	}
-	return r.recordEntityPatchHistory(ctx, tx, gid, before, after, includeAssetID, meta)
+	events := buildEntityPatchHistoryEvents(
+		gid, before, *resolvedAfter, HistoryActorFromContext(ctx), meta.revisionID, meta.occurredAt, includeAssetID,
+	)
+	return r.AppendHistoryEvents(ctx, tx, events)
 }
 
 func entityCreationHistoryKind(actor HistoryActor) HistoryKind {
@@ -207,24 +195,45 @@ func entityCreationHistoryKind(actor HistoryActor) HistoryKind {
 	return HistoryKindCreated
 }
 
-func (r *EntityRepository) recordEntityCreationHistory(
+func (r *EntityRepository) recordEntityCreatedHistory(
 	ctx context.Context,
 	tx *ent.Tx,
 	gid, entityID uuid.UUID,
-	kind HistoryKind,
 	meta *entityHistoryMeta,
-	extraPayload map[string]any,
 ) error {
 	if entityHistorySuppressed(ctx) {
 		return nil
 	}
-	if meta == nil {
-		meta = newEntityHistoryMeta()
+	actor := HistoryActorFromContext(ctx)
+	return r.appendCreationHistory(ctx, tx, gid, entityID, entityCreationHistoryKind(actor), actor, meta, nil)
+}
+
+func (r *EntityRepository) recordEntityDuplicatedHistory(
+	ctx context.Context,
+	tx *ent.Tx,
+	gid, entityID, sourceID uuid.UUID,
+	sourceName string,
+	meta *entityHistoryMeta,
+) error {
+	if entityHistorySuppressed(ctx) {
+		return nil
 	}
 	actor := HistoryActorFromContext(ctx)
-	if kind == "" {
-		kind = entityCreationHistoryKind(actor)
-	}
+	return r.appendCreationHistory(
+		ctx, tx, gid, entityID, HistoryKindDuplicated, actor, meta,
+		historySourceEntityPayload(sourceID, sourceName),
+	)
+}
+
+func (r *EntityRepository) appendCreationHistory(
+	ctx context.Context,
+	tx *ent.Tx,
+	gid, entityID uuid.UUID,
+	kind HistoryKind,
+	actor HistoryActor,
+	meta *entityHistoryMeta,
+	extraPayload map[string]any,
+) error {
 	after, err := loadEntityHistorySnapshot(ctx, tx, gid, entityID)
 	if err != nil {
 		return err

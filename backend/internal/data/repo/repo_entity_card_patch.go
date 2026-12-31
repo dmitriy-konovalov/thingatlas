@@ -858,7 +858,7 @@ func (r *EntityRepository) applyEntityPatchPlanWithMeta(
 		meta = newEntityHistoryMeta()
 	}
 	return r.recordEntityHistoryChange(
-		ctx, tx, gid, plan.before, plan.patch.AssetID != nil, meta,
+		ctx, tx, gid, plan.before, nil, plan.patch.AssetID != nil, meta,
 	)
 }
 
