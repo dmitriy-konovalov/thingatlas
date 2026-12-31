@@ -124,6 +124,12 @@ type EntityHistoryPage struct {
 // AppendHistoryEvents inserts history rows in the supplied transaction so a
 // rolled-back business change leaves no history behind.
 func (r *EntityRepository) AppendHistoryEvents(ctx context.Context, tx *ent.Tx, events []EntityHistoryEventCreate) error {
+	return appendEntityHistoryEvents(ctx, tx, events)
+}
+
+// appendEntityHistoryEvents is the shared transactional history writer used by
+// every repository path that records entity history.
+func appendEntityHistoryEvents(ctx context.Context, tx *ent.Tx, events []EntityHistoryEventCreate) error {
 	ctx, span := entityTracer().Start(ctx, "repo.EntityRepository.AppendHistoryEvents",
 		trace.WithAttributes(attribute.Int("history.events.count", len(events))))
 	defer span.End()

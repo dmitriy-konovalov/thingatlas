@@ -461,6 +461,12 @@ func (r *EntityRepository) ExecuteOfflineCommand(
 	if expectedEpoch == "" {
 		return OfflineCommandResponse{}, errors.New("offline command requires an authoritative epoch")
 	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	actor := HistoryActorFromContext(ctx)
+	actor.Source = HistorySourceOffline
+	ctx = WithHistoryActor(ctx, actor)
 	if envelope.Type == "entity.duplicate" {
 		if err := r.ensureOfflineDuplicateFileTask(ctx, gid, principalID, envelope); err != nil {
 			return OfflineCommandResponse{}, err
