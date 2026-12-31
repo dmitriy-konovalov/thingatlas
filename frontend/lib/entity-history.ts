@@ -32,12 +32,6 @@ export type HistoryUpdatedPayload = {
   changes: HistoryChange[];
 };
 
-export type HistoryCreatedPayload = {
-  location?: HistoryNamedRef | null;
-  parent?: HistoryNamedRef | null;
-  sourceEntity?: HistoryNamedRef;
-};
-
 export type HistoryCreatedDetail = {
   key: "location" | "parent" | "sourceEntity";
   ref: HistoryNamedRef | null;
@@ -217,19 +211,6 @@ export function historyCreatedDetails(event: EntityHistoryEvent): HistoryCreated
     details.push({ key: "sourceEntity", ref: sourceEntity });
   }
   return details;
-}
-
-export function historyCreatedPayload(event: EntityHistoryEvent): HistoryCreatedPayload {
-  const details = historyCreatedDetails(event);
-  const result: HistoryCreatedPayload = {};
-  for (const detail of details) {
-    if (detail.key === "sourceEntity") {
-      result.sourceEntity = detail.ref ?? undefined;
-    } else {
-      result[detail.key] = detail.ref;
-    }
-  }
-  return result;
 }
 
 function compareHistoryEvents(left: EntityHistoryEvent, right: EntityHistoryEvent): number {

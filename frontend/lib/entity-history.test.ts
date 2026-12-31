@@ -4,7 +4,6 @@ import {
   groupHistoryEvents,
   historyAddressedField,
   historyCreatedDetails,
-  historyCreatedPayload,
   historyFieldLabel,
   historyKindTranslationKey,
   historyMovedPayload,
@@ -138,7 +137,7 @@ describe("entity history feed helpers", () => {
     expect(malformed.implicit).toBe(false);
   });
 
-  test("parses updated and created payloads defensively", () => {
+  test("parses updated payloads defensively", () => {
     const updated = historyUpdatedPayload(
       event("id-1", "rev-1", "2026-12-31T12:00:00Z", {
         kind: HistoryKind.HistoryKindUpdated,
@@ -156,27 +155,6 @@ describe("entity history feed helpers", () => {
       { key: "name", label: undefined, old: "Chair", new: "Armchair" },
       { key: "customField:field-1", label: "Serial", old: null, new: "SN-001" },
     ]);
-
-    const created = historyCreatedPayload(
-      event("id-2", "rev-2", "2026-12-31T12:00:00Z", {
-        kind: HistoryKind.HistoryKindCreated,
-        payload: {
-          location: null,
-          parent: { id: "loc-1", name: "Attic" },
-          sourceEntity: { id: "item-1", name: "Old chair" },
-        },
-      })
-    );
-    expect(created).toEqual({
-      location: null,
-      parent: { id: "loc-1", name: "Attic" },
-      sourceEntity: { id: "item-1", name: "Old chair" },
-    });
-
-    const bare = historyCreatedPayload(
-      event("id-3", "rev-3", "2026-12-31T12:00:00Z", { kind: HistoryKind.HistoryKindCreated, payload: {} })
-    );
-    expect(bare).toEqual({});
   });
 
   test("extracts created placement rows and recognizes addressed fields", () => {
@@ -195,6 +173,11 @@ describe("entity history feed helpers", () => {
       { key: "parent", ref: { id: "loc-1", name: "Attic" } },
       { key: "sourceEntity", ref: { id: "item-1", name: "Old chair" } },
     ]);
+
+    const bare = historyCreatedDetails(
+      event("id-3", "rev-3", "2026-12-31T12:00:00Z", { kind: HistoryKind.HistoryKindCreated, payload: {} })
+    );
+    expect(bare).toEqual([]);
 
     expect(historyAddressedField("customField:abc")).toBe("customField");
     expect(historyAddressedField("attachment:abc")).toBe("attachment");
