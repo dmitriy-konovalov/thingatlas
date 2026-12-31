@@ -179,6 +179,40 @@ func TestEntityRepository_PatchImplicitMoveItemContainer(t *testing.T) {
 	}
 }
 
+func TestEntityRepository_UpdateByGroupParentMoveImplicitMoves(t *testing.T) {
+	f := newLocationFixture(t, "implicit-update-group-move")
+	ctx := context.Background()
+	locTypeID := locationTypeIDForGroup(t, f.gid)
+	cabinet, err := tRepos.Entities.Create(ctx, f.gid, EntityCreate{
+		Name: implicitTestCabinetName, EntityTypeID: locTypeID, ParentID: f.attic.ID,
+	})
+	require.NoError(t, err)
+	shelf, err := tRepos.Entities.Create(ctx, f.gid, EntityCreate{
+		Name: testShelfLocationName, EntityTypeID: locTypeID, ParentID: cabinet.ID,
+	})
+	require.NoError(t, err)
+	item, err := tRepos.Entities.Create(ctx, f.gid, EntityCreate{
+		Name: "Item", EntityTypeID: f.itemType, ParentID: shelf.ID,
+	})
+	require.NoError(t, err)
+
+	_, err = tRepos.Entities.UpdateByGroup(
+		patchHistoryActorContext(uuid.New(), "Alice", HistorySourceWeb), f.gid, EntityUpdate{
+			ID: cabinet.ID, Name: implicitTestCabinetName, Quantity: 1,
+			ParentID: f.basement.ID, EntityTypeID: locTypeID,
+		},
+	)
+	require.NoError(t, err)
+	cabinetMoved := findHistoryEvent(t, listAllEntityHistory(t, tRepos, f.gid, cabinet.ID), HistoryKindMoved)
+	for _, descendant := range []EntityOut{shelf, item} {
+		events := listAllEntityHistory(t, tRepos, f.gid, descendant.ID)
+		require.Len(t, events, 2)
+		moved := findHistoryEvent(t, events, HistoryKindMoved)
+		assertImplicitMoveEvent(t, moved, cabinet.ID, implicitTestCabinetName, cabinetMoved.ID, cabinetMoved.RevisionID, cabinetMoved.OccurredAt)
+		assert.Equal(t, HistorySourceWeb, moved.Source)
+	}
+}
+
 func TestEntityRepository_UpdateByGroupSyncChildrenImplicitMoves(t *testing.T) {
 	f := newLocationFixture(t, "implicit-sync-children")
 	ctx := context.Background()

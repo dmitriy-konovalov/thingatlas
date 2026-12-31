@@ -66,9 +66,10 @@ bounded contract.
    belong to the same revision and time as the causing action.
 
 4. **Define a move by effective placement and record implicit moves of
-   descendants.** A move is a change of an entity's actual storage location or
-   parent container; effective placement is the pair of the effective storage
-   location and the ancestor container path. Changing only a location override
+   descendants.** A move is a change of an entity's actual storage location,
+   its ancestor container path, or parent container; effective placement is the
+   pair of the effective storage location and the ancestor container path.
+   Changing only a location override
    that leaves both the actual storage location and parent unchanged is not a
    move. Moving a storage location or parent, resetting location overrides of
    descendants and changing an entity's type between storage location and item
