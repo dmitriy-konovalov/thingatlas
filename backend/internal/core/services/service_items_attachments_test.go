@@ -126,7 +126,7 @@ func TestEntityService_AttachmentUpdateHistorySingleRevision(t *testing.T) {
 
 	page, err := tRepos.Entities.ListEntityHistory(ctx, group.ID, item.ID, repo.EntityHistoryQuery{})
 	require.NoError(t, err)
-	require.Len(t, page.Items, 3)
+	require.Len(t, page.Items, 4, "item creation, two attachment creations and one combined update event")
 	event := page.Items[0]
 	assert.Equal(t, repo.HistorySourceWeb, event.Source)
 	assert.Equal(t, repo.HistoryActorUser, event.Actor.Kind)
