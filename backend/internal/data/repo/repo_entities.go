@@ -1960,6 +1960,9 @@ func (r *EntityRepository) UpdateByGroup(ctx context.Context, gid uuid.UUID, dat
 			_ = tx.Rollback()
 		}
 	}()
+	// UpdateByGroup is a full replacement: every call rewrites placement, type
+	// and sync fields, so serialize it under the collection graph lock even
+	// when the payload only changes scalar values.
 	if err := lockEntityGraph(ctx, tx, gid); err != nil {
 		recordSpanError(span, err)
 		return EntityOut{}, err
@@ -2092,15 +2095,8 @@ func (r *EntityRepository) UpdateByGroup(ctx context.Context, gid uuid.UUID, dat
 	}
 
 	meta := newEntityHistoryMeta()
-	causeEventID, err := r.recordEntityHistoryChange(
-		ctx, tx, gid, before, nil, true, meta,
-	)
-	if err != nil {
-		recordSpanError(span, err)
-		return EntityOut{}, err
-	}
-	if err := r.recordImplicitDescendantMoves(
-		ctx, tx, gid, data.ID, causeEventID, implicitBefore, meta,
+	if err := r.recordEntityHistoryWithImplicitMoves(
+		ctx, tx, gid, data.ID, before, nil, true, implicitBefore, meta,
 	); err != nil {
 		recordSpanError(span, err)
 		return EntityOut{}, err
@@ -3064,6 +3060,8 @@ func (r *EntityRepository) UpdateContainer(ctx context.Context, gid, id uuid.UUI
 			_ = tx.Rollback()
 		}
 	}()
+	// UpdateContainer always rewrites the parent edge, so serialize it under
+	// the collection graph lock.
 	if err := lockEntityGraph(ctx, tx, gid); err != nil {
 		recordSpanError(span, err)
 		return EntityOut{}, err
@@ -3104,15 +3102,8 @@ func (r *EntityRepository) UpdateContainer(ctx context.Context, gid, id uuid.UUI
 		return EntityOut{}, err
 	}
 	meta := newEntityHistoryMeta()
-	causeEventID, err := r.recordEntityHistoryChange(
-		ctx, tx, gid, before, nil, false, meta,
-	)
-	if err != nil {
-		recordSpanError(span, err)
-		return EntityOut{}, err
-	}
-	if err := r.recordImplicitDescendantMoves(
-		ctx, tx, gid, id, causeEventID, implicitBefore, meta,
+	if err := r.recordEntityHistoryWithImplicitMoves(
+		ctx, tx, gid, id, before, nil, false, implicitBefore, meta,
 	); err != nil {
 		recordSpanError(span, err)
 		return EntityOut{}, err

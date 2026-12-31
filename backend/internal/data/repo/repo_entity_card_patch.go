@@ -865,14 +865,9 @@ func (r *EntityRepository) applyEntityPatchPlanWithMeta(
 	if meta == nil {
 		meta = newEntityHistoryMeta()
 	}
-	causeEventID, err := r.recordEntityHistoryChange(
-		ctx, tx, gid, plan.before, nil, plan.patch.AssetID != nil, meta,
-	)
-	if err != nil {
-		return err
-	}
-	return r.recordImplicitDescendantMoves(
-		ctx, tx, gid, plan.entityID, causeEventID, implicitBefore, meta,
+	return r.recordEntityHistoryWithImplicitMoves(
+		ctx, tx, gid, plan.entityID, plan.before, nil,
+		plan.patch.AssetID != nil, implicitBefore, meta,
 	)
 }
 

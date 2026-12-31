@@ -50,11 +50,12 @@ type implicitPlacementNode struct {
 	IsLocation bool
 }
 
+type implicitPlacementGraph map[uuid.UUID]implicitPlacementNode
+
 type implicitPlacement struct {
-	EffectiveLocation     *historyNamedRef
-	Parent                *historyNamedRef
-	ParentPath            []uuid.UUID
-	EffectiveLocationPath []uuid.UUID
+	EffectiveLocation *historyNamedRef
+	Parent            *historyNamedRef
+	ParentPath        []uuid.UUID
 }
 
 type descendantPlacementCapture struct {
@@ -64,7 +65,7 @@ type descendantPlacementCapture struct {
 }
 
 // captureDescendantPlacements snapshots the effective placement and ancestor
-// paths of every descendant of rootID within one collection. The recursive
+// path of every descendant of rootID within one collection. The recursive
 // query walks only the parent subtree rooted at rootID and the root's ancestor
 // chain, bounded by the same depth limit as other parent-chain walks.
 func captureDescendantPlacements(
@@ -114,11 +115,11 @@ func captureDescendantPlacements(
 		return capture, nil
 	}
 
-	nodes, err := loadImplicitPlacementNodes(ctx, tx, gid, nodeIDs)
+	nodes, err := loadImplicitPlacementGraph(ctx, tx, gid, nodeIDs)
 	if err != nil {
 		return descendantPlacementCapture{}, err
 	}
-	if err := loadImplicitOverrideNodes(ctx, tx, gid, nodes); err != nil {
+	if err := nodes.loadMissingOverrideNodes(ctx, tx, gid); err != nil {
 		return descendantPlacementCapture{}, err
 	}
 	if root, ok := nodes[rootID]; ok {
@@ -132,21 +133,20 @@ func captureDescendantPlacements(
 		return descendantIDs[i].String() < descendantIDs[j].String()
 	})
 	for _, id := range descendantIDs {
-		node, ok := nodes[id]
-		if !ok {
+		if _, ok := nodes[id]; !ok {
 			continue
 		}
-		capture.placements[id] = implicitPlacementForNode(id, node, nodes)
+		capture.placements[id] = nodes.placementFor(id)
 	}
 	return capture, nil
 }
 
-func loadImplicitPlacementNodes(
+func loadImplicitPlacementGraph(
 	ctx context.Context,
 	tx *ent.Tx,
 	gid uuid.UUID,
 	ids []uuid.UUID,
-) (map[uuid.UUID]implicitPlacementNode, error) {
+) (implicitPlacementGraph, error) {
 	entities, err := tx.Entity.Query().
 		Where(entity.IDIn(ids...), entity.HasGroupWith(group.ID(gid))).
 		WithParent().
@@ -156,26 +156,25 @@ func loadImplicitPlacementNodes(
 	if err != nil {
 		return nil, err
 	}
-	nodes := make(map[uuid.UUID]implicitPlacementNode, len(entities))
+	graph := make(implicitPlacementGraph, len(entities))
 	for _, e := range entities {
-		nodes[e.ID] = implicitPlacementNodeFromEntity(e)
+		graph[e.ID] = implicitPlacementNodeFromEntity(e)
 	}
-	return nodes, nil
+	return graph, nil
 }
 
-func loadImplicitOverrideNodes(
+func (g implicitPlacementGraph) loadMissingOverrideNodes(
 	ctx context.Context,
 	tx *ent.Tx,
 	gid uuid.UUID,
-	nodes map[uuid.UUID]implicitPlacementNode,
 ) error {
 	missing := make([]uuid.UUID, 0)
 	seen := map[uuid.UUID]struct{}{}
-	for _, node := range nodes {
+	for _, node := range g {
 		if node.OverrideID == nil {
 			continue
 		}
-		if _, ok := nodes[*node.OverrideID]; ok {
+		if _, ok := g[*node.OverrideID]; ok {
 			continue
 		}
 		if _, ok := seen[*node.OverrideID]; ok {
@@ -189,14 +188,12 @@ func loadImplicitOverrideNodes(
 	}
 	entities, err := tx.Entity.Query().
 		Where(entity.IDIn(missing...), entity.HasGroupWith(group.ID(gid))).
-		WithParent().
-		WithEntityType().
 		All(ctx)
 	if err != nil {
 		return err
 	}
 	for _, e := range entities {
-		nodes[e.ID] = implicitPlacementNodeFromEntity(e)
+		g[e.ID] = implicitPlacementNode{ID: e.ID, Name: e.Name}
 	}
 	return nil
 }
@@ -218,113 +215,80 @@ func implicitPlacementNodeFromEntity(e *ent.Entity) implicitPlacementNode {
 	return node
 }
 
-func implicitPlacementForNode(
-	id uuid.UUID,
-	node implicitPlacementNode,
-	nodes map[uuid.UUID]implicitPlacementNode,
-) implicitPlacement {
-	effectiveLocation := implicitEffectiveLocation(id, node, nodes)
+func (g implicitPlacementGraph) placementFor(id uuid.UUID) implicitPlacement {
+	node, ok := g[id]
+	if !ok {
+		return implicitPlacement{}
+	}
 	return implicitPlacement{
-		EffectiveLocation:     effectiveLocation,
-		Parent:                implicitNamedRef(node.ParentID, nodes),
-		ParentPath:            implicitParentPath(id, node, nodes),
-		EffectiveLocationPath: implicitEffectiveLocationPath(effectiveLocation, nodes),
+		EffectiveLocation: g.effectiveLocation(id, node),
+		Parent:            g.namedRef(node.ParentID),
+		ParentPath:        g.parentPath(id, node),
 	}
 }
 
-func implicitEffectiveLocation(
-	id uuid.UUID,
-	node implicitPlacementNode,
-	nodes map[uuid.UUID]implicitPlacementNode,
-) *historyNamedRef {
-	if node.OverrideID != nil {
-		return implicitNamedRef(node.OverrideID, nodes)
-	}
-	seen := map[uuid.UUID]struct{}{id: {}}
-	cur := node.ParentID
-	for depth := 0; cur != nil && depth < maxAncestorDepth; depth++ {
-		if _, ok := seen[*cur]; ok {
-			break
-		}
-		seen[*cur] = struct{}{}
-		parent, ok := nodes[*cur]
-		if !ok {
-			break
-		}
-		if parent.IsLocation {
-			return &historyNamedRef{ID: parent.ID, Name: parent.Name}
-		}
-		cur = parent.ParentID
-	}
-	return nil
-}
-
-func implicitNamedRef(
-	id *uuid.UUID,
-	nodes map[uuid.UUID]implicitPlacementNode,
-) *historyNamedRef {
+func (g implicitPlacementGraph) namedRef(id *uuid.UUID) *historyNamedRef {
 	if id == nil {
 		return nil
 	}
-	node, ok := nodes[*id]
+	node, ok := g[*id]
 	if !ok || node.Name == "" {
 		return nil
 	}
 	return &historyNamedRef{ID: *id, Name: node.Name}
 }
 
-func implicitParentPath(
+func (g implicitPlacementGraph) effectiveLocation(
 	id uuid.UUID,
 	node implicitPlacementNode,
-	nodes map[uuid.UUID]implicitPlacementNode,
+) *historyNamedRef {
+	if node.OverrideID != nil {
+		return g.namedRef(node.OverrideID)
+	}
+	var result *historyNamedRef
+	g.walkAncestors(id, node.ParentID, func(ancestor implicitPlacementNode) bool {
+		if ancestor.IsLocation {
+			result = &historyNamedRef{ID: ancestor.ID, Name: ancestor.Name}
+			return false
+		}
+		return true
+	})
+	return result
+}
+
+func (g implicitPlacementGraph) parentPath(
+	id uuid.UUID,
+	node implicitPlacementNode,
 ) []uuid.UUID {
 	path := make([]uuid.UUID, 0, 4)
+	g.walkAncestors(id, node.ParentID, func(ancestor implicitPlacementNode) bool {
+		path = append(path, ancestor.ID)
+		return true
+	})
+	return path
+}
+
+func (g implicitPlacementGraph) walkAncestors(
+	id uuid.UUID,
+	start *uuid.UUID,
+	visit func(implicitPlacementNode) bool,
+) {
 	seen := map[uuid.UUID]struct{}{id: {}}
-	cur := node.ParentID
+	cur := start
 	for depth := 0; cur != nil && depth < maxAncestorDepth; depth++ {
 		if _, ok := seen[*cur]; ok {
 			break
 		}
 		seen[*cur] = struct{}{}
-		path = append(path, *cur)
-		parent, ok := nodes[*cur]
+		node, ok := g[*cur]
 		if !ok {
 			break
 		}
-		cur = parent.ParentID
-	}
-	return path
-}
-
-func implicitEffectiveLocationPath(
-	effectiveLocation *historyNamedRef,
-	nodes map[uuid.UUID]implicitPlacementNode,
-) []uuid.UUID {
-	if effectiveLocation == nil {
-		return nil
-	}
-	path := []uuid.UUID{effectiveLocation.ID}
-	seen := map[uuid.UUID]struct{}{effectiveLocation.ID: {}}
-	node, ok := nodes[effectiveLocation.ID]
-	if !ok {
-		return path
-	}
-	cur := node.ParentID
-	for depth := 0; cur != nil && depth < maxAncestorDepth; depth++ {
-		if _, seen := seen[*cur]; seen {
-			break
+		if !visit(node) {
+			return
 		}
-		seen[*cur] = struct{}{}
-		parent, ok := nodes[*cur]
-		if !ok {
-			break
-		}
-		if parent.IsLocation {
-			path = append(path, parent.ID)
-		}
-		cur = parent.ParentID
+		cur = node.ParentID
 	}
-	return path
 }
 
 func captureUpdateByGroupImplicitMoves(
@@ -349,8 +313,31 @@ func implicitPlacementChanged(before, after implicitPlacement) bool {
 	if historyNamedRefID(before.EffectiveLocation) != historyNamedRefID(after.EffectiveLocation) {
 		return true
 	}
-	return !slices.Equal(before.ParentPath, after.ParentPath) ||
-		!slices.Equal(before.EffectiveLocationPath, after.EffectiveLocationPath)
+	return !slices.Equal(before.ParentPath, after.ParentPath)
+}
+
+// recordEntityHistoryWithImplicitMoves writes the direct history events for an
+// entity change and then appends implicit moved events for descendants whose
+// effective placement changed in the same transaction and revision.
+func (r *EntityRepository) recordEntityHistoryWithImplicitMoves(
+	ctx context.Context,
+	tx *ent.Tx,
+	gid, entityID uuid.UUID,
+	before entityHistorySnapshot,
+	after *entityHistorySnapshot,
+	includeAssetID bool,
+	implicitBefore descendantPlacementCapture,
+	meta *entityHistoryMeta,
+) error {
+	causeEventID, err := r.recordEntityHistoryChange(
+		ctx, tx, gid, before, after, includeAssetID, meta,
+	)
+	if err != nil {
+		return err
+	}
+	return r.recordImplicitDescendantMoves(
+		ctx, tx, gid, entityID, causeEventID, implicitBefore, meta,
+	)
 }
 
 // recordImplicitDescendantMoves compares the descendant placements captured

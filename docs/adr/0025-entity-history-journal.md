@@ -6,6 +6,8 @@ Issue: [#292](https://github.com/dmitriy-konovalov/thingatlas/issues/292)
 Map: [#291](https://github.com/dmitriy-konovalov/thingatlas/issues/291)
 Amended: 2026-12-31 by [#294](https://github.com/dmitriy-konovalov/thingatlas/issues/294) — the core REST route `GET /api/v1/entities/{id}/history` is allowlisted for App keys and the internal MCP channel and recorded in the hosted MCP v1 route matrix under the future tool name `get_entity_history`; the SaaS MCP tool itself remains [thingatlas-saas #360](https://github.com/dmitriy-konovalov/thingatlas-saas/issues/360). The payload contract is fixed in [entity-history-v1.schema.json](../contracts/entity-history-v1.schema.json) with [examples](../contracts/entity-history-v1.examples.json).
 
+Amended: 2027-01-01 by [#298](https://github.com/dmitriy-konovalov/thingatlas/issues/298) — effective placement is compared as the effective storage location together with the ancestor container path. Moving a storage location or parent changes that path for inheriting descendants even when their direct parent and nearest location IDs stay the same; the implicit move records `implicit: true`, the causing entity snapshot and the causing event ID when the direct action wrote an event.
+
 ## Context
 
 Map [#291](https://github.com/dmitriy-konovalov/thingatlas/issues/291) adds
@@ -65,15 +67,16 @@ bounded contract.
 
 4. **Define a move by effective placement and record implicit moves of
    descendants.** A move is a change of an entity's actual storage location or
-   parent container. Changing only a location override that leaves both the
-   actual storage location and parent unchanged is not a move. Moving a storage
-   location or parent, resetting location overrides of descendants and changing
-   an entity's type between storage location and item can change the effective
-   placement of descendants; every affected descendant gets its own implicit
-   move event in the same revision as the causing action. Descendants whose
-   effective placement does not change get no event, and renaming a location or
-   changing its properties without changing placement creates no implicit
-   moves.
+   parent container; effective placement is the pair of the effective storage
+   location and the ancestor container path. Changing only a location override
+   that leaves both the actual storage location and parent unchanged is not a
+   move. Moving a storage location or parent, resetting location overrides of
+   descendants and changing an entity's type between storage location and item
+   can change the effective placement of descendants; every affected descendant
+   gets its own implicit move event in the same revision as the causing action.
+   Descendants whose effective placement does not change get no event, and
+   renaming a location or changing its properties without changing placement
+   creates no implicit moves.
 
 5. **Do not backfill existing records, record deletion or keep history after
    deletion.** No baseline is created for records that exist before this

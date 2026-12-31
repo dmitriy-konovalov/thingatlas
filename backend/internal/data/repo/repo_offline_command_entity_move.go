@@ -493,14 +493,8 @@ func handleOfflineEntityMove(
 		}
 	}
 	meta := newEntityHistoryMetaAt(c.now)
-	causeEventID, err := c.repo.recordEntityHistoryChange(
-		c.ctx, c.tx, c.gid, before, nil, false, meta,
-	)
-	if err != nil {
-		return offlineCommandApplyResult{}, err
-	}
-	if err := c.repo.recordImplicitDescendantMoves(
-		c.ctx, c.tx, c.gid, payload.EntityID, causeEventID, implicitBefore, meta,
+	if err := c.repo.recordEntityHistoryWithImplicitMoves(
+		c.ctx, c.tx, c.gid, payload.EntityID, before, nil, false, implicitBefore, meta,
 	); err != nil {
 		return offlineCommandApplyResult{}, err
 	}

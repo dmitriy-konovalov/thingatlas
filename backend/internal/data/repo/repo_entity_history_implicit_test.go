@@ -8,6 +8,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entity"
+	"github.com/sysadminsmedia/homebox/backend/internal/sys/config"
 )
 
 const (
@@ -286,8 +288,16 @@ func TestEntityRepository_PatchImplicitTypeChangeWithDescendants(t *testing.T) {
 			Name: "Holder", EntityTypeID: f.itemType, ParentID: cabinet.ID,
 		})
 		require.NoError(t, err)
+		nestedLocation, err := tRepos.Entities.Create(ctx, f.gid, EntityCreate{
+			Name: "Nested location", EntityTypeID: locTypeID, ParentID: cabinet.ID,
+		})
+		require.NoError(t, err)
 		spare, err := tRepos.Entities.Create(ctx, f.gid, EntityCreate{
 			Name: "Spare", EntityTypeID: f.itemType, ParentID: holder.ID, LocationID: f.basement.ID,
+		})
+		require.NoError(t, err)
+		stored, err := tRepos.Entities.Create(ctx, f.gid, EntityCreate{
+			Name: "Stored", EntityTypeID: f.itemType, ParentID: holder.ID, LocationID: nestedLocation.ID,
 		})
 		require.NoError(t, err)
 
@@ -300,7 +310,7 @@ func TestEntityRepository_PatchImplicitTypeChangeWithDescendants(t *testing.T) {
 		cabinetUpdated := findHistoryEvent(t, cabinetEvents, HistoryKindUpdated)
 		assert.Empty(t, historyMovedEvents(cabinetEvents))
 
-		for _, descendant := range []EntityOut{shelf, item, holder} {
+		for _, descendant := range []EntityOut{shelf, holder, nestedLocation} {
 			events := listAllEntityHistory(t, tRepos, f.gid, descendant.ID)
 			require.Len(t, events, 2, "%s must receive an implicit move", descendant.Name)
 			moved := findHistoryEvent(t, events, HistoryKindMoved)
@@ -314,9 +324,11 @@ func TestEntityRepository_PatchImplicitTypeChangeWithDescendants(t *testing.T) {
 		assertNamedRef(t, historyPlacementSide(t, holderMoved, "from")["location"], cabinet.ID, implicitTestCabinetName)
 		assertNamedRef(t, historyPlacementSide(t, holderMoved, "to")["location"], f.attic.ID, f.attic.Name)
 
-		spareEvents := listAllEntityHistory(t, tRepos, f.gid, spare.ID)
-		require.Len(t, spareEvents, 1, "descendant with its own location override keeps its placement")
-		assert.Equal(t, HistoryKindCreated, spareEvents[0].Kind)
+		for _, unchanged := range []EntityOut{item, spare, stored} {
+			events := listAllEntityHistory(t, tRepos, f.gid, unchanged.ID)
+			require.Len(t, events, 1, "%s keeps its effective location and parent path", unchanged.Name)
+			assert.Equal(t, HistoryKindCreated, events[0].Kind)
+		}
 	})
 
 	t.Run("item to location", func(t *testing.T) {
@@ -393,6 +405,62 @@ func TestEntityRepository_UpdateContainerImplicitMovesAndRename(t *testing.T) {
 	}
 }
 
+func TestEntityRepository_ImplicitMovesCollectionIsolation(t *testing.T) {
+	ctx := context.Background()
+	a := newLocationFixture(t, "implicit-isolation-a")
+	b := newLocationFixture(t, "implicit-isolation-b")
+	locTypeA := locationTypeIDForGroup(t, a.gid)
+	locTypeB := locationTypeIDForGroup(t, b.gid)
+	makeTree := func(f locationFixture, locTypeID uuid.UUID) (EntityOut, EntityOut, EntityOut) {
+		cabinet, err := tRepos.Entities.Create(ctx, f.gid, EntityCreate{
+			Name: implicitTestCabinetName, EntityTypeID: locTypeID, ParentID: f.attic.ID,
+		})
+		require.NoError(t, err)
+		shelf, err := tRepos.Entities.Create(ctx, f.gid, EntityCreate{
+			Name: testShelfLocationName, EntityTypeID: locTypeID, ParentID: cabinet.ID,
+		})
+		require.NoError(t, err)
+		item, err := tRepos.Entities.Create(ctx, f.gid, EntityCreate{
+			Name: "Item", EntityTypeID: f.itemType, ParentID: shelf.ID,
+		})
+		require.NoError(t, err)
+		return cabinet, shelf, item
+	}
+	cabinetA, shelfA, itemA := makeTree(a, locTypeA)
+	cabinetB, shelfB, itemB := makeTree(b, locTypeB)
+	foreignChild, err := tClient.Entity.Create().
+		SetName("Foreign child").
+		SetGroupID(b.gid).
+		SetEntityTypeID(b.itemType).
+		SetParentID(cabinetA.ID).
+		Save(ctx)
+	require.NoError(t, err)
+
+	// A foreign collection cannot be mutated through another collection's
+	// repository scope.
+	err = tRepos.Entities.Patch(ctx, a.gid, cabinetB.ID, EntityPatch{ParentID: a.basement.ID})
+	require.Error(t, err)
+	assert.Empty(t, listAllEntityHistory(t, tRepos, b.gid, foreignChild.ID))
+
+	require.NoError(t, tRepos.Entities.Patch(ctx, a.gid, cabinetA.ID, EntityPatch{ParentID: a.basement.ID}))
+	for _, descendant := range []EntityOut{shelfA, itemA} {
+		events := listAllEntityHistory(t, tRepos, a.gid, descendant.ID)
+		require.Len(t, events, 2, "allowed collection descendants must receive implicit moves")
+		assert.Equal(t, HistoryKindMoved, events[0].Kind)
+	}
+	for _, untouched := range []EntityOut{cabinetB, shelfB, itemB} {
+		events := listAllEntityHistory(t, tRepos, b.gid, untouched.ID)
+		require.Len(t, events, 1, "foreign collection entities must not receive implicit moves")
+		assert.Equal(t, HistoryKindCreated, events[0].Kind)
+	}
+	assert.Empty(t, listAllEntityHistory(t, tRepos, b.gid, foreignChild.ID),
+		"the descendant walk must stay inside the changed collection")
+	gotB, err := tRepos.Entities.GetOneByGroup(ctx, b.gid, cabinetB.ID)
+	require.NoError(t, err)
+	require.NotNil(t, gotB.Parent)
+	assert.Equal(t, b.attic.ID, gotB.Parent.ID)
+}
+
 func TestEntityRepository_ImplicitMovesRollbackLeavesNoHistory(t *testing.T) {
 	f := newLocationFixture(t, "implicit-rollback")
 	ctx := context.Background()
@@ -436,6 +504,20 @@ func TestEntityRepository_ImplicitMovesRollbackLeavesNoHistory(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, gotCabinet.Parent)
 	assert.Equal(t, f.attic.ID, gotCabinet.Parent.ID, "failed implicit history insert must roll back the move")
+	for id, count := range before {
+		assert.Len(t, listAllEntityHistory(t, tRepos, f.gid, id), count)
+	}
+
+	// The same guarantee holds for a type change applied through UpdateByGroup.
+	_, err = tRepos.Entities.UpdateByGroup(
+		patchHistoryActorContext(uuid.New(), "Alice", HistorySourceWeb), f.gid, EntityUpdate{
+			ID: cabinet.ID, Name: "Cabinet", Quantity: 1, ParentID: f.attic.ID, EntityTypeID: f.itemType,
+		},
+	)
+	require.Error(t, err)
+	typeID, err := tClient.Entity.Query().Where(entity.ID(cabinet.ID)).QueryEntityType().OnlyID(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, locTypeID, typeID, "failed implicit history insert must roll back the type change")
 	for id, count := range before {
 		assert.Len(t, listAllEntityHistory(t, tRepos, f.gid, id), count)
 	}
@@ -577,6 +659,111 @@ func TestOfflineCommandEntityMoveSyncChildrenImplicitMoves(t *testing.T) {
 	}
 }
 
+func TestOfflineCommandEntityMoveTypeChangeImplicitMoves(t *testing.T) {
+	ctx := context.Background()
+	_, repos := newOfflineSnapshotSQLiteRepos(t)
+	fixture := seedOfflineCommandFixture(t, repos, "implicit-offline-type")
+	cabinet, err := repos.Entities.Create(ctx, fixture.group.ID, EntityCreate{
+		Name: implicitTestCabinetName, EntityTypeID: fixture.locationType.ID, ParentID: fixture.location.ID,
+	})
+	require.NoError(t, err)
+	shelf, err := repos.Entities.Create(ctx, fixture.group.ID, EntityCreate{
+		Name: testShelfLocationName, EntityTypeID: fixture.locationType.ID, ParentID: cabinet.ID,
+	})
+	require.NoError(t, err)
+	item, err := repos.Entities.Create(ctx, fixture.group.ID, EntityCreate{
+		Name: "Item", EntityTypeID: fixture.itemType.ID, ParentID: shelf.ID,
+	})
+	require.NoError(t, err)
+
+	envelope := parseOfflineCommandForTest(t, uuid.New(), "entity.move", fixture.epoch, fixture.membership, map[string]any{
+		testCollectionField: fixture.group.ID.String(),
+		testEntityIDField:   cabinet.ID.String(),
+		"set":               map[string]any{testEntityTypeIDField: fixture.itemType.ID.String()},
+		testExpectedField:   map[string]any{testEntityTypeIDField: fixture.locationType.ID.String()},
+	}, map[string]any{testEntityExistsField: true})
+	serverNow := time.Date(2027, 1, 2, 9, 10, 11, 0, time.UTC)
+
+	response := runOfflineCommand(t, repos, fixture, envelope, OfflineCommandOptions{
+		Now: func() time.Time { return serverNow },
+	})
+	require.Equal(t, 200, offlineResponseHTTPStatus(response), string(response.Body))
+	require.Equal(t, offlineCommandStatusApplied, decodeOfflineCommandResult(t, response).Status)
+
+	cabinetEvents := listAllEntityHistory(t, repos, fixture.group.ID, cabinet.ID)
+	cabinetUpdated := findHistoryEvent(t, cabinetEvents, HistoryKindUpdated)
+	assert.Empty(t, historyMovedEvents(cabinetEvents))
+	shelfEvents := listAllEntityHistory(t, repos, fixture.group.ID, shelf.ID)
+	require.Len(t, shelfEvents, 2)
+	shelfMoved := findHistoryEvent(t, shelfEvents, HistoryKindMoved)
+	assertImplicitMoveEvent(t, shelfMoved, cabinet.ID, implicitTestCabinetName, cabinetUpdated.ID, cabinetUpdated.RevisionID, serverNow)
+	assert.Equal(t, HistorySourceOffline, shelfMoved.Source)
+	assertNamedRef(t, historyPlacementSide(t, shelfMoved, "from")["location"], cabinet.ID, implicitTestCabinetName)
+	assertNamedRef(t, historyPlacementSide(t, shelfMoved, "to")["location"], fixture.location.ID, fixture.location.Name)
+
+	itemEvents := listAllEntityHistory(t, repos, fixture.group.ID, item.ID)
+	require.Len(t, itemEvents, 1, "grandchild pair is unchanged by the type change")
+	assert.Equal(t, HistoryKindCreated, itemEvents[0].Kind)
+
+	replay := runOfflineCommand(t, repos, fixture, envelope, OfflineCommandOptions{
+		Now: func() time.Time { return serverNow.Add(time.Hour) },
+	})
+	require.Equal(t, 200, offlineResponseHTTPStatus(replay))
+	assert.Equal(t, response.Body, replay.Body)
+	assert.Len(t, listAllEntityHistory(t, repos, fixture.group.ID, shelf.ID), 2)
+}
+
+func listEntityHistoryForRepos(t *testing.T, repos *AllRepos, gid, entityID uuid.UUID) []EntityHistoryEvent {
+	t.Helper()
+	page, err := repos.Entities.ListEntityHistory(
+		context.Background(), gid, entityID, EntityHistoryQuery{Limit: EntityHistoryMaxLimit},
+	)
+	require.NoError(t, err)
+	return page.Items
+}
+
+func TestPostgresEntityRepository_ImplicitMoves(t *testing.T) {
+	client := postgresRevocationClient(t)
+	repos := New(client, tbus, config.Storage{
+		PrefixPath: "/", ConnString: "file://" + t.TempDir(),
+	}, "mem://{{ .Topic }}", config.Thumbnail{}, nil)
+	ctx := context.Background()
+	group, err := repos.Groups.GroupCreate(ctx, "postgres-implicit", uuid.Nil)
+	require.NoError(t, err)
+	locType, err := repos.EntityTypes.GetDefault(ctx, group.ID, true)
+	require.NoError(t, err)
+	itemType, err := repos.EntityTypes.GetDefault(ctx, group.ID, false)
+	require.NoError(t, err)
+	attic, err := repos.Entities.Create(ctx, group.ID, EntityCreate{Name: historyTestAttic, EntityTypeID: locType.ID})
+	require.NoError(t, err)
+	basement, err := repos.Entities.Create(ctx, group.ID, EntityCreate{Name: testBasementLocationName, EntityTypeID: locType.ID})
+	require.NoError(t, err)
+	cabinet, err := repos.Entities.Create(ctx, group.ID, EntityCreate{
+		Name: implicitTestCabinetName, EntityTypeID: locType.ID, ParentID: attic.ID,
+	})
+	require.NoError(t, err)
+	shelf, err := repos.Entities.Create(ctx, group.ID, EntityCreate{
+		Name: testShelfLocationName, EntityTypeID: locType.ID, ParentID: cabinet.ID,
+	})
+	require.NoError(t, err)
+	item, err := repos.Entities.Create(ctx, group.ID, EntityCreate{
+		Name: "Item", EntityTypeID: itemType.ID, ParentID: shelf.ID,
+	})
+	require.NoError(t, err)
+
+	require.NoError(t, repos.Entities.Patch(
+		patchHistoryActorContext(uuid.New(), "Alice", HistorySourceWeb), group.ID, cabinet.ID,
+		EntityPatch{ParentID: basement.ID},
+	))
+	cabinetMoved := findHistoryEvent(t, listEntityHistoryForRepos(t, repos, group.ID, cabinet.ID), HistoryKindMoved)
+	for _, descendant := range []EntityOut{shelf, item} {
+		events := listEntityHistoryForRepos(t, repos, group.ID, descendant.ID)
+		require.Len(t, events, 2)
+		moved := findHistoryEvent(t, events, HistoryKindMoved)
+		assertImplicitMoveEvent(t, moved, cabinet.ID, implicitTestCabinetName, cabinetMoved.ID, cabinetMoved.RevisionID, cabinetMoved.OccurredAt)
+	}
+}
+
 func TestEntityRepository_ImplicitMovesMediumCollection(t *testing.T) {
 	f := newLocationFixture(t, "implicit-medium")
 	ctx := context.Background()
@@ -590,7 +777,7 @@ func TestEntityRepository_ImplicitMovesMediumCollection(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	const nestedItems = 20
+	const nestedItems = 30
 	nestedIDs := make([]uuid.UUID, 0, nestedItems)
 	for i := 0; i < nestedItems; i++ {
 		item, createErr := tRepos.Entities.Create(ctx, f.gid, EntityCreate{
@@ -601,7 +788,7 @@ func TestEntityRepository_ImplicitMovesMediumCollection(t *testing.T) {
 	}
 
 	const unrelatedLocations = 4
-	const unrelatedItemsPerLocation = 60
+	const unrelatedItemsPerLocation = 80
 	unrelatedIDs := make([]uuid.UUID, 0, unrelatedLocations*unrelatedItemsPerLocation)
 	for i := 0; i < unrelatedLocations; i++ {
 		location, createErr := tClient.Entity.Create().
