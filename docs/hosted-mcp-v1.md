@@ -112,12 +112,12 @@ The `server/discover` result advertises:
 }
 ```
 
-`tools/list` returns all 58 base REST-backed tools from
+`tools/list` returns all 59 base REST-backed tools from
 [Route and tool matrix](#route-and-tool-matrix), in the matrix's tool-name
 order, plus the additive `batch_update_entities` tool described in
 [Atomic batch entity update](#atomic-batch-entity-update-batch_update_entities),
 with `ttlMs: 0`, `cacheScope: "private"` and no `nextCursor`. The route matrix
-verifier continues to pin the base 58 REST pairs; the additive batch tool does
+verifier continues to pin the base 59 REST pairs; the additive batch tool does
 not change the MCP protocol version, the base matrix or the behavior of
 existing tools. The catalog is stable for every admitted key: it does not
 depend on the key's collection permissions, current collection access, guest
@@ -154,7 +154,7 @@ hosted App-key checks from ADR 0020:
    collection owner's fresh owned-collections scope, revocation journal,
    closure/deletion and restore state.
 
-A working call to a route not in the 58-pair allowlist is forbidden exactly
+A working call to a route not in the 59-pair allowlist is forbidden exactly
 as it is for REST. Collection import routes (`POST /api/v1/group/import` and
 `POST /api/v1/entities/import`) remain outside this allowlist and are not
 available over MCP, as decided in
@@ -269,7 +269,7 @@ The internal interface has three endpoints:
    admission and returns the core-computed collection projection described
    below. It does not call or change `GET /api/v1/groups/all`.
 3. The private listener also exposes the existing `/api/v1/...` methods for
-   the 58 allowlisted pairs. The adapter forwards method, path, `X-Tenant`
+   the 59 allowlisted pairs. The adapter forwards method, path, `X-Tenant`
    and body/query to the matching internal route after adding the channel
    header and original App key. The core verifies the channel credential,
    authenticates the App key, requires the personal `mcp` grant, then lets
@@ -356,10 +356,10 @@ The MCP collection tool never exposes the raw REST result.
 
 ## Tool catalog and response mapping
 
-The 58 base REST-backed tools are listed in the
+The 59 base REST-backed tools are listed in the
 [Route and tool matrix](#route-and-tool-matrix); the additive
 `batch_update_entities` tool described below calls a dedicated internal core
-endpoint and is not one of the 58 REST-backed pairs. Every tool has a strict
+endpoint and is not one of the 59 REST-backed pairs. Every tool has a strict
 JSON Schema `inputSchema` following this shared convention:
 
 - Tool arguments are an object with no unknown properties. `collectionId` is
@@ -528,9 +528,9 @@ preserved.
 
 `batch_update_entities` is an additive hosted MCP tool backed by the dedicated
 private core endpoint `POST /api/internal/mcp/v1/entities/batch`. It is not a
-public REST route, is not added to the 58-pair App-key allowlist or
+public REST route, is not added to the 59-pair App-key allowlist or
 `/actions/*`, and does not change existing tools, their calls or protocol
-version `2026-07-28`. The original 58-pair matrix remains the verification of
+version `2026-07-28`. The original 59-pair matrix remains the verification of
 base REST coverage. One internal call validates and applies one atomic command
 over one explicit collection; batch delete and background bulk processing
 remain out of scope.
@@ -958,8 +958,8 @@ internal path or raw dependency error.
 
 ## Route and tool matrix
 
-This matrix covers all 58 mounted method/path pairs from the pinned core
-revision `b3b4507362f35e5a64cffab117826ca0e1c226ca`. `account` means a valid
+This matrix covers all 59 mounted method/path pairs from the pinned core
+revision `ccbb9ccbed6277130840bf78153abe274d10b7a4`. `account` means a valid
 admitted key with no collection permission needed; `read` and `write` are the
 existing App-key levels (`write` includes `read`). `X-Tenant: yes` requires an
 explicit `collectionId` and means the route uses ordinary collection access,
@@ -997,38 +997,39 @@ creates state and is closed by the restore write gate.
 | 24 | `get_template` | `GET /api/v1/templates/{id}` | `read` | yes | no | 200 / `json` | `pathUUID` |
 | 25 | `get_entity_by_asset_id` | `GET /api/v1/assets/{id}` | `read` | yes | no | 200 / `json` | `assetIdPath`, `pathDecimal` |
 | 26 | `get_entity_path` | `GET /api/v1/entities/{id}/path` | `read` | yes | no | 200 / `json` | `pathUUID` |
-| 27 | `list_entity_maintenance` | `GET /api/v1/entities/{id}/maintenance` | `read` | yes | no | 200 / `json` | `pathUUID` |
-| 28 | `get_export` | `GET /api/v1/group/exports/{id}` | `read` | yes | no | 200 / `json` | `pathUUID`, `stripExportOriginFields` |
-| 29 | `get_entity_label` | `GET /api/v1/labelmaker/entity/{id}` | `read` | yes | no | 200 / `image/png` | `pathUUID`, `labelImageOnly`, `noPrint`, `fileRoute`, `stream` |
-| 30 | `get_location_label` | `GET /api/v1/labelmaker/location/{id}` | `read` | yes | no | 200 / `image/png` | `pathUUID`, `labelImageOnly`, `noPrint`, `fileRoute`, `stream` |
-| 31 | `get_item_label` | `GET /api/v1/labelmaker/item/{id}` | `read` | yes | no | 200 / `image/png` | `pathUUID`, `labelImageOnly`, `noPrint`, `fileRoute`, `stream` |
-| 32 | `get_asset_label` | `GET /api/v1/labelmaker/asset/{id}` | `read` | yes | no | 200 / `image/png` | `assetIdPath`, `pathDecimal`, `labelImageOnly`, `noPrint`, `fileRoute`, `stream` |
-| 33 | `download_entity_attachment` | `GET /api/v1/entities/{id}/attachments/{attachment_id}` | `read` | yes | no | 200 / `file-stream` | `pathUUID`, `fileRoute`, `stream`, `restoreFilesGate`, `externalLinkNoFetch`, `streamRecheck1s` |
-| 34 | `download_export` | `GET /api/v1/group/exports/{id}/download` | `read` | yes | no | 200 / `application/zip` | `pathUUID`, `fileRoute`, `stream`, `exportReady`, `exportRetention7d`, `exportWindow`, `streamRecheck1s` |
-| 35 | `create_entity` | `POST /api/v1/entities` | `write` | yes | yes | 201 / `json` | `writeRestoreClosed`, `growthLimits` |
-| 36 | `create_tag` | `POST /api/v1/tags` | `write` | yes | yes | 201 / `json` | `writeRestoreClosed` |
-| 37 | `create_entity_type` | `POST /api/v1/entity-types` | `write` | yes | yes | 201 / `json` | `writeRestoreClosed` |
-| 38 | `create_template` | `POST /api/v1/templates` | `write` | yes | yes | 201 / `json` | `writeRestoreClosed` |
-| 39 | `create_export` | `POST /api/v1/group/exports` | `read` | yes | yes | 202 / `json` | `readButMutates`, `writeRestoreClosed`, `exportQueue`, `singleUnfinishedExport`, `recordsOrigin`, `recheckBeforeBuildAndPublish`, `exportDownloadSeparate` |
-| 40 | `duplicate_entity` | `POST /api/v1/entities/{id}/duplicate` | `write` | yes | yes | 201 / `json` | `pathUUID`, `writeRestoreClosed`, `growthLimits` |
-| 41 | `create_entity_maintenance` | `POST /api/v1/entities/{id}/maintenance` | `write` | yes | yes | 201 / `json` | `pathUUID`, `writeRestoreClosed` |
-| 42 | `upload_entity_attachment` | `POST /api/v1/entities/{id}/attachments` | `write` | yes | yes | 201 / `json` | `pathUUID`, `fileUploadRoute`, `multipart`, `maxUpload10MiB`, `writeRestoreClosed`, `recheckBeforeSaveDiscardIncomplete`, `storageCeiling`, `growthLimits` |
-| 43 | `create_entity_from_template` | `POST /api/v1/templates/{id}/create-item` | `write` | yes | yes | 201 / `json` | `pathUUID`, `writeRestoreClosed`, `growthLimits` |
-| 44 | `create_external_attachment` | `POST /api/v1/entities/{id}/attachments/external` | `write` | yes | yes | 201 / `json` | `pathUUID`, `writeRestoreClosed`, `externalNoFetch`, `noSSRF` |
-| 45 | `update_entity` | `PUT /api/v1/entities/{id}` | `write` | yes | yes | 200 / `json` | `pathUUID`, `writeRestoreClosed`, `idempotentPut`, `growthLimits` |
-| 46 | `update_tag` | `PUT /api/v1/tags/{id}` | `write` | yes | yes | 200 / `json` | `pathUUID`, `writeRestoreClosed`, `idempotentPut` |
-| 47 | `update_entity_type` | `PUT /api/v1/entity-types/{id}` | `write` | yes | yes | 200 / `json` | `pathUUID`, `writeRestoreClosed`, `idempotentPut` |
-| 48 | `update_template` | `PUT /api/v1/templates/{id}` | `write` | yes | yes | 200 / `json` | `pathUUID`, `writeRestoreClosed`, `idempotentPut` |
-| 49 | `update_maintenance` | `PUT /api/v1/maintenance/{id}` | `write` | yes | yes | 200 / `json` | `pathUUID`, `writeRestoreClosed`, `idempotentPut` |
-| 50 | `update_entity_attachment` | `PUT /api/v1/entities/{id}/attachments/{attachment_id}` | `write` | yes | yes | 200 / `json` | `pathUUID`, `writeRestoreClosed`, `idempotentPut`, `metadataOnly`, `derivedPreviewImmutable` |
-| 51 | `patch_entity` | `PATCH /api/v1/entities/{id}` | `write` | yes | yes | 200 / `json` | `pathUUID`, `writeRestoreClosed`, `growthLimits` |
-| 52 | `delete_entity` | `DELETE /api/v1/entities/{id}` | `write` | yes | yes | 204 / `empty` | `pathUUID`, `writeRestoreClosed` |
-| 53 | `delete_tag` | `DELETE /api/v1/tags/{id}` | `write` | yes | yes | 204 / `empty` | `pathUUID`, `writeRestoreClosed` |
-| 54 | `delete_entity_type` | `DELETE /api/v1/entity-types/{id}` | `write` | yes | yes | 204 / `empty` | `pathUUID`, `writeRestoreClosed` |
-| 55 | `delete_template` | `DELETE /api/v1/templates/{id}` | `write` | yes | yes | 204 / `empty` | `pathUUID`, `writeRestoreClosed` |
-| 56 | `delete_maintenance` | `DELETE /api/v1/maintenance/{id}` | `write` | yes | yes | 204 / `empty` | `pathUUID`, `writeRestoreClosed` |
-| 57 | `delete_export` | `DELETE /api/v1/group/exports/{id}` | `write` | yes | yes | 204 / `empty` | `pathUUID`, `writeRestoreClosed`, `idempotentDelete` |
-| 58 | `delete_entity_attachment` | `DELETE /api/v1/entities/{id}/attachments/{attachment_id}` | `write` | yes | yes | 204 / `empty` | `pathUUID`, `writeRestoreClosed` |
+| 27 | `get_entity_history` | `GET /api/v1/entities/{id}/history` | `read` | yes | no | 200 / `json` | `pathUUID` |
+| 28 | `list_entity_maintenance` | `GET /api/v1/entities/{id}/maintenance` | `read` | yes | no | 200 / `json` | `pathUUID` |
+| 29 | `get_export` | `GET /api/v1/group/exports/{id}` | `read` | yes | no | 200 / `json` | `pathUUID`, `stripExportOriginFields` |
+| 30 | `get_entity_label` | `GET /api/v1/labelmaker/entity/{id}` | `read` | yes | no | 200 / `image/png` | `pathUUID`, `labelImageOnly`, `noPrint`, `fileRoute`, `stream` |
+| 31 | `get_location_label` | `GET /api/v1/labelmaker/location/{id}` | `read` | yes | no | 200 / `image/png` | `pathUUID`, `labelImageOnly`, `noPrint`, `fileRoute`, `stream` |
+| 32 | `get_item_label` | `GET /api/v1/labelmaker/item/{id}` | `read` | yes | no | 200 / `image/png` | `pathUUID`, `labelImageOnly`, `noPrint`, `fileRoute`, `stream` |
+| 33 | `get_asset_label` | `GET /api/v1/labelmaker/asset/{id}` | `read` | yes | no | 200 / `image/png` | `assetIdPath`, `pathDecimal`, `labelImageOnly`, `noPrint`, `fileRoute`, `stream` |
+| 34 | `download_entity_attachment` | `GET /api/v1/entities/{id}/attachments/{attachment_id}` | `read` | yes | no | 200 / `file-stream` | `pathUUID`, `fileRoute`, `stream`, `restoreFilesGate`, `externalLinkNoFetch`, `streamRecheck1s` |
+| 35 | `download_export` | `GET /api/v1/group/exports/{id}/download` | `read` | yes | no | 200 / `application/zip` | `pathUUID`, `fileRoute`, `stream`, `exportReady`, `exportRetention7d`, `exportWindow`, `streamRecheck1s` |
+| 36 | `create_entity` | `POST /api/v1/entities` | `write` | yes | yes | 201 / `json` | `writeRestoreClosed`, `growthLimits` |
+| 37 | `create_tag` | `POST /api/v1/tags` | `write` | yes | yes | 201 / `json` | `writeRestoreClosed` |
+| 38 | `create_entity_type` | `POST /api/v1/entity-types` | `write` | yes | yes | 201 / `json` | `writeRestoreClosed` |
+| 39 | `create_template` | `POST /api/v1/templates` | `write` | yes | yes | 201 / `json` | `writeRestoreClosed` |
+| 40 | `create_export` | `POST /api/v1/group/exports` | `read` | yes | yes | 202 / `json` | `readButMutates`, `writeRestoreClosed`, `exportQueue`, `singleUnfinishedExport`, `recordsOrigin`, `recheckBeforeBuildAndPublish`, `exportDownloadSeparate` |
+| 41 | `duplicate_entity` | `POST /api/v1/entities/{id}/duplicate` | `write` | yes | yes | 201 / `json` | `pathUUID`, `writeRestoreClosed`, `growthLimits` |
+| 42 | `create_entity_maintenance` | `POST /api/v1/entities/{id}/maintenance` | `write` | yes | yes | 201 / `json` | `pathUUID`, `writeRestoreClosed` |
+| 43 | `upload_entity_attachment` | `POST /api/v1/entities/{id}/attachments` | `write` | yes | yes | 201 / `json` | `pathUUID`, `fileUploadRoute`, `multipart`, `maxUpload10MiB`, `writeRestoreClosed`, `recheckBeforeSaveDiscardIncomplete`, `storageCeiling`, `growthLimits` |
+| 44 | `create_entity_from_template` | `POST /api/v1/templates/{id}/create-item` | `write` | yes | yes | 201 / `json` | `pathUUID`, `writeRestoreClosed`, `growthLimits` |
+| 45 | `create_external_attachment` | `POST /api/v1/entities/{id}/attachments/external` | `write` | yes | yes | 201 / `json` | `pathUUID`, `writeRestoreClosed`, `externalNoFetch`, `noSSRF` |
+| 46 | `update_entity` | `PUT /api/v1/entities/{id}` | `write` | yes | yes | 200 / `json` | `pathUUID`, `writeRestoreClosed`, `idempotentPut`, `growthLimits` |
+| 47 | `update_tag` | `PUT /api/v1/tags/{id}` | `write` | yes | yes | 200 / `json` | `pathUUID`, `writeRestoreClosed`, `idempotentPut` |
+| 48 | `update_entity_type` | `PUT /api/v1/entity-types/{id}` | `write` | yes | yes | 200 / `json` | `pathUUID`, `writeRestoreClosed`, `idempotentPut` |
+| 49 | `update_template` | `PUT /api/v1/templates/{id}` | `write` | yes | yes | 200 / `json` | `pathUUID`, `writeRestoreClosed`, `idempotentPut` |
+| 50 | `update_maintenance` | `PUT /api/v1/maintenance/{id}` | `write` | yes | yes | 200 / `json` | `pathUUID`, `writeRestoreClosed`, `idempotentPut` |
+| 51 | `update_entity_attachment` | `PUT /api/v1/entities/{id}/attachments/{attachment_id}` | `write` | yes | yes | 200 / `json` | `pathUUID`, `writeRestoreClosed`, `idempotentPut`, `metadataOnly`, `derivedPreviewImmutable` |
+| 52 | `patch_entity` | `PATCH /api/v1/entities/{id}` | `write` | yes | yes | 200 / `json` | `pathUUID`, `writeRestoreClosed`, `growthLimits` |
+| 53 | `delete_entity` | `DELETE /api/v1/entities/{id}` | `write` | yes | yes | 204 / `empty` | `pathUUID`, `writeRestoreClosed` |
+| 54 | `delete_tag` | `DELETE /api/v1/tags/{id}` | `write` | yes | yes | 204 / `empty` | `pathUUID`, `writeRestoreClosed` |
+| 55 | `delete_entity_type` | `DELETE /api/v1/entity-types/{id}` | `write` | yes | yes | 204 / `empty` | `pathUUID`, `writeRestoreClosed` |
+| 56 | `delete_template` | `DELETE /api/v1/templates/{id}` | `write` | yes | yes | 204 / `empty` | `pathUUID`, `writeRestoreClosed` |
+| 57 | `delete_maintenance` | `DELETE /api/v1/maintenance/{id}` | `write` | yes | yes | 204 / `empty` | `pathUUID`, `writeRestoreClosed` |
+| 58 | `delete_export` | `DELETE /api/v1/group/exports/{id}` | `write` | yes | yes | 204 / `empty` | `pathUUID`, `writeRestoreClosed`, `idempotentDelete` |
+| 59 | `delete_entity_attachment` | `DELETE /api/v1/entities/{id}/attachments/{attachment_id}` | `write` | yes | yes | 204 / `empty` | `pathUUID`, `writeRestoreClosed` |
 
 Condition meanings not already obvious from the table:
 
@@ -1399,7 +1400,7 @@ new download calls fail authorization.
 ## Completeness and machine verification
 
 The route matrix is pinned to core Git revision
-`b3b4507362f35e5a64cffab117826ca0e1c226ca` and the SHA-256 checksums of
+`ccbb9ccbed6277130840bf78153abe274d10b7a4` and the SHA-256 checksums of
 `backend/app/api/middleware_app_keys.go`,
 `backend/app/api/middleware_app_keys_test.go` and
 `backend/app/api/routes.go` in
@@ -1419,7 +1420,7 @@ The first command is the existing test that compares the explicit allowlist
 with every route mounted on the hosted router (`chi.Walk`). The second reads
 the pinned revision from Git, checks the three source checksums, parses
 `appKeyRouteTable` from `middleware_app_keys.go`, normalizes wildcard
-placeholders, and requires exact equality of all 58 method/path pairs plus
+placeholders, and requires exact equality of all 59 method/path pairs plus
 access level, collection-scoped/`X-Tenant`, labelmaker/print policy, path
 parameter names, mutation/restore-gate consistency, selected required
 special-condition flags and the rendered Markdown route table. It also fails
@@ -1433,6 +1434,6 @@ The core implementation's own allowlist/API tests and the adapter contract
 tests must additionally cover every response mapping, condition, file route,
 error code and example in this document. The additive internal
 `batch_update_entities` operation is covered by core API tests rather than a
-new route-matrix pair; the matrix remains the base 58-pair REST check. Any
+new route-matrix pair; the matrix remains the base 59-pair REST check. Any
 change to the public contract requires a new `v1` revision (or a new profile
 version when incompatible), not silent expansion of the catalog.

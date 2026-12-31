@@ -95,8 +95,8 @@ if (!/^[0-9a-f]{40}$/.test(matrix.sourceRevision || "")) {
   fail("sourceRevision must be a full lowercase Git commit hash");
 }
 
-if (matrix.routeCount !== 58 || matrix.routes.length !== 58) {
-  fail(`matrix must contain 58 routes, got routeCount=${matrix.routeCount} routes=${matrix.routes.length}`);
+if (matrix.routeCount !== 59 || matrix.routes.length !== 59) {
+  fail(`matrix must contain 59 routes, got routeCount=${matrix.routeCount} routes=${matrix.routes.length}`);
 }
 if (new Set(matrix.tools).size !== matrix.tools.length) {
   fail("tool names must be unique");

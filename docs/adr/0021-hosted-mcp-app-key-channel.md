@@ -3,6 +3,7 @@
 Status: Accepted for the hosted SaaS
 Date: 2026-12-19
 Issue: [#150](https://github.com/dmitriy-konovalov/thingatlas/issues/150)
+Amended: 2026-12-31 by [#294](https://github.com/dmitriy-konovalov/thingatlas/issues/294) — the App-key allowlist and route matrix grow to 59 pairs with `GET /api/v1/entities/{id}/history`; the separate MCP tool remains [thingatlas-saas #360](https://github.com/dmitriy-konovalov/thingatlas-saas/issues/360). All other decisions are unchanged.
 
 ## Context
 
