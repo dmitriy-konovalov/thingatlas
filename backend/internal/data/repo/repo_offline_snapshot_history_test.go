@@ -2,21 +2,15 @@ package repo
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
-	"path/filepath"
-	"sync/atomic"
 	"testing"
 	"time"
 
-	"entgo.io/ent/dialect"
-	entsql "entgo.io/ent/dialect/sql"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent"
 	"github.com/sysadminsmedia/homebox/backend/internal/data/ent/entityhistoryevent"
-	"github.com/sysadminsmedia/homebox/backend/internal/sys/config"
 )
 
 const (
@@ -81,6 +75,17 @@ func historyEventsByEntity(events []OfflineHistoryEvent) map[uuid.UUID][]Offline
 		grouped[event.EntityID] = append(grouped[event.EntityID], event)
 	}
 	return grouped
+}
+
+func assertOfflineHistoryOrdered(t *testing.T, events []OfflineHistoryEvent) {
+	t.Helper()
+	for i := 1; i < len(events); i++ {
+		prev := events[i-1]
+		cur := events[i]
+		assert.False(t, cur.OccurredAt.After(prev.OccurredAt) ||
+			(cur.OccurredAt.Equal(prev.OccurredAt) && cur.ID.String() > prev.ID.String()),
+			"history must be sorted occurred_at DESC, id DESC")
+	}
 }
 
 type offlineHistorySeed struct {
@@ -329,13 +334,7 @@ func runOfflineSnapshotHistoryContract(t *testing.T, client *ent.Client, repos *
 		}
 		assert.Equal(t, base.Add(2000*time.Second), snapshot.History[0].OccurredAt)
 		assert.Equal(t, base.Add(1004*time.Second), snapshot.History[1].OccurredAt)
-		for i := 1; i < len(snapshot.History); i++ {
-			prev := snapshot.History[i-1]
-			cur := snapshot.History[i]
-			assert.False(t, cur.OccurredAt.After(prev.OccurredAt) ||
-				(cur.OccurredAt.Equal(prev.OccurredAt) && cur.ID.String() > prev.ID.String()),
-				"history must be sorted occurred_at DESC, id DESC")
-		}
+		assertOfflineHistoryOrdered(t, snapshot.History)
 	})
 
 	t.Run("exactly per-entity limit is not truncated", func(t *testing.T) {
@@ -381,13 +380,7 @@ func runOfflineSnapshotHistoryContract(t *testing.T, client *ent.Client, repos *
 		assert.Equal(t, base.Add(time.Duration(totalEvents-1)*time.Second), snapshot.History[0].OccurredAt)
 		oldestKept := base.Add(time.Duration(totalEvents-OfflineHistoryMaxTotal) * time.Second)
 		assert.Equal(t, oldestKept, snapshot.History[len(snapshot.History)-1].OccurredAt)
-		for i := 1; i < len(snapshot.History); i++ {
-			prev := snapshot.History[i-1]
-			cur := snapshot.History[i]
-			assert.False(t, cur.OccurredAt.After(prev.OccurredAt) ||
-				(cur.OccurredAt.Equal(prev.OccurredAt) && cur.ID.String() > prev.ID.String()),
-				"history must be sorted occurred_at DESC, id DESC")
-		}
+		assertOfflineHistoryOrdered(t, snapshot.History)
 	})
 
 	t.Run("collection isolation excludes foreign history and window flags", func(t *testing.T) {
@@ -423,19 +416,7 @@ func TestPostgresOfflineSnapshotHistory(t *testing.T) {
 
 func TestOfflineSnapshotHistoryQueryCountAndDeletedRecords(t *testing.T) {
 	ctx := context.Background()
-	dsn := "file:" + filepath.Join(t.TempDir(), "history-count.db") +
-		"?_pragma=busy_timeout=5000&_fk=1&_time_format=sqlite"
-	sqlDB, err := sql.Open("sqlite3", dsn)
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = sqlDB.Close() })
-	var queryCount atomic.Int64
-	driver := &countingOfflineDriver{Driver: entsql.OpenDB(dialect.SQLite, sqlDB), count: &queryCount}
-	client := ent.NewClient(ent.Driver(driver))
-	require.NoError(t, client.Schema.Create(ctx))
-	repos := New(client, tbus, config.Storage{
-		PrefixPath: "/",
-		ConnString: "file://" + t.TempDir(),
-	}, "mem://{{ .Topic }}", config.Thumbnail{}, nil)
+	client, repos, queryCount := newOfflineSnapshotCountingRepos(t, "history-count.db")
 
 	group, err := repos.Groups.GroupCreate(ctx, "History query count", uuid.Nil)
 	require.NoError(t, err)
@@ -458,14 +439,16 @@ func TestOfflineSnapshotHistoryQueryCountAndDeletedRecords(t *testing.T) {
 	appendOfflineHistoryEvents(t, client, repos,
 		offlineHistoryEvent(group.ID, itemID, HistoryKindUpdated, now.Add(-time.Hour), map[string]any{offlineHistoryTestIndexKey: 0}),
 	)
-	_, singleEventCount := measure()
+	singleSnapshot, singleEventCount := measure()
+	assert.Len(t, singleSnapshot.History, 1)
 
 	events := make([]EntityHistoryEventCreate, 0, 60)
 	for i := 1; i <= 60; i++ {
 		events = append(events, offlineHistoryEvent(group.ID, itemID, HistoryKindUpdated, now.Add(-time.Hour-time.Duration(i)*time.Second), map[string]any{offlineHistoryTestIndexKey: i}))
 	}
 	appendOfflineHistoryEvents(t, client, repos, events...)
-	_, manyEventsCount := measure()
+	manySnapshot, manyEventsCount := measure()
+	assert.Len(t, manySnapshot.History, 61)
 	assert.Equal(t, singleEventCount, manyEventsCount, "snapshot query count must not grow with history events")
 
 	actor, err := repos.Users.Create(ctx, UserCreate{
@@ -492,6 +475,7 @@ func TestOfflineSnapshotHistoryQueryCountAndDeletedRecords(t *testing.T) {
 	require.NoError(t, repos.Users.Delete(ctx, actor.ID))
 
 	snapshot, afterDeleteCount := measure()
+	assert.Len(t, snapshot.History, 62)
 	assert.Equal(t, singleEventCount, afterDeleteCount,
 		"snapshot query count must not change when referenced records are deleted")
 	var gotMoved *OfflineHistoryEvent

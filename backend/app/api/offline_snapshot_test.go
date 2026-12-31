@@ -258,22 +258,6 @@ func TestOfflineSnapshotIncludesHistoryWindow(t *testing.T) {
 	assert.Equal(t, repo.HistoryKindCreated, itemEvent.Kind)
 	assert.NotEmpty(t, itemEvent.Actor.Name)
 	assert.Contains(t, response.Body.String(), `"historyWindow":{"months":12,"maxPerEntity":100,"maxTotal":20000,"truncated":false}`)
-	page, err := a.repos.Entities.ListEntityHistory(ctx, group.ID, item.ID, repo.EntityHistoryQuery{Limit: 10})
-	require.NoError(t, err)
-	var restEvent *repo.EntityHistoryEvent
-	for i := range page.Items {
-		if page.Items[i].ID == itemEvent.ID {
-			restEvent = &page.Items[i]
-			break
-		}
-	}
-	require.NotNil(t, restEvent)
-	assert.Equal(t, restEvent.RevisionID, itemEvent.RevisionID)
-	assert.Equal(t, restEvent.OccurredAt.UTC(), itemEvent.OccurredAt.UTC())
-	assert.Equal(t, restEvent.Kind, itemEvent.Kind)
-	assert.Equal(t, restEvent.Source, itemEvent.Source)
-	assert.Equal(t, restEvent.Actor, itemEvent.Actor)
-	assert.Equal(t, restEvent.Payload, itemEvent.Payload)
 
 	// Older clients ignore the additive fields and still accept contractVersion 1.
 	var legacy struct {

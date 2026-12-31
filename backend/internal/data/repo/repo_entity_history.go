@@ -369,25 +369,49 @@ func entityHistoryFilterPredicate(filter EntityHistoryFilter) (predicate.EntityH
 }
 
 func mapEntityHistoryEvent(e *ent.EntityHistoryEvent) EntityHistoryEvent {
+	return newEntityHistoryEvent(
+		e.ID,
+		e.RevisionID,
+		e.OccurredAt,
+		HistoryKind(e.Kind),
+		HistorySource(e.Source),
+		e.ActorUserID,
+		e.ActorName,
+		HistoryActorKind(e.ActorKind),
+		e.Payload,
+	)
+}
+
+// newEntityHistoryEvent builds the public history event shape shared by REST
+// and the offline snapshot.
+func newEntityHistoryEvent(
+	id, revisionID uuid.UUID,
+	occurredAt time.Time,
+	kind HistoryKind,
+	source HistorySource,
+	actorUserID *uuid.UUID,
+	actorName string,
+	actorKind HistoryActorKind,
+	payload map[string]any,
+) EntityHistoryEvent {
 	var actorID *uuid.UUID
-	if e.ActorUserID != nil {
-		id := *e.ActorUserID
-		actorID = &id
+	if actorUserID != nil && *actorUserID != uuid.Nil {
+		copied := *actorUserID
+		actorID = &copied
 	}
-	payload := e.Payload
 	if payload == nil {
 		payload = map[string]any{}
 	}
 	return EntityHistoryEvent{
-		ID:         e.ID,
-		RevisionID: e.RevisionID,
-		OccurredAt: e.OccurredAt.UTC(),
-		Kind:       HistoryKind(e.Kind),
-		Source:     HistorySource(e.Source),
+		ID:         id,
+		RevisionID: revisionID,
+		OccurredAt: occurredAt.UTC(),
+		Kind:       kind,
+		Source:     source,
 		Actor: EntityHistoryActor{
 			ID:   actorID,
-			Name: e.ActorName,
-			Kind: HistoryActorKind(e.ActorKind),
+			Name: actorName,
+			Kind: actorKind,
 		},
 		Payload: payload,
 	}

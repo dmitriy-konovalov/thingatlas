@@ -647,21 +647,28 @@ func (d *countingOfflineDriver) BeginTx(ctx context.Context, opts *sql.TxOptions
 	return &countingOfflineTx{Tx: tx, count: d.count}, nil
 }
 
-func TestOfflineSnapshotBatchQueryCount(t *testing.T) {
+func newOfflineSnapshotCountingRepos(t *testing.T, dbName string) (*ent.Client, *AllRepos, *atomic.Int64) {
+	t.Helper()
 	ctx := context.Background()
-	dsn := "file:" + filepath.Join(t.TempDir(), "snapshot-count.db") +
+	dsn := "file:" + filepath.Join(t.TempDir(), dbName) +
 		"?_pragma=busy_timeout=5000&_fk=1&_time_format=sqlite"
 	db, err := sql.Open("sqlite3", dsn)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = db.Close() })
-	var queryCount atomic.Int64
-	driver := &countingOfflineDriver{Driver: entsql.OpenDB(dialect.SQLite, db), count: &queryCount}
+	queryCount := &atomic.Int64{}
+	driver := &countingOfflineDriver{Driver: entsql.OpenDB(dialect.SQLite, db), count: queryCount}
 	client := ent.NewClient(ent.Driver(driver))
 	require.NoError(t, client.Schema.Create(ctx))
 	repos := New(client, tbus, config.Storage{
 		PrefixPath: "/",
 		ConnString: "file://" + t.TempDir(),
 	}, "mem://{{ .Topic }}", config.Thumbnail{}, nil)
+	return client, repos, queryCount
+}
+
+func TestOfflineSnapshotBatchQueryCount(t *testing.T) {
+	ctx := context.Background()
+	_, repos, queryCount := newOfflineSnapshotCountingRepos(t, "snapshot-count.db")
 
 	group, err := repos.Groups.GroupCreate(ctx, "Query count", uuid.Nil)
 	require.NoError(t, err)

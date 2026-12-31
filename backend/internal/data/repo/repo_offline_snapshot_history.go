@@ -31,17 +31,11 @@ type OfflineHistoryWindow struct {
 }
 
 // OfflineHistoryEvent is one history event in the offline snapshot. It carries
-// the REST entity history event fields plus the entity ID needed because the
+// the REST entity history event shape plus the entity ID needed because the
 // snapshot stores all collection events in one list.
 type OfflineHistoryEvent struct {
-	EntityID   uuid.UUID          `json:"entityId"`
-	ID         uuid.UUID          `json:"id"`
-	RevisionID uuid.UUID          `json:"revisionId"`
-	OccurredAt time.Time          `json:"occurredAt"`
-	Kind       HistoryKind        `json:"kind"`
-	Source     HistorySource      `json:"source"`
-	Actor      EntityHistoryActor `json:"actor"`
-	Payload    map[string]any     `json:"payload"`
+	EntityID uuid.UUID `json:"entityId"`
+	EntityHistoryEvent
 }
 
 // offlineSnapshotHistoryQuery selects the newest events of each entity within
@@ -108,52 +102,60 @@ func readOfflineSnapshotHistory(
 	var maxEntityRank int64
 	for rows.Next() {
 		var (
-			event      OfflineHistoryEvent
-			kind       string
-			source     string
-			actorID    uuid.UUID
-			actorName  string
-			actorKind  string
-			payloadRaw []byte
-			rank       int64
+			entityID         uuid.UUID
+			eventID          uuid.UUID
+			revisionID       uuid.UUID
+			occurredAt       time.Time
+			kind             string
+			source           string
+			actorID          uuid.UUID
+			actorName        string
+			actorKind        string
+			payloadRaw       []byte
+			rowMaxEntityRank int64
 		)
 		if err := rows.Scan(
-			&event.ID,
-			&event.EntityID,
-			&event.RevisionID,
-			&event.OccurredAt,
+			&eventID,
+			&entityID,
+			&revisionID,
+			&occurredAt,
 			&kind,
 			&source,
 			&actorID,
 			&actorName,
 			&actorKind,
 			&payloadRaw,
-			&rank,
+			&rowMaxEntityRank,
 		); err != nil {
 			return nil, OfflineHistoryWindow{}, err
 		}
-		event.OccurredAt = event.OccurredAt.UTC()
-		event.Kind = HistoryKind(kind)
-		event.Source = HistorySource(source)
-		event.Actor = EntityHistoryActor{
-			Name: actorName,
-			Kind: HistoryActorKind(actorKind),
-		}
+		var actorIDPtr *uuid.UUID
 		if actorID != uuid.Nil {
 			id := actorID
-			event.Actor.ID = &id
+			actorIDPtr = &id
 		}
+		var payload map[string]any
 		if len(payloadRaw) > 0 {
-			if err := json.Unmarshal(payloadRaw, &event.Payload); err != nil {
+			if err := json.Unmarshal(payloadRaw, &payload); err != nil {
 				return nil, OfflineHistoryWindow{}, err
 			}
 		}
-		if event.Payload == nil {
-			event.Payload = map[string]any{}
-		}
-		events = append(events, event)
-		if rank > maxEntityRank {
-			maxEntityRank = rank
+		events = append(events, OfflineHistoryEvent{
+			EntityID: entityID,
+			EntityHistoryEvent: newEntityHistoryEvent(
+				eventID,
+				revisionID,
+				occurredAt,
+				HistoryKind(kind),
+				HistorySource(source),
+				actorIDPtr,
+				actorName,
+				HistoryActorKind(actorKind),
+				payload,
+			),
+		})
+		if rowMaxEntityRank > maxEntityRank {
+			maxEntityRank = rowMaxEntityRank
 		}
 	}
 	if err := rows.Err(); err != nil {
