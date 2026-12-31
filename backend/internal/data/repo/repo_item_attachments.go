@@ -66,9 +66,6 @@ type AttachmentRepo struct {
 	// unlimited: self-hosted installations keep accounting but never refuse an
 	// upload because of it.
 	sizeLimit int64
-	// inTx marks a copy that runs inside a caller-owned transaction, such as
-	// group deletion. Delete must not start or commit another transaction then.
-	inTx bool
 }
 
 // ErrAttachmentQuotaExceeded is returned when an upload would push its
@@ -823,7 +820,7 @@ func (r *AttachmentRepo) CreateExternalLink(ctx context.Context, entityID uuid.U
 
 	newSnapshot := attachmentHistorySnapshotFromRow(att)
 	changes := appendAttachmentHistoryChange(nil, nil, &newSnapshot)
-	if err := recordRelatedEntityHistory(ctx, tx, itemGroup.ID, entityID, nil, changes); err != nil {
+	if err := recordRelatedEntityHistory(ctx, tx, itemGroup.ID, entityID, changes); err != nil {
 		return nil, err
 	}
 
@@ -896,18 +893,25 @@ func (r *AttachmentRepo) GetForEntity(ctx context.Context, gid, entityID, id uui
 	return r.getScoped(ctx, gid, id, &entityID)
 }
 
+// Update applies metadata changes; a non-empty Title also renames the
+// attachment in the same transaction and history revision. Empty Title leaves
+// the stored title unchanged; UpdateWithTitle applies full replacements.
 func (r *AttachmentRepo) Update(ctx context.Context, gid uuid.UUID, id uuid.UUID, data *ItemAttachmentUpdate) (*ent.Attachment, error) {
-	return r.updateAttachment(ctx, gid, id, data, data.Title != "")
+	var title *string
+	if data.Title != "" {
+		title = &data.Title
+	}
+	return r.updateAttachment(ctx, gid, id, data, title)
 }
 
 // UpdateWithTitle applies metadata and title edits in one transaction and one
 // history revision. It is the repository path used by the attachment update
 // service.
 func (r *AttachmentRepo) UpdateWithTitle(ctx context.Context, gid uuid.UUID, id uuid.UUID, data *ItemAttachmentUpdate) (*ent.Attachment, error) {
-	return r.updateAttachment(ctx, gid, id, data, true)
+	return r.updateAttachment(ctx, gid, id, data, &data.Title)
 }
 
-func (r *AttachmentRepo) updateAttachment(ctx context.Context, gid uuid.UUID, id uuid.UUID, data *ItemAttachmentUpdate, updateTitle bool) (*ent.Attachment, error) {
+func (r *AttachmentRepo) updateAttachment(ctx context.Context, gid uuid.UUID, id uuid.UUID, data *ItemAttachmentUpdate, title *string) (*ent.Attachment, error) {
 	tx, err := r.db.Tx(ctx)
 	if err != nil {
 		return nil, err
@@ -937,14 +941,7 @@ func (r *AttachmentRepo) updateAttachment(ctx context.Context, gid uuid.UUID, id
 
 	var siblings []*ent.Attachment
 	if typ == attachment.TypePhoto && desiredPrimary {
-		siblings, err = tx.Attachment.Query().
-			Where(
-				attachment.HasEntityWith(entity.ID(entityID), entity.HasGroupWith(group.ID(gid))),
-				attachment.TypeEQ(attachment.TypePhoto),
-				attachment.IDNEQ(id),
-				attachment.Primary(true),
-			).
-			All(ctx)
+		siblings, err = loadPrimaryPhotoSiblingRows(ctx, tx, gid, entityID, id)
 		if err != nil {
 			return nil, err
 		}
@@ -953,8 +950,8 @@ func (r *AttachmentRepo) updateAttachment(ctx context.Context, gid uuid.UUID, id
 	bldr := tx.Attachment.UpdateOneID(id).
 		SetType(typ).
 		SetPrimary(desiredPrimary)
-	if updateTitle {
-		bldr = bldr.SetTitle(data.Title)
+	if title != nil {
+		bldr = bldr.SetTitle(*title)
 	}
 	updatedAttachment, err := bldr.Save(ctx)
 	if err != nil {
@@ -978,7 +975,7 @@ func (r *AttachmentRepo) updateAttachment(ctx context.Context, gid uuid.UUID, id
 
 	if target.Type != attachment.TypeThumbnail {
 		changes := attachmentUpdateHistoryChanges(target, updatedAttachment, siblings)
-		if err := recordRelatedEntityHistory(ctx, tx, gid, entityID, nil, changes); err != nil {
+		if err := recordRelatedEntityHistory(ctx, tx, gid, entityID, changes); err != nil {
 			return nil, err
 		}
 	}
@@ -993,10 +990,6 @@ func (r *AttachmentRepo) Delete(ctx context.Context, gid uuid.UUID, id uuid.UUID
 	ctx, span := otel.Tracer("data").Start(ctx, "repo.AttachmentRepo.Delete")
 	defer span.End()
 
-	if r.inTx {
-		return r.deleteWithin(ctx, nil, gid, id, false)
-	}
-
 	tx, err := r.db.Tx(ctx)
 	if err != nil {
 		return err
@@ -1005,7 +998,6 @@ func (r *AttachmentRepo) Delete(ctx context.Context, gid uuid.UUID, id uuid.UUID
 
 	inner := *r
 	inner.db = tx.Client()
-	inner.inTx = true
 	if err := inner.deleteWithin(ctx, tx, gid, id, true); err != nil {
 		return err
 	}
@@ -1188,7 +1180,7 @@ func (r *AttachmentRepo) Rename(ctx context.Context, gid uuid.UUID, id uuid.UUID
 		oldSnapshot := attachmentHistorySnapshotFromRow(target)
 		newSnapshot := attachmentHistorySnapshotFromRow(updated)
 		changes := appendAttachmentHistoryChange(nil, &oldSnapshot, &newSnapshot)
-		if err := recordRelatedEntityHistory(ctx, tx, gid, target.Edges.Entity.ID, nil, changes); err != nil {
+		if err := recordRelatedEntityHistory(ctx, tx, gid, target.Edges.Entity.ID, changes); err != nil {
 			return nil, err
 		}
 	}

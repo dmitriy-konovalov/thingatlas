@@ -508,7 +508,7 @@ func (ctrl *V1Controller) handleEntityAttachmentsHandler(w http.ResponseWriter, 
 		return nil
 
 	case http.MethodDelete:
-		err = ctrl.svc.Entities.AttachmentDelete(spanCtx, ctx.GID, attachmentID)
+		err = ctrl.svc.Entities.AttachmentDelete(ctx, ctx.GID, attachmentID)
 		if err != nil {
 			recordCtrlSpanError(span, err)
 			log.Error().Str("event", oplog.EventAttachmentLifecycle).Str("error_type", oplog.ErrorType(err)).Msg("failed to delete attachment")

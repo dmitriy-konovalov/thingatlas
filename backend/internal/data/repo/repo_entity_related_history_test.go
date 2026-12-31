@@ -242,7 +242,17 @@ func TestMaintenanceHistoryLifecycle(t *testing.T) {
 	_, err = f.repos.MaintEntry.Update(ctx, f.gid, entry.ID, MaintenanceEntryUpdate{
 		CompletedDate: completed,
 		Name:          relatedHistoryOilChangeName,
-		Description:   "Changed oil",
+		Description:   "Changed oil again",
+		Cost:          10,
+	})
+	require.NoError(t, err)
+	events = listRelatedHistory(t, f.repos, f.gid, f.item.ID)
+	require.Len(t, events, 1, "description-only maintenance update stays outside the history contract")
+
+	_, err = f.repos.MaintEntry.Update(ctx, f.gid, entry.ID, MaintenanceEntryUpdate{
+		CompletedDate: completed,
+		Name:          relatedHistoryOilChangeName,
+		Description:   "Changed oil again",
 		Cost:          10,
 	})
 	require.NoError(t, err)
@@ -496,6 +506,25 @@ func TestOfflineAttachmentHistory(t *testing.T) {
 		offlineAttachmentFieldTitle: "Second renamed.jpg", attachmentHistoryTypeField: relatedHistoryPhotoType, offlineAttachmentFieldPrimary: false, relatedHistoryExternalLinkField: false,
 	}, change["old"])
 	assert.Nil(t, change["new"])
+
+	typePayload := map[string]any{
+		offlineAttachmentFieldAttachmentID: attachmentID.String(),
+		testEntityIDField:                  item.ID.String(),
+		"set":                              map[string]any{attachmentHistoryTypeField: relatedHistoryManualType},
+		testExpectedField:                  map[string]any{attachmentHistoryTypeField: "attachment"},
+		testCollectionField:                fixture.group.ID.String(),
+	}
+	typeEnvelope := parseOfflineCommandForTest(t, uuid.New(), "attachment.update", fixture.epoch, fixture.membership, typePayload, map[string]any{
+		offlinePreconditionEntityExists:     true,
+		offlinePreconditionAttachmentExists: true,
+	})
+	typeResponse := runOfflineHistoryCommand(t, repos, fixture, typeEnvelope, OfflineCommandOptions{}, actor)
+	require.Equal(t, 200, offlineResponseHTTPStatus(typeResponse), string(typeResponse.Body))
+	events = listRelatedHistory(t, repos, fixture.group.ID, item.ID)
+	require.Len(t, events, 8)
+	change = historyChangeByKey(t, events[0].Payload, "attachment:"+attachmentID.String())
+	assert.Equal(t, relatedHistoryManualType, attachmentHistoryValue(t, change, "new")[attachmentHistoryTypeField])
+	assert.Equal(t, "attachment", attachmentHistoryValue(t, change, "old")[attachmentHistoryTypeField])
 }
 
 func TestOfflineMaintenanceHistory(t *testing.T) {
@@ -530,6 +559,18 @@ func TestOfflineMaintenanceHistory(t *testing.T) {
 	assert.Nil(t, newValue[offlineMaintenanceFieldCompleted])
 	assert.Equal(t, dateText, newValue[offlineMaintenanceFieldScheduled])
 	assert.InDelta(t, 12.5, newValue[offlineMaintenanceFieldCost], 0.0001)
+
+	descriptionEnvelope := parseOfflineCommandForTest(t, uuid.New(), "maintenance.update", fixture.epoch, fixture.membership, map[string]any{
+		testMaintenanceIDField:         maintenanceID.String(),
+		testCollectionField:            fixture.group.ID.String(),
+		"set":                          map[string]any{offlineMaintenanceFieldDescription: "Fresh description"},
+		offlineAttachmentFieldExpected: map[string]any{offlineMaintenanceFieldDescription: "Light oil"},
+	}, map[string]any{testMaintenanceExistsField: true})
+	described := runOfflineHistoryCommand(t, repos, fixture, descriptionEnvelope, OfflineCommandOptions{}, actor)
+	require.Equal(t, 200, offlineResponseHTTPStatus(described), string(described.Body))
+	assert.Equal(t, offlineCommandStatusApplied, decodeOfflineCommandResult(t, described).Status)
+	events = listRelatedHistory(t, repos, fixture.group.ID, item.ID)
+	require.Len(t, events, 1, "description-only offline update stays outside the history contract")
 
 	renameEnvelope := parseOfflineCommandForTest(t, uuid.New(), "maintenance.update", fixture.epoch, fixture.membership, map[string]any{
 		testMaintenanceIDField:         maintenanceID.String(),
@@ -637,6 +678,137 @@ func TestRelatedRecordHistoryIgnoresTagTypeAndTemplateChanges(t *testing.T) {
 
 	events = listRelatedHistory(t, f.repos, f.gid, f.item.ID)
 	require.Len(t, events, 1, "type and template operations must not write item history")
+}
+
+func TestOfflineCommandHistoryRollsBack(t *testing.T) {
+	client, repos := newOfflineSnapshotSQLiteRepos(t)
+	ctx := context.Background()
+	fixture := seedOfflineCommandFixture(t, repos, "offline-history-rollback")
+	item, err := repos.Entities.Create(ctx, fixture.group.ID, EntityCreate{
+		Name: "Offline rollback item", EntityTypeID: fixture.itemType.ID,
+	})
+	require.NoError(t, err)
+	actor := offlineHistoryActor(fixture)
+	ctx = WithHistoryActor(context.Background(), actor)
+	options := OfflineCommandOptions{AutoIncrementAssetID: true}
+
+	var failHistory bool
+	client.EntityHistoryEvent.Use(func(next ent.Mutator) ent.Mutator {
+		return ent.MutateFunc(func(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+			if failHistory {
+				return nil, errors.New("injected history failure")
+			}
+			return next.Mutate(ctx, m)
+		})
+	})
+
+	maintenanceID := uuid.New()
+	createEnvelope := parseOfflineCommandForTest(t, uuid.New(), "maintenance.create", fixture.epoch, fixture.membership,
+		maintenanceCreatePayload(t, fixture, maintenanceID, item.ID, "Rollback entry", nil, "2027-01-20", "", "5"),
+		map[string]any{
+			offlinePreconditionEntityExists: true,
+			testMaintenanceIDAbsentField:    true,
+		})
+
+	failHistory = true
+	_, err = repos.Entities.ExecuteOfflineCommand(ctx, fixture.group.ID, fixture.user.ID, createEnvelope, fixture.epoch, options)
+	require.Error(t, err)
+	maintenanceCount, err := client.MaintenanceEntry.Query().Count(ctx)
+	require.NoError(t, err)
+	assert.Zero(t, maintenanceCount, "rolled-back offline maintenance create must not leave a row")
+	assert.Empty(t, listRelatedHistory(t, repos, fixture.group.ID, item.ID))
+	receipts, err := client.OfflineCommandReceipt.Query().Count(ctx)
+	require.NoError(t, err)
+	assert.Zero(t, receipts)
+
+	failHistory = false
+	created, err := repos.Entities.ExecuteOfflineCommand(ctx, fixture.group.ID, fixture.user.ID, createEnvelope, fixture.epoch, options)
+	require.NoError(t, err)
+	require.Equal(t, 200, offlineResponseHTTPStatus(created), string(created.Body))
+	require.Len(t, listRelatedHistory(t, repos, fixture.group.ID, item.ID), 1)
+
+	linkID := uuid.New()
+	linkEnvelope := parseOfflineCommandForTest(t, uuid.New(), "attachment.createLink", fixture.epoch, fixture.membership, map[string]any{
+		offlineAttachmentFieldAttachmentID: linkID.String(),
+		testEntityIDField:                  item.ID.String(),
+		"sourceType":                       "link",
+		"externalId":                       "https://example.test/rollback",
+		offlineAttachmentFieldTitle:        "Rollback link",
+		testCollectionField:                fixture.group.ID.String(),
+	}, map[string]any{
+		offlinePreconditionEntityExists:       true,
+		offlinePreconditionAttachmentIDAbsent: true,
+	})
+
+	failHistory = true
+	_, err = repos.Entities.ExecuteOfflineCommand(ctx, fixture.group.ID, fixture.user.ID, linkEnvelope, fixture.epoch, options)
+	require.Error(t, err)
+	attachmentCount, err := client.Attachment.Query().Count(ctx)
+	require.NoError(t, err)
+	assert.Zero(t, attachmentCount, "rolled-back offline attachment create must not leave a row")
+	assert.Len(t, listRelatedHistory(t, repos, fixture.group.ID, item.ID), 1)
+	receipts, err = client.OfflineCommandReceipt.Query().Count(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, 1, receipts)
+
+	failHistory = false
+	linked, err := repos.Entities.ExecuteOfflineCommand(ctx, fixture.group.ID, fixture.user.ID, linkEnvelope, fixture.epoch, options)
+	require.NoError(t, err)
+	require.Equal(t, 200, offlineResponseHTTPStatus(linked), string(linked.Body))
+	assert.Len(t, listRelatedHistory(t, repos, fixture.group.ID, item.ID), 2)
+}
+
+func TestRelatedRecordHistoryCollectionIsolation(t *testing.T) {
+	f := newRelatedHistoryFixture(t, "related-history-isolation")
+	ctx := patchHistoryActorContext(uuid.New(), "Alice", HistorySourceWeb)
+	foreign, err := f.repos.Groups.GroupCreate(ctx, "related-history-foreign", uuid.Nil)
+	require.NoError(t, err)
+	foreignType, err := f.repos.EntityTypes.GetDefault(ctx, foreign.ID, false)
+	require.NoError(t, err)
+	foreignItem, err := f.repos.Entities.Create(ctx, foreign.ID, EntityCreate{
+		Name: "Foreign item", EntityTypeID: foreignType.ID,
+	})
+	require.NoError(t, err)
+
+	att, err := f.repos.Attachments.Create(ctx, f.item.ID, ItemCreateAttachment{
+		Title: "Owned attachment", Content: strings.NewReader("owned bytes"),
+	}, attachment.TypeAttachment, false)
+	require.NoError(t, err)
+	entry, err := f.repos.MaintEntry.Create(ctx, f.gid, f.item.ID, MaintenanceEntryCreate{
+		CompletedDate: types.DateFromString("2026-12-30"), Name: "Owned maintenance", Cost: 5,
+	})
+	require.NoError(t, err)
+	require.Len(t, listRelatedHistory(t, f.repos, f.gid, f.item.ID), 2)
+
+	_, err = f.repos.Attachments.Update(ctx, foreign.ID, att.ID, &ItemAttachmentUpdate{
+		Type: attachment.TypeManual.String(),
+	})
+	require.Error(t, err)
+	_, err = f.repos.Attachments.Rename(ctx, foreign.ID, att.ID, "Hijacked attachment")
+	require.Error(t, err)
+	require.Error(t, f.repos.Attachments.Delete(ctx, foreign.ID, att.ID))
+	_, err = f.repos.MaintEntry.Update(ctx, foreign.ID, entry.ID, MaintenanceEntryUpdate{
+		CompletedDate: types.DateFromString("2026-12-30"), Name: "Hijacked maintenance", Cost: 5,
+	})
+	require.Error(t, err)
+	require.Error(t, f.repos.MaintEntry.Delete(ctx, foreign.ID, entry.ID))
+
+	_, err = f.repos.Entities.ListEntityHistory(ctx, foreign.ID, f.item.ID, EntityHistoryQuery{})
+	require.Error(t, err, "foreign collection must not read history")
+	_, err = f.repos.Entities.ListEntityHistory(ctx, foreign.ID, foreignItem.ID, EntityHistoryQuery{})
+	require.NoError(t, err)
+
+	got, err := f.repos.Attachments.Get(ctx, f.gid, att.ID)
+	require.NoError(t, err)
+	assert.Equal(t, attachment.TypeAttachment, got.Type)
+	assert.Equal(t, "Owned attachment", got.Title)
+	entries, err := f.repos.MaintEntry.GetMaintenanceByItemID(ctx, f.gid, f.item.ID, MaintenanceFilters{})
+	require.NoError(t, err)
+	require.Len(t, entries, 1)
+	assert.Equal(t, "Owned maintenance", entries[0].Name)
+	assert.Len(t, listRelatedHistory(t, f.repos, f.gid, f.item.ID), 2,
+		"denied cross-collection writes must not create history")
+	assert.Empty(t, listRelatedHistory(t, f.repos, foreign.ID, foreignItem.ID))
 }
 
 func TestRelatedHistoryRollsBackWithTransaction(t *testing.T) {

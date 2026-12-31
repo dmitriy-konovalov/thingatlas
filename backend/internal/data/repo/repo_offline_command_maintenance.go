@@ -459,7 +459,7 @@ func handleOfflineMaintenanceCreate(
 	}
 	newSnapshot := maintenanceHistorySnapshotFromRow(createdEntry)
 	changes := appendMaintenanceHistoryChange(nil, nil, &newSnapshot)
-	if err := recordRelatedEntityHistory(c.ctx, c.tx, c.gid, payload.EntityID, nil, changes); err != nil {
+	if err := recordRelatedEntityHistory(c.ctx, c.tx, c.gid, payload.EntityID, changes); err != nil {
 		return offlineCommandApplyResult{}, err
 	}
 
@@ -627,7 +627,12 @@ func applyOfflineMaintenanceUpdate(
 		return &ent.NotFoundError{}
 	}
 	updated, err := c.tx.MaintenanceEntry.Query().
-		Where(maintenanceentry.ID(maintenanceID)).
+		Where(
+			maintenanceentry.ID(maintenanceID),
+			maintenanceentry.HasEntityWith(
+				entity.HasGroupWith(group.ID(c.gid)),
+			),
+		).
 		Only(c.ctx)
 	if err != nil {
 		return err
@@ -635,7 +640,7 @@ func applyOfflineMaintenanceUpdate(
 	before := maintenanceHistorySnapshotFromRow(current)
 	after := maintenanceHistorySnapshotFromRow(updated)
 	changes := appendMaintenanceHistoryChange(nil, &before, &after)
-	return recordRelatedEntityHistory(c.ctx, c.tx, c.gid, current.EntityID, nil, changes)
+	return recordRelatedEntityHistory(c.ctx, c.tx, c.gid, current.EntityID, changes)
 }
 
 //nolint:gocyclo // addressed/whole update forms, validation, conflict reporting and apply stay atomic
@@ -838,7 +843,7 @@ func handleOfflineMaintenanceDelete(
 	}
 	before := maintenanceHistorySnapshotFromRow(currentRow)
 	changes := appendMaintenanceHistoryChange(nil, &before, nil)
-	if err := recordRelatedEntityHistory(c.ctx, c.tx, c.gid, currentRow.EntityID, nil, changes); err != nil {
+	if err := recordRelatedEntityHistory(c.ctx, c.tx, c.gid, currentRow.EntityID, changes); err != nil {
 		return offlineCommandApplyResult{}, err
 	}
 	removed := emptyOfflineRemovedRecords()

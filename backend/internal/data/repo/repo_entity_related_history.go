@@ -69,6 +69,19 @@ func loadPrimaryAttachmentRows(
 	return query.All(ctx)
 }
 
+func loadPrimaryPhotoSiblingRows(
+	ctx context.Context,
+	tx *ent.Tx,
+	gid, entityID, excludeID uuid.UUID,
+) ([]*ent.Attachment, error) {
+	return tx.Attachment.Query().Where(
+		attachment.HasEntityWith(entity.ID(entityID), entity.HasGroupWith(group.ID(gid))),
+		attachment.TypeEQ(attachment.TypePhoto),
+		attachment.IDNEQ(excludeID),
+		attachment.Primary(true),
+	).All(ctx)
+}
+
 func recordAttachmentCreatedHistory(
 	ctx context.Context,
 	tx *ent.Tx,
@@ -85,7 +98,7 @@ func recordAttachmentCreatedHistory(
 	}
 	newSnapshot := attachmentHistorySnapshotFromRow(created)
 	changes = appendAttachmentHistoryChange(changes, nil, &newSnapshot)
-	return recordRelatedEntityHistory(ctx, tx, gid, entityID, nil, changes)
+	return recordRelatedEntityHistory(ctx, tx, gid, entityID, changes)
 }
 
 func attachmentUpdateHistoryChanges(
@@ -125,7 +138,7 @@ func recordAttachmentDeletedHistory(
 		return nil
 	}
 	changes := appendAttachmentHistoryChange(nil, oldSnapshot, nil)
-	return recordRelatedEntityHistory(ctx, tx, gid, entityID, nil, changes)
+	return recordRelatedEntityHistory(ctx, tx, gid, entityID, changes)
 }
 
 func attachmentHistoryChange(before, after *attachmentHistorySnapshot) map[string]any {
@@ -168,13 +181,11 @@ func appendAttachmentHistoryChange(
 }
 
 // maintenanceHistorySnapshot is the delta shape recorded for one maintenance
-// entry. Description is kept only to detect real changes; the history payload
-// records the contract fields.
+// entry. It intentionally covers only the contract fields.
 type maintenanceHistorySnapshot struct {
 	ID            uuid.UUID
 	EntityID      uuid.UUID
 	Name          string
-	Description   string
 	CompletedDate types.Date
 	ScheduledDate types.Date
 	Cost          float64
@@ -185,7 +196,6 @@ func maintenanceHistorySnapshotFromRow(row *ent.MaintenanceEntry) maintenanceHis
 		ID:            row.ID,
 		EntityID:      row.EntityID,
 		Name:          row.Name,
-		Description:   row.Description,
 		CompletedDate: types.DateFromDBTime(row.Date),
 		ScheduledDate: types.DateFromDBTime(row.ScheduledDate),
 		Cost:          row.Cost,
@@ -196,7 +206,6 @@ func maintenanceHistorySnapshotsEqual(before, after maintenanceHistorySnapshot) 
 	return before.ID == after.ID &&
 		before.EntityID == after.EntityID &&
 		before.Name == after.Name &&
-		before.Description == after.Description &&
 		before.CompletedDate.String() == after.CompletedDate.String() &&
 		before.ScheduledDate.String() == after.ScheduledDate.String() &&
 		before.Cost == after.Cost
@@ -250,13 +259,18 @@ func appendMaintenanceHistoryChange(
 	return append(changes, maintenanceHistoryChange(before, after))
 }
 
+func relatedHistoryChangeKey(change any) string {
+	entry, ok := change.(map[string]any)
+	if !ok {
+		return ""
+	}
+	key, _ := entry["key"].(string)
+	return key
+}
+
 func sortRelatedHistoryChanges(changes []any) {
 	sort.SliceStable(changes, func(i, j int) bool {
-		left, _ := changes[i].(map[string]any)
-		right, _ := changes[j].(map[string]any)
-		leftKey, _ := left["key"].(string)
-		rightKey, _ := right["key"].(string)
-		return leftKey < rightKey
+		return relatedHistoryChangeKey(changes[i]) < relatedHistoryChangeKey(changes[j])
 	})
 }
 
@@ -266,15 +280,12 @@ func recordRelatedEntityHistory(
 	ctx context.Context,
 	tx *ent.Tx,
 	gid, entityID uuid.UUID,
-	meta *entityPatchHistoryMeta,
 	changes []any,
 ) error {
 	if len(changes) == 0 {
 		return nil
 	}
-	if meta == nil {
-		meta = newEntityPatchHistoryMeta()
-	}
+	meta := newEntityPatchHistoryMeta()
 	sortRelatedHistoryChanges(changes)
 	return appendEntityHistoryEvents(ctx, tx, []EntityHistoryEventCreate{{
 		GroupID:    gid,

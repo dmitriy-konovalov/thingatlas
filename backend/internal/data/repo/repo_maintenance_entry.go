@@ -155,7 +155,7 @@ func (r *MaintenanceEntryRepository) Create(ctx context.Context, gid, itemID uui
 
 	newSnapshot := maintenanceHistorySnapshotFromRow(item)
 	changes := appendMaintenanceHistoryChange(nil, nil, &newSnapshot)
-	if err := recordRelatedEntityHistory(ctx, tx, gid, itemID, nil, changes); err != nil {
+	if err := recordRelatedEntityHistory(ctx, tx, gid, itemID, changes); err != nil {
 		return MaintenanceEntry{}, err
 	}
 
@@ -194,7 +194,7 @@ func (r *MaintenanceEntryRepository) Update(ctx context.Context, gid uuid.UUID, 
 	before := maintenanceHistorySnapshotFromRow(current)
 	after := maintenanceHistorySnapshotFromRow(item)
 	changes := appendMaintenanceHistoryChange(nil, &before, &after)
-	if err := recordRelatedEntityHistory(ctx, tx, gid, current.EntityID, nil, changes); err != nil {
+	if err := recordRelatedEntityHistory(ctx, tx, gid, current.EntityID, changes); err != nil {
 		return MaintenanceEntry{}, err
 	}
 
@@ -277,7 +277,7 @@ func (r *MaintenanceEntryRepository) Delete(ctx context.Context, gid uuid.UUID, 
 
 	before := maintenanceHistorySnapshotFromRow(current)
 	changes := appendMaintenanceHistoryChange(nil, &before, nil)
-	if err := recordRelatedEntityHistory(ctx, tx, gid, current.EntityID, nil, changes); err != nil {
+	if err := recordRelatedEntityHistory(ctx, tx, gid, current.EntityID, changes); err != nil {
 		return err
 	}
 	return tx.Commit()
