@@ -197,8 +197,8 @@ func TestEntityRepository_PatchHistoryMoveAndNameShareRevision(t *testing.T) {
 	to := moved.Payload["to"].(map[string]any)
 	assert.Equal(t, map[string]any{"id": f.attic.ID.String(), "name": "Attic"}, from["location"])
 	assert.Equal(t, map[string]any{"id": f.attic.ID.String(), "name": "Attic"}, from["parent"])
-	assert.Equal(t, map[string]any{"id": f.basement.ID.String(), "name": "Basement"}, to["location"])
-	assert.Equal(t, map[string]any{"id": f.basement.ID.String(), "name": "Basement"}, to["parent"])
+	assert.Equal(t, map[string]any{"id": f.basement.ID.String(), "name": testBasementLocationName}, to["location"])
+	assert.Equal(t, map[string]any{"id": f.basement.ID.String(), "name": testBasementLocationName}, to["parent"])
 }
 
 func TestEntityRepository_PatchHistoryNoChangeWritesNothing(t *testing.T) {

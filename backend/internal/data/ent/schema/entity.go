@@ -30,6 +30,9 @@ func (Entity) Indexes() []ent.Index {
 		index.Fields("serial_number"),
 		index.Fields("archived"),
 		index.Fields("asset_id"),
+		// Descendant subtree walks follow the parent edge; index it so they
+		// stay scoped to the subtree instead of scanning the whole table.
+		index.Edges("parent").StorageKey("idx_entities_children"),
 	}
 }
 

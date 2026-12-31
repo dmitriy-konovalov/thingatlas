@@ -17,6 +17,7 @@ import (
 
 const (
 	testShelfLocationName        = "Shelf"
+	testBasementLocationName     = "Basement"
 	testSourceExistsPrecond      = "sourceExists"
 	testNewEntityIdAbsentPrecond = "newEntityIdAbsent"
 )
@@ -595,7 +596,7 @@ func TestOfflineCommandEntityMoveHistoryAndReplay(t *testing.T) {
 	_, repos := newOfflineSnapshotSQLiteRepos(t)
 	fixture := seedOfflineCommandFixture(t, repos, "history-offline-move")
 	secondLocation, err := repos.Entities.Create(context.Background(), fixture.group.ID, EntityCreate{
-		Name: "Basement", EntityTypeID: fixture.locationType.ID,
+		Name: testBasementLocationName, EntityTypeID: fixture.locationType.ID,
 	})
 	require.NoError(t, err)
 	item, err := repos.Entities.Create(context.Background(), fixture.group.ID, EntityCreate{

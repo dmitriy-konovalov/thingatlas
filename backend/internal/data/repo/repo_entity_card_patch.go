@@ -851,14 +851,23 @@ func (r *EntityRepository) applyEntityPatchPlanWithMeta(
 	if !plan.changed {
 		return nil
 	}
+	var implicitBefore descendantPlacementCapture
+	if plan.relationChanged || plan.typeChanged {
+		captured, err := captureDescendantPlacements(ctx, tx, gid, plan.entityID)
+		if err != nil {
+			return err
+		}
+		implicitBefore = captured
+	}
 	if err := r.applyEntityPatchPlanChanges(ctx, tx, gid, plan); err != nil {
 		return err
 	}
 	if meta == nil {
 		meta = newEntityHistoryMeta()
 	}
-	return r.recordEntityHistoryChange(
-		ctx, tx, gid, plan.before, nil, plan.patch.AssetID != nil, meta,
+	return r.recordEntityHistoryWithImplicitMoves(
+		ctx, tx, gid, plan.entityID, plan.before, nil,
+		plan.patch.AssetID != nil, implicitBefore, meta,
 	)
 }
 

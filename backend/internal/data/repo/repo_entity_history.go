@@ -130,19 +130,32 @@ func (r *EntityRepository) AppendHistoryEvents(ctx context.Context, tx *ent.Tx, 
 // appendEntityHistoryEvents is the shared transactional history writer used by
 // every repository path that records entity history.
 func appendEntityHistoryEvents(ctx context.Context, tx *ent.Tx, events []EntityHistoryEventCreate) error {
+	_, err := appendEntityHistoryEventsReturningIDs(ctx, tx, events)
+	return err
+}
+
+// appendEntityHistoryEventsReturningIDs inserts history rows in order and
+// returns their generated IDs. Callers that write implicit descendant moves use
+// the direct event ID as their causeEventId.
+func appendEntityHistoryEventsReturningIDs(
+	ctx context.Context,
+	tx *ent.Tx,
+	events []EntityHistoryEventCreate,
+) ([]uuid.UUID, error) {
 	ctx, span := entityTracer().Start(ctx, "repo.EntityRepository.AppendHistoryEvents",
 		trace.WithAttributes(attribute.Int("history.events.count", len(events))))
 	defer span.End()
 
 	if len(events) == 0 {
-		return nil
+		return nil, nil
 	}
 	if tx == nil {
 		err := errors.New("append entity history requires a transaction")
 		recordSpanError(span, err)
-		return err
+		return nil, err
 	}
 
+	ids := make([]uuid.UUID, 0, len(events))
 	type entityKey struct {
 		groupID  uuid.UUID
 		entityID uuid.UUID
@@ -156,12 +169,12 @@ func appendEntityHistoryEvents(ctx context.Context, tx *ent.Tx, events []EntityH
 				Exist(ctx)
 			if err != nil {
 				recordSpanError(span, err)
-				return err
+				return nil, err
 			}
 			if !exists {
 				err := &ent.NotFoundError{}
 				recordSpanError(span, err)
-				return err
+				return nil, err
 			}
 			checkedEntities[key] = struct{}{}
 		}
@@ -186,12 +199,14 @@ func appendEntityHistoryEvents(ctx context.Context, tx *ent.Tx, events []EntityH
 		if event.Actor.AppKeyID != nil && *event.Actor.AppKeyID != uuid.Nil {
 			create.SetAppKeyID(*event.Actor.AppKeyID)
 		}
-		if _, err := create.Save(ctx); err != nil {
+		saved, err := create.Save(ctx)
+		if err != nil {
 			recordSpanError(span, err)
-			return err
+			return nil, err
 		}
+		ids = append(ids, saved.ID)
 	}
-	return nil
+	return ids, nil
 }
 
 // ListEntityHistory returns one entity's history newest first. The entity must
