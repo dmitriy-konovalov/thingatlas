@@ -149,6 +149,8 @@ export interface StoredOfflineCopy {
   updatedAt: string;
   /** Last snapshot from this server was incompatible for offline writes. */
   writeIncompatible?: boolean;
+  /** False when the stored snapshot omitted history (an older copy or server). */
+  historyAvailable?: boolean;
 }
 
 export interface StoredOfflineFile {
@@ -216,6 +218,7 @@ interface StoredStaging {
   kind: "snapshot";
   schemaVersion: number;
   snapshot: OfflineSnapshotV1;
+  historyAvailable?: boolean;
   baseRevision: number;
   baseSequence: number;
   generation: number;
@@ -403,7 +406,11 @@ function normalizeStoredCopy(copy: StoredOfflineCopy | null): StoredOfflineCopy 
     return null;
   }
   const snapshot = normalizeStoredSnapshot(copy.snapshot);
-  return snapshot === copy.snapshot ? copy : { ...copy, snapshot };
+  const historyAvailable = copy.historyAvailable ?? Array.isArray(snapshot.history);
+  if (snapshot === copy.snapshot && historyAvailable === copy.historyAvailable) {
+    return copy;
+  }
+  return { ...copy, snapshot, historyAvailable };
 }
 
 function referencedFileIds(snapshot: OfflineSnapshotV1): Set<string> {
@@ -725,7 +732,8 @@ export class OfflineStore {
     stagingId: string,
     snapshot: OfflineSnapshotV1,
     base: OfflineUpdateToken,
-    createdAt: string
+    createdAt: string,
+    historyAvailable?: boolean
   ): Promise<boolean> {
     return this.run(["principals", "versions", "staging"], "readwrite", async tx => {
       const principal = await requestToPromise<StoredPrincipal | undefined>(
@@ -750,6 +758,7 @@ export class OfflineStore {
         kind: "snapshot",
         schemaVersion: OFFLINE_SCHEMA_VERSION,
         snapshot,
+        ...(historyAvailable === undefined ? {} : { historyAvailable }),
         baseRevision: base.revision,
         baseSequence: base.sequence,
         generation: base.generation,
@@ -878,6 +887,7 @@ export class OfflineStore {
         snapshot: staging.snapshot,
         snapshotVersion: staging.snapshot.snapshotVersion,
         capturedAt: staging.snapshot.capturedAt,
+        historyAvailable: staging.historyAvailable ?? Array.isArray(staging.snapshot.history),
         visibility: "visible",
         hiddenReason: null,
         selection: existing?.selection ?? {
@@ -1461,6 +1471,7 @@ export class OfflineStore {
         compatibility: null,
         snapshotVersion: read.copy.snapshotVersion,
         hiddenReason: null,
+        historyAvailable: read.copy.historyAvailable ?? Array.isArray(read.copy.snapshot.history),
         snapshot: buildLocalSnapshot(base, [], []),
         confirmedSnapshot: base,
         operations: [],
@@ -1538,6 +1549,7 @@ export class OfflineStore {
         compatibility: copy.writeIncompatible ? "incompatible_write" : null,
         snapshotVersion: copy.snapshotVersion,
         hiddenReason: null,
+        historyAvailable: copy.historyAvailable ?? Array.isArray(copy.snapshot.history),
         snapshot: buildLocalSnapshot(copy.snapshot, confirmedResults, overlays),
         confirmedSnapshot: base,
         operations,

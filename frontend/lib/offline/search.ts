@@ -14,9 +14,12 @@ const MAX_TREE_LEVEL = 10;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export class OfflineQueryError extends Error {
-  constructor(message: string) {
+  readonly status: number;
+
+  constructor(message: string, status = 422) {
     super(message);
     this.name = "OfflineQueryError";
+    this.status = status;
   }
 }
 

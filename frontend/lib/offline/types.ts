@@ -11,6 +11,57 @@ import type { OfflineQueueCounts } from "./write-queue";
 export const OFFLINE_CONTRACT_VERSION = 1 as const;
 export const OFFLINE_SCHEMA_VERSION = 1 as const;
 
+export interface OfflineSnapshotHistoryWindow {
+  months: number;
+  maxPerEntity: number;
+  maxTotal: number;
+  truncated: boolean;
+}
+
+export const DEFAULT_OFFLINE_HISTORY_WINDOW: OfflineSnapshotHistoryWindow = {
+  months: 12,
+  maxPerEntity: 100,
+  maxTotal: 20000,
+  truncated: false,
+};
+
+export function normalizeHistoryWindow(
+  window?: Partial<OfflineSnapshotHistoryWindow> | null
+): OfflineSnapshotHistoryWindow {
+  return {
+    months: window?.months ?? DEFAULT_OFFLINE_HISTORY_WINDOW.months,
+    maxPerEntity: window?.maxPerEntity ?? DEFAULT_OFFLINE_HISTORY_WINDOW.maxPerEntity,
+    maxTotal: window?.maxTotal ?? DEFAULT_OFFLINE_HISTORY_WINDOW.maxTotal,
+    truncated: window?.truncated ?? DEFAULT_OFFLINE_HISTORY_WINDOW.truncated,
+  };
+}
+
+export const OFFLINE_SNAPSHOT_HISTORY_KINDS = ["created", "moved", "updated", "imported", "duplicated"] as const;
+export const OFFLINE_SNAPSHOT_HISTORY_SOURCES = ["web", "api", "mcp", "offline", "import", "system"] as const;
+export const OFFLINE_SNAPSHOT_HISTORY_ACTOR_KINDS = ["user", "system"] as const;
+
+export type OfflineSnapshotHistoryKind = (typeof OFFLINE_SNAPSHOT_HISTORY_KINDS)[number];
+export type OfflineSnapshotHistorySource = (typeof OFFLINE_SNAPSHOT_HISTORY_SOURCES)[number];
+export type OfflineSnapshotHistoryActorKind = (typeof OFFLINE_SNAPSHOT_HISTORY_ACTOR_KINDS)[number];
+
+export interface OfflineSnapshotHistoryActor {
+  id?: string | null;
+  name: string;
+  kind: OfflineSnapshotHistoryActorKind;
+}
+
+/** One REST entity history event plus the entity it belongs to in the flat snapshot list. */
+export interface OfflineSnapshotHistoryEvent {
+  entityId: string;
+  id: string;
+  revisionId: string;
+  occurredAt: string;
+  kind: OfflineSnapshotHistoryKind;
+  source: OfflineSnapshotHistorySource;
+  actor: OfflineSnapshotHistoryActor;
+  payload: Record<string, unknown>;
+}
+
 export interface OfflineLabelSettings {
   showDescription: boolean;
   showTags: boolean;
@@ -174,6 +225,10 @@ export interface OfflineSnapshotV1 {
   entities: OfflineSnapshotEntity[];
   templates?: OfflineSnapshotTemplate[];
   maintenanceEntries?: OfflineSnapshotMaintenanceEntry[];
+  /** Optional in older snapshots; validation normalizes absence to an empty list. */
+  history?: OfflineSnapshotHistoryEvent[];
+  /** Optional in older snapshots; validation normalizes absence to the default window. */
+  historyWindow?: OfflineSnapshotHistoryWindow;
 }
 
 /**
@@ -277,6 +332,8 @@ export type SnapshotOutcome =
   | {
       kind: "confirmed";
       snapshot: OfflineSnapshotV1;
+      /** False when the server snapshot omitted history (an older server). */
+      historyAvailable?: boolean;
     }
   | {
       kind: "temporary_refusal";

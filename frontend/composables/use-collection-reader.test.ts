@@ -1,5 +1,5 @@
 import { IDBFactory } from "fake-indexeddb";
-import { ref } from "vue";
+import { ref, type Ref } from "vue";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { jsonResponse } from "../test/support/offline-fixtures";
 import { TestOfflineCommandSource, TestOfflineSnapshotSource } from "../test/support/offline-test-source";
@@ -101,6 +101,124 @@ describe("useCollectionReader history", () => {
 
     expect(historyGet).toHaveBeenCalledWith(ENTITY_ID, { kind: "movement", limit: 20, cursor: "cursor-1" });
     expect(result).toEqual({ status: 200, error: false, data: page });
+  });
+});
+
+describe("useCollectionReader local history", () => {
+  function setupLocalHarness(client: OfflineSyncClient, state: Ref<OfflineCollectionState | null>) {
+    harness.preferences = ref({ collectionId: COLLECTION_A });
+    harness.api = new Proxy(
+      {},
+      {
+        get: () => {
+          throw new Error("online REST reader must not be used for a local collection copy");
+        },
+      }
+    );
+    harness.offline = {
+      state,
+      activeCollectionId: ref<string | null>(COLLECTION_A),
+      unavailableCollectionId: ref<string | null>(null),
+      isReadOnly: ref(false),
+      getClient: () => client,
+    };
+  }
+
+  test("reads bounded history from the local snapshot and excludes pending local changes", async () => {
+    const factory = new IDBFactory();
+    const snapshots = new TestOfflineSnapshotSource();
+    const commands = new TestOfflineCommandSource();
+    const client = createOfflineSyncClient({
+      instanceId: INSTANCE_ID,
+      principalId: USER_A,
+      source: snapshots,
+      commandSource: commands,
+      indexedDB: factory,
+      now: () => new Date("2026-12-21T12:00:00Z"),
+      autoSync: false,
+    });
+    clients.push(client);
+    await client.open();
+    const snapshot = snapshotFor(COLLECTION_A, "Cordless drill");
+    snapshot.history = [
+      {
+        entityId: ENTITY_ID,
+        id: "event-1",
+        revisionId: "revision-1",
+        occurredAt: "2026-12-20T10:00:00Z",
+        kind: "updated",
+        source: "offline",
+        actor: { id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", name: "Alice", kind: "user" },
+        payload: { changes: [{ key: "name", old: "Old drill", new: "Cordless drill" }] },
+      },
+    ];
+    snapshot.historyWindow = { months: 12, maxPerEntity: 100, maxTotal: 20000, truncated: true };
+    snapshots.enqueue(jsonResponse(snapshot));
+    expect(await client.saveCollection(COLLECTION_A)).toMatchObject({ kind: "confirmed", applied: true });
+    await client.waitForIdle();
+
+    const state = ref<OfflineCollectionState | null>(await client.getState(COLLECTION_A));
+    setupLocalHarness(client, state);
+    const reader = useCollectionReader();
+
+    const history = await reader.history.get(ENTITY_ID, { kind: "change", limit: 10 });
+    expect(history).toMatchObject({ status: 200, error: false });
+    expect(history.data.items.map(event => event.id)).toEqual(["event-1"]);
+    expect(history.data.items[0]).toMatchObject({
+      kind: "updated",
+      source: "offline",
+      payload: { changes: [{ key: "name", old: "Old drill", new: "Cordless drill" }] },
+    });
+    expect(history.data.nextCursor).toBeNull();
+    expect(await reader.history.info()).toEqual({
+      offline: true,
+      available: true,
+      window: { months: 12, maxPerEntity: 100, maxTotal: 20000, truncated: true },
+    });
+
+    // A queued local update is visible in the card overlay but never becomes a history event.
+    const commandId = "0193f4c2-8a7b-7c3d-9e1f-2a3b4c5d6fa1";
+    expect((await client.saveOperation(COLLECTION_A, updateDraft(commandId, "Pending drill"))).saved).toBe(true);
+    state.value = await client.getState(COLLECTION_A);
+    expect((await reader.items.get(ENTITY_ID)).data.name).toBe("Pending drill");
+    const afterPending = await reader.history.get(ENTITY_ID);
+    expect(afterPending.data.items.map(event => event.id)).toEqual(["event-1"]);
+  });
+
+  test("marks history unavailable for an old snapshot without history", async () => {
+    const factory = new IDBFactory();
+    const snapshots = new TestOfflineSnapshotSource();
+    const commands = new TestOfflineCommandSource();
+    const client = createOfflineSyncClient({
+      instanceId: INSTANCE_ID,
+      principalId: USER_A,
+      source: snapshots,
+      commandSource: commands,
+      indexedDB: factory,
+      now: () => new Date("2026-12-21T12:00:00Z"),
+      autoSync: false,
+    });
+    clients.push(client);
+    await client.open();
+    snapshots.enqueue(jsonResponse(snapshotFor(COLLECTION_A, "Cordless drill")));
+    expect(await client.saveCollection(COLLECTION_A)).toMatchObject({ kind: "confirmed", applied: true });
+    await client.waitForIdle();
+
+    const state = ref<OfflineCollectionState | null>(await client.getState(COLLECTION_A));
+    setupLocalHarness(client, state);
+    const reader = useCollectionReader();
+
+    expect(await reader.history.info()).toEqual({
+      offline: true,
+      available: false,
+      window: { months: 12, maxPerEntity: 100, maxTotal: 20000, truncated: false },
+    });
+    expect(await reader.history.get(ENTITY_ID)).toEqual({
+      status: 200,
+      error: false,
+      data: { items: [], nextCursor: null },
+    });
+    expect(await reader.history.get("unknown-entity")).toMatchObject({ status: 404, error: true });
   });
 });
 

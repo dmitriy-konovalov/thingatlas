@@ -114,6 +114,236 @@ describe("snapshot validation", () => {
       expect(() => validateSnapshot(candidate, COLLECTION_A)).toThrowError(/labelSettings/);
     }
   });
+
+  test("validates snapshot history and window while dropping unknown fields", () => {
+    const base = makeSnapshot(COLLECTION_A, "snap_history");
+    const entityId = base.entities[0]!.id;
+    const event = {
+      entityId,
+      id: "event-1",
+      revisionId: "revision-1",
+      occurredAt: "2026-12-21T11:00:00Z",
+      kind: "updated",
+      source: "web",
+      actor: { id: "user-1", name: "Alice", kind: "user", secret: "actor-secret" },
+      payload: { changes: [{ key: "name", old: "Chair", new: "Armchair" }] },
+      secret: "event-secret",
+    };
+    const window = { months: 12, maxPerEntity: 100, maxTotal: 20000, truncated: true, secret: "window-secret" };
+    const snapshot = validateSnapshot(
+      { ...base, history: [event], historyWindow: window, secret: "snapshot-secret" },
+      COLLECTION_A
+    );
+
+    expect(snapshot.contractVersion).toBe(1);
+    expect(snapshot.history).toEqual([
+      {
+        entityId,
+        id: "event-1",
+        revisionId: "revision-1",
+        occurredAt: "2026-12-21T11:00:00Z",
+        kind: "updated",
+        source: "web",
+        actor: { id: "user-1", name: "Alice", kind: "user" },
+        payload: { changes: [{ key: "name", old: "Chair", new: "Armchair" }] },
+      },
+    ]);
+    expect(snapshot.historyWindow).toEqual({
+      months: 12,
+      maxPerEntity: 100,
+      maxTotal: 20000,
+      truncated: true,
+    });
+    const serialized = JSON.stringify(snapshot);
+    expect(serialized).not.toContain("event-secret");
+    expect(serialized).not.toContain("actor-secret");
+    expect(serialized).not.toContain("window-secret");
+    expect(serialized).not.toContain("snapshot-secret");
+  });
+
+  test("defaults missing snapshot history to an empty list and default window", () => {
+    const older = validateSnapshot(makeSnapshot(COLLECTION_A, "snap_old"), COLLECTION_A);
+    expect(older.history).toEqual([]);
+    expect(older.historyWindow).toEqual({
+      months: 12,
+      maxPerEntity: 100,
+      maxTotal: 20000,
+      truncated: false,
+    });
+    expect(Object.hasOwn(older, "historyAvailable")).toBe(false);
+
+    const empty = validateSnapshot({ ...makeSnapshot(COLLECTION_A, "snap_empty"), history: [] }, COLLECTION_A);
+    expect(empty.history).toEqual([]);
+    expect(empty.historyWindow?.truncated).toBe(false);
+  });
+
+  test("drops unknown fields inside history payload variants", () => {
+    const base = makeSnapshot(COLLECTION_A, "snap_history");
+    const entityId = base.entities[0]!.id;
+    const snapshot = validateSnapshot(
+      {
+        ...base,
+        history: [
+          {
+            entityId,
+            id: "event-move",
+            revisionId: "revision-move",
+            occurredAt: "2026-12-21T11:00:00Z",
+            kind: "moved",
+            source: "web",
+            actor: { name: "Alice", kind: "user", secret: "actor-secret" },
+            payload: {
+              from: {
+                location: null,
+                parent: null,
+                secret: "from-secret",
+              },
+              to: {
+                location: { id: "loc-1", name: "Attic", secret: "ref-secret" },
+                parent: { id: "loc-1", name: "Attic" },
+              },
+              implicit: true,
+              secret: "payload-secret",
+            },
+            secret: "event-secret",
+          },
+          {
+            entityId,
+            id: "event-update",
+            revisionId: "revision-update",
+            occurredAt: "2026-12-21T10:00:00Z",
+            kind: "updated",
+            source: "api",
+            actor: { name: "Alice", kind: "user" },
+            payload: {
+              changes: [
+                {
+                  key: "name",
+                  label: "Name",
+                  old: "Old",
+                  new: "New",
+                  secret: "change-secret",
+                },
+              ],
+              secret: "payload-secret",
+            },
+          },
+          {
+            entityId,
+            id: "event-created",
+            revisionId: "revision-created",
+            occurredAt: "2026-12-21T09:00:00Z",
+            kind: "created",
+            source: "system",
+            actor: { name: "System", kind: "system" },
+            payload: {
+              location: { id: "loc-1", name: "Attic", secret: "ref-secret" },
+              secret: "payload-secret",
+            },
+          },
+        ],
+      },
+      COLLECTION_A
+    );
+    expect(snapshot.history).toEqual([
+      {
+        entityId,
+        id: "event-move",
+        revisionId: "revision-move",
+        occurredAt: "2026-12-21T11:00:00Z",
+        kind: "moved",
+        source: "web",
+        actor: { name: "Alice", kind: "user" },
+        payload: {
+          from: { location: null, parent: null },
+          to: {
+            location: { id: "loc-1", name: "Attic" },
+            parent: { id: "loc-1", name: "Attic" },
+          },
+          implicit: true,
+        },
+      },
+      {
+        entityId,
+        id: "event-update",
+        revisionId: "revision-update",
+        occurredAt: "2026-12-21T10:00:00Z",
+        kind: "updated",
+        source: "api",
+        actor: { name: "Alice", kind: "user" },
+        payload: { changes: [{ key: "name", label: "Name", old: "Old", new: "New" }] },
+      },
+      {
+        entityId,
+        id: "event-created",
+        revisionId: "revision-created",
+        occurredAt: "2026-12-21T09:00:00Z",
+        kind: "created",
+        source: "system",
+        actor: { name: "System", kind: "system" },
+        payload: { location: { id: "loc-1", name: "Attic" } },
+      },
+    ]);
+    expect(JSON.stringify(snapshot)).not.toContain("secret");
+  });
+
+  test("rejects malformed snapshot history and window fields", () => {
+    const base = makeSnapshot(COLLECTION_A, "snap_history");
+    const entityId = base.entities[0]!.id;
+    const validEvent = {
+      entityId,
+      id: "event-1",
+      revisionId: "revision-1",
+      occurredAt: "2026-12-21T11:00:00Z",
+      kind: "updated",
+      source: "web",
+      actor: { id: "user-1", name: "Alice", kind: "user" },
+      payload: { changes: [{ key: "name", old: "Old", new: "New" }] },
+    };
+    const cases: Array<[Record<string, unknown>, RegExp]> = [
+      [{ history: "not-array" }, /history/],
+      [{ history: [{ ...validEvent, kind: "unknown" }] }, /kind/],
+      [{ history: [{ ...validEvent, source: "unknown" }] }, /source/],
+      [{ history: [{ ...validEvent, occurredAt: "2026-12-21 11:00:00" }] }, /occurredAt/],
+      [{ history: [{ ...validEvent, actor: { name: "Alice", kind: "robot" } }] }, /actor\.kind/],
+      [{ history: [{ ...validEvent, payload: "not-object" }] }, /payload/],
+      [{ history: [{ ...validEvent, payload: { changes: [] } }] }, /changes/],
+      [{ history: [{ ...validEvent, payload: {} }] }, /changes/],
+      [
+        {
+          history: [{ ...validEvent, kind: "moved", payload: { from: { location: null, parent: null } } }],
+        },
+        /payload\.to/,
+      ],
+      [
+        {
+          history: [{ ...validEvent, kind: "moved", payload: { to: { location: null, parent: null } } }],
+        },
+        /payload\.from/,
+      ],
+      [
+        {
+          history: [
+            {
+              ...validEvent,
+              kind: "moved",
+              payload: { from: { location: null }, to: { location: null, parent: null } },
+            },
+          ],
+        },
+        /payload\.from\.parent/,
+      ],
+      [{ history: [validEvent, { ...validEvent }] }, /duplicate history event id/],
+      [{ historyWindow: null }, /historyWindow/],
+      [{ historyWindow: { months: 0 } }, /historyWindow\.months/],
+      [{ historyWindow: { maxPerEntity: -1 } }, /historyWindow\.maxPerEntity/],
+      [{ historyWindow: { maxTotal: 1.5 } }, /historyWindow\.maxTotal/],
+      [{ historyWindow: { truncated: "yes" } }, /historyWindow\.truncated/],
+    ];
+    for (const [extra, error] of cases) {
+      expect(() => validateSnapshot({ ...base, ...extra }, COLLECTION_A)).toThrowError(error);
+    }
+  });
 });
 
 describe("snapshot outcome classification", () => {
@@ -123,7 +353,11 @@ describe("snapshot outcome classification", () => {
     expect(outcome.kind).toBe("confirmed");
     if (outcome.kind === "confirmed") {
       expect(outcome.snapshot.snapshotVersion).toBe("snap_1");
+      expect(outcome.historyAvailable).toBe(false);
     }
+
+    const withHistory = await classifySnapshotResponse(jsonResponse({ ...snapshot, history: [] }), COLLECTION_A);
+    expect(withHistory).toMatchObject({ kind: "confirmed", historyAvailable: true });
   });
 
   test("classifies malformed, truncated and mismatched snapshots as unknown", async () => {

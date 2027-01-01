@@ -119,6 +119,12 @@
             "implicit": "Implicit move",
             "to": "To"
         },
+        "offline": {
+            "online_only": "History is available online",
+            "online_only_title": "Entity history",
+            "window": "Offline history covers the last {months} months",
+            "window_title": "Offline history window"
+        },
         "placement": {
             "location": "Location",
             "parent": "Parent container"

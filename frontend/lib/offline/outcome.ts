@@ -89,7 +89,11 @@ export async function classifySnapshotResponse(
 
     try {
       const snapshot = validateSnapshot(body, expectedCollectionId);
-      return { kind: "confirmed", snapshot };
+      return {
+        kind: "confirmed",
+        snapshot,
+        historyAvailable: isRecord(body) && Object.hasOwn(body, "history"),
+      };
     } catch (error) {
       const reason = error instanceof Error ? error.message : "invalid_snapshot";
       return { kind: "unknown", reason, status: response.status };
