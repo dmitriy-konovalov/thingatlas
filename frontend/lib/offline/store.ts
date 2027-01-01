@@ -1,10 +1,10 @@
+import { normalizeHistorySource } from "../entity-history";
 import { findSnapshotAttachment, isBlobBackedAttachment, isQuotaExceededError, requiredOfflineFileIds } from "./files";
 import { applyCommandResult, buildLocalSnapshot, queueNeededFileIds } from "./overlay";
 import {
   DEFAULT_FILE_SELECTION,
   OFFLINE_SCHEMA_VERSION,
   normalizeLabelSettings,
-  normalizeOfflineSnapshotHistorySource,
   type OfflineFileSelection,
   type OfflineScope,
   type OfflineSnapshotHistorySource,
@@ -386,25 +386,34 @@ async function deleteMatching(store: IDBObjectStore, predicate: (record: JsonRec
   }
 }
 
+function normalizeSnapshotHistory(history: OfflineSnapshotV1["history"]): {
+  history: OfflineSnapshotV1["history"];
+  changed: boolean;
+} {
+  if (!Array.isArray(history) || !history.some(event => (event.source as string) === "offline")) {
+    return { history, changed: false };
+  }
+  return {
+    history: history.map(event =>
+      (event.source as string) === "offline"
+        ? { ...event, source: normalizeHistorySource(event.source) as OfflineSnapshotHistorySource }
+        : event
+    ),
+    changed: true,
+  };
+}
+
 function normalizeStoredSnapshot(snapshot: OfflineSnapshotV1): OfflineSnapshotV1 {
   const hasLegacyLabelOrigins = Array.isArray(snapshot.collection.legacyLabelOrigins);
   const hasLabelSettings =
     snapshot.collection.labelSettings !== undefined && snapshot.collection.labelSettings !== null;
-  const hasLegacyOfflineSource =
-    Array.isArray(snapshot.history) && snapshot.history.some(event => (event.source as string) === "offline");
-  const history = hasLegacyOfflineSource
-    ? snapshot.history!.map(event =>
-        (event.source as string) === "offline"
-          ? { ...event, source: normalizeOfflineSnapshotHistorySource(event.source) as OfflineSnapshotHistorySource }
-          : event
-      )
-    : snapshot.history;
-  if (hasLegacyLabelOrigins && hasLabelSettings && !hasLegacyOfflineSource) {
+  const normalizedHistory = normalizeSnapshotHistory(snapshot.history);
+  if (hasLegacyLabelOrigins && hasLabelSettings && !normalizedHistory.changed) {
     return snapshot;
   }
   return {
     ...snapshot,
-    ...(hasLegacyOfflineSource ? { history } : {}),
+    ...(normalizedHistory.changed ? { history: normalizedHistory.history } : {}),
     collection: {
       ...snapshot.collection,
       legacyLabelOrigins: hasLegacyLabelOrigins ? snapshot.collection.legacyLabelOrigins : [],

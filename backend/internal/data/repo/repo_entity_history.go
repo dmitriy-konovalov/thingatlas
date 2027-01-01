@@ -165,7 +165,7 @@ func (w entHistoryEventWriter) createHistoryEvent(ctx context.Context, event Ent
 		SetRevisionID(event.RevisionID).
 		SetOccurredAt(event.OccurredAt.UTC()).
 		SetKind(entityhistoryevent.Kind(event.Kind)).
-		SetSource(entityhistoryevent.Source(NormalizeHistorySource(event.Actor.Source))).
+		SetSource(entityhistoryevent.Source(event.Actor.Source)).
 		SetActorName(event.Actor.Name).
 		SetActorKind(entityhistoryevent.ActorKind(event.Actor.Kind)).
 		SetPayload(payload)

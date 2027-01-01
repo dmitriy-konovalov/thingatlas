@@ -156,10 +156,10 @@ describe("Entity history", () => {
       error: false,
       data: {
         items: [
-          historyEvent({ id: "event-app", revisionId: "revision-app", source: HistorySource.HistorySourceApp }),
+          historyEvent({ id: "event-app", revisionId: "revision-shared", source: HistorySource.HistorySourceApp }),
           historyEvent({
             id: "event-legacy",
-            revisionId: "revision-legacy",
+            revisionId: "revision-shared",
             source: "offline" as EntityHistoryEvent["source"],
           }),
         ],
@@ -173,6 +173,7 @@ describe("Entity history", () => {
     expect(html).toContain("Приложение");
     expect(html).not.toContain("Офлайн");
     expect(html).toContain('data-source="app"');
+    expect(html.match(/data-testid="history-group"/g)).toHaveLength(1);
   });
 
   test("puts the offline window notice after the empty state", async () => {

@@ -237,7 +237,7 @@
     const first = group.events[0];
     return Boolean(
       first &&
-      (first.source !== event.source ||
+      (normalizeHistorySource(first.source) !== normalizeHistorySource(event.source) ||
         first.actor.name !== event.actor.name ||
         first.actor.id !== event.actor.id ||
         first.actor.kind !== event.actor.kind)

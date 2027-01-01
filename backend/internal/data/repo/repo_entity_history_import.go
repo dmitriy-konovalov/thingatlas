@@ -287,7 +287,7 @@ func (w sqlHistoryEventWriter) createHistoryEvent(ctx context.Context, event Ent
 		event.RevisionID.String(),
 		event.OccurredAt.UTC(),
 		string(event.Kind),
-		string(NormalizeHistorySource(event.Actor.Source)),
+		string(event.Actor.Source),
 		historyUUIDValue(event.Actor.UserID),
 		event.Actor.Name,
 		string(event.Actor.Kind),

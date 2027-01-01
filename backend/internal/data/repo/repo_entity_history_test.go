@@ -151,23 +151,6 @@ func TestEntityRepository_AppendAndListHistory(t *testing.T) {
 	assert.Equal(t, updatedPayload, updated.Payload)
 }
 
-func TestHistorySourceNormalizesLegacyOfflineToApp(t *testing.T) {
-	ctx := context.Background()
-	h := newHistoryHarness(t, tRepos, tClient, "history-legacy-source")
-	event := historyEvent(HistoryKindUpdated, time.Now().UTC(), map[string]any{
-		"changes": []any{map[string]any{"key": "name", "old": "Old", "new": "New"}},
-	})
-	event.Actor.Source = HistorySource("offline")
-	h.append(t, event)
-
-	page, err := h.repos.ListEntityHistory(ctx, h.gid, h.entityID, EntityHistoryQuery{})
-	require.NoError(t, err)
-	require.Len(t, page.Items, 1)
-	assert.Equal(t, HistorySourceApp, page.Items[0].Source)
-	assert.Equal(t, HistorySourceApp, NormalizeHistorySource(HistorySource("offline")))
-	assert.Equal(t, HistorySourceWeb, NormalizeHistorySource(HistorySourceWeb))
-}
-
 func TestEntityRepository_AppendHistoryEventsUsesTransaction(t *testing.T) {
 	ctx := context.Background()
 	h := newHistoryHarness(t, tRepos, tClient, "history-tx")

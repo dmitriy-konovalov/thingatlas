@@ -1,3 +1,4 @@
+import { normalizeHistorySource } from "../entity-history";
 import { isUtcTimestamp } from "./timestamps";
 import {
   OFFLINE_CONTRACT_VERSION,
@@ -6,7 +7,6 @@ import {
   OFFLINE_SNAPSHOT_HISTORY_SOURCES,
   normalizeHistoryWindow,
   normalizeLabelSettings,
-  normalizeOfflineSnapshotHistorySource,
   type OfflineLabelSettings,
   type OfflineSnapshotAttachment,
   type OfflineSnapshotCollection,
@@ -523,11 +523,7 @@ function validateHistoryEvent(value: unknown, index: number): OfflineSnapshotHis
   const input = record(value, path);
   const kind = oneOf(OFFLINE_SNAPSHOT_HISTORY_KINDS, nonEmptyString(input.kind, `${path}.kind`), `${path}.kind`);
   const rawSource = nonEmptyString(input.source, `${path}.source`);
-  const source = oneOf(
-    OFFLINE_SNAPSHOT_HISTORY_SOURCES,
-    normalizeOfflineSnapshotHistorySource(rawSource),
-    `${path}.source`
-  );
+  const source = oneOf(OFFLINE_SNAPSHOT_HISTORY_SOURCES, normalizeHistorySource(rawSource), `${path}.source`);
   return {
     entityId: nonEmptyString(input.entityId, `${path}.entityId`),
     id: nonEmptyString(input.id, `${path}.id`),

@@ -44,11 +44,6 @@ export type OfflineSnapshotHistoryKind = (typeof OFFLINE_SNAPSHOT_HISTORY_KINDS)
 export type OfflineSnapshotHistorySource = (typeof OFFLINE_SNAPSHOT_HISTORY_SOURCES)[number];
 export type OfflineSnapshotHistoryActorKind = (typeof OFFLINE_SNAPSHOT_HISTORY_ACTOR_KINDS)[number];
 
-/** Maps the retired offline source in older snapshots to the current app source. */
-export function normalizeOfflineSnapshotHistorySource(source: string): string {
-  return source === "offline" ? "app" : source;
-}
-
 export interface OfflineSnapshotHistoryActor {
   id?: string | null;
   name: string;

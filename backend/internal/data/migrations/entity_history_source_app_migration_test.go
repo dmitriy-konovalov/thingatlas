@@ -52,14 +52,8 @@ func TestSQLiteEntityHistorySourceAppMigration(t *testing.T) {
 		{id: offlineEventID, source: "offline"},
 		{id: webEventID, source: "web"},
 	} {
-		_, err = db.Exec(`
-			INSERT INTO entity_history_events (
-				id, group_id, entity_id, revision_id, occurred_at, kind, source,
-				actor_user_id, actor_name, actor_kind, app_key_id, payload
-			) VALUES (?, ?, ?, ?, datetime('now'), 'updated', ?, NULL, 'Alice', 'user', NULL, ?)`,
-			row.id, groupID, entityID, uuid.NewString(), row.source,
-			`{"changes":[{"key":"name","old":"Chair","new":"Armchair"}]}`)
-		require.NoError(t, err)
+		require.NoError(t, insertSQLiteHistoryEvent(db, groupID, entityID, row.id, row.source,
+			`{"changes":[{"key":"name","old":"Chair","new":"Armchair"}]}`))
 	}
 
 	require.NoError(t, goose.Up(db, "sqlite3"))
@@ -67,35 +61,20 @@ func TestSQLiteEntityHistorySourceAppMigration(t *testing.T) {
 	requireSQLiteHistorySource(t, db, offlineEventID, "app")
 	requireSQLiteHistorySource(t, db, webEventID, "web")
 
-	_, err = db.Exec(`
-		INSERT INTO entity_history_events (
-			id, group_id, entity_id, revision_id, occurred_at, kind, source,
-			actor_user_id, actor_name, actor_kind, app_key_id, payload
-		) VALUES (?, ?, ?, ?, datetime('now'), 'updated', 'offline', NULL, 'Alice', 'user', NULL, '{}')`,
-		uuid.NewString(), groupID, entityID, uuid.NewString())
-	require.Error(t, err, "the rebuilt table must reject the retired offline source")
+	require.Error(t, insertSQLiteHistoryEvent(db, groupID, entityID, uuid.NewString(), "offline", "{}"),
+		"the rebuilt table must reject the retired offline source")
 
 	appEventID := uuid.NewString()
-	_, err = db.Exec(`
-		INSERT INTO entity_history_events (
-			id, group_id, entity_id, revision_id, occurred_at, kind, source,
-			actor_user_id, actor_name, actor_kind, app_key_id, payload
-		) VALUES (?, ?, ?, ?, datetime('now'), 'updated', 'app', NULL, 'Alice', 'user', NULL, '{}')`,
-		appEventID, groupID, entityID, uuid.NewString())
-	require.NoError(t, err, "the rebuilt table must accept the app source")
+	require.NoError(t, insertSQLiteHistoryEvent(db, groupID, entityID, appEventID, "app", "{}"),
+		"the rebuilt table must accept the app source")
 
 	require.NoError(t, goose.DownTo(db, "sqlite3", beforeSourceApp))
 	assertSQLiteEntityHistorySchema(t, db)
 	requireSQLiteHistorySource(t, db, offlineEventID, "offline")
 	requireSQLiteHistorySource(t, db, webEventID, "web")
 	requireSQLiteHistorySource(t, db, appEventID, "offline")
-	_, err = db.Exec(`
-		INSERT INTO entity_history_events (
-			id, group_id, entity_id, revision_id, occurred_at, kind, source,
-			actor_user_id, actor_name, actor_kind, app_key_id, payload
-		) VALUES (?, ?, ?, ?, datetime('now'), 'updated', 'app', NULL, 'Alice', 'user', NULL, '{}')`,
-		uuid.NewString(), groupID, entityID, uuid.NewString())
-	require.Error(t, err, "rollback restores the offline check constraint")
+	require.Error(t, insertSQLiteHistoryEvent(db, groupID, entityID, uuid.NewString(), "app", "{}"),
+		"rollback restores the offline check constraint")
 
 	require.NoError(t, goose.Up(db, "sqlite3"))
 	requireSQLiteHistorySource(t, db, offlineEventID, "app")
@@ -105,6 +84,16 @@ func TestSQLiteEntityHistorySourceAppMigration(t *testing.T) {
 	var count int
 	require.NoError(t, db.QueryRow(`SELECT count(*) FROM entity_history_events`).Scan(&count))
 	require.Zero(t, count, "rebuilt table keeps entity cascades")
+}
+
+func insertSQLiteHistoryEvent(db *sql.DB, groupID, entityID, eventID, source, payload string) error {
+	_, err := db.Exec(`
+		INSERT INTO entity_history_events (
+			id, group_id, entity_id, revision_id, occurred_at, kind, source,
+			actor_user_id, actor_name, actor_kind, app_key_id, payload
+		) VALUES (?, ?, ?, ?, datetime('now'), 'updated', ?, NULL, 'Alice', 'user', NULL, ?)`,
+		eventID, groupID, entityID, uuid.NewString(), source, payload)
+	return err
 }
 
 func requireSQLiteHistorySource(t *testing.T, db *sql.DB, eventID, want string) {
@@ -149,14 +138,8 @@ func TestPostgresEntityHistorySourceAppMigration(t *testing.T) {
 		{id: offlineEventID, source: "offline"},
 		{id: webEventID, source: "web"},
 	} {
-		_, err = db.ExecContext(ctx, `
-			INSERT INTO entity_history_events (
-				id, group_id, entity_id, revision_id, occurred_at, kind, source,
-				actor_user_id, actor_name, actor_kind, app_key_id, payload
-			) VALUES ($1, $2, $3, $4, now(), 'updated', $5, NULL, 'Alice', 'user', NULL, $6::jsonb)`,
-			row.id, groupID, entityID, uuid.NewString(), row.source,
-			`{"changes":[{"key":"name","old":"Chair","new":"Armchair"}]}`)
-		require.NoError(t, err)
+		require.NoError(t, insertPostgresHistoryEvent(ctx, db, groupID, entityID, row.id, row.source,
+			`{"changes":[{"key":"name","old":"Chair","new":"Armchair"}]}`))
 	}
 
 	require.NoError(t, goose.Up(db, "postgres"))
@@ -164,35 +147,20 @@ func TestPostgresEntityHistorySourceAppMigration(t *testing.T) {
 	requirePostgresHistorySource(t, db, offlineEventID, "app")
 	requirePostgresHistorySource(t, db, webEventID, "web")
 
-	_, err = db.ExecContext(ctx, `
-		INSERT INTO entity_history_events (
-			id, group_id, entity_id, revision_id, occurred_at, kind, source,
-			actor_user_id, actor_name, actor_kind, app_key_id, payload
-		) VALUES ($1, $2, $3, $4, now(), 'updated', 'offline', NULL, 'Alice', 'user', NULL, '{}'::jsonb)`,
-		uuid.NewString(), groupID, entityID, uuid.NewString())
-	require.Error(t, err, "the updated constraint must reject the retired offline source")
+	require.Error(t, insertPostgresHistoryEvent(ctx, db, groupID, entityID, uuid.NewString(), "offline", "{}"),
+		"the updated constraint must reject the retired offline source")
 
 	appEventID := uuid.NewString()
-	_, err = db.ExecContext(ctx, `
-		INSERT INTO entity_history_events (
-			id, group_id, entity_id, revision_id, occurred_at, kind, source,
-			actor_user_id, actor_name, actor_kind, app_key_id, payload
-		) VALUES ($1, $2, $3, $4, now(), 'updated', 'app', NULL, 'Alice', 'user', NULL, '{}'::jsonb)`,
-		appEventID, groupID, entityID, uuid.NewString())
-	require.NoError(t, err, "the updated constraint must accept the app source")
+	require.NoError(t, insertPostgresHistoryEvent(ctx, db, groupID, entityID, appEventID, "app", "{}"),
+		"the updated constraint must accept the app source")
 
 	require.NoError(t, goose.DownTo(db, "postgres", beforeSourceApp))
 	assertPostgresEntityHistorySchema(t, db)
 	requirePostgresHistorySource(t, db, offlineEventID, "offline")
 	requirePostgresHistorySource(t, db, webEventID, "web")
 	requirePostgresHistorySource(t, db, appEventID, "offline")
-	_, err = db.ExecContext(ctx, `
-		INSERT INTO entity_history_events (
-			id, group_id, entity_id, revision_id, occurred_at, kind, source,
-			actor_user_id, actor_name, actor_kind, app_key_id, payload
-		) VALUES ($1, $2, $3, $4, now(), 'updated', 'app', NULL, 'Alice', 'user', NULL, '{}'::jsonb)`,
-		uuid.NewString(), groupID, entityID, uuid.NewString())
-	require.Error(t, err, "rollback restores the offline check constraint")
+	require.Error(t, insertPostgresHistoryEvent(ctx, db, groupID, entityID, uuid.NewString(), "app", "{}"),
+		"rollback restores the offline check constraint")
 
 	require.NoError(t, goose.Up(db, "postgres"))
 	requirePostgresHistorySource(t, db, offlineEventID, "app")
@@ -202,6 +170,20 @@ func TestPostgresEntityHistorySourceAppMigration(t *testing.T) {
 	var count int
 	require.NoError(t, db.QueryRowContext(ctx, `SELECT count(*) FROM entity_history_events`).Scan(&count))
 	require.Zero(t, count, "history keeps its entity cascade after the constraint update")
+}
+
+func insertPostgresHistoryEvent(
+	ctx context.Context,
+	db *sql.DB,
+	groupID, entityID, eventID, source, payload string,
+) error {
+	_, err := db.ExecContext(ctx, `
+		INSERT INTO entity_history_events (
+			id, group_id, entity_id, revision_id, occurred_at, kind, source,
+			actor_user_id, actor_name, actor_kind, app_key_id, payload
+		) VALUES ($1, $2, $3, $4, now(), 'updated', $5, NULL, 'Alice', 'user', NULL, $6::jsonb)`,
+		eventID, groupID, entityID, uuid.NewString(), source, payload)
+	return err
 }
 
 func requirePostgresHistorySource(t *testing.T, db *sql.DB, eventID, want string) {
