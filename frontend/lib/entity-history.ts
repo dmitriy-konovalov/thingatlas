@@ -165,6 +165,19 @@ function historyPlacement(value: unknown): HistoryPlacement {
   };
 }
 
+function sameHistoryNamedEntityId(left: HistoryNamedRef | null, right: HistoryNamedRef | null): boolean {
+  return left !== null && right !== null && left.id === right.id;
+}
+
+/**
+ * A parent row duplicates the storage location row when both snapshots point
+ * to the same entity. Keep the parent row when the entity ids differ or either
+ * ref is unset.
+ */
+export function historyPlacementShowsParent(placement: HistoryPlacement): boolean {
+  return !sameHistoryNamedEntityId(placement.location, placement.parent);
+}
+
 export function historyMovedPayload(event: EntityHistoryEvent): HistoryMovedPayload {
   const payload = historyIsRecord(event.payload) ? event.payload : {};
   return {
@@ -200,11 +213,16 @@ export function historyUpdatedPayload(event: EntityHistoryEvent): HistoryUpdated
 export function historyCreatedDetails(event: EntityHistoryEvent): HistoryCreatedDetail[] {
   const payload = historyIsRecord(event.payload) ? event.payload : {};
   const details: HistoryCreatedDetail[] = [];
-  if ("location" in payload) {
-    details.push({ key: "location", ref: historyNamedRef(payload.location) });
+  const hasLocation = "location" in payload;
+  const location = historyNamedRef(payload.location);
+  if (hasLocation) {
+    details.push({ key: "location", ref: location });
   }
   if ("parent" in payload) {
-    details.push({ key: "parent", ref: historyNamedRef(payload.parent) });
+    const parent = historyNamedRef(payload.parent);
+    if (historyPlacementShowsParent({ location, parent })) {
+      details.push({ key: "parent", ref: parent });
+    }
   }
   const sourceEntity = historyNamedRef(payload.sourceEntity);
   if (sourceEntity) {
