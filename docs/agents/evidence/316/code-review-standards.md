@@ -89,3 +89,38 @@ minor, non-blocking judgement calls remain:
   change; parity test needs a live backend on port 7745); full browser suite
   and real-backend `offline-pwa-forms`/attachments/status specs (no demo server
   running in this environment).
+
+## Merge with updated main (`5cf5f8fd`) at `b1af2556`
+
+PR #318 (issue #317) was merged into `main` at
+`5cf5f8fd93f4766da9fb4c9d9865a7468bfa724d`; the branch merged `origin/main`
+in `b1af25566bfdc4b0e0f33eabf366331ce1e31f6c`.
+
+Conflict resolution:
+
+- Only `frontend/test/e2e/offline-pwa-history.browser.spec.ts` conflicted.
+  Imports were combined (`Locator` from #317 plus `offlineWriteResultFixture`
+  from #316). Helper functions from both sides were retained:
+  `acceptedCommandReply`, `markHistoryPageAlive`,
+  `expectHistoryPageAlive` (#316) and `expectOfflineNoticeAfter` (#317).
+- All #317 production/test changes from `main` (`History.vue`,
+  `entity-history.ts`, tests, vitest config, evidence) are preserved.
+- No #316 production logic conflicted; `client.ts` fix and its unit tests
+  are unchanged.
+
+**Merge reconciliation verdict: pass** — both #316 and #317 changes remain
+intact; no new review findings. Verification on merged HEAD `b1af2556`:
+
+- `cd frontend && pnpm exec vitest --run --config ./test/vitest.config.ts lib/offline --exclude '**/parity.test.ts'`
+  — 29 files, 296 tests pass.
+- `cd frontend && pnpm exec vitest --run --config ./test/vitest.config.ts components/Entity/History.test.ts lib/entity-history.test.ts lib/entity-tabs.test.ts components/Entity/Tabs.test.ts composables/use-collection-reader.test.ts composables/use-offline-view-version.test.ts composables/use-entity-write.test.ts`
+  — 7 files, 32 tests pass.
+- `cd frontend && pnpm run typecheck` — exit 0.
+- `cd frontend && pnpm run lint:ci` — exit 0; only pre-existing
+  `locales/zh-TW.test.ts` warning.
+- `cd frontend && pnpm run build` — exit 0; PWA build check passed.
+- `cd frontend && E2E_BASE_URL=http://localhost:3000 pnpm exec playwright test -c ./test/playwright.config.ts offline-pwa-history.browser.spec.ts entity-history.browser.spec.ts --project=chromium --project=firefox --project=webkit --reporter=line`
+  — 30 tests pass.
+- `cd frontend && E2E_BASE_URL=http://localhost:3000 pnpm exec playwright test -c ./test/playwright.config.ts offline-pwa-actions.browser.spec.ts offline-pwa-collection-switch.browser.spec.ts offline-pwa-edit-stability.browser.spec.ts offline-pwa-files.browser.spec.ts offline-pwa-maintenance.browser.spec.ts offline-pwa-queue.browser.spec.ts offline-pwa-reading.browser.spec.ts offline-pwa-tags-types.browser.spec.ts offline-pwa-templates.browser.spec.ts --project=chromium --reporter=line`
+  — 34 tests pass.
+- `git diff --check origin/main...HEAD` — clean.
