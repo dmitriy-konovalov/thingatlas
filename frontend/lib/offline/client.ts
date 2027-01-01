@@ -185,8 +185,8 @@ interface RuntimeState {
   forcedOffline: boolean;
   finalRefusal: boolean;
   confirmAfterWrites: boolean;
-  /** Incremented on every accepted write so older snapshot checks cannot confirm it. */
-  acceptedWriteEpoch: number;
+  /** Counts accepted writes so a snapshot check started before one cannot confirm it. */
+  acceptedWriteCount: number;
 }
 
 interface FileSyncRuntime {
@@ -208,7 +208,7 @@ function newRuntimeState(): RuntimeState {
     forcedOffline: false,
     finalRefusal: false,
     confirmAfterWrites: false,
-    acceptedWriteEpoch: 0,
+    acceptedWriteCount: 0,
   };
 }
 
@@ -681,7 +681,7 @@ export class OfflineSyncClient {
     runtime.token = token;
     runtime.syncing = true;
     runtime.forcedOffline = false;
-    const acceptedWriteEpoch = runtime.acceptedWriteEpoch;
+    const checkWriteCount = runtime.acceptedWriteCount;
     this.emit(collectionId);
 
     try {
@@ -699,7 +699,7 @@ export class OfflineSyncClient {
         if (outcome.kind === "confirmed" && outcome.applied) {
           runtime.forcedOffline = false;
           runtime.finalRefusal = false;
-          if (acceptedWriteEpoch >= runtime.acceptedWriteEpoch) {
+          if (checkWriteCount >= runtime.acceptedWriteCount) {
             runtime.confirmAfterWrites = false;
           }
           if (this.fileSource) {
@@ -1762,7 +1762,7 @@ export class OfflineSyncClient {
           runtime.attempts.delete(operation.commandId);
           runtime.nextAttemptAt.delete(operation.commandId);
           const snapshotRuntime = this.runtimeFor(collectionId);
-          snapshotRuntime.acceptedWriteEpoch += 1;
+          snapshotRuntime.acceptedWriteCount += 1;
           snapshotRuntime.confirmAfterWrites = true;
           this.emit(collectionId);
           return "progress";

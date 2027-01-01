@@ -352,6 +352,38 @@ async function mockOfflineApi(
   return api;
 }
 
+function acceptedCommandReply(
+  envelope: Record<string, unknown>,
+  resultName: string,
+  entities: OfflineSnapshotV1["entities"]
+): MockCommandReply {
+  const result = offlineWriteResultFixture(resultName);
+  return {
+    status: 200,
+    json: {
+      ...result,
+      commandId: envelope.commandId,
+      batchId: envelope.batchId ?? null,
+      stateRevision: 43,
+      instanceEpoch: examples.snapshot.write!.instanceEpoch,
+      membershipId: examples.snapshot.write!.membershipId,
+      acceptedAt: "2026-12-21T12:05:00Z",
+      replayWindowEndsAt: "2027-01-20T12:05:00Z",
+      records: { ...result.records, entities },
+    },
+  };
+}
+
+async function markHistoryPageAlive(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    (window as unknown as { __historyMarker?: string }).__historyMarker = "alive";
+  });
+}
+
+async function expectHistoryPageAlive(page: Page): Promise<void> {
+  expect(await page.evaluate(() => (window as unknown as { __historyMarker?: string }).__historyMarker)).toBe("alive");
+}
+
 test.describe("Offline PWA entity history", () => {
   test.use({ serviceWorkers: "block", locale: "ru-RU" });
 
@@ -455,10 +487,9 @@ test.describe("Offline PWA entity history", () => {
 
     const commands: Array<Record<string, unknown>> = [];
     let snapshotRequests = 0;
-    let accepted = false;
-    let resolveAccepted!: () => void;
-    const acceptedPromise = new Promise<void>(resolve => {
-      resolveAccepted = resolve;
+    let resolveSnapshotServed!: () => void;
+    const snapshotServed = new Promise<void>(resolve => {
+      resolveSnapshotServed = resolve;
     });
 
     await context.route("**/api/v1/**", async (route: Route) => {
@@ -470,49 +501,26 @@ test.describe("Offline PWA entity history", () => {
       const snapshotMatch = /^\/api\/v1\/offline\/collections\/([^/]+)\/snapshot$/.exec(path);
       if (snapshotMatch && request.method() === "GET") {
         snapshotRequests += 1;
-        if (!accepted) {
-          await Promise.race([acceptedPromise, new Promise(resolve => setTimeout(resolve, 10_000))]);
-        }
         await route.fulfill({
-          json: accepted ? synced : initial,
+          json: snapshotRequests === 1 ? initial : synced,
           headers: { "Cache-Control": "no-store" },
         });
+        if (snapshotRequests === 1) {
+          resolveSnapshotServed();
+        }
         return;
       }
       const commandMatch = /^\/api\/v1\/offline\/collections\/([^/]+)\/commands$/.exec(path);
       if (commandMatch && request.method() === "POST") {
         const envelope = request.postDataJSON() as Record<string, unknown>;
         commands.push(envelope);
-        accepted = true;
-        resolveAccepted();
+        // The reconnect check reads the old snapshot before the command is
+        // accepted; the accepted write must still request a fresh snapshot.
+        await snapshotServed;
+        const reply = acceptedCommandReply(envelope, "entityUpdateNameApplied", [syncedEntity]);
         await route.fulfill({
-          status: 200,
-          json: {
-            contractVersion: 1,
-            commandId: envelope.commandId,
-            batchId: envelope.batchId ?? null,
-            status: "applied",
-            stateRevision: 43,
-            instanceEpoch: examples.snapshot.write!.instanceEpoch,
-            membershipId: examples.snapshot.write!.membershipId,
-            acceptedAt: "2026-12-21T12:05:00Z",
-            replayWindowEndsAt: "2027-01-20T12:05:00Z",
-            records: {
-              entities: [syncedEntity],
-              tags: [],
-              entityTypes: [],
-              templates: [],
-              maintenanceEntries: [],
-            },
-            removed: {
-              entities: [],
-              tags: [],
-              entityTypes: [],
-              templates: [],
-              maintenanceEntries: [],
-              attachments: [],
-            },
-          },
+          status: reply.status,
+          json: reply.json,
           headers: { "Cache-Control": "no-store" },
         });
         return;
@@ -559,7 +567,7 @@ test.describe("Offline PWA entity history", () => {
     expect(snapshotRequests).toBeGreaterThan(0);
   });
 
-  test("refreshes an existing item's history after an accepted online edit without a reload", async ({
+  test("refreshes an existing item's history after an accepted queued edit without a reload", async ({
     page,
     context,
     baseURL,
@@ -567,20 +575,20 @@ test.describe("Offline PWA entity history", () => {
     test.setTimeout(120_000);
     const initial = historySnapshot(false);
     initial.history = [event("event-before", "2026-12-20T12:00:00Z")];
-    initial.snapshotVersion = "snap_history_online_1";
+    initial.snapshotVersion = "snap_history_prepared_1";
 
     const synced = structuredClone(initial);
-    synced.snapshotVersion = "snap_history_online_2";
+    synced.snapshotVersion = "snap_history_prepared_2";
     synced.capturedAt = "2026-12-21T12:05:00Z";
     synced.write = { ...initial.write!, stateRevision: 43 };
     const syncedEntity = structuredClone(synced.entities.find(entity => entity.id === ITEM_ID)!);
     syncedEntity.quantity = 2;
-    syncedEntity.version = "ver_synced_online";
+    syncedEntity.version = "ver_synced_edit";
     syncedEntity.updatedAt = "2026-12-21T12:05:00Z";
     synced.entities = synced.entities.map(entity => (entity.id === ITEM_ID ? syncedEntity : entity));
     synced.history = [
-      event("event-online-edit", "2026-12-21T12:05:00Z", {
-        revisionId: "revision-online-edit",
+      event("event-queued-edit", "2026-12-21T12:05:00Z", {
+        revisionId: "revision-queued-edit",
         source: "offline",
         payload: { changes: [{ key: "quantity", old: 1, new: 2 }] },
       }),
@@ -595,21 +603,7 @@ test.describe("Offline PWA entity history", () => {
       onCommand: async (envelope, setSnapshot) => {
         await commandGate;
         setSnapshot(synced);
-        const result = offlineWriteResultFixture("entityUpdateNameApplied");
-        return {
-          status: 200,
-          json: {
-            ...result,
-            commandId: envelope.commandId,
-            batchId: envelope.batchId ?? null,
-            stateRevision: 43,
-            instanceEpoch: examples.snapshot.write!.instanceEpoch,
-            membershipId: examples.snapshot.write!.membershipId,
-            acceptedAt: "2026-12-21T12:05:00Z",
-            replayWindowEndsAt: "2027-01-20T12:05:00Z",
-            records: { ...result.records, entities: [syncedEntity] },
-          },
-        };
+        return acceptedCommandReply(envelope, "entityUpdateNameApplied", [syncedEntity]);
       },
     });
 
@@ -632,23 +626,19 @@ test.describe("Offline PWA entity history", () => {
     const history = page.getByTestId("entity-history");
     await expect(history).toBeVisible({ timeout: 15_000 });
     await expect(history.getByTestId("history-group")).toHaveCount(1);
-    await expect(history.locator('[data-revision-id="revision-online-edit"]')).toHaveCount(0);
+    await expect(history.locator('[data-revision-id="revision-queued-edit"]')).toHaveCount(0);
 
-    await page.evaluate(() => {
-      (window as unknown as { __historyMarker?: string }).__historyMarker = "alive";
-    });
+    await markHistoryPageAlive(page);
     releaseCommand();
-    await expect(history.locator('[data-revision-id="revision-online-edit"]')).toBeVisible({ timeout: 60_000 });
+    await expect(history.locator('[data-revision-id="revision-queued-edit"]')).toBeVisible({ timeout: 60_000 });
     await expect(history.getByTestId("history-group")).toHaveCount(2);
-    const syncedGroup = history.locator('[data-revision-id="revision-online-edit"]');
+    const syncedGroup = history.locator('[data-revision-id="revision-queued-edit"]');
     await expect(syncedGroup.getByTestId("history-source")).toContainText("Офлайн");
     await expect(syncedGroup.locator('[data-field-key="quantity"]')).toContainText("2");
     await expect(syncedGroup.locator('[data-field-key="quantity"]')).toContainText("1");
     await expect.poll(() => api.snapshotRequests.length).toBeGreaterThan(1);
     expect(api.historyRequests).toEqual([]);
-    expect(await page.evaluate(() => (window as unknown as { __historyMarker?: string }).__historyMarker)).toBe(
-      "alive"
-    );
+    await expectHistoryPageAlive(page);
   });
 
   test("shows a new offline item's history after acceptance without a reload", async ({ page, context, baseURL }) => {
@@ -704,21 +694,7 @@ test.describe("Offline PWA entity history", () => {
           ...(initial.history ?? []),
         ];
         setSnapshot(synced);
-        const result = offlineWriteResultFixture("entityCreateApplied");
-        return {
-          status: 200,
-          json: {
-            ...result,
-            commandId: envelope.commandId,
-            batchId: envelope.batchId ?? null,
-            stateRevision: 43,
-            instanceEpoch: examples.snapshot.write!.instanceEpoch,
-            membershipId: examples.snapshot.write!.membershipId,
-            acceptedAt: "2026-12-21T12:05:00Z",
-            replayWindowEndsAt: "2027-01-20T12:05:00Z",
-            records: { ...result.records, entities: [entity] },
-          },
-        };
+        return acceptedCommandReply(envelope, "entityCreateApplied", [entity]);
       },
     });
 
@@ -746,9 +722,7 @@ test.describe("Offline PWA entity history", () => {
     await expect(history).toBeVisible({ timeout: 15_000 });
     await expect(history.getByTestId("history-empty")).toBeVisible();
     await expect(history.getByTestId("history-event")).toHaveCount(0);
-    await page.evaluate(() => {
-      (window as unknown as { __historyMarker?: string }).__historyMarker = "alive";
-    });
+    await markHistoryPageAlive(page);
 
     await page.evaluate(key => {
       window.localStorage.setItem(key, "true");
@@ -762,8 +736,6 @@ test.describe("Offline PWA entity history", () => {
     await expect(createdGroup.getByTestId("history-source")).toContainText("Офлайн");
     expect(api.snapshotRequests.length).toBeGreaterThanOrEqual(2);
     expect(api.historyRequests).toEqual([]);
-    expect(await page.evaluate(() => (window as unknown as { __historyMarker?: string }).__historyMarker)).toBe(
-      "alive"
-    );
+    await expectHistoryPageAlive(page);
   });
 });
