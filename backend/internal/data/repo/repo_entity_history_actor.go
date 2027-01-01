@@ -84,6 +84,7 @@ func NewUserHistoryActor(userID uuid.UUID, name, email string, appKeyID uuid.UUI
 }
 
 func normalizeHistoryActor(actor HistoryActor) HistoryActor {
+	actor.Source = NormalizeHistorySource(actor.Source)
 	if actor.Kind != HistoryActorUser && actor.Kind != HistoryActorSystem {
 		if actor.UserID != nil && *actor.UserID != uuid.Nil {
 			actor.Kind = HistoryActorUser

@@ -6761,7 +6761,7 @@
                 "web",
                 "api",
                 "mcp",
-                "offline",
+                "app",
                 "import",
                 "system"
             ],
@@ -6769,7 +6769,7 @@
                 "SourceWeb",
                 "SourceAPI",
                 "SourceMcp",
-                "SourceOffline",
+                "SourceApp",
                 "SourceImport",
                 "SourceSystem"
             ]
@@ -8516,7 +8516,7 @@
                 "web",
                 "api",
                 "mcp",
-                "offline",
+                "app",
                 "import",
                 "system"
             ],
@@ -8524,7 +8524,7 @@
                 "HistorySourceWeb",
                 "HistorySourceAPI",
                 "HistorySourceMCP",
-                "HistorySourceOffline",
+                "HistorySourceApp",
                 "HistorySourceImport",
                 "HistorySourceSystem"
             ]

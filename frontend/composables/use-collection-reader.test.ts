@@ -147,7 +147,7 @@ describe("useCollectionReader local history", () => {
         revisionId: "revision-1",
         occurredAt: "2026-12-20T10:00:00Z",
         kind: "updated",
-        source: "offline",
+        source: "app",
         actor: { id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", name: "Alice", kind: "user" },
         payload: { changes: [{ key: "name", old: "Old drill", new: "Cordless drill" }] },
       },
@@ -166,7 +166,7 @@ describe("useCollectionReader local history", () => {
     expect(history.data.items.map(event => event.id)).toEqual(["event-1"]);
     expect(history.data.items[0]).toMatchObject({
       kind: "updated",
-      source: "offline",
+      source: "app",
       payload: { changes: [{ key: "name", old: "Old drill", new: "Cordless drill" }] },
     });
     expect(history.data.nextCursor).toBeNull();

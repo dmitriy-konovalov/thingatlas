@@ -37,7 +37,7 @@ func (EntityHistoryEvent) Fields() []ent.Field {
 			Values("created", "moved", "updated", "imported", "duplicated").
 			Immutable(),
 		field.Enum("source").
-			Values("web", "api", "mcp", "offline", "import", "system").
+			Values("web", "api", "mcp", "app", "import", "system").
 			Immutable(),
 		// Actor user and App key identifiers are snapshots, not foreign keys:
 		// past events stay readable after the actor or key is deleted.

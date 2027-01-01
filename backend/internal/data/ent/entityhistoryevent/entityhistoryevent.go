@@ -123,12 +123,12 @@ type Source string
 
 // Source values.
 const (
-	SourceWeb     Source = "web"
-	SourceAPI     Source = "api"
-	SourceMcp     Source = "mcp"
-	SourceOffline Source = "offline"
-	SourceImport  Source = "import"
-	SourceSystem  Source = "system"
+	SourceWeb    Source = "web"
+	SourceAPI    Source = "api"
+	SourceMcp    Source = "mcp"
+	SourceApp    Source = "app"
+	SourceImport Source = "import"
+	SourceSystem Source = "system"
 )
 
 func (s Source) String() string {
@@ -138,7 +138,7 @@ func (s Source) String() string {
 // SourceValidator is a validator for the "source" field enum values. It is called by the builders before save.
 func SourceValidator(s Source) error {
 	switch s {
-	case SourceWeb, SourceAPI, SourceMcp, SourceOffline, SourceImport, SourceSystem:
+	case SourceWeb, SourceAPI, SourceMcp, SourceApp, SourceImport, SourceSystem:
 		return nil
 	default:
 		return fmt.Errorf("entityhistoryevent: invalid enum value for source field: %q", s)

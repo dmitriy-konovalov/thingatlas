@@ -2449,6 +2449,13 @@ func remapImportRow(
 			row[col] = newV
 		}
 	}
+	if spec.name == "entity_history_events" {
+		// Older archives may carry the retired offline history source. Normalize
+		// it to app so the imported rows satisfy the current journal contract.
+		if source, ok := row["source"].(string); ok {
+			row["source"] = string(repo.NormalizeHistorySource(repo.HistorySource(source)))
+		}
+	}
 	// Attachment paths are "{group_id}/documents/{hash}"; rewrite the source
 	// gid prefix to the destination so the row points at where we will
 	// actually upload the blob and so cascade-cleanup on group delete sweeps

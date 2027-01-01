@@ -41,13 +41,22 @@ const (
 type HistorySource string
 
 const (
-	HistorySourceWeb     HistorySource = "web"
-	HistorySourceAPI     HistorySource = "api"
-	HistorySourceMCP     HistorySource = "mcp"
-	HistorySourceOffline HistorySource = "offline"
-	HistorySourceImport  HistorySource = "import"
-	HistorySourceSystem  HistorySource = "system"
+	HistorySourceWeb    HistorySource = "web"
+	HistorySourceAPI    HistorySource = "api"
+	HistorySourceMCP    HistorySource = "mcp"
+	HistorySourceApp    HistorySource = "app"
+	HistorySourceImport HistorySource = "import"
+	HistorySourceSystem HistorySource = "system"
 )
+
+// NormalizeHistorySource maps the retired offline source to app so older
+// archives, snapshots and stored events keep one current source value.
+func NormalizeHistorySource(source HistorySource) HistorySource {
+	if string(source) == "offline" {
+		return HistorySourceApp
+	}
+	return source
+}
 
 type HistoryActorKind string
 
@@ -156,7 +165,7 @@ func (w entHistoryEventWriter) createHistoryEvent(ctx context.Context, event Ent
 		SetRevisionID(event.RevisionID).
 		SetOccurredAt(event.OccurredAt.UTC()).
 		SetKind(entityhistoryevent.Kind(event.Kind)).
-		SetSource(entityhistoryevent.Source(event.Actor.Source)).
+		SetSource(entityhistoryevent.Source(NormalizeHistorySource(event.Actor.Source))).
 		SetActorName(event.Actor.Name).
 		SetActorKind(entityhistoryevent.ActorKind(event.Actor.Kind)).
 		SetPayload(payload)
@@ -407,7 +416,7 @@ func newEntityHistoryEvent(
 		RevisionID: revisionID,
 		OccurredAt: occurredAt.UTC(),
 		Kind:       kind,
-		Source:     source,
+		Source:     NormalizeHistorySource(source),
 		Actor: EntityHistoryActor{
 			ID:   actorID,
 			Name: actorName,

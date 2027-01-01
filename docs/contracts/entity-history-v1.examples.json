@@ -125,7 +125,7 @@
             "revisionId": "0193f4c2-8a7b-7c3d-9e1f-2a3b4c5d6f03",
             "occurredAt": "2026-12-31T11:05:00Z",
             "kind": "moved",
-            "source": "offline",
+            "source": "app",
             "actor": {
               "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
               "name": "Alice",

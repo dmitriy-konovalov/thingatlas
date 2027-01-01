@@ -34,7 +34,7 @@ export enum HistorySource {
   HistorySourceWeb = "web",
   HistorySourceAPI = "api",
   HistorySourceMCP = "mcp",
-  HistorySourceOffline = "offline",
+  HistorySourceApp = "app",
   HistorySourceImport = "import",
   HistorySourceSystem = "system",
 }
@@ -121,7 +121,7 @@ export enum EntityhistoryeventSource {
   SourceWeb = "web",
   SourceAPI = "api",
   SourceMcp = "mcp",
-  SourceOffline = "offline",
+  SourceApp = "app",
   SourceImport = "import",
   SourceSystem = "system",
 }

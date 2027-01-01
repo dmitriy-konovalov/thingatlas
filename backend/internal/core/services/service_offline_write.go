@@ -252,7 +252,7 @@ func (svc *GroupService) offlineCommand(
 			appKeyID = key.ID
 		}
 	}
-	ctx = withHistoryActor(ctx, user, appKeyID, repo.HistorySourceOffline)
+	ctx = withHistoryActor(ctx, user, appKeyID, repo.HistorySourceApp)
 	return svc.repos.Entities.ExecuteOfflineCommand(
 		ctx,
 		auth.GID,

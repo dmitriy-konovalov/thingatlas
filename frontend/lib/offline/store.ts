@@ -4,8 +4,10 @@ import {
   DEFAULT_FILE_SELECTION,
   OFFLINE_SCHEMA_VERSION,
   normalizeLabelSettings,
+  normalizeOfflineSnapshotHistorySource,
   type OfflineFileSelection,
   type OfflineScope,
+  type OfflineSnapshotHistorySource,
   type OfflineSnapshotV1,
   type OfflineVisibility,
   type TemporaryRefusalCode,
@@ -388,11 +390,21 @@ function normalizeStoredSnapshot(snapshot: OfflineSnapshotV1): OfflineSnapshotV1
   const hasLegacyLabelOrigins = Array.isArray(snapshot.collection.legacyLabelOrigins);
   const hasLabelSettings =
     snapshot.collection.labelSettings !== undefined && snapshot.collection.labelSettings !== null;
-  if (hasLegacyLabelOrigins && hasLabelSettings) {
+  const hasLegacyOfflineSource =
+    Array.isArray(snapshot.history) && snapshot.history.some(event => (event.source as string) === "offline");
+  const history = hasLegacyOfflineSource
+    ? snapshot.history!.map(event =>
+        (event.source as string) === "offline"
+          ? { ...event, source: normalizeOfflineSnapshotHistorySource(event.source) as OfflineSnapshotHistorySource }
+          : event
+      )
+    : snapshot.history;
+  if (hasLegacyLabelOrigins && hasLabelSettings && !hasLegacyOfflineSource) {
     return snapshot;
   }
   return {
     ...snapshot,
+    ...(hasLegacyOfflineSource ? { history } : {}),
     collection: {
       ...snapshot.collection,
       legacyLabelOrigins: hasLegacyLabelOrigins ? snapshot.collection.legacyLabelOrigins : [],

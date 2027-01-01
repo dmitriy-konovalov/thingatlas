@@ -886,7 +886,7 @@ describe("snapshot refresh after accepted writes", () => {
       revisionId: `revision-${id}`,
       occurredAt,
       kind: "updated",
-      source: "offline",
+      source: "app",
       actor: { id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", name: "Alice", kind: "user" },
       payload: { changes: [{ key: "name", old: "Cordless drill", new: "Cordless drill 18 V" }] },
       ...overrides,

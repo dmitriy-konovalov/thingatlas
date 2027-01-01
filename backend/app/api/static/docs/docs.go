@@ -6764,7 +6764,7 @@ const docTemplate = `{
                 "web",
                 "api",
                 "mcp",
-                "offline",
+                "app",
                 "import",
                 "system"
             ],
@@ -6772,7 +6772,7 @@ const docTemplate = `{
                 "SourceWeb",
                 "SourceAPI",
                 "SourceMcp",
-                "SourceOffline",
+                "SourceApp",
                 "SourceImport",
                 "SourceSystem"
             ]
@@ -8519,7 +8519,7 @@ const docTemplate = `{
                 "web",
                 "api",
                 "mcp",
-                "offline",
+                "app",
                 "import",
                 "system"
             ],
@@ -8527,7 +8527,7 @@ const docTemplate = `{
                 "HistorySourceWeb",
                 "HistorySourceAPI",
                 "HistorySourceMCP",
-                "HistorySourceOffline",
+                "HistorySourceApp",
                 "HistorySourceImport",
                 "HistorySourceSystem"
             ]

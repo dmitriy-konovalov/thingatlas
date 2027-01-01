@@ -220,6 +220,41 @@ describe("offline snapshot storage and sync", () => {
     expect(state).toMatchObject({ readAvailable: true, dataReady: true });
   });
 
+  test("normalizes the retired offline history source in an older saved snapshot", async () => {
+    const factory = new IDBFactory();
+    const source = new TestOfflineSnapshotSource();
+    const client = makeClient(factory, source);
+    await client.open();
+
+    const snapshot = makeSnapshot(COLLECTION_A, "snap_legacy_history");
+    snapshot.history = [
+      {
+        entityId: snapshot.entities[0]!.id,
+        id: "event-legacy",
+        revisionId: "revision-legacy",
+        occurredAt: "2026-12-20T10:00:00Z",
+        kind: "updated",
+        source: "app",
+        actor: { id: "user-1", name: "Alice", kind: "user" },
+        payload: { changes: [{ key: "name", old: "Old", new: "New" }] },
+      },
+    ];
+    snapshot.historyWindow = { months: 12, maxPerEntity: 100, maxTotal: 20000, truncated: false };
+    source.enqueue(jsonResponse(snapshot));
+    await client.saveCollection(COLLECTION_A);
+
+    const stored = await rawGet<StoredOfflineCopy>(factory, "copies", [INSTANCE_ID, USER_A, COLLECTION_A]);
+    expect(stored).toBeTruthy();
+    const older = structuredClone(stored!) as unknown as {
+      snapshot: { history: Array<{ source: string }> };
+    };
+    older.snapshot.history[0]!.source = "offline";
+    await rawPut(factory, "copies", older);
+
+    const visible = await client.getVisibleSnapshot(COLLECTION_A);
+    expect(visible?.history?.[0]?.source).toBe("app");
+  });
+
   test("keeps the last complete copy when an update fails mid-way or storage rejects it", async () => {
     const factory = new IDBFactory();
     const source = new TestOfflineSnapshotSource();

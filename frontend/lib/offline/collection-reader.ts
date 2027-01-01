@@ -27,6 +27,7 @@ import {
   type PaginationResult,
 } from "../api/types/non-generated";
 import { toDateOnlyString } from "../datelib/dateOnly";
+import { normalizeHistorySource } from "../entity-history";
 import {
   MAX_ANCESTOR_DEPTH,
   OfflineQueryError,
@@ -724,7 +725,7 @@ export class OfflineCollectionReader {
       revisionId: event.revisionId,
       occurredAt: event.occurredAt,
       kind: event.kind as EntityHistoryEvent["kind"],
-      source: event.source as EntityHistoryEvent["source"],
+      source: normalizeHistorySource(event.source) as EntityHistoryEvent["source"],
       actor: {
         ...(event.actor.id ? { id: event.actor.id } : {}),
         name: event.actor.name,

@@ -85,10 +85,15 @@ const HISTORY_SOURCE_KEYS: Record<HistorySource, string> = {
   web: "history.source.web",
   api: "history.source.api",
   mcp: "history.source.mcp",
-  offline: "history.source.offline",
+  app: "history.source.app",
   import: "history.source.import",
   system: "history.source.system",
 };
+
+/** Maps the retired offline source from older data to the current app source. */
+export function normalizeHistorySource(source: string): string {
+  return source === "offline" ? "app" : source;
+}
 
 const HISTORY_ADDRESSED_FIELDS: HistoryAddressedField[] = ["customField", "attachment", "maintenance"];
 
@@ -97,7 +102,7 @@ export function historyKindTranslationKey(kind: string): string {
 }
 
 export function historySourceTranslationKey(source: string): string {
-  return HISTORY_SOURCE_KEYS[source as HistorySource] ?? "global.unknown";
+  return HISTORY_SOURCE_KEYS[normalizeHistorySource(source) as HistorySource] ?? "global.unknown";
 }
 
 export function historyAddressedField(key: string): HistoryAddressedField | null {

@@ -263,6 +263,37 @@ func runHistorySynthesisScenarios(
 		})
 	})
 
+	t.Run("legacy archive history source offline normalizes to app", func(t *testing.T) {
+		legacyArchive := rewriteHistoryArchive(t, archive, func(entries map[string][]byte) {
+			var rows []map[string]any
+			require.NoError(t, json.Unmarshal(entries[entityHistoryExportTable+".json"], &rows))
+			require.NotEmpty(t, rows)
+			for _, row := range rows {
+				row["source"] = "offline"
+			}
+			data, err := json.Marshal(rows)
+			require.NoError(t, err)
+			entries[entityHistoryExportTable+".json"] = data
+		})
+		dst, err := repos.Groups.GroupCreate(ctx, "history-legacy-source-dst-"+fk.Str(6), uuid.Nil)
+		require.NoError(t, err)
+		t.Cleanup(func() {
+			require.NoError(t, wipeGroup(context.Background(), client.Sql(), dialect, dst.ID))
+		})
+
+		_, finished := runStagedImport(t, ctx, repos, svc, dst.ID, userID, legacyArchive, false)
+		require.Equal(t, "completed", finished.Status, "legacy history source import failed: %s", finished.Error)
+
+		dstEvents := entityHistoryByEntity(t, ctx, client, dst.ID)
+		require.Equal(t, sourceTotal, countHistoryEvents(dstEvents))
+		for _, events := range dstEvents {
+			for _, event := range events {
+				assert.Equal(t, entityhistoryevent.SourceApp, event.Source,
+					"older archives with source offline must import as app")
+			}
+		}
+	})
+
 	t.Run("repeated import does not duplicate events", func(t *testing.T) {
 		for _, preserveIDs := range []bool{false, true} {
 			name := "regenerates IDs"

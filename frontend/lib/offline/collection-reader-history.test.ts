@@ -65,7 +65,7 @@ describe("OfflineCollectionReader entity history", () => {
             source: "web",
             payload: MOVED_PAYLOAD,
           }),
-          historyEvent("event-a", "2026-12-21T10:00:00Z", { kind: "updated", source: "offline" }),
+          historyEvent("event-a", "2026-12-21T10:00:00Z", { kind: "updated", source: "app" }),
           historyEvent("event-b", "2026-12-21T10:00:00Z", {
             kind: "moved",
             source: "api",
@@ -173,6 +173,32 @@ describe("OfflineCollectionReader entity history", () => {
       expect(() => reader.getEntityHistory(ENTITY_ID, { cursor })).toThrowError(OfflineQueryError);
       expect(() => reader.getEntityHistory(ENTITY_ID, { cursor })).toThrowError(/cursor/);
     }
+  });
+
+  test("maps the retired offline source in older snapshots to app", () => {
+    const base = makeSnapshot(COLLECTION_A, "snap_legacy_source");
+    const legacy = validateSnapshot(
+      {
+        ...base,
+        history: [
+          {
+            entityId: ENTITY_ID,
+            id: "event-legacy",
+            revisionId: "revision-legacy",
+            occurredAt: "2026-12-21T10:00:00Z",
+            kind: "updated",
+            source: "offline",
+            actor: { id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", name: "Alice", kind: "user" },
+            payload: { changes: [{ key: "name", old: "Old", new: "New" }] },
+          },
+        ],
+      },
+      COLLECTION_A
+    );
+
+    expect(legacy.history?.[0]?.source).toBe("app");
+    const reader = createOfflineCollectionReader(legacy);
+    expect(reader.getEntityHistory(ENTITY_ID).items[0]?.source).toBe("app");
   });
 
   test("normalizes old snapshots without history to an empty history and default window", () => {

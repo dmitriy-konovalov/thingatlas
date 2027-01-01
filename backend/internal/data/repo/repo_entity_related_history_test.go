@@ -316,7 +316,7 @@ func offlineHistoryActor(fixture offlineCommandFixture) HistoryActor {
 		UserID: &userID,
 		Name:   fixture.user.Name,
 		Kind:   HistoryActorUser,
-		Source: HistorySourceOffline,
+		Source: HistorySourceApp,
 	}
 }
 
@@ -358,7 +358,7 @@ func TestOfflineAttachmentHistory(t *testing.T) {
 	createFile(uuid.New(), attachmentID, "attachment", "First.txt", "text/plain", []byte("first"), false, nil)
 	events := listRelatedHistory(t, repos, fixture.group.ID, item.ID)
 	require.Len(t, events, 2, "created item and offline attachment event")
-	assert.Equal(t, HistorySourceOffline, events[0].Source)
+	assert.Equal(t, HistorySourceApp, events[0].Source)
 	assert.Equal(t, HistoryActorUser, events[0].Actor.Kind)
 	assert.Equal(t, fixture.user.Name, events[0].Actor.Name)
 	require.NotNil(t, events[0].Actor.ID)
@@ -548,7 +548,7 @@ func TestOfflineMaintenanceHistory(t *testing.T) {
 	require.Equal(t, 200, offlineResponseHTTPStatus(created), string(created.Body))
 	events := listRelatedHistory(t, repos, fixture.group.ID, item.ID)
 	require.Len(t, events, 2, "created item and offline maintenance event")
-	assert.Equal(t, HistorySourceOffline, events[0].Source)
+	assert.Equal(t, HistorySourceApp, events[0].Source)
 	assert.Equal(t, HistoryActorUser, events[0].Actor.Kind)
 	assert.Equal(t, fixture.user.Name, events[0].Actor.Name)
 	change := historyChangeByKey(t, events[0].Payload, "maintenance:"+maintenanceID.String())

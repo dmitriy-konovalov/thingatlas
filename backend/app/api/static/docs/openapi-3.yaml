@@ -4740,14 +4740,14 @@ components:
         - web
         - api
         - mcp
-        - offline
+        - app
         - import
         - system
       x-enum-varnames:
         - SourceWeb
         - SourceAPI
         - SourceMcp
-        - SourceOffline
+        - SourceApp
         - SourceImport
         - SourceSystem
     export.Kind:
@@ -6005,14 +6005,14 @@ components:
         - web
         - api
         - mcp
-        - offline
+        - app
         - import
         - system
       x-enum-varnames:
         - HistorySourceWeb
         - HistorySourceAPI
         - HistorySourceMCP
-        - HistorySourceOffline
+        - HistorySourceApp
         - HistorySourceImport
         - HistorySourceSystem
     repo.ItemAttachment:
