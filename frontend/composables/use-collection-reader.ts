@@ -51,12 +51,12 @@ interface CachedLocalReader {
   key: string | null;
 }
 
-function localViewCacheKey(view: OfflineLocalView, snapshotVersion: string): string {
+function localViewCacheKey(view: OfflineLocalView, snapshotVersion: string, historyAvailable: boolean): string {
   const operations = view.operations
     .map(operation => `${operation.sequence}:${operation.commandId}:${operation.status}`)
     .join(",");
   const overlays = view.overlays.map(overlay => `${overlay.sequence}:${overlay.commandId}`).join(",");
-  return `${snapshotVersion}|${operations}|${overlays}`;
+  return `${snapshotVersion}|${historyAvailable}|${operations}|${overlays}`;
 }
 
 const readerCacheByClient = new WeakMap<object, Map<string, CachedLocalReader>>();
@@ -133,16 +133,22 @@ export function useCollectionReader() {
     }
 
     const cache = cacheForClient(client);
-    const readLocalView = async (): Promise<{ snapshot: OfflineSnapshotV1; key: string } | null> => {
+    const readLocalView = async (): Promise<{
+      snapshot: OfflineSnapshotV1;
+      key: string;
+      historyAvailable: boolean;
+    } | null> => {
       if (typeof client.getLocalView === "function") {
         const view = await client.getLocalView(collectionId);
         if (view) {
           if (!view.visible || !view.snapshot) {
             return null;
           }
+          const historyAvailable = view.historyAvailable ?? Array.isArray(view.snapshot.history);
           return {
             snapshot: view.snapshot as unknown as OfflineSnapshotV1,
-            key: localViewCacheKey(view, view.snapshotVersion ?? state!.snapshotVersion ?? ""),
+            key: localViewCacheKey(view, view.snapshotVersion ?? state!.snapshotVersion ?? "", historyAvailable),
+            historyAvailable,
           };
         }
       }
@@ -150,7 +156,11 @@ export function useCollectionReader() {
       if (!snapshot) {
         return null;
       }
-      return { snapshot, key: snapshot.snapshotVersion };
+      return {
+        snapshot,
+        key: snapshot.snapshotVersion,
+        historyAvailable: Array.isArray(snapshot.history),
+      };
     };
 
     const local = await readLocalView().catch(() => null);
@@ -161,7 +171,7 @@ export function useCollectionReader() {
     if (cached?.reader && cached.key === local.key) {
       return { kind: "local", reader: cached.reader };
     }
-    const reader = createOfflineCollectionReader(local.snapshot);
+    const reader = createOfflineCollectionReader(local.snapshot, local.historyAvailable);
     cache.set(collectionId, { reader, pending: null, key: local.key });
     return { kind: "local", reader };
   }
@@ -198,7 +208,10 @@ export function useCollectionReader() {
       return ok(read(source.reader));
     } catch (error) {
       if (error instanceof OfflineQueryError) {
-        return fail<T>(422, { error: error.message, code: "invalid_request" });
+        return fail<T>(error.status, {
+          error: error.message,
+          code: error.status === 404 ? "not_found" : "invalid_request",
+        });
       }
       return fail<T>(500, { error: "Offline query failed", code: "offline_query_failed" });
     }

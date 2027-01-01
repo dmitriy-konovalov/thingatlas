@@ -121,7 +121,9 @@
         },
         "offline": {
             "online_only": "History is available online",
-            "window": "Offline history covers the last {months} months"
+            "online_only_title": "Entity history",
+            "window": "Offline history covers the last {months} months",
+            "window_title": "Offline history window"
         },
         "placement": {
             "location": "Location",

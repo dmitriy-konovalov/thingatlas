@@ -7,6 +7,14 @@ import type { OfflineSnapshotHistoryEvent, OfflineSnapshotV1 } from "./types";
 
 const OTHER_ENTITY_ID = "99999999-9999-4999-8999-999999999999";
 
+const MOVED_PAYLOAD = {
+  from: { location: null, parent: null },
+  to: {
+    location: { id: "88888888-8888-4888-8888-888888888888", name: "Attic" },
+    parent: { id: "88888888-8888-4888-8888-888888888888", name: "Attic" },
+  },
+};
+
 function historyEvent(
   id: string,
   occurredAt: string,
@@ -27,6 +35,16 @@ function historyEvent(
 
 function historySnapshot(history: OfflineSnapshotHistoryEvent[], truncated = false): OfflineSnapshotV1 {
   const base = makeSnapshot(COLLECTION_A, "snap_history");
+  const template = base.entities[0]!;
+  base.entities.push({
+    ...structuredClone(template),
+    id: OTHER_ENTITY_ID,
+    assetId: "000-002",
+    name: "Other entity",
+    fields: [],
+    attachments: [],
+    tagIds: [],
+  });
   return validateSnapshot(
     {
       ...base,
@@ -42,14 +60,27 @@ describe("OfflineCollectionReader entity history", () => {
     const reader = createOfflineCollectionReader(
       historySnapshot(
         [
-          historyEvent("event-1", "2026-12-20T10:00:00Z", { kind: "moved", source: "web" }),
+          historyEvent("event-1", "2026-12-20T10:00:00Z", {
+            kind: "moved",
+            source: "web",
+            payload: MOVED_PAYLOAD,
+          }),
           historyEvent("event-a", "2026-12-21T10:00:00Z", { kind: "updated", source: "offline" }),
-          historyEvent("event-b", "2026-12-21T10:00:00Z", { kind: "moved", source: "api" }),
-          historyEvent("event-4", "2026-12-21T10:00:00.500Z", { kind: "created", source: "import" }),
+          historyEvent("event-b", "2026-12-21T10:00:00Z", {
+            kind: "moved",
+            source: "api",
+            payload: MOVED_PAYLOAD,
+          }),
+          historyEvent("event-4", "2026-12-21T10:00:00.500Z", {
+            kind: "created",
+            source: "import",
+            payload: { location: null, parent: null },
+          }),
           historyEvent("event-other", "2026-12-22T10:00:00Z", {
             entityId: OTHER_ENTITY_ID,
             kind: "moved",
             actor: { name: "System", kind: "system" },
+            payload: MOVED_PAYLOAD,
           }),
         ],
         true
@@ -74,7 +105,7 @@ describe("OfflineCollectionReader entity history", () => {
       kind: "created",
       source: "import",
       actor: { id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", name: "Alice", kind: "user" },
-      payload: { changes: [{ key: "name", old: "Old", new: "event-4" }] },
+      payload: { location: null, parent: null },
     });
     expect(Object.hasOwn(all.items[0]!, "entityId")).toBe(false);
 
@@ -146,7 +177,8 @@ describe("OfflineCollectionReader entity history", () => {
 
   test("normalizes old snapshots without history to an empty history and default window", () => {
     const oldReader = createOfflineCollectionReader(
-      validateSnapshot(makeSnapshot(COLLECTION_A, "snap_old"), COLLECTION_A)
+      validateSnapshot(makeSnapshot(COLLECTION_A, "snap_old"), COLLECTION_A),
+      false
     );
     expect(oldReader.hasHistory()).toBe(false);
     expect(oldReader.getHistoryWindow()).toEqual({
@@ -158,14 +190,24 @@ describe("OfflineCollectionReader entity history", () => {
     expect(oldReader.getEntityHistory(ENTITY_ID)).toEqual({ items: [], nextCursor: null });
 
     const emptyReader = createOfflineCollectionReader(
-      validateSnapshot({ ...makeSnapshot(COLLECTION_A, "snap_empty"), history: [] }, COLLECTION_A)
+      validateSnapshot({ ...makeSnapshot(COLLECTION_A, "snap_empty"), history: [] }, COLLECTION_A),
+      true
     );
     expect(emptyReader.hasHistory()).toBe(true);
     expect(emptyReader.getEntityHistory(ENTITY_ID)).toEqual({ items: [], nextCursor: null });
   });
 
-  test("returns an empty page for an entity without events", () => {
-    const reader = createOfflineCollectionReader(historySnapshot([historyEvent("e1", "2026-12-21T10:00:00Z")]));
-    expect(reader.getEntityHistory("unknown-entity")).toEqual({ items: [], nextCursor: null });
+  test("returns an empty page for an entity without events and 404 for a missing entity", () => {
+    const reader = createOfflineCollectionReader(
+      historySnapshot([historyEvent("e1", "2026-12-21T10:00:00Z", { entityId: OTHER_ENTITY_ID })])
+    );
+    expect(reader.getEntityHistory(ENTITY_ID)).toEqual({ items: [], nextCursor: null });
+    expect(() => reader.getEntityHistory("unknown-entity")).toThrowError(OfflineQueryError);
+    try {
+      reader.getEntityHistory("unknown-entity");
+    } catch (error) {
+      expect(error).toBeInstanceOf(OfflineQueryError);
+      expect((error as OfflineQueryError).status).toBe(404);
+    }
   });
 });

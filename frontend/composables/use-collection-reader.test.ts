@@ -153,7 +153,6 @@ describe("useCollectionReader local history", () => {
       },
     ];
     snapshot.historyWindow = { months: 12, maxPerEntity: 100, maxTotal: 20000, truncated: true };
-    snapshot.historyAvailable = true;
     snapshots.enqueue(jsonResponse(snapshot));
     expect(await client.saveCollection(COLLECTION_A)).toMatchObject({ kind: "confirmed", applied: true });
     await client.waitForIdle();
@@ -219,6 +218,7 @@ describe("useCollectionReader local history", () => {
       error: false,
       data: { items: [], nextCursor: null },
     });
+    expect(await reader.history.get("unknown-entity")).toMatchObject({ status: 404, error: true });
   });
 });
 

@@ -761,7 +761,14 @@ export class OfflineSyncClient {
       const stagingId = `snapshot-${++this.nextStagingId}-${createUuid()}`;
       const nowIso = this.now().toISOString();
       try {
-        const staged = await store.stageSnapshot(scope, stagingId, outcome.snapshot, base, nowIso);
+        const staged = await store.stageSnapshot(
+          scope,
+          stagingId,
+          outcome.snapshot,
+          base,
+          nowIso,
+          outcome.historyAvailable ?? Array.isArray(outcome.snapshot.history)
+        );
         if (!staged) {
           return { kind: "skipped", reason: "superseded" };
         }

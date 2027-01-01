@@ -354,6 +354,8 @@ export interface OfflineLocalView {
   compatibility: "incompatible_write" | null;
   snapshotVersion: string | null;
   hiddenReason: TemporaryRefusalCode | null;
+  /** False when the stored snapshot omitted history (an older copy or server). */
+  historyAvailable?: boolean;
   /** Confirmed snapshot with accepted results and local effects overlaid. */
   snapshot: OfflineWriteSnapshot | null;
   confirmedSnapshot: OfflineWriteSnapshot | null;

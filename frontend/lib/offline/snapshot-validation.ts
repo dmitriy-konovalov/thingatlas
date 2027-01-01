@@ -1,6 +1,10 @@
+import { isUtcTimestamp } from "./timestamps";
 import {
-  DEFAULT_OFFLINE_HISTORY_WINDOW,
   OFFLINE_CONTRACT_VERSION,
+  OFFLINE_SNAPSHOT_HISTORY_ACTOR_KINDS,
+  OFFLINE_SNAPSHOT_HISTORY_KINDS,
+  OFFLINE_SNAPSHOT_HISTORY_SOURCES,
+  normalizeHistoryWindow,
   normalizeLabelSettings,
   type OfflineLabelSettings,
   type OfflineSnapshotAttachment,
@@ -11,7 +15,6 @@ import {
   type OfflineSnapshotHistoryActor,
   type OfflineSnapshotHistoryEvent,
   type OfflineSnapshotHistoryKind,
-  type OfflineSnapshotHistorySource,
   type OfflineSnapshotHistoryWindow,
   type OfflineSnapshotMaintenanceEntry,
   type OfflineSnapshotTag,
@@ -112,7 +115,7 @@ function stringList(value: unknown, path: string): string[] {
 
 function utcTimestamp(value: unknown, path: string): string {
   const result = nonEmptyString(value, path);
-  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(result) || Number.isNaN(Date.parse(result))) {
+  if (!isUtcTimestamp(result)) {
     fail(`${path} must be an RFC 3339 UTC timestamp`);
   }
   return result;
@@ -375,9 +378,12 @@ function validateMaintenanceEntry(
   };
 }
 
-const HISTORY_KINDS = new Set<string>(["created", "moved", "updated", "imported", "duplicated"]);
-const HISTORY_SOURCES = new Set<string>(["web", "api", "mcp", "offline", "import", "system"]);
-const HISTORY_ACTOR_KINDS = new Set<string>(["user", "system"]);
+function oneOf<T extends string>(values: readonly T[], value: string, path: string): T {
+  if (!(values as readonly string[]).includes(value)) {
+    fail(`${path} must be one of ${values.join(", ")}`);
+  }
+  return value as T;
+}
 
 function jsonValue(value: unknown, path: string): unknown {
   if (value === null || typeof value === "string" || typeof value === "boolean") {
@@ -409,13 +415,9 @@ function jsonValue(value: unknown, path: string): unknown {
 
 function validateHistoryActor(value: unknown, path: string): OfflineSnapshotHistoryActor {
   const input = record(value, path);
-  const kind = nonEmptyString(input.kind, `${path}.kind`);
-  if (!HISTORY_ACTOR_KINDS.has(kind)) {
-    fail(`${path}.kind must be "user" or "system"`);
-  }
   const actor: OfflineSnapshotHistoryActor = {
     name: nonEmptyString(input.name, `${path}.name`),
-    kind: kind as OfflineSnapshotHistoryActor["kind"],
+    kind: oneOf(OFFLINE_SNAPSHOT_HISTORY_ACTOR_KINDS, nonEmptyString(input.kind, `${path}.kind`), `${path}.kind`),
   };
   if (input.id !== undefined && input.id !== null) {
     actor.id = nonEmptyString(input.id, `${path}.id`);
@@ -423,45 +425,131 @@ function validateHistoryActor(value: unknown, path: string): OfflineSnapshotHist
   return actor;
 }
 
+function validateHistoryNamedRef(value: unknown, path: string): { id: string; name: string } {
+  const input = record(value, path);
+  return {
+    id: nonEmptyString(input.id, `${path}.id`),
+    name: nonEmptyString(input.name, `${path}.name`),
+  };
+}
+
+function validateHistoryNullableNamedRef(value: unknown, path: string): { id: string; name: string } | null {
+  return value === null ? null : validateHistoryNamedRef(value, path);
+}
+
+function validateHistoryPlacement(value: unknown, path: string): Record<string, unknown> {
+  const input = record(value, path);
+  if (!Object.hasOwn(input, "location")) {
+    fail(`${path}.location is required`);
+  }
+  if (!Object.hasOwn(input, "parent")) {
+    fail(`${path}.parent is required`);
+  }
+  return {
+    location: validateHistoryNullableNamedRef(input.location, `${path}.location`),
+    parent: validateHistoryNullableNamedRef(input.parent, `${path}.parent`),
+  };
+}
+
+function validateHistoryChange(value: unknown, path: string): Record<string, unknown> {
+  const input = record(value, path);
+  if (!Object.hasOwn(input, "old") || !Object.hasOwn(input, "new")) {
+    fail(`${path}.old and ${path}.new are required`);
+  }
+  const change: Record<string, unknown> = {
+    key: nonEmptyString(input.key, `${path}.key`),
+  };
+  if (input.label !== undefined) {
+    change.label = nonEmptyString(input.label, `${path}.label`);
+  }
+  change.old = jsonValue(input.old, `${path}.old`);
+  change.new = jsonValue(input.new, `${path}.new`);
+  return change;
+}
+
+function validateHistoryPayload(
+  kind: OfflineSnapshotHistoryKind,
+  value: unknown,
+  path: string
+): Record<string, unknown> {
+  const input = record(value, path);
+  if (kind === "moved") {
+    if (!Object.hasOwn(input, "from")) {
+      fail(`${path}.from is required`);
+    }
+    if (!Object.hasOwn(input, "to")) {
+      fail(`${path}.to is required`);
+    }
+    const payload: Record<string, unknown> = {
+      from: validateHistoryPlacement(input.from, `${path}.from`),
+      to: validateHistoryPlacement(input.to, `${path}.to`),
+    };
+    if (input.implicit !== undefined) {
+      payload.implicit = boolean(input.implicit, `${path}.implicit`);
+    }
+    if (input.causeEventId !== undefined) {
+      payload.causeEventId = nonEmptyString(input.causeEventId, `${path}.causeEventId`);
+    }
+    if (input.causeEntity !== undefined) {
+      payload.causeEntity = validateHistoryNamedRef(input.causeEntity, `${path}.causeEntity`);
+    }
+    return payload;
+  }
+  if (kind === "updated") {
+    const changes = array(input.changes, `${path}.changes`);
+    if (changes.length === 0) {
+      fail(`${path}.changes must contain at least one change`);
+    }
+    return {
+      changes: changes.map((entry, index) => validateHistoryChange(entry, `${path}.changes[${index}]`)),
+    };
+  }
+  const payload: Record<string, unknown> = {};
+  if (input.location !== undefined) {
+    payload.location = validateHistoryNullableNamedRef(input.location, `${path}.location`);
+  }
+  if (input.parent !== undefined) {
+    payload.parent = validateHistoryNullableNamedRef(input.parent, `${path}.parent`);
+  }
+  if (input.sourceEntity !== undefined) {
+    payload.sourceEntity = validateHistoryNamedRef(input.sourceEntity, `${path}.sourceEntity`);
+  }
+  return payload;
+}
+
 function validateHistoryEvent(value: unknown, index: number): OfflineSnapshotHistoryEvent {
   const path = `history[${index}]`;
   const input = record(value, path);
-  const kind = nonEmptyString(input.kind, `${path}.kind`);
-  if (!HISTORY_KINDS.has(kind)) {
-    fail(`${path}.kind must be a known history kind`);
-  }
-  const source = nonEmptyString(input.source, `${path}.source`);
-  if (!HISTORY_SOURCES.has(source)) {
-    fail(`${path}.source must be a known history source`);
-  }
+  const kind = oneOf(OFFLINE_SNAPSHOT_HISTORY_KINDS, nonEmptyString(input.kind, `${path}.kind`), `${path}.kind`);
+  const source = oneOf(
+    OFFLINE_SNAPSHOT_HISTORY_SOURCES,
+    nonEmptyString(input.source, `${path}.source`),
+    `${path}.source`
+  );
   return {
     entityId: nonEmptyString(input.entityId, `${path}.entityId`),
     id: nonEmptyString(input.id, `${path}.id`),
     revisionId: nonEmptyString(input.revisionId, `${path}.revisionId`),
     occurredAt: utcTimestamp(input.occurredAt, `${path}.occurredAt`),
-    kind: kind as OfflineSnapshotHistoryKind,
-    source: source as OfflineSnapshotHistorySource,
+    kind,
+    source,
     actor: validateHistoryActor(input.actor, `${path}.actor`),
-    payload: jsonValue(record(input.payload, `${path}.payload`), `${path}.payload`) as Record<string, unknown>,
+    payload: validateHistoryPayload(kind, input.payload, `${path}.payload`),
   };
 }
 
 function validateHistoryWindow(value: unknown): OfflineSnapshotHistoryWindow {
-  const defaults = DEFAULT_OFFLINE_HISTORY_WINDOW;
   if (value === undefined) {
-    return { ...defaults };
+    return normalizeHistoryWindow();
   }
   const input = record(value, "historyWindow");
-  return {
-    months: input.months === undefined ? defaults.months : positiveInteger(input.months, "historyWindow.months"),
+  return normalizeHistoryWindow({
+    months: input.months === undefined ? undefined : positiveInteger(input.months, "historyWindow.months"),
     maxPerEntity:
-      input.maxPerEntity === undefined
-        ? defaults.maxPerEntity
-        : positiveInteger(input.maxPerEntity, "historyWindow.maxPerEntity"),
-    maxTotal:
-      input.maxTotal === undefined ? defaults.maxTotal : positiveInteger(input.maxTotal, "historyWindow.maxTotal"),
-    truncated: input.truncated === undefined ? defaults.truncated : boolean(input.truncated, "historyWindow.truncated"),
-  };
+      input.maxPerEntity === undefined ? undefined : positiveInteger(input.maxPerEntity, "historyWindow.maxPerEntity"),
+    maxTotal: input.maxTotal === undefined ? undefined : positiveInteger(input.maxTotal, "historyWindow.maxTotal"),
+    truncated: input.truncated === undefined ? undefined : boolean(input.truncated, "historyWindow.truncated"),
+  });
 }
 
 function validateWrite(value: unknown): OfflineSnapshotWrite {
@@ -521,10 +609,10 @@ export function validateSnapshot(value: unknown, expectedCollectionId: string): 
       : array(input.maintenanceEntries, "maintenanceEntries").map((entry, index) =>
           validateMaintenanceEntry(entry, index, writePrepared)
         );
-  const hasHistory = input.history !== undefined;
-  const history = hasHistory
-    ? array(input.history, "history").map((entry, index) => validateHistoryEvent(entry, index))
-    : [];
+  const history =
+    input.history === undefined
+      ? []
+      : array(input.history, "history").map((entry, index) => validateHistoryEvent(entry, index));
   const historyWindow = validateHistoryWindow(input.historyWindow);
 
   const seenEntityIds = new Set<string>();
@@ -583,6 +671,5 @@ export function validateSnapshot(value: unknown, expectedCollectionId: string): 
     maintenanceEntries,
     history,
     historyWindow,
-    historyAvailable: hasHistory,
   };
 }

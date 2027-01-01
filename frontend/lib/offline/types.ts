@@ -36,9 +36,13 @@ export function normalizeHistoryWindow(
   };
 }
 
-export type OfflineSnapshotHistoryKind = "created" | "moved" | "updated" | "imported" | "duplicated";
-export type OfflineSnapshotHistorySource = "web" | "api" | "mcp" | "offline" | "import" | "system";
-export type OfflineSnapshotHistoryActorKind = "user" | "system";
+export const OFFLINE_SNAPSHOT_HISTORY_KINDS = ["created", "moved", "updated", "imported", "duplicated"] as const;
+export const OFFLINE_SNAPSHOT_HISTORY_SOURCES = ["web", "api", "mcp", "offline", "import", "system"] as const;
+export const OFFLINE_SNAPSHOT_HISTORY_ACTOR_KINDS = ["user", "system"] as const;
+
+export type OfflineSnapshotHistoryKind = (typeof OFFLINE_SNAPSHOT_HISTORY_KINDS)[number];
+export type OfflineSnapshotHistorySource = (typeof OFFLINE_SNAPSHOT_HISTORY_SOURCES)[number];
+export type OfflineSnapshotHistoryActorKind = (typeof OFFLINE_SNAPSHOT_HISTORY_ACTOR_KINDS)[number];
 
 export interface OfflineSnapshotHistoryActor {
   id?: string | null;
@@ -225,13 +229,6 @@ export interface OfflineSnapshotV1 {
   history?: OfflineSnapshotHistoryEvent[];
   /** Optional in older snapshots; validation normalizes absence to the default window. */
   historyWindow?: OfflineSnapshotHistoryWindow;
-  /**
-   * Client-side presence marker set during validation or storage
-   * normalization. False means the snapshot omitted history (an older copy or
-   * server), so the UI can say history is available online instead of showing
-   * an empty history as if it were complete.
-   */
-  historyAvailable?: boolean;
 }
 
 /**
@@ -335,6 +332,8 @@ export type SnapshotOutcome =
   | {
       kind: "confirmed";
       snapshot: OfflineSnapshotV1;
+      /** False when the server snapshot omitted history (an older server). */
+      historyAvailable?: boolean;
     }
   | {
       kind: "temporary_refusal";

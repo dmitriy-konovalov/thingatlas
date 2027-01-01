@@ -4,7 +4,7 @@
   import { useI18n } from "vue-i18n";
   import type { EntityHistoryEvent, EntityHistoryPage } from "~~/lib/api/types/data-contracts";
   import type { EntityHistoryQuery } from "~~/lib/api/types/non-generated";
-  import type { OfflineSnapshotHistoryWindow } from "~~/lib/offline/types";
+  import { DEFAULT_OFFLINE_HISTORY_WINDOW, type OfflineSnapshotHistoryWindow } from "~~/lib/offline/types";
   import { Badge } from "@/components/ui/badge";
   import { Button, ButtonGroup } from "@/components/ui/button";
   import { Skeleton } from "@/components/ui/skeleton";
@@ -194,8 +194,13 @@
 
   const groups = computed<HistoryGroup[]>(() => groupHistoryEvents(events.value));
   const showOnlineOnlyNotice = computed(() => offlineHistory.value && !historyAvailable.value);
-  const showOfflineWindowNotice = computed(() => offlineHistory.value && historyAvailable.value);
-  const offlineWindowMonths = computed(() => historyWindow.value?.months ?? 12);
+  const offlineWindowMonths = computed(() => historyWindow.value?.months ?? DEFAULT_OFFLINE_HISTORY_WINDOW.months);
+  const showOfflineWindowNotice = computed(
+    () =>
+      offlineHistory.value &&
+      historyAvailable.value &&
+      (historyWindow.value?.truncated === true || offlineWindowMonths.value > 0)
+  );
 
   function eventKindLabel(kind: string): string {
     return t(historyKindTranslationKey(kind));
@@ -290,7 +295,10 @@
       <span class="flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
         <MdiCloudOffOutline class="size-4" aria-hidden="true" />
       </span>
-      <p class="min-w-0 self-center leading-relaxed text-foreground">{{ $t("history.offline.online_only") }}</p>
+      <div class="min-w-0 space-y-0.5">
+        <p class="font-medium text-foreground">{{ $t("history.offline.online_only_title") }}</p>
+        <p class="leading-relaxed text-muted-foreground">{{ $t("history.offline.online_only") }}</p>
+      </div>
     </div>
 
     <header v-if="!showOnlineOnlyNotice" class="min-w-0 overflow-x-auto pb-0.5">
@@ -318,9 +326,12 @@
       :data-truncated="historyWindow?.truncated ? 'true' : 'false'"
     >
       <MdiCloudOffOutline class="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
-      <p class="min-w-0 leading-relaxed text-foreground">
-        {{ $t("history.offline.window", { months: offlineWindowMonths }) }}
-      </p>
+      <div class="min-w-0 space-y-0.5">
+        <p class="font-medium text-foreground">{{ $t("history.offline.window_title") }}</p>
+        <p class="leading-relaxed text-muted-foreground">
+          {{ $t("history.offline.window", { months: offlineWindowMonths }) }}
+        </p>
+      </div>
     </div>
 
     <div

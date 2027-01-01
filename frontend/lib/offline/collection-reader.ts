@@ -38,6 +38,7 @@ import {
   snapshotAssetIdNumber,
   type OfflineItemQuery,
 } from "./search";
+import { isUtcTimestamp, utcTimestampSortKey } from "./timestamps";
 import {
   normalizeHistoryWindow,
   normalizeLabelSettings,
@@ -56,20 +57,10 @@ import {
 const NIL_UUID = "00000000-0000-0000-0000-000000000000";
 const DEFAULT_ENTITY_HISTORY_LIMIT = 50;
 const MAX_ENTITY_HISTORY_LIMIT = 200;
-const HISTORY_TIMESTAMP_PATTERN = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?Z$/;
 
 interface HistoryCursor {
   timeKey: string;
   id: string;
-}
-
-function historyTimestampKey(value: string): string {
-  const match = HISTORY_TIMESTAMP_PATTERN.exec(value);
-  if (!match) {
-    return value;
-  }
-  const fraction = (match[7] ?? "").padEnd(9, "0").slice(0, 9);
-  return `${match[1]}-${match[2]}-${match[3]}T${match[4]}:${match[5]}:${match[6]}.${fraction}Z`;
 }
 
 function encodeBase64Url(text: string): string {
@@ -115,10 +106,10 @@ function decodeHistoryCursor(raw: string): HistoryCursor {
   }
   const occurredAt = decoded.slice(0, separator);
   const id = decoded.slice(separator + 1);
-  if (!HISTORY_TIMESTAMP_PATTERN.test(occurredAt) || Number.isNaN(Date.parse(occurredAt)) || !id) {
+  if (!isUtcTimestamp(occurredAt) || !id) {
     throw new OfflineQueryError("invalid entity history cursor");
   }
-  return { timeKey: historyTimestampKey(occurredAt), id };
+  return { timeKey: utcTimestampSortKey(occurredAt), id };
 }
 
 function historyEventMatchesFilter(event: OfflineSnapshotHistoryEvent, filter: HistoryFilter): boolean {
@@ -132,8 +123,8 @@ function historyEventMatchesFilter(event: OfflineSnapshotHistoryEvent, filter: H
 }
 
 function compareHistorySnapshotEvents(left: OfflineSnapshotHistoryEvent, right: OfflineSnapshotHistoryEvent): number {
-  const leftKey = historyTimestampKey(left.occurredAt);
-  const rightKey = historyTimestampKey(right.occurredAt);
+  const leftKey = utcTimestampSortKey(left.occurredAt);
+  const rightKey = utcTimestampSortKey(right.occurredAt);
   if (leftKey !== rightKey) {
     return leftKey > rightKey ? -1 : 1;
   }
@@ -141,7 +132,7 @@ function compareHistorySnapshotEvents(left: OfflineSnapshotHistoryEvent, right: 
 }
 
 function historyEventAfterCursor(event: OfflineSnapshotHistoryEvent, cursor: HistoryCursor): boolean {
-  const key = historyTimestampKey(event.occurredAt);
+  const key = utcTimestampSortKey(event.occurredAt);
   if (key < cursor.timeKey) {
     return true;
   }
@@ -228,9 +219,11 @@ export class OfflineCollectionReader {
   private readonly tagSummaries: Map<string, TagSummary>;
   private readonly typeSummaries: Map<string, EntityTypeSummary>;
   private readonly childItemCounts: Map<string, number>;
+  private readonly historyAvailable: boolean;
 
-  constructor(snapshot: OfflineSnapshotV1) {
+  constructor(snapshot: OfflineSnapshotV1, historyAvailable?: boolean) {
     this.snapshot = snapshot;
+    this.historyAvailable = historyAvailable ?? Array.isArray(snapshot.history);
     this.index = new OfflineSearchIndex(snapshot);
     this.tagSummaries = new Map(snapshot.tags.map(tag => [tag.id, this.mapTagSummary(tag)]));
     this.typeSummaries = new Map(snapshot.entityTypes.map(type => [type.id, this.mapEntityType(type)]));
@@ -718,7 +711,7 @@ export class OfflineCollectionReader {
   }
 
   hasHistory(): boolean {
-    return this.snapshot.historyAvailable !== false && Array.isArray(this.snapshot.history);
+    return this.historyAvailable;
   }
 
   getHistoryWindow(): OfflineSnapshotHistoryWindow {
@@ -742,6 +735,9 @@ export class OfflineCollectionReader {
   }
 
   getEntityHistory(entityId: string, query: EntityHistoryQuery = {}): EntityHistoryPage {
+    if (!this.index.getEntity(entityId)) {
+      throw new OfflineQueryError("not found", 404);
+    }
     const filter = query.kind ?? "all";
     if (!HISTORY_FILTERS.includes(filter)) {
       throw new OfflineQueryError("invalid entity history filter");
@@ -799,6 +795,9 @@ export class OfflineCollectionReader {
   }
 }
 
-export function createOfflineCollectionReader(snapshot: OfflineSnapshotV1): OfflineCollectionReader {
-  return new OfflineCollectionReader(snapshot);
+export function createOfflineCollectionReader(
+  snapshot: OfflineSnapshotV1,
+  historyAvailable?: boolean
+): OfflineCollectionReader {
+  return new OfflineCollectionReader(snapshot, historyAvailable);
 }

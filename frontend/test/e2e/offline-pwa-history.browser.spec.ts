@@ -103,7 +103,6 @@ function historySnapshot(truncated = true): OfflineSnapshotV1 {
     }),
   ];
   snapshot.historyWindow = { months: 12, maxPerEntity: 100, maxTotal: 20000, truncated };
-  snapshot.historyAvailable = true;
   return snapshot;
 }
 
@@ -352,7 +351,6 @@ test.describe("Offline PWA entity history", () => {
     const snapshot = preparedSnapshot();
     delete snapshot.history;
     delete snapshot.historyWindow;
-    delete snapshot.historyAvailable;
     const api = await mockOfflineApi(context, snapshot);
     await prepareSession(page, context, baseURL);
     await seedOffline(page, snapshot);
