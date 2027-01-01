@@ -29,7 +29,6 @@ describe("entity tabs", () => {
   test("matches the active tab against the current route path", () => {
     expect(isEntityTabActive("/item/item-1", "/item/item-1")).toBe(true);
     expect(isEntityTabActive("/item/item-1/", "/item/item-1")).toBe(true);
-    expect(isEntityTabActive("/item/item-1/history?filter=all", "/item/item-1/history")).toBe(true);
     expect(isEntityTabActive("/item/item-1/history", "/item/item-1")).toBe(false);
     expect(isEntityTabActive("/location/location-1/history", "/location/location-1/history")).toBe(true);
     expect(normalizeEntityTabPath("/")).toBe("/");

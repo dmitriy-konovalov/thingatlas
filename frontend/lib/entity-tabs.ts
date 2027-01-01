@@ -28,11 +28,10 @@ export function locationTabs(locationId: string): EntityTab[] {
 }
 
 export function normalizeEntityTabPath(path: string): string {
-  const withoutQuery = path.replace(/[?#].*$/, "");
-  if (withoutQuery.length > 1) {
-    return withoutQuery.replace(/\/+$/, "");
+  if (path.length > 1) {
+    return path.replace(/\/+$/, "");
   }
-  return withoutQuery;
+  return path;
 }
 
 export function isEntityTabActive(currentPath: string, tabPath: string): boolean {
