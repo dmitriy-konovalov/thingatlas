@@ -9514,6 +9514,15 @@
                             "$ref": "#/components/schemas/repo.OfflineSnapshotEntityType"
                         }
                     },
+                    "history": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/repo.OfflineHistoryEvent"
+                        }
+                    },
+                    "historyWindow": {
+                        "$ref": "#/components/schemas/repo.OfflineHistoryWindow"
+                    },
                     "maintenanceEntries": {
                         "type": "array",
                         "items": {
@@ -9717,6 +9726,53 @@
                         "items": {
                             "$ref": "#/components/schemas/repo.OfflineSnapshotTemplate"
                         }
+                    }
+                }
+            },
+            "repo.OfflineHistoryEvent": {
+                "type": "object",
+                "properties": {
+                    "actor": {
+                        "$ref": "#/components/schemas/repo.EntityHistoryActor"
+                    },
+                    "entityId": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "kind": {
+                        "$ref": "#/components/schemas/repo.HistoryKind"
+                    },
+                    "occurredAt": {
+                        "type": "string"
+                    },
+                    "payload": {
+                        "type": "object",
+                        "additionalProperties": {}
+                    },
+                    "revisionId": {
+                        "type": "string"
+                    },
+                    "source": {
+                        "$ref": "#/components/schemas/repo.HistorySource"
+                    }
+                }
+            },
+            "repo.OfflineHistoryWindow": {
+                "type": "object",
+                "properties": {
+                    "maxPerEntity": {
+                        "type": "integer"
+                    },
+                    "maxTotal": {
+                        "type": "integer"
+                    },
+                    "months": {
+                        "type": "integer"
+                    },
+                    "truncated": {
+                        "type": "boolean"
                     }
                 }
             },

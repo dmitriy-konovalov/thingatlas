@@ -8820,6 +8820,15 @@ const docTemplate = `{
                         "$ref": "#/definitions/repo.OfflineSnapshotEntityType"
                     }
                 },
+                "history": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/repo.OfflineHistoryEvent"
+                    }
+                },
+                "historyWindow": {
+                    "$ref": "#/definitions/repo.OfflineHistoryWindow"
+                },
                 "maintenanceEntries": {
                     "type": "array",
                     "items": {
@@ -9023,6 +9032,53 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/repo.OfflineSnapshotTemplate"
                     }
+                }
+            }
+        },
+        "repo.OfflineHistoryEvent": {
+            "type": "object",
+            "properties": {
+                "actor": {
+                    "$ref": "#/definitions/repo.EntityHistoryActor"
+                },
+                "entityId": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "kind": {
+                    "$ref": "#/definitions/repo.HistoryKind"
+                },
+                "occurredAt": {
+                    "type": "string"
+                },
+                "payload": {
+                    "type": "object",
+                    "additionalProperties": {}
+                },
+                "revisionId": {
+                    "type": "string"
+                },
+                "source": {
+                    "$ref": "#/definitions/repo.HistorySource"
+                }
+            }
+        },
+        "repo.OfflineHistoryWindow": {
+            "type": "object",
+            "properties": {
+                "maxPerEntity": {
+                    "type": "integer"
+                },
+                "maxTotal": {
+                    "type": "integer"
+                },
+                "months": {
+                    "type": "integer"
+                },
+                "truncated": {
+                    "type": "boolean"
                 }
             }
         },

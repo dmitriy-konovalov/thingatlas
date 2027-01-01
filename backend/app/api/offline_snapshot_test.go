@@ -222,6 +222,53 @@ func TestOfflineSnapshotSelfHostAccessAndHeaders(t *testing.T) {
 	assertOfflineNoStore(t, unknownPath)
 }
 
+func TestOfflineSnapshotIncludesHistoryWindow(t *testing.T) {
+	a, session := newAuthTestApp(t)
+	router := newRouterForTest(a)
+	ctx := context.Background()
+	profile, err := a.services.User.GetSelf(ctx, session.Raw)
+	require.NoError(t, err)
+	group, item := seedOfflineCollection(t, a, "Offline history", profile.ID)
+
+	response := offlineRequest(t, router, http.MethodGet, offlineSnapshotPath(group.ID), session.Raw, nil)
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	assertOfflineNoStore(t, response)
+
+	var snapshot repo.OfflineCollectionSnapshot
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &snapshot))
+	assert.Equal(t, 1, snapshot.ContractVersion)
+	if snapshot.Write != nil {
+		assert.Equal(t, 1, snapshot.Write.ContractVersion, "write contract version must not change")
+	}
+	assert.Equal(t, repo.OfflineHistoryWindow{
+		Months:       repo.OfflineHistoryWindowMonths,
+		MaxPerEntity: repo.OfflineHistoryMaxPerEntity,
+		MaxTotal:     repo.OfflineHistoryMaxTotal,
+		Truncated:    false,
+	}, snapshot.HistoryWindow)
+	require.NotEmpty(t, snapshot.History)
+	var itemEvent *repo.OfflineHistoryEvent
+	for i := range snapshot.History {
+		if snapshot.History[i].EntityID == item.ID {
+			itemEvent = &snapshot.History[i]
+			break
+		}
+	}
+	require.NotNil(t, itemEvent, "snapshot history must include the item's creation event")
+	assert.Equal(t, repo.HistoryKindCreated, itemEvent.Kind)
+	assert.NotEmpty(t, itemEvent.Actor.Name)
+	assert.Contains(t, response.Body.String(), `"historyWindow":{"months":12,"maxPerEntity":100,"maxTotal":20000,"truncated":false}`)
+
+	// Older clients ignore the additive fields and still accept contractVersion 1.
+	var legacy struct {
+		ContractVersion int    `json:"contractVersion"`
+		CollectionID    string `json:"collectionId"`
+	}
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &legacy))
+	assert.Equal(t, 1, legacy.ContractVersion)
+	assert.Equal(t, group.ID.String(), legacy.CollectionID)
+}
+
 func TestOfflineSnapshotSelfHostMembershipRemoval(t *testing.T) {
 	a, session := newAuthTestApp(t)
 	router := newRouterForTest(a)

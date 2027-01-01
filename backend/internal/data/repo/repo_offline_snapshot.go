@@ -42,6 +42,8 @@ type OfflineCollectionSnapshot struct {
 	Entities           []OfflineSnapshotEntity           `json:"entities"`
 	Templates          []OfflineSnapshotTemplate         `json:"templates"`
 	MaintenanceEntries []OfflineSnapshotMaintenanceEntry `json:"maintenanceEntries"`
+	History            []OfflineHistoryEvent             `json:"history"`
+	HistoryWindow      OfflineHistoryWindow              `json:"historyWindow"`
 }
 
 // OfflineSnapshotWrite is the write basis attached only when this actor,
@@ -244,7 +246,7 @@ func offlineSnapshotWithClient(
 	instanceEpoch string,
 	writeRequested bool,
 ) (OfflineCollectionSnapshot, error) {
-	capturedAt := time.Now().UTC()
+	capturedAt := time.Now().UTC().Truncate(time.Second)
 
 	groupRow, err := client.Group.Query().Where(group.ID(gid)).Only(ctx)
 	if err != nil {
@@ -318,6 +320,11 @@ func offlineSnapshotWithClient(
 		All(ctx)
 	if err != nil {
 		return OfflineCollectionSnapshot{}, fmt.Errorf("read maintenance entries: %w", err)
+	}
+
+	history, historyWindow, err := readOfflineSnapshotHistory(ctx, client, gid, capturedAt)
+	if err != nil {
+		return OfflineCollectionSnapshot{}, fmt.Errorf("read entity history: %w", err)
 	}
 
 	membershipID := ""
@@ -603,6 +610,8 @@ func offlineSnapshotWithClient(
 		Entities:           entities,
 		Templates:          templates,
 		MaintenanceEntries: maintenanceEntries,
+		History:            history,
+		HistoryWindow:      historyWindow,
 	}, nil
 }
 
