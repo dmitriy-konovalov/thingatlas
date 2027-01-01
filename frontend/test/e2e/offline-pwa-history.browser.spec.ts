@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import type { BrowserContext, Page, Route } from "@playwright/test";
+import type { BrowserContext, Locator, Page, Route } from "@playwright/test";
 import { loadOfflineWriteExamples, writePreparedSnapshotFixture } from "../support/offline-write-fixtures";
 import type { OfflineSnapshotHistoryEvent, OfflineSnapshotV1 } from "../../lib/offline/types";
 
@@ -293,6 +293,14 @@ async function mockOfflineApi(
   return api;
 }
 
+async function expectOfflineNoticeAfter(history: Locator, precedingTestIds: string[]): Promise<void> {
+  const order = await history.evaluate((element, testIds) => {
+    const selector = [...testIds, "history-offline-window"].map(testId => `[data-testid="${testId}"]`).join(", ");
+    return [...element.querySelectorAll(selector)].map(node => node.getAttribute("data-testid"));
+  }, precedingTestIds);
+  expect(order).toEqual([...precedingTestIds, "history-offline-window"]);
+}
+
 test.describe("Offline PWA entity history", () => {
   test.use({ serviceWorkers: "block", locale: "ru-RU" });
 
@@ -317,6 +325,23 @@ test.describe("Offline PWA entity history", () => {
     await expect(history.getByTestId("history-online-only")).toHaveCount(0);
     await expect(history.getByTestId("history-group")).toHaveCount(3);
     await expect(history.getByTestId("history-event")).toHaveCount(3);
+    await expect(history.getByTestId("history-timeline")).toHaveCount(1);
+    await expectOfflineNoticeAfter(history, ["history-timeline"]);
+
+    const timelineBox = await history.getByTestId("history-timeline").boundingBox();
+    const noticeBox = await history.getByTestId("history-offline-window").boundingBox();
+    expect(timelineBox).not.toBeNull();
+    expect(noticeBox).not.toBeNull();
+    expect(noticeBox!.y).toBeGreaterThanOrEqual(timelineBox!.y + timelineBox!.height);
+
+    const moveEvent = history.locator('[data-testid="history-event"][data-kind="moved"]');
+    await expect(moveEvent.getByTestId("history-move-from-location")).toContainText("Не указано");
+    await expect(moveEvent.getByTestId("history-move-from-parent")).toContainText("Не указано");
+    await expect(moveEvent.getByTestId("history-move-to-location")).toContainText("Чердак");
+    await expect(moveEvent.getByTestId("history-move-to-parent")).toHaveCount(0);
+    const createdEvent = history.locator('[data-testid="history-event"][data-kind="created"]');
+    await expect(createdEvent.getByTestId("history-created-location")).toContainText("Чердак");
+    await expect(createdEvent.getByTestId("history-created-parent")).toHaveCount(0);
 
     await history.getByTestId("history-filter-movement").click();
     await expect(history.getByTestId("history-event")).toHaveCount(1);
@@ -341,6 +366,41 @@ test.describe("Offline PWA entity history", () => {
     );
     await expect(locationHistory.getByTestId("history-event")).toHaveCount(1);
     await expect(locationHistory.getByTestId("history-event").first()).toContainText("Верхний этаж");
+    await expect(locationHistory.getByTestId("history-timeline")).toHaveCount(1);
+    await expectOfflineNoticeAfter(locationHistory, ["history-timeline"]);
+
+    expect(api.historyRequests).toEqual([]);
+    expect(api.snapshotRequests).toEqual([]);
+  });
+
+  test("keeps the offline window notice after load more and the empty state", async ({ page, context, baseURL }) => {
+    test.setTimeout(90_000);
+    const snapshot = historySnapshot(true);
+    snapshot.history = Array.from({ length: 51 }, (_, index) =>
+      event(`event-page-${index}`, new Date(Date.UTC(2026, 11, 20, 12, 0, 0) - index * 60_000).toISOString(), {
+        kind: "updated",
+        source: "api",
+        payload: { changes: [{ key: "name", old: `Old ${index}`, new: `New ${index}` }] },
+      })
+    );
+    const api = await mockOfflineApi(context, snapshot);
+    await prepareSession(page, context, baseURL);
+    await seedOffline(page, snapshot);
+
+    await page.goto(`/item/${ITEM_ID}/history`, { waitUntil: "domcontentloaded" });
+    const history = page.getByTestId("entity-history");
+    await expect(history).toBeVisible({ timeout: 15_000 });
+    await expect(history.getByTestId("history-timeline")).toHaveCount(1);
+    await expect(history.getByTestId("history-load-more")).toBeVisible();
+    await expect(history.getByTestId("history-offline-window")).toBeVisible();
+    await expectOfflineNoticeAfter(history, ["history-timeline", "history-load-more"]);
+
+    await page.goto(`/location/${LOCATION_ID}/history`, { waitUntil: "domcontentloaded" });
+    const locationHistory = page.getByTestId("entity-history");
+    await expect(locationHistory).toBeVisible({ timeout: 15_000 });
+    await expect(locationHistory.getByTestId("history-empty")).toBeVisible();
+    await expect(locationHistory.getByTestId("history-offline-window")).toBeVisible();
+    await expectOfflineNoticeAfter(locationHistory, ["history-empty"]);
 
     expect(api.historyRequests).toEqual([]);
     expect(api.snapshotRequests).toEqual([]);

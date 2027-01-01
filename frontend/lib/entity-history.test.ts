@@ -8,6 +8,7 @@ import {
   historyKindTranslationKey,
   historyMovedPayload,
   historyNumericValue,
+  historyPlacementShowsParent,
   historySourceTranslationKey,
   historyUpdatedPayload,
   mergeHistoryEvents,
@@ -157,6 +158,18 @@ describe("entity history feed helpers", () => {
     ]);
   });
 
+  test("shows the parent row unless location and parent point to the same entity", () => {
+    const attic = { id: "loc-1", name: "Attic" };
+
+    expect(historyPlacementShowsParent({ location: attic, parent: attic })).toBe(false);
+    expect(historyPlacementShowsParent({ location: attic, parent: { ...attic } })).toBe(false);
+    expect(historyPlacementShowsParent({ location: attic, parent: { id: "loc-1", name: "Renamed" } })).toBe(false);
+    expect(historyPlacementShowsParent({ location: attic, parent: { id: "loc-2", name: "Attic" } })).toBe(true);
+    expect(historyPlacementShowsParent({ location: attic, parent: null })).toBe(true);
+    expect(historyPlacementShowsParent({ location: null, parent: attic })).toBe(true);
+    expect(historyPlacementShowsParent({ location: null, parent: null })).toBe(true);
+  });
+
   test("extracts created placement rows and recognizes addressed fields", () => {
     const details = historyCreatedDetails(
       event("id-1", "rev-1", "2026-12-31T12:00:00Z", {
@@ -188,5 +201,36 @@ describe("entity history feed helpers", () => {
     expect(historyNumericValue("12.5")).toBe("12.5");
     expect(historyNumericValue("not a number")).toBeNull();
     expect(historyNumericValue(null)).toBeNull();
+  });
+
+  test("omits the created parent row when it duplicates the storage location", () => {
+    const attic = { id: "loc-1", name: "Attic" };
+    const shelf = { id: "loc-2", name: "Shelf" };
+    const source = { id: "item-1", name: "Old chair" };
+    const detailsFor = (kind: HistoryKind, payload: Record<string, unknown>) =>
+      historyCreatedDetails(event(`id-${kind}`, `rev-${kind}`, "2026-12-31T12:00:00Z", { kind, payload }));
+
+    for (const kind of [
+      HistoryKind.HistoryKindCreated,
+      HistoryKind.HistoryKindImported,
+      HistoryKind.HistoryKindDuplicated,
+    ]) {
+      expect(detailsFor(kind, { location: attic, parent: attic })).toEqual([{ key: "location", ref: attic }]);
+      expect(detailsFor(kind, { location: attic, parent: attic, sourceEntity: source })).toEqual([
+        { key: "location", ref: attic },
+        { key: "sourceEntity", ref: source },
+      ]);
+      expect(detailsFor(kind, { location: attic, parent: shelf, sourceEntity: source })).toEqual([
+        { key: "location", ref: attic },
+        { key: "parent", ref: shelf },
+        { key: "sourceEntity", ref: source },
+      ]);
+    }
+
+    expect(detailsFor(HistoryKind.HistoryKindCreated, { location: null, parent: null })).toEqual([
+      { key: "location", ref: null },
+      { key: "parent", ref: null },
+    ]);
+    expect(detailsFor(HistoryKind.HistoryKindCreated, { parent: shelf })).toEqual([{ key: "parent", ref: shelf }]);
   });
 });

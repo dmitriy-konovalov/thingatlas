@@ -364,6 +364,8 @@ test.describe("Entity history", () => {
     const history = page.getByTestId("entity-history");
     await expect(history).toBeVisible();
     await expect(history.getByRole("button", { name: /Удалить|Редактировать|Изменить/ })).toHaveCount(0);
+    await expect(history.getByTestId("history-offline-window")).toHaveCount(0);
+    await expect(history.getByTestId("history-online-only")).toHaveCount(0);
 
     await expect(history.getByTestId("history-group")).toHaveCount(2);
     await expect(history.getByTestId("history-event")).toHaveCount(3);
@@ -378,8 +380,13 @@ test.describe("Entity history", () => {
     await expect(firstGroup.getByTestId("history-move")).toContainText("Откуда");
     await expect(firstGroup.getByTestId("history-move")).toContainText("Куда");
     await expect(firstGroup.getByTestId("history-move")).toContainText("Чердак");
-    await expect(firstGroup.getByTestId("history-move")).toContainText("Место хранения");
-    await expect(firstGroup.getByTestId("history-move")).toContainText("Родительский контейнер");
+    await expect(firstGroup.getByTestId("history-move-from-location")).toContainText("Место хранения");
+    await expect(firstGroup.getByTestId("history-move-from-location")).toContainText("Не указано");
+    await expect(firstGroup.getByTestId("history-move-from-parent")).toContainText("Родительский контейнер");
+    await expect(firstGroup.getByTestId("history-move-from-parent")).toContainText("Не указано");
+    await expect(firstGroup.getByTestId("history-move-to-location")).toContainText("Место хранения");
+    await expect(firstGroup.getByTestId("history-move-to-location")).toContainText("Чердак");
+    await expect(firstGroup.getByTestId("history-move-to-parent")).toHaveCount(0);
 
     const changes = firstGroup.getByTestId("history-changes");
     await expect(changes).toContainText("Было");
@@ -407,6 +414,11 @@ test.describe("Entity history", () => {
     await expect(secondGroup.getByTestId("history-actor")).toContainText("Борис");
     await expect(secondGroup.getByTestId("history-move")).toContainText("Подвал");
     await expect(secondGroup.getByTestId("history-move")).toContainText("Полка");
+    await expect(secondGroup.getByTestId("history-move-from-location")).toContainText("Чердак");
+    await expect(secondGroup.getByTestId("history-move-from-parent")).toHaveCount(0);
+    await expect(secondGroup.getByTestId("history-move-to-location")).toContainText("Подвал");
+    await expect(secondGroup.getByTestId("history-move-to-parent")).toContainText("Родительский контейнер");
+    await expect(secondGroup.getByTestId("history-move-to-parent")).toContainText("Полка");
 
     await expectNoHorizontalOverflow(page);
 
@@ -425,18 +437,19 @@ test.describe("Entity history", () => {
     await expect(implicitGroup.getByTestId("history-source")).toContainText("API");
     await expect(implicitGroup.getByTestId("history-implicit-badge")).toContainText("Неявное перемещение");
     await expect(implicitGroup).toContainText("Причина: Гараж");
+    await expect(implicitGroup.getByTestId("history-move-from-location")).toContainText("Подвал");
+    await expect(implicitGroup.getByTestId("history-move-from-parent")).toContainText("Полка");
+    await expect(implicitGroup.getByTestId("history-move-to-location")).toContainText("Подвал");
+    await expect(implicitGroup.getByTestId("history-move-to-parent")).toHaveCount(0);
     await expect(
       history.locator('[data-testid="history-group"][data-revision-id="revision-d"]').getByTestId("history-source")
     ).toContainText("MCP");
-    await expect(
-      history.locator('[data-testid="history-group"][data-revision-id="revision-e"]').getByTestId("history-source")
-    ).toContainText("Импорт");
-    await expect(history.locator('[data-testid="history-group"][data-revision-id="revision-e"]')).toContainText(
-      "Скопировано из"
-    );
-    await expect(history.locator('[data-testid="history-group"][data-revision-id="revision-e"]')).toContainText(
-      "Старый стул"
-    );
+    const importedGroup = history.locator('[data-testid="history-group"][data-revision-id="revision-e"]');
+    await expect(importedGroup.getByTestId("history-source")).toContainText("Импорт");
+    await expect(importedGroup).toContainText("Скопировано из");
+    await expect(importedGroup).toContainText("Старый стул");
+    await expect(importedGroup.getByTestId("history-created-location")).toContainText("Подвал");
+    await expect(importedGroup.getByTestId("history-created-parent")).toHaveCount(0);
 
     const pageThreeRequest = page.waitForRequest(request => {
       const url = new URL(request.url());
@@ -446,9 +459,10 @@ test.describe("Entity history", () => {
     await pageThreeRequest;
     await expect(history.getByTestId("history-group")).toHaveCount(6);
     await expect(history.getByTestId("history-event")).toHaveCount(7);
-    await expect(
-      history.locator('[data-testid="history-group"][data-revision-id="revision-f"]').getByTestId("history-source")
-    ).toContainText("Система");
+    const createdGroup = history.locator('[data-testid="history-group"][data-revision-id="revision-f"]');
+    await expect(createdGroup.getByTestId("history-source")).toContainText("Система");
+    await expect(createdGroup.getByTestId("history-created-location")).toContainText("Чердак");
+    await expect(createdGroup.getByTestId("history-created-parent")).toHaveCount(0);
     await expect(loadMore).toHaveCount(0);
 
     // Movement filter pages by cursor without losing events.

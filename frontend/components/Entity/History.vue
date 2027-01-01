@@ -19,6 +19,7 @@
     historyFieldLabel,
     historyKindTranslationKey,
     historyMovedPayload,
+    historyPlacementShowsParent,
     historySourceTranslationKey,
     historyUpdatedPayload,
     mergeHistoryEvents,
@@ -319,22 +320,6 @@
     </header>
 
     <div
-      v-if="showOfflineWindowNotice"
-      role="status"
-      class="flex items-start gap-3 rounded-xl border border-primary/20 bg-primary/5 px-4 py-3 text-sm"
-      data-testid="history-offline-window"
-      :data-truncated="historyWindow?.truncated ? 'true' : 'false'"
-    >
-      <MdiCloudOffOutline class="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
-      <div class="min-w-0 space-y-0.5">
-        <p class="font-medium text-foreground">{{ $t("history.offline.window_title") }}</p>
-        <p class="leading-relaxed text-muted-foreground">
-          {{ $t("history.offline.window", { months: offlineWindowMonths }) }}
-        </p>
-      </div>
-    </div>
-
-    <div
       v-if="loading && !showOnlineOnlyNotice"
       class="space-y-4"
       role="status"
@@ -500,7 +485,10 @@
                           <div class="min-w-0" :data-testid="`history-move-${side.key}`">
                             <div class="text-xs font-medium text-muted-foreground">{{ side.label }}</div>
                             <dl class="mt-1.5 space-y-1 text-sm">
-                              <div class="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
+                              <div
+                                class="flex min-w-0 flex-wrap items-baseline gap-x-1.5"
+                                :data-testid="`history-move-${side.key}-location`"
+                              >
                                 <MdiMapMarkerOutline
                                   class="size-4 shrink-0 self-center text-muted-foreground"
                                   aria-hidden="true"
@@ -513,7 +501,11 @@
                                   {{ side.placement.location?.name ?? $t("history.value.not_set") }}
                                 </dd>
                               </div>
-                              <div class="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
+                              <div
+                                v-if="historyPlacementShowsParent(side.placement)"
+                                class="flex min-w-0 flex-wrap items-baseline gap-x-1.5"
+                                :data-testid="`history-move-${side.key}-parent`"
+                              >
                                 <MdiPackageVariantClosed
                                   class="size-4 shrink-0 self-center text-muted-foreground"
                                   aria-hidden="true"
@@ -657,5 +649,21 @@
         </Button>
       </div>
     </template>
+
+    <div
+      v-if="showOfflineWindowNotice"
+      role="status"
+      class="flex items-start gap-3 rounded-xl border border-primary/20 bg-primary/5 px-4 py-3 text-sm"
+      data-testid="history-offline-window"
+      :data-truncated="historyWindow?.truncated ? 'true' : 'false'"
+    >
+      <MdiCloudOffOutline class="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
+      <div class="min-w-0 space-y-0.5">
+        <p class="font-medium text-foreground">{{ $t("history.offline.window_title") }}</p>
+        <p class="leading-relaxed text-muted-foreground">
+          {{ $t("history.offline.window", { months: offlineWindowMonths }) }}
+        </p>
+      </div>
+    </div>
   </section>
 </template>
