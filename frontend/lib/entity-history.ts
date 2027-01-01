@@ -165,17 +165,17 @@ function historyPlacement(value: unknown): HistoryPlacement {
   };
 }
 
-function sameHistoryNamedRef(left: HistoryNamedRef | null, right: HistoryNamedRef | null): boolean {
+function sameHistoryNamedEntityId(left: HistoryNamedRef | null, right: HistoryNamedRef | null): boolean {
   return left !== null && right !== null && left.id === right.id;
 }
 
 /**
  * A parent row duplicates the storage location row when both snapshots point
- * to the same entity. Keep the parent row when the refs differ or either is
- * unset.
+ * to the same entity. Keep the parent row when the entity ids differ or either
+ * ref is unset.
  */
 export function historyPlacementShowsParent(placement: HistoryPlacement): boolean {
-  return !sameHistoryNamedRef(placement.location, placement.parent);
+  return !sameHistoryNamedEntityId(placement.location, placement.parent);
 }
 
 export function historyMovedPayload(event: EntityHistoryEvent): HistoryMovedPayload {
@@ -220,7 +220,7 @@ export function historyCreatedDetails(event: EntityHistoryEvent): HistoryCreated
   }
   if ("parent" in payload) {
     const parent = historyNamedRef(payload.parent);
-    if (!hasLocation || historyPlacementShowsParent({ location, parent })) {
+    if (historyPlacementShowsParent({ location, parent })) {
       details.push({ key: "parent", ref: parent });
     }
   }

@@ -3,6 +3,7 @@ import { createSSRApp, defineComponent, h } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { createI18n } from "vue-i18n";
 import { HistoryKind, type EntityHistoryEvent } from "~~/lib/api/types/data-contracts";
+import en from "../../locales/en.json";
 import ru from "../../locales/ru.json";
 import russianOverrides from "../../localization/ru.json";
 import englishOverrides from "../../localization/en.json";
@@ -40,7 +41,7 @@ vi.mock("~/components/Entity/HistoryValue.vue", () => ({
 
 const catalogs = {
   ru: mergeCatalogs(ru, russianOverrides),
-  en: mergeCatalogs({}, englishOverrides),
+  en: mergeCatalogs(en, englishOverrides),
 };
 
 function testIds(html: string): string[] {
@@ -128,7 +129,6 @@ describe("Entity history", () => {
     expect(hasTestId(html, "history-timeline")).toBe(true);
     expect(hasTestId(html, "history-load-more")).toBe(true);
     expect(hasTestId(html, "history-offline-window")).toBe(true);
-    expect(html).toContain('data-testid="history-offline-window"');
     expect(html).toContain('data-truncated="true"');
     expect(html).toContain("В офлайн-режиме доступна история за последние 12 месяцев");
 
