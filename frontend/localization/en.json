@@ -78,6 +78,11 @@
             "no_items_title": "No items in this location yet"
         }
     },
+    "entity": {
+        "tabs": {
+            "label": "Card sections"
+        }
+    },
     "global": {
         "title": "Name"
     },

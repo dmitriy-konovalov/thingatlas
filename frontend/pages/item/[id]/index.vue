@@ -27,7 +27,7 @@
     BreadcrumbList,
     BreadcrumbSeparator,
   } from "@/components/ui/breadcrumb";
-  import { Button, ButtonGroup } from "@/components/ui/button";
+  import { Button } from "@/components/ui/button";
   import { useDialog } from "@/components/ui/dialog-provider";
   import { Label } from "@/components/ui/label";
   import { Switch } from "@/components/ui/switch";
@@ -49,6 +49,8 @@
   import ItemAttachmentThumbnail from "~/components/Item/AttachmentThumbnail.vue";
   import ItemViewSelectable from "~/components/Item/View/Selectable.vue";
   import EntityWriteStatus from "~/components/Entity/WriteStatus.vue";
+  import EntityTabs from "~/components/Entity/Tabs.vue";
+  import { itemTabs } from "~/lib/entity-tabs";
   import { useCommercialErrorToast } from "~/composables/use-commercial-error";
   import { useCollectionReader } from "~/composables/use-collection-reader";
   import { useOfflineRefresh } from "~/composables/use-offline-view-version";
@@ -569,34 +571,7 @@
     return window.location.href;
   });
 
-  const currentPath = computed(() => {
-    return route.path;
-  });
-
-  const tabs = computed(() => {
-    return [
-      {
-        id: "details",
-        name: "items.details",
-        to: `/item/${itemId.value}`,
-      },
-      {
-        id: "log",
-        name: "global.maintenance",
-        to: `/item/${itemId.value}/maintenance`,
-      },
-      {
-        id: "history",
-        name: "history.tab",
-        to: `/item/${itemId.value}/history`,
-      },
-      {
-        id: "edit",
-        name: "global.edit",
-        to: `/item/${itemId.value}/edit`,
-      },
-    ].filter(tab => !isReadOnly.value || tab.id !== "edit");
-  });
+  const tabs = computed(() => itemTabs(itemId.value, isReadOnly.value));
 
   const fullpath = computedAsync(async () => {
     if (!item.value) {
@@ -953,21 +928,7 @@
         </div>
       </Card>
 
-      <div class="mb-6 mt-3 flex min-w-0 max-w-full items-center overflow-x-auto pb-0.5">
-        <ButtonGroup class="whitespace-nowrap">
-          <Button
-            v-for="tab in tabs"
-            :key="tab.id"
-            as-child
-            :variant="tab.to === currentPath ? 'default' : 'outline'"
-            size="sm"
-          >
-            <NuxtLink :to="tab.to">
-              {{ $t(tab.name) }}
-            </NuxtLink>
-          </Button>
-        </ButtonGroup>
-      </div>
+      <EntityTabs :tabs="tabs" class="mb-6 mt-3" />
     </section>
 
     <section>

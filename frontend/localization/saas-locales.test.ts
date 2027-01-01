@@ -126,6 +126,13 @@ describe("Russian ThingAtlas locale", () => {
     expect(english.global.t("global.maintenance")).toBe("Maintenance");
   });
 
+  test("labels the shared card tab panel in both overlay locales", () => {
+    expect(i18n.global.t("entity.tabs.label")).toBe("Разделы карточки");
+
+    const english = createApp({}, "en");
+    expect(english.global.t("entity.tabs.label")).toBe("Card sections");
+  });
+
   test.each([
     [0, "Нет фотографий для загрузки"],
     [1, "Загружается 1 фотография…"],

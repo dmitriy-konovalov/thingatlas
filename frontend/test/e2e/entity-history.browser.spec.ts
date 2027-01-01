@@ -565,4 +565,94 @@ test.describe("Entity history", () => {
     await expect(itemLongChange).toBeVisible();
     await expectNoHorizontalOverflowIn(page, itemLongChange);
   });
+
+  test("fits item and location tabs on mobile widths and keeps history last", async ({ page, baseURL }) => {
+    test.setTimeout(90_000);
+    await signIn(page, baseURL);
+    await mockApp(page);
+
+    type Box = NonNullable<Awaited<ReturnType<Locator["boundingBox"]>>>;
+
+    async function checkTabs(
+      labels: string[],
+      activeLabel: string,
+      viewportWidth: number,
+      minHeight: number
+    ): Promise<Box[]> {
+      const tabs = page.getByTestId("entity-tabs");
+      await expect(tabs).toBeVisible({ timeout: 15000 });
+      const links = tabs.getByRole("link");
+      await expect(links).toHaveCount(labels.length);
+      await expectNoHorizontalOverflowIn(page, tabs);
+      const boxes: Box[] = [];
+
+      for (let index = 0; index < labels.length; index += 1) {
+        const link = links.nth(index);
+        const label = labels[index]!;
+        await expect(link).toHaveText(label);
+        if (label === activeLabel) {
+          await expect(link).toHaveAttribute("aria-current", "page");
+        } else {
+          await expect(link).not.toHaveAttribute("aria-current", "page");
+        }
+        await expect(link).toBeVisible();
+        const box = await link.boundingBox();
+        expect(box).not.toBeNull();
+        expect(box!.x).toBeGreaterThanOrEqual(0);
+        expect(box!.x + box!.width).toBeLessThanOrEqual(viewportWidth + 1);
+        expect(box!.height).toBeGreaterThanOrEqual(minHeight);
+        await expectNoHorizontalOverflowIn(page, link);
+        boxes.push(box!);
+      }
+
+      return boxes;
+    }
+
+    const itemLabels = ["Подробности", "Обслуживание", "Редактировать", "История"];
+    const locationLabels = ["Подробности", "История"];
+
+    for (const viewport of [
+      { width: 320, height: 800 },
+      { width: 390, height: 844 },
+    ]) {
+      await page.setViewportSize(viewport);
+
+      await page.goto(`/item/${itemId}`, { waitUntil: "domcontentloaded" });
+      const itemBoxes = await checkTabs(itemLabels, "Подробности", viewport.width, 40);
+      expect(itemBoxes[0]!.y).toBeCloseTo(itemBoxes[1]!.y, 0);
+      expect(itemBoxes[2]!.y).toBeCloseTo(itemBoxes[3]!.y, 0);
+      expect(itemBoxes[2]!.y).toBeGreaterThan(itemBoxes[0]!.y);
+      expect(Math.abs(itemBoxes[0]!.width - itemBoxes[1]!.width)).toBeLessThanOrEqual(1);
+      expect(Math.abs(itemBoxes[2]!.width - itemBoxes[3]!.width)).toBeLessThanOrEqual(1);
+      await expectNoHorizontalOverflow(page);
+
+      await page.getByTestId("entity-tabs").getByRole("link", { name: "История" }).click();
+      await expect(page).toHaveURL(new RegExp(`/item/${itemId}/history$`));
+      await checkTabs(itemLabels, "История", viewport.width, 40);
+      await expectNoHorizontalOverflow(page);
+
+      await page.goto(`/location/${locationId}`, { waitUntil: "domcontentloaded" });
+      const locationBoxes = await checkTabs(locationLabels, "Подробности", viewport.width, 40);
+      expect(locationBoxes[0]!.y).toBeCloseTo(locationBoxes[1]!.y, 0);
+      expect(Math.abs(locationBoxes[0]!.width - locationBoxes[1]!.width)).toBeLessThanOrEqual(1);
+      await expectNoHorizontalOverflow(page);
+
+      await page.getByTestId("entity-tabs").getByRole("link", { name: "История" }).click();
+      await expect(page).toHaveURL(new RegExp(`/location/${locationId}/history$`));
+      const locationHistoryBoxes = await checkTabs(locationLabels, "История", viewport.width, 40);
+      expect(locationHistoryBoxes[0]!.y).toBeCloseTo(locationHistoryBoxes[1]!.y, 0);
+      await expectNoHorizontalOverflow(page);
+    }
+
+    await page.setViewportSize({ width: 1024, height: 800 });
+    await page.goto(`/item/${itemId}`, { waitUntil: "domcontentloaded" });
+    const desktopItemBoxes = await checkTabs(itemLabels, "Подробности", 1024, 32);
+    for (const box of desktopItemBoxes) {
+      expect(box.y).toBeCloseTo(desktopItemBoxes[0]!.y, 0);
+      expect(box.height).toBeCloseTo(32, 0);
+    }
+    await page.goto(`/location/${locationId}`, { waitUntil: "domcontentloaded" });
+    const desktopLocationBoxes = await checkTabs(locationLabels, "Подробности", 1024, 32);
+    expect(desktopLocationBoxes[0]!.y).toBeCloseTo(desktopLocationBoxes[1]!.y, 0);
+  });
 });

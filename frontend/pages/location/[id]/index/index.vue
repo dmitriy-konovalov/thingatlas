@@ -18,7 +18,7 @@
     BreadcrumbList,
     BreadcrumbSeparator,
   } from "@/components/ui/breadcrumb";
-  import { Button, ButtonGroup } from "@/components/ui/button";
+  import { Button } from "@/components/ui/button";
   import { Badge } from "@/components/ui/badge";
   import { Separator } from "@/components/ui/separator";
   import { DialogID } from "~/components/ui/dialog-provider/utils";
@@ -37,6 +37,8 @@
   import LocationCard from "~/components/Location/Card.vue";
   import TagChip from "~/components/Tag/Chip.vue";
   import EntityWriteStatus from "~/components/Entity/WriteStatus.vue";
+  import EntityTabs from "~/components/Entity/Tabs.vue";
+  import { locationTabs } from "~/lib/entity-tabs";
   import { useCollectionReader } from "~/composables/use-collection-reader";
   import { useOfflineRefresh } from "~/composables/use-offline-view-version";
   import { useEntityWriteStatus } from "~/composables/use-entity-write";
@@ -58,6 +60,7 @@
   const isReadOnly = computed(() => offline.isReadOnly.value);
 
   const locationId = computed<string>(() => route.params.id as string);
+  const tabs = computed(() => locationTabs(locationId.value));
   const offlineCollectionId = computed(() => offline.activeCollectionId.value ?? undefined);
   const { status: writeStatus } = useEntityWriteStatus(locationId, offlineCollectionId);
   const entityActions = useEntityActions();
@@ -419,20 +422,7 @@
         <Markdown v-if="location && location.description" class="mt-3 text-base" :source="location.description" />
       </Card>
 
-      <div class="mb-4 mt-3 flex flex-wrap items-center justify-between">
-        <ButtonGroup>
-          <Button as-child variant="default" size="sm">
-            <NuxtLink :to="`/location/${locationId}`">
-              {{ $t("items.details") }}
-            </NuxtLink>
-          </Button>
-          <Button as-child variant="outline" size="sm">
-            <NuxtLink :to="`/location/${locationId}/history`">
-              {{ $t("history.tab") }}
-            </NuxtLink>
-          </Button>
-        </ButtonGroup>
-      </div>
+      <EntityTabs :tabs="tabs" class="mb-4 mt-3" />
 
       <!-- Details (notes, custom fields) -->
       <BaseCard v-if="locationDetails.length > 0" class="mt-4">
