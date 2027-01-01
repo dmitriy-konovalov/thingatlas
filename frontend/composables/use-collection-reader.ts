@@ -23,6 +23,7 @@ import {
   type OfflineItemQuery,
   type OfflineLocalView,
   type OfflineMaintenanceEntryWithDetails,
+  type OfflineSnapshotHistoryWindow,
   type OfflineSnapshotV1,
 } from "~~/lib/offline";
 import { useOfflineMode } from "~/composables/use-offline-mode";
@@ -37,6 +38,12 @@ export interface CollectionReadResult<T> {
 }
 
 export type CollectionReadMode = "online" | "local" | "unavailable";
+
+export interface CollectionHistoryInfo {
+  offline: boolean;
+  available: boolean;
+  window: OfflineSnapshotHistoryWindow | null;
+}
 
 interface CachedLocalReader {
   reader: OfflineCollectionReader | null;
@@ -287,11 +294,19 @@ export function useCollectionReader() {
       get: (entityId: string, query: EntityHistoryQuery = {}): Promise<CollectionReadResult<EntityHistoryPage>> =>
         localRead(
           () => api().items.history.get(entityId, query) as Promise<CollectionReadResult<EntityHistoryPage>>,
-          () => {
-            // Offline copies read their bounded history window in #301.
-            throw new OfflineQueryError("Entity history is not available in the offline collection copy");
-          }
+          reader => reader.getEntityHistory(entityId, query)
         ),
+      info: async (): Promise<CollectionHistoryInfo> => {
+        const source = await resolveSource();
+        if (source.kind === "local") {
+          return {
+            offline: true,
+            available: source.reader.hasHistory(),
+            window: source.reader.getHistoryWindow(),
+          };
+        }
+        return { offline: false, available: true, window: null };
+      },
     },
 
     maintenance: {

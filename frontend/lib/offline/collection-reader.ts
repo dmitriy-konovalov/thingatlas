@@ -1,6 +1,8 @@
 import { EntityPathType, MaintenanceFilterStatus } from "../api/types/data-contracts";
 import type {
   EntityFieldData,
+  EntityHistoryEvent,
+  EntityHistoryPage,
   EntityListResult,
   EntityOut,
   EntityPath,
@@ -18,7 +20,12 @@ import type {
   TemplateTagSummary,
   TreeItem,
 } from "../api/types/data-contracts";
-import type { PaginationResult } from "../api/types/non-generated";
+import {
+  HISTORY_FILTERS,
+  type EntityHistoryQuery,
+  type HistoryFilter,
+  type PaginationResult,
+} from "../api/types/non-generated";
 import { toDateOnlyString } from "../datelib/dateOnly";
 import {
   MAX_ANCESTOR_DEPTH,
@@ -32,11 +39,14 @@ import {
   type OfflineItemQuery,
 } from "./search";
 import {
+  normalizeHistoryWindow,
   normalizeLabelSettings,
   type OfflineSnapshotAttachment,
   type OfflineSnapshotEntity,
   type OfflineSnapshotEntityType,
   type OfflineSnapshotField,
+  type OfflineSnapshotHistoryEvent,
+  type OfflineSnapshotHistoryWindow,
   type OfflineSnapshotMaintenanceEntry,
   type OfflineSnapshotTag,
   type OfflineSnapshotTemplate,
@@ -44,6 +54,102 @@ import {
 } from "./types";
 
 const NIL_UUID = "00000000-0000-0000-0000-000000000000";
+const DEFAULT_ENTITY_HISTORY_LIMIT = 50;
+const MAX_ENTITY_HISTORY_LIMIT = 200;
+const HISTORY_TIMESTAMP_PATTERN = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?Z$/;
+
+interface HistoryCursor {
+  timeKey: string;
+  id: string;
+}
+
+function historyTimestampKey(value: string): string {
+  const match = HISTORY_TIMESTAMP_PATTERN.exec(value);
+  if (!match) {
+    return value;
+  }
+  const fraction = (match[7] ?? "").padEnd(9, "0").slice(0, 9);
+  return `${match[1]}-${match[2]}-${match[3]}T${match[4]}:${match[5]}:${match[6]}.${fraction}Z`;
+}
+
+function encodeBase64Url(text: string): string {
+  const bytes = new TextEncoder().encode(text);
+  let binary = "";
+  for (const byte of bytes) {
+    binary += String.fromCharCode(byte);
+  }
+  return btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+}
+
+function decodeBase64Url(raw: string): string {
+  const normalized = raw.replaceAll("-", "+").replaceAll("_", "/");
+  if (!/^[A-Za-z0-9+/]*={0,2}$/.test(normalized)) {
+    throw new OfflineQueryError("invalid entity history cursor");
+  }
+  const padded = normalized.padEnd(Math.ceil(normalized.length / 4) * 4, "=");
+  const binary = atob(padded);
+  const bytes = Uint8Array.from(binary, character => character.charCodeAt(0));
+  return new TextDecoder().decode(bytes);
+}
+
+function encodeHistoryCursor(occurredAt: string, id: string): string {
+  return encodeBase64Url(`${occurredAt}|${id}`);
+}
+
+function decodeHistoryCursor(raw: string): HistoryCursor {
+  if (!raw) {
+    throw new OfflineQueryError("invalid entity history cursor");
+  }
+  let decoded: string;
+  try {
+    decoded = decodeBase64Url(raw);
+  } catch (error) {
+    if (error instanceof OfflineQueryError) {
+      throw error;
+    }
+    throw new OfflineQueryError("invalid entity history cursor");
+  }
+  const separator = decoded.indexOf("|");
+  if (separator <= 0 || separator !== decoded.lastIndexOf("|")) {
+    throw new OfflineQueryError("invalid entity history cursor");
+  }
+  const occurredAt = decoded.slice(0, separator);
+  const id = decoded.slice(separator + 1);
+  if (!HISTORY_TIMESTAMP_PATTERN.test(occurredAt) || Number.isNaN(Date.parse(occurredAt)) || !id) {
+    throw new OfflineQueryError("invalid entity history cursor");
+  }
+  return { timeKey: historyTimestampKey(occurredAt), id };
+}
+
+function historyEventMatchesFilter(event: OfflineSnapshotHistoryEvent, filter: HistoryFilter): boolean {
+  if (filter === "movement") {
+    return event.kind === "moved";
+  }
+  if (filter === "change") {
+    return event.kind !== "moved";
+  }
+  return true;
+}
+
+function compareHistorySnapshotEvents(left: OfflineSnapshotHistoryEvent, right: OfflineSnapshotHistoryEvent): number {
+  const leftKey = historyTimestampKey(left.occurredAt);
+  const rightKey = historyTimestampKey(right.occurredAt);
+  if (leftKey !== rightKey) {
+    return leftKey > rightKey ? -1 : 1;
+  }
+  return compareStrings(right.id, left.id);
+}
+
+function historyEventAfterCursor(event: OfflineSnapshotHistoryEvent, cursor: HistoryCursor): boolean {
+  const key = historyTimestampKey(event.occurredAt);
+  if (key < cursor.timeKey) {
+    return true;
+  }
+  if (key > cursor.timeKey) {
+    return false;
+  }
+  return compareStrings(event.id, cursor.id) < 0;
+}
 
 export interface OfflineMaintenanceEntryWithDetails extends MaintenanceEntryWithDetails {
   /** False when the linked item is absent from the visible snapshot. */
@@ -609,6 +715,53 @@ export class OfflineCollectionReader {
   getTemplate(id: string): EntityTemplateOut | null {
     const template = (this.snapshot.templates ?? []).find(entry => entry.id === id);
     return template ? this.mapTemplateOut(template) : null;
+  }
+
+  hasHistory(): boolean {
+    return this.snapshot.historyAvailable !== false && Array.isArray(this.snapshot.history);
+  }
+
+  getHistoryWindow(): OfflineSnapshotHistoryWindow {
+    return normalizeHistoryWindow(this.snapshot.historyWindow);
+  }
+
+  private mapHistoryEvent(event: OfflineSnapshotHistoryEvent): EntityHistoryEvent {
+    return {
+      id: event.id,
+      revisionId: event.revisionId,
+      occurredAt: event.occurredAt,
+      kind: event.kind as EntityHistoryEvent["kind"],
+      source: event.source as EntityHistoryEvent["source"],
+      actor: {
+        ...(event.actor.id ? { id: event.actor.id } : {}),
+        name: event.actor.name,
+        kind: event.actor.kind as EntityHistoryEvent["actor"]["kind"],
+      },
+      payload: event.payload,
+    };
+  }
+
+  getEntityHistory(entityId: string, query: EntityHistoryQuery = {}): EntityHistoryPage {
+    const filter = query.kind ?? "all";
+    if (!HISTORY_FILTERS.includes(filter)) {
+      throw new OfflineQueryError("invalid entity history filter");
+    }
+    const limit = query.limit === undefined ? DEFAULT_ENTITY_HISTORY_LIMIT : query.limit;
+    if (!Number.isInteger(limit) || limit < 1 || limit > MAX_ENTITY_HISTORY_LIMIT) {
+      throw new OfflineQueryError("invalid entity history limit");
+    }
+    const cursor = query.cursor ? decodeHistoryCursor(query.cursor) : null;
+    const matching = (this.snapshot.history ?? [])
+      .filter(event => event.entityId === entityId)
+      .filter(event => historyEventMatchesFilter(event, filter))
+      .filter(event => cursor === null || historyEventAfterCursor(event, cursor))
+      .sort(compareHistorySnapshotEvents);
+    const items = matching.slice(0, limit);
+    const last = items.at(-1);
+    return {
+      items: items.map(event => this.mapHistoryEvent(event)),
+      nextCursor: matching.length > limit && last ? encodeHistoryCursor(last.occurredAt, last.id) : null,
+    };
   }
 
   getStats(): OfflineStats {

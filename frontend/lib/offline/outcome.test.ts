@@ -114,6 +114,102 @@ describe("snapshot validation", () => {
       expect(() => validateSnapshot(candidate, COLLECTION_A)).toThrowError(/labelSettings/);
     }
   });
+
+  test("validates snapshot history and window while dropping unknown fields", () => {
+    const base = makeSnapshot(COLLECTION_A, "snap_history");
+    const entityId = base.entities[0]!.id;
+    const event = {
+      entityId,
+      id: "event-1",
+      revisionId: "revision-1",
+      occurredAt: "2026-12-21T11:00:00Z",
+      kind: "updated",
+      source: "web",
+      actor: { id: "user-1", name: "Alice", kind: "user", secret: "actor-secret" },
+      payload: { changes: [{ key: "name", old: "Chair", new: "Armchair" }] },
+      secret: "event-secret",
+    };
+    const window = { months: 12, maxPerEntity: 100, maxTotal: 20000, truncated: true, secret: "window-secret" };
+    const snapshot = validateSnapshot(
+      { ...base, history: [event], historyWindow: window, secret: "snapshot-secret" },
+      COLLECTION_A
+    );
+
+    expect(snapshot.contractVersion).toBe(1);
+    expect(snapshot.historyAvailable).toBe(true);
+    expect(snapshot.history).toEqual([
+      {
+        entityId,
+        id: "event-1",
+        revisionId: "revision-1",
+        occurredAt: "2026-12-21T11:00:00Z",
+        kind: "updated",
+        source: "web",
+        actor: { id: "user-1", name: "Alice", kind: "user" },
+        payload: { changes: [{ key: "name", old: "Chair", new: "Armchair" }] },
+      },
+    ]);
+    expect(snapshot.historyWindow).toEqual({
+      months: 12,
+      maxPerEntity: 100,
+      maxTotal: 20000,
+      truncated: true,
+    });
+    const serialized = JSON.stringify(snapshot);
+    expect(serialized).not.toContain("event-secret");
+    expect(serialized).not.toContain("actor-secret");
+    expect(serialized).not.toContain("window-secret");
+    expect(serialized).not.toContain("snapshot-secret");
+  });
+
+  test("defaults missing snapshot history to an empty list and marks it unavailable", () => {
+    const older = validateSnapshot(makeSnapshot(COLLECTION_A, "snap_old"), COLLECTION_A);
+    expect(older.history).toEqual([]);
+    expect(older.historyWindow).toEqual({
+      months: 12,
+      maxPerEntity: 100,
+      maxTotal: 20000,
+      truncated: false,
+    });
+    expect(older.historyAvailable).toBe(false);
+
+    const empty = validateSnapshot({ ...makeSnapshot(COLLECTION_A, "snap_empty"), history: [] }, COLLECTION_A);
+    expect(empty.history).toEqual([]);
+    expect(empty.historyWindow?.truncated).toBe(false);
+    expect(empty.historyAvailable).toBe(true);
+  });
+
+  test("rejects malformed snapshot history and window fields", () => {
+    const base = makeSnapshot(COLLECTION_A, "snap_history");
+    const entityId = base.entities[0]!.id;
+    const validEvent = {
+      entityId,
+      id: "event-1",
+      revisionId: "revision-1",
+      occurredAt: "2026-12-21T11:00:00Z",
+      kind: "updated",
+      source: "web",
+      actor: { id: "user-1", name: "Alice", kind: "user" },
+      payload: {},
+    };
+    const cases: Array<[Record<string, unknown>, RegExp]> = [
+      [{ history: "not-array" }, /history/],
+      [{ history: [{ ...validEvent, kind: "unknown" }] }, /kind/],
+      [{ history: [{ ...validEvent, source: "unknown" }] }, /source/],
+      [{ history: [{ ...validEvent, occurredAt: "2026-12-21 11:00:00" }] }, /occurredAt/],
+      [{ history: [{ ...validEvent, actor: { name: "Alice", kind: "robot" } }] }, /actor\.kind/],
+      [{ history: [{ ...validEvent, payload: "not-object" }] }, /payload/],
+      [{ history: [validEvent, { ...validEvent }] }, /duplicate history event id/],
+      [{ historyWindow: null }, /historyWindow/],
+      [{ historyWindow: { months: 0 } }, /historyWindow\.months/],
+      [{ historyWindow: { maxPerEntity: -1 } }, /historyWindow\.maxPerEntity/],
+      [{ historyWindow: { maxTotal: 1.5 } }, /historyWindow\.maxTotal/],
+      [{ historyWindow: { truncated: "yes" } }, /historyWindow\.truncated/],
+    ];
+    for (const [extra, error] of cases) {
+      expect(() => validateSnapshot({ ...base, ...extra }, COLLECTION_A)).toThrowError(error);
+    }
+  });
 });
 
 describe("snapshot outcome classification", () => {

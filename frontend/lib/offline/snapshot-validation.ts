@@ -1,4 +1,5 @@
 import {
+  DEFAULT_OFFLINE_HISTORY_WINDOW,
   OFFLINE_CONTRACT_VERSION,
   normalizeLabelSettings,
   type OfflineLabelSettings,
@@ -7,6 +8,11 @@ import {
   type OfflineSnapshotEntity,
   type OfflineSnapshotEntityType,
   type OfflineSnapshotField,
+  type OfflineSnapshotHistoryActor,
+  type OfflineSnapshotHistoryEvent,
+  type OfflineSnapshotHistoryKind,
+  type OfflineSnapshotHistorySource,
+  type OfflineSnapshotHistoryWindow,
   type OfflineSnapshotMaintenanceEntry,
   type OfflineSnapshotTag,
   type OfflineSnapshotTemplate,
@@ -88,6 +94,14 @@ function nonNegativeInteger(value: unknown, path: string): number {
   const result = finiteNumber(value, path);
   if (!Number.isInteger(result) || result < 0) {
     fail(`${path} must be a non-negative integer`);
+  }
+  return result;
+}
+
+function positiveInteger(value: unknown, path: string): number {
+  const result = nonNegativeInteger(value, path);
+  if (result < 1) {
+    fail(`${path} must be a positive integer`);
   }
   return result;
 }
@@ -361,6 +375,95 @@ function validateMaintenanceEntry(
   };
 }
 
+const HISTORY_KINDS = new Set<string>(["created", "moved", "updated", "imported", "duplicated"]);
+const HISTORY_SOURCES = new Set<string>(["web", "api", "mcp", "offline", "import", "system"]);
+const HISTORY_ACTOR_KINDS = new Set<string>(["user", "system"]);
+
+function jsonValue(value: unknown, path: string): unknown {
+  if (value === null || typeof value === "string" || typeof value === "boolean") {
+    return value;
+  }
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) {
+      fail(`${path} must be a finite JSON number`);
+    }
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value.map((entry, index) => jsonValue(entry, `${path}[${index}]`));
+  }
+  if (isRecord(value)) {
+    const result: Record<string, unknown> = {};
+    for (const [key, entry] of Object.entries(value)) {
+      Object.defineProperty(result, key, {
+        value: jsonValue(entry, `${path}.${key}`),
+        enumerable: true,
+        configurable: true,
+        writable: true,
+      });
+    }
+    return result;
+  }
+  fail(`${path} must be a JSON value`);
+}
+
+function validateHistoryActor(value: unknown, path: string): OfflineSnapshotHistoryActor {
+  const input = record(value, path);
+  const kind = nonEmptyString(input.kind, `${path}.kind`);
+  if (!HISTORY_ACTOR_KINDS.has(kind)) {
+    fail(`${path}.kind must be "user" or "system"`);
+  }
+  const actor: OfflineSnapshotHistoryActor = {
+    name: nonEmptyString(input.name, `${path}.name`),
+    kind: kind as OfflineSnapshotHistoryActor["kind"],
+  };
+  if (input.id !== undefined && input.id !== null) {
+    actor.id = nonEmptyString(input.id, `${path}.id`);
+  }
+  return actor;
+}
+
+function validateHistoryEvent(value: unknown, index: number): OfflineSnapshotHistoryEvent {
+  const path = `history[${index}]`;
+  const input = record(value, path);
+  const kind = nonEmptyString(input.kind, `${path}.kind`);
+  if (!HISTORY_KINDS.has(kind)) {
+    fail(`${path}.kind must be a known history kind`);
+  }
+  const source = nonEmptyString(input.source, `${path}.source`);
+  if (!HISTORY_SOURCES.has(source)) {
+    fail(`${path}.source must be a known history source`);
+  }
+  return {
+    entityId: nonEmptyString(input.entityId, `${path}.entityId`),
+    id: nonEmptyString(input.id, `${path}.id`),
+    revisionId: nonEmptyString(input.revisionId, `${path}.revisionId`),
+    occurredAt: utcTimestamp(input.occurredAt, `${path}.occurredAt`),
+    kind: kind as OfflineSnapshotHistoryKind,
+    source: source as OfflineSnapshotHistorySource,
+    actor: validateHistoryActor(input.actor, `${path}.actor`),
+    payload: jsonValue(record(input.payload, `${path}.payload`), `${path}.payload`) as Record<string, unknown>,
+  };
+}
+
+function validateHistoryWindow(value: unknown): OfflineSnapshotHistoryWindow {
+  const defaults = DEFAULT_OFFLINE_HISTORY_WINDOW;
+  if (value === undefined) {
+    return { ...defaults };
+  }
+  const input = record(value, "historyWindow");
+  return {
+    months: input.months === undefined ? defaults.months : positiveInteger(input.months, "historyWindow.months"),
+    maxPerEntity:
+      input.maxPerEntity === undefined
+        ? defaults.maxPerEntity
+        : positiveInteger(input.maxPerEntity, "historyWindow.maxPerEntity"),
+    maxTotal:
+      input.maxTotal === undefined ? defaults.maxTotal : positiveInteger(input.maxTotal, "historyWindow.maxTotal"),
+    truncated: input.truncated === undefined ? defaults.truncated : boolean(input.truncated, "historyWindow.truncated"),
+  };
+}
+
 function validateWrite(value: unknown): OfflineSnapshotWrite {
   const input = record(value, "write");
   if (input.contractVersion !== OFFLINE_CONTRACT_VERSION) {
@@ -418,6 +521,11 @@ export function validateSnapshot(value: unknown, expectedCollectionId: string): 
       : array(input.maintenanceEntries, "maintenanceEntries").map((entry, index) =>
           validateMaintenanceEntry(entry, index, writePrepared)
         );
+  const hasHistory = input.history !== undefined;
+  const history = hasHistory
+    ? array(input.history, "history").map((entry, index) => validateHistoryEvent(entry, index))
+    : [];
+  const historyWindow = validateHistoryWindow(input.historyWindow);
 
   const seenEntityIds = new Set<string>();
   for (const entity of entities) {
@@ -453,6 +561,14 @@ export function validateSnapshot(value: unknown, expectedCollectionId: string): 
     seenMaintenanceIds.add(entry.id);
   }
 
+  const seenHistoryIds = new Set<string>();
+  for (const event of history) {
+    if (seenHistoryIds.has(event.id)) {
+      fail(`duplicate history event id ${event.id}`);
+    }
+    seenHistoryIds.add(event.id);
+  }
+
   return {
     contractVersion: OFFLINE_CONTRACT_VERSION,
     snapshotVersion,
@@ -465,5 +581,8 @@ export function validateSnapshot(value: unknown, expectedCollectionId: string): 
     entities,
     templates,
     maintenanceEntries,
+    history,
+    historyWindow,
+    historyAvailable: hasHistory,
   };
 }

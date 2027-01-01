@@ -11,6 +11,53 @@ import type { OfflineQueueCounts } from "./write-queue";
 export const OFFLINE_CONTRACT_VERSION = 1 as const;
 export const OFFLINE_SCHEMA_VERSION = 1 as const;
 
+export interface OfflineSnapshotHistoryWindow {
+  months: number;
+  maxPerEntity: number;
+  maxTotal: number;
+  truncated: boolean;
+}
+
+export const DEFAULT_OFFLINE_HISTORY_WINDOW: OfflineSnapshotHistoryWindow = {
+  months: 12,
+  maxPerEntity: 100,
+  maxTotal: 20000,
+  truncated: false,
+};
+
+export function normalizeHistoryWindow(
+  window?: Partial<OfflineSnapshotHistoryWindow> | null
+): OfflineSnapshotHistoryWindow {
+  return {
+    months: window?.months ?? DEFAULT_OFFLINE_HISTORY_WINDOW.months,
+    maxPerEntity: window?.maxPerEntity ?? DEFAULT_OFFLINE_HISTORY_WINDOW.maxPerEntity,
+    maxTotal: window?.maxTotal ?? DEFAULT_OFFLINE_HISTORY_WINDOW.maxTotal,
+    truncated: window?.truncated ?? DEFAULT_OFFLINE_HISTORY_WINDOW.truncated,
+  };
+}
+
+export type OfflineSnapshotHistoryKind = "created" | "moved" | "updated" | "imported" | "duplicated";
+export type OfflineSnapshotHistorySource = "web" | "api" | "mcp" | "offline" | "import" | "system";
+export type OfflineSnapshotHistoryActorKind = "user" | "system";
+
+export interface OfflineSnapshotHistoryActor {
+  id?: string | null;
+  name: string;
+  kind: OfflineSnapshotHistoryActorKind;
+}
+
+/** One REST entity history event plus the entity it belongs to in the flat snapshot list. */
+export interface OfflineSnapshotHistoryEvent {
+  entityId: string;
+  id: string;
+  revisionId: string;
+  occurredAt: string;
+  kind: OfflineSnapshotHistoryKind;
+  source: OfflineSnapshotHistorySource;
+  actor: OfflineSnapshotHistoryActor;
+  payload: Record<string, unknown>;
+}
+
 export interface OfflineLabelSettings {
   showDescription: boolean;
   showTags: boolean;
@@ -174,6 +221,17 @@ export interface OfflineSnapshotV1 {
   entities: OfflineSnapshotEntity[];
   templates?: OfflineSnapshotTemplate[];
   maintenanceEntries?: OfflineSnapshotMaintenanceEntry[];
+  /** Optional in older snapshots; validation normalizes absence to an empty list. */
+  history?: OfflineSnapshotHistoryEvent[];
+  /** Optional in older snapshots; validation normalizes absence to the default window. */
+  historyWindow?: OfflineSnapshotHistoryWindow;
+  /**
+   * Client-side presence marker set during validation or storage
+   * normalization. False means the snapshot omitted history (an older copy or
+   * server), so the UI can say history is available online instead of showing
+   * an empty history as if it were complete.
+   */
+  historyAvailable?: boolean;
 }
 
 /**

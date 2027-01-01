@@ -4,12 +4,14 @@
   import { useI18n } from "vue-i18n";
   import type { EntityHistoryEvent, EntityHistoryPage } from "~~/lib/api/types/data-contracts";
   import type { EntityHistoryQuery } from "~~/lib/api/types/non-generated";
+  import type { OfflineSnapshotHistoryWindow } from "~~/lib/offline/types";
   import { Badge } from "@/components/ui/badge";
   import { Button, ButtonGroup } from "@/components/ui/button";
   import { Skeleton } from "@/components/ui/skeleton";
   import DateTime from "~/components/global/DateTime.vue";
   import HistoryValue from "~/components/Entity/HistoryValue.vue";
   import { useCollectionReader } from "~/composables/use-collection-reader";
+  import { useOfflineRefresh } from "~/composables/use-offline-view-version";
   import {
     HISTORY_FILTERS,
     groupHistoryEvents,
@@ -77,7 +79,31 @@
   const loadingMore = ref(false);
   const error = ref(false);
   const loadMoreError = ref(false);
+  const offlineHistory = ref(false);
+  const historyAvailable = ref(true);
+  const historyWindow = ref<OfflineSnapshotHistoryWindow | null>(null);
   let requestSequence = 0;
+  let infoSequence = 0;
+
+  async function loadHistoryInfo(): Promise<void> {
+    const sequence = ++infoSequence;
+    try {
+      const info = await reader.history.info();
+      if (sequence !== infoSequence) {
+        return;
+      }
+      offlineHistory.value = info.offline;
+      historyAvailable.value = info.available;
+      historyWindow.value = info.window;
+    } catch {
+      if (sequence !== infoSequence) {
+        return;
+      }
+      offlineHistory.value = false;
+      historyAvailable.value = true;
+      historyWindow.value = null;
+    }
+  }
 
   type HistoryRequestResult =
     { stale: true } | { stale: false; ok: true; data: EntityHistoryPage } | { stale: false; ok: false };
@@ -106,7 +132,7 @@
     events.value = [];
     nextCursor.value = null;
 
-    const result = await requestHistory({ kind: filter.value }, sequence);
+    const [result] = await Promise.all([requestHistory({ kind: filter.value }, sequence), loadHistoryInfo()]);
     if (result.stale) {
       return;
     }
@@ -156,11 +182,20 @@
     { immediate: true }
   );
 
+  useOfflineRefresh(
+    () => loadFirstPage(),
+    () => reader.getMode() !== "online"
+  );
+
   onBeforeUnmount(() => {
     requestSequence += 1;
+    infoSequence += 1;
   });
 
   const groups = computed<HistoryGroup[]>(() => groupHistoryEvents(events.value));
+  const showOnlineOnlyNotice = computed(() => offlineHistory.value && !historyAvailable.value);
+  const showOfflineWindowNotice = computed(() => offlineHistory.value && historyAvailable.value);
+  const offlineWindowMonths = computed(() => historyWindow.value?.months ?? 12);
 
   function eventKindLabel(kind: string): string {
     return t(historyKindTranslationKey(kind));
@@ -246,7 +281,19 @@
   <section class="min-w-0 space-y-4" data-testid="entity-history" :aria-busy="loading">
     <h2 class="sr-only">{{ $t("history.title") }}</h2>
 
-    <header class="min-w-0 overflow-x-auto pb-0.5">
+    <div
+      v-if="showOnlineOnlyNotice"
+      role="status"
+      class="flex items-start gap-3 rounded-xl border bg-muted/40 px-4 py-3 text-sm"
+      data-testid="history-online-only"
+    >
+      <span class="flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
+        <MdiCloudOffOutline class="size-4" aria-hidden="true" />
+      </span>
+      <p class="min-w-0 self-center leading-relaxed text-foreground">{{ $t("history.offline.online_only") }}</p>
+    </div>
+
+    <header v-if="!showOnlineOnlyNotice" class="min-w-0 overflow-x-auto pb-0.5">
       <ButtonGroup class="whitespace-nowrap" role="group" :aria-label="$t('history.filter.label')">
         <Button
           v-for="option in filterOptions"
@@ -263,7 +310,26 @@
       </ButtonGroup>
     </header>
 
-    <div v-if="loading" class="space-y-4" role="status" aria-live="polite" data-testid="history-loading">
+    <div
+      v-if="showOfflineWindowNotice"
+      role="status"
+      class="flex items-start gap-3 rounded-xl border border-primary/20 bg-primary/5 px-4 py-3 text-sm"
+      data-testid="history-offline-window"
+      :data-truncated="historyWindow?.truncated ? 'true' : 'false'"
+    >
+      <MdiCloudOffOutline class="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
+      <p class="min-w-0 leading-relaxed text-foreground">
+        {{ $t("history.offline.window", { months: offlineWindowMonths }) }}
+      </p>
+    </div>
+
+    <div
+      v-if="loading && !showOnlineOnlyNotice"
+      class="space-y-4"
+      role="status"
+      aria-live="polite"
+      data-testid="history-loading"
+    >
       <span class="sr-only">{{ $t("history.state.loading") }}</span>
       <div v-for="index in 3" :key="index" class="rounded-xl border bg-card p-4 shadow-sm sm:p-5">
         <Skeleton class="h-4 w-40 motion-reduce:animate-none" />
@@ -296,7 +362,7 @@
     </div>
 
     <div
-      v-else-if="groups.length === 0"
+      v-else-if="groups.length === 0 && !showOnlineOnlyNotice"
       class="flex flex-col items-center gap-3 rounded-xl border border-dashed bg-card px-4 py-10 text-center"
       data-testid="history-empty"
     >
@@ -324,7 +390,7 @@
       </Button>
     </div>
 
-    <template v-else>
+    <template v-else-if="!showOnlineOnlyNotice">
       <ol class="relative space-y-4" data-testid="history-timeline">
         <span
           class="pointer-events-none absolute inset-y-4 left-3 w-px -translate-x-1/2 bg-border"

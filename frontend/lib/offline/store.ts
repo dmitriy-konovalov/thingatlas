@@ -3,6 +3,7 @@ import { applyCommandResult, buildLocalSnapshot, queueNeededFileIds } from "./ov
 import {
   DEFAULT_FILE_SELECTION,
   OFFLINE_SCHEMA_VERSION,
+  normalizeHistoryWindow,
   normalizeLabelSettings,
   type OfflineFileSelection,
   type OfflineScope,
@@ -385,7 +386,10 @@ function normalizeStoredSnapshot(snapshot: OfflineSnapshotV1): OfflineSnapshotV1
   const hasLegacyLabelOrigins = Array.isArray(snapshot.collection.legacyLabelOrigins);
   const hasLabelSettings =
     snapshot.collection.labelSettings !== undefined && snapshot.collection.labelSettings !== null;
-  if (hasLegacyLabelOrigins && hasLabelSettings) {
+  const hasHistory = Array.isArray(snapshot.history);
+  const hasHistoryWindow = snapshot.historyWindow !== undefined && snapshot.historyWindow !== null;
+  const hasHistoryAvailable = typeof snapshot.historyAvailable === "boolean";
+  if (hasLegacyLabelOrigins && hasLabelSettings && hasHistory && hasHistoryWindow && hasHistoryAvailable) {
     return snapshot;
   }
   return {
@@ -395,6 +399,9 @@ function normalizeStoredSnapshot(snapshot: OfflineSnapshotV1): OfflineSnapshotV1
       legacyLabelOrigins: hasLegacyLabelOrigins ? snapshot.collection.legacyLabelOrigins : [],
       labelSettings: normalizeLabelSettings(snapshot.collection.labelSettings),
     },
+    history: hasHistory ? snapshot.history : [],
+    historyWindow: normalizeHistoryWindow(snapshot.historyWindow),
+    historyAvailable: snapshot.historyAvailable ?? hasHistory,
   };
 }
 
