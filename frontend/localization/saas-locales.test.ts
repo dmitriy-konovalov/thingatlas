@@ -4,6 +4,7 @@ import { describe, expect, test } from "vitest";
 import { defaultEntityTypeIds, entityTypeName } from "../lib/entity-type-name";
 import en from "../locales/en.json";
 import ru from "../locales/ru.json";
+import { mergeCatalogs } from "../test/support/locale-catalogs";
 import englishOverrides from "./en.json";
 import russianOverrides from "./ru.json";
 
@@ -12,18 +13,6 @@ function strings(catalog: object, prefix = ""): Array<[string, string]> {
     const path = `${prefix}${key}`;
     return typeof value === "string" ? [[path, value]] : strings(value, `${path}.`);
   });
-}
-
-function mergeCatalogs(base: object, overrides: object): Record<string, unknown> {
-  const merged: Record<string, unknown> = { ...base };
-  for (const [key, value] of Object.entries(overrides)) {
-    const current = merged[key];
-    merged[key] =
-      typeof value === "object" && value !== null && typeof current === "object" && current !== null
-        ? mergeCatalogs(current, value)
-        : value;
-  }
-  return merged;
 }
 
 const english = mergeCatalogs(en, englishOverrides);
@@ -124,6 +113,13 @@ describe("Russian ThingAtlas locale", () => {
     const english = createApp({}, "en");
     expect(english.global.t("menu.maintenance")).toBe("Maintenance");
     expect(english.global.t("global.maintenance")).toBe("Maintenance");
+  });
+
+  test("labels the shared card tab panel in both overlay locales", () => {
+    expect(i18n.global.t("entity.tabs.label")).toBe("Разделы карточки");
+
+    const english = createApp({}, "en");
+    expect(english.global.t("entity.tabs.label")).toBe("Card sections");
   });
 
   test.each([
