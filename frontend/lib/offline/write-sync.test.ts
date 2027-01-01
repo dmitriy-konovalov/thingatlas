@@ -16,7 +16,7 @@ import {
 } from "./client";
 import { createOfflineCollectionReader } from "./collection-reader";
 import { submitCollectionWrite } from "./write-interface";
-import type { OfflineSnapshotV1 } from "./types";
+import type { OfflineSnapshotHistoryEvent, OfflineSnapshotV1 } from "./types";
 import type { OfflineCommandResult, OfflineOperationDraft, OfflineWriteSnapshot } from "./write-queue";
 
 const examples = loadOfflineWriteExamples();
@@ -871,6 +871,111 @@ describe("offline queue concurrency and scope progress", () => {
     expect(view?.operations.find(op => op.commandId === dependencyFixture.localOperation.commandId)?.status).toBe(
       "accepted"
     );
+  });
+});
+
+describe("snapshot refresh after accepted writes", () => {
+  function historyEvent(
+    id: string,
+    occurredAt: string,
+    overrides: Partial<OfflineSnapshotHistoryEvent> = {}
+  ): OfflineSnapshotHistoryEvent {
+    return {
+      entityId: ENTITY_ID,
+      id,
+      revisionId: `revision-${id}`,
+      occurredAt,
+      kind: "updated",
+      source: "offline",
+      actor: { id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", name: "Alice", kind: "user" },
+      payload: { changes: [{ key: "name", old: "Cordless drill", new: "Cordless drill 18 V" }] },
+      ...overrides,
+    };
+  }
+
+  test("an online prepared collection refreshes its snapshot and history after an accepted write", async () => {
+    const factory = new IDBFactory();
+    const harness = makeClient(factory, { autoSync: false });
+    await harness.client.open();
+    const initial = snapshotFor(COLLECTION_A, { snapshotVersion: "snap_before_write" });
+    initial.history = [historyEvent("event-before", "2026-12-20T10:00:00Z")];
+    initial.historyWindow = { months: 12, maxPerEntity: 100, maxTotal: 20000, truncated: false };
+    await prepareCollection(harness, COLLECTION_A, initial);
+    expect(harness.snapshots.calls).toHaveLength(1);
+    expect((await harness.client.getState(COLLECTION_A)).status).toBe("online");
+
+    // A pending local edit never appears in history.
+    expect((await harness.client.saveOperation(COLLECTION_A, updateNameDraft(COMMAND_UPDATE_NAME))).saved).toBe(true);
+    let view = await harness.client.getLocalView(COLLECTION_A);
+    expect(view?.operations[0]?.status).toBe("pending");
+    expect(view?.snapshot?.history?.map(event => event.id)).toEqual(["event-before"]);
+
+    const updated = snapshotFor(COLLECTION_A, {
+      snapshotVersion: "snap_after_write",
+      stateRevision: 43,
+      entityName: "Cordless drill 18 V",
+    });
+    updated.history = [historyEvent("event-accepted", "2026-12-21T12:05:00Z"), ...(initial.history ?? [])];
+    updated.historyWindow = initial.historyWindow;
+    harness.commands.enqueue(jsonResponse(appliedResultFixture("entityUpdateNameApplied", COMMAND_UPDATE_NAME)));
+    harness.snapshots.enqueue(jsonResponse(updated));
+    await harness.client.flushWrites(COLLECTION_A);
+    await harness.client.waitForIdle();
+
+    expect(harness.snapshots.calls).toHaveLength(2);
+    expect((await harness.client.getState(COLLECTION_A)).snapshotVersion).toBe("snap_after_write");
+    view = await harness.client.getLocalView(COLLECTION_A);
+    expect(view?.operations[0]?.status).toBe("accepted");
+    expect(view?.snapshot?.history?.map(event => event.id)).toEqual(["event-accepted", "event-before"]);
+  });
+
+  test("an accepted write that lands during an older snapshot check triggers a follow-up refresh", async () => {
+    const factory = new IDBFactory();
+    const harness = makeClient(factory, { autoSync: false });
+    await harness.client.open();
+    await prepareCollection(harness, COLLECTION_A);
+    expect(harness.snapshots.calls).toHaveLength(1);
+
+    // A foreground check starts before the write is accepted and returns a
+    // snapshot that does not include the write.
+    const stale = deferred<Response>();
+    harness.snapshots.enqueue(() => stale.promise);
+    const refresh = harness.client.refreshCollection(COLLECTION_A);
+    await waitUntil(() => harness.snapshots.calls.length === 2, "stale snapshot refresh");
+
+    expect((await harness.client.saveOperation(COLLECTION_A, updateNameDraft(COMMAND_UPDATE_NAME))).saved).toBe(true);
+    const accepted = deferred<Response>();
+    harness.commands.enqueue(() => accepted.promise);
+    const flush = harness.client.flushWrites(COLLECTION_A);
+    await waitUntil(() => harness.commands.calls.length === 1, "command send");
+    accepted.resolve(jsonResponse(appliedResultFixture("entityUpdateNameApplied", COMMAND_UPDATE_NAME)));
+    await flush;
+
+    const followUp = deferred<Response>();
+    harness.snapshots.enqueue(() => followUp.promise);
+    stale.resolve(
+      jsonResponse(
+        snapshotFor(COLLECTION_A, {
+          snapshotVersion: "snap_stale",
+          stateRevision: 42,
+          entityName: "Cordless drill",
+        })
+      )
+    );
+    await refresh;
+    await waitUntil(() => harness.snapshots.calls.length === 3, "follow-up snapshot refresh");
+
+    followUp.resolve(
+      jsonResponse(
+        snapshotFor(COLLECTION_A, {
+          snapshotVersion: "snap_after_follow_up",
+          stateRevision: 43,
+          entityName: "Cordless drill 18 V",
+        })
+      )
+    );
+    await harness.client.waitForIdle();
+    expect((await harness.client.getState(COLLECTION_A)).snapshotVersion).toBe("snap_after_follow_up");
   });
 });
 

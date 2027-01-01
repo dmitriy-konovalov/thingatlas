@@ -185,6 +185,8 @@ interface RuntimeState {
   forcedOffline: boolean;
   finalRefusal: boolean;
   confirmAfterWrites: boolean;
+  /** Counts accepted writes so a snapshot check started before one cannot confirm it. */
+  acceptedWriteCount: number;
 }
 
 interface FileSyncRuntime {
@@ -206,6 +208,7 @@ function newRuntimeState(): RuntimeState {
     forcedOffline: false,
     finalRefusal: false,
     confirmAfterWrites: false,
+    acceptedWriteCount: 0,
   };
 }
 
@@ -678,6 +681,7 @@ export class OfflineSyncClient {
     runtime.token = token;
     runtime.syncing = true;
     runtime.forcedOffline = false;
+    const checkWriteCount = runtime.acceptedWriteCount;
     this.emit(collectionId);
 
     try {
@@ -695,7 +699,9 @@ export class OfflineSyncClient {
         if (outcome.kind === "confirmed" && outcome.applied) {
           runtime.forcedOffline = false;
           runtime.finalRefusal = false;
-          runtime.confirmAfterWrites = false;
+          if (checkWriteCount >= runtime.acceptedWriteCount) {
+            runtime.confirmAfterWrites = false;
+          }
           if (this.fileSource) {
             void this.startFileSync(collectionId);
           }
@@ -712,7 +718,7 @@ export class OfflineSyncClient {
         runtime.syncing = false;
         runtime.controller = null;
         this.emit(collectionId);
-        if (runtime.confirmAfterWrites && runtime.lastOutcome?.kind !== "confirmed") {
+        if (runtime.confirmAfterWrites) {
           this.confirmCollectionAfterWrites(collectionId);
         }
       }
@@ -1433,10 +1439,11 @@ export class OfflineSyncClient {
   }
 
   /**
-   * A successful command response proves the server accepted the write even
-   * when the concurrent foreground snapshot check was missed or failed. Once
-   * the queue pass settles, request one real snapshot confirmation so the
-   * collection leaves the stale offline state; a failed check does not loop.
+   * A successful command response proves the server accepted the write, but
+   * the local snapshot only gains the accepted state, including new history,
+   * after a fresh snapshot read. Once the queue pass settles, request one real
+   * snapshot confirmation when no check that started after the latest accepted
+   * write has confirmed it; a failed check does not loop.
    */
   private confirmCollectionAfterWrites(collectionId: string): void {
     if (this.closed || this.sessionPaused || this.offlineEvent || !this.isOnline()) {
@@ -1444,10 +1451,6 @@ export class OfflineSyncClient {
     }
     const runtime = this.runtimeFor(collectionId);
     if (!runtime.confirmAfterWrites) {
-      return;
-    }
-    if (runtime.lastOutcome?.kind === "confirmed" && !runtime.forcedOffline) {
-      runtime.confirmAfterWrites = false;
       return;
     }
     if (runtime.syncing) {
@@ -1758,7 +1761,9 @@ export class OfflineSyncClient {
         if (isAcceptedResult(result)) {
           runtime.attempts.delete(operation.commandId);
           runtime.nextAttemptAt.delete(operation.commandId);
-          this.runtimeFor(collectionId).confirmAfterWrites = true;
+          const snapshotRuntime = this.runtimeFor(collectionId);
+          snapshotRuntime.acceptedWriteCount += 1;
+          snapshotRuntime.confirmAfterWrites = true;
           this.emit(collectionId);
           return "progress";
         }
