@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { createSSRApp, defineComponent, h } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { createI18n } from "vue-i18n";
-import { HistoryKind, type EntityHistoryEvent } from "~~/lib/api/types/data-contracts";
+import { HistoryKind, HistorySource, type EntityHistoryEvent } from "~~/lib/api/types/data-contracts";
 import en from "../../locales/en.json";
 import ru from "../../locales/ru.json";
 import russianOverrides from "../../localization/ru.json";
@@ -149,6 +149,31 @@ describe("Entity history", () => {
     expect(hasTestId(html, "history-created-location")).toBe(true);
     expect(hasTestId(html, "history-created-parent")).toBe(false);
     expect(hasTestId(html, "history-created-sourceEntity")).toBe(true);
+  });
+
+  test("labels the application source and legacy offline events as Приложение", async () => {
+    reader.history.get.mockResolvedValue({
+      error: false,
+      data: {
+        items: [
+          historyEvent({ id: "event-app", revisionId: "revision-shared", source: HistorySource.HistorySourceApp }),
+          historyEvent({
+            id: "event-legacy",
+            revisionId: "revision-shared",
+            source: "offline" as EntityHistoryEvent["source"],
+          }),
+        ],
+        nextCursor: null,
+      },
+    });
+    reader.history.info.mockResolvedValue({ offline: false, available: true, window: null });
+
+    const html = await renderHistory();
+
+    expect(html).toContain("Приложение");
+    expect(html).not.toContain("Офлайн");
+    expect(html).toContain('data-source="app"');
+    expect(html.match(/data-testid="history-group"/g)).toHaveLength(1);
   });
 
   test("puts the offline window notice after the empty state", async () => {

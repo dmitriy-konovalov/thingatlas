@@ -57,7 +57,10 @@ A move of a descendant entity caused by a change to another entity rather than b
 The limited part of an entity's history that an offline collection copy keeps, bounded by age and by the number of events per entity and per collection. Changes that have not been confirmed by the server are not shown in it. In the Russian interface, use «Офлайн-окно истории».
 
 **History source**:
-The origin of a history event, such as the web interface, an API client, MCP, an offline change accepted by the server, a collection import or the system itself. In the Russian interface, use «Источник истории».
+The origin of a history event: the web interface (`web`), an API client (`api`), MCP (`mcp`), the application (`app`), a collection import (`import`) or the system itself (`system`). In the Russian interface, use «Источник истории».
+
+**Application (history source)**:
+The history source `app` for changes made through the ThingAtlas application, including the PWA and its offline write queue, whether the edit was made online or offline. The retired source `offline` is normalized to `app` when reading old snapshots or importing old collection archives. In the Russian interface, use «Приложение».
 
 ## Hosted identity
 

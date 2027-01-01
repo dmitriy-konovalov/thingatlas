@@ -376,13 +376,15 @@ events in the window, or because the collection had more than 20,000 events
 after the per-entity limit; it is `false` otherwise. Events of another
 collection never affect the list or `truncated`. Unconfirmed local changes in
 the offline write queue are never included; an offline change appears only
-after the server accepts it, with the server-recorded time.
+after the server accepts it, with the server-recorded time and source `app`.
 
 The fields are optional for compatibility. A new server includes both fields,
 with `history: []` when the collection has no events in the window. A snapshot
 saved before this extension or returned by an older server omits them; a new
 client must accept a snapshot without `history` as empty history and without
-`historyWindow` as the default window with `truncated: false`. The additive
+`historyWindow` as the default window with `truncated: false`. A client
+normalizes the retired history source `offline` in an older snapshot to `app`.
+The additive
 fields do not change `contractVersion: 1` or `write.contractVersion`; older
 clients ignore unknown fields, and the [offline writes](#offline-writes)
 contract is unchanged.

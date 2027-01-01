@@ -535,7 +535,7 @@ test.describe("Offline PWA entity history", () => {
       event("event-sync", "2026-12-21T12:05:00Z", {
         revisionId: "revision-sync",
         kind: "updated",
-        source: "offline",
+        source: "app",
         payload: { changes: [{ key: "quantity", old: 1, new: 2 }] },
       }),
       ...initial.history,
@@ -621,7 +621,7 @@ test.describe("Offline PWA entity history", () => {
     await expect(history.locator('[data-revision-id="revision-sync"]')).toBeVisible({ timeout: 60_000 });
     await expect(history.getByTestId("history-group")).toHaveCount(2);
     const syncedGroup = history.locator('[data-revision-id="revision-sync"]');
-    await expect(syncedGroup.getByTestId("history-source")).toContainText("Офлайн");
+    await expect(syncedGroup.getByTestId("history-source")).toContainText("Приложение");
     await expect(syncedGroup.locator('[data-field-key="quantity"]')).toContainText("2");
     await expect(syncedGroup.locator('[data-field-key="quantity"]')).toContainText("1");
     expect(snapshotRequests).toBeGreaterThan(0);
@@ -649,7 +649,7 @@ test.describe("Offline PWA entity history", () => {
     synced.history = [
       event("event-queued-edit", "2026-12-21T12:05:00Z", {
         revisionId: "revision-queued-edit",
-        source: "offline",
+        source: "app",
         payload: { changes: [{ key: "quantity", old: 1, new: 2 }] },
       }),
       ...(initial.history ?? []),
@@ -693,7 +693,7 @@ test.describe("Offline PWA entity history", () => {
     await expect(history.locator('[data-revision-id="revision-queued-edit"]')).toBeVisible({ timeout: 60_000 });
     await expect(history.getByTestId("history-group")).toHaveCount(2);
     const syncedGroup = history.locator('[data-revision-id="revision-queued-edit"]');
-    await expect(syncedGroup.getByTestId("history-source")).toContainText("Офлайн");
+    await expect(syncedGroup.getByTestId("history-source")).toContainText("Приложение");
     await expect(syncedGroup.locator('[data-field-key="quantity"]')).toContainText("2");
     await expect(syncedGroup.locator('[data-field-key="quantity"]')).toContainText("1");
     await expect.poll(() => api.snapshotRequests.length).toBeGreaterThan(1);
@@ -748,7 +748,7 @@ test.describe("Offline PWA entity history", () => {
             entityId: entity.id,
             revisionId: "revision-created-new",
             kind: "created",
-            source: "offline",
+            source: "app",
             payload: { location: null, parent: { id: LOCATION_ID, name: "Чердак" } },
           }),
           ...(initial.history ?? []),
@@ -793,7 +793,7 @@ test.describe("Offline PWA entity history", () => {
     await expect(history.getByTestId("history-event")).toHaveCount(1);
     const createdGroup = history.locator('[data-revision-id="revision-created-new"]');
     await expect(createdGroup.getByTestId("history-event")).toHaveAttribute("data-kind", "created");
-    await expect(createdGroup.getByTestId("history-source")).toContainText("Офлайн");
+    await expect(createdGroup.getByTestId("history-source")).toContainText("Приложение");
     expect(api.snapshotRequests.length).toBeGreaterThanOrEqual(2);
     expect(api.historyRequests).toEqual([]);
     await expectHistoryPageAlive(page);

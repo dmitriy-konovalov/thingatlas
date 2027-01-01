@@ -60,6 +60,13 @@ describe("Russian ThingAtlas locale", () => {
     }
   });
 
+  test("labels the application history source in both languages", () => {
+    expect(russianMessages.get("history.source.app")).toBe("Приложение");
+    expect(englishMessages.get("history.source.app")).toBe("App");
+    expect(russianMessages.has("history.source.offline")).toBe(false);
+    expect(englishMessages.has("history.source.offline")).toBe(false);
+  });
+
   test("keeps the item screen details copy distinct from the global label", () => {
     expect(russianMessages.get("items.details")).toBe("Подробности");
     expect(russianMessages.get("global.details")).toBe("Подробнее");

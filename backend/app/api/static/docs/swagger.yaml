@@ -1499,7 +1499,7 @@ definitions:
     - web
     - api
     - mcp
-    - offline
+    - app
     - import
     - system
     type: string
@@ -1507,7 +1507,7 @@ definitions:
     - SourceWeb
     - SourceAPI
     - SourceMcp
-    - SourceOffline
+    - SourceApp
     - SourceImport
     - SourceSystem
   export.Kind:
@@ -2757,7 +2757,7 @@ definitions:
     - web
     - api
     - mcp
-    - offline
+    - app
     - import
     - system
     type: string
@@ -2765,7 +2765,7 @@ definitions:
     - HistorySourceWeb
     - HistorySourceAPI
     - HistorySourceMCP
-    - HistorySourceOffline
+    - HistorySourceApp
     - HistorySourceImport
     - HistorySourceSystem
   repo.ItemAttachment:

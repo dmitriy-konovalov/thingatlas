@@ -473,7 +473,7 @@ func TestOfflineCommandEntityCreateHistoryAndReplay(t *testing.T) {
 	require.Len(t, events, 1)
 	event := events[0]
 	assert.Equal(t, HistoryKindCreated, event.Kind)
-	assert.Equal(t, HistorySourceOffline, event.Source)
+	assert.Equal(t, HistorySourceApp, event.Source)
 	assert.Equal(t, HistoryActorUser, event.Actor.Kind)
 	assert.Equal(t, fixture.user.Name, event.Actor.Name)
 	require.NotNil(t, event.Actor.ID)
@@ -522,7 +522,7 @@ func TestOfflineCommandEntityDuplicateHistoryAndReplay(t *testing.T) {
 	require.Len(t, events, 1)
 	event := events[0]
 	assert.Equal(t, HistoryKindDuplicated, event.Kind)
-	assert.Equal(t, HistorySourceOffline, event.Source)
+	assert.Equal(t, HistorySourceApp, event.Source)
 	assert.Equal(t, fixture.user.Name, event.Actor.Name)
 	require.NotNil(t, event.Actor.ID)
 	assert.Equal(t, fixture.user.ID, *event.Actor.ID)
@@ -577,7 +577,7 @@ func TestOfflineCommandEntityCreateFromTemplateHistoryAndReplay(t *testing.T) {
 	require.Len(t, events, 1)
 	event := events[0]
 	assert.Equal(t, HistoryKindCreated, event.Kind)
-	assert.Equal(t, HistorySourceOffline, event.Source)
+	assert.Equal(t, HistorySourceApp, event.Source)
 	assert.Equal(t, fixture.user.Name, event.Actor.Name)
 	require.NotNil(t, event.Actor.ID)
 	assert.Equal(t, fixture.user.ID, *event.Actor.ID)
@@ -625,7 +625,7 @@ func TestOfflineCommandEntityMoveHistoryAndReplay(t *testing.T) {
 	events := listAllEntityHistory(t, repos, fixture.group.ID, item.ID)
 	require.Len(t, events, 2)
 	moved := findHistoryEvent(t, events, HistoryKindMoved)
-	assert.Equal(t, HistorySourceOffline, moved.Source)
+	assert.Equal(t, HistorySourceApp, moved.Source)
 	assert.Equal(t, fixture.user.Name, moved.Actor.Name)
 	require.NotNil(t, moved.Actor.ID)
 	assert.Equal(t, fixture.user.ID, *moved.Actor.ID)

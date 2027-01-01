@@ -599,7 +599,7 @@ func TestOfflineCommandEntityMoveImplicitMoves(t *testing.T) {
 
 	cabinetMoved := findHistoryEvent(t, listAllEntityHistory(t, repos, fixture.group.ID, cabinet.ID), HistoryKindMoved)
 	assert.Equal(t, serverNow, cabinetMoved.OccurredAt)
-	assert.Equal(t, HistorySourceOffline, cabinetMoved.Source)
+	assert.Equal(t, HistorySourceApp, cabinetMoved.Source)
 	assert.Equal(t, fixture.user.Name, cabinetMoved.Actor.Name)
 	require.NotNil(t, cabinetMoved.Actor.ID)
 	assert.Equal(t, fixture.user.ID, *cabinetMoved.Actor.ID)
@@ -609,7 +609,7 @@ func TestOfflineCommandEntityMoveImplicitMoves(t *testing.T) {
 		require.Len(t, events, 2)
 		moved := findHistoryEvent(t, events, HistoryKindMoved)
 		assertImplicitMoveEvent(t, moved, cabinet.ID, implicitTestCabinetName, cabinetMoved.ID, cabinetMoved.RevisionID, serverNow)
-		assert.Equal(t, HistorySourceOffline, moved.Source)
+		assert.Equal(t, HistorySourceApp, moved.Source)
 		assert.Equal(t, fixture.user.Name, moved.Actor.Name)
 		require.NotNil(t, moved.Actor.ID)
 		assert.Equal(t, fixture.user.ID, *moved.Actor.ID)
@@ -677,7 +677,7 @@ func TestOfflineCommandEntityMoveSyncChildrenImplicitMoves(t *testing.T) {
 		require.Len(t, events, 2)
 		moved := findHistoryEvent(t, events, HistoryKindMoved)
 		assertImplicitMoveEvent(t, moved, container.ID, implicitTestContainerName, containerMoved.ID, containerMoved.RevisionID, serverNow)
-		assert.Equal(t, HistorySourceOffline, moved.Source)
+		assert.Equal(t, HistorySourceApp, moved.Source)
 	}
 	listedAfter, err := repos.Entities.GetOneByGroup(ctx, fixture.group.ID, listed.ID)
 	require.NoError(t, err)
@@ -731,7 +731,7 @@ func TestOfflineCommandEntityMoveTypeChangeImplicitMoves(t *testing.T) {
 	require.Len(t, shelfEvents, 2)
 	shelfMoved := findHistoryEvent(t, shelfEvents, HistoryKindMoved)
 	assertImplicitMoveEvent(t, shelfMoved, cabinet.ID, implicitTestCabinetName, cabinetUpdated.ID, cabinetUpdated.RevisionID, serverNow)
-	assert.Equal(t, HistorySourceOffline, shelfMoved.Source)
+	assert.Equal(t, HistorySourceApp, shelfMoved.Source)
 	assertNamedRef(t, historyPlacementSide(t, shelfMoved, "from")["location"], cabinet.ID, implicitTestCabinetName)
 	assertNamedRef(t, historyPlacementSide(t, shelfMoved, "to")["location"], fixture.location.ID, fixture.location.Name)
 

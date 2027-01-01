@@ -136,10 +136,10 @@
         },
         "source": {
             "api": "API",
+            "app": "App",
             "import": "Import",
             "label": "Source",
             "mcp": "MCP",
-            "offline": "Offline",
             "system": "System",
             "web": "Web"
         },

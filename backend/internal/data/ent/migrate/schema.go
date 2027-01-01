@@ -459,7 +459,7 @@ var (
 		{Name: "revision_id", Type: field.TypeUUID},
 		{Name: "occurred_at", Type: field.TypeTime},
 		{Name: "kind", Type: field.TypeEnum, Enums: []string{"created", "moved", "updated", "imported", "duplicated"}},
-		{Name: "source", Type: field.TypeEnum, Enums: []string{"web", "api", "mcp", "offline", "import", "system"}},
+		{Name: "source", Type: field.TypeEnum, Enums: []string{"web", "api", "mcp", "app", "import", "system"}},
 		{Name: "actor_user_id", Type: field.TypeUUID, Nullable: true},
 		{Name: "actor_name", Type: field.TypeString, Size: 255},
 		{Name: "actor_kind", Type: field.TypeEnum, Enums: []string{"user", "system"}},

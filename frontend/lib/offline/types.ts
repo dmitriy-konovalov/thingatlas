@@ -37,7 +37,7 @@ export function normalizeHistoryWindow(
 }
 
 export const OFFLINE_SNAPSHOT_HISTORY_KINDS = ["created", "moved", "updated", "imported", "duplicated"] as const;
-export const OFFLINE_SNAPSHOT_HISTORY_SOURCES = ["web", "api", "mcp", "offline", "import", "system"] as const;
+export const OFFLINE_SNAPSHOT_HISTORY_SOURCES = ["web", "api", "mcp", "app", "import", "system"] as const;
 export const OFFLINE_SNAPSHOT_HISTORY_ACTOR_KINDS = ["user", "system"] as const;
 
 export type OfflineSnapshotHistoryKind = (typeof OFFLINE_SNAPSHOT_HISTORY_KINDS)[number];

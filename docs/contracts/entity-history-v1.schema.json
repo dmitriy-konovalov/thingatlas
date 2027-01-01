@@ -231,7 +231,7 @@
         "revisionId": { "$ref": "#/$defs/uuid" },
         "occurredAt": { "$ref": "#/$defs/timestamp" },
         "kind": { "enum": ["created", "moved", "updated", "imported", "duplicated"] },
-        "source": { "enum": ["web", "api", "mcp", "offline", "import", "system"] },
+        "source": { "enum": ["web", "api", "mcp", "app", "import", "system"] },
         "actor": { "$ref": "#/$defs/actor" },
         "payload": { "type": "object" }
       },

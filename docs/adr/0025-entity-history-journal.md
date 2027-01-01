@@ -8,6 +8,8 @@ Amended: 2026-12-31 by [#294](https://github.com/dmitriy-konovalov/thingatlas/is
 
 Amended: 2027-01-01 by [#298](https://github.com/dmitriy-konovalov/thingatlas/issues/298) — effective placement is compared as the effective storage location together with the ancestor container path. Moving a storage location or parent changes that path for inheriting descendants even when their direct parent and nearest location IDs stay the same; the implicit move records `implicit: true`, the causing entity snapshot and the causing event ID when the direct action wrote an event.
 
+Amended: 2027-01-01 by [#320](https://github.com/dmitriy-konovalov/thingatlas/issues/320) — the history source for changes made in the application is `app` instead of the retired `offline`. It covers PWA edits whether made online or accepted from the offline write queue; `web`, `api`, `mcp`, `import` and `system` remain unchanged. Existing journal rows are migrated to `app`, and older archives and offline snapshots carrying `offline` are normalized to `app` on import and read. Rolling back the migrations converts `app` back to `offline`, so events recorded after the upgrade take the retired source on a downgrade. In the Russian interface the source is labelled «Приложение».
+
 ## Context
 
 Map [#291](https://github.com/dmitriy-konovalov/thingatlas/issues/291) adds
@@ -53,7 +55,10 @@ bounded contract.
    records (locations, parents, tags, custom fields, attachments and
    maintenance entries), the author and the history source are stored as
    snapshots in each event, so later renaming or deleting a referenced record
-   does not rewrite or break past events. Events are inserted through the
+   does not rewrite or break past events. The history source is one of `web`,
+   `api`, `mcp`, `app`, `import` or `system`; `app` covers changes made in the
+   application, including online PWA edits that pass through the offline write
+   queue. Events are inserted through the
    repository in the same database transaction as the business change; a
    rolled-back change leaves no event. Events are never updated or deleted
    individually. Creation, changes and movements are recorded; a change that
@@ -178,6 +183,7 @@ separate from the MCP task in `thingatlas-saas`.
 
 - Map [#291](https://github.com/dmitriy-konovalov/thingatlas/issues/291)
 - Issue [#292](https://github.com/dmitriy-konovalov/thingatlas/issues/292)
+- Issue [#320](https://github.com/dmitriy-konovalov/thingatlas/issues/320)
 - [GLOSSARY.md](../../GLOSSARY.md)
 - [Entity history contract v1 schema](../contracts/entity-history-v1.schema.json)
 - [Entity history contract v1 examples](../contracts/entity-history-v1.examples.json)

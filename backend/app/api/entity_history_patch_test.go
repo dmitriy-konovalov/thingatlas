@@ -379,7 +379,7 @@ func TestEntityHistoryOfflineUpdateCaptureAndReplay(t *testing.T) {
 	require.Len(t, events.Items, 2)
 	event := events.Items[0]
 	assert.Equal(t, repo.HistoryKindUpdated, event.Kind)
-	assert.Equal(t, repo.HistorySourceOffline, event.Source)
+	assert.Equal(t, repo.HistorySourceApp, event.Source)
 	assert.Equal(t, repo.HistoryActorUser, event.Actor.Kind)
 	assert.Equal(t, profile.Name, event.Actor.Name)
 	require.NotNil(t, event.Actor.ID)

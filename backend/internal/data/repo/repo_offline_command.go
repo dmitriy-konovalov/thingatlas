@@ -466,7 +466,7 @@ func (r *EntityRepository) ExecuteOfflineCommand(
 		ctx = context.Background()
 	}
 	actor := HistoryActorFromContext(ctx)
-	actor.Source = HistorySourceOffline
+	actor.Source = HistorySourceApp
 	ctx = WithHistoryActor(ctx, actor)
 	if envelope.Type == "entity.duplicate" {
 		if err := r.ensureOfflineDuplicateFileTask(ctx, gid, principalID, envelope); err != nil {
@@ -1045,9 +1045,9 @@ func offlineHistoryContext(ctx context.Context, tx *ent.Tx, principalID uuid.UUI
 		if err != nil {
 			return ctx, err
 		}
-		actor = NewUserHistoryActor(userRow.ID, userRow.Name, userRow.Email, uuid.Nil, HistorySourceOffline)
+		actor = NewUserHistoryActor(userRow.ID, userRow.Name, userRow.Email, uuid.Nil, HistorySourceApp)
 	}
-	actor.Source = HistorySourceOffline
+	actor.Source = HistorySourceApp
 	return WithHistoryActor(ctx, actor), nil
 }
 

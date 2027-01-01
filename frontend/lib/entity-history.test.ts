@@ -94,7 +94,8 @@ describe("entity history feed helpers", () => {
   test("maps history kinds and sources to localization keys", () => {
     expect(historyKindTranslationKey("moved")).toBe("history.kind.moved");
     expect(historyKindTranslationKey("duplicated")).toBe("history.kind.duplicated");
-    expect(historySourceTranslationKey("offline")).toBe("history.source.offline");
+    expect(historySourceTranslationKey("app")).toBe("history.source.app");
+    expect(historySourceTranslationKey("offline")).toBe("history.source.app");
     expect(historySourceTranslationKey("system")).toBe("history.source.system");
     expect(historyKindTranslationKey("unexpected")).toBe("global.unknown");
     expect(historySourceTranslationKey("unexpected")).toBe("global.unknown");

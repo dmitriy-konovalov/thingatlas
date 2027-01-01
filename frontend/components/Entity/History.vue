@@ -23,6 +23,7 @@
     historySourceTranslationKey,
     historyUpdatedPayload,
     mergeHistoryEvents,
+    normalizeHistorySource,
     type HistoryChange,
     type HistoryFilter,
     type HistoryGroup,
@@ -33,6 +34,7 @@
   import MdiApi from "~icons/mdi/api";
   import MdiArrowDown from "~icons/mdi/arrow-down";
   import MdiArrowRight from "~icons/mdi/arrow-right";
+  import MdiCellphone from "~icons/mdi/cellphone";
   import MdiCloudOffOutline from "~icons/mdi/cloud-off-outline";
   import MdiCogOutline from "~icons/mdi/cog-outline";
   import MdiContentCopy from "~icons/mdi/content-copy";
@@ -68,7 +70,7 @@
     web: MdiWeb,
     api: MdiApi,
     mcp: MdiRobotOutline,
-    offline: MdiCloudOffOutline,
+    app: MdiCellphone,
     import: MdiTrayArrowDown,
     system: MdiCogOutline,
   };
@@ -220,11 +222,11 @@
   }
 
   function sourceIcon(source: string): Component {
-    return SOURCE_ICONS[source] ?? MdiCogOutline;
+    return SOURCE_ICONS[normalizeHistorySource(source)] ?? MdiCogOutline;
   }
 
   function groupSource(group: HistoryGroup): string {
-    return group.events[0]?.source ?? "system";
+    return normalizeHistorySource(group.events[0]?.source ?? "system");
   }
 
   function groupActor(group: HistoryGroup): string {
@@ -235,7 +237,7 @@
     const first = group.events[0];
     return Boolean(
       first &&
-      (first.source !== event.source ||
+      (normalizeHistorySource(first.source) !== normalizeHistorySource(event.source) ||
         first.actor.name !== event.actor.name ||
         first.actor.id !== event.actor.id ||
         first.actor.kind !== event.actor.kind)
@@ -440,7 +442,7 @@
                 class="min-w-0"
                 data-testid="history-event"
                 :data-kind="event.kind"
-                :data-source="event.source"
+                :data-source="normalizeHistorySource(event.source)"
               >
                 <div class="flex items-start gap-2.5">
                   <span
@@ -466,7 +468,7 @@
                         <Badge
                           variant="outline"
                           class="gap-1 font-normal"
-                          :data-source="event.source"
+                          :data-source="normalizeHistorySource(event.source)"
                           :title="$t('history.source.label')"
                         >
                           <component :is="sourceIcon(event.source)" class="size-3.5" aria-hidden="true" />

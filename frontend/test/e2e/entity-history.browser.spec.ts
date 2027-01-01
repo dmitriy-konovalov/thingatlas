@@ -90,7 +90,7 @@ type MockHistoryEvent = {
   revisionId: string;
   occurredAt: string;
   kind: "created" | "moved" | "updated" | "imported" | "duplicated";
-  source: "web" | "api" | "mcp" | "offline" | "import" | "system";
+  source: "web" | "api" | "mcp" | "app" | "import" | "system";
   actor: { id?: string; name: string; kind: "user" | "system" };
   payload: Record<string, unknown>;
 };
@@ -155,7 +155,7 @@ const events: MockHistoryEvent[] = [
     revisionId: "revision-b",
     occurredAt: "2026-12-30T11:00:00Z",
     kind: "moved",
-    source: "offline",
+    source: "app",
     actor: boris,
     payload: {
       from: { location: attic, parent: attic },
@@ -410,7 +410,7 @@ test.describe("Entity history", () => {
     await expect(changes.locator('[data-field-key="maintenance:main-1"]')).toContainText(/10,00\s*₽/u);
 
     const secondGroup = history.getByTestId("history-group").nth(1);
-    await expect(secondGroup.getByTestId("history-source")).toContainText("Офлайн");
+    await expect(secondGroup.getByTestId("history-source")).toContainText("Приложение");
     await expect(secondGroup.getByTestId("history-actor")).toContainText("Борис");
     await expect(secondGroup.getByTestId("history-move")).toContainText("Подвал");
     await expect(secondGroup.getByTestId("history-move")).toContainText("Полка");
